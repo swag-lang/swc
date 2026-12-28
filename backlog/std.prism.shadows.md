@@ -682,7 +682,9 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   Measure cold coverage and oldest stale depth separately on cuts and stationary frames.
 - Evidence: 4096² and 8192² D32 pools use 64 and 256 MiB each. Layering can double this. Filling
   all 4,096 UltraHigh pages at 256 pages per frame takes at least 16 frames, or 64 for full
-  redraws capped at 64.
+  redraws capped at 64. A refused primary pool allocation leaves its resident size in use, or
+  uses cascades while a cold view waits. The requested size still needs a byte budget that
+  accounts for layering, staging, filters and multiple views.
 - Done when: Publish peak resident bytes and frames to recover for High and UltraHigh with
   static layering on and off. Under pressure retain a valid shadow fallback, avoid resize
   oscillation and meet the moving-scene checks of std.prism.shadows.006.

@@ -25,7 +25,8 @@ const Provider = """
     var Place: maybe *s32
     private var hidden = 5_s32
 
-    func bump(by = 1_s32)->s32 where ends Place where never allocates { Count += by
+    #[Swag.NoInline,]
+    public func bump(by = 1_s32)->s32 where ends Place where never allocates { Count += by
         return Count }
     func secret()->s32 where ends hidden => hidden
     func refuse(code: s32)->s32 fail
@@ -184,7 +185,7 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
         Swag.require(not Utf8.contains(cast([..] const u8, text), gone), gone)
     }
 
-    for kept in ["#[Swag.Foreign(\"provider\", \"Provider.bump\")] func bump(by = 1_s32)->s32 where ends Place where never allocates\n", "Count += hidden", "private var hidden"]
+    for kept in ["#[Swag.NoInline, Swag.Foreign(\"provider\", \"Provider.bump\")]\npublic func bump(by = 1_s32)->s32 where ends Place where never allocates\n", "Count += hidden", "private var hidden"]
     {
         Swag.require(Utf8.contains(cast([..] const u8, text), kept), kept)
     }

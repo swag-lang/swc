@@ -3,16 +3,16 @@ using Core
 const BenchmarkRounds     = 7
 const BenchmarkIterations = 80
 
-#[Serialization.TagBinTypeId("e75d4d11-2a54-4b6f-8e10-f1a8b7ce0d31")]
-#[Serialization.Version(1)]
+#[Serialization.TagBinTypeId("e75d4d11-2a54-4b6f-8e10-f1a8b7ce0d31"),
+  Serialization.Version(1)]
 struct BenchCorpus
 {
     #[Serialization.TagBinFieldId(1)]
     rows: Array!{BenchRow}
 }
 
-#[Serialization.Version(1)]
-#[Serialization.TagBinTypeId("095eef32-48a1-4d7e-9dc1-ae8f644fc209")]
+#[Serialization.Version(1),
+  Serialization.TagBinTypeId("095eef32-48a1-4d7e-9dc1-ae8f644fc209")]
 struct BenchRow
 {
     #[Serialization.TagBinFieldId(1)]

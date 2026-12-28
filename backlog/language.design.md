@@ -650,7 +650,11 @@ propose language declarations where they can express facts that the compiler can
   form of `for`, `for {}` and `while true`.
 - Proposed contract: one spelling for each, the others reported with the edit that writes it. A public
   function states its return type instead of inferring it from `=>`.
-- Next: count each pair in the workspaces, choose the one to keep, and let `swc format` rewrite the other.
+- Implemented: each declaration or parameter takes one comma-separated attribute list. The parser
+  reports adjacent lists with a source edit that the formatter applies. Module interface exports
+  add their foreign binding to the same list.
+- Next: choose the canonical spelling for anonymous struct types and equivalent loop forms. Require
+  an explicit return type on public expression-bodied functions.
 - Done when: the listed pairs have one accepted form.
 
 ### language.design.098 — `fail` after a function type binds to the inner type

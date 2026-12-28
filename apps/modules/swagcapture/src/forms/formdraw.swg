@@ -1,8 +1,8 @@
 using Core, Gui, Pixel
 
 // A freehand stroke, or a highlighter stroke when its sub-kind says so.
-#[Swag.Using(Properties)]
-#[Serialization.TypeKey("swag.capture.form.draw")]
+#[Swag.Using(Properties),
+  Serialization.TypeKey("swag.capture.form.draw")]
 struct FormDraw
 {
     using base: BaseForm

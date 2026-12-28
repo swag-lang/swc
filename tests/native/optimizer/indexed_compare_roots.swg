@@ -5,8 +5,8 @@
 // the loop, the one feeding the comparison's memory operand as well as the one feeding its
 // register operand, although the read of the second sits between the first sum and its use.
 
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func matchLength(data: [*] const u8, a, b, limit: s64)->s64
 {
     var l = 0_s64
@@ -18,8 +18,8 @@ func matchLength(data: [*] const u8, a, b, limit: s64)->s64
 }
 
 // The candidate changes on every outer trip and is fixed for the inner loop.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func bestMatch(data: [*] const u8, cands: [*] const s64, count: s64, at, limit: s64)->s64
 {
     var best = 0_s64

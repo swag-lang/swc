@@ -3511,9 +3511,60 @@ private impl SyntaxParser
     mtd parseAttributed(kind: ListKind)->NodeId
     {
         let token = .index
-        let list  = .parseList(.Attributes, .SymAttrStart)
+        let list  = .parseDeclarationAttributes()
         let block = .kind == .SymLeftCurly and not (kind == .Statements and .atDestructuring())
         return .add(.AttributeList, token, list, block ? .parseBlockOf(kind) : .parseElement(kind))
+    }
+
+    mtd parseDeclarationAttributes()->u32
+    {
+        let open = .index
+        let list = .parseList(.Attributes, .SymAttrStart)
+        if .index <= open + 1 or .kindAt(.index - 1) != .SymRightBracket
+        {
+            return list
+        }
+
+        var next = .index
+        for
+        {
+            let kind = .kindAt(next)
+            if kind != .KwdPublic and kind != .KwdPrivate and kind != .KwdInternal and kind != .KwdReadOnly
+            {
+                break
+            }
+
+            next += 1
+        }
+
+        if .kindAt(next) == .SymAttrStart
+        {
+            .error(.ParserErrStackedAttributes, next)
+            if not .silenced
+            {
+                let left   = .items[.index - 1].start
+                let before = .kindAt(.index - 2)
+                let comma  = before == .SymAttrStart or before == .SymComma ? "" : ","
+                let indent = next == .index and .startsLine() ? "  " : ""
+                let edits  = ref .diagnostics.items.backPtr().edits
+                edits.add({left, 1, comma})
+                edits.add({.items[next].start, 2, indent})
+                if next != .index
+                {
+                    var access: String
+                    for token in .index until next
+                    {
+                        access.append(.textOf(token))
+                        access.append(" ")
+                        edits.add(.removeTokenWithBlanks(token))
+                    }
+
+                    edits.add({.items[open].start, 0, access})
+                }
+            }
+        }
+
+        return list
     }
 
     mtd parseAttributeDecl()->NodeId
@@ -3723,7 +3774,7 @@ private impl SyntaxParser
         if .kind == .SymAttrStart
         {
             let token = .index
-            let list  = .parseList(.Attributes, .SymAttrStart)
+            let list  = .parseDeclarationAttributes()
             return .add(.AttributeList, token, list, .parseFunctionParam())
         }
 

@@ -74,8 +74,8 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
 
 // Each BC1 to BC6H format the device samples reads, texel for texel, what Pixel decodes from the
 // same blocks. BC4 reads as red alone, and BC6H as the same half floats.
-#[Swag.TestTag("integration.renderer.vulkan")]
-#[Swag.Safety(.Overflow, false)]
+#[Swag.TestTag("integration.renderer.vulkan"),
+  Swag.Safety(.Overflow, false)]
 #test
 {
     let device = openTestDevice()

@@ -49,7 +49,7 @@ struct PostProcess
     exposureEntry:     Descriptor
     meteredFrames:     u32     // Metering updates since the scene last changed; the first one takes the meter at once.
     clock:             Time.Stopwatch     // Time since the previous metered frame.
-    fixedFrame:        f32     // Seconds every frame lasts in place of the clock's, or zero.
+    frameSeconds:      f32 = -1     // Elapsed display time. A negative value uses the clock.
 
     // Recorders of the current frame's passes.
     sourcePass:   PostSourcePass
@@ -424,9 +424,9 @@ private impl PostProcess
     mtd exposureConstants(settings: RenderSettings)->Shading.ExposurePush
     {
         var seconds = cast(f32, .clock.elapsedMicroseconds()) / 1_000_000
-        if .fixedFrame > 0 and .clock.isRunning()
+        if .frameSeconds >= 0 and .clock.isRunning()
         {
-            seconds = .fixedFrame
+            seconds = .frameSeconds
         }
 
         .clock.restart()

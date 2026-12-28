@@ -66,14 +66,14 @@ impl RenderViewState
 {
     func create()->RenderViewState => {frameProfiler: FrameProfiler.create()}
 
-    // Makes everything that advances with time in this view take `seconds` per frame, or read the
-    // clock for zero.
-    mtd setFixedFrame(seconds: f32)
+    // Sets the clocks for the view independently of its resolution and streaming pacing.
+    mtd setFixedFrame(seconds: f32, timing: maybe *const RenderViewTiming = null)
     {
-        .fixedPacing            = seconds > 0
-        .levelFades.fixedFrame  = seconds
-        .post.fixedFrame        = seconds
-        .screenSpace.fixedFrame = seconds
+        .fixedPacing = seconds > 0
+        let elapsed  = .fixedPacing ? seconds : -1
+        .levelFades.frameSeconds = timing ? timing.displaySeconds : elapsed
+        .post.frameSeconds       = .levelFades.frameSeconds
+        .screenSpace.fogSeconds  = timing ? timing.simulationSeconds : elapsed
     }
 
     mtd restart()

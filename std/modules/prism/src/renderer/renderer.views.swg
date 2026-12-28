@@ -464,6 +464,12 @@ private impl Renderer
             try ParticleTrailStrip.validateAll(request.particleTrails)
             try ParticleVolume.validateAll(request.particleVolumes)
 
+            if let timing = request.timing where not Math.isFinite(timing.displaySeconds) or timing.displaySeconds < 0 or
+                                                 not Math.isFinite(timing.simulationSeconds) or timing.simulationSeconds < 0
+            {
+                fail Errors.BadParameterError{"a view needs finite nonnegative display and simulation durations"}
+            }
+
             if request.waterBodies.count
             {
                 if not Math.isFinite(cast(f32, request.waterTime))
@@ -566,6 +572,7 @@ private impl Renderer
     mtd enterView(request: *const RenderView, state: *RenderViewState)
     {
         swap(ref .viewState, state)
+        .viewState.setFixedFrame(.fixedFrameSeconds, request.timing)
         swap(ref .screenSpace.pipelines, ref state.screenSpace.pipelines)
         swap(ref .graph.history, ref .viewState.histories)
         .activeView  = request.view

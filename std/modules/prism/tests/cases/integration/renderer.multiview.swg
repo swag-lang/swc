@@ -394,3 +394,58 @@ using Core.Math, Core
     Swag.require(right.releaseBorrowedFrame(oldRight.lease))
     Swag.require(left.releaseBorrowedFrame(resized.lease))
 }
+
+// A paused simulation can present a view with adapting exposure beside a frozen view.
+#[Swag.TestTag("integration.renderer.vulkan.timing")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not PostProcess.isSupported(gpu) or not ScreenSpaceLighting.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var scene = texturedSquares(1, {})
+    scene.materials[0] = {baseColor: {0, 0, 0, 1}, emissive: {0.5, 0.5, 0.5}, visibleEmissionOnly: true}
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let camera = OrbitCamera{distance: 1.5, sceneRadius: 2}
+    var settings = cpuRenderSettings()
+    settings.exposure = {1}
+    settings.environmentIntensity = 0
+    settings.autoExposure = {enabled: true, localStrength: 0, adaptationSpeed: 2}
+    settings.volumetricFog = {enabled: true, density: 0.1, wind: {2, 0, 0}, temporalBlend: 1, slices: 16}
+    let first  = expect gpu.createTarget({width: 32, height: 32})
+    let second = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(second)
+    defer gpu.destroyTarget(first)
+    var moving: RenderViewTiming
+    let stopped: RenderViewTiming = {}
+    var views: [2] RenderView = [
+        {view: renderer.createView(), camera, target: first, settings, timing: ref moving},
+        {view: renderer.createView(), camera, target: second, settings, timing: ref stopped}]
+    expect renderer.renderViews(ref world, views)
+
+    let adapted = unwrap renderer.stateOf(views[0].view)
+    let frozen  = unwrap renderer.stateOf(views[1].view)
+    let before  = readFloats(gpu, adapted.post.exposure, 0, 4)[0]
+    Swag.require(Math.abs(before - readFloats(gpu, frozen.post.exposure, 0, 4)[0]) < 0.001)
+    Swag.require(adapted.screenSpace.fogClock.isRunning() and frozen.screenSpace.fogClock.isRunning())
+
+    moving.displaySeconds = 0.25
+    views[0].settings.autoExposure.compensation = 1
+    views[1].settings.autoExposure.compensation = 1
+    expect renderer.renderViews(ref world, views)
+    let changed = readFloats(gpu, adapted.post.exposure, 0, 4)[0]
+    let same    = readFloats(gpu, frozen.post.exposure, 0, 4)[0]
+    Swag.require(Math.abs(changed - (before - (1 - Math.exp(-0.5_f32)))) < 0.002)
+    Swag.require(same == before)
+    Swag.require(adapted.screenSpace.fogDrift.x == 0 and frozen.screenSpace.fogDrift.x == 0)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}

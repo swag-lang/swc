@@ -9,7 +9,7 @@ model, asset import, the renderer, and the GPU abstraction under them.
 | --- | --- |
 | [Animation and crowds](std.prism.animation.md) | Clip playback, bulk movement, locomotion, CPU and GPU poses, skinning and morph targets. |
 | [Sky, atmosphere and clouds](std.prism.atmosphere.md) | Solar lighting, atmospheric scattering, aerial perspective and weather. |
-| [Frame graph and game engine integration](std.prism.frame.md) | Host ownership, task scheduling, command recording, graph compilation and cache locality. |
+| [Frame graph and game engine integration](std.prism.frame.md) | RenderWorld, entity synchronization, host ownership, task scheduling, command recording, graph compilation and cache locality. |
 | [Virtualized geometry](std.prism.geometry.md) | Prism’s Nanite-like geometry path, with GPU culling, clusters, the visibility buffer and hierarchical LOD. |
 | [Global illumination](std.prism.gi.md) | Indirect lighting, probes, radiance caches, reflected light, emissive sampling and signal reconstruction. |
 | [Graphics backend and GPU abstraction](std.prism.gpu.md) | Device capabilities, shared queues, resource lifetime, native execution and presentation. |

@@ -9,6 +9,7 @@ struct StreamingScheduler
 {
     executor:       Swag.Executor
     files:          Streaming.FileSource
+    stagingBudget:  Streaming.StagingBudget
     profileCapture: maybe *ProfileSnapshot
     memoryWork:     Swag.Work
     heaps:          DeviceMemory

@@ -76,10 +76,14 @@ impl MotionBlur
         let width     = frame.outputWidth
         let height    = frame.outputHeight
         let jitter    = frame.antiAliasing or frame.temporalUpscaling ? frame.jitter * 0.5 : Vector2{}
+        // A 180-degree shutter spans a quarter of the frame-to-frame travel on either side.
+        // Cover five percent of the long edge up to 4K, with the original budget at small sizes.
+        let maxRadius = Math.clamp(cast(f32, Math.max(width, height)) / 80, 20, 48)
         let constants = Push{
             size: [cast(s32, width), cast(s32, height), cast(s32, frame.width), cast(s32, frame.height)],
             mapping: [1.0 / cast(f32, width), 1.0 / cast(f32, height), jitter.x, jitter.y],
             halfShutter: Math.min(shutterAngle, 360) / 720,
+            maxRadius: maxRadius, tileRings: maxRadius > 32 ? 3 : 2,
             view: view, linearSampler: sampler}
 
         // A workgroup covers a 16 by 16 output tile, four pixels per lane.

@@ -10,6 +10,7 @@ private struct ViewFrameRecord
     frame:            Pixel.Image
     picking:          PickingBuffer
     mirrored:         bool
+    pickRegion:       ViewPickRegion
     failure:          String
     drawnMeshRegions: u32
     resolution:       ViewResolution
@@ -18,7 +19,67 @@ private struct ViewFrameRecord
     hasStats:         bool
 }
 
-#assert(TargetReadback.Slots <= Gpu.VulkanFrameNotifier.MaxSlots)
+// Owns one queued pick copy and the metadata to publish when it retires.
+internal struct ViewPickCopy
+{
+    readback: PickReadback
+    serial:   u64
+    result:   ViewPick
+}
+
+internal impl ViewPickCopy
+{
+    mtd const pending()->bool => .readback.ticket.isValid()
+
+    mtd offer(view: *View, serial: u64, result: ViewPick)
+    {
+        if .pending()
+        {
+            .serial = serial
+            .result = result
+        }
+        else
+        {
+            view.publishPick(serial, result)
+        }
+    }
+
+    mtd cancel()
+    {
+        .result.available = false
+        .result.inBounds  = false
+    }
+
+    mtd publish(view: *View, device: IDevice)
+    {
+        defer
+        {
+            .readback.ticket = {}
+            view.publishPick(.serial, .result)
+        }
+
+        if .result.available
+        {
+            .result.surface = catch .readback.read(device)
+            {
+                .cancel()
+                return
+            }
+
+            .result.hit = .result.surface.isValid()
+        }
+    }
+
+    mtd release(device: IDevice)
+    {
+        catch device.wait(.readback.ticket)
+        device.destroyBuffer(.readback.buffer)
+        .readback.ticket = {}
+        .readback.buffer = {}
+    }
+}
+
+#assert(TargetReadback.Slots < Gpu.VulkanFrameNotifier.MaxSlots)
 
 // What the thread of a [[Prism.View]] publishes after each frame, and the frames it keeps for
 // picks.
@@ -192,8 +253,9 @@ internal impl ViewPublisher
             }
 
             let rendered = ref .recent[.latest]
-            rendered.request  = record.request
-            rendered.mirrored = record.mirrored
+            rendered.request    = record.request
+            rendered.mirrored   = record.mirrored
+            rendered.pickRegion = record.pickRegion
             rendered.players.clear()
             rendered.players.add(record.players.toSlice())
         }
@@ -222,6 +284,7 @@ private struct ViewPendingFrame
     players:       Array!{AnimationPlayer}
     picking:       PickingBuffer
     mirrored:      bool
+    pickRegion:    ViewPickRegion
     worldHandoffs: u64
     target:        TargetHandle     // Target read back once complete.
     readback:      bool             // Whether the frame is read back from `target`.
@@ -261,6 +324,7 @@ internal impl ViewOutput
         frame.players.add(players)
         frame.picking       = {}
         frame.mirrored      = mirrored
+        frame.pickRegion    = {}
         frame.worldHandoffs = 0
         frame.target        = target
         frame.readback      = false
@@ -294,6 +358,7 @@ internal impl ViewOutput
             .players.add(frame.players.toSlice())
             .picking          = #move frame.picking
             .mirrored         = frame.mirrored
+            .pickRegion       = frame.pickRegion
             .failure          = failure
             .drawnMeshRegions = .failure.isEmpty() ? renderer.drawnRegions : 0
             .resolution       = resolutionOf(renderer, .request.width, .request.height)
@@ -379,7 +444,7 @@ internal func pickRenderedFrame(renderer: *Renderer,
                                 animated: bool,
                                 rendered: *const RenderedViewFrame,
                                 pick: PickRequest,
-                                region: PassRegion = {})->ViewPick
+                                readback: *PickReadback)->ViewPick
     where ends worlds.pose.players
 {
     let request = ref rendered.request
@@ -396,9 +461,11 @@ internal func pickRenderedFrame(renderer: *Renderer,
     }
 
     result.available = world != null
-    result.inBounds  = result.available and pick.x < request.width and pick.y < request.height
+    result.inBounds  = result.available and not rendered.pickRegion.noCamera and
+                       pick.x < request.width and pick.y < request.height
 
     // A split frame answers in the pane of its camera only, as a frame of the size of that pane.
+    let region = rendered.pickRegion.camera
     var x      = pick.x
     var y      = pick.y
     var width  = request.width
@@ -430,19 +497,12 @@ internal func pickRenderedFrame(renderer: *Renderer,
     }
 
     renderer.settings = request.settings
-    result.surface    = catch renderer.pickPixel(unwrap world,
-                                                 request.camera,
-                                                 width,
-                                                 height,
-                                                 x,
-                                                 y)
+    catch renderer.beginPickPixel(unwrap world, request.camera, width, height, x, y, readback)
     {
         result.available = false
         result.inBounds  = false
-        return result
     }
 
-    result.hit = result.surface.isValid()
     return result
 }
 

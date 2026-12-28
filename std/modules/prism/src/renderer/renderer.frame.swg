@@ -80,28 +80,72 @@ impl Renderer
                              generations: world.generations, lifetime: world.lifetime, inverseViewProjection: projection.inverted()}
     }
 
-    // Renders just the tile containing an in-bounds output pixel. The tile origin is aligned to
-    // the level-of-detail dither, and the crop preserves the full-size projection's depth.
-    internal mtd pickPixel(world: *const RenderWorld, camera: OrbitCamera, width, height, x, y: u32)->PickingHit fail
+    // Crops the unjittered view to the tile containing one output pixel. The tile origin
+    // stays aligned to the level-of-detail dither, and the crop preserves depth.
+    private func pickTile(camera: OrbitCamera, width, height, x, y: u32)->PickTile
     {
         let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, width) / height))
-        const TileSize = 8_u32
         let row    = height - y - 1
-        let left   = x / TileSize * TileSize
-        let bottom = row / TileSize * TileSize
-        var crop   = Matrix4x4.createScale({cast(f32, width) / TileSize, cast(f32, height) / TileSize, 1})
-        crop.m[3, 0] = (cast(f32, width) - 2 * cast(f32, left)) / TileSize - 1
-        crop.m[3, 1] = (cast(f32, height) - 2 * cast(f32, bottom)) / TileSize - 1
-        let tileProjection = projection.multiplied(crop)
-        let texels         = try .readSurfacePixels(world, camera, tileProjection, TileSize, TileSize, width, height)
+        let left   = x / PickTileSize * PickTileSize
+        let bottom = row / PickTileSize * PickTileSize
+        var crop   = Matrix4x4.createScale({cast(f32, width) / PickTileSize, cast(f32, height) / PickTileSize, 1})
+        crop.m[3, 0] = (cast(f32, width) - 2 * cast(f32, left)) / PickTileSize - 1
+        crop.m[3, 1] = (cast(f32, height) - 2 * cast(f32, bottom)) / PickTileSize - 1
+        let offset = ((row - bottom) * PickTileSize + x - left) * 4 * #sizeof(f32)
+        return {projection.multiplied(crop), projection.inverted(), offset}
+    }
+
+    // Renders the tile containing an in-bounds output pixel and waits for its result.
+    internal mtd pickPixel(world: *const RenderWorld, camera: OrbitCamera, width, height, x, y: u32)->PickingHit fail
+    {
+        let tile   = pickTile(camera, width, height, x, y)
+        let texels = try .readSurfacePixels(world, camera, tile.projection, PickTileSize, PickTileSize, width, height)
         if texels.isEmpty()
         {
             return {}
         }
 
-        let index = ((row - bottom) * TileSize + x - left) * 4
-        let pixel = cast([*] const f32, texels.storage()) + index
-        return decodePickingHit(pixel, x, y, width, height, world.generations.toSlice(), world.lifetime, projection.inverted())
+        let pixel = cast([*] const f32, texels.storage() + tile.byteOffset)
+        return decodePickingHit(pixel, x, y, width, height, world.generations.toSlice(), world.lifetime, tile.inverse)
+    }
+
+    // Queues a tile and its copy. The owner maps the buffer after observing the copy ticket.
+    internal mtd beginPickPixel(world: *const RenderWorld, camera: OrbitCamera, width, height, x, y: u32, readback: *PickReadback) fail
+    {
+        Swag.assert(not readback.ticket.isValid(), "finish the previous pick before copying into its buffer")
+        let tile = pickTile(camera, width, height, x, y)
+        let draw = try .submitSurfacePixels(world, camera, tile.projection, PickTileSize, PickTileSize, width, height)
+        if not draw.isValid()
+        {
+            return
+        }
+
+        .frames.track(draw)
+        if not readback.buffer.isValid()
+        {
+            readback.buffer = try .device.createBuffer({size: PickReadback.Bytes, usage: .CopyDest, memory: .Readback}, [])
+        }
+
+        readback.inverse    = tile.inverse
+        readback.byteOffset = tile.byteOffset
+        readback.lifetime   = world.lifetime
+        readback.x        = x
+        readback.y        = y
+        readback.width    = width
+        readback.height   = height
+        readback.generations.clear()
+        for item in .recordedDraws.items
+        {
+            readback.generations[item.instance] = world.generations[item.instance]
+        }
+
+        for mark in .pickingMarks
+        {
+            readback.generations[mark.instance] = world.generations[mark.instance]
+        }
+
+        readback.ticket = try .device.copyTargetToBuffer(.pickingTarget, readback.buffer, 0)
+        .frames.track(readback.ticket)
     }
 
     // Reads depth, shading normal and albedo without applying the view's lighting or tone mapping.
@@ -112,6 +156,18 @@ impl Renderer
     }
 
     private mtd readSurfacePixels(world: *const RenderWorld, camera: OrbitCamera, projection: Matrix4x4, targetWidth, targetHeight, viewWidth, viewHeight: u32, capture = false)->Array!{u8} fail
+    {
+        let draw = try .submitSurfacePixels(world, camera, projection, targetWidth, targetHeight, viewWidth, viewHeight, capture)
+        if not draw.isValid()
+        {
+            return {}
+        }
+
+        var readback = try .device.readTargetTexels(.pickingTarget)
+        return #move readback.bytes
+    }
+
+    private mtd submitSurfacePixels(world: *const RenderWorld, camera: OrbitCamera, projection: Matrix4x4, targetWidth, targetHeight, viewWidth, viewHeight: u32, capture = false)->SubmitTicket fail
     {
         .finishFrames()
         .drawItems.clear()
@@ -188,9 +244,7 @@ impl Renderer
         commands.barriers([color, depth])
         pass.recordTarget(.pickingTarget, ref commands, recordEntry.index)
         let lists: [1] *const CommandList = [ref commands]
-        discard try .device.submit(SubmitDesc{lists: lists})
-        var readback = try .device.readTargetTexels(.pickingTarget)
-        return #move readback.bytes
+        return try .device.submit(SubmitDesc{lists: lists})
     }
 
     // Waits for the frames of the renderer's own view still in flight, oldest first, and tells

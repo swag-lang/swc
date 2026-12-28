@@ -1430,3 +1430,47 @@ private impl Renderer
         Swag.require(load.cluster == ColdPages + index and pages[load.cluster].wanted)
     }
 }
+
+// The retirement cursor continues through old work even when fresh frames keep arriving.
+#test
+{
+    const Pages = 640_u32
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    let streaming = MeshStreaming.create(null, false)
+    defer Memory.delete(streaming)
+    var planner: MeshPlanner
+    streaming.planner = ref planner
+    defer streaming.planner = null
+    streaming.meshes.resize(1)
+    streaming.untimed   = true
+    streaming.retention = 1
+    let mesh = ref streaming.meshes[0]
+    mesh.clusters.clusters.resize(Pages)
+    let pages = mesh.clusters.clusters.toSlice()
+    for ref page, index in pages
+    {
+        page.request = streaming.loader.request({decode: func(_: *Streaming.DecodeContext) {}})
+        streaming.addClusterDemand([MeshClusterDemand{0, cast(u32, index), 1}])
+    }
+
+    streaming.resetClusterDemand()
+    renderer.keepPreviousClusters(streaming)
+    Swag.require(streaming.retirementPending and streaming.nextRetiring == 32)
+    Swag.require(not pages[31].holdsResources() and pages[32].holdsResources())
+
+    for _ in 24
+    {
+        streaming.resetClusterDemand()
+        streaming.addClusterDemand([MeshClusterDemand{0, Pages - 1, 1}])
+        renderer.keepPreviousClusters(streaming)
+    }
+
+    Swag.require(not streaming.retirementPending)
+    for page, index in pages
+    {
+        Swag.require(not page.queuedPrevious and page.holdsResources() == (index == Pages - 1))
+    }
+
+    Swag.require(streaming.clusterDemand.count == 1 and streaming.clusterDemand[0].cluster == Pages - 1)
+}

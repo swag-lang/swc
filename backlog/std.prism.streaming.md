@@ -1498,12 +1498,14 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   With a fixed 64 KiB budget and 262,144 cold candidates, the median reset
   and previous-demand time fell from 6.04 to 2.70 ms across 40 warmed
   samples. Candidate capture still took 4.59 ms on the device thread.
-- Next: measure retirement with a large live working set, then bound it
-  and the remaining candidate capture. Hold the resident budget fixed while raising the
-  demanded page count. Time capture and previous-demand
-  processing separately from sorting and uploads. Hand off
-  an immutable demand batch or capture it in bounded slices
-  while retaining its generation and retirement state.
+  Previous live demand now resumes in batches of up to 256 pages, with at
+  most 32 releases per pass. Across 40 warmed samples with 262,144 live
+  pages held for retention, median time per pass fell from 10.50 ms to
+  12 microseconds. The batch reset in the live test took 3.31 ms.
+- Next: bound the reset and candidate capture. Hold the resident budget
+  fixed while raising the demanded page count. Hand off an immutable
+  demand batch or capture it in bounded slices while retaining its
+  generation and retirement state.
 - Done when: device preparation stops within its admission
   window under dense cuts, ready bases keep progressing and
   applying the resulting plan preserves priority and residency.
@@ -1878,8 +1880,19 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   retain ready deliveries. Test two renderers with different cook limits. Trace process
   reservations, loader arenas, working arrays, mapped ranges and retained source files.
 - Evidence: Cook limits estimated work across participants to the smallest configured
-  allowance and sampled host headroom. Mesh and image loaders each default to a separate
-  256 MiB staging allowance. These are limits on distinct operations.
+  allowance and sampled host headroom. Each GPU streaming scheduler now shares
+  a 256 MiB staging allowance across its mesh and image loaders.
+- Progress: two 64 MiB staging reservations and a 96 MiB cook held 224 MiB
+  concurrently in a native replay. Inactive mesh and image loaders now release
+  free staging immediately and return borrowed blocks when cancellation completes.
+  The replay's reusable staging fell from 128 MiB to zero after release, and RSS
+  fell from 301,596 to 203,284 KiB. A Vulkan world-unload regression frees the
+  10,551,296 image staging bytes formerly retained. With a 64 MiB staging
+  allowance shared between the two loaders, the same native replay held
+  160 MiB concurrently and sampled 236,024 KiB RSS. A denied Vulkan
+  texture allocation still lets the mesh base become resident and the
+  texture resumes once memory is available. Cook and other renderers
+  still have independent admission.
 - Done when: Enforce a declared shared admission policy with bounded progress for a single
   oversized request. Report private committed bytes, RSS or PSS, page faults and admission
   wait p99 under pressure. Release one consumer mid-decode and verify no deadlock, double

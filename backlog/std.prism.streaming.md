@@ -2274,9 +2274,11 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Evidence: retaining the change log through growth and preallocating the CPU mirrors reduced
   the paired arrival p95 from 74.82 ms to 20.50 ms. The median arrival with log growth fell
   from 50.99 ms to 2.29 ms.
-- Next: avoid taking a hierarchy snapshot at the start of a dense burst and measure the
-  remaining preparation peaks against 18 ms. Measure fallback culling, GPU handoff and
-  residency on a camera teleport on a physical GPU.
+- Evidence: waiting for a quiet update before taking the hierarchy snapshot and parallelizing
+  draw record preparation brought the paired arrival p95 from 40.90 ms to 20.55 ms.
+  The median first arrival fell from 16.70 to 3.58 ms.
+- Next: separate on-CPU work from scheduling delay in the remaining outliers against 18 ms.
+  Measure fallback culling, GPU handoff and residency on a camera teleport on a physical GPU.
 - Done when: a burst, reversal, cancellation and teleport respect the configured preparation
   budget per frame, never expose a partial cell or a hole, and release all abandoned handles.
   Report activation p95/p99, time to visibility and peak overlapping bytes before and after.

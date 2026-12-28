@@ -239,6 +239,14 @@ Both variants peaked at 193 MiB of reserved device memory. The software GPU
 instance culling pass still took 25.58 ms at the median in the second variant.
 The draw-table job and the GPU pass are timed separately.
 
+The next four-pair replay waited for a quiet update before taking a hierarchy
+snapshot after a dense edit to a published tree. Preparing new draw records
+also used parallel blocks from 8192 new slots when workers were available.
+The first arrival's median upload fell from 16.70 ms to 3.58 ms. Across all
+arrivals the paired p50 / p95 changed from 12.50 / 40.90 ms to 5.26 / 20.55 ms.
+The tree was published two frames after retirement in each updated run.
+Peak sampled device memory stayed at 81.3 MiB used and 193 MiB reserved.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus

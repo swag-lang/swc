@@ -340,6 +340,46 @@ func solidCapture(r, g, b: u8)->ReflectionCube
     return result
 }
 
+// A denied cube leaves its placements on the ambient fallback. Other captures stay in use,
+// including when multiple placements refer to the denied cube.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var scene: Scene
+    scene.reflectionCubes.add(solidCapture(255, 0, 0))
+    scene.reflectionCubes.add(solidCapture(0, 255, 0))
+    let box = Bounds{min: {-2, -2, -2}, max: {2, 2, 2}}
+    scene.reflectionCaptures.add([{cube: 0, influence: box}, {cube: 1, influence: box}, {cube: 0, influence: box}])
+
+    device.textureDenials = 1
+    expect renderer.upload(ref scene)
+    let table = ref renderer.reflectionCaptureTable
+    Swag.require(not table.cubes[0].texture.isValid() and table.cubes[1].entry.isValid())
+    Swag.require(table.bytes == 24 and table.buffer.descriptor.isValid())
+    let rows = cast([*] const Vector4, device.contents[table.buffer.buffer.id - 1].toSlice().buffer)
+    Swag.require(cast #bit(u32, rows[3].y) == 1, "the table references placements of a cube that failed to upload")
+
+    expect renderer.upload(ref scene)
+    Swag.require(table.cubes[0].entry.isValid() and table.cubes[1].entry.isValid() and table.bytes == 48)
+    let restored = cast([*] const Vector4, device.contents[table.buffer.buffer.id - 1].toSlice().buffer)
+    Swag.require(cast #bit(u32, restored[3].y) == 3)
+
+    var refusedTable: ReflectionCaptureTable
+    defer refusedTable.release(gpu)
+    device.bufferBudgetDenial = true
+    device.bufferQuota = 0
+    expect refusedTable.upload(ref renderer, ref scene)
+    Swag.require(not refusedTable.buffer.descriptor.isValid() and refusedTable.cubes.isEmpty() and refusedTable.bytes == 0)
+    device.bufferQuota = Swag.U32.Max
+
+    var thumbnail = expect Renderer.create(gpu, {mode: .Thumbnail, cook: {enabled: false}})
+    device.textureDenials = 1
+    requireError(try thumbnail.upload(ref scene), GpuMemoryBudgetError)
+    Swag.require(not thumbnail.reflectionCaptureTable.buffer.descriptor.isValid())
+}
+
 func twoColorCapture(size: u32)->ReflectionCube
 {
     var result = ReflectionCube{size, format: .Rgba8}

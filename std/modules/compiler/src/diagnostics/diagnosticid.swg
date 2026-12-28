@@ -358,6 +358,7 @@ enum DiagnosticId: u16
     SemaNoteOverloadCandidateFailed
     SemaNoteParameterDeclaredHere
     SemaErrNotSupported
+    SemaErrParallelGpu
     SemaErrShaderRefused
     SemaErrShaderNotNamed
     SemaErrShaderAttributeMoved
@@ -1064,6 +1065,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteOverloadCandidateFailed,             "sema_note_overload_candidate_failed",               .Note,    "candidate '{sym}' stops here: {what}"},
     {.SemaNoteParameterDeclaredHere,               "sema_note_parameter_declared_here",                 .Note,    "parameter '{param}' of '{sym}' is declared here"},
     {.SemaErrNotSupported,                         "sema_err_not_supported",                            .Error,   "{what} is not supported yet by this compiler"},
+    {.SemaErrParallelGpu,                          "sema_err_parallel_gpu",                             .Error,   "'parallel for #gpu' needs {what}"},
     {.SemaErrShaderRefused,                        "sema_err_shader_refused",                           .Error,   "a shader cannot have {what}"},
     {.SemaErrShaderAttributeMoved,                 "sema_err_shader_attribute_moved",                   .Error,   "'{sym}' is no longer an attribute; [help] write '{what}' instead"},
     {.SemaErrShaderNotNamed,                       "sema_err_shader_not_named",                         .Error,   "'Swag.shaderOf' needs the name of a function that has a shader stage attribute"},

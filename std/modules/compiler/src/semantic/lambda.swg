@@ -47,7 +47,7 @@ func resultNodeOf(program: *const Program, info: FunctionInfo)->NodeId
 }
 
 // Evaluates `func(x) => x + 1`, whose parameters and result can come from the expected type.
-func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
+func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, capture: maybe *Operand = null)->Operand
 {
     let program   = body.program
     let tree      = body.tree()
@@ -65,6 +65,12 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
     if isClosure and not gatherCaptures(body, tree.childList(node, Slot.ClosureExpr.Captures), flags & NodeFlag.FuncParallelBody != 0, ref captures, ref values)
     {
         return Operand.error()
+    }
+
+    // Give device lowering the original place, never a second evaluation of a capture expression.
+    if capture != null and captures.count == 1 and captures[0].isAddress and not captures[0].isLent
+    {
+        deref capture = values[0]
     }
 
     let isMoved  = hasMoved(tree, node)

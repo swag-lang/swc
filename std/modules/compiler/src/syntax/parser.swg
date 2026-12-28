@@ -4730,6 +4730,7 @@ private impl SyntaxParser
         let token    = .consume()
         let forToken = .expectToken(.KwdFor, .ParserErrExpectedTokenBefore)
         let forceCpu = .accept(.CompilerCpu)
+        let forceGpu = not forceCpu and .accept(.CompilerGpu)
         var captures = 0_u32
         if .kind == .SymPipe
         {
@@ -4761,6 +4762,10 @@ private impl SyntaxParser
         if forceCpu
         {
             flags |= NodeFlag.ParallelCpu
+        }
+        else if forceGpu
+        {
+            flags |= NodeFlag.ParallelGpu
         }
 
         var low: NodeId

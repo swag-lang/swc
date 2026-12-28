@@ -39,7 +39,27 @@ func lowerParallelFor(body: *Body, node: NodeId)
     let lowNode    = tree.child(node, Slot.ParallelForStmt.Low)
     let low        = lowNode == 0 ? Operand.constant(Native.U64, 0) : bound(body, lowNode)
     var high       = bound(body, tree.child(node, Slot.ParallelForStmt.High))
-    let closure    = evaluateValue(body, tree.child(node, Slot.ParallelForStmt.Closure))
+    let lambda     = tree.child(node, Slot.ParallelForStmt.Closure)
+    if flags & NodeFlag.ParallelGpu != 0
+    {
+        if not isFallible
+        {
+            discard body.rejectToken(.SemaErrFallibleCallRequiresHandler, node, {"sym", "parallel for #gpu"})
+            return
+        }
+
+        // Check the ordinary body even though the device runs a specialized kernel.
+        var capture: Operand
+        let closure = evaluateLambda(body, lambda, Native.Invalid, ref capture)
+        if not low.isError() and not high.isError() and not closure.isError()
+        {
+            lowerDeviceRange(body, node, lambda, low, high, capture)
+        }
+
+        return
+    }
+
+    let closure = evaluateValue(body, lambda)
     if low.isError() or high.isError() or closure.isError()
     {
         return

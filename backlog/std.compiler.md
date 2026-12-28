@@ -1109,10 +1109,10 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.133 — Compile an independent parallel loop to native code and SPIR-V
 
 - Tags: #feature #test #safety #concurrency #gpu #language #compiler
-- Next: Start in std/modules/compiler/src/syntax/parser.swg at parseParallelFor and semantic/parallel.swg
-  at lowerParallelFor. Retain the per-iteration body, capture list and domain before lowering to a range
-  closure. Implement the modifiers and failure contract of language.parallelism.019. Start with a
-  captured u32 array filled with 100 + 3*i.
+- Next: Replace the fixed affine matcher in semantic/parallelgpu.swg with a generated shader for
+  restricted per-iteration bodies. Begin with typed scalar expressions and one contiguous array
+  written at the current index. Reuse the optional provider and the focused bounds and failure
+  tests. Keep the CPU closure and specialize the reachable body to SPIR-V.
 - Reuse native range scheduling and backend/spirv. Evaluate bounds and captures once. Classify
   specialized calls, mutable aliases and effects. Admit contiguous scalar and vector arrays, immutable
   scalar captures and disjoint indexed updates. Prove or guard overlapping byte ranges with checked

@@ -67,6 +67,49 @@ The placement spelling also works with the fallible forms.
 }
 
 /**
+# Requesting GPU Execution
+
+'parallel for #gpu' waits for a hardware device to finish. Handle a possible
+failure with 'try', 'catch', 'expect' or 'assume'. An empty range always
+succeeds without opening a device.
+
+The compiler currently recognizes a single assignment to a fixed array of
+'u32' captured by reference. Write 'a[i] = 100 + 3 * cast(u32, i)' with any
+two unsigned integer literals that fit in 'u32'. Use the same loop index for
+the destination and the cast. The index is absolute, even when the range
+starts above zero. Other loop bodies receive a compile error.
+
+Linking the 'Gpu' module installs a hardware provider. A program without it
+can still compile and handle 'Swag.ParallelComputeUnavailable'. A range
+outside the array or a result that exceeds 'u32' reports
+'Swag.ParallelComputeRangeError'. Device errors propagate to the caller.
+The unqualified loop and '#cpu' both keep their CPU behavior.
+
+This example runs without the provider. The caller chooses to retry on
+the CPU when the provider is absent.
+*/
+#test
+{
+    var values: [8] u32
+    expect parallel for #gpu |ref values| i in 0 { values[i] = 100 + 3 * cast(u32, i) }
+    catch parallel for #gpu |ref values| i in 2 to 6
+    {
+        values[i] = 100 + 3 * cast(u32, i)
+    }
+        as error
+    {
+        Swag.require(error is Swag.ParallelComputeUnavailable)
+        parallel for #cpu |ref values| i in 2 to 6
+        {
+            values[i] = 100 + 3 * cast(u32, i)
+        }
+    }
+
+    Swag.require(values[1] == 0 and values[2] == 106)
+    Swag.require(values[6] == 118 and values[7] == 0)
+}
+
+/**
 # Capturing the Surrounding Scope
 
 'ref name' captures the variable itself, so the body reads and writes the

@@ -42,6 +42,35 @@ Start with the [device contract](../../../std/modules/gpu/help/01-device-contrac
 [standalone compute example](../../../examples/scripts/gpu-compute.swgs), or the
 [Canvas shader showcase](../../../examples/scripts/shaders.swgs).
 
+## Windowless compute
+
+[ComputeContext](../../../std/modules/gpu/src/computecontext.swg) records a named compute function
+against a borrowed device. The compiler checks the declared push constants. A standalone overload
+stages one buffer, records the dispatch and copies the result to the host after completion.
+[The typed example](../../../examples/scripts/gpu-compute-typed.swgs) uses SoftGpu by default
+and accepts `hardware` to require a physical adapter.
+
+The [CPU loop](../../../examples/scripts/parallel-compute.swgs) runs without importing Gpu.
+The [explicit GPU loop](../../../examples/scripts/parallel-compute-gpu.swgs) uses the current
+affine fill subset of `parallel for #gpu`. It links Gpu to supply the optional hardware provider.
+Hardware startup remains lazy. A missing provider or device fails the forced operation before it
+changes the destination.
+
+Compare soft and physical execution separately. Use the checkout's Release compiler from the
+repository root. These commands exercise Fluid and all six scenes offscreen, the explicit
+parallel loop on hardware, and the Pixel compute fixtures.
+
+```text
+swc test -f examples/scripts/shaders.swgs -bc release -e native
+python tools/tool.py std test gpu -bc release --test-tag integration.compute.parallel.hardware
+python tools/tool.py std test pixel -bc release --test-tag integration.image.compute.hardware
+```
+
+Set `SWAG_TEST_FLUID_VULKAN=1` for the first command to require a physical adapter and enable
+validation. Set `SWAG_TEST_FLUID_TRACE=1` to print the pressure dispatches, barriers, copies and
+waits. The [image compute benchmark](../../../bench/image-compute-benchmark/README.md) measures
+through completion and host visibility.
+
 ## Validation
 
 Linux window integration uses Xvfb with lavapipe and the Khronos validation layer. It exercises

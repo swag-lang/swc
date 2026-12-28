@@ -9,7 +9,7 @@ struct ScreenVertex
 }
 
 // Returns a corner of one triangle that covers the whole viewport, from the index of the vertex alone.
-private func screenCorner(depth: f32)->ScreenVertex
+func screenCorner(depth: f32)->ScreenVertex
 {
     let index = Swag.Shader.vertexIndex()
     return {position: [cast(f32, (index << 1) & 2) * 2 - 1, cast(f32, index & 2) * 2 - 1, depth, 1]}

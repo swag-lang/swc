@@ -664,9 +664,15 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   colored edges and exported cutouts reimported over two backgrounds. Trace premultiplication and
   transfer through tone mapping, bloom, LUT and readback. Toggle identical markers in output and
   screen overlays.
-- Evidence: presentScene blends the encoded background and foreground. Fifty percent white on opaque
-  black gives about 128 in 8-bit display space versus 188 after linear composition and sRGB
-  encoding.
+- Progress: presentScene composites partial coverage over opaque clear colors in linear display light.
+  The output triangle decodes the clear color per vertex. A fullscreen shader test checks that
+  fifty percent white over black gives 188 out of 255 instead of 128 and exercises transparent clear
+  colors as a control. On a 960 × 540 translucent leaf, mean absolute RGB error against the same
+  scene with an opaque mesh backdrop of the same color falls from 45.29 to 0.02 codes (126,465 leaf
+  pixels). The transparent clear-color capture matches before and after.
+  In 24 timed frames per version at 1080p on lavapipe, median output time was 12.10 to 12.16 ms on
+  the leaf and 16.12 to 16.87 ms with an additional fullscreen translucent pane. Whole frames
+  took 44.97 to 44.09 ms and 75.05 to 75.59 ms, respectively.
 - Done when: Document the contract for display, screenshots and transparent export. Assert expected
   alpha and edge values at zero, partial and full coverage. Check that overlays intended as UI do
   not contaminate metering, bloom or HDR scene luminance.

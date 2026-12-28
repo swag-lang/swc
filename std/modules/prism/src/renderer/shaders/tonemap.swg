@@ -230,9 +230,25 @@ private func triangularNoise(p: U32x2, phase: u32)->f32
     return (cast(f32, h & 0xFFFF) + cast(f32, h >> 16)) / 65535 - 1
 }
 
+// Carries the clear color's linear light across the output triangle.
+struct OutputVertex
+{
+    #[Swag.Shader.Position]
+    position: F32x4
+    #[Swag.Shader.Flat(0)]
+    backgroundLight: F32x3
+}
+
+// The clear color is uniform, so decode it once per vertex.
+#[Swag.Shader.Vertex]
+func coverOutput(push: TonemapPush)->OutputVertex
+{
+    return {screenCorner(0).position, decodeSrgb(push.background.xyz)}
+}
+
 // Turns the resolved scene color into what the display shows: exposure, bloom, grading, tone curve, sRGB encoding and dither.
 #[Swag.Shader.Fragment]
-func presentScene(given: TonemapPush)->F32x4
+func presentScene(vertex: OutputVertex, given: TonemapPush)->F32x4
 {
     let push         = ref given
     let place        = Swag.Shader.fragmentPosition().xy
@@ -250,15 +266,21 @@ func presentScene(given: TonemapPush)->F32x4
         transmission = cosSquared * cosSquared
     }
 
-    let scale  = push.exposure != 0 ? bufferAt!{F32x4}(push.exposure)[0].y : 1.0_f32
+    let scale       = push.exposure != 0 ? bufferAt!{F32x4}(push.exposure)[0].y : 1.0_f32
+    let blendLinear = covered > 0 and covered < 1 and push.background.w == 1
     var glow: F32x3
+    var backgroundLight = vertex.backgroundLight
     var behind = push.background.xyz
     if push.bloom != 0
     {
         glow = bloomAt(push, place, outputSize) / cast(f32, push.bloomLevels) * push.post.x
         if covered < 1
         {
-            behind = encodeSrgb(saturate(decodeSrgb(behind) + toneMap(push, glow * scale * transmission)))
+            backgroundLight = saturate(backgroundLight + toneMap(push, glow * scale * transmission))
+            if not blendLinear
+            {
+                behind = encodeSrgb(backgroundLight)
+            }
         }
     }
 
@@ -314,8 +336,16 @@ func presentScene(given: TonemapPush)->F32x4
         color = color * (1 - push.post.x) + glow
     }
 
-    // Edges blend with the background in display space, as the background is a display color.
-    var display     = encodeSrgb(saturate(toneMap(push, color * scale * localScale * transmission)))
+    let grainAmount = (push.toneAndGrain >> 8) & 255
+    let displayEffects = push.lutTexture != 0 or grainAmount != 0
+    var linear = saturate(toneMap(push, color * scale * localScale * transmission))
+    // Coverage mixes light even when the clear color was given in display coordinates.
+    if blendLinear and not displayEffects
+    {
+        linear = mix(backgroundLight, linear, covered)
+    }
+
+    var display = encodeSrgb(linear)
     if push.lutTexture != 0
     {
         let cube   = Swag.Shader.texture3D(TableSet, TextureTable, push.lutTexture)
@@ -327,8 +357,7 @@ func presentScene(given: TonemapPush)->F32x4
         display = mix(display, saturate(look), weight)
     }
 
-    let pixel       = cast(U32x2, place)
-    let grainAmount = (push.toneAndGrain >> 8) & 255
+    let pixel = cast(U32x2, place)
     if grainAmount != 0
     {
         // Keep the grain strongest in the midtones and fade it to zero at black and white.
@@ -338,8 +367,17 @@ func presentScene(given: TonemapPush)->F32x4
         display = saturate(display + triangularNoise(pixel, phase) * amplitude)
     }
 
-    let mode    = push.effects & 3
-    let dither  = mode == 1 ? 1.0_f32 / 255 : (mode == 2 ? 1.0_f32 / 1023 : 0)
-    let shown   = mix(behind, display, covered) + triangularNoise(pixel, 0) * dither
-    return withAlpha(saturate(shown), mix(push.background.w, 1.0_f32, covered))
+    if blendLinear and displayEffects
+    {
+        display = encodeSrgb(mix(backgroundLight, decodeSrgb(display), covered))
+    }
+    else if covered < 1 and not blendLinear
+    {
+        display = mix(behind, display, covered)
+    }
+
+    let mode   = push.effects & 3
+    let dither = mode == 1 ? 1.0_f32 / 255 : (mode == 2 ? 1.0_f32 / 1023 : 0)
+    display += triangularNoise(pixel, 0) * dither
+    return withAlpha(saturate(display), mix(push.background.w, 1.0_f32, covered))
 }

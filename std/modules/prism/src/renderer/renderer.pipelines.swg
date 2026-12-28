@@ -82,7 +82,7 @@ internal impl Renderer
     // Returns the description of the output pass, which tone maps the scene color.
     func toneMapDesc()->PipelineDesc
     {
-        return {shaders: {vertex: CoverScreenSwag, fragment: ToneMapSwag, name: "tonemap.frag"},
+        return {shaders: {vertex: CoverOutputSwag, fragment: ToneMapSwag, name: "tonemap.frag"},
                 cullMode: .None,
                 depthTest: false,
                 pushConstantBytes: cast(u32, #sizeof(Shading.TonemapPush))}
@@ -514,7 +514,9 @@ private impl Renderer
 
     const CopySwag = #run swagShader("copyScene", "copy.swg", #include("shaders/copy.swg"))
 
-    const ToneMapSwag = #run swagShader("presentScene", "tonemap.swg", #include("shaders/tonemap.swg"))
+    const SwagTonemap     = #run swagFile("tonemap.swg", #include("shaders/tonemap.swg"))
+    const CoverOutputSwag = #run kept(swagStage("coverOutput", [SwagCommon, SwagFullScreen, SwagTonemap]))
+    const ToneMapSwag     = #run kept(swagStage("presentScene", [SwagCommon, SwagFullScreen, SwagTonemap]))
 
     const ResolveSwag = #run swagShader("resolveScene", "sceneresolve.swg", #include("shaders/sceneresolve.swg"))
 

@@ -175,7 +175,7 @@ impl MeshBuilder
 
         // White is what a primitive without colors shows.
         var isColored = false
-        for color in result.colors where deref color != Vector4{1, 1, 1, 1}
+        for color in result.colors where deref color != (Vector4{1, 1, 1, 1})
         {
             isColored = true
             break

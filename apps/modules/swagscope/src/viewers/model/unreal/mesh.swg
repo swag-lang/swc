@@ -340,7 +340,7 @@ private impl MeshDescription
 
                             if .colors.isEmpty()
                             {
-                                if color == Vector4{1, 1, 1, 1}
+                                if color == (Vector4{1, 1, 1, 1})
                                 {
                                     continue
                                 }

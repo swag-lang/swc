@@ -596,3 +596,5 @@ accepts no fault, and refuses 4,513 of the right programs for 7,637 accepted, in
 
 **Elements that show the same storage (C41), quiet methods of an interface (C43).** Same sources and unit, before / after: `core` 3,936.3 / 3,935.4, `pixel`
 10,792 / 10,837. One function of `pixel` and two of `audio` owed a clause or another shape. Nothing else in std and the applications is refused.
+
+**Runs of tiles of an array of the function (C45).** Same command and unit, before / after: `pixel` 10,844 / 10,843.

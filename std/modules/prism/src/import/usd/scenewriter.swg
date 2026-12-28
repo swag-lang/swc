@@ -374,7 +374,7 @@ impl SceneWriter
             }
 
             let scale = .clip.sampler(index, .Scale)
-            if scale or node.scale != Vector3{1, 1, 1}
+            if scale or node.scale != (Vector3{1, 1, 1})
             {
                 operations.add("xformOp:scale")
                 let operation = .layer.prims[prim].author("xformOp:scale", "float3", scalarValue!{Vector3}(.Vec3f, node.scale))

@@ -46,7 +46,7 @@ private var g_TempRun: Guid128
 // Names the same file at each call of a test run, for a test that writes it again and again.
 func audioRunTempPath(label, extension: string)->String
 {
-    if g_TempRun == Guid128{}
+    if g_TempRun == (Guid128{})
     {
         g_TempRun = Guid128.random()
     }

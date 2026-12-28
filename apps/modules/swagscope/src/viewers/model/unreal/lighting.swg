@@ -203,7 +203,7 @@ impl LightingReader
         scene.nodes[component].children.add(index)
         scene.nodes.add(node)
         scene.lights.add(#move light)
-        if source.bakedGuid != Guid128{}
+        if source.bakedGuid != (Guid128{})
         {
             // A duplicated GUID cannot safely identify one baked light.
             .bakedLights[source.bakedGuid] = .bakedLights.contains(source.bakedGuid) ? Prism.NoLight : node.light

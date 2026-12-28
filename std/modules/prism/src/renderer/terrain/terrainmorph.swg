@@ -302,7 +302,6 @@ impl TerrainMorph
         }
 
         let renderer = unwrap cells.renderer
-        renderer.finishFrames()
         var commands: CommandList
         let step = Math.min(elapsed / seconds, 0.25)
         var recorded = false
@@ -314,7 +313,6 @@ impl TerrainMorph
             }
         }
 
-        commands.setPipeline(.pipeline)
         for ref group in .groups
         {
             // Publish the exact parent-shaped cut before advancing the first split frame.
@@ -323,8 +321,14 @@ impl TerrainMorph
             let next  = Math.clamp(group.share + (group.fine ? step : -step), 0_f32, 1_f32)
             if initial or (ready and next != group.share)
             {
+                if not recorded
+                {
+                    renderer.finishFrames()
+                    commands.setPipeline(.pipeline)
+                    recorded = true
+                }
+
                 group.record(ref commands, initial ? 0 : next)
-                recorded = true
             }
         }
 

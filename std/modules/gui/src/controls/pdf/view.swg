@@ -1080,7 +1080,7 @@ internal impl PdfView
         var ancestor: maybe *Wnd = .canvas
         while ancestor
         {
-            if ancestor.presentationOpacity < 1 or ancestor.presentationScale != Math.Point{1, 1}
+            if ancestor.presentationOpacity < 1 or ancestor.presentationScale != (Math.Point{1, 1})
             {
                 captureSurface = null
                 break

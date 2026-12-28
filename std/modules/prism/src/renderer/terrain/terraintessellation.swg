@@ -218,7 +218,7 @@ internal impl TerrainRefinement
     mtd begin(cells: *WorldStreaming, relief: f32)
     {
         .wanted.clear()
-        if .patches.isEmpty() and not .ticket.isValid()
+        if not .ticket.isValid()
         {
             return
         }
@@ -296,6 +296,31 @@ internal impl TerrainRefinement
         }
     }
 
+    private mtd const keeps(tile: u64)->bool
+    {
+        for request in .wanted where request.tile == tile
+        {
+            return true
+        }
+
+        return false
+    }
+
+    private mtd const settled()->bool
+    {
+        if .wanted.count != .patches.count
+        {
+            return false
+        }
+
+        for ref patch in .patches where not patch.visible or patch.blend < 1 or not .keeps(patch.request.tile)
+        {
+            return false
+        }
+
+        return true
+    }
+
     mtd update(cells: *WorldStreaming, options: TerrainTessellationOptions, elapsed: f32) fail
     {
         if .ticket.isValid() or (.wanted.isEmpty() and .patches.isEmpty())
@@ -310,6 +335,10 @@ internal impl TerrainRefinement
 
         .wanted.sort(ref closer)
         .wanted.resize(Math.min(.wanted.count, options.maxPatches))
+        if .settled()
+        {
+            return
+        }
 
         let renderer = unwrap cells.renderer
         renderer.finishFrames()
@@ -369,17 +398,7 @@ internal impl TerrainRefinement
             remaining -= 1
             let patch = ref .patches[remaining]
 
-            func keeps(requests: [..] const TerrainPatchRequest, tile: u64)->bool
-            {
-                for request in requests where request.tile == tile
-                {
-                    return true
-                }
-
-                return false
-            }
-
-            let wanted = keeps(.wanted.toSlice(), patch.request.tile)
+            let wanted = .keeps(patch.request.tile)
             if not wanted and patch.blend == 0
             {
                 .removeAt(cells, remaining)
@@ -419,6 +438,7 @@ internal impl TerrainRefinement
     {
         for patch, index in .patches where patch.request.tile == tile
         {
+            (unwrap cells.renderer).finishFrames()
             .removeAt(cells, index)
             return
         }

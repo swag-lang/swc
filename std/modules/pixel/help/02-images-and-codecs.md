@@ -136,6 +136,9 @@ python tools/tool.py scripts run pixel-compute -bc release
 python tools/tool.py scripts run pixel-compute -bc release --run-arg gpu
 ```
 
+[[Pixel.Image.sampleRange]] can reduce a region of a straight packed floating-point image on the
+GPU. The two finite extrema include the nominal interval, with the same result for CPU execution.
+
 ## Load, transform, save
 
 Set `DecodeOptions.orientationPlacement` to select the processor for turning decoded TIFF and

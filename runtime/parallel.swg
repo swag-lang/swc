@@ -2520,23 +2520,33 @@ public func registerParallelVolumeTransformProvider(provider: ParallelVolumeTran
     g_ParallelVolumeTransformProvider = provider
 }
 
+// The volume is tightly packed, with one row per width and one layer per
+// width * height. Validate the entire prefix before selecting a provider.
+private func checkedVolumeTransformCount!{T}(values: [..] T, source: [..] const T, width, height, depth: u32)->u64 fail
+{
+    let count = try __parallelVolumeCountFallible(cast(u64, width) * height, depth)
+    if count > U32.Max or count > source.count or count > values.count
+    {
+        fail ParallelComputeRangeError{"The parallel volume exceeds its input, destination or device index width"}
+    }
+
+    if count != 0
+    {
+        try checkParallelTransform(source[until count], values[until count])
+    }
+    return count
+}
+
 #[Swag.NoDoc]
 internal func __parallelVolumeTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32,
                                        width, height, depth, scalar: u32) fail
 {
-    let count = try __parallelVolumeCountFallible(cast(u64, width) * height, depth)
+    let count = try checkedVolumeTransformCount(values, source, width, height, depth)
     if count == 0
     {
         return
     }
 
-    if count > U32.Max or count > source.count or count > values.count
-    {
-        fail ParallelComputeRangeError{"The parallel volume exceeds its input, destination or device index width"}
-    }
-    let read = source[until count]
-    let write = values[until count]
-    try checkParallelTransform(read, write)
     g_ParallelComputeLock.lock()
     let provider = g_ParallelVolumeTransformProvider
     g_ParallelComputeLock.unlock()
@@ -2545,7 +2555,40 @@ internal func __parallelVolumeTransform(kernel: *const ShaderCode, values: [..] 
         fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
     }
 
-    try provider(kernel, write, read, width, height, depth, scalar)
+    try provider(kernel, values[until count], source[until count], width, height, depth, scalar)
+}
+
+private alias ParallelFloatVolumeTransformProvider = func(*const ShaderCode, [..] f32, [..] const f32, u32, u32, u32, f32) fail
+private var g_ParallelFloatVolumeTransformProvider: maybe ParallelFloatVolumeTransformProvider
+
+// Registers the optional provider for a strict f32 volume with a read-only input.
+#[Swag.NoDoc]
+public func registerParallelFloatVolumeTransformProvider(provider: ParallelFloatVolumeTransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelFloatVolumeTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelFloatVolumeTransform(kernel: *const ShaderCode, values: [..] f32, source: [..] const f32,
+                                            width, height, depth: u32, scalar: f32) fail
+{
+    let count = try checkedVolumeTransformCount(values, source, width, height, depth)
+    if count == 0
+    {
+        return
+    }
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelFloatVolumeTransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, values[until count], source[until count], width, height, depth, scalar)
 }
 
 private alias ParallelSumProvider = func([..] const u32)->u64 fail

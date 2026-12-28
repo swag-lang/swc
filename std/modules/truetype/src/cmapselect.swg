@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 // Formats 12 and 13 share the packed group layout. Only the glyph calculation differs.
@@ -84,14 +86,16 @@ private func validateCMapGroups!{sequential: bool}(subTable: [..] const u8, glyp
         }
 
         previousEndCode = endCode
-        record          += 12
+        record += 12
     }
 }
 
 struct CMapSelection
 {
-    base:       maybe [..] const u8
-    variation:  maybe [..] const u8
+    // The place of each map in the bytes of the table, or an empty one.
+    base:      FontRange
+    variation: FontRange
+
     format:     u16
     platformID: u16
     encodingID: u16
@@ -102,6 +106,7 @@ struct CMapSelection
 // Keeping lookups inside that extent prevents a truncated map from consuming the next subtable.
 // A format this module does not read answers null.
 private func cmapSubTable(bytes: [..] const u8, format: u16)->maybe [..] const u8 fail
+    where result from bytes
 {
     var length, minimum: u64
     switch format
@@ -292,7 +297,7 @@ func selectCMap(cmapTable: [..] const u8, glyphCount: u32)->CMapSelection fail
             // Variation sequences supplement the selected map rather than compete with
             // it: they resolve a base character already mapped elsewhere.
             try validateVariationSelectors(subTable)
-            result.variation = subTable
+            result.variation = {offset, subTable.count}
             continue
         }
 
@@ -300,7 +305,7 @@ func selectCMap(cmapTable: [..] const u8, glyphCount: u32)->CMapSelection fail
         if score > bestScore
         {
             bestScore         = score
-            result.base       = subTable
+            result.base       = {offset, subTable.count}
             result.format     = format
             result.platformID = platformID
             result.encodingID = encodingID
@@ -312,22 +317,24 @@ func selectCMap(cmapTable: [..] const u8, glyphCount: u32)->CMapSelection fail
 
 // Selects the richest character map. Rendering-only subsets may omit a base map
 // because their caller addresses glyphs by index or through its own encoding.
-func parseCMap(faceData: *FaceImpl, allowMissing: bool) fail
+func parseCMap(face: *Face, allowMissing: bool) fail
+    where locks FontSource
+    where ends face.fontSource
 {
-    if allowMissing and not findTable(faceData, TAG_CMAP).tag
+    if allowMissing and not findTable(face, TAG_CMAP).tag
     {
         return
     }
 
-    let cmapTable = try getTableSlice(faceData, TAG_CMAP, .MissingCmap)
-    let selection = try faceData.fontSource.cachedCMap(cmapTable, faceData.face.glyphCount)
-    faceData.variationCMap = selection.variation
-    if let base = selection.base
+    let table     = try getTableRange(face, TAG_CMAP, .MissingCmap)
+    let selection = try face.fontSource.cachedCMap(face.fontBytes(), table, face.glyphCount)
+    face.variationCMap = selection.variation.from(table)
+    if not selection.base.isEmpty()
     {
-        faceData.chosenCMap = base
-        faceData.cmapFormat = selection.format
-        faceData.hasCMap    = true
-        faceData.face.selectCharMap(selection.platformID, selection.encodingID)
+        face.chosenCMap = selection.base.from(table)
+        face.cmapFormat = selection.format
+        face.hasCMap    = true
+        face.selectCharMap(selection.platformID, selection.encodingID)
     }
     else if not allowMissing
     {

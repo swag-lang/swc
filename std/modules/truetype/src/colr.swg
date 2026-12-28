@@ -1,30 +1,31 @@
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 // Two full validation vectors plus the leading glyph.
 private const PackedBaseMinimum = 17
 
-func readColorGlyphLayers(faceData: *const FaceImpl, baseGlyph: u32, paletteIndex: u16)->Array!{ColorGlyphLayer} fail
+func readColorGlyphLayers(face: *const Face, baseGlyph: u32, paletteIndex: u16)->Array!{ColorGlyphLayer} fail
 {
-    if baseGlyph >= faceData.face.glyphCount
+    if baseGlyph >= face.glyphCount
     {
         try fault(.GlyphIndex)
     }
 
     var result: #returntype
-    let colr = try findTableBytes(faceData, TAG_COLR)
+    let colr = try findTableBytes(face, TAG_COLR)
     if not colr
     {
         return result
     }
 
-    let records = try findColorLayerRecords(faceData, colr, baseGlyph)
+    let records = try findColorLayerRecords(face, colr, baseGlyph)
     if not records
     {
         return result
     }
 
-    let palette    = try openPalette(faceData, paletteIndex)
+    let palette    = try openPalette(face, paletteIndex)
     let layerCount = cast(u32, records.count / 4)
     result.reserve(layerCount)
     for layerIndex in layerCount
@@ -32,12 +33,13 @@ func readColorGlyphLayers(faceData: *const FaceImpl, baseGlyph: u32, paletteInde
         let record = cast(u64, layerIndex) * 4
         let glyph  = Math.readBigEndian!{u16}(records, record)
         let entry  = Math.readBigEndian!{u16}(records, record + 2)
-        if glyph >= faceData.face.glyphCount
+        if glyph >= face.glyphCount
         {
             try fault(.BrokenTable)
         }
 
         var layer: ColorGlyphLayer
+
         // The last index stands for the color of the text rather than for a palette entry.
         if entry == 0xFFFF
         {
@@ -61,7 +63,7 @@ func readColorGlyphLayers(faceData: *const FaceImpl, baseGlyph: u32, paletteInde
 }
 
 // Returns the four-byte layer records of a base glyph, or null when it has no color form.
-private func findColorLayerRecords(faceData: *const FaceImpl, colr: [..] const u8, baseGlyph: u32)->maybe [..] const u8 fail
+private func findColorLayerRecords(face: *const Face, colr: [..] const u8, baseGlyph: u32)->maybe [..] const u8 fail
 {
     // Both header versions describe the v0 layer records in their first 14 bytes.
     let version = try readU16(colr, 0)
@@ -89,15 +91,15 @@ private func findColorLayerRecords(faceData: *const FaceImpl, colr: [..] const u
     var selected: maybe [..] const u8
     if baseCount < PackedBaseMinimum
     {
-        selected = try scanColorBases(bases, baseCount, faceData.face.glyphCount, baseGlyph)
+        selected = try scanColorBases(bases, baseCount, face.glyphCount, baseGlyph)
     }
     else
     {
         // Concurrent first queries can validate the same immutable records independently.
-        let validated = ref faceData.colorBaseGlyphsValidated
+        let validated = ref face.colorBaseGlyphsValidated
         if not validated.isRaised()
         {
-            try validateColorBases(bases, baseCount, faceData.face.glyphCount)
+            try validateColorBases(bases, baseCount, face.glyphCount)
             #[Swag.Trusted("A face is allocated, never constant, and the flag is atomic")]
             {
                 cast #unconst (*Swag.AtomicFlag, validated).raise()
@@ -134,9 +136,9 @@ private func colorRecords(table: [..] const u8, headerSize: u64, offset: u32, co
 }
 
 // Returns the four-byte color records of one palette.
-private func openPalette(faceData: *const FaceImpl, paletteIndex: u16)->[..] const u8 fail
+private func openPalette(face: *const Face, paletteIndex: u16)->[..] const u8 fail
 {
-    let cpal    = try getTableSlice(faceData, TAG_CPAL, .BrokenTable)
+    let cpal    = try getTableSlice(face, TAG_CPAL, .BrokenTable)
     let version = try readU16(cpal, 0)
     if version > 1
     {

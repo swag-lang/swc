@@ -778,10 +778,10 @@ internal func readBlockGroup!{T}(blocks: *const VarBlocks, frame: *const FrameHe
 
     if not scratch.work.count
     {
-        scratch.quantized.resizeUninitialized(3 * MaximumBlockArea)
-        scratch.samples.resizeUninitialized(3 * MaximumBlockArea)
-        scratch.output.resizeUninitialized(MaximumBlockArea)
-        scratch.work.resizeUninitialized(MaximumBlockArea)
+        scratch.quantized.resize(3 * MaximumBlockArea)
+        scratch.samples.resize(3 * MaximumBlockArea)
+        scratch.output.resize(MaximumBlockArea)
+        scratch.work.resize(MaximumBlockArea)
     }
 
     let quantized = scratch.quantized.toSlice()

@@ -3,6 +3,8 @@
 //! Not supported: The dynamic range control and the emphasis a disc can ask for.
 //! Role: This file owns the sample layout of DVD video, which separates the low bits of deep samples from their high ones.
 //
+#global #[Swag.StrictSafety]
+
 using Core, Core.Errors
 
 // Describes the samples of a DVD video linear PCM stream.
@@ -54,11 +56,11 @@ struct DvdPcmCodec
 
 private impl DvdPcmCodec
 {
-    mtd const writeFloat32(output: [*] f32, samples: u64, packet: [..] const u8)
+    mtd const writeFloat32(output: [..] f32, packet: [..] const u8)
     {
         let bits    = cast(u64, .format.bitsPerSample)
         let quarter = bits / 2
-        for index in samples
+        for index in output.count
         {
             let group  = index / 4 * quarter
             let sample = index % 4
@@ -100,7 +102,7 @@ impl IPacketCodec for DvdPcmCodec
     // Every packet stands on its own.
     mtd impl reset() {}
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
     {
         let groupBytes = .format.groupBytes()
         if not packet.count or packet.count % groupBytes
@@ -110,19 +112,19 @@ impl IPacketCodec for DvdPcmCodec
 
         let samples = packet.count / groupBytes * DvdPcmGroupFrames * .format.channels
         let size    = samples * .base.sampleBytes()
-        if destinationSize < size
+        if destination.count < size
         {
             fail BadParameterError{"DVD linear PCM destination is too small"}
         }
 
         if .base.writesFloat32()
         {
-            .writeFloat32(cast([*] f32, destination), samples, packet)
+            .writeFloat32(samplesOf!{f32}(destination)[until samples], packet)
             return size
         }
 
         // The low bits do not fit the output, and are left behind the high halves they follow.
-        let output  = cast([*] s16, destination)
+        let output  = samplesOf!{s16}(destination)
         let quarter = 4 * cast(u64, .format.bitsPerSample) / 8
         for index in samples
         {

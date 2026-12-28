@@ -3,6 +3,7 @@
 //! Not supported: Markers of other formats, playlists, fractional loop ends, and writing.
 //! Role: This file reads the places that an author marked in a sound, without reading its samples.
 //
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Errors

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global public
 #global namespace Reflection
 
@@ -74,50 +75,6 @@ func findField(type: maybe typeinfo, name: maybe string)->maybe *const TypeField
 // can switch on `item.typeValue.crc` without recomputing the hash.
 #[ConstExpr]
 func fieldCrc(type: typeinfo, name: string)->u32 => findField(type, name)?.crc orelse 0
-
-// Copies the value of `field` from the struct at `source` into `destination`.
-//
-// The copy follows [[Core.Reflection.assign]]. Nothing happens when a pointer or the field type is null.
-#[ConstExpr]
-func readFieldValue(destination: maybe *void, field: maybe *const TypeField, source: maybe *void)
-{
-    if field and source
-    {
-        Reflection.assign(destination, cast([*] u8, source) + field.offset, field.pointedType())
-    }
-}
-
-// Copies the field described by a standalone value from `source` to `destination`.
-#[ConstExpr]
-func readFieldValue(destination: maybe *void, field: maybe *const TypeValue, source: maybe *void)
-{
-    if field and source
-    {
-        Reflection.assign(destination, cast([*] u8, source) + field.offset, field.pointedType)
-    }
-}
-
-// Copies the value at `source` into `field` of the struct at `destination`.
-//
-// The copy follows [[Core.Reflection.assign]]. Nothing happens when a pointer or the field type is null.
-#[ConstExpr]
-func writeFieldValue(destination: maybe *void, field: maybe *const TypeField, source: maybe *const void)
-{
-    if destination and field
-    {
-        Reflection.assign(cast([*] u8, destination) + field.offset, source, field.pointedType())
-    }
-}
-
-// Copies `source` to the field described by a standalone value in `destination`.
-#[ConstExpr]
-func writeFieldValue(destination: maybe *void, field: maybe *const TypeValue, source: maybe *const void)
-{
-    if destination and field
-    {
-        Reflection.assign(cast([*] u8, destination) + field.offset, source, field.pointedType)
-    }
-}
 
 // Returns whether a struct type has the method `name`.
 #[ConstExpr]

@@ -5,11 +5,11 @@ using Swag, Core
 // A valid font may still contain a point whose scaled 26.6 coordinate cannot fit the outline.
 #test
 {
-    var faceData: FaceImpl
-    faceData.unitsPerEm = 1
-    faceData.outlinePoints.add(Vector{x: 13, y: -4})
-    faceData.outlineTags.add(CURVE_TAG_ON)
-    faceData.outlineContours.add(0)
+    var face: Face
+    face.setHeader(1, 0, 0, 0, 0)
+    face.work.points.add(Vector{x: 13, y: -4})
+    face.work.tags.add(CURVE_TAG_ON)
+    face.work.contours.add(0)
 
     var glyphData: Array!{u8}
     glyphData.resize(17)
@@ -19,65 +19,65 @@ using Swag, Core
     glyphData[15] = 0x7F
     glyphData[16] = 0xFF
 
-    requireError(try appendSimpleGlyph(ref faceData, glyphData.toSlice(), 65_535, 65_535))
-    Swag.require(faceData.outlinePoints.count == 1 and
-                 faceData.outlineTags.count == 1 and
-                 faceData.outlineContours.count == 1)
-    Swag.require(faceData.outlinePoints[0].x == 13 and faceData.outlinePoints[0].y == -4)
-    Swag.require(faceData.outlineTags[0] == CURVE_TAG_ON and faceData.outlineContours[0] == 0)
+    requireError(try appendSimpleGlyph(ref face, glyphData.toSlice(), 65_535, 65_535))
+    Swag.require(face.work.points.count == 1 and
+                 face.work.tags.count == 1 and
+                 face.work.contours.count == 1)
+    Swag.require(face.work.points[0].x == 13 and face.work.points[0].y == -4)
+    Swag.require(face.work.tags[0] == CURVE_TAG_ON and face.work.contours[0] == 0)
 }
 
 // Truncated glyph headers, endpoints, instructions, flags, and coordinates are rejected.
 #test
 {
-    var faceData: FaceImpl
-    faceData.unitsPerEm = 1000
+    var face: Face
+    face.setHeader(1000, 0, 0, 0, 0)
 
     var negativeCount: Array!{u8}
     negativeCount.resize(10)
     negativeCount[0] = 0xFF
     negativeCount[1] = 0xFF
 
-    requireError(try appendSimpleGlyph(ref faceData, negativeCount.toSlice(), 16, 16))
+    requireError(try appendSimpleGlyph(ref face, negativeCount.toSlice(), 16, 16))
 
     var glyphData: Array!{u8}
     glyphData.resize(9)
     glyphData[1] = 1
 
-    requireError(try appendSimpleGlyph(ref faceData, glyphData.toSlice(), 16, 16))
+    requireError(try appendSimpleGlyph(ref face, glyphData.toSlice(), 16, 16))
 
     glyphData.resize(10)
-    requireError(try appendSimpleGlyph(ref faceData, glyphData.toSlice(), 16, 16))
+    requireError(try appendSimpleGlyph(ref face, glyphData.toSlice(), 16, 16))
 
     glyphData.resize(14)
     writeBigU16(ref glyphData, 10, Swag.U16.Max)
     writeBigU16(ref glyphData, 12, 0)
-    requireError(try appendSimpleGlyph(ref faceData, glyphData.toSlice(), 16, 16))
+    requireError(try appendSimpleGlyph(ref face, glyphData.toSlice(), 16, 16))
 
     glyphData.resize(12)
     writeBigU16(ref glyphData, 10, 0)
-    requireError(try appendSimpleGlyph(ref faceData, glyphData.toSlice(), 16, 16))
+    requireError(try appendSimpleGlyph(ref face, glyphData.toSlice(), 16, 16))
 
     glyphData.resize(14)
     writeBigU16(ref glyphData, 12, 1)
-    requireError(try appendSimpleGlyph(ref faceData, glyphData.toSlice(), 16, 16))
+    requireError(try appendSimpleGlyph(ref face, glyphData.toSlice(), 16, 16))
 
     glyphData.resize(14)
     writeBigU16(ref glyphData, 12, 0)
-    requireError(try appendSimpleGlyph(ref faceData, glyphData.toSlice(), 16, 16))
+    requireError(try appendSimpleGlyph(ref face, glyphData.toSlice(), 16, 16))
 
     glyphData.resize(15)
     glyphData[14] = 0x02
-    requireError(try appendSimpleGlyph(ref faceData, glyphData.toSlice(), 16, 16))
-    Swag.require(faceData.outlineTags.isEmpty())
+    requireError(try appendSimpleGlyph(ref face, glyphData.toSlice(), 16, 16))
+    Swag.require(face.work.tags.isEmpty())
 
     glyphData.resize(16)
     glyphData[14] = 0x39
     glyphData[15] = 1
-    requireError(try appendSimpleGlyph(ref faceData, glyphData.toSlice(), 16, 16))
-    Swag.require(faceData.outlinePoints.isEmpty() and
-                 faceData.outlineTags.isEmpty() and
-                 faceData.outlineContours.isEmpty())
+    requireError(try appendSimpleGlyph(ref face, glyphData.toSlice(), 16, 16))
+    Swag.require(face.work.points.isEmpty() and
+                 face.work.tags.isEmpty() and
+                 face.work.contours.isEmpty())
 }
 
 // Every combination of four coordinate modes decodes to the same signed deltas on both axes.
@@ -87,9 +87,9 @@ using Swag, Core
     const Deltas     = [-32768_s32, -249, 0, 250]
     const XFlags     = [0_u8, 0x02, 0x10, 0x12]
     const YFlags     = [0_u8, 0x04, 0x20, 0x24]
-    var glyph:    Array!{u8}
-    var faceData: FaceImpl
-    faceData.unitsPerEm = 64000
+    var glyph: Array!{u8}
+    var face:  Face
+    face.setHeader(64000, 0, 0, 0, 0)
     for key in 256
     {
         glyph.clear()
@@ -127,22 +127,22 @@ using Swag, Core
         // Give the final group room for its full load, independent of its encoded size.
         let end = glyph.count
         glyph.resize(end + 16)
-        faceData.outlinePoints.clear()
-        faceData.outlineTags.clear()
-        faceData.outlineContours.clear()
-        expect appendSimpleGlyph(ref faceData, glyph.toSlice(), 1000, 1000)
-        Swag.require(faceData.outlinePoints.count == PointCount)
+        face.work.points.clear()
+        face.work.tags.clear()
+        face.work.contours.clear()
+        expect appendSimpleGlyph(ref face, glyph.toSlice(), 1000, 1000)
+        Swag.require(face.work.points.count == PointCount)
         for point in PointCount
         {
-            Swag.require(faceData.outlinePoints[point].x == expected[point].x)
-            Swag.require(faceData.outlinePoints[point].y == expected[point].y)
-            Swag.require(faceData.outlineTags[point] == (point & 1))
+            Swag.require(face.work.points[point].x == expected[point].x)
+            Swag.require(face.work.points[point].y == expected[point].y)
+            Swag.require(face.work.tags[point] == (point & 1))
         }
 
-        Swag.require(faceData.outlineContours.count == 1 and faceData.outlineContours[0] == PointCount - 1)
+        Swag.require(face.work.contours.count == 1 and face.work.contours[0] == PointCount - 1)
 
         glyph.resize(end - 1)
-        requireError(try appendSimpleGlyph(ref faceData, glyph.toSlice(), 1000, 1000))
+        requireError(try appendSimpleGlyph(ref face, glyph.toSlice(), 1000, 1000))
     }
 }
 
@@ -165,15 +165,15 @@ using Swag, Core
         left -= run
     }
 
-    var faceData: FaceImpl
-    faceData.unitsPerEm = 1000
+    var face: Face
+    face.setHeader(1000, 0, 0, 0, 0)
     writeBigU16(ref glyph, 10, cast(u16, Points * 2 - 1))
-    requireError(try appendSimpleGlyph(ref faceData, glyph.toSlice(), 16, 16))
-    Swag.require(faceData.outlinePoints.isEmpty())
+    requireError(try appendSimpleGlyph(ref face, glyph.toSlice(), 16, 16))
+    Swag.require(face.work.points.isEmpty())
 
     writeBigU16(ref glyph, 10, cast(u16, Points - 1))
-    expect appendSimpleGlyph(ref faceData, glyph.toSlice(), 16, 16)
-    Swag.require(faceData.outlineContours[0] == cast(s16, Points - 1))
-    requireError(try appendSimpleGlyph(ref faceData, glyph.toSlice(), 16, 16))
-    Swag.require(faceData.outlinePoints.count == Points)
+    expect appendSimpleGlyph(ref face, glyph.toSlice(), 16, 16)
+    Swag.require(face.work.contours[0] == cast(s16, Points - 1))
+    requireError(try appendSimpleGlyph(ref face, glyph.toSlice(), 16, 16))
+    Swag.require(face.work.points.count == Points)
 }

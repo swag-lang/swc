@@ -20,9 +20,7 @@ private func mp3DecodeAll(sound: *const SoundFile)->Array!{s16} fail
     for index in sound.packetCount()
     {
         let packet  = try sound.packet(index)
-        let written = try itf.decodePacket(block.storage(),
-                                           block.count,
-                                           bytes[packet.sourceOffset until packet.sourceOffset + packet.byteSize])
+        let written = try itf.decodePacket(block.toSlice(), bytes[packet.sourceOffset until packet.sourceOffset + packet.byteSize])
         let samples = cast([*] const s16, block.storage())
         for sample in written / #sizeof(s16)
         {
@@ -76,19 +74,13 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
 
     var undersized: [2_303] s16
     var error:      Swag.Error
-    discard catch actualDecoder.decodePacket(cast([*] void, ref undersized[0]),
-                                             undersized.count * #sizeof(s16),
-                                             encoded) into error
+    discard catch actualDecoder.decodePacket(Slice.asMutableBytes(undersized), encoded) into error
     Swag.require(error.value() is BadParameterError)
 
     var actualPcm: [2_304] s16
     var freshPcm:  [2_304] s16
-    let actualSize = expect actualDecoder.decodePacket(cast([*] void, ref actualPcm[0]),
-                                                       actualPcm.count * #sizeof(s16),
-                                                       encoded)
-    let freshSize = expect freshDecoder.decodePacket(cast([*] void, ref freshPcm[0]),
-                                                     freshPcm.count * #sizeof(s16),
-                                                     encoded)
+    let actualSize = expect actualDecoder.decodePacket(Slice.asMutableBytes(actualPcm), encoded)
+    let freshSize = expect freshDecoder.decodePacket(Slice.asMutableBytes(freshPcm), encoded)
     Swag.require(actualSize == freshSize and
                  Slice.equals(Swag.makeSlice(ref actualPcm[0], actualPcm.count),
                               Swag.makeSlice(ref freshPcm[0], freshPcm.count)))
@@ -539,7 +531,7 @@ private func mp3SerialRange(sound: *const SoundFile, firstFrame, frameCount: u64
         if packet.byteSize
         {
             let payload = bytes.toSlice()[packet.sourceOffset until packet.sourceOffset + packet.byteSize]
-            let written = expect decoder.decodePacket(ref pcm[0], pcm.count * #sizeof(s16), payload)
+            let written = expect decoder.decodePacket(Slice.asMutableBytes(pcm), payload)
             Swag.require(written == cast(u64, packet.sampleFrameCount) * channels * #sizeof(s16))
         }
         else

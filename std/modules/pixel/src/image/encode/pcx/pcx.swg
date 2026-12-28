@@ -73,7 +73,7 @@ internal impl IImageEncoder for Encoder
 
         let scanBytes = stride * planes
         var scratch: Array!{u8}
-        scratch.resizeUninitialized(3 * scanBytes)
+        scratch.resize(3 * scanBytes)
         let planar = scratch[0 until scanBytes]
         let packet = scratch[scanBytes to]
         let pixels = image.pixels.toSlice()

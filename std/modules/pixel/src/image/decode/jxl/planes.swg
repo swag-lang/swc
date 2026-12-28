@@ -208,7 +208,7 @@ impl ModularImage
         let width  = .planes[index].width
         let height = .planes[index].height
         var values: Array!{s32}
-        values.resizeUninitialized(cast(u64, width) * height)
+        values.resize(cast(u64, width) * height)
         var references: ReferencePlanes = [[], [], [], []]
         var before = index
         var count:      u32
@@ -342,7 +342,7 @@ impl ModularImage
         for component in step.count
         {
             var plane = ModularPlane{width, height, .planes[target].horizontalShift, .planes[target].verticalShift}
-            plane.samples.resizeUninitialized(area)
+            plane.samples.resize(area)
             if area
             {
                 let start  = cast(u64, component) * step.value

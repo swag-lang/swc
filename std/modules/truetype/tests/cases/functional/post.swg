@@ -255,26 +255,39 @@ func truncatePostTable(font: *Array!{u8}, length: u32)
     Swag.require(face.glyphName(0) == null)
 }
 
+private func giveTestPostNames(face: *Face, table: [..] const u8)
+{
+    var names = expect parsePostGlyphNames(FontTable.copy(table), face.glyphCount, 0x00020000)
+    face.postNames = Shared!{GlyphNames}.create(#move names)
+}
+
 // CFF and Type 1 names borrow the corresponding name already owned by their font data.
 #test
 {
-    var cffFace: FaceImpl
-    cffFace.face.setGlyphCount(3)
+    var cffFace: Face
+    cffFace.setGlyphCount(3)
     cffFace.outlineSource = .Cff
-    cffFace.cff.glyphNames.entries.add([".notdef", "fi", ""])
-    Swag.require(cffFace.face.glyphName(0) == ".notdef")
-    Swag.require(cffFace.face.glyphName(1) == "fi")
-    Swag.require(cffFace.face.glyphName(2) == null)
-    Swag.require(cffFace.face.glyphName(3) == null)
 
-    var type1Face: FaceImpl
-    type1Face.face.setGlyphCount(2)
+    // A String INDEX with an empty item gives the third name.
+    var cff: CffFont
+    cff.table   = FontTable.copy([0_u8, 1, 1, 1, 1])
+    cff.strings = expect readCffIndex(cff.block(), 0)
+    cff.sids.add([0, 109, cast(u32, StandardStrings.count)])
+    cffFace.cff = Shared!{CffFont}.create(#move cff)
+    Swag.require(cffFace.glyphName(0) == ".notdef")
+    Swag.require(cffFace.glyphName(1) == "fi")
+    Swag.require(cffFace.glyphName(2) == null)
+    Swag.require(cffFace.glyphName(3) == null)
+
+    var type1Face: Face
+    type1Face.setGlyphCount(2)
     type1Face.outlineSource = .Type1
-    type1Face.type1.glyphNames.add(".notdef")
-    type1Face.type1.glyphNames.add("Aacute")
-    Swag.require(type1Face.face.glyphName(0) == ".notdef")
-    Swag.require(type1Face.face.glyphName(1) == "Aacute")
-    Swag.require(type1Face.face.glyphName(2) == null)
+    var type1: Type1Font
+    giveTestNames(ref type1, ["Aacute"])
+    type1Face.type1 = Shared!{Type1Font}.create(#move type1)
+    Swag.require(type1Face.glyphName(0) == ".notdef")
+    Swag.require(type1Face.glyphName(1) == "Aacute")
+    Swag.require(type1Face.glyphName(2) == null)
 }
 
 // A post table shorter than its fixed header is rejected even for format 3.
@@ -307,21 +320,19 @@ func truncatePostTable(font: *Array!{u8}, length: u32)
 
     table.add([4_u8, 'T'_u8, 'a'_u8, 'i'_u8, 'l'_u8])
 
-    var faceData: FaceImpl
-    faceData.face.setGlyphCount(5)
-    expect parsePostGlyphNames(ref faceData.postNames, faceData.face.glyphCount, table.toSlice(), 0x00020000)
+    var face: Face
+    face.setGlyphCount(5)
+    giveTestPostNames(ref face, table.toSlice())
     for index in 4
     {
-        let name = unwrap faceData.face.glyphName(cast(u32, index))
+        let name = unwrap face.glyphName(cast(u32, index))
         Swag.require(name.count == 255 and name[0] == cast(u8, 'A' + index))
     }
 
-    Swag.require(faceData.face.glyphName(4) == "Tail")
+    Swag.require(face.glyphName(4) == "Tail")
 
-    var truncated: FaceImpl
-    truncated.face.setGlyphCount(5)
     table.removeBack()
-    requireError(try parsePostGlyphNames(ref truncated.postNames, truncated.face.glyphCount, table.toSlice(), 0x00020000))
+    requireError(try parsePostGlyphNames(FontTable.copy(table.toSlice()), 5, 0x00020000))
 }
 
 // Long runs of equal-length names can include irregular strings and a partial tail.
@@ -343,21 +354,19 @@ func truncatePostTable(font: *Array!{u8}, length: u32)
         table.add(cast([..] const u8, value))
     }
 
-    var faceData: FaceImpl
-    faceData.face.setGlyphCount(GlyphCount)
-    expect parsePostGlyphNames(ref faceData.postNames, GlyphCount, table.toSlice(), 0x00020000)
+    var face: Face
+    face.setGlyphCount(GlyphCount)
+    giveTestPostNames(ref face, table.toSlice())
     for index in GlyphCount
     {
-        Swag.require(faceData.face.glyphName(cast(u32, index)) == expected[index])
+        Swag.require(face.glyphName(cast(u32, index)) == expected[index])
     }
 
-    Swag.require(faceData.face.glyphIndexByName(Names[1]) == 1)
-    Swag.require(faceData.face.glyphIndexByName(Names[4]) == GlyphCount - 1)
+    Swag.require(face.glyphIndexByName(Names[1]) == 1)
+    Swag.require(face.glyphIndexByName(Names[4]) == GlyphCount - 1)
 
-    var truncated: FaceImpl
-    truncated.face.setGlyphCount(GlyphCount)
     table.removeBack()
-    requireError(try parsePostGlyphNames(ref truncated.postNames, GlyphCount, table.toSlice(), 0x00020000))
+    requireError(try parsePostGlyphNames(FontTable.copy(table.toSlice()), GlyphCount, 0x00020000))
 }
 
 // A shared post table owns its names and lazily built reverse index until the last face closes.
@@ -371,13 +380,13 @@ func truncatePostTable(font: *Array!{u8}, length: u32)
     let allocationView: IAllocator = ref allocator
     let baseline = allocator.stats().countAlloc
 
-    var source  = FontSource.copy(font.toSlice(), allocationView)
-    let first   = expect source.loadFace()
-    let second  = expect source.loadFace()
-    let backing = cast(*FaceImpl, cast(*void, second))
-    Swag.require(backing.sharedPostNames != null)
+    var source = FontSource.copy(font.toSlice(), allocationView)
+    let first  = expect source.loadFace()
+    let second = expect source.loadFace()
+    let names  = unwrap second.postNames.get()
+    Swag.require(names == first.postNames.get())
     Swag.require(first.glyphIndexByName("SharedName") == 200)
-    Swag.require(backing.sharedPostNames.ready.isRaised())
+    Swag.require(names.index.tryGet() != null)
     source = {}
     first.destroy()
 

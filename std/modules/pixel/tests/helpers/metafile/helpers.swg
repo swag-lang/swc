@@ -123,7 +123,7 @@ impl MetafileWriter
 }
 
 // Every family has the letters of the font fixture.
-private func metafileTestFace(request: *const Metafile.FaceRequest)->maybe *TypeFace
+private func metafileTestFace(request: *const Metafile.FaceRequest)->maybe *const TypeFace
 {
     if request.character
     {

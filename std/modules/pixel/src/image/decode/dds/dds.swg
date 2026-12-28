@@ -526,19 +526,16 @@ private func decodePackedChroma(image: *Image, source: [..] const u8, pitch: u64
         }
     }
 
-    #[Swag.Trusted("Each plane has the rows of this height, of the size that its stride says, and stays until the end of this function")]
-    {
-        let view = YuvPlanarView{
-            luma: luma.buffer,
-            chromaB: blueD.buffer,
-            chromaR: redD.buffer,
-            lumaStride: pairs * 2,
-            chromaStride: pairs,
-            width: image.width,
-            height: image.height,
-            fullHeightChroma: true}
-        view.convertToRgb(image)
-    }
+    let view = YuvPlanarView{
+        luma: luma,
+        chromaB: blueD,
+        chromaR: redD,
+        lumaStride: pairs * 2,
+        chromaStride: pairs,
+        width: image.width,
+        height: image.height,
+        fullHeightChroma: true}
+    view.convertToRgb(image)
 }
 
 // RXGB normal maps store red in the alpha block, which is the most precise one.

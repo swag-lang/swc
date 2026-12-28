@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Errors
 
 // Selects the engine backend.

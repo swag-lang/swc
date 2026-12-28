@@ -50,6 +50,8 @@ private func readPositionalPart(fd: s32, offset: u64, destination: [..] u8)->Fon
 // Positional reads share the descriptor and write disjoint ranges of an owned buffer.
 // A read error requests the ordinary stream path and its platform diagnostics.
 func readParallelFontRange(stream: *File.FileStream, offset: u64, buffer: [..] u8, workers: u32)->{count: u64, ok: bool} fail
+    where ends tls
+    where waits
     where lends buffer
 {
     let fd       = try stream.nativeFileDescriptor()

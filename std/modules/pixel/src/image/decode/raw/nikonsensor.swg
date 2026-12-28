@@ -412,7 +412,7 @@ internal func decodeNikonSensor(bytes: [..] const u8, options: DecodeOptions)->N
         if options.decodePixels
         {
             result.samples.reserve(count)
-            result.samples.resizeUninitialized(count)
+            result.samples.resize(count)
             if he
             {
                 try decodeNikonHe(result.samples.toSlice(), source, width, height)
@@ -457,7 +457,7 @@ internal func decodeNikonSensor(bytes: [..] const u8, options: DecodeOptions)->N
 
     if options.decodePixels
     {
-        var target = result.samples.emplaceSlice(count)
+        var target = result.samples.emplaceInitSlice(count)
         for strip in strips
         {
             switch packing

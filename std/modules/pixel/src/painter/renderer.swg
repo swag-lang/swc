@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Math
@@ -16,9 +17,9 @@ struct RenderContext
 {
     public
     {
-        data:         maybe *void           // Opaque renderer-owned state.
-        width:        s32                   // Drawable width, in pixels.
-        height:       s32                   // Drawable height, in pixels.
+        data:   maybe *void     // Opaque renderer-owned state.
+        width:  s32             // Drawable width, in pixels.
+        height: s32             // Drawable height, in pixels.
     }
 }
 

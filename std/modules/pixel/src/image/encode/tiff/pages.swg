@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Writes TIFF files that hold several pages.
 //
 #global namespace Tiff
@@ -53,7 +55,8 @@ public impl PageWriter
 
     // Adds a page with the default compression of the file.
     mtd addPage(image: Image, name: string = "") fail
-        where ends any ConcatBuffer.firstBucket
+        where ends me
+        where ends .sink.buffer
     {
         try .addPage(image, name, .options)
     }
@@ -63,7 +66,8 @@ public impl PageWriter
     // Premultiplied images are converted to straight alpha. An invalid image, or a page that would
     // take the file past 4 GB, fails before anything is written and leaves the previous pages intact.
     mtd addPage(image: Image, name: string, options: EncodeOptions) fail
-        where ends any ConcatBuffer.firstBucket
+        where ends me
+        where ends .sink.buffer
     {
         if not .isOpen
         {
@@ -83,6 +87,8 @@ public impl PageWriter
 
     // Closes the file. At least one page is required, and later calls do nothing.
     mtd end() fail
+        where ends me
+        where ends .sink.buffer
     {
         if not .isOpen
         {
@@ -102,6 +108,8 @@ public impl PageWriter
 private impl PageWriter
 {
     mtd writePage(image: Image, name: string, options: EncodeOptions) fail
+        where ends me
+        where ends .sink.buffer
     {
         var page = try compressPage(image, options)
         page.name   = name
@@ -120,12 +128,12 @@ private impl PageWriter
         let link = try page.write(ref bytes, image, start)
         for bucket in bytes where bucket.count
         {
-            try .sink.write(Swag.makeSlice(bucket.data, bucket.count))
+            try .sink.write(bucket.bytes())
         }
 
         // The previous page gives access to this one only once it is complete.
-        let directory = Math.nativeToLittleEndian(cast(u32, page.directoryOffset(start)))
-        try .sink.patch(.link, Swag.makeSlice(cast([*] const u8, cast(*const void, ref directory)), 4))
+        let directory = [Math.nativeToLittleEndian(cast(u32, page.directoryOffset(start)))]
+        try .sink.patch(.link, Slice.asBytes(directory))
         .link  = link
         .pages += 1
     }

@@ -39,14 +39,18 @@ impl Surface
             return converted.view()
         }
 
+        let width        = cast(s32, .width)
+        let height       = cast(s32, .height)
+        let chromaWidth  = cast(s32, .planeWidth(1))
+        let chromaHeight = cast(s32, .planeHeight(1))
         return {
-            luma: unwrap .planes[0],
-            chromaB: unwrap .planes[1],
-            chromaR: unwrap .planes[2],
+            luma: planeSamples(unwrap .planes[0], .strides[0], width, height),
+            chromaB: planeSamples(unwrap .planes[1], .strides[1], chromaWidth, chromaHeight),
+            chromaR: planeSamples(unwrap .planes[2], .strides[1], chromaWidth, chromaHeight),
             lumaStride: .strides[0],
             chromaStride: .strides[1],
-            width: cast(s32, .width),
-            height: cast(s32, .height),
+            width,
+            height,
             chromaShift: cast(s32, .shiftX),
             studioRange: not .fullRange,
             fullHeightChroma: .shiftX > .shiftY}

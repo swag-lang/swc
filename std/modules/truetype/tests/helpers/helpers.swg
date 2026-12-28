@@ -75,8 +75,6 @@ impl FaceScope
     }
 }
 
-func getFaceData(face: maybe *Face)->*FaceImpl => faceImpl(unwrap face)
-
 func countBitmapCoverage(bitmap: *const Bitmap)->u32
 {
     let pixels = bitmap.buffer
@@ -187,3 +185,42 @@ const Woff2Bytes:       [12] u8 = ['w'_u8, 'O'_u8, 'F'_u8, '2'_u8, 0x00, 0x01, 0
 // Rejected loads are caught by tests without weakening the successful face type.
 func checkFaceLoad(bytes: [..] const u8) fail { (try Face.load(bytes)).destroy() }
 func checkFaceLoadAt(bytes: [..] const u8, index: u32) fail { (try Face.loadAt(bytes, index)).destroy() }
+
+// Gives a face its own copy of the bytes that its tables are in.
+func giveTestBytes(face: *Face, bytes: [..] const u8)
+{
+    var owned: Array!{u8}
+    owned.add(bytes)
+    face.setFontBytes(#move owned)
+}
+
+func testWork(points: [..] const Vector, tags: [..] const u8, contours: [..] const s16)->OutlineWork
+{
+    var result: #returntype
+    result.points.add(points)
+    result.tags.add(tags)
+    result.contours.add(contours)
+    return result
+}
+
+func testOutline(points: [..] const Vector, tags: [..] const u8, contours: [..] const s16)->Outline
+{
+    var work = testWork(points, tags, contours)
+    var result: #returntype
+    result.take(ref work)
+    return result
+}
+
+// Names the glyphs of a Type 1 font after `.notdef`, which is always the first one.
+func giveTestNames(font: *Type1Font, names: [..] const string)
+{
+    font.glyphNames.add({})
+    for name in names
+    {
+        font.glyphNames.add({font.privateSection.count, name.count})
+        font.privateSection.add(cast([..] const u8, name))
+    }
+
+    let source: *const Type1Font = font
+    font.nameToGid = NameIndex.build(font.nameCount(), func|source|(gid: u32)->maybe string => source.nameOf(gid))
+}

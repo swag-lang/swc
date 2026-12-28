@@ -3,6 +3,7 @@
 //! Not supported: Files of earlier versions, whose decoders were different, and the files that Monkey's Audio makes from floating-point samples.
 //! Role: This file reads the header and the seek table, and builds the packet index used for streamed decoding.
 //
+#global #[Swag.StrictSafety]
 #global namespace Ape
 #global internal
 

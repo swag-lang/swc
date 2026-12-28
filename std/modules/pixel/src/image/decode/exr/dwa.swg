@@ -610,7 +610,7 @@ func decodeDwa(packed: [..] const u8, expected: u64, locations: [..] const Chunk
     try inflateDwa(averageGroup, header.dcCount * 2, unpacked)
     undoZipPredictor(unpacked.toSlice(), ref work.averages)
 
-    reordered.resizeUninitialized(expected)
+    reordered.resize(expected)
     let output = reordered.toSlice()
     var stream: DwaDctStream = {coefficients: work.coefficients.toSlice(), averages: work.averages.toSlice()}
 

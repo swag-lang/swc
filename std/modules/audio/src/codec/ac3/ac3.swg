@@ -849,8 +849,10 @@ impl IPacketCodec for Ac3Codec
 
     mtd impl reset() => .resetState()
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(target: [..] u8, packet: [..] const u8)->u64 fail
     {
+        let destination: [*] void = target.buffer
+        let destinationSize = target.count
         let required = cast(u64, BlocksPerAc3Frame) * SamplesPerBlock * .channels * .base.sampleBytes()
         if destinationSize < required
         {

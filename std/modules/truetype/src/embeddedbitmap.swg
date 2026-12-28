@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 private const TagEblc                = tableTag("EBLC")
@@ -10,12 +12,13 @@ private const BigBitmapMetricsBytes  = 8_u64
 struct EmbeddedBitmapTables
 {
     disabled:  bool
-    locations: maybe [..] const u8
-    data:      maybe [..] const u8
+    locations: FontRange
+    data:      FontRange
 }
 
 private struct EmbeddedBitmapImage
 {
+    #[Swag.View]
     pixels: maybe [..] const u8
     width:  u8
     rows:   u8
@@ -25,25 +28,25 @@ private struct EmbeddedBitmapImage
 
 private impl EmbeddedBitmapTables
 {
-    mtd locate(faceData: *FaceImpl) fail
+    mtd locate(face: *const Face) fail
     {
         .disabled = true
-        let locationsRecord = findTable(faceData, TagEblc)
+        let locationsRecord = findTable(face, TagEblc)
         if not locationsRecord.tag
         {
             return
         }
 
-        let dataRecord = findTable(faceData, TagEbdt)
+        let dataRecord = findTable(face, TagEbdt)
         if not dataRecord.tag
         {
             return
         }
 
-        let bytes     = faceData.fontBytes()
-        let locations = try getSlice(bytes, locationsRecord.offset, locationsRecord.length)
-        let data      = try getSlice(bytes, dataRecord.offset, dataRecord.length)
-        if peekU32(locations, 0) == BitmapVersion and peekU32(data, 0) == BitmapVersion
+        let bytes     = face.fontBytes()
+        let locations = try FontRange.inside(bytes, locationsRecord.offset, locationsRecord.length)
+        let data      = try FontRange.inside(bytes, dataRecord.offset, dataRecord.length)
+        if peekU32(locations.of(bytes), 0) == BitmapVersion and peekU32(data.of(bytes), 0) == BitmapVersion
         {
             .locations = locations
             .data      = data
@@ -51,11 +54,12 @@ private impl EmbeddedBitmapTables
         }
     }
 
-    mtd const findGlyph(xPpem, yPpem: u16, glyph: u32)->EmbeddedBitmapImage fail
+    mtd const findGlyph(bytes: [..] const u8, xPpem, yPpem: u16, glyph: u32)->EmbeddedBitmapImage fail
+        where result from bytes
     {
-        let locations = .locations
-        let images    = .data
-        if not locations or not images
+        let locations = .locations.of(bytes)
+        let images    = .data.of(bytes)
+        if not locations.count or not images.count
         {
             return {}
         }
@@ -178,10 +182,11 @@ private func findEmbeddedBitmapInStrike(indices, images: [..] const u8, count: u
     return {}
 }
 
-func renderEmbeddedBitmap(faceData: *FaceImpl, slot: *GlyphSlot)
-    where slot.bitmap.buffer keeps faceData
+func renderEmbeddedBitmap(face: *Face)
+    where ends face.raster
+    where ends face.glyph
 {
-    let size = faceData.emptyOutlineSize
+    let size = face.emptyOutlineSize
     if not size
     {
         return
@@ -189,17 +194,18 @@ func renderEmbeddedBitmap(faceData: *FaceImpl, slot: *GlyphSlot)
 
     // Bitmap tables are optional. On a missing or broken strike, the empty outline
     // still loads and renders as it would without those tables.
-    let tables = ref faceData.embeddedBitmapTables
-    if not tables.locations
+    var tables = face.embeddedBitmapTables
+    if tables.locations.isEmpty()
     {
-        catch tables.locate(faceData)
+        catch tables.locate(face)
+        face.embeddedBitmapTables = tables
         if tables.disabled
         {
             return
         }
     }
 
-    let image = catch tables.findGlyph(cast(u16, size >> 16), cast(u16, size & 0xFFFF), slot.index) orelse {}
+    let image = catch tables.findGlyph(face.fontBytes(), cast(u16, size >> 16), cast(u16, size & 0xFFFF), face.glyph.index) orelse {}
     let input = image.pixels
     if not input
     {
@@ -214,8 +220,8 @@ func renderEmbeddedBitmap(faceData: *FaceImpl, slot: *GlyphSlot)
         return
     }
 
-    faceData.bitmapPixels.resize(pixelCount)
-    let pixels = faceData.bitmapPixels.toSlice()
+    face.raster.pixels.resize(pixelCount)
+    let pixels = face.raster.pixels.toSlice()
     var hasInk = false
     for pixel in pixelCount
     {
@@ -227,6 +233,6 @@ func renderEmbeddedBitmap(faceData: *FaceImpl, slot: *GlyphSlot)
 
     if hasInk
     {
-        slot.setBitmap(rows, width, cast(s32, width), pixels, .Gray, image.left, image.top)
+        face.glyph.setBitmap(rows, width, cast(s32, width), ref face.raster.pixels, .Gray, image.left, image.top)
     }
 }

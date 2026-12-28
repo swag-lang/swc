@@ -657,7 +657,7 @@ private impl DngRaster
         }
         else if Storage == .RafWord14
         {
-            return readRaf14BayerPairs(.bytes.buffer, (source >> 3) + group * 14)
+            return readRaf14BayerPairs(.bytes, (source >> 3) + group * 14)
         }
         else
         {

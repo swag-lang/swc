@@ -72,22 +72,21 @@ private impl Header
             fail InvalidFormatError{"XWD data is shorter than its header"}
         }
 
-        let source      = buffer.buffer
-        let headerBytes = cast(u64, Math.readBigEndian!{u32}(source))
+        let headerBytes = cast(u64, Math.readBigEndian!{u32}(buffer, 0))
         if headerBytes < HeaderSize or headerBytes > buffer.count
         {
             fail InvalidFormatError{"XWD header size is outside the input"}
         }
 
-        if Math.readBigEndian!{u32}(source + 4) != 7 or
-           Math.readBigEndian!{u32}(source + 8) != ZPixmap or
-           Math.readBigEndian!{u32}(source + 24) != 0
+        if Math.readBigEndian!{u32}(buffer, 4) != 7 or
+           Math.readBigEndian!{u32}(buffer, 8) != ZPixmap or
+           Math.readBigEndian!{u32}(buffer, 24) != 0
         {
             fail UnsupportedFormatError{"unsupported XWD version, pixmap format, or scanline offset"}
         }
 
-        let width  = Math.readBigEndian!{u32}(source + 16)
-        let height = Math.readBigEndian!{u32}(source + 20)
+        let width  = Math.readBigEndian!{u32}(buffer, 16)
+        let height = Math.readBigEndian!{u32}(buffer, 20)
         if width == 0 or height == 0
         {
             fail InvalidFormatError{"XWD image dimensions must be positive"}
@@ -98,12 +97,12 @@ private impl Header
             fail UnsupportedFormatError{"XWD image dimensions exceed the image limits"}
         }
 
-        let depth     = Math.readBigEndian!{u32}(source + 12)
-        let byteOrder = Math.readBigEndian!{u32}(source + 28)
-        let bits      = Math.readBigEndian!{u32}(source + 44)
-        let stride    = cast(u64, Math.readBigEndian!{u32}(source + 48))
-        let visual    = Math.readBigEndian!{u32}(source + 52)
-        let colors    = Math.readBigEndian!{u32}(source + 76)
+        let depth     = Math.readBigEndian!{u32}(buffer, 12)
+        let byteOrder = Math.readBigEndian!{u32}(buffer, 28)
+        let bits      = Math.readBigEndian!{u32}(buffer, 44)
+        let stride    = cast(u64, Math.readBigEndian!{u32}(buffer, 48))
+        let visual    = Math.readBigEndian!{u32}(buffer, 52)
+        let colors    = Math.readBigEndian!{u32}(buffer, 76)
         if byteOrder > 1 or depth == 0 or depth > bits or visual > DirectColor
         {
             fail InvalidFormatError{"invalid XWD byte order, depth, or visual class"}
@@ -138,9 +137,9 @@ private impl Header
                 fail UnsupportedFormatError{"unsupported XWD masked-color layout"}
             }
 
-            let red   = Math.readBigEndian!{u32}(source + 56)
-            let green = Math.readBigEndian!{u32}(source + 60)
-            let blue  = Math.readBigEndian!{u32}(source + 64)
+            let red   = Math.readBigEndian!{u32}(buffer, 56)
+            let green = Math.readBigEndian!{u32}(buffer, 60)
+            let blue  = Math.readBigEndian!{u32}(buffer, 64)
             if (red & green) or
                (red & blue) or
                (green & blue) or

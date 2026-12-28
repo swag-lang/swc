@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global public
 #global namespace Base64
 
@@ -68,12 +69,24 @@ private const EncodeOffsets = cast(Simd.U8x16, [
 // Encodes bytes as standard base64 text, with `=` padding and no line breaks.
 func encode(bytes: [..] const u8)->String
 {
+    var result: #returntype
+    #[Swag.Trusted("The encoder writes every byte of its output")]
+    {
+        encodeInto(result.emplaceSlice(((bytes.count + 2) / 3) * 4), bytes)
+    }
+
+    return result
+}
+
+// Fills `output`, which has four characters for each group of three bytes, a last incomplete one included.
+private func encodeInto(output: [..] u8, bytes: [..] const u8)
+{
     #[Swag.Inline]
-    func encodeBlock(input: [*] const u8)->Simd.U8x16
+    func encodeBlock(input: [..] const u8, index: u64)->Simd.U8x16
     {
         // Duplicate the middle byte of each triple to expose two overlapping 16-bit words.
         // The high and low halves of the products shift the four sextets into byte lanes.
-        let words    = cast #bit(Simd.U16x8, Simd.shuffle(Simd.load(input), EncodeGather))
+        let words    = cast #bit(Simd.U16x8, Simd.shuffle(Slice.loadAt!{Simd.U8x16}(input, index), EncodeGather))
         let evenMask = cast #bit(Simd.U16x8, Simd.splat(0x0FC0_FC00_u32))
         let oddMask  = cast #bit(Simd.U16x8, Simd.splat(0x003F_03F0_u32))
         let even     = Simd.mulHigh(words & evenMask, cast #bit(Simd.U16x8, Simd.splat(0x0400_0040_u32)))
@@ -85,24 +98,19 @@ func encode(bytes: [..] const u8)->String
         return values + Simd.shuffle(EncodeOffsets, indices)
     }
 
-    var result: #returntype
-    let count       = bytes.count
-    let resultCount = ((count + 2) / 3) * 4
-    result.reserve(resultCount + 1)
-
+    let count    = bytes.count
     var index    = 0_u64
     var outIndex = 0_u64
 
     // Vector loads read 16 bytes while each block consumes only 12.
     while count - index >= 16
     {
-        Simd.store(result.storage() + outIndex, encodeBlock(bytes.buffer + index))
+        Slice.storeAt(output, outIndex, encodeBlock(bytes, index))
         index    += 12
         outIndex += 16
     }
 
     // Finish complete triples before padding the final one or two bytes.
-    let output = result.storage()
     while index + 3 <= count
     {
         let group = (cast(u32, bytes[index]) << 16) |
@@ -133,9 +141,6 @@ func encode(bytes: [..] const u8)->String
         output[outIndex + 2] = Alphabet[(group >> 6) & 63]
         output[outIndex + 3] = '='
     }
-
-    result.resizeUninitialized(resultCount)
-    return result
 }
 
 // Decodes base64 text into the bytes it spells.
@@ -150,8 +155,17 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
     let groups       = text.count / 4
     let reserveMax   = groups > (Swag.U64.Max - 19) / 3 ? Swag.U64.Max : groups * 3 + 19
     let reserveLimit = maxOutputBytes > Swag.U64.Max - 4 ? Swag.U64.Max : maxOutputBytes + 4
-    result.reserve(maxOutputBytes ? Math.min(reserveMax, reserveLimit) : reserveMax)
+    #[Swag.Trusted("The decoder writes the bytes that it counts, and the others leave the array before anything reads them")]
+    {
+        result.truncate(try decodeInto(result.emplaceSlice(maxOutputBytes ? Math.min(reserveMax, reserveLimit) : reserveMax), text, maxOutputBytes))
+    }
 
+    return result
+}
+
+// Writes the bytes that `text` spells in `output`, and returns how many there are. A block of the vector loop writes four bytes more than it keeps.
+private func decodeInto(output: [..] u8, text: string, maxOutputBytes: u64)->u64 fail
+{
     // Inlined: the vector loop checks every block, and an unlimited decode then tests one register.
     #[Swag.Inline]
     func checkOutputLimit(outputCount, additional, maxOutputBytes: u64) fail
@@ -163,9 +177,9 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
     }
 
     #[Swag.Inline]
-    func decodeBlock(input: [*] const u8)->{ decoded: Simd.U8x16, valid: bool }
+    func decodeBlock(input: [..] const u8, index: u64)->{ decoded: Simd.U8x16, valid: bool }
     {
-        let bytes   = Simd.load(input)
+        let bytes   = Slice.loadAt!{Simd.U8x16}(input, index)
         let high    = cast #bit(Simd.U8x16, cast #bit(Simd.U16x8, bytes) >> 4) & 15
         let low     = bytes & 15
         let allowed = Simd.shuffle(DecodeHighClasses, high) & Simd.shuffle(DecodeLowClasses, low)
@@ -197,11 +211,11 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
         // Only a complete, unpadded group can take the vector path.
         if not count and not ended and text.count - index >= 16
         {
-            let block = decodeBlock(text.buffer + index)
+            let block = decodeBlock(cast([..] const u8, text), index)
             if block.valid
             {
                 try checkOutputLimit(outputCount, 12, maxOutputBytes)
-                Simd.store(result.storage() + outputCount, block.decoded)
+                Slice.storeAt(output, outputCount, block.decoded)
                 outputCount += 12
                 index       += 16
                 continue
@@ -256,10 +270,9 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
             let firstByte  = cast(u8, ((cast(u32, digits[0]) << 2) | (cast(u32, digits[1]) >> 4)))
             let secondByte = cast(u8, ((cast(u32, (digits[1] & 15)) << 4) | (cast(u32, digits[2]) >> 2)))
             let thirdByte  = cast(u8, ((cast(u32, (digits[2] & 3)) << 6) | digits[3]))
-            let output     = result.storage() + outputCount
-            output[0]   = firstByte
-            output[1]   = secondByte
-            output[2]   = thirdByte
+            output[outputCount]     = firstByte
+            output[outputCount + 1] = secondByte
+            output[outputCount + 2] = thirdByte
             outputCount += 3
             count       = 0
         }
@@ -286,19 +299,20 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
         fail Errors.InvalidFormatError{"incomplete base64 padding"}
     }
 
-    result.resizeUninitialized(outputCount)
     if count >= 2
     {
-        try checkOutputLimit(result.count, count == 2 ? 1 : 2, maxOutputBytes)
+        try checkOutputLimit(outputCount, count == 2 ? 1 : 2, maxOutputBytes)
         let firstByte = cast(u8, ((cast(u32, digits[0]) << 2) | (cast(u32, digits[1]) >> 4)))
-        result.add(firstByte)
+        output[outputCount] = firstByte
+        outputCount += 1
     }
 
     if count == 3
     {
         let secondByte = cast(u8, ((cast(u32, (digits[1] & 15)) << 4) | (cast(u32, digits[2]) >> 2)))
-        result.add(secondByte)
+        output[outputCount] = secondByte
+        outputCount += 1
     }
 
-    return result
+    return outputCount
 }

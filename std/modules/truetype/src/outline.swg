@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 // Identifies one operation in a decomposed glyph contour.
@@ -26,55 +28,53 @@ public struct OutlineCommand
     }
 }
 
-// Exposes the borrowed contours of the current scalable glyph.
+// Holds the contours of the current scalable glyph.
 //
 // Points use 26.6 fixed-point pixels with y growing upward. `contours` stores the
 // inclusive last point index of each contour; `tags` identifies on-curve points.
-// All pointed-to storage belongs to the parent [[TrueType.Face]] and is replaced
-// by the next glyph load.
+// The next glyph load of the parent [[TrueType.Face]] replaces them.
 public struct Outline
 {
-    // The face owns the arrays and their shape. Public outline methods may mutate
-    // the pointed-to coordinates without allowing callers to replace the view.
+    // Public outline methods may mutate the coordinates without allowing callers to change the shape.
 
     public readonly
     {
-        points:   [..] Vector = []     // Borrowed points, none when empty.
-        tags:     [..] u8     = []     // Borrowed tag of each point.
-        contours: [..] s16    = []     // Borrowed inclusive end index of each closed contour.
-        flags:    s32                  // Reserved outline flags; currently zero.
+        points:   Array!{Vector}     // Points of all the contours, none when empty.
+        tags:     Array!{u8}         // Tag of each point.
+        contours: Array!{s16}        // Inclusive end index of each closed contour.
+        flags:    s32                // Reserved outline flags; currently zero.
     }
 }
 
 public impl Outline
 {
-    internal func borrowed(points: [..] Vector, tags: [..] u8, contours: [..] s16)->Outline
-        where result from points or tags or contours
-    {
-        with var result: #returntype
-        {
-            .points   = points
-            .tags     = tags
-            .contours = contours
-        }
-
-        return result
-    }
-
     internal mtd reset()
+        where ends .contours
+        where ends .points
+        where ends .tags
     {
-        .setView([], [], [])
+        .points.clear()
+        .tags.clear()
+        .contours.clear()
+        .flags = 0
     }
 
-    internal mtd setView(points: [..] Vector, tags: [..] u8, contours: [..] s16)
-        where .contours keeps contours
-        where .points keeps points
-        where .tags keeps tags
+    #[Swag.Inline]
+    internal mtd mutablePoints()->[..] Vector
+        where result from me => .points.toSlice()
+
+    // Exchanges the contours with those of `work`, whose arrays then serve for the next glyph.
+    internal mtd take(work: *OutlineWork)
+        where ends .contours
+        where ends .points
+        where ends .tags
+        where ends work.contours
+        where ends work.points
+        where ends work.tags
     {
-        .points   = points
-        .tags     = tags
-        .contours = contours
-        .flags    = 0
+        swap(ref .points, ref work.points)
+        swap(ref .tags, ref work.tags)
+        swap(ref .contours, ref work.contours)
     }
 
     // Returns the control box of the outline's stored points.
@@ -147,7 +147,7 @@ public impl Outline
         for contour in .contours
         {
             let stop = cast(u32, contour) + 1
-            applyEmboldenToContour(.points[start until stop], perSide, ccw)
+            applyEmboldenToContour(.points.toSlice()[start until stop], perSide, ccw)
             start = stop
         }
     }
@@ -204,8 +204,8 @@ func buildOutlineCommandsInto(outline: *const Outline, commands: *Array!{Outline
     }
 
     var contourStart = 0_u32
-    let points: [..] const Vector = outline.points
-    let tags:   [..] const u8     = outline.tags
+    let points: [..] const Vector = outline.points.toSlice()
+    let tags:   [..] const u8     = outline.tags.toSlice()
     for contour in outline.contours
     {
         let contourEnd = cast(u32, contour)
@@ -419,7 +419,7 @@ func totalOutlineSignedArea(outline: *const Outline)->f64
     for contour in outline.contours
     {
         let stop = cast(u32, contour) + 1
-        total += contourSignedArea(outline.points[start until stop])
+        total += contourSignedArea(outline.points.toSlice()[start until stop])
         start = stop
     }
 

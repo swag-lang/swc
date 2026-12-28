@@ -66,8 +66,7 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
 
 #test
 {
-    var faceData: FaceImpl
-    var face = ref faceData.face
+    var face: Face
     face.setHeader(16, 0, 0, 0, 0)
     face.setHorizontalMetrics(16000, -100, -15900, 16000)
     face.initializeRecords()
@@ -82,8 +81,7 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
 
 #test
 {
-    var zeroUnitsData: FaceImpl
-    var zeroUnitsFace = ref zeroUnitsData.face
+    var zeroUnitsFace: Face
     zeroUnitsFace.setHeader(0, 0, 0, 0, 0)
     zeroUnitsFace.initializeRecords()
     requireError(try zeroUnitsFace.setPixelSize(16, 16))

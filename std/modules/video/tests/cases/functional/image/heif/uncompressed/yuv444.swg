@@ -19,7 +19,7 @@ using Swag, Core, Pixel
         }
     }
 
-    let planes = YuvPlanarView{luma: luma.buffer, chromaB: cb.buffer, chromaR: cr.buffer,
+    let planes = YuvPlanarView{luma: luma[0 to], chromaB: cb[0 to], chromaR: cr[0 to],
                                lumaStride: Width, chromaStride: Width, width: Width, height: Height,
                                chromaShift: 0, matrix: .Bt601, studioRange: false}
     var expected: Image

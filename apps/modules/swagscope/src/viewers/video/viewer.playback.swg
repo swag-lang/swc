@@ -171,7 +171,7 @@ impl Panel
         target.color       = decoded.color
 
         func scale(source, output: *Array!{u16}, stride: u32, sourceWidth, sourceHeight, width, height: s32)
-            => scaleScenePlane!{u16}(source.storage(), cast(u64, stride), sourceWidth, sourceHeight, output.toSlice(), width, height)
+            => scaleScenePlane!{u16}(source.toSlice(), cast(u64, stride), sourceWidth, sourceHeight, output.toSlice(), width, height)
 
         let chromaWidth       = cast(s32, target.strideChroma)
         let sourceChromaWidth = cast(s32, decoded.strideChroma)
@@ -1115,7 +1115,7 @@ impl Panel
     }
 }
 
-private func scaleScenePlane!{T}(source: [*] const T, stride: u64, sourceWidth, sourceHeight: s32, destination: [..] T, width, height: s32)
+private func scaleScenePlane!{T}(source: [..] const T, stride: u64, sourceWidth, sourceHeight: s32, destination: [..] T, width, height: s32)
 {
     let sw = cast(u64, sourceWidth)
     let sh = cast(u64, sourceHeight)
@@ -1123,7 +1123,7 @@ private func scaleScenePlane!{T}(source: [*] const T, stride: u64, sourceWidth, 
     let dh = cast(u64, height)
     for y in dh
     {
-        let row = source + Math.min((2 * y + 1) * sh / (2 * dh), sh - 1) * stride
+        let row = source[Math.min((2 * y + 1) * sh / (2 * dh), sh - 1) * stride to]
         for x in dw
         {
             destination[y * dw + x] = row[Math.min((2 * x + 1) * sw / (2 * dw), sw - 1)]

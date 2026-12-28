@@ -15,14 +15,14 @@ struct FontFace
     italic:      bool
     wasTried:    bool
     #[Swag.View]
-    typeFace: maybe *TypeFace
+    typeFace: maybe *const TypeFace
 }
 
 // The face that answers one style, and what the painter must add to it.
 struct FontChoice
 {
     #[Swag.View]
-    typeFace: maybe *TypeFace
+    typeFace: maybe *const TypeFace
     bold:     bool
     italic:   bool
 }
@@ -82,6 +82,7 @@ impl FontFaces
 
     // Chooses the closest face of a family that can spell `letter`: by style, then by weight.
     mtd choose(family: string, weight: u32, italic: bool, letter: rune)->FontChoice
+        where waits
     {
         var best: maybe *FontFace
         var bestCost = Swag.U32.Max
@@ -145,7 +146,7 @@ impl FontFaces
     }
 
     // Only the fonts inside the document are read: `local()` and addresses are left to the next source.
-    private mtd loadSource(source: string)->maybe *TypeFace
+    private mtd loadSource(source: string)->maybe *const TypeFace
     {
         const FileBytes  = 16 * 1024 * 1024_u64
         const TotalBytes = 48 * 1024 * 1024_u64

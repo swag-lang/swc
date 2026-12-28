@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 alias PacketCodecResolver      = func(SoundFileEncoding)->PacketCodecDesc
@@ -17,11 +19,8 @@ impl PacketCodecDesc
 {
     mtd const create(encoding: SoundFileEncoding, allocator: Swag.IAllocator, output = SoundFileEncoding.Pcm16)->IPacketCodec
     {
-        let type    = unwrap .type
-        let storage = Memory.new(type, allocator)
-        let codec   = cast(*Codec, storage)
-        codec.configure(encoding, output, type, allocator)
-        return .bind!(codec, type)
+        let type = unwrap .type
+        return .bind!(newCodec(type, encoding, output, allocator), type)
     }
 }
 
@@ -29,7 +28,14 @@ func describePacketCodec!{T}(independentFrames = false, prepareOffline: maybe Pa
 {
     #assert(Reflection.hasInterface(#typeof(T), IPacketCodec))
     #assert(startsWithCodecHeader(#typeof(T)))
-    let bind: PacketCodecBinder = func(codec, _) => Swag.makeInterface(codec, #typeof(T), IPacketCodec)
+    let bind: PacketCodecBinder = func(codec, _)
+    {
+        Swag.assert(codec.type == #typeof(T))
+        #[Swag.Trusted("The test above finds the type of the object that starts with this header")]
+        {
+            return Swag.makeInterface(codec, #typeof(T), IPacketCodec)
+        }
+    }
     return {#typeof(T), bind, independentFrames, prepareOffline, canWriteFloat32}
 }
 
@@ -63,7 +69,13 @@ public impl PacketDecoder
 }
 
 private func bindRegisteredPacketCodec(codec: *Codec, type: *const Swag.TypeInfoStruct)->IPacketCodec
-    => unwrap Swag.makeInterface(codec, type, IPacketCodec)
+{
+    Swag.assert(codec.type == type)
+    #[Swag.Trusted("The test above finds the type of the object that starts with this header")]
+    {
+        return unwrap Swag.makeInterface(codec, type, IPacketCodec)
+    }
+}
 
 func findPacketCodec(encoding: SoundFileEncoding)->PacketCodecDesc
 {

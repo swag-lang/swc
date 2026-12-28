@@ -29,7 +29,7 @@ struct FormStep
         isDirty:    bool = true
         cachefSize: f32
         cacheTypeIndex   = FormStepType.Number
-        cacheFace:  maybe *TypeFace
+        cacheFace:  maybe *const TypeFace
         pathl:      LinePathList
 
         // Whether the label is being typed in place: the editor writes it, the step does not.

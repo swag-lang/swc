@@ -3,6 +3,8 @@
 //! Not supported: Packet codecs, channel remixing, and sample-rate conversion.
 //! Role: This file owns the sample conversions behind the output that keeps the precision of a source.
 //
+#global #[Swag.StrictSafety]
+
 using Core, Core.Errors
 
 struct CodecPcmToFloat32
@@ -24,7 +26,8 @@ func finiteSample(sample: f32)->f32 => (cast #bit(u32, sample) & 0x7F80_0000) ==
 func quantizeSample(sample: f32, peak: f64)->s32
     => cast(s32, Math.clamp(Math.round(cast(f64, finiteSample(sample)) * peak), -peak, peak - 1))
 
-func widenPcm16(destination: [*] f32, source: [..] const s16)
+// Writes the samples of `source` at the start of `destination`, with a full scale of 1.
+func widenPcm16(destination: [..] f32, source: [..] const s16)
 {
     let step = sampleStep(16)
     for sample, index in source
@@ -37,16 +40,13 @@ func widenPcm16(destination: [*] f32, source: [..] const s16)
 #[Swag.Inline]
 private func integerSample(b0, b1, b2, b3: u8)->f32 => cast(f32, cast #bit(s32, Math.make32(b0, b1, b2, b3))) * cast(f32, 1.0 / 2_147_483_648.0)
 
-private func convertToFloat32!{SampleBytes: u64, SourceEncoding: SoundFileEncoding}(destination: [*] void,
-                                                                                    destinationSize: u64,
-                                                                                    source: [*] const void,
-                                                                                    sourceSize: u64)->CodecProgress
+private func convertToFloat32!{SampleBytes: u64, SourceEncoding: SoundFileEncoding}(destination: [..] u8, source: [..] const u8)->CodecProgress
 {
-    let output = cast([*] f32, destination)
-    let count  = Math.min(sourceSize / SampleBytes, destinationSize / #sizeof(f32))
-    var bytes  = cast([*] const u8, source)
+    let output = samplesOf!{f32}(destination)
+    let count  = Math.min(source.count / SampleBytes, output.count)
     for index in count
     {
+        let bytes = source[index * SampleBytes until (index + 1) * SampleBytes]
         #static switch SourceEncoding
         {
         case .Pcm8:       output[index] = integerSample(bytes[0] ^ 0x80, 0, 0, 0)
@@ -59,14 +59,12 @@ private func convertToFloat32!{SampleBytes: u64, SourceEncoding: SoundFileEncodi
         case .Pcm24Be:    output[index] = integerSample(bytes[0], bytes[1], bytes[2], 0)
         case .Pcm32:      output[index] = integerSample(bytes[3], bytes[2], bytes[1], bytes[0])
         case .Pcm32Be:    output[index] = integerSample(bytes[0], bytes[1], bytes[2], bytes[3])
-        case .Float32:    output[index] = finiteSample(cast([*] const f32, bytes)[0])
-        case .Float32Be:  output[index] = finiteSample(cast #bit(f32, Math.byteSwap(cast([*] const u32, bytes)[0])))
-        case .Float64:    output[index] = narrowSample(cast([*] const u64, bytes)[0])
-        case .Float64Be:  output[index] = narrowSample(Math.byteSwap(cast([*] const u64, bytes)[0]))
+        case .Float32:    output[index] = finiteSample(Slice.loadAt!{f32}(bytes))
+        case .Float32Be:  output[index] = finiteSample(cast #bit(f32, Math.readBigEndian!{u32}(bytes, 0)))
+        case .Float64:    output[index] = narrowSample(Slice.loadAt!{u64}(bytes))
+        case .Float64Be:  output[index] = narrowSample(Math.readBigEndian!{u64}(bytes, 0))
         default:          #assert(false)
         }
-
-        bytes += SampleBytes
     }
 
     return {count * #sizeof(f32), count * SampleBytes}
@@ -86,26 +84,26 @@ impl ICodec for CodecPcmToFloat32
 
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => pcmSampleBits(encoding) != 0
 
-    mtd impl initialize(_: [*] const void, _: u64)->u64 fail => 0
+    mtd impl initialize(_: [..] const u8)->u64 fail => 0
 
-    mtd impl decode(destination: [*] void, destinationSize: u64, source: [*] const void, sourceSize: u64)->CodecProgress fail
+    mtd impl decode(destination: [..] u8, source: [..] const u8)->CodecProgress fail
     {
         switch .sourceEncoding
         {
-        case .Pcm8:       return convertToFloat32!{1, Pcm8}(destination, destinationSize, source, sourceSize)
-        case .Pcm8Signed: return convertToFloat32!{1, Pcm8Signed}(destination, destinationSize, source, sourceSize)
-        case .ALaw:       return convertToFloat32!{1, ALaw}(destination, destinationSize, source, sourceSize)
-        case .MuLaw:      return convertToFloat32!{1, MuLaw}(destination, destinationSize, source, sourceSize)
-        case .Pcm16:      return convertToFloat32!{2, Pcm16}(destination, destinationSize, source, sourceSize)
-        case .Pcm16Be:    return convertToFloat32!{2, Pcm16Be}(destination, destinationSize, source, sourceSize)
-        case .Pcm24:      return convertToFloat32!{3, Pcm24}(destination, destinationSize, source, sourceSize)
-        case .Pcm24Be:    return convertToFloat32!{3, Pcm24Be}(destination, destinationSize, source, sourceSize)
-        case .Pcm32:      return convertToFloat32!{4, Pcm32}(destination, destinationSize, source, sourceSize)
-        case .Pcm32Be:    return convertToFloat32!{4, Pcm32Be}(destination, destinationSize, source, sourceSize)
-        case .Float32:    return convertToFloat32!{4, Float32}(destination, destinationSize, source, sourceSize)
-        case .Float32Be:  return convertToFloat32!{4, Float32Be}(destination, destinationSize, source, sourceSize)
-        case .Float64:    return convertToFloat32!{8, Float64}(destination, destinationSize, source, sourceSize)
-        case .Float64Be:  return convertToFloat32!{8, Float64Be}(destination, destinationSize, source, sourceSize)
+        case .Pcm8:       return convertToFloat32!{1, Pcm8}(destination, source)
+        case .Pcm8Signed: return convertToFloat32!{1, Pcm8Signed}(destination, source)
+        case .ALaw:       return convertToFloat32!{1, ALaw}(destination, source)
+        case .MuLaw:      return convertToFloat32!{1, MuLaw}(destination, source)
+        case .Pcm16:      return convertToFloat32!{2, Pcm16}(destination, source)
+        case .Pcm16Be:    return convertToFloat32!{2, Pcm16Be}(destination, source)
+        case .Pcm24:      return convertToFloat32!{3, Pcm24}(destination, source)
+        case .Pcm24Be:    return convertToFloat32!{3, Pcm24Be}(destination, source)
+        case .Pcm32:      return convertToFloat32!{4, Pcm32}(destination, source)
+        case .Pcm32Be:    return convertToFloat32!{4, Pcm32Be}(destination, source)
+        case .Float32:    return convertToFloat32!{4, Float32}(destination, source)
+        case .Float32Be:  return convertToFloat32!{4, Float32Be}(destination, source)
+        case .Float64:    return convertToFloat32!{8, Float64}(destination, source)
+        case .Float64Be:  return convertToFloat32!{8, Float64Be}(destination, source)
         default:          fail UnsupportedFormatError{"invalid encoding"}
         }
     }

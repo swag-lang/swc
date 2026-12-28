@@ -338,7 +338,7 @@ impl Bc7Block
             {
                 let texel = Math.trailingZeros(pending)
                 pending &= pending - 1
-                let sample = Simd.packSigned(Simd.load(.texels.buffer + texel * 4), Simd.splat(0_s32)) & channels
+                let sample = Simd.packSigned(Slice.loadAt!{Simd.S32x4}(.texels, texel * 4), Simd.splat(0_s32)) & channels
                 var best   = Swag.S32.Max
                 for group in steps / 4
                 {
@@ -371,7 +371,7 @@ impl Bc7Block
             {
                 let texel = Math.trailingZeros(remaining)
                 remaining &= remaining - 1
-                let sample = Simd.packSigned(Simd.load(.texels.buffer + texel * 4), Simd.splat(0_s32)) & channels
+                let sample = Simd.packSigned(Slice.loadAt!{Simd.S32x4}(.texels, texel * 4), Simd.splat(0_s32)) & channels
 
                 // The sixteen-step projection is within one of the nearest index.
                 var guess = 0

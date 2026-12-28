@@ -322,7 +322,7 @@ private func writeImage!{Sample, Vector, Channels: u64}(result: *ConcatBuffer, i
     var scratch: Array!{u8}
 
     // One planar row, followed by space for up to two packet words per sample and a terminator.
-    scratch.resizeUninitialized((3 * width + 1) * SampleBytes)
+    scratch.resize((3 * width + 1) * SampleBytes)
     let plane  = scratch[0 until rowBytes]
     let packet = scratch[rowBytes to]
     for channel in Channels

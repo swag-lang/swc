@@ -35,7 +35,7 @@ public func pixelType()->Guid128 => expect Guid128.parse(PixelsId)
 private func blockId(bytes: [16] u8)->Guid128
 {
     var result: Guid128
-    Memory.copy(ref result, bytes.buffer, bytes.count)
+    result.bytes = bytes
     return result
 }
 
@@ -166,7 +166,7 @@ public func read(reader: *Scc.Reader, id: Guid128, maxBytes: u64)->Image fail
     for block, index in result.descriptor.blocks
     {
         let bytes = try reader.readChunk(blockId(block))
-        Memory.copy(result.image.pixels.storage() + index * BlockBytes, bytes.storage(), bytes.count)
+        Slice.copy(result.image.pixels.toSlice()[index * BlockBytes until index * BlockBytes + bytes.count], bytes.toSlice())
     }
 
     result.image.metadata = #move result.descriptor.metadata

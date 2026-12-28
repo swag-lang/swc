@@ -24,22 +24,22 @@ func absolute(path: string)->String fail
     let winPath = try nativePath(path)
 
     var buffer: Array!{u16}
-    buffer.reserve(100)
+    buffer.resize(100)
     var length: u64
     for
     {
-        length = cast(u64, try GetFullPathNameW(winPath.buffer, cast(DWORD, buffer.capacity), buffer.buffer, null))
-        if length < buffer.capacity
+        length = cast(u64, try GetFullPathNameW(winPath.buffer, cast(DWORD, buffer.count), buffer.buffer, null))
+        if length < buffer.count
         {
             break
         }
 
         // When the buffer is too small, the API returns the required size including its
         // terminator. Retry because the path or current directory may change between calls.
-        buffer.reserve(length)
+        buffer.resize(length)
     }
 
-    buffer.resizeUninitialized(length)
+    buffer.truncate(length)
     var result = Utf8.fromUtf16(buffer.toSlice())
     normalize(ref result)
     return result

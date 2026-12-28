@@ -15,7 +15,7 @@ func renderCpu(width, height: s32, painter: *Painter)->Image
 // Samples centered chroma with integer area weights, independently of the renderer's floats.
 // Clamping repeats the plane's edge samples. A sample of a smaller plane covers two pixels, so the
 // last one of an odd size goes past the picture.
-func expectedChromaSample(plane: [*] const u8, stride: u64, planeWidth, planeHeight, width, height, x, y: s32)->u8
+func expectedChromaSample(plane: [..] const u8, stride: u64, planeWidth, planeHeight, width, height, x, y: s32)->u8
 {
     let spanX = planeWidth < width ? planeWidth * 2 : width
     let spanY = planeHeight < height ? planeHeight * 2 : height
@@ -298,7 +298,7 @@ func makeFallbackTestBytes(symbols: bool)->Array!{u8} fail
     return bytes
 }
 
-func fallbackTestFace(symbols: bool)->*TypeFace fail
+func fallbackTestFace(symbols: bool)->*const TypeFace fail
 {
     let bytes = try makeFallbackTestBytes(symbols)
     return try TypeFace.create(symbols ? "pixel-fallback-symbol-fixture" : "pixel-fallback-primary-fixture", bytes.toSlice())

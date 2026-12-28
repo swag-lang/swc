@@ -368,8 +368,10 @@ impl IPacketCodec for Codec
         }
     }
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(target: [..] u8, packet: [..] const u8)->u64 fail
     {
+        let destination: [*] void = target.buffer
+        let destinationSize = target.count
         let frames = blockFrameCount(.sourceEncoding, .channels, packet.count)
         if not frames
         {

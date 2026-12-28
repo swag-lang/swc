@@ -109,7 +109,8 @@ public impl AnimationWriter
     // partial file and closes the writer's output.
     mtd addFrame(image: Image, durationMs: u32) fail
         where ends .previous
-        where ends any ConcatBuffer.firstBucket
+        where ends me
+        where ends .sink.buffer
         where ends .sink
     {
         if not .width or .isEnded
@@ -147,7 +148,8 @@ public impl AnimationWriter
     // An I/O failure can leave a partial file.
     mtd end() fail
         where ends .previous
-        where ends any ConcatBuffer.firstBucket
+        where ends me
+        where ends .sink.buffer
         where ends .sink
     {
         if .isEnded

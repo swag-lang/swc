@@ -77,9 +77,9 @@ impl Surface
         }
 
         return {
-            luma: .luma.storage(),
-            chromaB: .chromaB.storage(),
-            chromaR: .chromaR.storage(),
+            luma: .luma.toSlice(),
+            chromaB: .chromaB.toSlice(),
+            chromaR: .chromaR.toSlice(),
             lumaStride: .strideLuma,
             chromaStride: .strideChroma,
             width: .width,

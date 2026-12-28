@@ -92,9 +92,9 @@ impl SoundFile
         var samples: Array!{f32}
         try .decodePackets!{s16}(firstFrame, frameCount, func|ref samples, ref consumer|(part)
         {
-            samples.reserve(part.count)
-            widenPcm16(samples.storage(), part)
-            return consumer(Swag.makeSlice(samples.storage(), part.count))
+            samples.resize(part.count)
+            widenPcm16(samples.toSlice(), part)
+            return consumer(samples.toSlice())
         })
     }
 
@@ -112,7 +112,7 @@ impl SoundFile
         var remaining = destination
         try .decodeFloat32(firstFrame, destination.count / .channelCount, func|ref remaining|(part)
         {
-            Memory.copy(remaining.buffer, part.buffer, part.count * #sizeof(f32))
+            Slice.copy(remaining[until part.count], part)
             remaining = remaining[part.count to]
             return true
         })
@@ -153,11 +153,10 @@ impl SoundFile
                 }
             }
 
-            let source = isPreloaded ? .data.storage() + offset : payload.storage()
-            let count  = wanted / sampleBytes
-            samples.reserve(count)
-            discard try decoder.decode(samples.storage(), count * #sizeof(f32), source, wanted)
-            if not consumer(Swag.makeSlice(samples.storage(), count))
+            let source = isPreloaded ? .data.toSlice()[offset until offset + wanted] : payload.toSlice()
+            samples.resize(wanted / sampleBytes)
+            discard try decoder.decode(Slice.asMutableBytes(samples.toSlice()), source)
+            if not consumer(samples.toSlice())
             {
                 return
             }

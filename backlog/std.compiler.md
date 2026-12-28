@@ -1083,3 +1083,106 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Analysis: the runtime sees the global names of the program that it joins, so any declaration of a program can break a name that the runtime takes from a `using`.
 - Next: make the lookup of a runtime source stop at the runtime.
 - Done when: the script compiles, and a test declares a structure with the name of one of the runtime.
+
+### std.compiler.131 — Unify shader declarations and intrinsics under Swag.Shader
+
+- Tags: #refactor #design #api #language #compiler #tooling
+- Next: Inventory runtime/attributes.swg, runtime/gpu.swg and all compiler lookups of Swag.Shader,
+  Swag.Gpu and shaderOf. Add resolution tests for the existing Shader attribute colliding with the new
+  namespace and for importing Gpu alongside Swag.Shader.
+- Use Swag.Shader for attributes, shader-only types and intrinsics. Leave IDevice and Canvas in Gpu.
+  Preserve Core.Math.Simd aliases such as F32x3 = #simd [3] f32 without adding built-in types. With using
+  Swag, target #[Shader.Compute(8, 8)] for Shader(.Compute) plus Workgroup, Shader.Vertex, Fragment, Task
+  and Mesh. Preserve explicit group sizes, field locations, interpolation, Position, Flat, StageInput,
+  Specialize and EarlyDepthTest. Verify short names with using Swag.Shader and diagnose ambiguous
+  imports.
+- Move globalInvocationId, barriers, atomics, resource operations and ImageFormat together. Consider
+  Shader.Code, Shader.Stage and Shader.of for reflection. Check collisions before fixing spellings.
+  Migrate by symbol including generated sources, compiler bootstrap, runtime mirrors, Prism variants,
+  Pixel, GUI live compilation, examples and tests. If the names cannot coexist, coordinate the bootstrap
+  and provide an actionable migration diagnostic. Update reference, formatter, VSCode, cache identity and
+  shader documentation.
+- Done when: all 13 compute and six fragment entries of examples/scripts/shaders.swgs compile, generated
+  variants and explicit task/mesh tests pass, old spellings are migrated or diagnosed, and stage, layout
+  and specialization metadata agree before and after the migration.
+- Related: std.compiler.132, design.gpu.012
+
+### std.compiler.132 — Keep shader types and resource effects through binding and live replacement
+
+- Tags: #feature #test #safety #gpu #api #compiler
+- Next: In std/modules/compiler/src/semantic/shadercode.swg preserve a named entry’s signature until the
+  call is checked. Generate a manifest alongside ShaderCode and its CodeRecord mirror. Test
+  canvas.dispatch(press, push, width, FlowHeight) and canvas.draw(display, push) with valid and invalid
+  arguments.
+- Describe stage, root parameter roles, field offsets, sizes, strides, formats, mutability,
+  specialization, capabilities, workgroup and source locations. Infer actual read, write, atomic and
+  unknown effects per reachable resource through specialized callees. Produce host packing and SPIR-V
+  layout from the same description. Check vertex/fragment locations, types, interpolation and attachment
+  compatibility when known.
+- Preserve a checked dynamic path for Prism and raw shader records. In
+  std/modules/gui/src/canvas/liveshaders.swg compare root layouts by role even after a rename. Allow
+  compatible renames. Reject reordered same-sized incompatible fields, report the first difference and
+  retain all previous pipelines on failure. Invalidate affected cache entries and track transitive source
+  dependencies.
+- Done when: wrong stage, missing resource, wrong format and unrelated same-size arguments fail before
+  submission. Static calls point to the source argument. Dynamic and hot reload tests exercise both
+  compatible and incompatible layouts, including a changed loaded helper.
+- Related: std.compiler.131, design.gpu.014, design.gpu.015
+
+### std.compiler.133 — Compile an independent parallel loop to native code and SPIR-V
+
+- Tags: #feature #test #safety #concurrency #gpu #language #compiler
+- Next: Start in std/modules/compiler/src/syntax/parser.swg at parseParallelFor and semantic/parallel.swg
+  at lowerParallelFor. Retain the per-iteration body, capture list and domain before lowering to a range
+  closure. Implement the modifiers and failure contract of language.parallelism.019. Start with a
+  captured u32 array filled with 100 + 3*i.
+- Reuse native range scheduling and backend/spirv. Evaluate bounds and captures once. Classify
+  specialized calls, mutable aliases and effects. Admit contiguous scalar and vector arrays, immutable
+  scalar captures and disjoint indexed updates. Prove or guard overlapping byte ranges with checked
+  arithmetic. Permit a[i] updates where independent. Diagnose proven cross-iteration conflicts such as
+  reading a[i-1] while writing a[i]. CPU parallel execution cannot repair a race.
+- Keep opaque calls, allocation, I/O, thread context and per-iteration failure on the existing CPU path
+  when legal. In forced GPU mode name the offending capture or call chain. Preserve u64 indices, nonzero
+  bases, inclusive bounds and overflow semantics. Split oversized dispatches or reject the target.
+  Generate a logical bounds guard. A zero domain emits no device work. Keep interpreted execution
+  explicit about unsupported forced targets.
+- Done when: native, JIT, semantic failure and SPIR-V tests cover empty, singleton, group size ± 1,
+  nonzero starts, large logical offsets, alias guards and nested calls. The portable example builds
+  without importing Gpu. Forced GPU runs on hardware and Auto on CPU agree exactly for integer cases.
+- Related: language.parallelism.014, language.parallelism.015, language.parallelism.019,
+  std.compiler.132, std.compiler.134
+
+### std.compiler.134 — Lower logical grids and verify collective participation
+
+- Tags: #feature #safety #concurrency #gpu #language #compiler
+- Next: Extend the 1D lowering to rectangular 2D and 3D domains with typed coordinates and checked
+  extents. Prototype iteration over destination.grid and disjoint elements by reference. Keep shape and
+  border sampling separate. Build fixtures from Fluid.cellOf and Coral.load in
+  examples/scripts/shaders.swgs.
+- Guard logical output coordinates before access. Support clamped, periodic and constant neighbor views
+  without clamping writes. Preserve raw globalInvocationId semantics for explicit shaders. Check barrier
+  uniformity through helper calls. For partial groups require all lanes to participate with masked memory
+  operations and neutral values where proven safe. Reject unsupported divergent collectives. Keep
+  explicit local sizes observable by group algorithms.
+- Done when: coverage counters show one write per cell for odd and exact group extents in each dimension.
+  Empty grids launch nothing. CPU and SPIR-V agree on all border modes. Negative tests reject a barrier
+  behind a divergent return, including in a helper.
+- Related: std.compiler.133, design.gpu.013, std.pixel.061
+
+### std.compiler.135 — Optimize portable kernels under an explicit numerical contract
+
+- Tags: #optim #validate #memory #gpu #simd #compiler
+- Next: Measure two pointwise Pixel passes and the Coral stencil using design.gpu.016. Fuse adjacent
+  pointwise passes only with identical domains, compatible rounding and no observable intermediate, alias
+  conflict, atomic effect or required synchronization.
+- Compare native vectorization against the pool baseline. Try shared tiles with halos for stencils and a
+  bounded choice of group shapes only for independent kernels. Keep boundaries between dependent pressure
+  iterations. Key tuned choices by code, layout, specialization, capabilities, device and driver. Tune on
+  isolated inputs without replaying visible effects.
+- Preserve overflow, bounds, NaNs, denormals, FMA policy and operation order required by the source.
+  Require explicit permission for reassociation, relaxed precision or compact storage with wide
+  accumulation. Disable unsupported variants and report why.
+- Done when: optimized and unfused fixtures meet their numerical contracts, ineligible transformations
+  have rejection tests, and measured end-to-end improvements include compilation, transfer, memory and
+  synchronization costs. Retain the simpler path when tuning loses.
+- Related: std.compiler.134, language.parallelism.021, design.gpu.016

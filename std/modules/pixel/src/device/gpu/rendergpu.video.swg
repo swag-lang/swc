@@ -84,13 +84,13 @@ internal impl RenderGpu
         return #move upload
     }
 
-    mtd stageVideoPlane!{T}(list: *Gpu.CommandList, upload: *Gpu.UploadRing, target: GpuTexture, src: [*] const T, stride: u64) fail
+    mtd stageVideoPlane!{T}(list: *Gpu.CommandList, upload: *Gpu.UploadRing, target: GpuTexture, src: [..] const T, stride: u64) fail
     {
         let rowBytes = cast(u64, target.width) * #sizeof(T)
         let next     = try upload.allocate(rowBytes * cast(u64, target.height))
         for row in cast(u64, target.height)
         {
-            Memory.copy(next.bytes.buffer + row * rowBytes, src + row * stride, rowBytes)
+            Slice.copy(next.bytes[row * rowBytes to], Slice.asBytes(src[row * stride to][0 until cast(u64, target.width)]))
         }
 
         list.barrier(Gpu.Barrier.ofTexture(target.handle, .ShaderRead, .CopyDest))
@@ -211,9 +211,9 @@ internal impl RenderGpu
         let planes     = entry.value.planes
         let lumaSize   = cast(u64, planes.luma.width) * cast(u64, planes.luma.height)
         let chromaSize = cast(u64, planes.chromaB.width) * cast(u64, planes.chromaB.height)
-        let data       = cast([*] const u8, pixels)
+        let data       = Swag.makeSlice(cast([*] const u8, pixels), lumaSize + 2 * chromaSize)
         let view       = YuvPlanarView{
-            luma: data, chromaB: data + lumaSize, chromaR: data + lumaSize + chromaSize,
+            luma: data[0 until lumaSize], chromaB: data[lumaSize until lumaSize + chromaSize], chromaR: data[lumaSize + chromaSize to],
             lumaStride: cast(u64, planes.luma.width), chromaStride: cast(u64, planes.chromaB.width),
             width: planes.luma.width, height: planes.luma.height, chromaShift: texture.pixelFormat == .Yuv444 ? 0 : 1,
             fullHeightChroma: texture.pixelFormat == .Yuv422, matrix: entry.value.matrix, studioRange: entry.value.studioRange}

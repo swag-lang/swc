@@ -453,6 +453,11 @@ namespace Fluid
     #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
     func turning(push: FlowPush)
     {
+        if isOutside(push.width, push.height)
+        {
+            return
+        }
+
         let right = push.source.load(cellOf(push.width, push.height, x: 1))
         let left  = push.source.load(cellOf(push.width, push.height, x: -1))
         let up    = push.source.load(cellOf(push.width, push.height, y: 1))
@@ -464,6 +469,11 @@ namespace Fluid
     #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
     func whirl(push: FlowPush)
     {
+        if isOutside(push.width, push.height)
+        {
+            return
+        }
+
         let at    = cellOf(push.width, push.height)
         let right = push.other.load(cellOf(push.width, push.height, x: 1)).x
         let left  = push.other.load(cellOf(push.width, push.height, x: -1)).x
@@ -480,6 +490,11 @@ namespace Fluid
     #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
     func gain(push: FlowPush)
     {
+        if isOutside(push.width, push.height)
+        {
+            return
+        }
+
         let right = push.source.load(cellOf(push.width, push.height, x: 1))
         let left  = push.source.load(cellOf(push.width, push.height, x: -1))
         let up    = push.source.load(cellOf(push.width, push.height, y: 1))
@@ -491,6 +506,11 @@ namespace Fluid
     #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
     func press(push: FlowPush)
     {
+        if isOutside(push.width, push.height)
+        {
+            return
+        }
+
         let right = push.source.load(cellOf(push.width, push.height, x: 1)).x
         let left  = push.source.load(cellOf(push.width, push.height, x: -1)).x
         let up    = push.source.load(cellOf(push.width, push.height, y: 1)).x
@@ -503,6 +523,11 @@ namespace Fluid
     #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
     func settle(push: FlowPush)
     {
+        if isOutside(push.width, push.height)
+        {
+            return
+        }
+
         let right = push.other.load(cellOf(push.width, push.height, x: 1)).x
         let left  = push.other.load(cellOf(push.width, push.height, x: -1)).x
         let up    = push.other.load(cellOf(push.width, push.height, y: 1)).x
@@ -546,10 +571,15 @@ namespace Fluid
     func draw(canvas: *Gpu.Canvas.Context) fail
     {
         var frame = canvas.frame
+        if frame.width <= 0 or frame.height <= 0
+        {
+            return
+        }
+
         frame.delta = clamp(frame.delta, 0.004, 0.033)
         let aspect   = frame.width / frame.height
-        let width    = cast(u32, cast(f32, FlowHeight) * aspect)
-        let inkWidth = cast(u32, cast(f32, InkHeight) * aspect)
+        let width    = max(1_u32, cast(u32, cast(f32, FlowHeight) * aspect))
+        let inkWidth = max(1_u32, cast(u32, cast(f32, InkHeight) * aspect))
 
         discard canvas.fitImage(ref g_Speed.now, width, FlowHeight)
         discard canvas.fitImage(ref g_Speed.next, width, FlowHeight)
@@ -988,7 +1018,12 @@ namespace Coral
     func draw(canvas: *Gpu.Canvas.Context) fail
     {
         let frame = canvas.frame
-        let width = cast(u32, cast(f32, Rows) * frame.width / frame.height)
+        if frame.width <= 0 or frame.height <= 0
+        {
+            return
+        }
+
+        let width = max(1_u32, cast(u32, cast(f32, Rows) * frame.width / frame.height))
         discard canvas.fitImage(ref g_Grid.next, width, Rows)
         var push = CoralPush{frame: frame, width: width}
         if canvas.fitImage(ref g_Grid.now, width, Rows)

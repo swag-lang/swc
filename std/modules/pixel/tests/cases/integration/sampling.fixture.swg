@@ -66,9 +66,9 @@ internal func renderPlanarSamplingScene(renderer: IRenderer, scale: f32)->Image
 
     var storage: Array!{u8}
     storage.resize(Width * Height + PlaneSize * 2)
-    let luma    = storage.storage()
-    let chromaB = luma + Width * Height
-    let chromaR = chromaB + PlaneSize
+    let luma    = storage.toSlice()
+    let chromaB = luma[Width * Height to]
+    let chromaR = chromaB[PlaneSize to]
     for pixel in Width * Height
     {
         luma[pixel] = 126_u8

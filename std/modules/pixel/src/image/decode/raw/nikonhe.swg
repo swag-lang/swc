@@ -342,7 +342,7 @@ internal func decodeNikonHe(samples: [..] u16, bytes: [..] const u8, width, heig
     }
 
     var coeff: Array!{s32}
-    coeff.resizeUninitialized(count)
+    coeff.resize(count)
     let planes = coeff.toSlice()
     try unpackNikonHeSlices(bytes, slices.toSlice(), ref layout, planes)
     try reconstructNikonHe(samples, planes, ref layout)

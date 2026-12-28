@@ -3,6 +3,7 @@
 //! Not supported: The other fields, which only serve a player that starts in the middle.
 //! Role: This file reads what an encoder adds around the sound, for files that have no edit list to leave it out.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mp4
 #global public
 

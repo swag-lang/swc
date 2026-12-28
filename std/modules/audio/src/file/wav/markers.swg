@@ -3,6 +3,7 @@
 //! Not supported: Cue points in `wavl` lists, playlists, and loop fractions.
 //! Role: This file turns the chunks that the WAVE walk found into markers and loops.
 //
+#global #[Swag.StrictSafety]
 #global namespace Wav
 #global internal
 

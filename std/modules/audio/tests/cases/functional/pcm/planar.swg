@@ -9,7 +9,7 @@ func decodePlanar(encoding: SoundFileEncoding, channels: u32, packet: [..] const
     try itf.initialize([cast(u8, encoding)], 48_000, channels)
     var result: Array!{s16}
     result.resize(16)
-    let size = try itf.decodePacket(result.storage(), result.count * #sizeof(s16), packet)
+    let size = try itf.decodePacket(Slice.asMutableBytes(result.toSlice()), packet)
     result.resize(size / #sizeof(s16))
     return result
 }
@@ -35,7 +35,7 @@ func decodePlanar(encoding: SoundFileEncoding, channels: u32, packet: [..] const
     expect itf.initialize([cast(u8, SoundFileEncoding.Pcm24)], 48_000, 2)
     var output: [4] f32
     let packet: [12] u8 = [1, 0, 0, 0xFF, 0xFF, 0xFF, 0x56, 0x34, 0x12, 0, 0, 0x80]
-    Swag.require(expect itf.decodePacket(output.buffer, #sizeof(output), packet) == #sizeof(output))
+    Swag.require(expect itf.decodePacket(Slice.asMutableBytes(output), packet) == #sizeof(output))
     const Scale = 8_388_608.0_f32
     Swag.require(output[0] * Scale == 1 and
                  output[1] * Scale == 0x123456 and

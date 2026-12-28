@@ -350,6 +350,7 @@ impl FragmentedWriter
     mtd addPacket(packet: EncodedPacket) fail
         where ends .pendingPackets
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         try .raiseOutputFailure()
         if .isEnded
@@ -455,6 +456,7 @@ impl FragmentedWriter
     // packet is written alone.
     mtd addAudioPacket(packet: EncodedPacket, trackIndex: u32 = 0) fail
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         try .raiseOutputFailure()
         if .isEnded or trackIndex >= .audioTracks.count
@@ -527,6 +529,7 @@ impl FragmentedWriter
     // Writes and flushes pending video and audio groups, making their packets recoverable.
     mtd flush() fail
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         try .raiseOutputFailure()
         if .isEnded
@@ -557,6 +560,7 @@ impl FragmentedWriter
     // Invalid counts fail without changing the presentation ranges.
     mtd setPresentationEdits(videoMediaStart: u64, audioFrameCounts: [..] const u64) fail
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         try .raiseOutputFailure()
         if .isEnded or
@@ -610,6 +614,7 @@ impl FragmentedWriter
     // stay unchanged. Use this overload for packet-copy cuts that retain AAC transform history.
     mtd setPresentationEdits(videoMediaStart: u64, audioRanges: [..] const AudioPresentationRange) fail
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         try .raiseOutputFailure()
         if .isEnded or
@@ -680,6 +685,7 @@ impl FragmentedWriter
     // Flushes, optionally appends the random-access index, and closes the stream; repeated calls do nothing.
     mtd end() fail
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         try .raiseOutputFailure()
         if .isEnded

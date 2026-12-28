@@ -572,11 +572,14 @@ impl Frame
     {
         Swag.assert(.bitDepth == 8)
         Swag.assert(.monochrome or (((cropLeft >> .chromaShift) << .chromaShift) == cropLeft and ((cropTop >> .chromaShiftY) << .chromaShiftY) == cropTop))
-        let blue = .pixChroma(0, cropLeft >> .chromaShift, cropTop >> .chromaShiftY)
+        let chromaWidth  = (width + (1 << .chromaShift) - 1) >> .chromaShift
+        let chromaHeight = (height + (1 << .chromaShiftY) - 1) >> .chromaShiftY
+        let blue         = .pixChroma(0, cropLeft >> .chromaShift, cropTop >> .chromaShiftY)
+        let red          = .monochrome ? blue : .pixChroma(1, cropLeft >> .chromaShift, cropTop >> .chromaShiftY)
         return {
-            luma: .pixLuma(cropLeft, cropTop),
-            chromaB: blue,
-            chromaR: .monochrome ? blue : .pixChroma(1, cropLeft >> .chromaShift, cropTop >> .chromaShiftY),
+            luma: planeSamples(.pixLuma(cropLeft, cropTop), .strideLuma, width, height),
+            chromaB: planeSamples(blue, .strideChroma, chromaWidth, chromaHeight),
+            chromaR: planeSamples(red, .strideChroma, chromaWidth, chromaHeight),
             lumaStride: .strideLuma,
             chromaStride: .strideChroma,
             width: width,

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 // Lookup type of a pair-adjustment subtable, and of the extension wrapper that
@@ -155,11 +157,13 @@ func hasKernLookup(bitmap: [..] const u64, lookupIndex: u16)->bool =>
 // Only the lookups that feature names are kept, so mark attachment and contextual
 // positioning are left to a future shaper. A face declaring none keeps an empty
 // list and falls back to the legacy 'kern' table.
-func parseGpos(faceData: *FaceImpl) fail
-    where ends faceData
+func parseGpos(face: *Face) fail
+    where ends face.gposPairLookups
+    where ends face.gposPairSubtables
 {
-    let table = try findTableBytes(faceData, TAG_GPOS)
-    if not table or table.count < 10
+    let place = try findTableRange(face, TAG_GPOS)
+    let table = place.of(face.fontBytes())
+    if table.count < 10
     {
         return
     }
@@ -182,7 +186,7 @@ func parseGpos(faceData: *FaceImpl) fail
         let lookup        = lookupListOffset + cast(u64, peekU16(table, lookupRecord))
         let lookupType    = peekU16(table, lookup)
         let subTableCount = peekU16(table, lookup + 4)
-        let firstSubtable = faceData.gposPairSubtables.count
+        let firstSubtable = face.gposPairSubtables.count
 
         for index in subTableCount
         {
@@ -199,22 +203,22 @@ func parseGpos(faceData: *FaceImpl) fail
 
             if kind == GPOS_LOOKUP_PAIR
             {
-                faceData.gposPairSubtables.add(cast(u32, subTable))
+                face.gposPairSubtables.add(cast(u32, subTable))
             }
         }
 
-        let pairSubtableCount = faceData.gposPairSubtables.count - firstSubtable
+        let pairSubtableCount = face.gposPairSubtables.count - firstSubtable
         if pairSubtableCount
         {
-            faceData.gposPairLookups.add({
+            face.gposPairLookups.add({
                 firstSubtable: firstSubtable,
                 subtableCount: cast(u32, pairSubtableCount)})
         }
     }
 
-    if not faceData.gposPairSubtables.isEmpty()
+    if not face.gposPairSubtables.isEmpty()
     {
-        faceData.gposTable = table
+        face.gposTable = place
     }
 }
 
@@ -271,20 +275,20 @@ private func pairAdjustment(table: [..] const u8, subTable: u64, leftGlyph, righ
 // in font design units.
 //
 // Subtables within one lookup are alternatives; adjustments from separate lookups add.
-func lookupGposKerning(faceData: *const FaceImpl, leftGlyph, rightGlyph: u16)->s16
+func lookupGposKerning(face: *const Face, leftGlyph, rightGlyph: u16)->s16
 {
-    let table = faceData.gposTable
-    if not table
+    let table = face.gposTable.of(face.fontBytes())
+    if not table.count
     {
         return 0
     }
 
     var total = 0_s32
-    for lookup in faceData.gposPairLookups
+    for lookup in face.gposPairLookups
     {
         for index in lookup.subtableCount
         {
-            let subTable = faceData.gposPairSubtables[lookup.firstSubtable + index]
+            let subTable = face.gposPairSubtables[lookup.firstSubtable + index]
             let match    = pairAdjustment(table, subTable, leftGlyph, rightGlyph)
             if match.matched
             {

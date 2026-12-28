@@ -296,23 +296,25 @@ internal impl SoundPacket
     // Decodes `payload`, which takes `bytesPerFrame` for each output frame, and writes the
     // contributed frames. `whole` holds the whole packet when some frames are left out.
     //
-    // Returns the number of bytes written. As for the decoder itself, a packet read without its
+    // `destination` has room for these frames at least. Returns the number of bytes written. As for the decoder itself, a packet read without its
     // history can give fewer than expected, and the missing ones are the first.
     mtd const decode(codec: IPacketCodec,
                      payload: [..] const u8,
                      bytesPerFrame: u64,
                      whole: *Array!{u8},
-                     destination: [*] u8)->u64 fail
+                     destination: [..] u8)->u64 fail
+        where ends codec
+        where ends whole
     {
         let keptBytes = .sampleFrameCount * bytesPerFrame
         if not .isTrimmed()
         {
-            return try codec.decodePacket(destination, keptBytes, payload)
+            return try codec.decodePacket(destination[until keptBytes], payload)
         }
 
         let wholeBytes = .decodedFrames() * bytesPerFrame
         whole.resize(wholeBytes)
-        let produced = try codec.decodePacket(whole.storage(), wholeBytes, payload)
+        let produced = try codec.decodePacket(whole.toSlice(), payload)
         if produced > wholeBytes
         {
             fail InvalidFormatError{"compressed sound packet decoded to an unexpected size"}
@@ -327,7 +329,7 @@ internal impl SoundPacket
             return 0
         }
 
-        Memory.copy(destination, whole.storage() + (begin - missing), end - begin)
+        Slice.copy(destination[until end - begin], whole.toSlice()[begin - missing until end - missing])
         return end - begin
     }
 }

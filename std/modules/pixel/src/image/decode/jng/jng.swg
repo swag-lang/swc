@@ -83,8 +83,8 @@ func readHeader(data: [..] const u8)->Header fail
         fail InvalidFormatError{"JNG header size is not 16 bytes"}
     }
 
-    let width  = Math.readBigEndian!{u32}(data.buffer)
-    let height = Math.readBigEndian!{u32}(data.buffer + 4)
+    let width  = Math.readBigEndian!{u32}(data, 0)
+    let height = Math.readBigEndian!{u32}(data, 4)
     if not width or not height or width > Swag.U16.Max or height > Swag.U16.Max
     {
         fail InvalidFormatError{"JNG dimensions are invalid"}

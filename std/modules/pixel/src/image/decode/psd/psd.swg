@@ -480,7 +480,7 @@ private func storedPlanes(data: [..] const u8, count, planeBytes, rowBytes: u64)
 private func checkPlanes(planes: [..] Plane, height, rowBytes: u64) fail
 {
     var scratch: Array!{u8}
-    scratch.resizeUninitialized(rowBytes)
+    scratch.resize(rowBytes)
     for ref plane in planes
     {
         for y in height

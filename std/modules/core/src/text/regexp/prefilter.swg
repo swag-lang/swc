@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Parser.Regex
 #global internal
 
@@ -490,7 +491,6 @@ impl Prefilter
     mtd const findSequence(hay: [..] const u8, at: u64)->u64
     {
         let count  = hay.count
-        let data   = hay.buffer
         let length = .sequence.count
         if length == 0 or count < length
         {
@@ -517,11 +517,11 @@ impl Prefilter
                 return count
             }
 
-            // The sets are read through a pointer: this runs once per offset of the shape for
+            // The sets are read through a slice: this runs once per offset of the shape for
             // every hit, and an indexed container access is a call.
-            let shape   = .sequence.storage()
+            let shape   = .sequence.toSlice()
             var matched = true
-            for i in length where not shape[i].contains(data[candidate + i])
+            for i in length where not shape[i].contains(hay[candidate + i])
             {
                 matched = false
                 break
@@ -545,7 +545,6 @@ impl Prefilter
     mtd const findTwoOffsets(hay: [..] const u8, at: u64)->u64
     {
         let count = hay.count
-        let data  = hay.buffer
         let first = .scanAt
         let last  = .scanAt2
         let far   = Math.max(first, last)
@@ -558,10 +557,10 @@ impl Prefilter
         var pos = at
         while pos + far + 64 <= count
         {
-            let mask = combinedMask(twoOffsetMask(data + pos, first, last, firstA, firstB, secondA, secondB),
-                                    twoOffsetMask(data + pos + 16, first, last, firstA, firstB, secondA, secondB),
-                                    twoOffsetMask(data + pos + 32, first, last, firstA, firstB, secondA, secondB),
-                                    twoOffsetMask(data + pos + 48, first, last, firstA, firstB, secondA, secondB))
+            let mask = combinedMask(twoOffsetMask(hay, pos, first, last, firstA, firstB, secondA, secondB),
+                                    twoOffsetMask(hay, pos + 16, first, last, firstA, firstB, secondA, secondB),
+                                    twoOffsetMask(hay, pos + 32, first, last, firstA, firstB, secondA, secondB),
+                                    twoOffsetMask(hay, pos + 48, first, last, firstA, firstB, secondA, secondB))
             if mask != 0
             {
                 return pos + Math.trailingZeros(mask)
@@ -572,7 +571,7 @@ impl Prefilter
 
         while pos + far + 16 <= count
         {
-            let mask = Simd.bitmask(twoOffsetMask(data + pos, first, last, firstA, firstB, secondA, secondB))
+            let mask = Simd.bitmask(twoOffsetMask(hay, pos, first, last, firstA, firstB, secondA, secondB))
             if mask != 0
             {
                 return pos + Math.trailingZeros(mask)
@@ -583,7 +582,7 @@ impl Prefilter
 
         while pos + far < count
         {
-            if .matchesScanByte(data[pos + first], ref .bytes[0], .byteCount) and .matchesScanByte(data[pos + last], ref .bytes2[0], .byteCount2)
+            if .matchesScanByte(hay[pos + first], .bytes[until .byteCount]) and .matchesScanByte(hay[pos + last], .bytes2[until .byteCount2])
             {
                 return pos
             }
@@ -595,11 +594,11 @@ impl Prefilter
     }
 
     #[Swag.Inline]
-    mtd const matchesScanByte(value: u8, wanted: [*] const u8, count: u32)->bool
+    mtd const matchesScanByte(value: u8, wanted: [..] const u8)->bool
     {
-        for var i = 0_u32; i < count; i += 1
+        for one in wanted
         {
-            if value == wanted[i]
+            if value == one
             {
                 return true
             }
@@ -616,15 +615,14 @@ impl Prefilter
     mtd const findSet(hay: [..] const u8, at: u64, wanted: *const ByteSet)->u64
     {
         let count = hay.count
-        let data  = hay.buffer
         var pos   = at
 
-        let lowTable  = Simd.load(cast([*] const u8, ref wanted.lowHalf[0]))
-        let highTable = Simd.load(cast([*] const u8, ref wanted.highHalf[0]))
+        let lowTable  = Slice.loadAt!{Simd.U8x16}(wanted.lowHalf, 0)
+        let highTable = Slice.loadAt!{Simd.U8x16}(wanted.highHalf, 0)
 
         while pos + 16 <= count
         {
-            let mask = setMask(Simd.load(data + pos), lowTable, highTable)
+            let mask = setMask(Slice.loadAt!{Simd.U8x16}(hay, pos), lowTable, highTable)
             if mask != 0
             {
                 return pos + Math.trailingZeros(mask)
@@ -635,7 +633,7 @@ impl Prefilter
 
         while pos < count
         {
-            if wanted.contains(data[pos])
+            if wanted.contains(hay[pos])
             {
                 return pos
             }
@@ -653,20 +651,19 @@ impl Prefilter
     mtd const findPair(hay: [..] const u8, at: u64)->u64
     {
         let count = hay.count
-        let data  = hay.buffer
         let first = .offsets[0]
         let last  = .offsets[1]
 
-        let lowTable0  = Simd.load(cast([*] const u8, ref .sets[0].lowHalf[0]))
-        let highTable0 = Simd.load(cast([*] const u8, ref .sets[0].highHalf[0]))
-        let lowTable1  = Simd.load(cast([*] const u8, ref .sets[1].lowHalf[0]))
-        let highTable1 = Simd.load(cast([*] const u8, ref .sets[1].highHalf[0]))
+        let lowTable0  = Slice.loadAt!{Simd.U8x16}(.sets[0].lowHalf, 0)
+        let highTable0 = Slice.loadAt!{Simd.U8x16}(.sets[0].highHalf, 0)
+        let lowTable1  = Slice.loadAt!{Simd.U8x16}(.sets[1].lowHalf, 0)
+        let highTable1 = Slice.loadAt!{Simd.U8x16}(.sets[1].highHalf, 0)
 
         var pos = at
         while pos + last + 16 <= count
         {
-            let hits0 = setMask(Simd.load(data + pos + first), lowTable0, highTable0)
-            let hits1 = setMask(Simd.load(data + pos + last), lowTable1, highTable1)
+            let hits0 = setMask(Slice.loadAt!{Simd.U8x16}(hay, pos + first), lowTable0, highTable0)
+            let hits1 = setMask(Slice.loadAt!{Simd.U8x16}(hay, pos + last), lowTable1, highTable1)
             let mask  = hits0 & hits1
             if mask != 0
             {
@@ -678,7 +675,7 @@ impl Prefilter
 
         while pos + last < count
         {
-            if .sets[0].contains(data[pos + first]) and .sets[1].contains(data[pos + last])
+            if .sets[0].contains(hay[pos + first]) and .sets[1].contains(hay[pos + last])
             {
                 return pos
             }
@@ -697,14 +694,13 @@ impl Prefilter
     mtd const findLiteral(hay: [..] const u8, at: u64)->u64
     {
         let count  = hay.count
-        let data   = hay.buffer
         let wanted = .literal.count
         if wanted == 0 or count < wanted
         {
             return count
         }
 
-        let needle = cast([*] const u8, (.literal).storage())
+        let needle = cast([..] const u8, .literal.toSlice())
 
         // One byte is looked for by the plain byte scan; there is no second byte to pair it
         // with, and comparing the same byte twice would only halve the throughput.
@@ -719,16 +715,16 @@ impl Prefilter
         var pos = at
         while pos + wanted + 63 <= count
         {
-            let mask = combinedMask((Simd.load(data + pos + .rareLow) == low) & (Simd.load(data + pos + .rareHigh) == high),
-                                    (Simd.load(data + pos + 16 + .rareLow) == low) & (Simd.load(data + pos + 16 + .rareHigh) == high),
-                                    (Simd.load(data + pos + 32 + .rareLow) == low) & (Simd.load(data + pos + 32 + .rareHigh) == high),
-                                    (Simd.load(data + pos + 48 + .rareLow) == low) & (Simd.load(data + pos + 48 + .rareHigh) == high))
+            let mask = combinedMask((Slice.loadAt!{Simd.U8x16}(hay, pos + .rareLow) == low) & (Slice.loadAt!{Simd.U8x16}(hay, pos + .rareHigh) == high),
+                                    (Slice.loadAt!{Simd.U8x16}(hay, pos + 16 + .rareLow) == low) & (Slice.loadAt!{Simd.U8x16}(hay, pos + 16 + .rareHigh) == high),
+                                    (Slice.loadAt!{Simd.U8x16}(hay, pos + 32 + .rareLow) == low) & (Slice.loadAt!{Simd.U8x16}(hay, pos + 32 + .rareHigh) == high),
+                                    (Slice.loadAt!{Simd.U8x16}(hay, pos + 48 + .rareLow) == low) & (Slice.loadAt!{Simd.U8x16}(hay, pos + 48 + .rareHigh) == high))
 
             var remaining = mask
             while remaining != 0
             {
                 let candidate = pos + Math.trailingZeros(remaining)
-                if Memory.compare(data + candidate, needle, wanted) == 0
+                if Slice.equals(hay[candidate until candidate + wanted], needle)
                 {
                     return candidate
                 }
@@ -741,14 +737,14 @@ impl Prefilter
 
         while pos + wanted + 15 <= count
         {
-            let chunkLow  = Simd.load(data + pos + .rareLow)
-            let chunkHigh = Simd.load(data + pos + .rareHigh)
+            let chunkLow  = Slice.loadAt!{Simd.U8x16}(hay, pos + .rareLow)
+            let chunkHigh = Slice.loadAt!{Simd.U8x16}(hay, pos + .rareHigh)
             var mask      = Simd.bitmask((chunkLow == low) & (chunkHigh == high))
 
             while mask != 0
             {
                 let candidate = pos + Math.trailingZeros(mask)
-                if Memory.compare(data + candidate, needle, wanted) == 0
+                if Slice.equals(hay[candidate until candidate + wanted], needle)
                 {
                     return candidate
                 }
@@ -761,7 +757,7 @@ impl Prefilter
 
         while pos + wanted <= count
         {
-            if data[pos] == needle[0] and Memory.compare(data + pos, needle, wanted) == 0
+            if hay[pos] == needle[0] and Slice.equals(hay[pos until pos + wanted], needle)
             {
                 return pos
             }
@@ -792,10 +788,10 @@ func setMask(chunk, lowTable, highTable: Simd.U8x16)->u32
 
 // Marks the offsets of a vector where both scanned positions hold one of their bytes.
 #[Swag.Inline]
-func twoOffsetMask(data: [*] const u8, first, last: u32, firstA, firstB, secondA, secondB: Simd.U8x16)->Simd.U8x16
+func twoOffsetMask(hay: [..] const u8, pos: u64, first, last: u32, firstA, firstB, secondA, secondB: Simd.U8x16)->Simd.U8x16
 {
-    let head = Simd.load(data + first)
-    let tail = Simd.load(data + last)
+    let head = Slice.loadAt!{Simd.U8x16}(hay, pos + first)
+    let tail = Slice.loadAt!{Simd.U8x16}(hay, pos + last)
     return ((head == firstA) | (head == firstB)) & ((tail == secondA) | (tail == secondB))
 }
 
@@ -817,16 +813,15 @@ func combinedMask(m0, m1, m2, m3: Simd.U8x16)->u64
 func findByte(hay: [..] const u8, at: u64, value: u8)->u64
 {
     let count = hay.count
-    let data  = hay.buffer
     var pos   = at
 
     let wanted = Simd.splat(value)
     while pos + 64 <= count
     {
-        let mask = combinedMask(Simd.load(data + pos) == wanted,
-                                Simd.load(data + pos + 16) == wanted,
-                                Simd.load(data + pos + 32) == wanted,
-                                Simd.load(data + pos + 48) == wanted)
+        let mask = combinedMask(Slice.loadAt!{Simd.U8x16}(hay, pos) == wanted,
+                                Slice.loadAt!{Simd.U8x16}(hay, pos + 16) == wanted,
+                                Slice.loadAt!{Simd.U8x16}(hay, pos + 32) == wanted,
+                                Slice.loadAt!{Simd.U8x16}(hay, pos + 48) == wanted)
         if mask != 0
         {
             return pos + Math.trailingZeros(mask)
@@ -837,7 +832,7 @@ func findByte(hay: [..] const u8, at: u64, value: u8)->u64
 
     while pos + 16 <= count
     {
-        let mask = Simd.bitmask(Simd.load(data + pos) == wanted)
+        let mask = Simd.bitmask(Slice.loadAt!{Simd.U8x16}(hay, pos) == wanted)
         if mask != 0
         {
             return pos + Math.trailingZeros(mask)
@@ -848,7 +843,7 @@ func findByte(hay: [..] const u8, at: u64, value: u8)->u64
 
     while pos < count
     {
-        if data[pos] == value
+        if hay[pos] == value
         {
             return pos
         }
@@ -863,7 +858,6 @@ func findByte(hay: [..] const u8, at: u64, value: u8)->u64
 func findAnyByte(hay: [..] const u8, at: u64, first, second, third: u8)->u64
 {
     let count = hay.count
-    let data  = hay.buffer
     var pos   = at
 
     let wanted1 = Simd.splat(first)
@@ -871,7 +865,7 @@ func findAnyByte(hay: [..] const u8, at: u64, first, second, third: u8)->u64
     let wanted3 = Simd.splat(third)
     while pos + 16 <= count
     {
-        let chunk = Simd.load(data + pos)
+        let chunk = Slice.loadAt!{Simd.U8x16}(hay, pos)
         let mask  = Simd.bitmask((chunk == wanted1) | (chunk == wanted2) | (chunk == wanted3))
         if mask != 0
         {
@@ -883,7 +877,7 @@ func findAnyByte(hay: [..] const u8, at: u64, first, second, third: u8)->u64
 
     while pos < count
     {
-        let value = data[pos]
+        let value = hay[pos]
         if value == first or value == second or value == third
         {
             return pos

@@ -28,7 +28,7 @@ using Swag, Core, Pixel
         }
     }
 
-    var planes = YuvPlanarView{luma: luma.buffer, chromaB: cb.buffer, chromaR: cr.buffer,
+    var planes = YuvPlanarView{luma: luma[0 to], chromaB: cb[0 to], chromaR: cr[0 to],
                                lumaStride: Width, chromaStride: ChromaWidth, width: Width, height: Height,
                                chromaShift: 1, matrix: .Bt601, studioRange: false}
     for name in ["edited-unci-nv21.heif", "edited-unci-yuv422-aligned.heif"]

@@ -118,9 +118,8 @@ func audioDecodePcmToPcm16(sourceEncoding: SoundFileEncoding,
 
     var result: #returntype
     result.destination.resize(destinationCapacity)
-    let itf: ICodec       = ref codec
-    let destinationBuffer = result.destination.storage()
-    result.progress = try itf.decode(destinationBuffer, result.destination.count, source.buffer, source.count)
+    let itf: ICodec = ref codec
+    result.progress = try itf.decode(result.destination.toSlice(), source)
     return result
 }
 

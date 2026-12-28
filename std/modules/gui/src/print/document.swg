@@ -103,7 +103,7 @@ struct Layout
     content:       Rectangle
     placement:     Placement
     rows:          Array!{TextRow}
-    face:          maybe *TypeFace
+    face:          maybe *const TypeFace
     rowHeight:     f32
     rowsPerPage:   u64
     pageCount:     u64

@@ -220,6 +220,7 @@ impl Writer
     // 4 GiB of its 32-bit sizes are then refused before any is appended.
     mtd addFrames(samples: [..] const s16) fail
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         try .validateSamples(samples.count)
         if .sampleBytes == 3
@@ -249,6 +250,7 @@ impl Writer
     // The other rules are those of [[Audio.Wav.Writer.addFrames]].
     mtd addFloat32Frames(samples: [..] const f32) fail
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         try .validateSamples(samples.count)
         try .writeConverted(samples)
@@ -261,6 +263,7 @@ impl Writer
     // exceeds what the sizes of the header can state fails before writing any silence.
     mtd addSilence(count: u64) fail
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         if .isEnded
         {
@@ -291,6 +294,7 @@ impl Writer
     // prefix of the flush before.
     mtd flush() fail
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         if .isEnded
         {
@@ -303,6 +307,7 @@ impl Writer
     // Finalizes the lengths and closes the file; repeated calls do nothing.
     mtd end() fail
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         if .isEnded
         {

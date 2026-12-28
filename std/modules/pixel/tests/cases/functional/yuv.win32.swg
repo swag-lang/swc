@@ -14,7 +14,7 @@ using Win32
     for width in 16_s32 until 33
     {
         let chromaWidth = cast(u64, ((width + 1) / 2))
-        let chroma      = pages + 4096 - chromaWidth
+        let chroma      = Swag.makeSlice(pages + 4096 - chromaWidth, chromaWidth)
         for x in chromaWidth
         {
             chroma[x] = cast(u8, (70 + x * 9))
@@ -26,7 +26,7 @@ using Win32
             luma[x] = cast(u8, ((x * 11) & 255))
         }
 
-        let view  = YuvPlanarView{luma: ref luma, chromaB: chroma, chromaR: chroma, lumaStride: cast(u64, width), chromaStride: chromaWidth, width: width, height: 2}
+        let view  = YuvPlanarView{luma: luma[0 to], chromaB: chroma, chromaR: chroma, lumaStride: cast(u64, width), chromaStride: chromaWidth, width: width, height: 2}
         var image = Image.create(width, 2, .RGB8)
         view.convertRowsToRgb(ref image, 0, 2)
         for y in 2_s32

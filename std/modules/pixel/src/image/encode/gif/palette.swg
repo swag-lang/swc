@@ -265,7 +265,7 @@ impl Encoder
         }
 
         data.count = count
-        data.indexes.resizeUninitialized(image.byteCount)
+        data.indexes.resize(image.byteCount)
         let destination = data.indexes.toSlice()
         for y in height
         {
@@ -752,7 +752,7 @@ impl Encoder
     func buildPaletteRegion(image: Image, x, y, width, height: s32, hasTransparent, dither: bool)->PaletteData
     {
         var result: #returntype
-        result.indexes.resizeUninitialized(cast(u64, width) * cast(u64, height))
+        result.indexes.resize(cast(u64, width) * cast(u64, height))
 
         let firstRow = cast(u64, image.height - 1 - y) * cast(u64, image.rowStride) + cast(u64, x) * image.bytesPerPixel
         let pixels   = PalettePixels{image.pixels.toSlice(), firstRow, image.rowStride, width, height, image.pixelFormat, image.bytesPerPixel}

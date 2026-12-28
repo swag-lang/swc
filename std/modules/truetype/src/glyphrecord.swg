@@ -1,4 +1,5 @@
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 const TAG_GDEF = tableTag("GDEF")
@@ -165,34 +166,33 @@ public impl Face
             try fault(.GlyphIndex)
         }
 
-        let faceData = faceImpl(me)
         var result: #returntype
-        switch #complete faceData.outlineSource
+        switch #complete .outlineSource
         {
         case .Glyf:
-            let range = faceData.glyphByteRange(glyphIndex)
+            let range = .glyphByteRange(glyphIndex)
             result.tableTag = TAG_GLYF
             result.offset   = range.start
             if range.stop > range.start
             {
                 result.length = range.stop - range.start
-                try result.readOutline(faceData.glyphOutlines[range.start until range.stop])
+                try result.readOutline(.glyphOutlines.of(.fontBytes())[range.start until range.stop])
             }
 
         case .Cff:
-            let charstring = faceData.cffFont().charStrings.item(glyphIndex)
-            var record     = findTable(faceData, TAG_CFF)
+            let font   = .cffFont()
+            let place  = font.charStrings.rangeOf(font.block(), glyphIndex)
+            var record = findTable(me, TAG_CFF)
             if not record.tag
             {
-                record = findTable(faceData, TAG_CFF2)
+                record = findTable(me, TAG_CFF2)
             }
 
-            result.length = charstring.count
-            if record.tag and charstring.count
+            result.length = place.count
+            if record.tag and place.count
             {
-                let table = faceData.fontBytes().buffer + record.offset
                 result.tableTag = record.tag
-                result.offset   = cast(u64, charstring.buffer - table)
+                result.offset   = place.offset
             }
 
         case .Type1:
@@ -200,18 +200,18 @@ public impl Face
         }
 
         // Entries past the long metrics keep only their bearing.
-        if faceData.numLongMetrics
+        if .numLongMetrics
         {
-            let long  = cast(u64, faceData.numLongMetrics)
+            let long  = cast(u64, .numLongMetrics)
             let entry = glyphIndex < long ? cast(u64, glyphIndex) * 4 + 2 : long * 4 + (glyphIndex - long) * 2
             result.hasLeftSideBearing = true
-            result.leftSideBearing    = try readS16(faceData.horizontalMetrics, entry)
+            result.leftSideBearing    = try readS16(.horizontalMetrics.of(.fontBytes()), entry)
         }
 
-        let gdef = findTable(faceData, TAG_GDEF)
+        let gdef = findTable(me, TAG_GDEF)
         if gdef.tag and glyphIndex <= Swag.U16.Max
         {
-            let table  = try getSlice(faceData.fontBytes(), gdef.offset, gdef.length)
+            let table  = try getSlice(.fontBytes(), gdef.offset, gdef.length)
             let offset = peekU16(table, 4)
             let class  = offset ? glyphClass(table, offset, cast(u16, glyphIndex)) : 0_u16
             switch class
@@ -234,15 +234,14 @@ public impl Face
     // fails.
     mtd const charMapRecords()->Array!{CharMapRecord} fail
     {
-        let faceData = faceImpl(me)
-        let record   = findTable(faceData, TAG_CMAP)
+        let record = findTable(me, TAG_CMAP)
         var result: #returntype
         if not record.tag
         {
             return result
         }
 
-        let table = try getSlice(faceData.fontBytes(), record.offset, record.length)
+        let table = try getSlice(.fontBytes(), record.offset, record.length)
         let count = try readU16(table, 2)
         for index in count
         {
@@ -252,8 +251,8 @@ public impl Face
             item.encodingID = try readU16(table, entry + 2)
             item.offset     = try readU32(table, entry + 4)
             item.format     = try readU16(table, item.offset)
-            item.selected   = faceData.hasCMap and
-                              item.format == faceData.cmapFormat and
+            item.selected   = .hasCMap and
+                              item.format == .cmapFormat and
                               item.platformID == .charMap.platformID and
                               item.encodingID == .charMap.encodingID
             result.add(item)
@@ -270,10 +269,9 @@ public impl Face
     // sequences makes no call. Keep the face alive for the duration of the visit.
     mtd const visitVariationSequences(visitor: func||(rune, rune, u32)->bool)
     {
-        let faceData = faceImpl(me)
-        if let cmap = faceData.variationCMap
+        if not .variationCMap.isEmpty()
         {
-            visitVariations(cmap, visitor)
+            visitVariations(.variationCMap.of(.fontBytes()), visitor)
         }
     }
 }

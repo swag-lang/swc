@@ -222,7 +222,7 @@ private func renderSonyPreview(bytes: [..] const u8, sensor: *const SonySensorLa
 
     let count   = try sonyPreviewSampleCount(layout.rawWidth, layout.rawHeight, options.maxDecodedBytes)
     var words: Array!{u16}
-    let decoded = words.emplaceSlice(count)
+    let decoded = words.emplaceInitSlice(count)
     if step > 1
     {
         try unpackReducedSonySensor(bytes, sensor, crop, step, layout.width, layout.height, decoded)
@@ -249,7 +249,7 @@ private func renderSonyWholeSensorPreview(bytes: [..] const u8, sensor: *const S
 
     let count   = try sonyPreviewSampleCount(layout.rawWidth, layout.rawHeight, options.maxDecodedBytes)
     var words: Array!{u16}
-    let decoded = words.emplaceSlice(count)
+    let decoded = words.emplaceInitSlice(count)
     try unpackSonySensor(bytes, sensor, decoded)
     let samples = Slice.asBytes(decoded)
     layout.data.length = samples.count

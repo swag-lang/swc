@@ -1,10 +1,12 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 const MaxCff2CharstringStack = 513_u32
 
 struct Cff2VariationData
 {
-    indices: [..] const u8 = ""
+    indices: FontRange     // Place of the region of each delta, in the bytes of the program.
     hasDefaultDeltas: bool
 }
 
@@ -16,7 +18,7 @@ struct Cff2VariationStore
 
 // Replaces the trailing defaults and deltas with their evaluated values. Each
 // default is followed, in the delta section, by one delta per selected region.
-func blendCff2Operands(store: *const Cff2VariationStore, vsIndex: u32, stack: [..] f64)->u64 fail
+func blendCff2Operands(block: [..] const u8, store: *const Cff2VariationStore, vsIndex: u32, stack: [..] f64)->u64 fail
 {
     if not stack.count or vsIndex >= store.data.count
     {
@@ -36,12 +38,13 @@ func blendCff2Operands(store: *const Cff2VariationStore, vsIndex: u32, stack: [.
     let end   = first + blendCount
     if data.hasDefaultDeltas
     {
-        var delta = end
+        let indices = data.indices.of(block)
+        var delta   = end
         for index in first until end
         {
             for region in regionCount
             {
-                let ordinal = readPackedOffset(data.indices, region * 2, 2)
+                let ordinal = readPackedOffset(indices, region * 2, 2)
                 if store.activeRegions[ordinal]
                 {
                     stack[index] += stack[delta + region]
@@ -180,7 +183,7 @@ func readCff2VariationStore(block: [..] const u8, offset: u64)->Cff2VariationSto
             hasDefaultDeltas = hasDefaultDeltas or result.activeRegions[ordinal]
         }
 
-        previous       = {indices, hasDefaultDeltas}
+        previous       = {{start + dataOffset + 6, indices.count}, hasDefaultDeltas}
         previousOffset = dataOffset
         previousEnd    = dataEnd
         result.data[location.index] = previous
@@ -190,8 +193,9 @@ func readCff2VariationStore(block: [..] const u8, offset: u64)->Cff2VariationSto
 }
 
 #[Swag.Propagate]
-func parseCff2Font(block: [..] const u8)->CffFont fail
+func parseCff2Font(table: FontTable)->CffFont fail
 {
+    let block = table.view()
     if readU16(block, 0) != 0x0200
     {
         fault(.Unimplemented)
@@ -205,7 +209,7 @@ func parseCff2Font(block: [..] const u8)->CffFont fail
     }
 
     var result: #returntype
-    result.block  = block
+    result.table  = table
     result.isCff2 = true
 
     var top: CffDict
@@ -260,7 +264,7 @@ func parseCff2Font(block: [..] const u8)->CffFont fail
     var fd, privateDict: CffDict
     for index in fdArray.count()
     {
-        fd.decodeEntries!{true}(fdArray.item(index))
+        fd.decodeEntries!{true}(fdArray.item(block, index))
         if fd.has(CFF_OP_FONT_MATRIX)
         {
             fault(.Unimplemented)
@@ -276,7 +280,7 @@ func parseCff2Font(block: [..] const u8)->CffFont fail
         var privateData: CffPrivate
         if length
         {
-            privateDict.decodeEntries!{true}(getSlice(block, position, length), ref result.variations)
+            privateDict.decodeEntries!{true}(getSlice(block, position, length), ref result.variations, block)
             privateData.vsIndex = privateDict.unsigned(CFF2_OP_VSINDEX)
             let subrs = privateDict.unsigned(CFF_OP_SUBRS)
             if subrs

@@ -65,7 +65,7 @@ func decodeUncompressedYuvSubsampled!{SampleBytes: u64}(encoded: [..] const u8, 
         return try convertUncompressedYuv16(source, raster, lumaStride, chromaStride, lumaBytes, chromaBytes, interleavedChroma)
     }
 
-    var planes = YuvPlanarView{luma: source, chromaB: source, chromaR: source,
+    var planes = YuvPlanarView{luma: input, chromaB: input, chromaR: input,
                                width: raster.width, height: raster.height, chromaShift: 1,
                                fullHeightChroma: fullHeight, lumaStride: lumaStride,
                                matrix: raster.matrix, studioRange: raster.hasColor and not raster.fullRange}
@@ -76,8 +76,8 @@ func decodeUncompressedYuvSubsampled!{SampleBytes: u64}(encoded: [..] const u8, 
         cb.reserve(count)
         cr.reserve(count)
         cb.count, cr.count  = count
-        planes.chromaB      = cb.storage()
-        planes.chromaR      = cr.storage()
+        planes.chromaB      = cb.toSlice()
+        planes.chromaR      = cr.toSlice()
         planes.chromaStride = chromaWidth
     }
 
@@ -100,7 +100,7 @@ func decodeUncompressedYuvSubsampled!{SampleBytes: u64}(encoded: [..] const u8, 
             splitPacked422(yRow, bRow, rRow, inputRow, chromaWidth, order)
         }
 
-        planes.luma       = yBytes
+        planes.luma       = luma.toSlice()
         planes.lumaStride = width
     }
     else if interleavedChroma
@@ -117,14 +117,14 @@ func decodeUncompressedYuvSubsampled!{SampleBytes: u64}(encoded: [..] const u8, 
             splitUncompressedChroma(even + at, odd + at, chromaInput + row * chromaStride, chromaWidth)
         }
 
-        planes.luma = source + (lumaFirst ? 0 : chromaBytes)
+        planes.luma = input[(lumaFirst ? 0 : chromaBytes) to]
     }
     else
     {
         let offsets = uncompressedPlaneOffsets(layout.order, lumaBytes, chromaBytes)
-        planes.luma         = source + offsets[0]
-        planes.chromaB      = source + offsets[1]
-        planes.chromaR      = source + offsets[2]
+        planes.luma         = input[offsets[0] to]
+        planes.chromaB      = input[offsets[1] to]
+        planes.chromaR      = input[offsets[2] to]
         planes.chromaStride = chromaStride
     }
 

@@ -134,14 +134,14 @@ private impl AtlasPacker
             atlas.advances[index] = cast(f32, face.glyph.advance.x) / 64
             try face.renderGlyphMsdf(AtlasSpread)
 
-            let bitmap = face.glyph.bitmap
+            let bitmap = ref face.glyph.bitmap
             if not bitmap.width or not bitmap.rows
             {
                 continue
             }
 
-            .add(atlas, index, bitmap.buffer, bitmap.pitch, {width: cast(u16, bitmap.width), height: cast(u16, bitmap.rows),
-                                                             left: cast(f32, face.glyph.bitmapLeft), top: cast(f32, face.glyph.bitmapTop)})
+            .add(atlas, index, bitmap.buffer.toSlice(), bitmap.pitch, {width: cast(u16, bitmap.width), height: cast(u16, bitmap.rows),
+                                                                       left: cast(f32, face.glyph.bitmapLeft), top: cast(f32, face.glyph.bitmapTop)})
         }
     }
 

@@ -97,9 +97,9 @@ struct Style
         // All face arrays borrow from Pixel's process-wide typeface cache.
         // A missing body or code slot uses the corresponding GUI theme face;
         // a missing heading slot uses the body face. Sizes remain controlled by this style.
-        bodyTypeFaces:     [FontFamilyStyle.count] maybe *TypeFace
-        headingTypeFaces:  [FontFamilyStyle.count] maybe *TypeFace     // Heading faces, with body-face fallback.
-        codeTypeFaces:     [FontFamilyStyle.count] maybe *TypeFace     // Code faces, with fixed-width theme fallback.
+        bodyTypeFaces:     [FontFamilyStyle.count] maybe *const TypeFace
+        headingTypeFaces:  [FontFamilyStyle.count] maybe *const TypeFace     // Heading faces, with body-face fallback.
+        codeTypeFaces:     [FontFamilyStyle.count] maybe *const TypeFace     // Code faces, with fixed-width theme fallback.
         headingFontStyles: [6] FontFamilyStyle = [.Bold, .Bold, .Bold, .Bold, .Bold, .Bold]     // Base style for heading levels one through six.
     }
 }

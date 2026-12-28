@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 // Operators that follow the escape byte of a Type 2 charstring.
@@ -32,9 +34,19 @@ namespace Type2Escape
 // Everything one run of a Type 2 charstring carries between its operators.
 struct Type2State
 {
-    late font:   *CffFont
-    builder:     maybe *OutlineBuilder
-    late subrs:  *const CffIndex
+    #[Swag.View]
+    late font: *CffFont
+
+    // What the operators draw, unless the width alone is asked.
+    builder: OutlineBuilder
+    draws:   bool
+
+    #[Swag.View]
+    late block: [..] const u8     // Bytes of the program, which the two lists of subroutines are in.
+
+    #[Swag.View]
+    late subrs: *const CffIndex
+
     stack:       [MaxCharstringStack] f64
     transient:   [32] f64
     randomState: u32 = 0x6D2B79F5
@@ -106,21 +118,30 @@ private impl Type2State
     {
         .x = x
         .y = y
-        .builder?.moveTo(x, y)
+        if .draws
+        {
+            .builder.moveTo(x, y)
+        }
     }
 
     mtd lineTo(x, y: f64)
     {
         .x = x
         .y = y
-        .builder?.lineTo(x, y)
+        if .draws
+        {
+            .builder.lineTo(x, y)
+        }
     }
 
     mtd curveTo(c1x, c1y, c2x, c2y, x, y: f64)
     {
         .x = x
         .y = y
-        .builder?.curveTo(c1x, c1y, c2x, c2y, x, y)
+        if .draws
+        {
+            .builder.curveTo(c1x, c1y, c2x, c2y, x, y)
+        }
     }
 }
 
@@ -138,9 +159,9 @@ private impl Type2State
 {
     mtd const checkPoint(x, y: f64) fail
     {
-        if let builder = .builder
+        if .draws
         {
-            let scaled = Math.round(cast(Math.Simd.F64x2, [x, y]) * builder.scale)
+            let scaled = Math.round(cast(Math.Simd.F64x2, [x, y]) * .builder.scale)
             if not Math.isFinite(scaled[0]) or
                not Math.isFinite(scaled[1]) or
                scaled[0] < Swag.S32.Min or
@@ -247,6 +268,7 @@ private func pushType2Operand!{cff2: bool}(state: *Type2State, stack: [..] f64, 
 }
 
 private func execType2!{cff2: bool}(state: *Type2State, code: [..] const u8, depth: u32, variations: maybe *Cff2CharstringState = null) fail
+    where ends state.builder.work
 {
     if depth >= MaxCharstringDepth
     {
@@ -524,7 +546,7 @@ private func execType2!{cff2: bool}(state: *Type2State, code: [..] const u8, dep
                 try fault(.InvalidReference)
             }
 
-            try execType2!{cff2}(state, table.item(cast(u32, number)), depth + 1, variations)
+            try execType2!{cff2}(state, table.item(state.block, cast(u32, number)), depth + 1, variations)
 
             // The first stack-clearing operator fixes the width even inside a subroutine.
             if state.finished or (state.widthOnly and state.haveWidth)
@@ -621,7 +643,7 @@ private func execType2!{cff2: bool}(state: *Type2State, code: [..] const u8, dep
             {
                 let cursor = unwrap variations
                 let values = stack[0 until state.depth]
-                state.depth     = cast(u32, try blendCff2Operands(ref state.font.variations, cursor.vsIndex, values))
+                state.depth     = cast(u32, try blendCff2Operands(state.block, ref state.font.variations, cursor.vsIndex, values))
                 cursor.sawBlend = true
             }
             else
@@ -642,16 +664,16 @@ private func execType2!{cff2: bool}(state: *Type2State, code: [..] const u8, dep
 
         #static if cff2
         {
-            if let builder = state.builder where builder.face.outlinePoints.count > Swag.S16.Max
+            if state.draws and state.builder.work.points.count > Swag.S16.Max
             {
                 try fault(.InvalidPixelSize)
             }
         }
         else
         {
-            if let builder = state.builder
+            if state.draws
             {
-                try checkPointCount(builder.face)
+                try checkPointCount(ref state.builder.work)
             }
         }
     }
@@ -659,12 +681,13 @@ private func execType2!{cff2: bool}(state: *Type2State, code: [..] const u8, dep
 
 // Runs the Type 2 escape operators for curves, arithmetic, logic, stack values, and random values.
 func execType2Escape(state: *Type2State, op: u8) fail
-    where ends any FaceImpl.outlinePoints
+    where ends state.builder.work
 {
     try execType2EscapeImpl!{false}(state, op)
 }
 
 private func execType2EscapeImpl!{cff2: bool}(state: *Type2State, op: u8) fail
+    where ends state.builder.work
 {
     using Type2Escape
     let stack: [..] f64 = state.stack
@@ -886,7 +909,7 @@ private struct Type2WidthStack
 
 // Reads the literal operators and subroutine calls that introduce most glyph widths.
 // Programs that compute operands use the full interpreter.
-private func resolveType2Width(code: [..] const u8, localSubrs, globalSubrs: *const CffIndex, stack: *Type2WidthStack, depth: u32)->Type2WidthResult
+private func resolveType2Width(block, code: [..] const u8, localSubrs, globalSubrs: *const CffIndex, stack: *Type2WidthStack, depth: u32)->Type2WidthResult
 {
     if depth >= MaxCharstringDepth
     {
@@ -963,7 +986,7 @@ private func resolveType2Width(code: [..] const u8, localSubrs, globalSubrs: *co
                 return .Interpret
             }
 
-            let answer = resolveType2Width(table.item(cast(u32, index)), localSubrs, globalSubrs, stack, depth + 1)
+            let answer = resolveType2Width(block, table.item(block, cast(u32, index)), localSubrs, globalSubrs, stack, depth + 1)
             if answer != .Resume
             {
                 return answer
@@ -981,6 +1004,7 @@ private func resolveType2Width(code: [..] const u8, localSubrs, globalSubrs: *co
 }
 
 func type2CharstringWidth(font: *CffFont, gid: u32)->f64 fail
+    where locks FontPart
 {
     if gid >= font.charStrings.count()
     {
@@ -989,7 +1013,7 @@ func type2CharstringWidth(font: *CffFont, gid: u32)->f64 fail
 
     let privateDict = font.privateFor(gid)
     var stack: Type2WidthStack
-    let answer      = resolveType2Width(font.charStrings.item(gid), ref privateDict.subrs, ref font.globalSubrs, ref stack, 0)
+    let answer      = resolveType2Width(font.block(), font.charstring(gid), ref privateDict.subrs, ref font.globalSubrs, ref stack, 0)
     switch #complete answer
     {
     case .Explicit:         return privateDict.nominalWidth + stack.values[0]
@@ -999,6 +1023,7 @@ func type2CharstringWidth(font: *CffFont, gid: u32)->f64 fail
 }
 
 private func runCff2Charstring(state: *Type2State, code: [..] const u8, vsIndex: u32) fail
+    where ends state.builder.work
 {
     var variations: Cff2CharstringState
     variations.vsIndex = vsIndex
@@ -1009,15 +1034,14 @@ private func runCff2Charstring(state: *Type2State, code: [..] const u8, vsIndex:
         try fault(.BrokenTable)
     }
 
-    if let builder = state.builder
+    if state.draws
     {
-        builder.closeContour()
-        let points = ref builder.face.outlinePoints
+        state.builder.closeContour()
+        let points = ref state.builder.work.points
         if points.count > 1
         {
             // The points can fit individually while the slot's width or height cannot.
-            let outline = Outline.borrowed(points.toSlice(), [], [])
-            let bounds  = computeOutlineBounds(ref outline)
+            let bounds = computePointBounds(points.toSlice())
             if cast(s64, bounds.maxX) - bounds.minX > Swag.S32.Max or
                cast(s64, bounds.maxY) - bounds.minY > Swag.S32.Max
             {
@@ -1032,8 +1056,8 @@ private func runCff2Charstring(state: *Type2State, code: [..] const u8, vsIndex:
 // Pass a null `builder` to resolve the width alone, which stops at the first stack-clearing
 // operator instead of interpreting the whole outline. `depth` counts the composed glyphs around this one.
 func runType2Charstring(font: *CffFont, gid: u32, builder: maybe *OutlineBuilder, depth: u32 = 0)->f64 fail
-    where ends any FaceImpl.outlineContours
-    where ends any FaceImpl.outlinePoints
+    where ends builder.work
+    where locks FontPart
 {
     if gid >= font.charStrings.count()
     {
@@ -1044,22 +1068,38 @@ func runType2Charstring(font: *CffFont, gid: u32, builder: maybe *OutlineBuilder
     with var state: Type2State
     {
         .font         = font
-        .builder      = builder
+        .block        = font.block()
         .subrs        = ref glyphPrivate.subrs
         .nominalWidth = glyphPrivate.nominalWidth
         .width        = glyphPrivate.defaultWidth
+        .draws        = builder != null
         .widthOnly    = builder == null
     }
 
-    let code = font.charStrings.item(gid)
+    // The state has the builder while it draws, and gives it back for the parts of a composed glyph.
+    if builder
+    {
+        swap(ref state.builder, builder)
+    }
+
+    let code = font.charstring(gid)
     if font.isCff2
     {
         try runCff2Charstring(ref state, code, glyphPrivate.vsIndex)
+        if builder
+        {
+            swap(ref state.builder, builder)
+        }
+
         return 0.0
     }
 
     try execType2!{false}(ref state, code, 0)
-    builder?.closeContour()
+    if builder
+    {
+        swap(ref state.builder, builder)
+        builder.closeContour()
+    }
 
     // A composed glyph is drawn as its base plus its accent, placed by the offsets the
     // charstring ended with. Both parts are named through StandardEncoding, never by index.
@@ -1080,7 +1120,7 @@ func runType2Charstring(font: *CffFont, gid: u32, builder: maybe *OutlineBuilder
 
         if accentGid
         {
-            let first = builder.face.outlinePoints.count
+            let first = builder.work.points.count
             discard try runType2Charstring(font, accentGid, builder, depth + 1)
             builder.translateFrom(first, state.composed.adx, state.composed.ady)
         }
@@ -1090,4 +1130,5 @@ func runType2Charstring(font: *CffFont, gid: u32, builder: maybe *OutlineBuilder
 }
 
 // Resolves the glyph a composed character names, which is always a StandardEncoding code.
-func cffGlyphForStandardCode(font: *CffFont, code: u8)->u32 => font.glyphNames.glyphIndex(standardEncodingName(code))
+func cffGlyphForStandardCode(font: *CffFont, code: u8)->u32
+    where locks FontPart => font.glyphIndexByName(standardEncodingName(code))

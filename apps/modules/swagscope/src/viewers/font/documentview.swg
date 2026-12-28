@@ -171,7 +171,7 @@ struct DocumentView
     late
     {
         scroll:    *ScrollWnd
-        typeFace:  *TypeFace
+        typeFace:  *const TypeFace
         fontGlyph: *Font
         fontLabel: *Font
         fontCode:  *Font
@@ -524,7 +524,7 @@ impl DocumentView
 {
     // Creates the scrollable specimen of `face` under `parent`, taking ownership of `face` and of
     // the source it was loaded from; `sampleEdit` supplies the specimen text.
-    func create(parent: *Wnd, face: *Face, typeFace: *TypeFace, fontSource: #move FontSource, sampleEdit: maybe *EditBox)->*DocumentView
+    func create(parent: *Wnd, face: *Face, typeFace: *const TypeFace, fontSource: #move FontSource, sampleEdit: maybe *EditBox)->*DocumentView
     {
         with let scroll = Wnd.create!{ScrollWnd}(parent, "scope.font.scroll", {})
         {
@@ -557,7 +557,7 @@ impl DocumentView
 
     // Rebinds the specimen and character map to another member of the same collection. The caller
     // retains ownership of `face` unless this method returns successfully.
-    mtd replaceFace(face: *Face, typeFace: *TypeFace)
+    mtd replaceFace(face: *Face, typeFace: *const TypeFace)
     {
         let oldFace = unwrap .face
         .face         = face

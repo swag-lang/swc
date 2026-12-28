@@ -131,7 +131,7 @@ impl NoiseWork
         var lines: [3] Array!{f32}
         for ref line in lines
         {
-            line.resizeUninitialized(width + 3)
+            line.resize(width + 3)
         }
 
         for y in colors.start until colors.end
@@ -197,7 +197,7 @@ internal func addNoise(settings: *const NoiseSettings, colors: *ColorPlanes)
     let height = (deref colors)[0].height
     let side   = settings.side
     var random = RandomPlanes{stride: width}
-    random.samples.resizeUninitialized(cast(u64, width) * height * 3)
+    random.samples.resize(cast(u64, width) * height * 3)
     let across  = divideUp(width, side)
     let squares = Swag.tilesOf(random.samples.toSlice(), width, side, side * 3)
     parallel for |const squares, settings, across, side| index in squares.count()

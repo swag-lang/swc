@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 // @LICENCE: BSD-3-Clause
 // @ORIGIN: Go standard library, https://github.com/golang/go
 // @MODIFIED: Ported and modified for Swag.
@@ -112,13 +113,14 @@ private func asciiBytes(what: [..] const rune, bytes: *[4] u8)->bool
     return true
 }
 
-private func indexOfAnyAscii(src: [*] const u8, length: u64, what: [..] const u8)->u64
+private func indexOfAnyAscii(src, what: [..] const u8)->u64
 {
     // The two-needle case has no other caller, so keep its vector scan with this dispatch.
     #[Swag.Inline]
-    func indexOfEitherByte(src: [*] const u8, length: u64, first, second: u8)->u64
+    func indexOfEitherByte(src: [..] const u8, first, second: u8)->u64
     {
         const VectorSize = #sizeof(Simd.U8x16)
+        let length = src.count
 
         var offset = 0_u64
         if length >= VectorSize
@@ -127,7 +129,7 @@ private func indexOfAnyAscii(src: [*] const u8, length: u64, what: [..] const u8
             let needle1 = Simd.splat(second)
             while length - offset >= VectorSize
             {
-                let values = Simd.load(src + offset)
+                let values = Slice.loadAt!{Simd.U8x16}(src, offset)
                 let mask   = Simd.bitmask(values == needle0) | Simd.bitmask(values == needle1)
                 if mask
                 {
@@ -152,15 +154,16 @@ private func indexOfAnyAscii(src: [*] const u8, length: u64, what: [..] const u8
     }
 
     const VectorSize = #sizeof(Simd.U8x16)
-    let count = what.count
+    let length = src.count
+    let count  = what.count
     if count == 1
     {
-        return Slice.findLinear(Swag.makeSlice(src, length), what[0])
+        return Slice.findLinear(src, what[0])
     }
 
     if count == 2
     {
-        return indexOfEitherByte(src, length, what[0], what[1])
+        return indexOfEitherByte(src, what[0], what[1])
     }
 
     let needle0 = Simd.splat(what[0])
@@ -171,7 +174,7 @@ private func indexOfAnyAscii(src: [*] const u8, length: u64, what: [..] const u8
     var offset = 0_u64
     while length - offset >= VectorSize
     {
-        let values = Simd.load(src + offset)
+        let values = Slice.loadAt!{Simd.U8x16}(src, offset)
         var mask   = Simd.bitmask(values == needle0) | Simd.bitmask(values == needle1)
         if count > 2
         {
@@ -204,7 +207,7 @@ private func indexOfAnyAscii(src: [*] const u8, length: u64, what: [..] const u8
     return Swag.U64.Max
 }
 
-private func lastIndexOfAnyAscii(src: [*] const u8, length: u64, what: [..] const u8)->u64
+private func lastIndexOfAnyAscii(src, what: [..] const u8)->u64
 {
     const VectorSize = #sizeof(Simd.U8x16)
     let count   = what.count
@@ -213,11 +216,11 @@ private func lastIndexOfAnyAscii(src: [*] const u8, length: u64, what: [..] cons
     let needle2 = count > 2 ? Simd.splat(what[2]) : needle0
     let needle3 = count > 3 ? Simd.splat(what[3]) : needle0
 
-    var offset = length
+    var offset = src.count
     while offset >= VectorSize
     {
         offset -= VectorSize
-        let values = Simd.load(src + offset)
+        let values = Slice.loadAt!{Simd.U8x16}(src, offset)
         var mask   = Simd.bitmask(values == needle0)
         if count > 1
         {
@@ -253,9 +256,9 @@ private func lastIndexOfAnyAscii(src: [*] const u8, length: u64, what: [..] cons
 }
 
 // Returns the byte length of the well-formed sequence at the start of `bytes`, or 0 when the
-// sequence is invalid or needs more than `count` bytes. `count` is at least 1.
+// sequence is invalid or needs more bytes than there are. `bytes` is not empty.
 #[Swag.Inline]
-private func sequenceLength(bytes: [*] const u8, count: u64)->u32
+private func sequenceLength(bytes: [..] const u8)->u32
 {
     let first = bytes[0]
     if first < 0x80
@@ -270,7 +273,7 @@ private func sequenceLength(bytes: [*] const u8, count: u64)->u32
     }
 
     let size = cast(u32, info & 7)
-    if count < size
+    if bytes.count < size
     {
         return 0
     }
@@ -353,15 +356,14 @@ func decodeRune(buffer: [..] const u8)->{ c: rune, eat: u32 }
         return {RuneError, 0}
     }
 
-    let bytes = buffer.buffer
-    let first = cast(rune, bytes[0])
+    let first = cast(rune, buffer[0])
     if first < 0x80
     {
         return {first, 1}
     }
 
     // Same checks as `sequenceLength`, decoding along the way: scanners spend their time here.
-    let info = First[bytes[0]]
+    let info = First[buffer[0]]
     let size = info & 7
     if info == XX or buffer.count < size
     {
@@ -369,7 +371,7 @@ func decodeRune(buffer: [..] const u8)->{ c: rune, eat: u32 }
     }
 
     let accept = AcceptRanges[info >> 4]
-    let second = bytes[1]
+    let second = buffer[1]
     if second < accept.lo or second > accept.hi
     {
         return {RuneError, 1}
@@ -380,7 +382,7 @@ func decodeRune(buffer: [..] const u8)->{ c: rune, eat: u32 }
         return {(first & Mask2) << 6 | (second & MaskX), 2}
     }
 
-    let third = bytes[2]
+    let third = buffer[2]
     if third & ~MaskX != LoCB
     {
         return {RuneError, 1}
@@ -391,7 +393,7 @@ func decodeRune(buffer: [..] const u8)->{ c: rune, eat: u32 }
         return {(first & Mask3) << 12 | cast(rune, second & MaskX) << 6 | (third & MaskX), 3}
     }
 
-    let fourth = bytes[3]
+    let fourth = buffer[3]
     if fourth & ~MaskX != LoCB
     {
         return {RuneError, 1}
@@ -405,7 +407,7 @@ func decodeRune(buffer: [..] const u8)->{ c: rune, eat: u32 }
 
 // Decodes the next rune when the entire input has already passed UTF-8 validation.
 #[Swag.Inline]
-internal func decodeValidRune(input: [*] const u8)->{ c: u32, eat: u32 }
+internal func decodeValidRune(input: [..] const u8)->{ c: u32, eat: u32 }
 {
     let first = cast(u32, input[0])
     if first < 0x80
@@ -498,17 +500,42 @@ private func encodeFourByteRunes(runes: Simd.S32x4)->Simd.U8x16
 // Size `dest` for the worst case of 4 bytes per rune. A rune UTF-8 cannot encode is written as
 // `RuneError`.
 func fromUnicode(dest: [..] u8, src: [..] const rune)->u64
-    => encodeUnicode!{false}(dest, src)
+    => encodeUnicode!{false}(dest, runeNumbers(src))
 
 #[Swag.Inline]
-private func loadUnicodeBlock!{Swapped: bool}(source: [*] const s32)->Simd.S32x4
+private func loadUnicodeBlock!{Swapped: bool}(source: [..] const s32, index: u64 = 0)->Simd.S32x4
 {
     const SwapBytes = cast(Simd.U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
-    let loaded = Simd.load(source)
+    let loaded = Slice.loadAt!{Simd.S32x4}(source, index)
     return Swapped ? cast #bit(Simd.S32x4, Simd.shuffle(cast #bit(Simd.U8x16, loaded), SwapBytes)) : loaded
 }
 
-private func encodeUnicode!{Swapped: bool}(dest: [..] u8, src: [..] const rune)->u64
+// Returns the runes as numbers, which an encoder reads before it knows whether they are valid.
+#[Swag.Inline]
+internal func runeNumbers(runes: [..] const rune)->[..] const s32
+    where result from runes
+{
+    #[Swag.Trusted("A rune is a number of 32 bits, and nothing writes through this slice")]
+    {
+        return Swag.makeSlice(cast([*] const s32, runes.buffer), runes.count)
+    }
+}
+
+// Writes the first eight bytes of `value` at `index`.
+#[Swag.Inline]
+private func storeLow8(dest: [..] u8, index: u64, value: Simd.U8x16)
+{
+    Slice.storeAt(dest, index, cast #bit(Simd.U64x2, value)[0])
+}
+
+// Writes the first four bytes of `value` at `index`.
+#[Swag.Inline]
+private func storeLow4(dest: [..] u8, index: u64, value: Simd.U8x16)
+{
+    Slice.storeAt(dest, index, cast #bit(Simd.U32x4, value)[0])
+}
+
+private func encodeUnicode!{Swapped: bool}(dest: [..] u8, src: [..] const s32)->u64
 {
     const ContinuationsToLow = cast(Simd.U8x16, [4_u8, 5, 6, 7, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128])
     const ThreeByteLead      = cast(Simd.U8x16, [0_u8, 128, 128, 1, 128, 128, 2, 128, 128, 3, 128, 128, 128, 128, 128, 128])
@@ -516,50 +543,46 @@ private func encodeUnicode!{Swapped: bool}(dest: [..] u8, src: [..] const rune)-
     const ThreeByteLast      = cast(Simd.U8x16, [128_u8, 128, 0, 128, 128, 1, 128, 128, 2, 128, 128, 3, 128, 128, 128, 128])
     const LastFourBytesToLow = cast(Simd.U8x16, [8_u8, 9, 10, 11, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128])
 
-    var srcPtr     = cast([*] const s32, src.buffer)
-    var destPtr    = dest.buffer
-    var srcLength  = src.count
-    var destLength = dest.count
-    var total      = 0_u64
-
-    while srcLength
+    // What is left to read, and the room that is left.
+    var source = src
+    var target = dest
+    while source.count
     {
         // Encode four runes together when they all need the same byte width.
-        if srcLength >= 4
+        if source.count >= 4
         {
-            let values = loadUnicodeBlock!{Swapped}(srcPtr)
+            let values = loadUnicodeBlock!{Swapped}(source)
 
-            if destLength >= 4 and
+            if target.count >= 4 and
                Simd.allTrue(cast #bit(Simd.U32x4,
                                       ((values >= Simd.splat(0_s32)) & (values < Simd.splat(0x80_s32)))))
             {
-                if srcLength >= 16 and destLength >= 16
+                if source.count >= 16 and target.count >= 16
                 {
-                    let second = loadUnicodeBlock!{Swapped}(srcPtr + 4)
-                    let third  = loadUnicodeBlock!{Swapped}(srcPtr + 8)
-                    let fourth = loadUnicodeBlock!{Swapped}(srcPtr + 12)
+                    let second = loadUnicodeBlock!{Swapped}(source, 4)
+                    let third  = loadUnicodeBlock!{Swapped}(source, 8)
+                    let fourth = loadUnicodeBlock!{Swapped}(source, 12)
                     let more   = cast #bit(Simd.U32x4, second | third | fourth)
                     if Simd.allTrue(more < Simd.splat(0x80_u32))
                     {
                         let low  = cast #bit(Simd.S16x8, Simd.packUnsigned(values, second))
                         let high = cast #bit(Simd.S16x8, Simd.packUnsigned(third, fourth))
-                        Simd.store(destPtr, Simd.packUnsigned(low, high))
-                        srcPtr, destPtr, total += 16
-                        srcLength, destLength  -= 16
+                        Slice.storeAt(target, 0, Simd.packUnsigned(low, high))
+                        source = source[16 to]
+                        target = target[16 to]
                         continue
                     }
                 }
 
                 let words = cast #bit(Simd.S16x8, Simd.packUnsigned(values, values))
                 let bytes = Simd.packUnsigned(words, words)
-                Simd.storeLow4(destPtr, bytes)
-                srcPtr                += 4
-                destPtr, total        += 4
-                srcLength, destLength -= 4
+                storeLow4(target, 0, bytes)
+                source = source[4 to]
+                target = target[4 to]
                 continue
             }
 
-            if destLength >= 8 and
+            if target.count >= 8 and
                Simd.allTrue(cast #bit(Simd.U32x4,
                                       ((values >= Simd.splat(0x80_s32)) & (values < Simd.splat(0x800_s32)))))
             {
@@ -568,16 +591,14 @@ private func encodeUnicode!{Swapped: bool}(dest: [..] u8, src: [..] const rune)-
                 let words        = cast #bit(Simd.S16x8, Simd.packUnsigned(lead, continuation))
                 let bytes        = Simd.packUnsigned(words, words)
                 let high         = Simd.shuffle(bytes, ContinuationsToLow)
-                Simd.storeLow8(destPtr, Simd.interleaveLow(bytes, high))
-                srcPtr         += 4
-                destPtr, total += 8
-                srcLength      -= 4
-                destLength     -= 8
+                storeLow8(target, 0, Simd.interleaveLow(bytes, high))
+                source = source[4 to]
+                target = target[8 to]
                 continue
             }
 
             // Three-byte sequences exclude the surrogate range.
-            if destLength >= 12 and
+            if target.count >= 12 and
                Simd.allTrue(cast #bit(Simd.U32x4,
                                       ((values >= Simd.splat(0x800_s32)) &
                                        ((values < Simd.splat(0xD800_s32)) |
@@ -594,61 +615,54 @@ private func encodeUnicode!{Swapped: bool}(dest: [..] u8, src: [..] const rune)-
                 let bytes        = Simd.shuffle(leadMiddle, ThreeByteLead) |
                                    Simd.shuffle(leadMiddle, ThreeByteMiddle) |
                                    Simd.shuffle(lastBytes, ThreeByteLast)
-                Simd.storeLow8(destPtr, bytes)
-                Simd.storeLow4(destPtr + 8, Simd.shuffle(bytes, LastFourBytesToLow))
-                srcPtr         += 4
-                destPtr, total += 12
-                srcLength      -= 4
-                destLength     -= 12
+                storeLow8(target, 0, bytes)
+                storeLow4(target, 8, Simd.shuffle(bytes, LastFourBytesToLow))
+                source = source[4 to]
+                target = target[12 to]
                 continue
             }
 
-            if destLength >= 16 and
+            if target.count >= 16 and
                Simd.allTrue(cast #bit(Simd.U32x4,
                                       ((values >= Simd.splat(0x10000_s32)) &
                                        (values <= Simd.splat(cast(s32, MaxRune))))))
             {
-                Simd.store(destPtr, encodeFourByteRunes(values))
-                srcPtr         += 4
-                destPtr, total += 16
-                srcLength      -= 4
-                destLength     -= 16
+                Slice.storeAt(target, 0, encodeFourByteRunes(values))
+                source = source[4 to]
+                target = target[16 to]
                 continue
             }
         }
 
         // Mixed widths, invalid runes, and short tails use the scalar encoder.
-        Swag.assert(destLength >= 4, "destination buffer is too small")
-        let loaded = cast #bit(u32, deref srcPtr)
+        Swag.assert(target.count >= 4, "destination buffer is too small")
+        let loaded = cast #bit(u32, source[0])
         let scalar = Swapped ? Math.byteSwap(loaded) : loaded
-        let cpt    = encodeRune(Swag.makeSlice(destPtr, destLength), cast #bit(rune, scalar))
-        srcPtr     += 1
-        srcLength  -= 1
-        destPtr    += cpt
-        destLength -= cpt
-        total      += cpt
+        source = source[1 to]
+        target = target[encodeRune(target, cast #bit(rune, scalar)) to]
     }
 
-    return total
+    return dest.count - target.count
 }
 
 // Returns a new [[Core.String]] holding the UTF-8 encoding of the runes of `src`.
 func fromUnicode(src: [..] const rune)->String
 {
     var result: #returntype
-    appendUnicode!{false}(ref result, src)
+    appendUnicode!{false}(ref result, runeNumbers(src))
     return result
 }
 
-internal func appendUnicode!{Swapped: bool}(result: *String, src: [..] const rune)
+// Appends the UTF-8 encoding of numbers that can be runes.
+internal func appendUnicode!{Swapped: bool}(result: *String, src: [..] const s32)
     where ends result
 {
     // Four bytes per rune in the worst case, and one more for the terminator.
-    let capacity = 4 * src.count
-    result.grow(result.length + capacity + 1)
-    let target = result.storage() + result.length
-    let count  = encodeUnicode!{Swapped}(Swag.makeSlice(target, capacity), src)
-    result.resizeUninitialized(result.length + count)
+    let first = result.length
+    #[Swag.Trusted("The conversion writes the bytes that it counts, and the others leave the string before anything reads them")]
+    {
+        result.truncate(first + encodeUnicode!{Swapped}(result.emplaceSlice(4 * src.count), src))
+    }
 }
 
 // Converts the UTF-16 units of `src` to UTF-8 in `dest` and returns the number of bytes written.
@@ -690,7 +704,7 @@ private func decodeUtf16Unit!{Swapped: bool}(src: [..] const u16)->{ c: rune, ea
         let first         = Math.byteSwap(src[0])
         let second        = src.count > 1 ? Math.byteSwap(src[1]) : 0_u16
         let pair: [2] u16 = [first, second]
-        return Utf16.decodeRune(Swag.makeSlice(ref pair[0], Math.min(src.count, 2_u64)))
+        return Utf16.decodeRune(pair[until Math.min(src.count, 2_u64)])
     }
     else
     {
@@ -714,43 +728,40 @@ private func encodeUtf16!{Swapped: bool}(dest: [..] u8, src: [..] const u16)->u6
     const LastFourBytesToLow  = cast(Simd.U8x16, [8_u8, 9, 10, 11, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128])
 
     const VectorSize = #sizeof(Simd.U16x8) / #sizeof(u16)
-    var count      = 0_u64
-    var srcPtr     = src.buffer
-    var destPtr    = dest.buffer
-    var srcLength  = src.count
-    var destLength = dest.count
 
-    while srcLength
+    // What is left to read, and the room that is left.
+    var source = src
+    var target = dest
+    while source.count
     {
-        if srcLength >= VectorSize
+        if source.count >= VectorSize
         {
-            let loaded = Simd.load(srcPtr)
+            let loaded = Slice.loadAt!{Simd.U16x8}(source)
             let values = Swapped ? cast #bit(Simd.U16x8, Simd.shuffle(cast #bit(Simd.U8x16, loaded), SwapBytes)) : loaded
 
-            if destLength >= VectorSize and Simd.allTrue(values < Simd.splat(0x80_u16))
+            if target.count >= VectorSize and Simd.allTrue(values < Simd.splat(0x80_u16))
             {
                 let signed = cast #bit(Simd.S16x8, values)
-                if srcLength >= 2 * VectorSize and destLength >= 2 * VectorSize
+                if source.count >= 2 * VectorSize and target.count >= 2 * VectorSize
                 {
-                    let next  = Simd.load(srcPtr + VectorSize)
+                    let next  = Slice.loadAt!{Simd.U16x8}(source, VectorSize)
                     let other = Swapped ? cast #bit(Simd.U16x8, Simd.shuffle(cast #bit(Simd.U8x16, next), SwapBytes)) : next
                     if Simd.allTrue(other < Simd.splat(0x80_u16))
                     {
-                        Simd.store(destPtr, Simd.packUnsigned(signed, cast #bit(Simd.S16x8, other)))
-                        srcPtr, destPtr, count += 2 * VectorSize
-                        srcLength, destLength  -= 2 * VectorSize
+                        Slice.storeAt(target, 0, Simd.packUnsigned(signed, cast #bit(Simd.S16x8, other)))
+                        source = source[2 * VectorSize to]
+                        target = target[2 * VectorSize to]
                         continue
                     }
                 }
 
-                Simd.storeLow8(destPtr, Simd.packUnsigned(signed, signed))
-                srcPtr, destPtr       += VectorSize
-                count += VectorSize
-                srcLength, destLength -= VectorSize
+                storeLow8(target, 0, Simd.packUnsigned(signed, signed))
+                source = source[VectorSize to]
+                target = target[VectorSize to]
                 continue
             }
 
-            if destLength >= 2 * VectorSize and
+            if target.count >= 2 * VectorSize and
                Simd.allTrue((values >= Simd.splat(0x80_u16)) &
                             (values < Simd.splat(0x800_u16)))
             {
@@ -758,15 +769,13 @@ private func encodeUtf16!{Swapped: bool}(dest: [..] u8, src: [..] const u16)->u6
                 let continuation = cast #bit(Simd.S16x8, ((values & Simd.splat(0x3F_u16)) | Simd.splat(0x80_u16)))
                 let bytes        = Simd.packUnsigned(lead, continuation)
                 let high         = Simd.shuffle(bytes, ContinuationsToLow)
-                Simd.store(destPtr, Simd.interleaveLow(bytes, high))
-                srcPtr         += VectorSize
-                destPtr, count += 2 * VectorSize
-                srcLength      -= VectorSize
-                destLength     -= 2 * VectorSize
+                Slice.storeAt(target, 0, Simd.interleaveLow(bytes, high))
+                source = source[VectorSize to]
+                target = target[2 * VectorSize to]
                 continue
             }
 
-            if destLength >= 3 * VectorSize and
+            if target.count >= 3 * VectorSize and
                Simd.allTrue((values >= Simd.splat(0x800_u16)) &
                             ((values < Simd.splat(0xD800_u16)) |
                              (values >= Simd.splat(0xE000_u16))))
@@ -782,18 +791,16 @@ private func encodeUtf16!{Swapped: bool}(dest: [..] u8, src: [..] const u16)->u6
                 let highBytes = Simd.shuffle(leadMiddle, ThreeByteLeadHigh) |
                                 Simd.shuffle(leadMiddle, ThreeByteMiddleHigh) |
                                 Simd.shuffle(lastBytes, ThreeByteLastHigh)
-                Simd.storeLow8(destPtr, lowBytes)
-                Simd.storeLow4(destPtr + 8, Simd.shuffle(lowBytes, LastFourBytesToLow))
-                Simd.storeLow8(destPtr + 12, highBytes)
-                Simd.storeLow4(destPtr + 20, Simd.shuffle(highBytes, LastFourBytesToLow))
-                srcPtr         += VectorSize
-                destPtr, count += 3 * VectorSize
-                srcLength      -= VectorSize
-                destLength     -= 3 * VectorSize
+                storeLow8(target, 0, lowBytes)
+                storeLow4(target, 8, Simd.shuffle(lowBytes, LastFourBytesToLow))
+                storeLow8(target, 12, highBytes)
+                storeLow4(target, 20, Simd.shuffle(highBytes, LastFourBytesToLow))
+                source = source[VectorSize to]
+                target = target[3 * VectorSize to]
                 continue
             }
 
-            if destLength >= 2 * VectorSize
+            if target.count >= 2 * VectorSize
             {
                 let sourceBytes = cast #bit(Simd.U8x16, values)
                 let high16      = cast #bit(Simd.U16x8, Simd.shuffle(sourceBytes, HighSurrogatesToLow))
@@ -808,56 +815,47 @@ private func encodeUtf16!{Swapped: bool}(dest: [..] u8, src: [..] const u16)->u6
                     let highPayload = (high - Simd.splat(0xD800_u32)) << 10
                     let lowPayload  = low - Simd.splat(0xDC00_u32)
                     let runes       = Simd.splat(0x10000_u32) + highPayload + lowPayload
-                    Simd.store(destPtr, encodeFourByteRunes(cast #bit(Simd.S32x4, runes)))
-                    srcPtr         += VectorSize
-                    destPtr, count += 2 * VectorSize
-                    srcLength      -= VectorSize
-                    destLength     -= 2 * VectorSize
+                    Slice.storeAt(target, 0, encodeFourByteRunes(cast #bit(Simd.S32x4, runes)))
+                    source = source[VectorSize to]
+                    target = target[2 * VectorSize to]
                     continue
                 }
             }
 
-            let available = Math.min(srcLength, VectorSize + 1)
-            let target    = Swag.makeSlice(destPtr, destLength)
+            let available = Math.min(source.count, VectorSize + 1)
             var decoded: {consumed: u64, written: u64}
             #static if Swapped
             {
                 // Reuse the swapped block after the vector-width checks fail. The next unit
                 // lets the scalar decoder finish a pair whose first unit is in the last lane.
                 var units: [VectorSize + 1] u16
-                Simd.store(ref units[0], values)
+                Slice.storeAt(units, 0, values)
                 if available > VectorSize
                 {
-                    units[VectorSize] = Math.byteSwap(srcPtr[VectorSize])
+                    units[VectorSize] = Math.byteSwap(source[VectorSize])
                 }
 
                 decoded = encodeUtf16Prefix(target, units[until available], VectorSize)
             }
             else
             {
-                decoded = encodeUtf16Prefix(target, Swag.makeSlice(srcPtr, available), VectorSize)
+                decoded = encodeUtf16Prefix(target, source[until available], VectorSize)
             }
 
-            srcPtr         += decoded.consumed
-            srcLength      -= decoded.consumed
-            destPtr, count += decoded.written
-            destLength     -= decoded.written
+            source = source[decoded.consumed to]
+            target = target[decoded.written to]
             continue
         }
 
         // Mixed widths, invalid pairs, and short tails use the scalar decoder.
-        let {c, eat} = decodeUtf16Unit!{Swapped}(Swag.makeSlice(srcPtr, srcLength))
+        let {c, eat} = decodeUtf16Unit!{Swapped}(source)
 
-        Swag.assert(destLength >= 4, "destination buffer is too small")
-        let eatDest = encodeRune(Swag.makeSlice(destPtr, destLength), c)
-        destPtr, count += eatDest
-        destLength     -= eatDest
-
-        srcPtr    += eat
-        srcLength -= eat
+        Swag.assert(target.count >= 4, "destination buffer is too small")
+        target = target[encodeRune(target, c) to]
+        source = source[eat to]
     }
 
-    return count
+    return dest.count - target.count
 }
 
 // Returns a new [[Core.String]] holding the UTF-8 conversion of the UTF-16 units of `src`.
@@ -871,11 +869,11 @@ func fromUtf16(src: [..] const u16)->String
 internal func appendUtf16!{Swapped: bool}(result: *String, src: [..] const u16)
     where ends result
 {
-    let capacity = 4 * src.count
-    result.grow(result.length + capacity + 1)
-    let target = result.storage() + result.length
-    let count  = encodeUtf16!{Swapped}(Swag.makeSlice(target, capacity), src)
-    result.resizeUninitialized(result.length + count)
+    let first = result.length
+    #[Swag.Trusted("The conversion writes the bytes that it counts, and the others leave the string before anything reads them")]
+    {
+        result.truncate(first + encodeUtf16!{Swapped}(result.emplaceSlice(4 * src.count), src))
+    }
 }
 
 // Returns whether `c` is a Unicode scalar value, which UTF-8 can encode.
@@ -891,7 +889,7 @@ func countBytesAt(buffer: [..] const u8)->u32
         return 1
     }
 
-    let size = sequenceLength(buffer.buffer, buffer.count)
+    let size = sequenceLength(buffer)
     return size ? size : 1
 }
 
@@ -902,8 +900,7 @@ func byteIndex(buffer: [..] const u8, charIndex: u64)->{ index: u64, success: bo
 {
     var result: #returntype
 
-    var countof = buffer.count
-    if not countof
+    if not buffer.count
     {
         return result
     }
@@ -914,28 +911,22 @@ func byteIndex(buffer: [..] const u8, charIndex: u64)->{ index: u64, success: bo
         return result
     }
 
-    var dataof = buffer.buffer
-
     var resultChar = 0_u64
     var resultByte = 0_u64
-    while countof and resultChar != charIndex
+    while resultByte < buffer.count and resultChar != charIndex
     {
         if charIndex - resultChar >= #sizeof(Simd.U8x16) and
-           countof >= #sizeof(Simd.U8x16) and
-           not Simd.bitmask(Simd.load(dataof))
+           buffer.count - resultByte >= #sizeof(Simd.U8x16) and
+           not Simd.bitmask(Slice.loadAt!{Simd.U8x16}(buffer, resultByte))
         {
             resultByte, resultChar += #sizeof(Simd.U8x16)
-            dataof  += #sizeof(Simd.U8x16)
-            countof -= #sizeof(Simd.U8x16)
             continue
         }
 
-        let val = countBytesAt(Swag.makeSlice(dataof, countof))
-        Swag.assert(val <= countof, "invalid utf8 character")
+        let val = countBytesAt(buffer[resultByte to])
+        Swag.assert(val <= buffer.count - resultByte, "invalid utf8 character")
         resultByte += val
         resultChar += 1
-        dataof     += val
-        countof    -= val
     }
 
     result.index   = resultByte
@@ -948,25 +939,19 @@ func byteIndex(buffer: [..] const u8, charIndex: u64)->{ index: u64, success: bo
 // Each byte of an invalid sequence counts as one rune, as decoding replaces it with `RuneError`.
 func countRunes(buffer: [..] const u8)->u64
 {
-    var dataof  = buffer.buffer
-    var countof = buffer.count
-
-    var cpt = 0_u64
-    while countof
+    var cpt, offset: u64
+    while offset < buffer.count
     {
-        if countof >= #sizeof(Simd.U8x16) and not Simd.bitmask(Simd.load(dataof))
+        if buffer.count - offset >= #sizeof(Simd.U8x16) and not Simd.bitmask(Slice.loadAt!{Simd.U8x16}(buffer, offset))
         {
-            cpt     += #sizeof(Simd.U8x16)
-            dataof  += #sizeof(Simd.U8x16)
-            countof -= #sizeof(Simd.U8x16)
+            cpt, offset += #sizeof(Simd.U8x16)
             continue
         }
 
-        let val = countBytesAt(Swag.makeSlice(dataof, countof))
-        Swag.assert(val <= countof)
-        cpt     += 1
-        dataof  += val
-        countof -= val
+        let val = countBytesAt(buffer[offset to])
+        Swag.assert(val <= buffer.count - offset)
+        cpt    += 1
+        offset += val
     }
 
     return cpt
@@ -1036,23 +1021,23 @@ private func matchUnicodeNoCaseAt(src: [..] const u8, start: u64, what: string)-
 // policy. An empty `what` is never found.
 func indexOf(src: [..] const u8, what: string, startByteIndex = 0_u64, comparisonType = ComparisonType.Latin1)->u64
 {
-    func findSubsliceNoCase(src: [*] const u8, length: u64, what: [..] const u8)->u64
+    func findSubsliceNoCase(src, what: [..] const u8)->u64
     {
         const VectorSize = #sizeof(Simd.U8x16)
         let whatLength = what.count
-        let lastStart  = length - whatLength
+        let lastStart  = src.count - whatLength
         let numStarts  = lastStart + 1
         let lower      = Simd.splat(Latin1.toLower(what[0]))
         let upper      = Simd.splat(Latin1.toUpper(what[0]))
         var offset     = 0_u64
         while numStarts - offset >= VectorSize
         {
-            let values = Simd.load(src + offset)
+            let values = Slice.loadAt!{Simd.U8x16}(src, offset)
             var mask   = Simd.bitmask((values == lower) | (values == upper))
             while mask
             {
                 let candidate = offset + Math.trailingZeros(mask)
-                if compare(Swag.makeSlice(src + candidate, whatLength), what, .Latin1NoCase) == 0
+                if compare(src[candidate to][until whatLength], what, .Latin1NoCase) == 0
                 {
                     return candidate
                 }
@@ -1065,7 +1050,7 @@ func indexOf(src: [..] const u8, what: string, startByteIndex = 0_u64, compariso
 
         while offset <= lastStart
         {
-            if compare(Swag.makeSlice(src + offset, whatLength), what, .Latin1NoCase) == 0
+            if compare(src[offset to][until whatLength], what, .Latin1NoCase) == 0
             {
                 return offset
             }
@@ -1102,7 +1087,7 @@ func indexOf(src: [..] const u8, what: string, startByteIndex = 0_u64, compariso
 
     if comparisonType == .Latin1NoCase
     {
-        let result = findSubsliceNoCase(src.buffer + startByteIndex, length - startByteIndex, what)
+        let result = findSubsliceNoCase(src[startByteIndex to], what)
         return result == Swag.U64.Max ? result : startByteIndex + result
     }
 
@@ -1158,22 +1143,16 @@ func indexOfAny(src: [..] const u8, what: [..] const u8, startByteIndex = 0_u64)
 
     if countof <= 4
     {
-        let result = indexOfAnyAscii(src.buffer + startByteIndex, length - startByteIndex, what)
+        let result = indexOfAnyAscii(src[startByteIndex to], what)
         return result == Swag.U64.Max ? result : startByteIndex + result
     }
 
-    var idx    = startByteIndex
-    var scan   = src.buffer + startByteIndex
-    var remain = length - startByteIndex
-    while remain
+    for idx in startByteIndex until length
     {
-        if Slice.contains(what, deref scan)
+        if Slice.contains(what, src[idx])
         {
             return idx
         }
-
-        scan, idx += 1
-        remain    -= 1
     }
 
     return Swag.U64.Max
@@ -1201,28 +1180,20 @@ func indexOfAny(src: [..] const u8, what: [..] const rune, startByteIndex = 0_u6
     var ascii: [4] u8
     if asciiBytes(what, ref ascii)
     {
-        let result = indexOfAnyAscii(src.buffer + startByteIndex, length - startByteIndex, ascii[until countof])
+        let result = indexOfAnyAscii(src[startByteIndex to], ascii[until countof])
         return result == Swag.U64.Max ? result : startByteIndex + result
     }
 
-    var idx    = startByteIndex
-    var scan   = src.buffer + startByteIndex
-    var remain = length - startByteIndex
-    while remain
+    var idx = startByteIndex
+    while idx < length
     {
-        let res = decodeRune(Swag.makeSlice(scan, remain))
-        if not res.eat
-        {
-            break
-        }
-
+        let res = decodeRune(src[idx to])
         if Slice.contains(what, res.c)
         {
             return idx
         }
 
-        scan, idx += res.eat
-        remain    -= res.eat
+        idx += res.eat
     }
 
     return Swag.U64.Max
@@ -1265,7 +1236,7 @@ func lastIndexOfAny(src: [..] const u8, what: [..] const rune)->u64
     var ascii: [4] u8
     if asciiBytes(what, ref ascii)
     {
-        return lastIndexOfAnyAscii(src.buffer, length, ascii[until countof])
+        return lastIndexOfAnyAscii(src, ascii[until countof])
     }
 
     var byteIdx = length
@@ -1303,15 +1274,14 @@ func lastIndexOfAny(src: [..] const u8, what: [..] const u8)->u64
 
     if what.count <= 4
     {
-        return lastIndexOfAnyAscii(src.buffer, length, what)
+        return lastIndexOfAnyAscii(src, what)
     }
 
-    var scan    = src.buffer + length
     var byteIdx = length
     while byteIdx
     {
-        scan, byteIdx -= 1
-        if Slice.contains(what, deref scan)
+        byteIdx -= 1
+        if Slice.contains(what, src[byteIdx])
         {
             return byteIdx
         }
@@ -1326,21 +1296,21 @@ func lastIndexOfAny(src: [..] const u8, what: [..] const u8)->u64
 // `src`.
 func lastIndexOf(src: [..] const u8, what: string, comparisonType = ComparisonType.Latin1)->u64
 {
-    func lastIndexOfSubslice(src: [*] const u8, length: u64, what: [..] const u8)->u64
+    func lastIndexOfSubslice(src, what: [..] const u8)->u64
     {
         let whatLength   = what.count
         let lastByte     = what[whatLength - 1 to]
-        var searchLength = length
+        var searchLength = src.count
         while searchLength >= whatLength
         {
-            let endIndex = lastIndexOfAnyAscii(src, searchLength, lastByte)
+            let endIndex = lastIndexOfAnyAscii(src[until searchLength], lastByte)
             if endIndex == Swag.U64.Max or endIndex + 1 < whatLength
             {
                 return Swag.U64.Max
             }
 
             let startIndex = endIndex + 1 - whatLength
-            if Memory.compare(src + startIndex, what.buffer, whatLength) == 0
+            if Slice.equals(src[startIndex to][until whatLength], what)
             {
                 return startIndex
             }
@@ -1351,23 +1321,23 @@ func lastIndexOf(src: [..] const u8, what: string, comparisonType = ComparisonTy
         return Swag.U64.Max
     }
 
-    func findSubsliceNoCase(src: [*] const u8, length: u64, what: [..] const u8)->u64
+    func findSubsliceNoCase(src, what: [..] const u8)->u64
     {
         const VectorSize = #sizeof(Simd.U8x16)
         let whatLength = what.count
         let lower      = Simd.splat(Latin1.toLower(what[0]))
         let upper      = Simd.splat(Latin1.toUpper(what[0]))
-        var offset     = length - whatLength + 1
+        var offset     = src.count - whatLength + 1
         while offset >= VectorSize
         {
             offset -= VectorSize
-            let values = Simd.load(src + offset)
+            let values = Slice.loadAt!{Simd.U8x16}(src, offset)
             var mask   = Simd.bitmask((values == lower) | (values == upper))
             while mask
             {
                 let bit       = 31 - Math.leadingZeros(mask)
                 let candidate = offset + bit
-                if compare(Swag.makeSlice(src + candidate, whatLength), what, .Latin1NoCase) == 0
+                if compare(src[candidate to][until whatLength], what, .Latin1NoCase) == 0
                 {
                     return candidate
                 }
@@ -1379,7 +1349,7 @@ func lastIndexOf(src: [..] const u8, what: string, comparisonType = ComparisonTy
         while offset
         {
             offset -= 1
-            if compare(Swag.makeSlice(src + offset, whatLength), what, .Latin1NoCase) == 0
+            if compare(src[offset to][until whatLength], what, .Latin1NoCase) == 0
             {
                 return offset
             }
@@ -1407,19 +1377,18 @@ func lastIndexOf(src: [..] const u8, what: string, comparisonType = ComparisonTy
 
     if comparisonType == .Latin1 or comparisonType == .Unicode
     {
-        return lastIndexOfSubslice(src.buffer, length, what)
+        return lastIndexOfSubslice(src, what)
     }
 
     if comparisonType == .Latin1NoCase
     {
-        return findSubsliceNoCase(src.buffer, length, what)
+        return findSubsliceNoCase(src, what)
     }
 
-    var idx    = length - lengthStr
-    var dataof = src.buffer + idx
+    var idx = length - lengthStr
     for
     {
-        if compare(Swag.makeSlice(dataof, lengthStr), what, comparisonType) == 0
+        if compare(src[idx to][until lengthStr], what, comparisonType) == 0
         {
             return idx
         }
@@ -1429,7 +1398,7 @@ func lastIndexOf(src: [..] const u8, what: string, comparisonType = ComparisonTy
             return Swag.U64.Max
         }
 
-        idx, dataof -= 1
+        idx -= 1
     }
 
     return Swag.U64.Max
@@ -1532,17 +1501,15 @@ func compare(src, dst: [..] const u8, comparisonType = ComparisonType.Latin1)->s
         return Core.Latin1.compare(src, dst)     // bytes compare
 
     case .UnicodeNoCase:
-        var length      = src.count
-        var otherLength = dst.count
-        var data        = src.buffer
-        var otherData   = dst.buffer
+        var data      = src
+        var otherData = dst
 
         var c1, c2:     rune
         var eat1, eat2: u32
         for
         {
-            {c: c1, eat: eat1} = decodeRune(Swag.makeSlice(data, length))
-            {c: c2, eat: eat2} = decodeRune(Swag.makeSlice(otherData, otherLength))
+            {c: c1, eat: eat1} = decodeRune(data)
+            {c: c2, eat: eat2} = decodeRune(otherData)
             if eat1 == 0 or eat2 == 0
             {
                 break
@@ -1557,10 +1524,8 @@ func compare(src, dst: [..] const u8, comparisonType = ComparisonType.Latin1)->s
                 }
             }
 
-            length      -= eat1
-            otherLength -= eat2
-            data        += eat1
-            otherData   += eat2
+            data      = data[eat1 to]
+            otherData = otherData[eat2 to]
         }
 
         if not eat1 and eat2
@@ -1586,26 +1551,18 @@ func compare(src, dst: [..] const u8, comparisonType = ComparisonType.Latin1)->s
 #[Swag.Macro]
 func visitRunes(buffer: [..] const u8, stmt: #code(c: rune, charIdx: u64, byteIdx: u64))
 {
-    var count      = buffer.count
     var curByteIdx = 0_u64
     var curCharIdx = 0_u64
-    var scan       = buffer.buffer
-    while count
+    while curByteIdx < buffer.count
     {
-        let {c: curRune, eat} = decodeRune(Swag.makeSlice(scan, count))
-        if eat == 0
-        {
-            break
-        }
-
+        let {c: curRune, eat} = decodeRune(buffer[curByteIdx to])
         scope(Inside)
         {
             #inject(stmt, c = curRune, charIdx = curCharIdx, byteIdx = curByteIdx, continue = break to Inside)
         }
 
-        curCharIdx       += 1
-        curByteIdx, scan += eat
-        count            -= eat
+        curCharIdx += 1
+        curByteIdx += eat
     }
 }
 
@@ -1616,13 +1573,13 @@ private func utf8Splat!{V}(byte: u8)->V
     return zero | byte
 }
 
-// Validates one vector and returns the continuation lanes expected in the next block.
+// Validates the vector at `at` and returns the continuation lanes expected in the next block.
 #[Swag.Inline]
-private func checkUtf8Block!{V}(bytes: [*] const u8, carry: u64, hasNextByte: bool)->u64
+private func checkUtf8Block!{V}(bytes: [..] const u8, at, carry: u64)->u64
 {
     const VectorSize = #sizeof(V)
     const ByteMask   = (1_u64 << VectorSize) - 1
-    let block = cast([*] const V, bytes)[0]
+    let block = Slice.loadAt!{V}(bytes, at)
     let high  = cast(u64, Swag.vecMask(block))
     if not high
     {
@@ -1670,10 +1627,10 @@ private func checkUtf8Block!{V}(bytes: [*] const u8, carry: u64, hasNextByte: bo
     }
 
     let next = required >> VectorSize
-    if next and hasNextByte
+    if next and at + VectorSize < bytes.count
     {
-        let first  = bytes[VectorSize - 1]
-        let second = bytes[VectorSize]
+        let first  = bytes[at + VectorSize - 1]
+        let second = bytes[at + VectorSize]
         if (first == 0xE0 and second < 0xA0) or
            (first == 0xED and second >= 0xA0) or
            (first == 0xF0 and second < 0x90) or
@@ -1691,73 +1648,65 @@ internal func validPrefixLength(buffer: [..] const u8)->u64
 {
     alias WideBlock = #simd [32] u8
     const AsciiBatchSize = 4 * #sizeof(WideBlock)
-    var p         = buffer.buffer
-    var remaining = buffer.count
-    while remaining >= AsciiBatchSize
+    var p = 0_u64
+    while buffer.count - p >= AsciiBatchSize
     {
-        let blocks = cast([*] const WideBlock, p)
+        let blocks = Slice.loadAt!{[4] WideBlock}(buffer, p)
         if Swag.vecMask(blocks[0] | blocks[1] | blocks[2] | blocks[3])
         {
             break
         }
 
-        p         += AsciiBatchSize
-        remaining -= AsciiBatchSize
+        p += AsciiBatchSize
     }
 
     var carry = 0_u64
-    while remaining >= #sizeof(WideBlock)
+    while buffer.count - p >= #sizeof(WideBlock)
     {
-        let next = checkUtf8Block!{WideBlock}(p, carry, remaining > #sizeof(WideBlock))
+        let next = checkUtf8Block!{WideBlock}(buffer, p, carry)
         if next == Swag.U64.Max
         {
             break
         }
 
-        carry     = next
-        p         += #sizeof(WideBlock)
-        remaining -= #sizeof(WideBlock)
+        carry = next
+        p     += #sizeof(WideBlock)
     }
 
-    while remaining >= #sizeof(Simd.U8x16)
+    while buffer.count - p >= #sizeof(Simd.U8x16)
     {
-        let next = checkUtf8Block!{Simd.U8x16}(p, carry, remaining > #sizeof(Simd.U8x16))
+        let next = checkUtf8Block!{Simd.U8x16}(buffer, p, carry)
         if next == Swag.U64.Max
         {
             break
         }
 
-        carry     = next
-        p         += #sizeof(Simd.U8x16)
-        remaining -= #sizeof(Simd.U8x16)
+        carry = next
+        p     += #sizeof(Simd.U8x16)
     }
 
     // Resume scalar validation at a rune boundary so errors report the precise leading byte.
     if carry
     {
-        let origin = p
         p -= 1
-        while deref p >= 0x80 and deref p < 0xC0
+        while buffer[p] >= 0x80 and buffer[p] < 0xC0
         {
             p -= 1
         }
-
-        remaining += cast(u64, origin - p)
     }
 
-    while remaining
+    while p < buffer.count
     {
-        let size = sequenceLength(p, remaining)
+        let size = sequenceLength(buffer[p to])
         if not size
         {
             break
         }
 
-        p         += size
-        remaining -= size
+        p += size
     }
 
-    return buffer.count - remaining
+    return p
 }
 
 // Returns whether `buffer` is well-formed UTF-8.

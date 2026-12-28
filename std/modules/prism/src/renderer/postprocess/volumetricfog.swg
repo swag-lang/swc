@@ -3,6 +3,7 @@
 using Core, Core.Math, Core.Math.Geometry
 
 #assert(#sizeof(Shading.FogShape) == FogVolumeTexels * #sizeof(Vector4))
+#assert((Shading.FogSceneBins & (0xFFFF | Shading.FogParticleTwoSamples | Shading.FogAuthoredInscattering)) == 0)
 
 // The compute pipelines of the fog, by their place in [[ScreenSpaceLighting.fogPipelines]].
 const FogVariantCount            = 8
@@ -52,6 +53,9 @@ const FogSharedReachSlices = 128_u32
 // Texels of one fog volume in the fog volume data: the three columns of its transform from world
 // space to its own, then its density, edge and shape.
 const FogVolumeTexels = 4_u32
+
+// Keep small shape lists on their direct shader path.
+const FogBinMinVolumes = 4_u32
 
 // Longest time between two frames that the wind moves the medium by, so that a hitch does not
 // make it jump.
@@ -390,7 +394,7 @@ impl ScreenSpaceLighting
         let volume     = TextureDesc{width: columns, height: rows, depth: slices, dimension: .Texture3D,
                                      format: .Rgba16Float, mipmaps: false, storage: true}
 
-        let grid = ParticleFogGrid{columns, rows, slices, Math.max(nearPlane, far * 0.01), far}
+        let grid = FogVolumeGrid{columns, rows, slices, Math.max(nearPlane, far * 0.01), far}
         let volumes = try .uploadFogVolumes(device, world, camera, grid, particles, settings.particleLimit)
         if not hasSceneFog and not volumes.particles
         {
@@ -501,6 +505,7 @@ impl ScreenSpaceLighting
                                           flags: flags |
                                           (valid ? Shading.FogHistory : 0) |
                                           (volumes.bins ? Shading.FogParticleBins : 0) |
+                                          (volumes.sceneBins ? Shading.FogSceneBins : 0) |
                                           (volumes.particles and settings.particleSelfShadows ? Shading.FogParticleShadows : 0) |
                                           (volumes.particles and settings.particleDepthSamples > 1 ? Shading.FogParticleTwoSamples : 0) |
                                           (localLights << 8),
@@ -514,8 +519,8 @@ impl ScreenSpaceLighting
 
     // Uploads the fog volumes of `world` that reach the cells of `camera`, in view and up to `far` in
     // front of it, the nearest first, at most [[Prism.MaxFogVolumes]], and returns how many.
-    private mtd uploadFogVolumes(device: IDevice, world: *const RenderWorld, camera: *const CameraFrame, grid: ParticleFogGrid,
-                                 particles: [..] const ParticleVolume, limit: u32)->struct {scenes, particles: u32, bins: bool} fail
+    private mtd uploadFogVolumes(device: IDevice, world: *const RenderWorld, camera: *const CameraFrame, grid: FogVolumeGrid,
+                                 particles: [..] const ParticleVolume, limit: u32)->struct {scenes, particles: u32, bins, sceneBins: bool} fail
     {
         let far = grid.far
         let eye     = camera.view.inverted().transformPoint({0, 0, 0})
@@ -588,11 +593,12 @@ impl ScreenSpaceLighting
             .fogVolumeTexels.add(Vector4{record.volume.density, Math.clamp(record.volume.edge, 0, 1), cast(f32, record.volume.shape), 0})
         }
 
-        let dynamic = .appendParticleFog(camera, grid, particles, limit)
-        let bytes = .fogVolumeTexels.count * #sizeof(Vector4)
+        let dynamic   = .appendParticleFog(camera, grid, particles, limit)
+        let sceneBins = count >= FogBinMinVolumes and .appendFogVolumeMasks(world, camera, grid, slots[until count])
+        let bytes     = .fogVolumeTexels.count * #sizeof(Vector4)
         if not bytes
         {
-            return {0, 0, false}
+            return {0, 0, false, false}
         }
 
         if bytes > .fogVolumeCapacity
@@ -610,7 +616,69 @@ impl ScreenSpaceLighting
         }
 
         try device.writeBuffer(.fogVolumeBuffer, 0, Swag.makeSlice(cast([*] const u8, .fogVolumeTexels.buffer), bytes))
-        return {count, dynamic.count, dynamic.bins}
+        return {count, dynamic.count, dynamic.bins, sceneBins}
+    }
+
+    // Adds one mask per block, after any particle records and masks. Keep it only when the
+    // average block can skip at least half the shapes.
+    private mtd appendFogVolumeMasks(world: *const RenderWorld, camera: *const CameraFrame, grid: FogVolumeGrid, slots: [..] const u32)->bool
+    {
+        let first  = .fogVolumeTexels.count
+        let blocks = grid.length()
+        .fogVolumeTexels.resize(first + (blocks + 3) / 4)
+        let masks = Swag.makeSlice(cast([*] u32, ref .fogVolumeTexels[first]), blocks)
+        for slot, index in slots
+        {
+            // The shader uses the affine part of toLocal for both shapes. A transformed unit
+            // box encloses a sphere as well, including under nonuniform scales and shears.
+            var local = world.fogVolumes.records[slot].toLocal
+            local.m[0, 3] = 0
+            local.m[1, 3] = 0
+            local.m[2, 3] = 0
+            local.m[3, 3] = 1
+            let determinant = local.determinant()
+            if determinant == 0 or not Math.isFinite(determinant)
+            {
+                .fogVolumeTexels.resize(first)
+                return false
+            }
+
+            var box = WorldBox{{}, {1, 1, 1}}.transformed(local.inverted())
+            if not box.center.isFinite() or not box.extent.isFinite()
+            {
+                .fogVolumeTexels.resize(first)
+                return false
+            }
+
+            // Cover the rounding between the CPU bounds and the shader's reconstructed positions.
+            let scale = Math.max(Math.abs(box.center.x) + box.extent.x,
+                                 Math.max(Math.abs(box.center.y) + box.extent.y, Math.abs(box.center.z) + box.extent.z))
+            let padding = 1e-5 * Math.max(scale, 1)
+            box.extent += {padding, padding, padding}
+            let view = box.transformed(camera.view)
+            if not view.center.isFinite() or not view.extent.isFinite()
+            {
+                .fogVolumeTexels.resize(first)
+                return false
+            }
+
+            // FogRay reconstructs world positions from the unjittered projection.
+            grid.markBounds(masks, camera.outputProjection, box, -view.center.z - view.extent.z, -view.center.z + view.extent.z, 1_u32 << index)
+        }
+
+        var covered: u64
+        for mask in masks
+        {
+            covered += Math.countOnes(mask)
+        }
+
+        if covered * 2 > blocks * slots.count
+        {
+            .fogVolumeTexels.resize(first)
+            return false
+        }
+
+        return true
     }
 
     // Returns the table entry of the irradiance texture `texture`, made once for each texture.

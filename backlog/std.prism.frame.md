@@ -459,11 +459,18 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.029 — Bound sparse world storage and replication across game views
 
 - Tags: #optim #test #memory #gpu #rendering #3d
-- Next: Extend bench/render-benchmark/activation/worldtable.swgs with a mock entity store at
-  100k and 1M slots, then 10M where supported. Remove all but one high slot. Compare shared
-  immutable catalogs, paged columns and stable indirection against current mirrors.
+- Next: Measure the remaining draw and GPU previous-transform tables with sparse high slots.
+  Compare shared immutable catalogs, paged columns and stable indirection at 100k, 1M and
+  10M slots where supported.
 - Evidence: At 1M slots the fresh log uses 16 MiB, draw and culling records about 168 MiB per
   full table and previous GPU transforms about 61 MiB per temporal view before headroom.
+- Progress: Per-view CPU snapshots retain only the live transforms and generations of sparse
+  worlds. They stay slot-indexed in dense worlds and free oversized dense allocations after
+  retiring the tail. Five paired Release runs with one live slot out of a million reduced
+  retained CPU snapshot storage from 68.78 MiB to 2.38 KiB per view after a motion update.
+  Cold snapshots for four views took 2.73 ms versus 43.97 ms in the median. Four one-slot
+  updates took 140 ns versus 90 ns. The Vulkan motion test reads the same moving cube and
+  still-floor colors with dense slots and with the cube at a sparse high slot.
 - Done when: Report allocated versus live slots, per-stage copied bytes, simultaneous CPU and
   GPU peaks, p50/p95/p99 and input latency for 1, 2 and 4 views. Include cold transfer,
   sustained edits, stalls and recovery on physical GPUs. Compare IDs, histories and draws with

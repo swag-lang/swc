@@ -143,7 +143,7 @@ func verifyLayerRange(device: IDevice) fail
     large[0] = 43
     try device.writeTexture({texture, 0, layer: 1}, Slice.asBytes(large))
 
-    let entry = try device.createStorageTextureDescriptor(texture, 1, 1, 2)
+    let entry = try createStorageTextureLayers(device, texture, 1, 1, 2)
     defer device.destroyDescriptor(entry)
     let words = SoftGpu.loadWords("storage-layer-range.spv")
     let shader = Swag.ShaderCode{name: "storage-layer-range", words: words.toSlice(), stage: .Compute,
@@ -184,19 +184,19 @@ internal func verifyResidentLayerDevice(device: IDevice) fail
     try verifyLayerRange(device)
     let plain = try device.createTexture({width: 1, height: 1, format: .Rgba8, storage: true}, [])
     defer device.destroyTexture(plain)
-    requireError(try device.createStorageTextureDescriptor(plain, 0, 0, 1), Errors.BadParameterError)
+    requireError(try createStorageTextureLayers(device, plain, 0, 0, 1), Errors.BadParameterError)
 
     let array = try device.createTexture({width: 1, height: 1, dimension: .Array2D, layers: 2, format: .Rgba8, storage: true}, [])
     defer device.destroyTexture(array)
-    requireError(try device.createStorageTextureDescriptor(array, 1, 0, 1), Errors.BadParameterError)
-    requireError(try device.createStorageTextureDescriptor(array, 0, 2, 1), Errors.BadParameterError)
-    requireError(try device.createStorageTextureDescriptor(array, 0, 1, 2), Errors.BadParameterError)
-    requireError(try device.createStorageTextureDescriptor(array, 0, 0, 0), Errors.BadParameterError)
-    requireError(try device.createStorageTextureDescriptor(array, 0, 1, Swag.U32.Max), Errors.BadParameterError)
+    requireError(try createStorageTextureLayers(device, array, 1, 0, 1), Errors.BadParameterError)
+    requireError(try createStorageTextureLayers(device, array, 0, 2, 1), Errors.BadParameterError)
+    requireError(try createStorageTextureLayers(device, array, 0, 1, 2), Errors.BadParameterError)
+    requireError(try createStorageTextureLayers(device, array, 0, 0, 0), Errors.BadParameterError)
+    requireError(try createStorageTextureLayers(device, array, 0, 1, Swag.U32.Max), Errors.BadParameterError)
 
     // Destroy the texture first after all use has retired, then release the descriptor slot.
     let retired = try device.createTexture({width: 1, height: 1, dimension: .Array2D, layers: 2, format: .Rgba8, storage: true}, [])
-    let entry = try device.createStorageTextureDescriptor(retired, 0, 1, 1)
+    let entry = try createStorageTextureLayers(device, retired, 0, 1, 1)
     device.destroyTexture(retired)
     device.destroyDescriptor(entry)
     device.destroyDescriptor(entry)

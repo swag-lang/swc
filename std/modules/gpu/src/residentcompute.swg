@@ -190,7 +190,7 @@ impl ResidentCompute
     mtd bindLayer(texture: TextureHandle, level, layer: u32)->ResidentMipBinding fail
     {
         let device = try .storageBindingDevice()
-        let descriptor = try device.createStorageTextureDescriptor(texture, level, layer, 1)
+        let descriptor = try createStorageTextureLayers(device, texture, level, layer, 1)
         .mipBindings.add(descriptor)
         return {.generation, texture, level, descriptor, layer, true}
     }

@@ -1121,7 +1121,7 @@ impl Model
         if isPrefixed and text.count >= 2 and text[0] == '0'
         {
             output.add('0')
-            output.add(withCase(text[1], options.hexLiteralPrefixCase))
+            output.add(text[1])
             text = text[2 until text.count]
         }
 
@@ -1162,7 +1162,7 @@ impl Model
             return
         }
 
-        output.add(withCase(text[exponent], options.floatExponentCase))
+        output.add('e')
         var digits = exponent + 1
         if digits < text.count and (text[digits] == '+' or text[digits] == '-')
         {

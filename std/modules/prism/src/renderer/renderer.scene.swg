@@ -623,7 +623,7 @@ impl Renderer
     }
 
     // Makes a complete set of vertex streams and indices drawable.
-    internal mtd publishGeometry(index: u32, geometry: GeometryView, buffers: GeometryBuffers)
+    internal mtd publishGeometry(index: u32, geometry: GeometryView, buffers: GeometryBuffers, bounds: maybe *const WorldBox = null)
     {
         let gpu = ref .primitives[index]
         gpu.vertices = buffers.vertices
@@ -633,7 +633,7 @@ impl Renderer
         gpu.indexCount = cast(u32, geometry.indices.count)
         if .device is VulkanDevice
         {
-            gpu.drawBounds = geometry.drawBounds()
+            gpu.drawBounds = bounds ? deref bounds : geometry.drawBounds()
             if not .materials[gpu.material].transparent and (ShaderKey{gpu.key}).alphaMode() == .Opaque
             {
                 gpu.occluder = OccluderSurface.of(geometry)

@@ -413,6 +413,7 @@ internal struct MeshStreaming
     pendingPacks:    u32
     pendingCooks:    u32
     cache:           maybe *Cook.Cache     // Where primitives are cooked; null for none. Borrowed from the renderer.
+    prepareBounds:  bool
     decodeBudget:    u64 = Cook.DefaultMemoryBudget     // Workspace limit when there is no cook cache.
     onDemand:        bool     // Whether a primitive missing from the cache is cooked, or read whole without cooking.
     untimed:         bool     // Count and byte limits alone bound a frame (FramePacing.Fixed).
@@ -533,7 +534,8 @@ internal impl MeshStreaming
     // Change of priority, in powers of two, below which a load keeps the one it was given.
     const PriorityStep = 0.25_f32
 
-    func create(cache: maybe *Cook.Cache, onDemand: bool, scheduler: maybe *StreamingScheduler = null, decodeBudget: u64 = Cook.DefaultMemoryBudget)->*MeshStreaming
+    func create(cache: maybe *Cook.Cache, onDemand: bool, scheduler: maybe *StreamingScheduler = null,
+                decodeBudget: u64 = Cook.DefaultMemoryBudget, prepareBounds = false)->*MeshStreaming
         where result from nothing
     {
         let result = Memory.new!{MeshStreaming}()
@@ -547,7 +549,8 @@ internal impl MeshStreaming
         result.loader.profileCapture = scheduler?.profileCapture
         result.cache    = cache
         result.onDemand = onDemand
-        result.decodeBudget = decodeBudget
+        result.decodeBudget  = decodeBudget
+        result.prepareBounds = prepareBounds
         if cache
         {
             result.source.readsCookPacks()
@@ -987,6 +990,11 @@ internal impl MeshStreaming
 
         var desc = Streaming.RequestDesc{priority: streamed.requested, after: ranges.toSlice(), profileAsset: streamed.profileName,
                                          profileType: .Mesh, cookMemory: cookMemory, decodeFile: streamed.terrainFile}
+        if .prepareBounds
+        {
+            desc.meshBounds = cooking ? .Cooked : .Geometry
+        }
+
         if cooking
         {
             // The cache belongs to the renderer, which waits for every decode.
@@ -1067,6 +1075,11 @@ internal impl MeshStreaming
         .cache?.noteLimitedMeshCook()
         var desc = Streaming.RequestDesc{priority: streamed.requested, cookMemory: memory, decodeFile: streamed.terrainFile,
                                          profileAsset: asset, profileType: .Mesh}
+        if .prepareBounds
+        {
+            desc.meshBounds = cooking ? .Cooked : .Geometry
+        }
+
         trackViewCook(ref desc, activity, .Meshes, false)
         desc.decode = func|file, activity, asset, cooking|(context: *Streaming.DecodeContext) fail
         {
@@ -2045,7 +2058,7 @@ internal impl MeshStreaming
                                                     resource: MeshCook.Resource,
                                                     offset: slot.part.offset,
                                                     size: slot.part.size,
-                                                    priority: priority,
+                                                    priority: priority, meshBounds: .prepareBounds ? .Geometry : .None,
                                                     profileAsset: streamed.profileName, profileType: .Mesh})
                 }
 
@@ -2065,7 +2078,7 @@ internal impl MeshStreaming
     {
         let dag = ref streamed.clusters
         return requestMeshCut(ref .loader, unwrap streamed.pack, dag.groups.toSlice(), dag.clusters.toSlice(),
-                              threshold, priority, streamed.profileName)
+                              threshold, priority, streamed.profileName, .prepareBounds)
     }
 
     // Follows the demand the last frame measured: requests the levels each primitive needs, and
@@ -2206,7 +2219,7 @@ internal impl MeshStreaming
 // Requests the selected groups' pages, then the decode that joins those pages into a classic level.
 internal func requestMeshCut(loader: *Streaming.Loader, pack: *Streaming.Pack.Source,
                              groups: [..] const MeshClusterGroup, clusters: [..] const MeshCluster,
-                             threshold, priority: f32, asset: string)->Streaming.Request
+                             threshold, priority: f32, asset: string, prepareBounds = false)->Streaming.Request
     where ends loader
 {
     var drawn: Array!{u32}
@@ -2230,7 +2243,8 @@ internal func requestMeshCut(loader: *Streaming.Loader, pack: *Streaming.Pack.So
         try ClusterLevel.merge(ref context.output, parts.toSlice())
     }
 
-    let result = loader.request({priority: priority, after: reads.toSlice(), decode: merge, profileAsset: asset, profileType: .Mesh})
+    let result = loader.request({priority: priority, after: reads.toSlice(), decode: merge, profileAsset: asset,
+                                 profileType: .Mesh, meshBounds: prepareBounds ? .Geometry : .None})
 
     // The merge holds the clusters until it has read them.
     for request in reads
@@ -2383,6 +2397,27 @@ internal func geometryOf(data: [..] const u8)->struct {head: StreamedGeometry, v
     result.view.extraSets   = head.extraSets
     result.view.hasColors   = head.hasColors
     result.view.flatNormals = head.flatNormals
+    return result
+}
+
+// Prepares one box per delivered vertex stream, in the same order as the cooked levels.
+internal func deliveryDrawBounds(bytes: [..] const u8, input: Streaming.MeshBoundsInput)->Array!{WorldBox} fail
+{
+    var result: #returntype
+    if input == .Cooked
+    {
+        let cooked = try cookedLevelsOf(bytes)
+        result.reserve(cooked.parts.count)
+        for part in cooked.parts
+        {
+            result.add((try geometryOf(part)).view.drawBounds())
+        }
+    }
+    else
+    {
+        result.add((try geometryOf(bytes)).view.drawBounds())
+    }
+
     return result
 }
 
@@ -2668,7 +2703,8 @@ internal impl Renderer
             .meshStreaming = MeshStreaming.create(.cooking.meshes ? .cookCache : null,
                                                   .cooking.onDemand,
                                                   .streamingScheduler(),
-                                                  .assetDecodeBudget)
+                                                  .assetDecodeBudget,
+                                                  prepareBounds: .device is VulkanDevice)
             .meshStreaming.untimed  = .fixedFrameSeconds > 0
             .meshStreaming.activity = .activity
         }
@@ -3016,7 +3052,8 @@ internal impl Renderer
     }
 
     // Publishes level `level` once all of its geometry has been written.
-    mtd publishMeshLevel(streamed: *StreamedMesh, level: u32, geometry: GeometryView, head: StreamedGeometry, buffers: GeometryBuffers)
+    mtd publishMeshLevel(streamed: *StreamedMesh, level: u32, geometry: GeometryView, head: StreamedGeometry,
+                         buffers: GeometryBuffers, bounds: maybe *const WorldBox = null)
     {
         let count = cast(u32, streamed.levels.count)
         let error = streamed.levels[level].error
@@ -3060,7 +3097,7 @@ internal impl Renderer
         .meshStreaming?.recordLevelCost(streamed, level, buffers.bytes)
         if .device is VulkanDevice
         {
-            slot.drawBounds = geometry.drawBounds()
+            slot.drawBounds = bounds ? deref bounds : geometry.drawBounds()
         }
 
         .meshLevelBytes += buffers.bytes
@@ -3450,7 +3487,8 @@ internal impl Renderer
             let buffers = try .uploadMeshGeometry(streaming, delivery, delivery.level, geometry.view, spent, urgent)
             if buffers.vertices.isValid()
             {
-                .publishMeshLevel(streamed, delivery.level, geometry.view, geometry.head, buffers)
+                let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(slot.request) : null
+                .publishMeshLevel(streamed, delivery.level, geometry.view, geometry.head, buffers, bounds)
                 streaming.forget(slot.request)
                 slot.request = {}
                 slot.ready   = false
@@ -3475,7 +3513,8 @@ internal impl Renderer
                 .imageStreaming.texelScales[streamed.primitive] = geometry.head.texelScales
             }
 
-            .publishGeometry(streamed.primitive, geometry.view, buffers)
+            let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(delivery.request) : null
+            .publishGeometry(streamed.primitive, geometry.view, buffers, bounds)
             if streamed.scatterAnchorQuads
             {
                 let side = cast(u64, streamed.scatterAnchorQuads) + 1
@@ -3523,7 +3562,8 @@ internal impl Renderer
                 streamed.levels         = #move levels
                 streamed.resident       = cast(u32, streamed.levels.count)
                 streamed.cookedDelivery = delivery.request
-                .publishMeshLevel(streamed, base, geometry.view, geometry.head, buffers)
+                let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(delivery.request) : null
+                .publishMeshLevel(streamed, base, geometry.view, geometry.head, buffers, bounds)
             }
 
             streamed.awaitingClusters = cooked.pagedPack and not streamed.packless
@@ -3566,7 +3606,8 @@ internal impl Renderer
                     return
                 }
 
-                .publishMeshLevel(streamed, cast(u32, level), geometry.view, geometry.head, buffers)
+                let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(delivery.request, part) : null
+                .publishMeshLevel(streamed, cast(u32, level), geometry.view, geometry.head, buffers, bounds)
             }
         }
 

@@ -1378,6 +1378,7 @@ internal impl VulkanDevice
             .maxStorageBufferBytes = me.limits.maxStorageBufferRange
             .indirect              = true
             .indirectCount         = me.indirectCount
+            .maxIndirectDrawCount  = me.limits.maxDrawIndirectCount
             .timestamps            = me.queues[0].timestampMask != 0
             .calibratedTimestamps  = .timestamps and
                                      me.timestampDomain != .VK_TIME_DOMAIN_DEVICE_KHR and

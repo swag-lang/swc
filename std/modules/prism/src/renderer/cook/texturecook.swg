@@ -132,7 +132,7 @@ impl TextureCook
         if not .maskCutoffs.isEmpty()
         {
             .maskCutoffs.addToRecipe(ref result)
-            result.addNumber("maskTieOrder", 1)
+            result.addNumber("maskTieOrder", 2)
         }
 
         if .format == .Bc4

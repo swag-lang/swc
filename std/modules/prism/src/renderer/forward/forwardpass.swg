@@ -222,16 +222,23 @@ impl DrawRange
 // through the mesh stages test their boxes against the depth pyramid `occlusion`, when it is set.
 // With `gate`, each draw is one indirect draw of the arguments of its key in `gate`, which the GPU
 // may leave with no instance. The arguments name the position of the key in the table as their first
-// instance, so consecutive draws that differ only by their instance become one indirect draw of
-// several records.
+// instance. A compatible run is emitted in batches of at most the device's indirect record limit.
 func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList, frameRecord: u32, slots: u32 = DrawSlotTable.None, occlusion: MeshOcclusion = {}, gate: DrawGate = {})
     where ends commands.commands
 {
-    let draws  = ref renderer.recordedDraws
-    let gated  = gate.isValid()
-    let merges = slots != DrawSlotTable.None and
-                 draws.drawSlots and
-                 (not gated or renderer.device.features().indirectCount)
+    let draws = ref renderer.recordedDraws
+    let gated = gate.isValid()
+    var limit = 1_u32
+    if slots != DrawSlotTable.None and draws.drawSlots
+    {
+        limit = Swag.U32.Max
+        if gated
+        {
+            let features = renderer.device.features()
+            limit = features.indirectCount ? features.maxIndirectDrawCount : 1
+        }
+    }
+
     var skipped    = 0_u64
     let pipelines  = pass == .Shadow and renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline   = Swag.U32.Max
@@ -322,7 +329,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         }
 
         let deformed = pipelines.key(drawn).has(ShaderKey.DeformedBit)
-        let run      = merges ? sameDraws(draws, keys, position, item.primitive, state) : 1
+        let run      = limit > 1 ? sameDraws(draws, keys, position, item.primitive, state, limit) : 1
         constants.draw         = run == 1 ? item.instance : gated ? 0 : slots + cast(u32, position)
         constants.drawSlots    = run > 1 ? draws.drawSlots : 0
         constants.material     = gpu.material
@@ -408,13 +415,13 @@ func adjacentClusters(renderer: *const Renderer, draws: *const FrameDraws, keys:
     return {cast(u32, next - first), finish - end}
 }
 
-// Returns how many draws from `keys[first]` on draw `primitive` with the same state, so that
-// they differ only by their instance. Every pipeline of the state must match: the pass reads one
-// of them.
-func sameDraws(draws: *const FrameDraws, keys: [..] const u64, first: u64, primitive: u32, state: DrawPipelines)->u32
+// Counts up to `limit` draws of `primitive` with the same state from `keys[first]`.
+// Every pipeline of the state must match so that these draws differ only by their instances.
+func sameDraws(draws: *const FrameDraws, keys: [..] const u64, first: u64, primitive: u32, state: DrawPipelines, limit: u32)->u32
 {
+    let end = Math.min(keys.count, first + cast(u64, limit))
     var next = first + 1
-    while next < keys.count
+    while next < end
     {
         let index = keys[next] & Renderer.DrawIndexMask
         let other = draws.pipelines[index]

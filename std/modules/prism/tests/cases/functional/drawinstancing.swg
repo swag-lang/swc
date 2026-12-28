@@ -76,26 +76,30 @@ using Core, Core.Math
         Swag.require(found)
     }
 
-    // Through a gate, the four places are four records of one indirect draw, whose first instances
-    // name the slots; without them, each place draws alone.
+    // Through a gate, the first instances name the slots. Each command covers a contiguous
+    // range of the original records up to the device limit.
     let gate = DrawGate{buffer: expect gpu.createBuffer(BufferDesc{size: 256, usage: .Indirect}, []), offset: 40}
     defer gpu.destroyBuffer(gate.buffer)
-    for placed in [true, false]
+    let firstSlot = constants.draw
+    for limit in [Places, 3_u32, 2_u32, 1_u32]
     {
+        let placed = limit > 1
         device.featureSet.indirectCount = placed
+        device.featureSet.maxIndirectDrawCount = limit
         var commands: CommandList
-        recordDraws(ref renderer, ref world, renderer.recordedDraws.keys, .Opaque, ref commands, 1, constants.draw, gate: gate)
+        recordDraws(ref renderer, ref world, renderer.recordedDraws.keys, .Opaque, ref commands, 1, firstSlot, gate: gate)
         var gated: Array!{Command}
         for command in commands.commands where command.kind == .DrawIndexedIndirect
         {
             gated.add(command)
         }
 
-        Swag.require(gated.count == (placed ? 1 : Places))
+        Swag.require(gated.count == (Places + limit - 1) / limit)
         for command, position in gated
         {
-            Swag.require(command.count == (placed ? Places : 1))
-            Swag.require(command.offset == gate.offset + position * DrawGate.ArgumentBytes)
+            let first = cast(u32, position) * limit
+            Swag.require(command.count == Math.min(limit, Places - first))
+            Swag.require(command.offset == gate.offset + first * DrawGate.ArgumentBytes)
         }
 
         Memory.copy(ref constants, commands.pushConstantData().buffer, #sizeof(Shading.ForwardPush))

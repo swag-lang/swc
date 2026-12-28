@@ -212,6 +212,53 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 
+// A page with several compatible casters preserves its coverage across indirect command splits.
+#[Swag.TestTag("integration.renderer.vulkan.drawlimit")]
+#test
+{
+    const Boxes = 8_u32
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let features = gpu.features()
+    if not features.compute or not features.sampledDepth or not features.indirectCount or features.maxIndirectDrawCount < Boxes
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene = virtualShadowScene()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    for index in Boxes - 1
+    {
+        let offset = Vector3{cast(f32, index % 4) * 0.6 - 1.8, 0, cast(f32, index / 4) * 0.8 - 1}
+        discard world.add(1, Matrix4x4.createTranslation(offset))
+    }
+
+    let camera = virtualShadowCamera()
+    let target = expect gpu.createTarget({width: VirtualSize, height: VirtualSize})
+    defer gpu.destroyTarget(target)
+    let saved = Gpu.Diagnostics.limitIndirectDraws(device, 2)
+    defer discard Gpu.Diagnostics.limitIndirectDraws(device, saved)
+    var limited = virtualShadowRenderer(gpu, ref scene, true)
+    let before = device.stats().draws
+    let stats = renderVirtualFrame(ref limited, ref world, camera, target)
+    let limitedDraws = device.stats().draws - before
+    let limitedImage = expect Prism.readTarget(gpu, target)
+    Swag.require(stats.drawn != 0 and stats.casterDraws >= Boxes)
+
+    discard Gpu.Diagnostics.limitIndirectDraws(device, saved)
+    var reference = virtualShadowRenderer(gpu, ref scene, true)
+    let referenceBefore = device.stats().draws
+    let referenceStats = renderVirtualFrame(ref reference, ref world, camera, target)
+    let expected = expect Prism.readTarget(gpu, target)
+    Swag.require(referenceStats.drawn == stats.drawn and referenceStats.casterDraws == stats.casterDraws)
+    Swag.require(device.stats().draws - referenceBefore < limitedDraws)
+    Swag.require(differingPixels(limitedImage, expected, 0) == 0)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // A sunlit scene shadows its ground through the pages of a virtual shadow map from its first
 // frame: the GPU allocates and draws the pages the depth of the frame marks before the shading
 // reads them, with no cascade, and a static frame after it draws none, every page cached, through

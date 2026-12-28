@@ -1008,10 +1008,14 @@ internal impl RenderWorld
             return true
         }
 
-        let mask = .changeRing.count - 1
-        for serial in cursor.serial until .changeEnd
+        let ring  = .changeRing.toSlice()
+        let count = .changeEnd - cursor.serial
+        let first = cursor.serial & (ring.count - 1)
+        let tail  = Math.min(count, ring.count - first)
+        slots.add(ring[first until first + tail])
+        if count > tail
         {
-            slots.add(.changeRing[serial & mask])
+            slots.add(ring[0 until count - tail])
         }
 
         return true

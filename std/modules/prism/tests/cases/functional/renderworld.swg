@@ -554,6 +554,38 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     Swag.require(not world.changedSlots(cursor, ref slots))
 }
 
+// A read across the ring boundary appends all edits in order, even when a slot repeats.
+#test
+{
+    var scene = hierarchy()
+    var world: RenderWorld
+    world.extract(ref scene)
+    while world.slotCount() < 3
+    {
+        discard world.add(0, Matrix4x4.createIdentity())
+    }
+
+    let mask = world.changeRing.count - 1
+    while (world.changeCursor().serial & mask) != mask - 1
+    {
+        world.logChange(0)
+    }
+
+    let cursor = world.changeCursor()
+    world.logChange(2)
+    let later = world.changeCursor()
+    for slot in [0_u32, 2, 1]
+    {
+        world.logChange(slot)
+    }
+
+    var slots: Array!{u32}
+    slots.add(42)
+    Swag.require(world.changedSlots(cursor, ref slots) and Slice.equals(slots.toSlice(), [42_u32, 2, 0, 2, 1]))
+    slots.clear()
+    Swag.require(world.changedSlots(later, ref slots) and Slice.equals(slots.toSlice(), [0_u32, 2, 1]))
+}
+
 // Instances leaving from the end of the world shrink its slot arrays, new instances fill the
 // lowest free slots first, and every handle keeps naming its instance or nothing: a dropped
 // slot keeps its generation, so its old handle never names the instance that takes it later.

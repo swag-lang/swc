@@ -60,6 +60,13 @@ byte rounding exactly.
 native conversion to straight alpha for premultiplied images, then assigns the new color
 to zero-alpha pixels. The result matches the CPU byte for byte.
 
+[[Pixel.Image.fillGradient]] supports horizontal GPU gradients in every packed format by
+repeating one native row. Four-corner gradients on straight RGBA8 and BGRA8 use strict
+32-bit interpolation when the device supports it. Other compute devices can use the
+same exact colors from a palette when the palette and its column indices fit within
+8 MiB and half the output size. The four corners follow the same picture coordinates
+as the eager call.
+
 [[Pixel.Image.lightness]] accepts the placement for straight RGBA8 and BGRA8 and uses the
 same signed byte offset as the CPU. [[Pixel.Image.grayscale]] supports full conversion
 and fractional blends for those formats with the same byte weights and rounding as the CPU.

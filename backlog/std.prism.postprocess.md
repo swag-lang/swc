@@ -570,14 +570,18 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.038 — Scale the circle of confusion with output height
 
 - Tags: #feature #validate #gpu #image #rendering #3d
-- Next: Fix the vertical projection to a 50 mm lens on a 24 mm high sensor at f/1.8 focused at two
-  meters. Read signed radii for near, focus and infinity in depthoffield.swg before and after
-  clamping. Compare proportional limits and multiscale gathering.
-- Evidence: The analytic radius at infinity is 16.03, 21.37, 32.05 and 64.10 output pixels
-  respectively. The shader clamps at 12 half-resolution pixels.
-- Done when: Measure radial energy and radius error against integrated lens samples at 1080p, 1440p,
-  4K and 8K. Bound the time and memory of large apertures. Verify orthographic, invalid focus,
-  disabled and unsupported-depth fallbacks.
+- Evidence: At 4K with a 50 mm lens at f/1.8 focused at two meters, the equivalent radius of a
+  light at 59.9 m grows from 24.6 to 31.3 output pixels. Its thin-lens radius is 31.0 pixels.
+  The matched 1080p capture is identical. The existing background gather now supports up to 16
+  half-resolution pixels; it loads the extra tile ring only for wide background bokeh and skips
+  tiles outside the disk. Foreground gathers retain their 12-pixel bound.
+- Cost: On lavapipe at 4K, the median bokeh pass takes 171.3 to 256.9 ms and the three depth-of-field
+  passes take 501.6 to 583.0 ms across ten timed frames per version. The wider gather requires
+  additional workgroup storage and no additional frame textures or passes.
+- Next: Measure radial energy and radius error against integrated lens samples at 1440p and 8K,
+  and profile strongly defocused foreground and background separately on hardware.
+- Done when: Large apertures retain their intended spread within a measured time and memory
+  budget. Verify orthographic, invalid focus, disabled and unsupported-depth fallbacks.
 - Related: std.prism.postprocess.003, std.prism.postprocess.023
 
 ### std.prism.postprocess.039 — Keep foreground coverage and highlights through focus transitions

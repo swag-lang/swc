@@ -369,7 +369,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   throughput, dispatch count, transfer bytes and peak host memory. Exercise both sides
   of the batch boundary, clipped counts and oversized cells. Compare end-to-end costs
   before choosing CPU sampling, overlapping transfers or a resident GPU consumer.
-- Related: std.prism.geometry.091, std.prism.streaming.158, std.prism.streaming.159, std.prism.validation.019
+- Related: std.prism.streaming.158, std.prism.streaming.159, std.prism.validation.019
 
 ### std.prism.validation.019 — Separate forest world size, visible density and transition cost
 

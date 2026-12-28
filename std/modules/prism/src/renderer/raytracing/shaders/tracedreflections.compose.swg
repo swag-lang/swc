@@ -47,10 +47,10 @@ private func broadReflection(push: *const ReflectionComposePush, view: *const Sc
 }
 
 // Masks the denoiser's output to surfaces that can receive the traced reflection signal.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func composeReflections(push: ReflectionComposePush)
 {
-    let p    = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    let p    = cast(S32x2, Swag.Shader.globalInvocationId().xy)
     let view = screenView(push.view)
     let size = view.viewport.xy
     if Swag.vecAny(p >= cast(S32x2, size))
@@ -81,5 +81,5 @@ func composeReflections(push: ReflectionComposePush)
         }
     }
 
-    Swag.Gpu.store(push.composed.image(), p, traced)
+    Swag.Shader.store(push.composed.image(), p, traced)
 }

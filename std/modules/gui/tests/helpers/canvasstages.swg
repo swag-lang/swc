@@ -23,10 +23,10 @@ struct ShownPush
 }
 
 // Writes `red` in a buffer and a color in an image.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func fillCanvas(push: CanvasPush)
 {
-    let at = Swag.Gpu.globalInvocationId()
+    let at = Swag.Shader.globalInvocationId()
     if at.x < 4 and at.y < 5
     {
         push.buffer[at.y * 4 + at.x] = push.red
@@ -35,8 +35,8 @@ func fillCanvas(push: CanvasPush)
 }
 
 // Shows the image with the first half of the buffer, in red at the top and with blue at the bottom.
-#[Swag.Shader(.Fragment)]
-func showCanvas(push: ShownPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->Math.Simd.F32x4
+#[Swag.Shader.Fragment]
+func showCanvas(push: ShownPush, #[Swag.Shader.StageInput] at: Gpu.Canvas.Point)->Math.Simd.F32x4
 {
     let read = push.image.sample(push.frame.smooth, at.uv).x
     let kept = push.buffer[5] * push.texels.load([3, 2]).w
@@ -56,12 +56,12 @@ struct TintsPush
 }
 
 // Shows the color of the last of three elements that the program gave.
-#[Swag.Shader(.Fragment)]
-func showTint(push: TintsPush, #[Swag.StageInput] _: Gpu.Canvas.Point)->Math.Simd.F32x4 => push.tints[2].name == 7 ? push.tints[2].color : Math.vec4(0, 0, 0, 0)
+#[Swag.Shader.Fragment]
+func showTint(push: TintsPush, #[Swag.Shader.StageInput] _: Gpu.Canvas.Point)->Math.Simd.F32x4 => push.tints[2].name == 7 ? push.tints[2].color : Math.vec4(0, 0, 0, 0)
 
 // Adds green on the left half of the window.
-#[Swag.Shader(.Fragment)]
-func addGreen(_: ShownPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->Math.Simd.F32x4 => [0, at.uv.x < 0.5 ? 1.0_f32 : 0, 0, 0]
+#[Swag.Shader.Fragment]
+func addGreen(_: ShownPush, #[Swag.Shader.StageInput] at: Gpu.Canvas.Point)->Math.Simd.F32x4 => [0, at.uv.x < 0.5 ? 1.0_f32 : 0, 0, 0]
 
 // Draws two images of a canvas in `canvas`, the second one with other sizes, and gives each texture to `check`.
 func drawCanvasImages(canvas: *Canvas.WindowContext, renderer: Pixel.IRenderer, check: func||(Pixel.Texture, index: u32)) fail

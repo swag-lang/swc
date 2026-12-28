@@ -19,13 +19,13 @@ struct Sampled
 }
 
 // Image that a shader reads and writes by texel, from [[Gpu.Canvas.Image.texels]].
-struct Texels!{Format: Swag.Gpu.ImageFormat}
+struct Texels!{Format: Swag.Shader.ImageFormat}
 {
     internal index: u32     // Place in the table of the device.
 }
 
 // Image that a shader only reads, by texel, from [[Gpu.Canvas.Image.constTexels]].
-struct ConstTexels!{Format: Swag.Gpu.ImageFormat}
+struct ConstTexels!{Format: Swag.Shader.ImageFormat}
 {
     internal index: u32     // Place in the table of the device.
 }
@@ -48,25 +48,25 @@ impl Sampled
     #[Swag.Inline]
     mtd const sample(sampler: Sampler, uv: F32x2)->F32x4
     {
-        return Swag.Gpu.sampleLevel(Swag.Gpu.texture2D(0, 0, .index), Swag.Gpu.sampler(0, 1, sampler.index), uv, 0)
+        return Swag.Shader.sampleLevel(Swag.Shader.texture2D(0, 0, .index), Swag.Shader.sampler(0, 1, sampler.index), uv, 0)
     }
 }
 
 impl Texels
 {
-    // Returns the image, for the functions of [[Swag.Gpu]] on images.
+    // Returns the image, for the functions of [[Swag.Shader]] on images.
     #[Swag.Inline]
-    mtd const image()->*Swag.Gpu.Image2D => Swag.Gpu.image2D(0, 3, .index, Format)
+    mtd const image()->*Swag.Shader.Image2D => Swag.Shader.image2D(0, 3, .index, Format)
 
     // Returns the texel at `at`, which must be in the image.
     #[Swag.Inline]
-    mtd const load(at: S32x2)->F32x4 => Swag.Gpu.load(.image(), at)
+    mtd const load(at: S32x2)->F32x4 => Swag.Shader.load(.image(), at)
 
     // Writes the texel at `at`, which must be in the image.
     #[Swag.Inline]
     mtd const store(at: S32x2, value: F32x4)
     {
-        Swag.Gpu.store(.image(), at, value)
+        Swag.Shader.store(.image(), at, value)
     }
 }
 
@@ -74,14 +74,14 @@ impl ConstTexels
 {
     // Returns the texel at `at`, which must be in the image.
     #[Swag.Inline]
-    mtd const load(at: S32x2)->F32x4 => Swag.Gpu.load(Swag.Gpu.image2D(0, 3, .index, Format), at)
+    mtd const load(at: S32x2)->F32x4 => Swag.Shader.load(Swag.Shader.image2D(0, 3, .index, Format), at)
 }
 
 impl Elements
 {
     // Returns the first of all the elements, for a function that takes them.
     #[Swag.Inline]
-    mtd const items()->[*] T => Swag.Gpu.buffer!{T}(0, 2, .index)
+    mtd const items()->[*] T => Swag.Shader.buffer!{T}(0, 2, .index)
 
     // Returns the element at `at`, which must be in the buffer.
     #[Swag.Inline]
@@ -96,7 +96,7 @@ impl ConstElements
 {
     // Returns the first of all the elements, for a function that takes them.
     #[Swag.Inline]
-    mtd const items()->[*] const T => Swag.Gpu.readBuffer!{T}(0, 2, .index)
+    mtd const items()->[*] const T => Swag.Shader.readBuffer!{T}(0, 2, .index)
 
     // Returns the element at `at`, which must be in the buffer.
     #[Swag.Inline]

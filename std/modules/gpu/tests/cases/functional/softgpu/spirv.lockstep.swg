@@ -3,8 +3,8 @@
 using Core
 
 // The two buffers of a shader that a group runs.
-func given()->[*] const u32 => Swag.Gpu.readBuffer!{u32}(0, 0, 0)
-func made()->[*] u32 => Swag.Gpu.buffer!{u32}(0, 1, 0)
+func given()->[*] const u32 => Swag.Shader.readBuffer!{u32}(0, 0, 0)
+func made()->[*] u32 => Swag.Shader.buffer!{u32}(0, 1, 0)
 
 // Requires that a workgroup of ten invocations of `stage` writes the words `expected`.
 func requireGroup(stage: *const Swag.ShaderCode, input, expected: [..] const u32, loc: Swag.SourceCodeLocation = #callerlocation)
@@ -26,10 +26,10 @@ func requireGroup(stage: *const Swag.ShaderCode, input, expected: [..] const u32
 // A walk that the invocations of a group leave at different places: from inside a loop, from a case
 // that falls into the next one, or at the end. Invocations that parted must meet again with the
 // values of their own path.
-#[Swag.Shader(.Compute), Swag.Workgroup(10)]
+#[Swag.Shader.Compute(10)]
 func walkTwice()
 {
-    let at     = Swag.Gpu.globalInvocationId().x
+    let at     = Swag.Shader.globalInvocationId().x
     let first  = walk(given()[at])
     let second = first > 5 ? walk(first) : first * 7
     made()[at] = first * 65536 + second
@@ -87,10 +87,10 @@ func walk(start: u32)->u32
 
 groupshared var Tickets: u32
 
-#[Swag.Shader(.Compute), Swag.Workgroup(10)]
+#[Swag.Shader.Compute(10)]
 func takeTickets()
 {
-    let at   = Swag.Gpu.globalInvocationId().x
+    let at   = Swag.Shader.globalInvocationId().x
     var spin = 0_u32
     var n    = given()[at]
     while n > 0
@@ -102,7 +102,7 @@ func takeTickets()
     var ticket = 100_u32
     if (at & 1) == 0
     {
-        ticket = Swag.Gpu.atomicAdd(ref Tickets, 1)
+        ticket = Swag.Shader.atomicAdd(ref Tickets, 1)
     }
 
     made()[at] = ticket * 256 + spin

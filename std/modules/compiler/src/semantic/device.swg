@@ -17,7 +17,7 @@ struct DeviceTable
     isInteger: bool               // The texels are integers
 }
 
-// Names a function of `Swag.Gpu` that has no body.
+// Names a function of `Swag.Shader` that has no body.
 private struct DeviceName
 {
     name:     string           // Its name there
@@ -95,7 +95,7 @@ private const DeviceNames = [
     {"hitObjectOrigin", .HitObjectOrigin},
     {"hitObjectDirection", .HitObjectDirection}]
 
-// Names a function of `Swag.Gpu` that gives what a table of descriptors holds.
+// Names a function of `Swag.Shader` that gives what a table of descriptors holds.
 private struct TableName
 {
     name:      string             // Its name there
@@ -118,7 +118,7 @@ private const TableNames = [
     {"image2D", .Image},
     {"image3D", .Image, .Volume}]
 
-// Reads the declarations of `Swag.Gpu`, unless they are already known.
+// Reads the declarations of `Swag.Shader`, unless they are already known.
 func loadDevice(program: *Program)->bool
 {
     if program.library.deviceUnit != 0 or program.hasRuntime
@@ -145,7 +145,7 @@ private func refuse(body: *Body, node: NodeId, what: string)->Operand
 // ------------------------------------------------------------------------------------------------
 // Layouts
 
-// Tells whether a type is `Swag.Gpu.RayQuery`.
+// Tells whether a type is `Swag.Shader.RayQuery`.
 func isRay(program: *Program, type: TypeId)->bool
 {
     if not program.machine.isDevice or program.types.storageKind(type) != .Struct
@@ -358,7 +358,7 @@ private func tableAddress(body: *Body, table: u32, index: IrValue)->IrValue
 // ------------------------------------------------------------------------------------------------
 // Calls
 
-// Calls a function of `Swag.Gpu`, which only a device has.
+// Calls a function of `Swag.Shader`, which only a device has.
 func callDevice(body: *Body, function: u32, values: [..] const Operand, result: TypeId, site: *const CallSite)->Operand
 {
     let program = body.program
@@ -397,7 +397,7 @@ func callDevice(body: *Body, function: u32, values: [..] const Operand, result: 
                : Operand.value(result, emitDevice(body, item.call, body.irType(result), arguments.toSlice()))
     }
 
-    return body.unsupported(site.node, "this function of 'Swag.Gpu'")
+    return body.unsupported(site.node, "this function of 'Swag.Shader'")
 }
 
 // Gives the address of what a table of descriptors holds: the first element of a buffer, or an image.

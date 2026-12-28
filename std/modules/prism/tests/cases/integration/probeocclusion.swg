@@ -124,11 +124,11 @@ func occlusionStage()->string
             return [tracer.visibility([0.27, 0.19, 1], Down, Reach[lane], lane == 5 ? 0.0625_f32 : 0.015625), 0, 0, 1]
         }
 
-        #[Swag.Shader(.Compute), Swag.Workgroup(13)]
+        #[Swag.Shader.Compute(13)]
         func askVisibility(push: TransparentVisibilityPush)
         {
-            let lane = Swag.Gpu.localInvocationId().x
-            Swag.Gpu.store(imageAt!{.Rgba32F}(push.destination.descriptor), [cast(s32, lane), 0], askLane(ref push, lane))
+            let lane = Swag.Shader.localInvocationId().x
+            Swag.Shader.store(imageAt!{.Rgba32F}(push.destination.descriptor), [cast(s32, lane), 0], askLane(ref push, lane))
         }
 
         """)

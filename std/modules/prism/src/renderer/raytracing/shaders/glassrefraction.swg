@@ -122,12 +122,12 @@ private func traceExit!{Mode: TraceMode}(push: *const GlassRefractionPush, pixel
 }
 
 // Follows the ray of each pixel into a closed glass, up to two walls inside, and out to the surroundings.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func traceGlassRefraction!{Mode: TraceMode}(push: GlassRefractionPush)
 {
-    let local       = Swag.Gpu.globalInvocationId().xy
+    let local       = Swag.Shader.globalInvocationId().xy
     let destination = push.destination.image()
-    if Swag.vecAny(local >= cast(U32x2, Swag.Gpu.extent(destination)))
+    if Swag.vecAny(local >= cast(U32x2, Swag.Shader.extent(destination)))
     {
         return
     }
@@ -145,5 +145,5 @@ func traceGlassRefraction!{Mode: TraceMode}(push: GlassRefractionPush)
         result = traceExit!{Mode}(ref push, pixel, paneDepth)
     }
 
-    Swag.Gpu.store(destination, cast(S32x2, local), result)
+    Swag.Shader.store(destination, cast(S32x2, local), result)
 }

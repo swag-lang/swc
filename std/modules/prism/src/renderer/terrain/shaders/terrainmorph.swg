@@ -21,10 +21,10 @@ private func terrainParentEdge(quads, quadrant, x, z: u32)->U32x2
     return [a + right, a + down]
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func morphTerrain(push: TerrainMorphPush)
 {
-    let index = Swag.Gpu.globalInvocationId().x
+    let index = Swag.Shader.globalInvocationId().x
     let side  = push.quads + 1
     let grid  = side * side
     if index >= grid + side * 4

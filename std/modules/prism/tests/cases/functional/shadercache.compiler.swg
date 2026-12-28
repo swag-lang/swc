@@ -43,11 +43,11 @@ using Core
 func fillStage(count: u32)->string
 {
     let source = Format.toString("""
-        #[Swag.Shader(.Compute), Swag.Workgroup(%)]
+        #[Swag.Shader.Compute(%)]
         func fill()
         {
-            let at = Swag.Gpu.globalInvocationId().x
-            Swag.Gpu.buffer!{u32}(1, 3, 0)[at] = at
+            let at = Swag.Shader.globalInvocationId().x
+            Swag.Shader.buffer!{u32}(1, 3, 0)[at] = at
         }
 
         """, count)
@@ -91,7 +91,7 @@ const WideStage   = #run fillStage(64)
     crlf.replace("\n", "\r\n")
     Swag.require(cache.find({text: crlf, stage: .Compute}).origin == .Found)
 
-    let broken = #run testStage("fill", "#[Swag.Shader(.Compute), Swag.Workgroup(1)] func fill() { missing = 1 }\n")
+    let broken = #run testStage("fill", "#[Swag.Shader.Compute(1)] func fill() { missing = 1 }\n")
     requireError(try cache.load({text: broken, stage: .Compute, fileName: "broken"}))
     requireError(try cache.load({text: "a text that names no function", stage: .Compute}))
 }

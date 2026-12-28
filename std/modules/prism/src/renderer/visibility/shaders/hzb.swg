@@ -45,10 +45,10 @@ private func pixelDepths(push: *const HzbPush, texel: S32x2)->F32x2
     }
 
     var result: F32x2 = [1, 0]
-    let samples       = Swag.Gpu.texture2DMultisampled(TableSet, TextureTable, push.depth)
+    let samples       = Swag.Shader.texture2DMultisampled(TableSet, TextureTable, push.depth)
     for i in cast(s32, push.samples)
     {
-        result = covering(result, Swag.Gpu.fetch(samples, texel, i).xx)
+        result = covering(result, Swag.Shader.fetch(samples, texel, i).xx)
     }
 
     return result
@@ -63,10 +63,10 @@ private func pixelDepths(push: *const HzbPush, texel: S32x2)->F32x2
 // `IsCulling` is for the occlusion culling of instances. The first level then reduces the depth a prepass drew, every sample
 // of a multisampled one: it reads no view record and writes no linear depth. With a software-rasterized visibility buffer, it
 // takes the nearer depth where the software rasterization drew.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func reduceDepth!{IsCulling: bool}(push: HzbPush)
 {
-    let id             = Swag.Gpu.globalInvocationId().xy
+    let id             = Swag.Shader.globalInvocationId().xy
     let cell           = cast(S32x2, id)
     let isInside       = Swag.vecAll(id < push.size)
     let extent         = cast(S32x2, push.sourceSize)
@@ -91,14 +91,14 @@ func reduceDepth!{IsCulling: bool}(push: HzbPush)
                 let view   = screenView(push.view)
                 let first  = cell * 2
                 let uv     = cast(F32x2, Swag.min(first + 1, extent)) * view.viewport.zw
-                let depths = Swag.Gpu.gather(textureAt(push.depth), view.nearest().sampler(), uv).wzxy
+                let depths = Swag.Shader.gather(textureAt(push.depth), view.nearest().sampler(), uv).wzxy
                 reduced = [Swag.vecReduceMin(depths), Swag.vecReduceMax(depths)]
                 for i in 4_s32
                 {
                     let texel = first + cornerOf(i)
                     if Swag.vecAll(texel <= last)
                     {
-                        Swag.Gpu.store(imageAt!{.R32F}(push.linear), texel, splat4(view.linearDepth(depths[i])))
+                        Swag.Shader.store(imageAt!{.R32F}(push.linear), texel, splat4(view.linearDepth(depths[i])))
                     }
                 }
             }
@@ -107,7 +107,7 @@ func reduceDepth!{IsCulling: bool}(push: HzbPush)
         {
             for i in 4_s32
             {
-                let below = Swag.Gpu.load(push.source.image(), Swag.min(cell * 2 + cornerOf(i), last)).xy
+                let below = Swag.Shader.load(push.source.image(), Swag.min(cell * 2 + cornerOf(i), last)).xy
                 reduced = covering(reduced, below)
             }
         }
@@ -121,16 +121,16 @@ func reduceDepth!{IsCulling: bool}(push: HzbPush)
 
     if isInside
     {
-        Swag.Gpu.store(imageAt!{.Rg32F}(push.destination[0]), cell, [reduced.x, reduced.y, 0, 0])
+        Swag.Shader.store(imageAt!{.Rg32F}(push.destination[0]), cell, [reduced.x, reduced.y, 0, 0])
     }
 
     // Each aligned square has a single writer. Lanes beyond a short axis contribute the identity for min and max, equivalent to
     // repeating the edge of a power-of-two level.
-    let local = cast(S32x2, Swag.Gpu.localInvocationId().xy)
+    let local = cast(S32x2, Swag.Shader.localInvocationId().xy)
     HzbTile[local.y][local.x] = reduced
     for level in 1_u32 until push.levels
     {
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
         let half = 1_s32 << (level - 1)
         if isInside and ((local.x | local.y) & (2 * half - 1)) == 0
         {
@@ -138,7 +138,7 @@ func reduceDepth!{IsCulling: bool}(push: HzbPush)
             reduced = covering(reduced, HzbTile[local.y + half][local.x])
             reduced = covering(reduced, HzbTile[local.y + half][local.x + half])
             HzbTile[local.y][local.x] = reduced
-            Swag.Gpu.store(imageAt!{.Rg32F}(push.destination[level]), cell >> cast(s32, level), [reduced.x, reduced.y, 0, 0])
+            Swag.Shader.store(imageAt!{.Rg32F}(push.destination[level]), cell >> cast(s32, level), [reduced.x, reduced.y, 0, 0])
         }
     }
 }

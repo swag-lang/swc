@@ -36,34 +36,34 @@ func clipLevelFade(fade: f32)
         return
     }
 
-    let p         = cast(U32x2, Swag.Gpu.fragmentPosition().xy) & 7
+    let p         = cast(U32x2, Swag.Shader.fragmentPosition().xy) & 7
     let xy        = p.x ^ p.y
     let rank      = (xy & 1) << 5 | (p.y & 1) << 4 | (xy & 2) << 2 | (p.y & 2) << 1 | (xy & 4) >> 1 | (p.y & 4) >> 2
     let threshold = (cast(f32, rank) + 0.5) / 64
     if fade > 0 ? threshold >= fade : threshold < -fade
     {
         // The derivatives and the levels of the neighbors still need the fragment.
-        Swag.Gpu.demoteFragment()
+        Swag.Shader.demoteFragment()
     }
 }
 
 // Returns the normal of the triangle of a fragment, on the side of its front face: glTF requires a flat shading without normals.
 func faceNormal(frame: *const FrameConstants, place: F32x3)->F32x3
 {
-    let face = normalize(Swag.vecCross(Swag.Gpu.dFdx(place), Swag.Gpu.dFdy(place)))
-    return (Swag.vecDot(face, frame.towardCamera(place)) < 0) == Swag.Gpu.isFrontFacing() ? -face : face
+    let face = normalize(Swag.vecCross(Swag.Shader.dFdx(place), Swag.Shader.dFdy(place)))
+    return (Swag.vecDot(face, frame.towardCamera(place)) < 0) == Swag.Shader.isFrontFacing() ? -face : face
 }
 
 // Returns the draw and the face of a fragment, then its triangle, as a visibility buffer stores them. Zero marks a pixel that no draw
 // covers: positions are stored plus one, above the bit of the face.
-private func identity(draw: u32)->U32x2 => [(draw + 1) << 1 | (Swag.Gpu.isFrontFacing() ? 1_u32 : 0), Swag.Gpu.primitiveIndex()]
+private func identity(draw: u32)->U32x2 => [(draw + 1) << 1 | (Swag.Shader.isFrontFacing() ? 1_u32 : 0), Swag.Shader.primitiveIndex()]
 
 // Stores the depth of opaque surfaces, which need nothing else.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func keepDepth() {}
 
 // Stores the depth of the surfaces that a mask cuts, and of the panes behind the nearest ones, whose depth another image has.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func cutDepth!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)
 {
     let push  = ref given
@@ -76,10 +76,10 @@ func cutDepth!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, give
 
     if SurfaceOptions{Options}.pass() == .TransmissionDepth and frame.transmissionDepth.z != 0
     {
-        let at = Swag.Gpu.fragmentPosition()
+        let at = Swag.Shader.fragmentPosition()
         if at.z <= fetchTexel(frame.transmissionDepth.z, cast(S32x2, at.xy)).x
         {
-            Swag.Gpu.demoteFragment()
+            Swag.Shader.demoteFragment()
         }
     }
 
@@ -88,14 +88,14 @@ func cutDepth!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, give
         let reader = materialReader!{Key, Options}(ref input, push, frame)
         if reader.baseColor().w < reader.alphaCutoff()
         {
-            Swag.Gpu.discardFragment()
+            Swag.Shader.discardFragment()
         }
     }
 }
 
 // Stores the depth of the surfaces that a mask cuts in several samples. The coverage switches at the cutoff over about one pixel, so
 // that masked edges are smooth.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func coverDepth!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
 {
     let push = ref given
@@ -106,11 +106,11 @@ func coverDepth!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, gi
 
     let reader = materialReader!{Key, Options}(ref input, push, frameAt(push.frame))
     let alpha  = reader.baseColor().w
-    return [0, 0, 0, (alpha - reader.alphaCutoff()) / Swag.max(Swag.Gpu.fwidth(alpha), 1e-4) + 0.5]
+    return [0, 0, 0, (alpha - reader.alphaCutoff()) / Swag.max(Swag.Shader.fwidth(alpha), 1e-4) + 0.5]
 }
 
 // Stores which triangle of which draw covers each pixel.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func identifySurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->U32x2
 {
     let push = ref given
@@ -125,7 +125,7 @@ func identifySurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options
         let reader = materialReader!{Key, Options}(ref input, push, frameAt(push.frame))
         if reader.baseColor().w < reader.alphaCutoff()
         {
-            Swag.Gpu.discardFragment()
+            Swag.Shader.discardFragment()
         }
     }
 
@@ -137,7 +137,7 @@ const ImpostorCaptureFlag = 2.0_f32
 
 // Stores the depth and the instance of the nearest visible surface, for the picking. Two exact halves of 16 bits keep the slot of the
 // instance through float attachments.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func pickSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
 {
     let push = ref given
@@ -155,12 +155,12 @@ func pickSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, g
         let base   = reader.baseColor()
         if key.alphaMode() == .Mask ? base.w < reader.alphaCutoff() : key.alphaMode() != .Opaque and base.w <= 0
         {
-            Swag.Gpu.discardFragment()
+            Swag.Shader.discardFragment()
         }
 
         if capture
         {
-            let front  = Swag.Gpu.isFrontFacing()
+            let front  = Swag.Shader.isFrontFacing()
             let normal = key.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
             reader.isFront = front
             let shape   = surfaceFrame(normal, input.tangent, front)
@@ -171,11 +171,11 @@ func pickSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, g
             let srgb   = encodeSrgb(clamp(core.baseColor, splat3(0), splat3(1)))
             let color  = cast(U32x3, Swag.round(srgb * 255))
             let packed = color.x | color.y << 8 | color.z << 16
-            return [Swag.Gpu.fragmentPosition().z, encoded.x, encoded.y, cast(f32, packed + 1)]
+            return [Swag.Shader.fragmentPosition().z, encoded.x, encoded.y, cast(f32, packed + 1)]
         }
     }
 
-    return [Swag.Gpu.fragmentPosition().z, cast(f32, input.instance & 0xFFFF), cast(f32, input.instance >> 16), 1]
+    return [Swag.Shader.fragmentPosition().z, cast(f32, input.instance & 0xFFFF), cast(f32, input.instance >> 16), 1]
 }
 
 // What the screen-space passes read of a surface.
@@ -186,20 +186,20 @@ struct SurfaceRecord!{Key: u64, Options: u64}
 
     #static if SurfaceOptions{Options}.has(SurfaceOptions.Reflectance)
     {
-        #[Swag.ShaderField(.Smooth, 2)]
+        #[Swag.Shader.Smooth(2)]
         reflectance: F32x4     // Diffuse albedo, then what the diffuse light can expect of the surface.
     }
 
     #static if SurfaceOptions{Options}.hasIdentity({Key})
     {
-        #[Swag.ShaderField(.Flat, 3)]
+        #[Swag.Shader.Flat(3)]
         visibility: U32x2
     }
 }
 
 // Fills the G-buffer: the shading normal, the roughness and the metallic of the surface, and how far it moved on the screen since the
 // previous frame.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->SurfaceRecord!{Key, Options}
 {
     // Share of the history that the temporal resolves drop where a surface shows a view: most of it, so that the content of the view
@@ -215,7 +215,7 @@ func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options},
         clipLevelFade(push.levelFade)
     }
 
-    let isFront = Swag.Gpu.isFrontFacing()
+    let isFront = Swag.Shader.isFrontFacing()
     let normal  = key.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
     var reader  = materialReader!{Key, Options}(ref input, push, frame)
     reader.isFront = isFront
@@ -225,7 +225,7 @@ func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options},
     if key.alphaMode() == .Mask and baseColor.w < reader.alphaCutoff()
     {
         // The levels of the maps in the rest of the quad still need this fragment.
-        Swag.Gpu.demoteFragment()
+        Swag.Shader.demoteFragment()
     }
 
     let shape = surfaceFrame(normal, input.tangent, isFront)

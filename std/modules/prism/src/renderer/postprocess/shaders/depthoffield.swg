@@ -43,10 +43,10 @@ private func defocusCircle!{Multisampled: bool}(push: *const DepthOfFieldPush, p
     var depth = 1.0_f32
     if Multisampled
     {
-        let samples = Swag.Gpu.texture2DMultisampled(TableSet, TextureTable, push.depth)
+        let samples = Swag.Shader.texture2DMultisampled(TableSet, TextureTable, push.depth)
         for i in cast(s32, push.samples)
         {
-            depth = Swag.min(depth, Swag.Gpu.fetch(samples, at, i).x)
+            depth = Swag.min(depth, Swag.Shader.fetch(samples, at, i).x)
         }
     }
     else
@@ -107,8 +107,8 @@ private impl ApertureFootprint
         let inverse = 1 / Swag.max(.area, 0.0001)
         let inverseLuminance = 1 / Swag.max(.luminanceSquared, 1e-10)
         let center  = .moment * inverseLuminance
-        Swag.Gpu.store(imageAt!{.Rgba16F}(color), cell, .color * inverse)
-        Swag.Gpu.store(imageAt!{.Rgba16F}(guide), cell, [.radius * inverse, .area, center.x, center.y])
+        Swag.Shader.store(imageAt!{.Rgba16F}(color), cell, .color * inverse)
+        Swag.Shader.store(imageAt!{.Rgba16F}(guide), cell, [.radius * inverse, .area, center.x, center.y])
 
         // Extended emitters cover more of their block than highlights do. Their second
         // moment integrates that footprint at the aperture edge, smoothing the block grid.
@@ -162,22 +162,22 @@ private func storeAperture(push: *const DepthOfFieldPush)
         ranges = Swag.max(ranges, ApertureRanges[i])
     }
 
-    let tile     = cast(S32x2, Swag.Gpu.workgroupId().xy)
+    let tile     = cast(S32x2, Swag.Shader.workgroupId().xy)
     let nearEdge = front.store(tile, push.wideNearColor, push.wideNearGuide)
     let farEdge  = back.store(tile, push.wideFarColor, push.wideFarGuide)
 
     // The sign marks tiles that need wide far gathering. Its magnitude is zero only
     // when the tile has no background to uncover.
     let farTile = ranges.z > 0 ? (ranges.w > WideStart ? farEdge : -farEdge) : 0
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.tiles), tile, [ranges.x, ranges.y, nearEdge, farTile])
+    Swag.Shader.store(imageAt!{.Rgba16F}(push.tiles), tile, [ranges.x, ranges.y, nearEdge, farTile])
 }
 
 // Separates the two layers before filtering. Keep each layer's premultiplied scene alpha.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func prepareDefocus!{Multisampled: bool}(push: DepthOfFieldPush)
 {
-    let lane = cast(s32, Swag.Gpu.localInvocationIndex())
-    let cell = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    let lane = cast(s32, Swag.Shader.localInvocationIndex())
+    let cell = cast(S32x2, Swag.Shader.globalInvocationId().xy)
     var nearValue, farValue, tileGuide: F32x4
     if Swag.vecAll(cell < push.size.zw)
     {
@@ -207,22 +207,22 @@ func prepareDefocus!{Multisampled: bool}(push: DepthOfFieldPush)
         nearValue = foreground / Swag.max(coverage, 0.0001)
         farValue  = background / Swag.max(count - coverage, 0.0001)
         tileGuide = [nearRadius, farRadius, coverage * 0.25, count * 0.25]
-        Swag.Gpu.store(imageAt!{.Rgba16F}(push.nearColor), cell, nearValue)
-        Swag.Gpu.store(imageAt!{.Rgba16F}(push.farColor), cell, farValue)
-        Swag.Gpu.store(imageAt!{.Rgba16F}(push.circles), cell, [nearRadius, farRadius, coverage / count, 0])
-        Swag.Gpu.store(imageAt!{.Rgba16F}(push.fullCircles), cell, fullRadius)
+        Swag.Shader.store(imageAt!{.Rgba16F}(push.nearColor), cell, nearValue)
+        Swag.Shader.store(imageAt!{.Rgba16F}(push.farColor), cell, farValue)
+        Swag.Shader.store(imageAt!{.Rgba16F}(push.circles), cell, [nearRadius, farRadius, coverage / count, 0])
+        Swag.Shader.store(imageAt!{.Rgba16F}(push.fullCircles), cell, fullRadius)
     }
 
     ApertureNear[lane]   = nearValue
     ApertureFar[lane]    = farValue
     ApertureGuides[lane] = tileGuide
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if lane < ApertureBlock
     {
         sumApertureRow(lane)
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if lane == 0
     {
         storeAperture(ref push)
@@ -254,7 +254,7 @@ private struct ApertureSum
 private func gatherWide!{Foreground: bool}(push: *const DepthOfFieldPush, cell: S32x2, reach, centerRadius: f32)->ApertureSum
 {
     let pad   = cast(s32, Swag.ceil(reach + MaxApertureEdge))
-    let tile  = cast(S32x2, Swag.Gpu.workgroupId().xy)
+    let tile  = cast(S32x2, Swag.Shader.workgroupId().xy)
     let first = Swag.max(Swag.max(cell - pad, 0) / ApertureBlock, tile - 2)
     let last  = Swag.min(Swag.min(cell + pad, push.size.zw - 1) / ApertureBlock, tile + 2)
     var sum: ApertureSum
@@ -299,11 +299,11 @@ private func diskTexel(cell: S32x2, offset: F32x2, last: S32x2)->S32x2
 }
 
 // Gathers a disk of each layer and finds how much of the background its foreground covers.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func gatherDefocus(push: DepthOfFieldPush)
 {
-    let lane = cast(s32, Swag.Gpu.localInvocationIndex())
-    let tile = cast(S32x2, Swag.Gpu.workgroupId().xy)
+    let lane = cast(s32, Swag.Shader.localInvocationIndex())
+    let tile = cast(S32x2, Swag.Shader.workgroupId().xy)
     if lane == 0
     {
         ReachableNearCircle     = 0
@@ -314,7 +314,7 @@ func gatherDefocus(push: DepthOfFieldPush)
         NeedsWideFar    = range.w > 0 ? 1 : 0
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
 
     // A tile whose aperture cannot reach this group cannot contribute foreground bokeh.
     if lane < 25
@@ -332,13 +332,13 @@ func gatherDefocus(push: DepthOfFieldPush)
             let distance   = Swag.vecLength(cast(F32x2, separation))
             if range.x + 1 >= distance
             {
-                discard Swag.Gpu.atomicMax(ref ReachableNearCircle, cast #bit (u32, range.x))
+                discard Swag.Shader.atomicMax(ref ReachableNearCircle, cast #bit (u32, range.x))
             }
 
             // Share the coarse aperture samples across all 64 receivers of this workgroup.
             if range.y > 0 and range.y + range.z >= distance
             {
-                discard Swag.Gpu.atomicMax(ref ReachableWideNearCircle, cast #bit (u32, range.y))
+                discard Swag.Shader.atomicMax(ref ReachableWideNearCircle, cast #bit (u32, range.y))
                 WideFrontGuides[lane] = fetchTexel(push.wideNearGuide, at)
                 WideFrontColors[lane] = fetchTexel(push.wideNearColor, at)
             }
@@ -352,13 +352,13 @@ func gatherDefocus(push: DepthOfFieldPush)
             WideEdges[lane] = [range.z, Swag.abs(range.w)]
             if NeedsBackground != 0 and range.w != 0 and MaxDefocusRadius + 1 >= distance
             {
-                discard Swag.Gpu.atomicOr(ref ReachableBackground, 1_u32)
+                discard Swag.Shader.atomicOr(ref ReachableBackground, 1_u32)
             }
         }
     }
 
-    Swag.Gpu.workgroupBarrier()
-    let cell = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    Swag.Shader.workgroupBarrier()
+    let cell = cast(S32x2, Swag.Shader.globalInvocationId().xy)
     if Swag.vecAny(cell >= push.size.zw)
     {
         return
@@ -454,15 +454,15 @@ func gatherDefocus(push: DepthOfFieldPush)
 
     let opaqueForeground = wideNearReach > 0 and center.z >= 0.99 and ReachableBackground == 0
     let normalization    = Swag.max(nearSum.weight, opaqueForeground ? 0.0001_f32 : 1.0_f32)
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.nearBlur), cell, nearSum.color / normalization)
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.farBlur), cell, farResult)
+    Swag.Shader.store(imageAt!{.Rgba16F}(push.nearBlur), cell, nearSum.color / normalization)
+    Swag.Shader.store(imageAt!{.Rgba16F}(push.farBlur), cell, farResult)
 }
 
 // Upsamples the layers, limiting background filtering by full-resolution depth.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func composeDefocus(push: DepthOfFieldPush)
 {
-    let cell = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    let cell = cast(S32x2, Swag.Shader.globalInvocationId().xy)
     if Swag.vecAny(cell >= push.size.xy)
     {
         return
@@ -514,5 +514,5 @@ func composeDefocus(push: DepthOfFieldPush)
     }
 
     let result = foreground + base * (1 - clamp(foreground.w, 0.0_f32, 1.0_f32))
-    Swag.Gpu.store(push.outputColor.image(), cell, result)
+    Swag.Shader.store(push.outputColor.image(), cell, result)
 }

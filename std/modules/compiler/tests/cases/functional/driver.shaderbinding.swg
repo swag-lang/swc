@@ -10,7 +10,7 @@ using Core
              struct Push { left, right: u32 }
              struct Reordered { right, left: u32 }
 
-             #[Swag.Shader(.Compute)]
+             #[Swag.Shader.Compute]
              func entry!{Count: u32}(_: Push) {}
 
              #main
@@ -28,7 +28,7 @@ using Core
              struct Push { left, right: u32 }
              struct Reordered { right, left: u32 }
 
-             #[Swag.Shader(.Compute)]
+             #[Swag.Shader.Compute]
              func entry(_: Push) {}
 
              #main

@@ -29,21 +29,21 @@ private groupshared var MissedPoints:  u32
 // misses; a point that reprojects off screen is not counted, since an ordinary camera motion uncovers such points. The frame
 // is a cut when more than half of the counted points miss: the temporal passes and the anti-aliasing then drop every history,
 // instead of relying on the per-pixel tests and on the clipping, which keep history that happens to match.
-#[Swag.Shader(.Compute), Swag.Workgroup(16, 16)]
+#[Swag.Shader.Compute(16, 16)]
 func detectCut(push: CutPush)
 {
-    let isFirst = Swag.Gpu.localInvocationIndex() == 0
+    let isFirst = Swag.Shader.localInvocationIndex() == 0
     if isFirst
     {
         CountedPoints = 0
         MissedPoints  = 0
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
 
     let view   = screenView(push.view)
     let size   = view.viewport.xy
-    let local  = cast(F32x2, Swag.Gpu.localInvocationId().xy)
+    let local  = cast(F32x2, Swag.Shader.localInvocationId().xy)
     let p      = Swag.min(cast(S32x2, (local + 0.5) / cast(f32, CutGrid) * size), cast(S32x2, size) - 1)
     let stored = push.depth.fetch(p).x
     if stored < 1
@@ -72,21 +72,21 @@ func detectCut(push: CutPush)
         }
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if isFirst
     {
         let counted = CountedPoints
         let isCut   = counted >= MinimumCounted and MissedPoints * 2 > counted
-        Swag.Gpu.store(push.destination.image(), [0, 0], splat4(isCut ? 1.0_f32 : 0.0_f32))
+        Swag.Shader.store(push.destination.image(), [0, 0], splat4(isCut ? 1.0_f32 : 0.0_f32))
     }
 }
 
 private func countPoint(isKept: bool)
 {
-    discard Swag.Gpu.atomicAdd(ref CountedPoints, 1)
+    discard Swag.Shader.atomicAdd(ref CountedPoints, 1)
     if not isKept
     {
-        discard Swag.Gpu.atomicAdd(ref MissedPoints, 1)
+        discard Swag.Shader.atomicAdd(ref MissedPoints, 1)
     }
 }
 
@@ -98,7 +98,7 @@ private func isDepthKept(depths: Sampled, sampler: SamplerSlot, at: F32x2, isSub
 {
     if isSubpixel
     {
-        let near = Swag.Gpu.gather(depths.texture(), sampler.sampler(), at)
+        let near = Swag.Shader.gather(depths.texture(), sampler.sampler(), at)
         return Swag.vecAny(Swag.abs(near - expected) <= tolerance)
     }
 

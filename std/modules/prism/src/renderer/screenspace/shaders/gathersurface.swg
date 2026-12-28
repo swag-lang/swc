@@ -91,8 +91,8 @@ impl GatherPush
 {
     mtd const traceScene()->TraceScene => {.scene, .world, .lights}
 
-    mtd const cells()->[*] GatherCell  => Swag.Gpu.coherentBuffer!{GatherCell}(TableSet, BufferTable, .extra.y)
-    mtd const cell(index: u32)->U32x4  => Swag.Gpu.coherentBuffer!{U32x4}(TableSet, BufferTable, .extra.y)[index]
+    mtd const cells()->[*] GatherCell  => Swag.Shader.coherentBuffer!{GatherCell}(TableSet, BufferTable, .extra.y)
+    mtd const cell(index: u32)->U32x4  => Swag.Shader.coherentBuffer!{U32x4}(TableSet, BufferTable, .extra.y)[index]
     mtd const age(state: u32)->u32     => (.extra.z - #wrap (state >> 8)) & 0xFFFFFF
     mtd const stateOf(count: f32)->u32 => ((.extra.z & 0xFFFFFF) << 8) | cast(u32, count)
     mtd const areClaimsOdd()->bool     => (.extra.w & OddClaims) != 0
@@ -125,8 +125,8 @@ impl GatherPush
 
         // The light of a cell already includes the cosine of its shading normal. Flat surfaces next to each other still share a key,
         // and the opposite lobes of a normal map do not.
-        let side = cast(U32x3, Swag.Gpu.roundEven(surface.geometric * 2) + 2)
-        let lobe = cast(U32x3, Swag.Gpu.roundEven(surface.normal * 2) + 2)
+        let side = cast(U32x3, Swag.Shader.roundEven(surface.geometric * 2) + 2)
+        let lobe = cast(U32x3, Swag.Shader.roundEven(surface.normal * 2) + 2)
         let turn = side.x + 5 * side.y + 25 * side.z + 125 * (lobe.x + 5 * lobe.y + 25 * lobe.z)
         let key  = pcg(cell.x + #wrap pcg(cell.y + #wrap pcg(cell.z + #wrap pcg(turn + #wrap 15625 * #wrap cast #bit (u32, size)))))
         return clamp(key, 1_u32, TraceNone - 1)
@@ -148,7 +148,7 @@ impl GatherPush
         while isSearching and i < CellTries
         {
             let index     = (key + #wrap i) & (GatherCells - 1)
-            let seen      = Swag.Gpu.atomicAdd(ref cells[index].key, 0)
+            let seen      = Swag.Shader.atomicAdd(ref cells[index].key, 0)
             var isSettled = seen != TraceNone
             i += 1
             if isSettled
@@ -181,14 +181,14 @@ impl GatherPush
         {
             // Reserve the slot before its state is set. The other lanes use the light without a cell meanwhile, and do not wait for
             // this one.
-            let found = Swag.Gpu.atomicCompareExchange(ref cells[free].key, owner, TraceNone)
+            let found = Swag.Shader.atomicCompareExchange(ref cells[free].key, owner, TraceNone)
             if found == owner
             {
                 cells[free].state  = ((.extra.z - #wrap 1) & 0xFFFFFF) << 8
                 cells[free].light  = 0
                 cells[free].stamps = 0
-                Swag.Gpu.memoryBarrier(.Buffer)
-                Swag.Gpu.atomicExchange(ref cells[free].key, key)
+                Swag.Shader.memoryBarrier(.Buffer)
+                Swag.Shader.atomicExchange(ref cells[free].key, key)
             }
 
             if found == owner or found == key
@@ -215,20 +215,20 @@ impl GatherPush
         let cells   = .cells()
         let old     = slot.entry.y
         let claimed = .stateOf(count)
-        if Swag.Gpu.atomicCompareExchange(ref cells[slot.index].state, old, claimed) != old
+        if Swag.Shader.atomicCompareExchange(ref cells[slot.index].state, old, claimed) != old
         {
             return
         }
 
-        let index = .areClaimsOdd() ? Swag.Gpu.atomicAdd(ref cells[GatherCells].state, 1) : Swag.Gpu.atomicAdd(ref cells[GatherCells].key, 1)
+        let index = .areClaimsOdd() ? Swag.Shader.atomicAdd(ref cells[GatherCells].state, 1) : Swag.Shader.atomicAdd(ref cells[GatherCells].key, 1)
         if index >= GatherClaims
         {
             // A cell without a place in the queue keeps its age.
-            Swag.Gpu.atomicCompareExchange(ref cells[slot.index].state, claimed, old)
+            Swag.Shader.atomicCompareExchange(ref cells[slot.index].state, claimed, old)
             return
         }
 
-        let queue = Swag.Gpu.coherentBuffer!{U32x4}(TableSet, BufferTable, .extra.y)
+        let queue = Swag.Shader.coherentBuffer!{U32x4}(TableSet, BufferTable, .extra.y)
         let at    = GatherCells + 1 + index * 2
         let place = cast #bit (U32x3, surface.position)
         queue[at]     = [place.x, place.y, place.z, slot.index]

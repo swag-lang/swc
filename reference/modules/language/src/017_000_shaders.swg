@@ -1,7 +1,7 @@
 /**
 # Shaders
 
-A function marked with 'Swag.Shader' runs on a graphics device. The compiler makes a
+A shader stage attribute such as 'Swag.Shader.Compute' marks a function that runs on a device. The compiler makes a
 SPIR-V module of it for Vulkan 1.3, which the program gives to the driver. A shader is
 plain Swag: it uses the same structures, the same vectors and the same functions as the
 rest of the program, and no other tool is needed.
@@ -10,10 +10,13 @@ rest of the program, and no other tool is needed.
 /**
 # The Entry Point
 
-The parameter of a compute shader is the structure of its push constants. 'Swag.Workgroup' tells
+The parameter of a compute shader is the structure of its push constants. 'Swag.Shader.Compute' tells
 how many invocations run together in each direction.
 
-What only a device has is in 'Swag.Gpu'. A buffer is named by its descriptor set, its
+With 'using Swag', write 'Shader.Compute(64)' and 'Shader.globalInvocationId()'.
+With 'using Swag.Shader', write 'Compute(64)' and 'globalInvocationId()'.
+
+What only a device has is in 'Swag.Shader'. A buffer is named by its descriptor set, its
 binding, and its place in the table of that binding. The first two are constants. The
 result is the address of its first element.
 */
@@ -26,12 +29,12 @@ struct ScalePush
 
 func scaled(value: #simd [4] f32, scale: f32)->#simd [4] f32 => value * scale
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func scaleValues(push: ScalePush)
 {
-    let index  = Swag.Gpu.globalInvocationId().x
-    let source = Swag.Gpu.readBuffer!{#simd [4] f32}(0, 2, push.source)
-    let target = Swag.Gpu.buffer!{#simd [4] f32}(0, 2, push.target)
+    let index  = Swag.Shader.globalInvocationId().x
+    let source = Swag.Shader.readBuffer!{#simd [4] f32}(0, 2, push.source)
+    let target = Swag.Shader.buffer!{#simd [4] f32}(0, 2, push.target)
     target[index] = scaled(source[index], push.scale)
 }
 
@@ -43,11 +46,14 @@ program and read by the shader without padding added by hand.
 
 'Swag.shaderOf' gives the address of the 'Swag.ShaderCode' of a shader: the words of the
 module, with what the program needs to start it. The words are known when the program runs,
-and not yet in the code that runs at compile time.
+and not yet in the code that runs at compile time. An optional second argument names the
+expected push constant type. The compiler checks the type even when another structure has
+the same size.
 */
 #test
 {
-    let code = Swag.shaderOf(scaleValues)
+    let code = Swag.shaderOf(scaleValues, ScalePush)
+    Swag.require(code == Swag.shaderOf(scaleValues))
     Swag.require(code.words[0] == 0x0723_0203)     // Every SPIR-V module starts with this number
     Swag.require(code.stage == .Compute)
     Swag.require(code.workgroup[0] == 64 and code.workgroup[1] == 1)
@@ -78,7 +84,7 @@ struct Cells!{T}
 impl Cells
 {
     #[Swag.Inline]
-    mtd const opIndexPtr(at: u32)->*T => Swag.Gpu.buffer!{T}(0, 2, .index) + at
+    mtd const opIndexPtr(at: u32)->*T => Swag.Shader.buffer!{T}(0, 2, .index) + at
 }
 
 struct Particle
@@ -92,10 +98,10 @@ struct MovePush
     delta:     f32
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func moveParticles(push: MovePush)
 {
-    let index = Swag.Gpu.globalInvocationId().x
+    let index = Swag.Shader.globalInvocationId().x
     push.particles[index].place += push.particles[index].speed * push.delta
 }
 
@@ -104,7 +110,7 @@ func moveParticles(push: MovePush)
 
 # Textures And Images
 
-A texture, a sampler and an image are named as a buffer is. 'Swag.Gpu.sampleLevel' reads a
+A texture, a sampler and an image are named as a buffer is. 'Swag.Shader.sampleLevel' reads a
 texture between its texels, 'fetch' reads one texel, and 'extent' gives the size. An image is
 read and written texel by texel, and its format is a constant.
 */
@@ -114,15 +120,15 @@ struct CopyPush
     texture, linear, image: u32     // Places in the tables
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(8, y: 8)]
+#[Swag.Shader.Compute(8, y: 8)]
 func halveImage(push: CopyPush)
 {
-    let texel   = cast(#simd [2] s32, Swag.Gpu.globalInvocationId().xy)
-    let texture = Swag.Gpu.texture2D(0, 0, push.texture)
-    let linear  = Swag.Gpu.sampler(0, 1, push.linear)
-    let size    = cast(#simd [2] f32, Swag.Gpu.extent(texture))
-    let color   = Swag.Gpu.sampleLevel(texture, linear, (cast(#simd [2] f32, texel) * 2 + 1) / size, 0)
-    Swag.Gpu.store(Swag.Gpu.image2D(0, 3, push.image, .Rgba16F), texel, color)
+    let texel   = cast(#simd [2] s32, Swag.Shader.globalInvocationId().xy)
+    let texture = Swag.Shader.texture2D(0, 0, push.texture)
+    let linear  = Swag.Shader.sampler(0, 1, push.linear)
+    let size    = cast(#simd [2] f32, Swag.Shader.extent(texture))
+    let color   = Swag.Shader.sampleLevel(texture, linear, (cast(#simd [2] f32, texel) * 2 + 1) / size, 0)
+    Swag.Shader.store(Swag.Shader.image2D(0, 3, push.image, .Rgba16F), texel, color)
 }
 
 /**
@@ -142,19 +148,19 @@ struct LightPush
     size: f32
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(4, y: 4, z: 4)]
+#[Swag.Shader.Compute(4, y: 4, z: 4)]
 func lightVolume(push: LightPush)
 {
-    let cell   = Swag.Gpu.globalInvocationId()
+    let cell   = Swag.Shader.globalInvocationId()
     let at     = (cast(#simd [3] f32, cell) + 0.5) / push.size
-    let light  = Swag.Gpu.sampleLevel(Swag.Gpu.texture3D(0, 0, push.volume), Swag.Gpu.sampler(0, 1, push.linear), at, 0)
-    let shadow = Swag.Gpu.sampleCompare(Swag.Gpu.texture2D(0, 0, push.shadows), Swag.Gpu.sampler(0, 1, push.comparer), at.xy, at.z)
-    Swag.Gpu.store(Swag.Gpu.image3D(0, 3, push.target, .Rgba16F), cast(#simd [3] s32, cell), light * shadow)
+    let light  = Swag.Shader.sampleLevel(Swag.Shader.texture3D(0, 0, push.volume), Swag.Shader.sampler(0, 1, push.linear), at, 0)
+    let shadow = Swag.Shader.sampleCompare(Swag.Shader.texture2D(0, 0, push.shadows), Swag.Shader.sampler(0, 1, push.comparer), at.xy, at.z)
+    Swag.Shader.store(Swag.Shader.image3D(0, 3, push.target, .Rgba16F), cast(#simd [3] s32, cell), light * shadow)
 }
 
 /**
-A shader can follow a ray through a scene. 'Swag.Gpu.startRay' starts it in a variable of type
-'Swag.Gpu.RayQuery', which only the functions of 'Swag.Gpu' read and write. The address of the
+A shader can follow a ray through a scene. 'Swag.Shader.startRay' starts it in a variable of type
+'Swag.Shader.RayQuery', which only the functions of 'Swag.Shader' read and write. The address of the
 scene is the one that Vulkan gives for an acceleration structure.
 
 'nextCandidate' goes to the next surface that the ray meets and that the shader has to judge.
@@ -177,42 +183,42 @@ struct ShadowRay
     padding:   u32
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func traceShadows(push: ShadePush)
 {
-    let index = Swag.Gpu.globalInvocationId().x
-    let ray   = Swag.Gpu.readBuffer!{ShadowRay}(0, 2, push.rays)[index]
-    var query: Swag.Gpu.RayQuery
-    Swag.Gpu.startRay(ref query, push.scene, .FirstHit, 0xFF, ray.origin, 0, ray.direction, ray.reach)
-    while Swag.Gpu.nextCandidate(ref query)
+    let index = Swag.Shader.globalInvocationId().x
+    let ray   = Swag.Shader.readBuffer!{ShadowRay}(0, 2, push.rays)[index]
+    var query: Swag.Shader.RayQuery
+    Swag.Shader.startRay(ref query, push.scene, .FirstHit, 0xFF, ray.origin, 0, ray.direction, ray.reach)
+    while Swag.Shader.nextCandidate(ref query)
     {
         // A surface seen from behind does not stop the light.
-        if Swag.Gpu.hitKind(ref query, .Candidate) == .Triangle and Swag.Gpu.isHitFrontFacing(ref query, .Candidate)
+        if Swag.Shader.hitKind(ref query, .Candidate) == .Triangle and Swag.Shader.isHitFrontFacing(ref query, .Candidate)
         {
-            Swag.Gpu.acceptCandidate(ref query)
+            Swag.Shader.acceptCandidate(ref query)
         }
     }
 
-    let isLit = Swag.Gpu.hitKind(ref query, .Committed) == .None
-    Swag.Gpu.buffer!{f32}(0, 2, push.shadows)[index] = isLit ? 1 : 0
+    let isLit = Swag.Shader.hitKind(ref query, .Committed) == .None
+    Swag.Shader.buffer!{f32}(0, 2, push.shadows)[index] = isLit ? 1 : 0
 }
 
 /**
 # Drawing
 
-A '.Vertex' shader runs for each vertex of a draw, and a '.Fragment' shader for each pixel
+A 'Swag.Shader.Vertex' shader runs for each vertex of a draw, and a 'Swag.Shader.Fragment' shader for each pixel
 that a triangle covers. What the first one returns goes to the second one, which takes it as
 a parameter. Its other parameter is the structure of the push constants, and each of them can
 be left out.
 
-'Swag.ShaderField' tells what a field of such a structure is. The '.Position' is the place of
+A field attribute specifies its role. 'Swag.Shader.Position' is the place of
 the vertex in clip space. The other fields are what the two stages share: a float changes
 smoothly between the vertices, and an integer is the one of the first vertex.
 */
 
 struct DiscVarying
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: #simd [4] f32
     local:    #simd [2] f32     // From -1 to 1 across the square
 }
@@ -223,45 +229,45 @@ struct DiscPush
     color:        #simd [4] f32
 }
 
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placeDisc(push: DiscPush)->DiscVarying
 {
     const Corners: [4] #simd [2] f32 = [[-1, -1], [1, -1], [-1, 1], [1, 1]]
-    let local = Corners[Swag.Gpu.vertexIndex() % 4]
+    let local = Corners[Swag.Shader.vertexIndex() % 4]
     let place = push.center + local * push.size
     return {position: [place.x, place.y, 0, 1], local: local}
 }
 
 /**
 A number or a vector that a fragment returns is its first color. A structure gives several
-colors, and a '.Depth' field gives the depth of the fragment.
+colors, and a 'Swag.Shader.Depth' field gives the depth of the fragment.
 
-Fragments run by squares of two pixels. 'Swag.Gpu.dFdx' and 'dFdy' tell how much a value
-changes to the next pixel of the square, and 'fwidth' adds their sizes. 'Swag.Gpu.sample' uses
+Fragments run by squares of two pixels. 'Swag.Shader.dFdx' and 'dFdy' tell how much a value
+changes to the next pixel of the square, and 'fwidth' adds their sizes. 'Swag.Shader.sample' uses
 them to choose the size of the texels that it reads. The four fragments must all come there:
 such a call is made before a choice that they can answer differently, not after.
 
-'Swag.Gpu.discardFragment' ends a fragment that writes nothing. 'demoteFragment' writes
+'Swag.Shader.discardFragment' ends a fragment that writes nothing. 'demoteFragment' writes
 nothing either, but goes on for the other fragments of its square.
 */
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func paintDisc(varying: DiscVarying, push: DiscPush)->#simd [4] f32
 {
     let distance = Swag.sqrt(varying.local.x * varying.local.x + varying.local.y * varying.local.y)
-    let edge     = Swag.Gpu.fwidth(distance)
+    let edge     = Swag.Shader.fwidth(distance)
     if distance > 1
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     return push.color * Swag.min((1 - distance) / edge, 1)
 }
 
 /**
-An input structure whose fields have no 'Swag.ShaderField' is marked with
-'#[Swag.StageInput]' on the parameter. For a vertex, it is what the buffers of vertices hold.
-'#[Swag.EarlyDepthTest]' on a fragment makes the depth test before it runs.
+An input structure whose fields have no stage attributes is marked with
+'#[Swag.Shader.StageInput]' on the parameter. For a vertex, it is what the buffers of vertices hold.
+'#[Swag.Shader.EarlyDepthTest]' on a fragment makes the depth test before it runs.
 */
 
 struct MeshVertex
@@ -270,8 +276,8 @@ struct MeshVertex
     uv:       #simd [2] f32
 }
 
-#[Swag.Shader(.Vertex)]
-func placeMesh(#[Swag.StageInput] vertex: MeshVertex)->DiscVarying
+#[Swag.Shader.Vertex]
+func placeMesh(#[Swag.Shader.StageInput] vertex: MeshVertex)->DiscVarying
 {
     return {position: [vertex.position.x, vertex.position.y, vertex.position.z, 1], local: vertex.uv}
 }
@@ -286,7 +292,7 @@ func placeMesh(#[Swag.StageInput] vertex: MeshVertex)->DiscVarying
 /**
 # Specialization
 
-A parameter marked with '#[Swag.Specialize]' holds what the program chooses when it makes a
+A parameter marked with '#[Swag.Shader.Specialize]' holds what the program chooses when it makes a
 pipeline, not when it draws. The device compiles the shader for these values, so the code of a
 choice that is not made costs nothing. One shader then serves every material of a scene.
 
@@ -300,16 +306,16 @@ struct PaperKey
     contrast:   f32
 }
 
-#[Swag.Shader(.Fragment)]
-func paintPaper(varying: DiscVarying, push: DiscPush, #[Swag.Specialize] key: PaperKey)->#simd [4] f32
+#[Swag.Shader.Fragment]
+func paintPaper(varying: DiscVarying, push: DiscPush, #[Swag.Shader.Specialize] key: PaperKey)->#simd [4] f32
 {
     if not key.hasPattern
     {
         return push.color
     }
 
-    let texture = Swag.Gpu.texture2D(0, 0, 0)
-    return push.color * Swag.Gpu.sample(texture, Swag.Gpu.sampler(0, 1, 0), varying.local) * key.contrast
+    let texture = Swag.Shader.texture2D(0, 0, 0)
+    return push.color * Swag.Shader.sample(texture, Swag.Shader.sampler(0, 1, 0), varying.local) * key.contrast
 }
 
 #test
@@ -327,11 +333,11 @@ makes one module for each list of them. A condition '#static if' then chooses th
 even the declarations.
 */
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func reduceValues!{IsSum: bool, Radius: u32}(push: ScalePush)
 {
-    let index  = Swag.Gpu.globalInvocationId().x
-    let source = Swag.Gpu.readBuffer!{f32}(0, 2, push.source)
+    let index  = Swag.Shader.globalInvocationId().x
+    let source = Swag.Shader.readBuffer!{f32}(0, 2, push.source)
     var result = source[index]
     for i in Radius
     {
@@ -345,7 +351,7 @@ func reduceValues!{IsSum: bool, Radius: u32}(push: ScalePush)
         }
     }
 
-    Swag.Gpu.buffer!{f32}(0, 2, push.target)[index] = result * push.scale
+    Swag.Shader.buffer!{f32}(0, 2, push.target)[index] = result * push.scale
 }
 
 #test
@@ -371,26 +377,26 @@ func nextRandom(seed: u32)->u32
     return (seed ^ DrawnCount) * #wrap 0x9E37_79B1
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func fillNoise(push: ScalePush)
 {
-    let index = Swag.Gpu.globalInvocationId().x
+    let index = Swag.Shader.globalInvocationId().x
     let first = nextRandom(index)
-    Swag.Gpu.buffer!{u32}(0, 2, push.target)[index] = nextRandom(first)
+    Swag.Shader.buffer!{u32}(0, 2, push.target)[index] = nextRandom(first)
 }
 
 /**
 # Invocations That Work Together
 
-A 'groupshared' variable has one copy for each workgroup. 'Swag.Gpu.workgroupBarrier' waits
+A 'groupshared' variable has one copy for each workgroup. 'Swag.Shader.workgroupBarrier' waits
 for all the invocations of the workgroup, which then see what the others wrote there.
 
-An atomic such as 'Swag.Gpu.atomicAdd' changes a number that several invocations change at
+An atomic such as 'Swag.Shader.atomicAdd' changes a number that several invocations change at
 once, in a buffer or in a 'groupshared' variable, and returns what it was. The number has 32 or 64
-bits. An atomic orders nothing else: 'Swag.Gpu.memoryBarrier' does it for the memories that it names.
+bits. An atomic orders nothing else: 'Swag.Shader.memoryBarrier' does it for the memories that it names.
 
 When invocations read what others write in a buffer while the shader runs, name it by
-'Swag.Gpu.coherentBuffer' instead of 'Swag.Gpu.buffer'.
+'Swag.Shader.coherentBuffer' instead of 'Swag.Shader.buffer'.
 */
 
 struct CountPush
@@ -400,35 +406,35 @@ struct CountPush
 
 groupshared var GroupCount: u32
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func countPositive(push: CountPush)
 {
-    let index  = Swag.Gpu.globalInvocationId().x
-    let source = Swag.Gpu.readBuffer!{f32}(0, 2, push.source)
-    if Swag.Gpu.localInvocationIndex() == 0
+    let index  = Swag.Shader.globalInvocationId().x
+    let source = Swag.Shader.readBuffer!{f32}(0, 2, push.source)
+    if Swag.Shader.localInvocationIndex() == 0
     {
         GroupCount = 0
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if index < push.count and source[index] > 0
     {
-        Swag.Gpu.atomicAdd(ref GroupCount, 1)
+        Swag.Shader.atomicAdd(ref GroupCount, 1)
     }
 
     // One invocation adds the count of its workgroup to the total.
-    Swag.Gpu.workgroupBarrier()
-    if Swag.Gpu.localInvocationIndex() == 0
+    Swag.Shader.workgroupBarrier()
+    if Swag.Shader.localInvocationIndex() == 0
     {
-        Swag.Gpu.atomicAdd(ref Swag.Gpu.buffer!{u32}(0, 2, push.total)[0], GroupCount)
+        Swag.Shader.atomicAdd(ref Swag.Shader.buffer!{u32}(0, 2, push.total)[0], GroupCount)
     }
 }
 
 /**
 # Task and Mesh Stages
 
-A '.Mesh' entry point replaces the vertex stage. Its invocations run by workgroups, and each
-workgroup gives some vertices and triangles. A '.Task' entry point can come before it, to tell
+A 'Swag.Shader.Mesh' entry point replaces the vertex stage. Its invocations run by workgroups, and each
+workgroup gives some vertices and triangles. A 'Swag.Shader.Task' entry point can come before it, to tell
 how many of these workgroups to run.
 
 They return nothing, and write behind parameters that are pointers. The type of each one tells
@@ -440,8 +446,8 @@ what it is:
 - '*[N] T' of another structure is what each triangle has of its own. A fragment reads such a
   value in a field that is '.PerPrimitive'.
 
-'Swag.Gpu.setMeshOutputs' tells how many vertices and triangles there are, before the first one
-is written. 'Swag.Gpu.emitMeshTasks' ends a task.
+'Swag.Shader.setMeshOutputs' tells how many vertices and triangles there are, before the first one
+is written. 'Swag.Shader.emitMeshTasks' ends a task.
 */
 
 struct BladePush
@@ -459,20 +465,20 @@ struct BladeSide
     color: #simd [4] f32
 }
 
-#[Swag.Shader(.Task)]
+#[Swag.Shader.Task]
 func launchBlades(push: BladePush, payload: *BladeTasks)
 {
-    let group = Swag.Gpu.workgroupId().x * 16
+    let group = Swag.Shader.workgroupId().x * 16
     payload.first = group
-    Swag.Gpu.emitMeshTasks([Swag.min(push.count - group, 16), 1, 1])
+    Swag.Shader.emitMeshTasks([Swag.min(push.count - group, 16), 1, 1])
 }
 
-#[Swag.Shader(.Mesh)]
+#[Swag.Shader.Mesh]
 func buildBlade(push: BladePush, payload: *const BladeTasks, vertices: *[3] DiscVarying, triangles: *[1] #simd [3] u32, sides: *[1] BladeSide)
 {
-    let index = payload.first + Swag.Gpu.workgroupId().x
-    let foot  = Swag.Gpu.readBuffer!{#simd [4] f32}(0, 2, push.blades)[index]
-    Swag.Gpu.setMeshOutputs(3, 1)
+    let index = payload.first + Swag.Shader.workgroupId().x
+    let foot  = Swag.Shader.readBuffer!{#simd [4] f32}(0, 2, push.blades)[index]
+    Swag.Shader.setMeshOutputs(3, 1)
     for corner in 3_u32
     {
         let side   = cast(f32, corner) - 1
@@ -519,7 +525,7 @@ A strict function gives the same number on the processor too.
 A device has no heap, no stack that grows, and no address of a function. The compiler
 refuses a shader that allocates, that fails with an error, that calls itself, or whose
 parameter holds something else than numbers, vectors, arrays and structures. A function of
-'Swag.Gpu' has no meaning on a processor, where a call to it stops the program.
+'Swag.Shader' has no meaning on a processor, where a call to it stops the program.
 
 Mistakes such as an index out of range are not detected on a device.
 

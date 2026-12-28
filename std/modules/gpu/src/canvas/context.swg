@@ -20,7 +20,7 @@ struct PlainImage
 }
 
 // An image that the shaders of a canvas read and write, made by [[Gpu.Canvas.Context.createImage]].
-struct Image!{Format: Swag.Gpu.ImageFormat}
+struct Image!{Format: Swag.Shader.ImageFormat}
 {
     public
     {
@@ -63,7 +63,7 @@ struct Draw
 }
 
 // Returns the format of the device for the texels that a shader names.
-private func textureFormatOf(format: Swag.Gpu.ImageFormat)->TextureFormat
+private func textureFormatOf(format: Swag.Shader.ImageFormat)->TextureFormat
 {
     switch format
     {
@@ -194,7 +194,7 @@ impl Context
     mtd gpu()->IDevice => unwrap .device
 
     // Creates an image of zeros that shaders read and write, and that a draw can fill.
-    mtd createImage!{Format: Swag.Gpu.ImageFormat}(width, height: u32)->Image!{Format} fail
+    mtd createImage!{Format: Swag.Shader.ImageFormat}(width, height: u32)->Image!{Format} fail
     {
         let device = unwrap .device
         let format = textureFormatOf(Format)
@@ -221,7 +221,7 @@ impl Context
     // Releases an image and clears `image`. Does nothing when it was not created.
     //
     // Call it before the first step of an image that used it, such as right after [[Gpu.Canvas.Context.begin]].
-    mtd destroyImage!{Format: Swag.Gpu.ImageFormat}(image: *Image!{Format})
+    mtd destroyImage!{Format: Swag.Shader.ImageFormat}(image: *Image!{Format})
     {
         for owned, index in .images where owned.texture == image.texture
         {
@@ -237,7 +237,7 @@ impl Context
     //
     // An image of this size stays as it is. This is how an image follows the window: call it for each image
     // of the canvas, before its first step.
-    mtd fitImage!{Format: Swag.Gpu.ImageFormat}(image: *Image!{Format}, width, height: u32)->bool fail
+    mtd fitImage!{Format: Swag.Shader.ImageFormat}(image: *Image!{Format}, width, height: u32)->bool fail
     {
         if image.width == width and image.height == height
         {

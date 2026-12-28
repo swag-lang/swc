@@ -147,8 +147,8 @@ impl MaterialReader
 
     private func irradianceTexel(texture, sampler: u32, uv, dx, dy: F32x2, resolved: bool)->F32x4
     {
-        return resolved ? Swag.Gpu.sampleGradient(textureAt(texture), samplerAt(sampler), uv, dx, dy) :
-                          Swag.Gpu.sample(textureAt(texture), samplerAt(sampler), uv)
+        return resolved ? Swag.Shader.sampleGradient(textureAt(texture), samplerAt(sampler), uv, dx, dy) :
+                          Swag.Shader.sample(textureAt(texture), samplerAt(sampler), uv)
     }
 
     mtd const hasTerrain()->bool => .material.terrainLayers.x != 0
@@ -169,13 +169,13 @@ impl MaterialReader
         let sx: F32x2 = [Swag.vecDot(first.xy, dx), Swag.vecDot(second.xy, dx)]
         let sy: F32x2 = [Swag.vecDot(first.xy, dy), Swag.vecDot(second.xy, dy)]
         let sampler   = samplerAt(descriptors.y)
-        var result    = Swag.Gpu.sampleGradient(textureAt(descriptors.x), sampler, at, sx, sy)
+        var result    = Swag.Shader.sampleGradient(textureAt(descriptors.x), sampler, at, sx, sy)
         if map == .Normal
         {
             let third = cast(u32, second.w)
             if third
             {
-                result.z = Swag.Gpu.sampleGradient(textureAt(third), sampler, at, sx, sy).x
+                result.z = Swag.Shader.sampleGradient(textureAt(third), sampler, at, sx, sy).x
             }
             else if result.z == 0
             {
@@ -190,8 +190,8 @@ impl MaterialReader
     mtd const terrainSurface(normal, place: F32x3)->TerrainSurfacePoint
     {
         let uv    = .texCoords[0]
-        let dx    = .isResolved() ? .quad.texDx[0] : Swag.Gpu.dFdx(uv)
-        let dy    = .isResolved() ? .quad.texDy[0] : Swag.Gpu.dFdy(uv)
+        let dx    = .isResolved() ? .quad.texDx[0] : Swag.Shader.dFdx(uv)
+        let dy    = .isResolved() ? .quad.texDy[0] : Swag.Shader.dFdy(uv)
         let scale = .material.terrainParameters.y
         let macro = terrainMacroGain(uv, .material.terrainMacro)
         if scale == 0
@@ -282,7 +282,7 @@ impl MaterialReader
         }
 
         let uv       = .coordinates(.MetallicRoughness)
-        let {dx, dy} = .isResolved() ? .steps(.MetallicRoughness) : {Swag.Gpu.dFdx(uv), Swag.Gpu.dFdy(uv)}
+        let {dx, dy} = .isResolved() ? .steps(.MetallicRoughness) : {Swag.Shader.dFdx(uv), Swag.Shader.dFdy(uv)}
         let view     = normalize(toCamera)
         let z        = Swag.vecDot(view, shape.normal)
         if z <= 0.08
@@ -302,7 +302,7 @@ impl MaterialReader
         let sampler          = samplerAt(map.y)
         let count            = cast(u32, 8 + 24 * (1 - clamp(z, 0.0_f32, 1.0_f32)))
         let step             = 1 / cast(f32, count)
-        var previous         = clamp(Swag.Gpu.sampleGradient(texture, sampler, uv, dx * mipScale, dy * mipScale).x, 0.0_f32, 1.0_f32) - 1
+        var previous         = clamp(Swag.Shader.sampleGradient(texture, sampler, uv, dx * mipScale, dy * mipScale).x, 0.0_f32, 1.0_f32) - 1
         if previous >= 0
         {
             return
@@ -311,7 +311,7 @@ impl MaterialReader
         for layer in 1_u32 to count
         {
             let t      = cast(f32, layer) * step
-            let height = clamp(Swag.Gpu.sampleGradient(texture, sampler, uv - delta * t, dx * mipScale, dy * mipScale).x, 0.0_f32, 1.0_f32)
+            let height = clamp(Swag.Shader.sampleGradient(texture, sampler, uv - delta * t, dx * mipScale, dy * mipScale).x, 0.0_f32, 1.0_f32)
             let hit    = t + height - 1
             if hit >= 0
             {
@@ -372,15 +372,15 @@ impl MaterialReader
     // Returns the derivatives of `place`, the one of the surface in the world.
     mtd const placeSteps(place: F32x3)->{dx, dy: F32x3}
     {
-        return .isResolved() ? {.quad.placeDx, .quad.placeDy} : {Swag.Gpu.dFdx(place), Swag.Gpu.dFdy(place)}
+        return .isResolved() ? {.quad.placeDx, .quad.placeDy} : {Swag.Shader.dFdx(place), Swag.Shader.dFdy(place)}
     }
 
     // Converts scattering lengths to angular widths using the change of the underlying smooth normal per world unit.
     mtd const subsurfaceWidth(normal, place: F32x3)->F32x3
     {
         let {dx, dy}  = .placeSteps(place)
-        let nx        = .isResolved() ? .quad.across.normal - normal : Swag.Gpu.dFdx(normal)
-        let ny        = .isResolved() ? .quad.down.normal - normal : Swag.Gpu.dFdy(normal)
+        let nx        = .isResolved() ? .quad.across.normal - normal : Swag.Shader.dFdx(normal)
+        let ny        = .isResolved() ? .quad.down.normal - normal : Swag.Shader.dFdy(normal)
         let curvature = Swag.sqrt((Swag.vecDot(nx, nx) + Swag.vecDot(ny, ny)) / Swag.max(Swag.vecDot(dx, dx) + Swag.vecDot(dy, dy), 1e-20))
         return clamp(.material.subsurfaceRadius.xyz * curvature, splat3(0), splat3(1))
     }
@@ -392,10 +392,10 @@ impl MaterialReader
         {
             let {dx, dy} = .steps(map)
             let scale    = Swag.exp2(bias)
-            return Swag.Gpu.sampleGradient(textureAt(from.x), samplerAt(from.y), at, dx * scale, dy * scale)
+            return Swag.Shader.sampleGradient(textureAt(from.x), samplerAt(from.y), at, dx * scale, dy * scale)
         }
 
-        return Swag.Gpu.sample(textureAt(from.x), samplerAt(from.y), at, bias)
+        return Swag.Shader.sample(textureAt(from.x), samplerAt(from.y), at, bias)
     }
 
     // Returns the texel of `map`, one when the material has none.
@@ -602,7 +602,7 @@ private struct Decal
 // Returns a texel of the map of a decal, whose coordinates jump between decals: their steps come from the ones of the place.
 private func sampleDecal(map: U32x2, uv, dx, dy: F32x2)->F32x4
 {
-    return Swag.Gpu.sampleGradient(textureAt(map.x), samplerAt(map.y), uv, dx, dy)
+    return Swag.Shader.sampleGradient(textureAt(map.x), samplerAt(map.y), uv, dx, dy)
 }
 
 impl SurfaceCore
@@ -710,8 +710,8 @@ impl MaterialReader
     // Returns the roughness of a lobe around `normal`, which `mapped` gave.
     mtd const lobeRoughness(mapped: *const MappedNormal, normal: F32x3, roughness: f32)->f32
     {
-        let dx = .isResolved() ? mapped.dx : Swag.Gpu.dFdx(normal)
-        let dy = .isResolved() ? mapped.dy : Swag.Gpu.dFdy(normal)
+        let dx = .isResolved() ? mapped.dx : Swag.Shader.dFdx(normal)
+        let dy = .isResolved() ? mapped.dy : Swag.Shader.dFdy(normal)
         return filteredRoughness(dx, dy, roughness, mapped.variance)
     }
 

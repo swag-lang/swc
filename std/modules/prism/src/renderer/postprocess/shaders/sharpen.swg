@@ -19,13 +19,13 @@ private func compress(c: F32x3)->F32x3 => c / (1 + peak(c))
 // but limited by the local extrema to reduce ringing at high-contrast edges. Flat regions stay flat. The scene color is linear
 // radiance of any range: the filter works on it mapped into the unit range by a reversible curve and maps the result back.
 // Coverage, in alpha, is kept as it is.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func sharpenScene(push: SharpenPush)->F32x4
 {
     // Up, left, right and down, in this order in the sums.
     const Neighbors: [4] S32x2 = [[0, -1], [-1, 0], [1, 0], [0, 1]]
-    let place    = cast(S32x2, Swag.Gpu.fragmentPosition().xy)
-    let last     = Swag.Gpu.extent(textureAt(push.source)) - 1
+    let place    = cast(S32x2, Swag.Shader.fragmentPosition().xy)
+    let last     = Swag.Shader.extent(textureAt(push.source)) - 1
     let texel    = fetchTexel(push.source, place)
     let strength = clamp(push.settings.x, 0.0_f32, 1.0_f32)
     if strength <= 0

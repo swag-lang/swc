@@ -8,8 +8,8 @@ enough, with no renderer, scene or pipeline to describe:
 #import("gpu", location: "swag@std")
 using Core.Math, Core.Math.Simd, Gpu.Canvas
 
-#[Swag.Shader(.Fragment)]
-func rings(frame: Frame, #[Swag.StageInput] at: Canvas.Point)->F32x4
+#[Swag.Shader.Fragment]
+func rings(frame: Frame, #[Swag.Shader.StageInput] at: Canvas.Point)->F32x4
 {
     let p     = frame.place(at.uv)
     let light = sin(p.length() * 40 - frame.time * 4) * 0.5 + 0.5
@@ -69,10 +69,10 @@ struct FadePush
     target: Texels!{.Rgba16F}
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func fade(push: FadePush)
 {
-    let cell = Swag.Gpu.globalInvocationId()
+    let cell = Swag.Shader.globalInvocationId()
     let uv   = vec2((cast(f32, cell.x) + 0.5) / push.frame.width, (cast(f32, cell.y) + 0.5) / push.frame.height)
     push.target.store([cast(s32, cell.x), cast(s32, cell.y)], push.source.sample(push.frame.smooth, uv) * 0.98)
 }

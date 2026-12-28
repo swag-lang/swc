@@ -54,17 +54,17 @@ private struct InvertImagePush
     height:     u32
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 private func invertImageShader(push: InvertImagePush)
 {
-    let cell = Swag.Gpu.globalInvocationId()
+    let cell = Swag.Shader.globalInvocationId()
     if cell.x >= push.width or cell.y >= push.height
     {
         return
     }
 
     let index = cell.y * push.width + cell.x
-    let pixels = Swag.Gpu.buffer!{u32}(0, 2, push.descriptor)
+    let pixels = Swag.Shader.buffer!{u32}(0, 2, push.descriptor)
     pixels[index] ^= InvertColorMask
 }
 

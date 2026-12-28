@@ -110,17 +110,17 @@ private func blendRgb(src, dst: F32x3, mode: BlendingMode)->F32x3
     }
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func compositeFragment(push: CompositePush)->F32x4
 {
-    let pixel = cast(S32x2, Swag.Gpu.fragmentPosition().xy)
-    let src   = Swag.Gpu.fetch(textureAt(push.source), pixel)
+    let pixel = cast(S32x2, Swag.Shader.fragmentPosition().xy)
+    let src   = Swag.Shader.fetch(textureAt(push.source), pixel)
     if src.a == 0
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
-    let dst = Swag.Gpu.fetch(textureAt(push.backdrop), pixel - push.origin)
+    let dst = Swag.Shader.fetch(textureAt(push.backdrop), pixel - push.origin)
     switch push.mode
     {
     case .Sub:    return src - dst

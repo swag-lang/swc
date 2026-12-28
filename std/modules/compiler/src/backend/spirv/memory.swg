@@ -306,7 +306,7 @@ impl SpirvMemory
             {
                 if view.kind == .ReadBuffer
                 {
-                    .refuse("a write to a buffer that 'Gpu.readBuffer' gives")
+                    .refuse("a write to a buffer that 'Shader.readBuffer' gives")
                 }
 
                 continue
@@ -1040,7 +1040,7 @@ private impl SpirvMemory
         let role   = .module!.device.fields[parameter.first + member].role
         if parameter.memory == .Inputs and .shader.stage == .Fragment and not hasLocation(role)
         {
-            .refuse("the position of a vertex in a fragment, where 'Gpu.fragmentPosition' gives the one of the fragment")
+            .refuse("the position of a vertex in a fragment, where 'Shader.fragmentPosition' gives the one of the fragment")
         }
 
         var held = .typeOf(field, isPlain: true)

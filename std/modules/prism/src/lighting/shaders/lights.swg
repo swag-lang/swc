@@ -198,7 +198,7 @@ impl SceneLights
     mtd const cosineEntry(nv, roughness: f32)->F32x4
     {
         let table = .header().textures.y
-        let place = cosinePlace(Swag.Gpu.extent(textureAt(table), 0), nv, roughness)
+        let place = cosinePlace(Swag.Shader.extent(textureAt(table), 0), nv, roughness)
         let low   = mix(fetchTexel(table, place.texel), fetchTexel(table, place.texel + cast(S32x2, [1, 0])), place.share.x)
         let high  = mix(fetchTexel(table, place.texel + cast(S32x2, [0, 1])), fetchTexel(table, place.texel + 1), place.share.x)
         return mix(low, high, place.share.y)

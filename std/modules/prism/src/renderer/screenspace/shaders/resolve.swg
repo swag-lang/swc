@@ -53,7 +53,7 @@ private func hitHistory(push: *const ScreenResolvePush, view: *const ScreenView,
         return {[lit.x, lit.y, lit.z, 1], lit.w}
     }
 
-    let errors = Swag.abs(Swag.Gpu.gather(push.previousDepth.texture(), view.nearest().sampler(), uv).wzxy - expected)
+    let errors = Swag.abs(Swag.Shader.gather(push.previousDepth.texture(), view.nearest().sampler(), uv).wzxy - expected)
     if Swag.vecAll(errors <= tolerance)
     {
         let lit = push.lit.sample(view.linear(), uv, level)
@@ -117,10 +117,10 @@ private func hitHistory(push: *const ScreenResolvePush, view: *const ScreenView,
 // geometry blocks, not how bright that geometry is. The previous frame's light at such a hit carries the deficit of the
 // frame's own composition (the occlusion, the reflections, these hits) and feeds it back each frame; in enclosed spaces it
 // reads darker than the probes' estimate there.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func resolveScreenRays!{IsDiffuse: bool}(push: ScreenResolvePush)
 {
-    let at   = Swag.Gpu.globalInvocationId().xy
+    let at   = Swag.Shader.globalInvocationId().xy
     let cell = cast(S32x2, at)
     if Swag.vecAny(at >= push.raySize)
     {
@@ -140,8 +140,8 @@ func resolveScreenRays!{IsDiffuse: bool}(push: ScreenResolvePush)
     let isEligible  = surface.depth > 0 and (not isCut or push.hitLight.exists()) and (IsDiffuse or centerRay.w >= 0)
     if not isEligible
     {
-        Swag.Gpu.store(destination, cell, [0, 0, 0, not IsDiffuse and surface.depth > 0 and centerRay.w < 0 ? -1.0_f32 : 0.0_f32])
-        Swag.Gpu.store(distances, cell, splat4(0))
+        Swag.Shader.store(destination, cell, [0, 0, 0, not IsDiffuse and surface.depth > 0 and centerRay.w < 0 ? -1.0_f32 : 0.0_f32])
+        Swag.Shader.store(distances, cell, splat4(0))
         return
     }
 
@@ -177,7 +177,7 @@ func resolveScreenRays!{IsDiffuse: bool}(push: ScreenResolvePush)
     {
         // The first ray belongs to this surface. Reject off-screen neighbors instead of counting clamped border rays multiple times.
         let place = ReuseDisk[k] * push.spread
-        let other = cell + cast(S32x2, Swag.Gpu.roundEven(turnX * place.x + turnY * place.y))
+        let other = cell + cast(S32x2, Swag.Shader.roundEven(turnX * place.x + turnY * place.y))
         if Swag.vecAny(other < 0) or Swag.vecAny(other > rayLast)
         {
             continue
@@ -322,6 +322,6 @@ func resolveScreenRays!{IsDiffuse: bool}(push: ScreenResolvePush)
     // Distances are nonnegative. Use the sign to mark a reflection whose accepted footprint contains a changing view texture.
     let distance   = hitWeight > 0 ? hitDistance / hitWeight : 0.0_f32
     let isChanging = reactiveWeight > 0.2 * covered or reactiveLight > 0.2 * Swag.vecDot(radiance, Luminance)
-    Swag.Gpu.store(destination, cell, result)
-    Swag.Gpu.store(distances, cell, splat4(isChanging ? -distance : distance))
+    Swag.Shader.store(destination, cell, result)
+    Swag.Shader.store(distances, cell, splat4(isChanging ? -distance : distance))
 }

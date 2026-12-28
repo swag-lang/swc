@@ -128,8 +128,8 @@ namespace Ocean
         return light + vec3(16, 9, 4) * smoothstep(0.99955, 0.9998, toSun)
     }
 
-    #[Swag.Shader(.Fragment)]
-    func sea(push: SeaPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
+    #[Swag.Shader.Fragment]
+    func sea(push: SeaPush, #[Swag.Shader.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let time = push.frame.time
         let ray  = push.camera.directionAt(push.frame.place(at.uv))
@@ -277,8 +277,8 @@ namespace Hole
         return [light, dense * 0.92]
     }
 
-    #[Swag.Shader(.Fragment)]
-    func hole(push: HolePush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
+    #[Swag.Shader.Fragment]
+    func hole(push: HolePush, #[Swag.Shader.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let time  = push.frame.time
         let start = push.camera.position.length()
@@ -385,7 +385,7 @@ namespace Fluid
             #static if CountWrites
             {
                 let index = cast(u32, at.y) * .visitWidth + cast(u32, at.x)
-                discard Swag.Gpu.atomicAdd(ref .visits[index], 1_u32)
+                discard Swag.Shader.atomicAdd(ref .visits[index], 1_u32)
             }
 
             .target.store(at, value)
@@ -424,19 +424,19 @@ namespace Fluid
     // Returns the cell of an invocation, held in the grid.
     func cellOf(width, height: u32, x: s32 = 0, y: s32 = 0)->S32x2
     {
-        let at = Swag.Gpu.globalInvocationId()
+        let at = Swag.Shader.globalInvocationId()
         return [min(max(cast(s32, at.x) + x, 0), cast(s32, width) - 1),
                 min(max(cast(s32, at.y) + y, 0), cast(s32, height) - 1)]
     }
 
     func isOutside(width, height: u32)->bool
     {
-        let at = Swag.Gpu.globalInvocationId()
+        let at = Swag.Shader.globalInvocationId()
         return at.x >= width or at.y >= height
     }
 
     // Moves an image with the flow: each cell takes the value that the flow brings to it.
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    #[Swag.Shader.Compute(8, 8)]
     func carry(push: CarryPush)
     {
         if isOutside(push.width, push.height)
@@ -452,7 +452,7 @@ namespace Fluid
     }
 
     // Adds a soft round push of speed or ink.
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    #[Swag.Shader.Compute(8, 8)]
     func splash(push: InkPush)
     {
         if isOutside(push.width, push.height)
@@ -470,7 +470,7 @@ namespace Fluid
     }
 
     // Measures how fast the fluid turns around each cell.
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    #[Swag.Shader.Compute(8, 8)]
     func turning!{CountWrites: bool = false}(push: FlowPush!{CountWrites})
     {
         if isOutside(push.width, push.height)
@@ -486,7 +486,7 @@ namespace Fluid
     }
 
     // Pushes the fluid around the whirls, then measures how much each cell gains or loses.
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    #[Swag.Shader.Compute(8, 8)]
     func whirl!{CountWrites: bool = false}(push: FlowPush!{CountWrites})
     {
         if isOutside(push.width, push.height)
@@ -507,7 +507,7 @@ namespace Fluid
         push.store(at, [speed.x + force.x, speed.y + force.y, 0, 0])
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    #[Swag.Shader.Compute(8, 8)]
     func gain!{CountWrites: bool = false}(push: FlowPush!{CountWrites})
     {
         if isOutside(push.width, push.height)
@@ -523,7 +523,7 @@ namespace Fluid
     }
 
     // Brings the pressure closer to the one that cancels these gains.
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    #[Swag.Shader.Compute(8, 8)]
     func press!{CountWrites: bool = false}(push: FlowPush!{CountWrites})
     {
         if isOutside(push.width, push.height)
@@ -540,7 +540,7 @@ namespace Fluid
     }
 
     // Removes the slope of the pressure from the speed.
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    #[Swag.Shader.Compute(8, 8)]
     func settle!{CountWrites: bool = false}(push: FlowPush!{CountWrites})
     {
         if isOutside(push.width, push.height)
@@ -558,8 +558,8 @@ namespace Fluid
     }
 
     // Shows the ink as a wet surface: its thickness gives the slope that a light catches.
-    #[Swag.Shader(.Fragment)]
-    func show(push: ShowPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
+    #[Swag.Shader.Fragment]
+    func show(push: ShowPush, #[Swag.Shader.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let step   = vec2(1.5 / cast(f32, push.width), 1.5 / cast(f32, push.height))
         let ink    = push.ink.sample(push.frame.smooth, at.uv).xyz
@@ -863,10 +863,10 @@ namespace Galaxies
     func random(star, which: u32)->f32 => Noise.random(star, which, 12)
 
     // Puts the stars of each galaxy in circles around its centre, in a disc that leans.
-    #[Swag.Shader(.Compute), Swag.Workgroup(64)]
+    #[Swag.Shader.Compute(64)]
     func birth(push: StarPush)
     {
-        let index = Swag.Gpu.globalInvocationId().x
+        let index = Swag.Shader.globalInvocationId().x
         if index >= Stars
         {
             return
@@ -895,10 +895,10 @@ namespace Galaxies
     }
 
     // Moves each star in the pull of the two centres.
-    #[Swag.Shader(.Compute), Swag.Workgroup(64)]
+    #[Swag.Shader.Compute(64)]
     func fall(push: StarPush)
     {
-        let index = Swag.Gpu.globalInvocationId().x
+        let index = Swag.Shader.globalInvocationId().x
         if index >= Stars
         {
             return
@@ -919,10 +919,10 @@ namespace Galaxies
         star.speed = [speed, 0]
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(256)]
+    #[Swag.Shader.Compute(256)]
     func darken(push: LightPush)
     {
-        let index = Swag.Gpu.globalInvocationId().x
+        let index = Swag.Shader.globalInvocationId().x
         if index < cast(u32, push.frame.width) * cast(u32, push.frame.height) * 3
         {
             push.light[index] = 0
@@ -930,10 +930,10 @@ namespace Galaxies
     }
 
     // Adds the light of each star to the pixel that it covers.
-    #[Swag.Shader(.Compute), Swag.Workgroup(64)]
+    #[Swag.Shader.Compute(64)]
     func shine(push: LightPush)
     {
-        let index = Swag.Gpu.globalInvocationId().x
+        let index = Swag.Shader.globalInvocationId().x
         if index >= Stars
         {
             return
@@ -957,9 +957,9 @@ namespace Galaxies
         let color = gas * (rare > 0.9985 ? 18.0 : 0.75)
         let power = color * (LightScale * height * height / 518400 * 0.12)
         let pixel = (cast(u32, y) * cast(u32, width) + cast(u32, x)) * 3
-        discard Swag.Gpu.atomicAdd(ref push.light[pixel], cast(u32, power.x))
-        discard Swag.Gpu.atomicAdd(ref push.light[pixel + 1], cast(u32, power.y))
-        discard Swag.Gpu.atomicAdd(ref push.light[pixel + 2], cast(u32, power.z))
+        discard Swag.Shader.atomicAdd(ref push.light[pixel], cast(u32, power.x))
+        discard Swag.Shader.atomicAdd(ref push.light[pixel + 1], cast(u32, power.y))
+        discard Swag.Shader.atomicAdd(ref push.light[pixel + 2], cast(u32, power.z))
     }
 
     struct GlowPush
@@ -969,8 +969,8 @@ namespace Galaxies
     }
 
     // Shows the light, with a soft glow around what is bright.
-    #[Swag.Shader(.Fragment)]
-    func show(push: GlowPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
+    #[Swag.Shader.Fragment]
+    func show(push: GlowPush, #[Swag.Shader.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let width  = cast(s32, push.frame.width)
         let height = cast(s32, push.frame.height)
@@ -1091,10 +1091,10 @@ namespace Coral
     }
 
     // Two substances spread and react. The second one eats the first, and the recipe changes with the place.
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    #[Swag.Shader.Compute(8, 8)]
     func react(push: CoralPush)
     {
-        let cell = Swag.Gpu.globalInvocationId()
+        let cell = Swag.Shader.globalInvocationId()
         if cell.x >= push.width or cell.y >= Rows
         {
             return
@@ -1136,8 +1136,8 @@ namespace Coral
     func depthAt(push: ReliefPush, u, v: f32)->f32 => smoothstep(0.02, 0.42, push.grid.sample(push.frame.tiled, [u, v]).y)
 
     // Shows the second substance as a relief under two lights.
-    #[Swag.Shader(.Fragment)]
-    func show(push: ReliefPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
+    #[Swag.Shader.Fragment]
+    func show(push: ReliefPush, #[Swag.Shader.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let stepX  = 0.8 / cast(f32, push.width)
         let stepY  = 0.8 / cast(f32, Rows)
@@ -1320,10 +1320,10 @@ namespace Glass
     }
 
     // Follows one path of light from the eye, from surface to surface, and adds what it brings back.
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    #[Swag.Shader.Compute(8, 8)]
     func trace(push: GlassPush)
     {
-        let cell = Swag.Gpu.globalInvocationId()
+        let cell = Swag.Shader.globalInvocationId()
         if cell.x >= cast(u32, push.frame.width) or cell.y >= cast(u32, push.frame.height)
         {
             return
@@ -1409,8 +1409,8 @@ namespace Glass
         push.image.store(spot, sum + vec4(light.x, light.y, light.z, 1))
     }
 
-    #[Swag.Shader(.Fragment)]
-    func show(push: SumPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
+    #[Swag.Shader.Fragment]
+    func show(push: SumPush, #[Swag.Shader.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let sum = push.image.sample(push.frame.nearest, at.uv)
         return displayColor(sum.xyz / max(sum.w, 1.0))

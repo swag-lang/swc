@@ -23,7 +23,7 @@ using Core, Core.Math, Gpu.Vulkan
             volume: u32
         }
 
-        #[Swag.Shader(.Compute), Swag.Workgroup(1)]
+        #[Swag.Shader.Compute(1)]
         func coverCascades(push: CoverPush)
         {
             let field  = ProbeField{volume: push.volume}

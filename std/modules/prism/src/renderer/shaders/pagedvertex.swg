@@ -46,11 +46,11 @@ func pagedInput!{Key: u64, Options: u64}(page: *const ClusterPageView, vertex: u
 }
 
 // Places the vertices of a page of clusters. The index of a vertex holds its page, then its place in the page.
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placePagedSurface!{Key: u64, Options: u64}(given: PagedPush)->SurfaceVertex!{Key, Options}
 {
     let push  = ref given
-    let index = Swag.Gpu.vertexIndex()
+    let index = Swag.Shader.vertexIndex()
     let page  = pageOf(push.pages.x, index)
     let input = pagedInput!{Key, Options}(ref page, index & ClusterPageCornerMask)
     return surfaceVertex!{Key, Options}(ref input, input.position, ref push.forward, SurfaceDraw.of!{Key, Options}(ref push.forward))

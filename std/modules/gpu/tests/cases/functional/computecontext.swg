@@ -8,13 +8,13 @@ struct FillPush
     count:      u32
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(4)]
+#[Swag.Shader.Compute(4)]
 func fill(push: FillPush)
 {
-    let index = Swag.Gpu.globalInvocationId().x
+    let index = Swag.Shader.globalInvocationId().x
     if index < push.count
     {
-        Swag.Gpu.buffer!{u32}(0, 2, push.descriptor)[index] = 100 + 3 * index
+        Swag.Shader.buffer!{u32}(0, 2, push.descriptor)[index] = 100 + 3 * index
     }
 }
 

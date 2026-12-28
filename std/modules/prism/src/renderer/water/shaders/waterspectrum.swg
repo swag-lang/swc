@@ -63,12 +63,12 @@ private func oceanFrequency(cell: U32x2, cascade: u32, push: *const WaterSpectru
 
 // Inverse radix-2 transform of 64 values. The row dispatch transposes the intermediate
 // so the columns read contiguous values.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func transformWaterSpectrum!{Columns: bool}(push: WaterSpectrumPush)
 {
-    let lane     = Swag.Gpu.localInvocationId().x
-    let line     = Swag.Gpu.workgroupId().x
-    let band     = Swag.Gpu.workgroupId().y
+    let lane     = Swag.Shader.localInvocationId().x
+    let line     = Swag.Shader.workgroupId().x
+    let band     = Swag.Shader.workgroupId().y
     let reversed = ((lane & 1) << 5) | ((lane & 2) << 3) | ((lane & 4) << 1) |
                    ((lane & 8) >> 1) | ((lane & 16) >> 3) | ((lane & 32) >> 5)
     let base = band * 4096
@@ -83,7 +83,7 @@ func transformWaterSpectrum!{Columns: bool}(push: WaterSpectrumPush)
     }
 
     waterButterfly[lane] = value
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     var halfSize = 1_u32
     while halfSize < 64
     {
@@ -94,16 +94,16 @@ func transformWaterSpectrum!{Columns: bool}(push: WaterSpectrumPush)
         let rotation    = spectrumRotation(SpectrumTau * cast(f32, j) / cast(f32, 2 * halfSize))
         let pair: F32x4 = [spectrumProduct(b.xy, rotation), spectrumProduct(b.zw, rotation)]
         value = (lane & halfSize) == 0 ? a + pair : a - pair
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
         waterButterfly[lane] = value
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
         halfSize *= 2
     }
 
     if Columns
     {
         let at = cast(S32x2, [line, lane])
-        Swag.Gpu.store(imageAt!{.Rgba16F}(push.tables[band + 1]), at, value.yxzw)
+        Swag.Shader.store(imageAt!{.Rgba16F}(push.tables[band + 1]), at, value.yxzw)
     }
     else
     {

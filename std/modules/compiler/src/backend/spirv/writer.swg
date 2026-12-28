@@ -402,7 +402,7 @@ private impl SpirvWriter
         let inst = .function!.terminatorOf(block)
         if .stage.isTask()
         {
-            .memory.refuse("a task that can end without 'Swag.Gpu.emitMeshTasks'")
+            .memory.refuse("a task that can end without 'Swag.Shader.emitMeshTasks'")
         }
 
         if inst.type != .Void
@@ -1366,7 +1366,7 @@ private impl SpirvWriter
         let isKnown = .stage.has(call)
         if not isKnown
         {
-            .memory.refuse("a function of 'Swag.Gpu' that its stage does not have")
+            .memory.refuse("a function of 'Swag.Shader' that its stage does not have")
         }
 
         return isKnown
@@ -1504,7 +1504,7 @@ private impl SpirvWriter
             return
         }
 
-        // The bits are those of `Swag.Gpu.MemoryKind`.
+        // The bits are those of `Swag.Shader.MemoryKind`.
         const Memories = [SpvBufferMemory, SpvWorkgroupMemory, SpvImageMemory]
         var semantics = SpvAcquireRelease
         for memory, i in Memories where kinds.imm & (1_u64 << cast(u32, i)) != 0

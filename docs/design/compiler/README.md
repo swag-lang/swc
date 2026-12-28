@@ -243,7 +243,7 @@ it, so discuss the contract before the code.
 - `IrModule.arch` names the machine that the module was lowered for, and `CodeTarget` (`src/ir/target.swg`) tells what it
   can do. The code before the backends asks it whether registers have lanes and whether the machine is a device, never
   which machine it is.
-- The program of a device only has the functions that `Swag.Shader` marks and what they need. It has no `#main`, no
+- The program of a device only has the functions with a shader stage attribute and what they need. It has no `#main`, no
   runtime and no test of the mistakes, which it could not tell.
 - `optimizeModule` picks the passes from the same description. The ones shaped for x64 do not run for a device.
 - The SPIR-V backend reads the function in two steps that write nothing: `structure.swg` finds the loops and selections

@@ -46,7 +46,7 @@ private func testCluster!{IsList: bool}(push: *const LightClusterPush)
     let tilesY  = words[9]
     let slices  = words[10]
     let tiles   = tilesX * tilesY
-    let cluster = Swag.Gpu.globalInvocationId().x
+    let cluster = Swag.Shader.globalInvocationId().x
     if cluster >= tiles * slices
     {
         return
@@ -157,14 +157,14 @@ impl LightReach
 }
 
 // Counts the lights of each cluster.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func countClusterLights(push: LightClusterPush)
 {
     testCluster!{false}(ref push)
 }
 
 // Writes the indices of the lights of each cluster.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func listClusterLights(push: LightClusterPush)
 {
     testCluster!{true}(ref push)
@@ -174,13 +174,13 @@ private const PlaceGroup = 256_u32
 private groupshared var ClusterRuns: [PlaceGroup] u32
 
 // Gives each cluster its first entry in the list.
-#[Swag.Shader(.Compute), Swag.Workgroup(PlaceGroup)]
+#[Swag.Shader.Compute(PlaceGroup)]
 func placeClusterLists(push: LightClusterPush)
 {
     let words    = writableAt!{u32}(push.lightData)
     let total    = words[8] * words[9] * words[10]
     let clusters = words[14] * 4
-    let lane     = Swag.Gpu.localInvocationId().x
+    let lane     = Swag.Shader.localInvocationId().x
     let share    = (total + PlaceGroup - 1) / PlaceGroup
     let first    = Swag.min(lane * share, total)
     let end      = Swag.min(first + share, total)
@@ -191,7 +191,7 @@ func placeClusterLists(push: LightClusterPush)
     }
 
     ClusterRuns[lane] = sum
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if lane == 0
     {
         var start = 0_u32
@@ -203,7 +203,7 @@ func placeClusterLists(push: LightClusterPush)
         }
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     var start = ClusterRuns[lane]
     for cluster in first until end
     {

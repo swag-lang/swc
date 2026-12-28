@@ -68,32 +68,32 @@ impl Tracer
     private mtd visibility(origin, direction: F32x3, reach, threshold: f32)->f32
     {
         const ExactLayers = 4_u32
-        var query: Swag.Gpu.RayQuery
-        Swag.Gpu.startRay(ref query, .scene.frame().top, .FirstHit, 3, origin, Swag.min(reach, 1e-6), direction, reach)
+        var query: Swag.Shader.RayQuery
+        Swag.Shader.startRay(ref query, .scene.frame().top, .FirstHit, 3, origin, Swag.min(reach, 1e-6), direction, reach)
         var result = 1.0_f32
         var layers: u32
-        while Swag.Gpu.nextCandidate(ref query)
+        while Swag.Shader.nextCandidate(ref query)
         {
             if .isCandidateGuarded(ref query, direction)
             {
                 continue
             }
 
-            let flags = Swag.Gpu.hitTableOffset(ref query, .Candidate) & (TopSimplified - 1)
+            let flags = Swag.Shader.hitTableOffset(ref query, .Candidate) & (TopSimplified - 1)
             if (flags & MaterialAlpha) == 0
             {
-                Swag.Gpu.acceptCandidate(ref query)
+                Swag.Shader.acceptCandidate(ref query)
                 continue
             }
 
-            let instance  = Swag.Gpu.hitCustomIndex(ref query, .Candidate)
+            let instance  = Swag.Shader.hitCustomIndex(ref query, .Candidate)
             let primitive = .scene.primitive(.scene.instance(instance).info.x)
-            let triangle  = .scene.triangle(primitive.y + Swag.Gpu.hitPrimitive(ref query, .Candidate))
-            let coverage  = .scene.coverage(primitive.z, primitive.w, flags, triangle.xyz, Swag.Gpu.hitWeights(ref query, .Candidate))
+            let triangle  = .scene.triangle(primitive.y + Swag.Shader.hitPrimitive(ref query, .Candidate))
+            let coverage  = .scene.coverage(primitive.z, primitive.w, flags, triangle.xyz, Swag.Shader.hitWeights(ref query, .Candidate))
             let isMasked  = (flags & MaterialMasked) != 0
             if coverage.x >= (isMasked ? coverage.y : 1.0_f32)
             {
-                Swag.Gpu.acceptCandidate(ref query)
+                Swag.Shader.acceptCandidate(ref query)
                 continue
             }
 
@@ -106,12 +106,12 @@ impl Tracer
             layers += 1
             if layers > ExactLayers and result <= threshold
             {
-                Swag.Gpu.stopRay(ref query)
+                Swag.Shader.stopRay(ref query)
                 return 0
             }
         }
 
-        if Swag.Gpu.hitKind(ref query, .Committed) != .None
+        if Swag.Shader.hitKind(ref query, .Committed) != .None
         {
             return 0
         }
@@ -140,26 +140,26 @@ impl Tracer
         var third  = farthest
         var drawn  = result.front
         var isLit  = false
-        var query: Swag.Gpu.RayQuery
-        Swag.Gpu.startRay(ref query, .scene.frame().top, .None, 3, ray.origin, 1e-6, ray.direction, farthest)
-        while Swag.Gpu.nextCandidate(ref query)
+        var query: Swag.Shader.RayQuery
+        Swag.Shader.startRay(ref query, .scene.frame().top, .None, 3, ray.origin, 1e-6, ray.direction, farthest)
+        while Swag.Shader.nextCandidate(ref query)
         {
             // A hit past both choices can bound the ray, even that of a clear film.
-            let distance = Swag.Gpu.hitDistance(ref query, .Candidate)
-            let flags    = Swag.Gpu.hitTableOffset(ref query, .Candidate) & (TopSimplified - 1)
+            let distance = Swag.Shader.hitDistance(ref query, .Candidate)
+            let flags    = Swag.Shader.hitTableOffset(ref query, .Candidate) & (TopSimplified - 1)
             if distance > Swag.max(third, drawn.distance) or (flags & MaterialAlpha) == 0
             {
-                Swag.Gpu.acceptCandidate(ref query)
+                Swag.Shader.acceptCandidate(ref query)
                 continue
             }
 
-            let instance  = Swag.Gpu.hitCustomIndex(ref query, .Candidate)
+            let instance  = Swag.Shader.hitCustomIndex(ref query, .Candidate)
             let info      = .scene.instance(instance).info
             let primitive = .scene.primitive(info.x)
-            let index     = primitive.y + Swag.Gpu.hitPrimitive(ref query, .Candidate)
-            let weights   = Swag.Gpu.hitWeights(ref query, .Candidate)
+            let index     = primitive.y + Swag.Shader.hitPrimitive(ref query, .Candidate)
+            let weights   = Swag.Shader.hitWeights(ref query, .Candidate)
             let triangle  = .scene.triangle(index)
-            if (flags & MaterialDoubleSided) == 0 and Swag.vecDot(.candidateNormal(triangle), Swag.Gpu.hitObjectDirection(ref query, .Candidate)) >= 0
+            if (flags & MaterialDoubleSided) == 0 and Swag.vecDot(.candidateNormal(triangle), Swag.Shader.hitObjectDirection(ref query, .Candidate)) >= 0
             {
                 continue
             }
@@ -169,7 +169,7 @@ impl Tracer
             {
                 if coverage.x >= coverage.y
                 {
-                    Swag.Gpu.acceptCandidate(ref query)
+                    Swag.Shader.acceptCandidate(ref query)
                 }
 
                 continue
@@ -214,14 +214,14 @@ impl Tracer
 
             if coverage.x >= 1 or distance == Swag.max(third, drawn.distance)
             {
-                Swag.Gpu.acceptCandidate(ref query)
+                Swag.Shader.acceptCandidate(ref query)
             }
         }
 
         var limit = farthest
-        if Swag.Gpu.hitKind(ref query, .Committed) == .Triangle
+        if Swag.Shader.hitKind(ref query, .Committed) == .Triangle
         {
-            limit = Swag.Gpu.hitDistance(ref query, .Committed)
+            limit = Swag.Shader.hitDistance(ref query, .Committed)
         }
 
         // The first two may have very little of the light in a thick stack of faint films. Draw one receiver by its coverage there,
@@ -396,7 +396,7 @@ impl Tracer
         }
 
         // The count is in the high byte, and keeps these bits a finite number.
-        let guide = Swag.Gpu.packSnorm4x8([blocked.x, blocked.y, blocked.z, cast(f32, draw.count) / 127])
+        let guide = Swag.Shader.packSnorm4x8([blocked.x, blocked.y, blocked.z, cast(f32, draw.count) / 127])
         return [visibility, depth, name, cast #bit (f32, guide)]
     }
 }
@@ -405,10 +405,10 @@ impl Tracer
 //
 // One ray of the camera finds them. Two short rays then go to the layers that count more. A metal takes its reflection in place of the
 // diffuse directions.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func traceTransparentVisibility!{Mode: TraceMode}(push: TransparentVisibilityPush)
 {
-    let cell = Swag.Gpu.globalInvocationId().xy
+    let cell = Swag.Shader.globalInvocationId().xy
     if Swag.vecAny(cell >= push.size)
     {
         return
@@ -446,6 +446,6 @@ func traceTransparentVisibility!{Mode: TraceMode}(push: TransparentVisibilityPus
     }
 
     let destination = push.destination.image()
-    Swag.Gpu.store(destination, cast(S32x2, cell), first)
-    Swag.Gpu.store(destination, [cast(s32, cell.x + push.size.x), cast(s32, cell.y)], second)
+    Swag.Shader.store(destination, cast(S32x2, cell), first)
+    Swag.Shader.store(destination, [cast(s32, cell.x + push.size.x), cast(s32, cell.y)], second)
 }

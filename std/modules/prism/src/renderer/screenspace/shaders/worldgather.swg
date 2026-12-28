@@ -162,7 +162,7 @@ private func storeObservation(push: *const WorldGatherPush, probe: S32x2, positi
 {
     // Alternate publications in the overlap rather than doubling writes. Adjacent probes use opposite phases, including on a
     // stationary view.
-    let entries     = Swag.Gpu.coherentBuffer!{WorldGatherEntry}(TableSet, BufferTable, push.cache)
+    let entries     = Swag.Shader.coherentBuffer!{WorldGatherEntry}(TableSet, BufferTable, push.cache)
     let clock       = WorldGatherClock{push.frame, push.lightingAge}
     let lod         = worldGatherLod(push.atlas.fetch(atlasRow(probe, GatherRowReceiver)).z)
     let phase       = (push.frame + #wrap cast(u32, probe.x + probe.y)) & 1
@@ -176,8 +176,8 @@ private func storeObservation(push: *const WorldGatherPush, probe: S32x2, positi
     {
         // A lane in the same subgroup may own this entry. Drop this contended observation.
         let entry = ref entries[(base + #wrap i) & (WorldGatherCapacity - 1)]
-        let state = Swag.Gpu.atomicAdd(ref entry.tag, 0)
-        if state == WorldGatherLocked or Swag.Gpu.atomicCompareExchange(ref entry.tag, state, WorldGatherLocked) != state
+        let state = Swag.Shader.atomicAdd(ref entry.tag, 0)
+        if state == WorldGatherLocked or Swag.Shader.atomicCompareExchange(ref entry.tag, state, WorldGatherLocked) != state
         {
             return
         }
@@ -191,7 +191,7 @@ private func storeObservation(push: *const WorldGatherPush, probe: S32x2, positi
                        worldGatherSupport(position, normal, receiver, surface.xyz, inverseCell) > 0.3
         if isFresh and not isSame
         {
-            Swag.Gpu.atomicExchange(ref entry.tag, state)
+            Swag.Shader.atomicExchange(ref entry.tag, state)
             continue
         }
 
@@ -218,17 +218,17 @@ private func storeObservation(push: *const WorldGatherPush, probe: S32x2, positi
         entry.z        = place.z
         entry.receiver = [receiver.x, receiver.y, receiver.z, count + 1]
         entry.surface  = [surface.x, surface.y, surface.z, cast #bit (f32, push.frame)]
-        Swag.Gpu.memoryBarrier(.Buffer)
-        Swag.Gpu.atomicExchange(ref entry.tag, tag)
+        Swag.Shader.memoryBarrier(.Buffer)
+        Swag.Shader.atomicExchange(ref entry.tag, tag)
         return
     }
 }
 
 // Publishes one observation per active receiver, without tracing rays.
-#[Swag.Shader(.Compute), Swag.Workgroup(4)]
+#[Swag.Shader.Compute(4)]
 func publishGather(push: WorldGatherPush)
 {
-    let probe    = atlasCell(cast(S32x2, Swag.Gpu.workgroupId().xy), Swag.Gpu.localInvocationId().x)
+    let probe    = atlasCell(cast(S32x2, Swag.Shader.workgroupId().xy), Swag.Shader.localInvocationId().x)
     let receiver = push.atlas.fetch(probe)
     if receiver.w > 0
     {

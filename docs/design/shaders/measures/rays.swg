@@ -51,21 +51,21 @@ func words(v: F32x4)->U32x4     => cast #bit(U32x4, v)
 func cross(a, b: F32x3)->F32x3  => a.yzx * b.zxy - a.zxy * b.yzx
 func normalize(v: F32x3)->F32x3 => v * (1 / Swag.sqrt(Swag.vecDot(v, v)))
 
-func traceTriangleRecord(push: *const TracePush, i: u32)->U32x4 => Gpu.readBuffer!{U32x4}(0, 2, push.sceneTables.z)[i]
-func tracePrimitive(push: *const TracePush, i: u32)->U32x4      => Gpu.readBuffer!{U32x4}(0, 2, push.sceneTables.w)[2 * i]
-func traceInstance(push: *const TracePush, i: u32)->F32x4       => Gpu.readBuffer!{F32x4}(0, 2, push.worldTables.y)[i]
-func traceMaterial(push: *const TracePush, i: u32)->F32x4       => Gpu.readBuffer!{F32x4}(0, 2, push.worldTables.z)[i]
+func traceTriangleRecord(push: *const TracePush, i: u32)->U32x4 => Shader.readBuffer!{U32x4}(0, 2, push.sceneTables.z)[i]
+func tracePrimitive(push: *const TracePush, i: u32)->U32x4      => Shader.readBuffer!{U32x4}(0, 2, push.sceneTables.w)[2 * i]
+func traceInstance(push: *const TracePush, i: u32)->F32x4       => Shader.readBuffer!{F32x4}(0, 2, push.worldTables.y)[i]
+func traceMaterial(push: *const TracePush, i: u32)->F32x4       => Shader.readBuffer!{F32x4}(0, 2, push.worldTables.z)[i]
 
 func traceVertex(push: *const TracePush, index: u32)->F32x4
 {
     let shift = push.lightTables.w
     if shift == 0
     {
-        return Gpu.readBuffer!{F32x4}(0, 2, push.sceneTables.y)[index]
+        return Shader.readBuffer!{F32x4}(0, 2, push.sceneTables.y)[index]
     }
 
-    let descriptor = Gpu.readBuffer!{U32x4}(0, 2, push.sceneTables.y)[index >> shift].x
-    return Gpu.readBuffer!{F32x4}(0, 2, descriptor)[index & ((1_u32 << shift) - 1)]
+    let descriptor = Shader.readBuffer!{U32x4}(0, 2, push.sceneTables.y)[index >> shift].x
+    return Shader.readBuffer!{F32x4}(0, 2, descriptor)[index & ((1_u32 << shift) - 1)]
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -83,7 +83,7 @@ func tracePcg(value: u32)->u32 => tracePcgOutput(tracePcgStep(value))
 
 func traceSampleTexture(texture, sampler: u32, uv: F32x2)->F32x4
 {
-    return Gpu.sampleLevel(Gpu.texture2D(0, 0, texture), Gpu.sampler(0, 1, sampler), uv, 0)
+    return Shader.sampleLevel(Shader.texture2D(0, 0, texture), Shader.sampler(0, 1, sampler), uv, 0)
 }
 
 func traceExtraUv(push: *const TracePush, index, coord: u32)->F32x2
@@ -211,10 +211,10 @@ func traceAlphaRejects(push: *const TracePush, placement, primitive: U32x4, flag
 // ------------------------------------------------------------------------------------------------
 // Candidates
 
-func traceCandidateRejected(push: *const TracePush, query: *const Gpu.RayQuery, origin, direction: F32x3)->bool
+func traceCandidateRejected(push: *const TracePush, query: *const Shader.RayQuery, origin, direction: F32x3)->bool
 {
-    let instance = Gpu.hitCustomIndex(query, .Candidate)
-    let flags    = Gpu.hitTableOffset(query, .Candidate) & (TraceProxyBit - 1)
+    let instance = Shader.hitCustomIndex(query, .Candidate)
+    let flags    = Shader.hitTableOffset(query, .Candidate) & (TraceProxyBit - 1)
     if flags & TraceMaterialAlpha == 0
     {
         return false
@@ -222,28 +222,28 @@ func traceCandidateRejected(push: *const TracePush, query: *const Gpu.RayQuery, 
 
     let info      = words(traceInstance(push, instance * 7 + 6))
     let primitive = tracePrimitive(push, info.x)
-    let triangle  = primitive.y + Gpu.hitPrimitive(query, .Candidate)
-    let w         = Gpu.hitWeights(query, .Candidate)
+    let triangle  = primitive.y + Shader.hitPrimitive(query, .Candidate)
+    let w         = Shader.hitWeights(query, .Candidate)
     return traceAlphaRejects(push, info, primitive, flags, traceTriangleRecord(push, triangle), w, origin, direction)
 }
 
-func traceCandidateGuarded(push: *const TracePush, query: *const Gpu.RayQuery, direction: F32x3, guard: F32x4)->bool
+func traceCandidateGuarded(push: *const TracePush, query: *const Shader.RayQuery, direction: F32x3, guard: F32x4)->bool
 {
-    if guard.w <= 0 or Gpu.hitTableOffset(query, .Candidate) & TraceProxyBit == 0
+    if guard.w <= 0 or Shader.hitTableOffset(query, .Candidate) & TraceProxyBit == 0
     {
         return false
     }
 
-    let instance = Gpu.hitCustomIndex(query, .Candidate)
+    let instance = Shader.hitCustomIndex(query, .Candidate)
     let record   = traceInstance(push, instance * 7 + 6)
     let offset   = record.z
-    let height   = Gpu.hitDistance(query, .Candidate) * Swag.vecDot(direction, guard.xyz)
+    let height   = Shader.hitDistance(query, .Candidate) * Swag.vecDot(direction, guard.xyz)
     if offset <= 0 or height >= offset
     {
         return false
     }
 
-    let tri    = traceTriangleRecord(push, tracePrimitive(push, words(record).x).y + Gpu.hitPrimitive(query, .Candidate))
+    let tri    = traceTriangleRecord(push, tracePrimitive(push, words(record).x).y + Shader.hitPrimitive(query, .Candidate))
     let a      = traceVertex(push, tri.x * 3).xyz
     let e1     = traceVertex(push, tri.y * 3).xyz - a
     let e2     = traceVertex(push, tri.z * 3).xyz - a
@@ -260,64 +260,64 @@ func traceCandidateGuarded(push: *const TracePush, query: *const Gpu.RayQuery, d
 
 func traceHardware(push: *const TracePush, origin, direction: F32x3, farthest: f32, guard: F32x4)->TraceHit
 {
-    let scene = Gpu.readBuffer!{TraceFrame}(0, 2, push.worldTables.w)[0].topAddress
-    var query: Gpu.RayQuery
-    Gpu.startRay(ref query, scene, .None, 3, origin, Swag.min(farthest, 1e-6), direction, farthest)
-    while Gpu.nextCandidate(ref query)
+    let scene = Shader.readBuffer!{TraceFrame}(0, 2, push.worldTables.w)[0].topAddress
+    var query: Shader.RayQuery
+    Shader.startRay(ref query, scene, .None, 3, origin, Swag.min(farthest, 1e-6), direction, farthest)
+    while Shader.nextCandidate(ref query)
     {
         if not traceCandidateGuarded(push, ref query, direction, guard) and
            not traceCandidateRejected(push, ref query, origin, direction)
         {
-            Gpu.acceptCandidate(ref query)
+            Shader.acceptCandidate(ref query)
         }
     }
 
-    if Gpu.hitKind(ref query, .Committed) != .Triangle
+    if Shader.hitKind(ref query, .Committed) != .Triangle
     {
         return {farthest, TraceNone, 0, [0, 0]}
     }
 
-    let instance = Gpu.hitCustomIndex(ref query, .Committed)
+    let instance = Shader.hitCustomIndex(ref query, .Committed)
     let info     = words(traceInstance(push, instance * 7 + 6))
     return {
-        Gpu.hitDistance(ref query, .Committed),
+        Shader.hitDistance(ref query, .Committed),
         instance,
-        tracePrimitive(push, info.x).y + Gpu.hitPrimitive(ref query, .Committed),
-        Gpu.hitWeights(ref query, .Committed)}
+        tracePrimitive(push, info.x).y + Shader.hitPrimitive(ref query, .Committed),
+        Shader.hitWeights(ref query, .Committed)}
 }
 
 func traceTransparentVisibility(push: *const TracePush, origin, direction: F32x3, reach, threshold: f32, guard: F32x4)->f32
 {
     const ExactHits = 4_u32
-    let scene = Gpu.readBuffer!{TraceFrame}(0, 2, push.worldTables.w)[0].topAddress
-    var query: Gpu.RayQuery
-    Gpu.startRay(ref query, scene, .FirstHit, 3, origin, Swag.min(reach, 1e-6), direction, reach)
+    let scene = Shader.readBuffer!{TraceFrame}(0, 2, push.worldTables.w)[0].topAddress
+    var query: Shader.RayQuery
+    Shader.startRay(ref query, scene, .FirstHit, 3, origin, Swag.min(reach, 1e-6), direction, reach)
     var visibility  = 1.0_f32
     var partialHits = 0_u32
-    while Gpu.nextCandidate(ref query)
+    while Shader.nextCandidate(ref query)
     {
         if traceCandidateGuarded(push, ref query, direction, guard)
         {
             continue
         }
 
-        let flags = Gpu.hitTableOffset(ref query, .Candidate) & (TraceProxyBit - 1)
+        let flags = Shader.hitTableOffset(ref query, .Candidate) & (TraceProxyBit - 1)
         if flags & TraceMaterialAlpha == 0
         {
-            Gpu.acceptCandidate(ref query)
+            Shader.acceptCandidate(ref query)
             continue
         }
 
-        let instance  = Gpu.hitCustomIndex(ref query, .Candidate)
+        let instance  = Shader.hitCustomIndex(ref query, .Candidate)
         let primitive = tracePrimitive(push, words(traceInstance(push, instance * 7 + 6)).x)
-        let triangle  = primitive.y + Gpu.hitPrimitive(ref query, .Candidate)
+        let triangle  = primitive.y + Shader.hitPrimitive(ref query, .Candidate)
         let tri       = traceTriangleRecord(push, triangle).xyz
-        let coverage  = traceAlphaCoverage(push, primitive, flags, tri, Gpu.hitWeights(ref query, .Candidate))
+        let coverage  = traceAlphaCoverage(push, primitive, flags, tri, Shader.hitWeights(ref query, .Candidate))
         if flags & TraceMaterialMasked != 0
         {
             if coverage.x >= coverage.y
             {
-                Gpu.acceptCandidate(ref query)
+                Shader.acceptCandidate(ref query)
             }
 
             continue
@@ -325,7 +325,7 @@ func traceTransparentVisibility(push: *const TracePush, origin, direction: F32x3
 
         if coverage.x >= 1
         {
-            Gpu.acceptCandidate(ref query)
+            Shader.acceptCandidate(ref query)
             continue
         }
 
@@ -338,12 +338,12 @@ func traceTransparentVisibility(push: *const TracePush, origin, direction: F32x3
         partialHits += 1
         if partialHits > ExactHits and visibility <= threshold
         {
-            Gpu.stopRay(ref query)
+            Shader.stopRay(ref query)
             return 0
         }
     }
 
-    if Gpu.hitKind(ref query, .Committed) != .None
+    if Shader.hitKind(ref query, .Committed) != .None
     {
         return 0
     }
@@ -351,36 +351,36 @@ func traceTransparentVisibility(push: *const TracePush, origin, direction: F32x3
     return partialHits <= ExactHits ? visibility : 1.0_f32
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func traceNearest(push: TracePush)
 {
-    let i = Gpu.globalInvocationId().x
+    let i = Shader.globalInvocationId().x
     if i >= push.passParams.x
     {
         return
     }
 
-    let rays = Gpu.buffer!{F32x4}(0, 2, push.passTables.x)
+    let rays = Shader.buffer!{F32x4}(0, 2, push.passTables.x)
     let from = rays[i * 3]
     let hit  = traceHardware(ref push, from.xyz, rays[i * 3 + 1].xyz, from.w, rays[i * 3 + 2])
-    Gpu.buffer!{F32x4}(0, 2, push.passTables.y)[i] = [
+    Shader.buffer!{F32x4}(0, 2, push.passTables.y)[i] = [
         hit.t,
         cast #bit(f32, hit.instance),
         cast #bit(f32, hit.triangle),
         hit.barycentrics.x + hit.barycentrics.y]
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func traceVeil(push: TracePush)
 {
-    let i = Gpu.globalInvocationId().x
+    let i = Shader.globalInvocationId().x
     if i >= push.passParams.x
     {
         return
     }
 
-    let rays = Gpu.buffer!{F32x4}(0, 2, push.passTables.x)
+    let rays = Shader.buffer!{F32x4}(0, 2, push.passTables.x)
     let from = rays[i * 3]
     let way  = rays[i * 3 + 1]
-    Gpu.buffer!{F32x4}(0, 2, push.passTables.y)[i].x = traceTransparentVisibility(ref push, from.xyz, way.xyz, from.w, way.w, rays[i * 3 + 2])
+    Shader.buffer!{F32x4}(0, 2, push.passTables.y)[i].x = traceTransparentVisibility(ref push, from.xyz, way.xyz, from.w, way.w, rays[i * 3 + 2])
 }

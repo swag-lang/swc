@@ -9,7 +9,7 @@ private func observedLight(push: *const ProbePush)->CacheObservation
     let field  = passes.field
     let rays   = field.constants().rays
     let listed = passes.listed()
-    let at     = Swag.Gpu.globalInvocationId().x
+    let at     = Swag.Shader.globalInvocationId().x
     var slot   = at / rays.x
     var ray    = at % rays.x
     if at >= listed.x * rays.x
@@ -48,7 +48,7 @@ private func observedLight(push: *const ProbePush)->CacheObservation
 }
 
 // Adds the radiance and hit position of the probe rays of this frame to the persistent cache.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func collectProbeRays(push: ProbePush)
 {
     radianceCachePublish(ref probePasses(ref push).field, push.cache, observedLight(ref push))

@@ -137,7 +137,7 @@ impl SpirvStage
             return words.compute(.Load, type, [deref input])
         }
 
-        types.refuse("a function of 'Swag.Gpu' that it does not know")
+        types.refuse("a function of 'Swag.Shader' that it does not know")
         return words.uint(0)
     }
 

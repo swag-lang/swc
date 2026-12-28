@@ -14,15 +14,15 @@ struct OpaqueCopyPush
 //
 // The G-buffer holds the motion of the opaque surfaces alone, and the history of a moving transparent surface would otherwise
 // follow the surface behind it.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func copyOpaque(push: OpaqueCopyPush)
 {
-    let id = Swag.Gpu.globalInvocationId().xy
+    let id = Swag.Shader.globalInvocationId().xy
     if Swag.vecAny(id >= push.size)
     {
         return
     }
 
     let at = cast(S32x2, id)
-    Swag.Gpu.store(push.destination.image(), at, push.color.fetch(at))
+    Swag.Shader.store(push.destination.image(), at, push.color.fetch(at))
 }

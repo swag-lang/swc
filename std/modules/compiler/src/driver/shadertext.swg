@@ -71,7 +71,7 @@ impl ShaderText
         }
     }
 
-    // Compiles the function `name`, which has the attribute `Swag.Shader`, for the generic arguments given by their bits.
+    // Compiles the function `name`, which has a shader stage attribute, for the generic arguments given by their bits.
     //
     // The entry point of the module is named `entryPoint`, or as the function without it.
     // [[Compiler.SpirvShader.failure]] has the messages when something is wrong, one per line. At most `workers` threads
@@ -119,7 +119,7 @@ impl ShaderText
 
         if program.module.device.shaders.isEmpty()
         {
-            return SpirvShader{name: name, failure: Format.toString("no function '%' has the attribute 'Swag.Shader'\n", name)}
+            return SpirvShader{name: name, failure: Format.toString("no function '%' has a shader stage attribute\n", name)}
         }
 
         markConstants(ref program.module, workers)

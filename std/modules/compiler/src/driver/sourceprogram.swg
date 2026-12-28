@@ -404,7 +404,7 @@ impl SourceProgram
         {
             for ref shader in options.shaders where not .hasShader(shader.name)
             {
-                .writer.error("cmd_err_invalid_arg", Format.toString("the program has no function '%' with the attribute 'Swag.Shader'", shader.name))
+                .writer.error("cmd_err_invalid_arg", Format.toString("the program has no function '%' with a shader stage attribute", shader.name))
             }
 
             return

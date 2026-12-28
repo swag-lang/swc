@@ -85,10 +85,10 @@ impl NearestDepth
         let texels  = view.viewport.zw
         let low     = cast(F32x2, center) * texels
         let high    = cast(F32x2, center + 1) * texels
-        let a       = Swag.Gpu.gather(depths.texture(), sampler, low)
-        let b       = Swag.Gpu.gather(depths.texture(), sampler, [high.x, low.y])
-        let c       = Swag.Gpu.gather(depths.texture(), sampler, [low.x, high.y])
-        let d       = Swag.Gpu.gather(depths.texture(), sampler, high)
+        let a       = Swag.Shader.gather(depths.texture(), sampler, low)
+        let b       = Swag.Shader.gather(depths.texture(), sampler, [high.x, low.y])
+        let c       = Swag.Shader.gather(depths.texture(), sampler, [low.x, high.y])
+        let d       = Swag.Shader.gather(depths.texture(), sampler, high)
         .consider(a.w, center + cast(S32x2, [-1, -1]))
         .consider(a.z, center + cast(S32x2, [0, -1]))
         .consider(b.z, center + cast(S32x2, [1, -1]))
@@ -287,7 +287,7 @@ impl ScreenView
     // grid serves even after a resize.
     mtd const visibleSupport(depths: Sampled, uv, motion: F32x2, expected, tolerance: f32)->f32
     {
-        let near    = Swag.Gpu.gather(depths.texture(), .nearest().sampler(), uv).wzxy
+        let near    = Swag.Shader.gather(depths.texture(), .nearest().sampler(), uv).wzxy
         var visible = Swag.vecSelect(near >= expected * (1 - tolerance), splat4(1), splat4(0))
         if Swag.vecAll(visible == 1)
         {

@@ -20,7 +20,7 @@ const SampleFragment = #run testStage("sampleCenter", """
         unused:  U32x2
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func sampleCenter(push: SamplePush)->F32x4 => sampleTexture(push.texture, push.sampler, [0.5, 0.5])
     """)
 
@@ -34,10 +34,10 @@ const FillCompute = #run testStage("fillValues", """
         unused: U32x2
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+    #[Swag.Shader.Compute(4)]
     func fillValues(push: FillPush)
     {
-        let at = Swag.Gpu.globalInvocationId().x
+        let at = Swag.Shader.globalInvocationId().x
         writableAt!{u32}(push.values)[at] = push.base + at
     }
     """)

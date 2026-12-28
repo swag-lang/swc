@@ -23,7 +23,7 @@ struct LoweringOptions
     public safety:          SafetyOptions                             // Mistakes the code detects. A device detects none
     public otherSafety:     SafetyOptions                             // The same for the code of the imported modules
     public arch:            CodeArch                  = .X86_64       // Machine of the code. A device only has the functions that it starts, and what they need
-    public shaders:         [..] const ShaderPlace    = []            // Functions that the device starts, or nothing for all those that `Swag.Shader` marks
+    public shaders:         [..] const ShaderPlace    = []            // Functions that the device starts, or nothing for all those with a shader stage attribute
     public system:          Swag.TargetOs             = #os           // Value of `#os`
     public hasTests:        bool                      = true          // Check the `#test` functions; they are left out without it
     public needsStart:      bool                                      // Without `#test` nor `#main`, leave out `#init` and `#drop`

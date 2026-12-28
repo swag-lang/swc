@@ -9,7 +9,7 @@ that `swc` generates for shaders. A cache opened with `compile` off finds what a
 const ComputeText = """
     //@swag nothing
     //@file nothing.swg
-    #[Swag.Shader(.Compute), Swag.Workgroup(16)]
+    #[Swag.Shader.Compute(16)]
     func nothing() {}
     """
 

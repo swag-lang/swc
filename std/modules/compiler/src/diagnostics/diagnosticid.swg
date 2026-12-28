@@ -360,6 +360,7 @@ enum DiagnosticId: u16
     SemaErrNotSupported
     SemaErrShaderRefused
     SemaErrShaderNotNamed
+    SemaErrShaderAttributeMoved
     SemaErrShaderPushType
     SemaErrFunctionNotCalled
     SemaErrDefiniteInitFieldUse
@@ -1064,7 +1065,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteParameterDeclaredHere,               "sema_note_parameter_declared_here",                 .Note,    "parameter '{param}' of '{sym}' is declared here"},
     {.SemaErrNotSupported,                         "sema_err_not_supported",                            .Error,   "{what} is not supported yet by this compiler"},
     {.SemaErrShaderRefused,                        "sema_err_shader_refused",                           .Error,   "a shader cannot have {what}"},
-    {.SemaErrShaderNotNamed,                       "sema_err_shader_not_named",                         .Error,   "'Swag.shaderOf' needs the name of a function that has the attribute 'Swag.Shader'"},
+    {.SemaErrShaderAttributeMoved,                 "sema_err_shader_attribute_moved",                   .Error,   "'{sym}' is no longer an attribute; [help] write '{what}' instead"},
+    {.SemaErrShaderNotNamed,                       "sema_err_shader_not_named",                         .Error,   "'Swag.shaderOf' needs the name of a function that has a shader stage attribute"},
     {.SemaErrShaderPushType,                       "sema_err_shader_push_type",                        .Error,   "the binding gives push constants of type '{type}', but the shader needs '{requested-type}'"},
     {.SemaErrFunctionNotCalled,                    "sema_err_function_not_called",                      .Error,   "'{sym}' is a function, and only a call gives its value; [help] call it, as in '{sym}()'"},
     {.SemaErrDefiniteInitFieldUse,                 "sema_err_definite_init_field_use",                  .Error,   "field '{value}' of '{sym}' may be observed before it is definitely initialized; [help] assign it on every path before this use"},

@@ -11,10 +11,10 @@ const PaintFragment = #run testStage("paintSquare", """
         rect:    F32x4
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func paintSquare(push: SquarePush)->F32x4
     {
-        let at = Swag.Gpu.fragmentPosition().xy
+        let at = Swag.Shader.fragmentPosition().xy
         return Swag.vecAll(at >= push.rect.xy) and Swag.vecAll(at < push.rect.zw) ? push.inside : push.outside
     }
     """)

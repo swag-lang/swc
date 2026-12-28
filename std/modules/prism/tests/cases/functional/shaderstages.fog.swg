@@ -13,11 +13,11 @@ struct AuthoredFogPush
     image: u32
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(4)]
+#[Swag.Shader.Compute(4)]
 func authoredFogColors(push: AuthoredFogPush)
 {
     using Shading
-    let index    = Swag.Gpu.globalInvocationId().x
+    let index    = Swag.Shader.globalInvocationId().x
     let distances: [4] f32 = [2, 4, 4, 8]
     let distance = distances[index]
     let tail     = FogTail{profile: [0.2, 0, 0, 0], extra: [0, 0, 1, 20], radiance: [0, 0.75, 0, 4],
@@ -30,7 +30,7 @@ func authoredFogColors(push: AuthoredFogPush)
     }
 
     let light = tail.scatterAuthored(medium, splat3(0), ray, distance)
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.image), [cast(s32, index), 0], light)
+    Swag.Shader.store(imageAt!{.Rgba16F}(push.image), [cast(s32, index), 0], light)
 }
 
 #test

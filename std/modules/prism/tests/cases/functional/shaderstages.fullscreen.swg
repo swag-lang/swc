@@ -343,18 +343,18 @@ private func scaled(factor: f32)->Array!{Vector4}
 // Covers a part of each pixel along an edge.
 private const EdgeSource = """
 
-    #[Swag.Shader(.Vertex)]
+    #[Swag.Shader.Vertex]
     func coverEdge()->ScreenVertex
     {
         const Corners: [3] F32x2 = [[-1, -1], [1, -0.35], [-1, 1]]
-        let corner = Corners[Swag.Gpu.vertexIndex()]
+        let corner = Corners[Swag.Shader.vertexIndex()]
         return {position: [corner.x, corner.y, 0, 1]}
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func paintEdge()->F32x4
     {
-        let at = Swag.Gpu.fragmentPosition()
+        let at = Swag.Shader.fragmentPosition()
         return [at.x, 0.4, at.y * 2, 0.8]
     }
 

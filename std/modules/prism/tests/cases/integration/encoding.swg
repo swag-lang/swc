@@ -26,8 +26,8 @@ const CellVertex = #run testStage("placeCell", """
         position: F32x2
     }
 
-    #[Swag.Shader(.Vertex)]
-    func placeCell(#[Swag.StageInput] corner: CellCorner, push: CellPush)->ScreenVertex
+    #[Swag.Shader.Vertex]
+    func placeCell(#[Swag.Shader.StageInput] corner: CellCorner, push: CellPush)->ScreenVertex
     {
         let place = corner.position + push.offset.xy
         return {[place.x, place.y, 0, 1]}
@@ -44,7 +44,7 @@ const CellFragment = #run testStage("paintCell", """
         sampler: u32
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func paintCell(push: CellPush)->F32x4 => push.color * sampleTexture(push.texture, push.sampler, [0.5, 0.5])
     """)
 

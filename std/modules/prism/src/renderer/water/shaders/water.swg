@@ -50,7 +50,7 @@ struct WaterPush
 
 struct WaterVertex
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position:    F32x4
     world:       F32x3
     normal:      F32x3
@@ -153,10 +153,10 @@ private func surfWavelet(along, phase: f32)->F32x3
     return profile / Swag.max(weights, 0.01)
 }
 
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placeWater(push: WaterPush)->WaterVertex => waterGridVertex(push)
 
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placeWaterlineMask(push: WaterPush)->WaterVertex
 {
     var vertex = waterGridVertex(push)
@@ -172,9 +172,9 @@ private func waterGridVertex(push: WaterPush)->WaterVertex
     let Cells       = cast(s32, push.gridCells)
     let Half        = Cells / 2
     let body        = push.constants.items()
-    let id          = cast(s32, Swag.Gpu.vertexIndex())
+    let id          = cast(s32, Swag.Shader.vertexIndex())
     var grid: S32x2 = [id % (Cells + 1) - Half, id / (Cells + 1) - Half]
-    let level       = push.firstLevel + Swag.Gpu.instanceIndex()
+    let level       = push.firstLevel + Swag.Shader.instanceIndex()
     var spacing     = body.origin.w * cast(f32, 1_u32 << level)
     var p           = cast(F32x2, grid) * body.bounds.xy / Half
     if body.origin.w > 0
@@ -323,7 +323,7 @@ private func invisibleWater(body: *const WaterConstants, p: F32x2, simulated, we
            (simulated <= 0.5 and body.shore.w > 0 and body.shoreDepth(p) < -0.14 - body.flow.w)
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func paintWaterlineMask(vertex: WaterVertex, push: WaterPush)->F32x4
 {
     let body      = push.constants.items()
@@ -341,11 +341,11 @@ func paintWaterlineMask(vertex: WaterVertex, push: WaterPush)->F32x4
 
     if invisibleWater(body, vertex.coordinate, simulated, wetDepth)
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     // Coverage and entered-water coverage resolve independently under MSAA.
-    return [1, Swag.Gpu.isFrontFacing() ? 1.0_f32 : 0.0_f32, 0, 1]
+    return [1, Swag.Shader.isFrontFacing() ? 1.0_f32 : 0.0_f32, 0, 1]
 }
 
 private func insideWaterView(p: F32x3)->bool
@@ -383,15 +383,15 @@ private func throughWater(body: *const WaterConstants, radiance: F32x3, meters: 
 
 struct WaterMediumVertex
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
     surface:  F32x4     // Elevation, two slopes and wet coverage at the camera.
 }
 
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func coverWaterMedium(push: WaterPush)->WaterMediumVertex
 {
-    let index       = Swag.Gpu.vertexIndex()
+    let index       = Swag.Shader.vertexIndex()
     let clip: F32x4 = [cast(f32, (index << 1) & 2) * 2 - 1, cast(f32, index & 2) * 2 - 1, 0, 1]
     let body        = push.constants.items()
     let eye         = body.eye.xz
@@ -446,16 +446,16 @@ func coverWaterMedium(push: WaterPush)->WaterMediumVertex
     return {clip, [top.world.y, slope.x, slope.y, wet]}
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func paintWaterMedium(vertex: WaterMediumVertex, push: WaterPush)->F32x4
 {
     if vertex.surface.w <= 0 and not push.waterlineMask.exists()
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     let body   = push.constants.items()
-    let raster = Swag.Gpu.fragmentPosition()
+    let raster = Swag.Shader.fragmentPosition()
     let uv     = raster.xy / body.viewport.xy
     let near   = body.toWorld(uv, 0)
     let ortho  = body.viewport.z != 0
@@ -474,7 +474,7 @@ func paintWaterMedium(vertex: WaterMediumVertex, push: WaterPush)->F32x4
     let entered = mask.y
     if stayed + entered <= 0
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     let z    = waterDepth(body, push.depth, uv)
@@ -489,13 +489,13 @@ func paintWaterMedium(vertex: WaterMediumVertex, push: WaterPush)->F32x4
         exit = Swag.min(exit, Swag.min(sides.x, sides.y))
         if Swag.vecAny(Swag.abs(at) >= body.bounds.xy)
         {
-            Swag.Gpu.discardFragment()
+            Swag.Shader.discardFragment()
         }
     }
 
     if exit <= 0.001
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     // If a ray exits before reaching the opaque receiver, the surface draw
@@ -637,15 +637,15 @@ private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush, o
     return incoming
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 {
     let body            = push.constants.items()
-    let raster          = Swag.Gpu.fragmentPosition()
+    let raster          = Swag.Shader.fragmentPosition()
     let uv              = raster.xy / body.viewport.xy
     let p               = vertex.coordinate
     let worldCoordinate = p + body.origin.xz
-    let footprint       = Swag.max(Swag.vecLength(Swag.Gpu.dFdx(p)), Swag.vecLength(Swag.Gpu.dFdy(p)))
+    let footprint       = Swag.max(Swag.vecLength(Swag.Shader.dFdx(p)), Swag.vecLength(Swag.Shader.dFdy(p)))
     var field:    F32x4
     var simulated       = 0.0_f32
     var velocity: F32x2
@@ -662,7 +662,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 
     if invisibleWater(body, p, simulated, field.y)
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     var v = normalize(body.eye.xyz - vertex.world)
@@ -705,7 +705,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         ripples = mix(ripples, ripples * 0.53 + 0.28 * stretched, streamed)
     }
 
-    let above  = Swag.Gpu.isFrontFacing()
+    let above  = Swag.Shader.isFrontFacing()
     let face   = above ? vertex.normal : -vertex.normal
     let bump   = cast(F32x3, [ripples.x, 0, ripples.y]) * ((above ? 1.0_f32 : -1.0_f32) * detail * body.wind.w)
     let facing = normalize(face + bump)

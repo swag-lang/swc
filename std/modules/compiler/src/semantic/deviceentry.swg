@@ -160,18 +160,24 @@ private func readShader(program: *Program, index: u32, result: *IrShader)->strin
     }
 
     let uses  = info.attributes.uses
-    let stage = numbersOf(program, uses, "Shader")
-    if stage.count != 1 or stage[0] >= #typeof(IrStage).values.count
+    let stage = shaderStage(program, uses)
+    if stage == 0
     {
         return "a stage that is not known"
     }
 
-    let code = cast(u8, stage[0])
-    result.stage      = deref cast(*const IrStage, ref code)
-    result.testsEarly = hasAttribute(program, ref info.attributes, "EarlyDepthTest")
+    let given = program.attributeUses[stage - 1]
+    result.stage      = deref unwrap shaderValue!{IrStage}(deviceAttribute(program, given))
+    result.testsEarly = hasUse(program, uses, "EarlyDepthTest")
     result.workgroup  = [1, 1, 1]
-    for count, i in numbersOf(program, uses, "Workgroup") where i < 3 and count != 0
+    for i in given.valueCount
     {
+        let count = cast(u32, program.attributeValues[given.firstValue + i].value.bits)
+        if count == 0
+        {
+            return "a workgroup with a zero dimension"
+        }
+
         result.workgroup[i] = count
     }
 
@@ -389,13 +395,8 @@ private func addFields(program: *Program, type: TypeId, layout: u32, memory: IrS
         let field  = program.types.fields[shape.firstField + i]
         let member = program.module.device.members[whole.first + i]
         let part   = program.module.device.layouts[member.layout]
-        let given  = numbersOf(program, field.uses, "ShaderField")
         var added: IrStageField
-        if given.count == 2 and given[0] < #typeof(IrFieldRole).values.count
-        {
-            let code = cast(u8, given[0])
-            added.role = deref cast(*const IrFieldRole, ref code)
-        }
+        let location = stageField(program, field.uses, ref added.role)
 
         let number = part.kind == .Array ? program.module.device.layouts[part.element] : part
         if number.kind == .Structure or number.kind == .Array or sizeOf(number.type) != 4
@@ -435,7 +436,7 @@ private func addFields(program: *Program, type: TypeId, layout: u32, memory: IrS
             // Integers are the same for the whole triangle.
             added.role = memory == .Primitives ? .PerPrimitive :
                          number.type != .F32 and added.role != .PerPrimitive ? .Flat : added.role
-            added.location = given.count == 2 and given[1] != Swag.U32.Max ? given[1] : next
+            added.location = location != Swag.U32.Max ? location : next
             next = added.location + (part.kind == .Array ? part.count : 1)
         }
 
@@ -457,8 +458,9 @@ private func hasPosition(program: *Program, type: TypeId)->bool
     let shape = deref program.types.structOf(type)
     for i in shape.fieldCount
     {
-        let given = numbersOf(program, program.types.fields[shape.firstField + i].uses, "ShaderField")
-        if given.count != 0 and (given[0] == cast(u32, IrFieldRole.Position) or given[0] == cast(u32, IrFieldRole.StrictPosition))
+        var role: IrFieldRole
+        discard stageField(program, program.types.fields[shape.firstField + i].uses, ref role)
+        if role == .Position or role == .StrictPosition
         {
             return true
         }
@@ -473,7 +475,7 @@ private func hasStageField(program: *Program, type: TypeId)->bool
     let shape = deref program.types.structOf(type)
     for i in shape.fieldCount
     {
-        if hasUse(program, program.types.fields[shape.firstField + i].uses, "ShaderField")
+        if shaderField(program, program.types.fields[shape.firstField + i].uses) != 0
         {
             return true
         }
@@ -482,35 +484,156 @@ private func hasStageField(program: *Program, type: TypeId)->bool
     return false
 }
 
-private func hasUse(program: *const Program, uses: u32, name: string)->bool
+// A user attribute can have the same short name. Only a declaration of the runtime shader module counts.
+private func deviceAttribute(program: *const Program, use: AttributeUse)->string
 {
-    var attributes: Attributes
-    attributes.uses = uses
-    return hasAttribute(program, ref attributes, name)
+    if use.symbol == 0 or program.library.deviceUnit == 0 or program.symbols[use.symbol].unit != program.library.deviceUnit
+    {
+        return ""
+    }
+
+    return program.names.get(program.symbols[use.symbol].name)
 }
 
-// Returns the numbers that an attribute of the runtime gives to its parameters, or nothing when `uses` does not have it.
-private func numbersOf(program: *Program, uses: u32, name: string)->Array!{u32}
+// Shader attributes share their names with the stages and field roles in the IR.
+private func shaderValue!{T}(name: string)->maybe *const T
 {
-    var result: #returntype
+    for value in #typeof(T).values where (value.name orelse "") == name
+    {
+        return cast(*const T, unwrap value.value)
+    }
+
+    return null
+}
+
+// Defers deciding whether to emit a CPU body until the program has installed its using declarations.
+func namesStage(program: *const Program, uses: u32)->bool
+{
     var item = uses
     while item != 0
     {
         let use = program.attributeUses[item - 1]
-        if use.known != 0 and program.names.get(use.known) == name
+        if use.known == 0 and shaderValue!{IrStage}(program.tokenText(use.unit, lastToken(program, use.unit, use.name))) != null
         {
-            resolveUse(program, item - 1)
-            let known = program.attributeUses[item - 1]
-            for i in known.valueCount
-            {
-                result.add(cast #wrap(u32, program.attributeValues[known.firstValue + i].value.bits))
-            }
-
-            return result
+            return true
         }
 
         item = use.previous
     }
 
-    return result
+    return false
+}
+
+func resolveShaders(program: *Program)
+{
+    let waiting = #move program.waitingShaders
+    for index in waiting
+    {
+        let uses = program.function(index).attributes.uses
+        var item = uses
+        var stage = 0_u32
+        while item != 0
+        {
+            if program.attributeUses[item - 1].known == 0
+            {
+                resolveUse(program, item - 1)
+                let use = program.attributeUses[item - 1]
+                if shaderValue!{IrStage}(deviceAttribute(program, use)) != null
+                {
+                    if stage != 0
+                    {
+                        program.report(use.unit, .SemaErrShaderRefused, use.item, {"what", "two stages"})
+                    }
+
+                    stage = item
+                }
+            }
+
+            item = program.attributeUses[item - 1].previous
+        }
+
+        if stage != 0
+        {
+            program.function(index).isLazy = true
+            program.shaders.add(index)
+        }
+        else if not program.function(index).isLazy and program.function(index).kind == .Normal
+        {
+            discard targetOf(program, index)
+        }
+    }
+}
+
+private func shaderStage(program: *const Program, uses: u32)->u32
+{
+    var item = uses
+    while item != 0
+    {
+        let use = program.attributeUses[item - 1]
+        if shaderValue!{IrStage}(deviceAttribute(program, use)) != null
+        {
+            return item
+        }
+
+        item = use.previous
+    }
+
+    return 0
+}
+
+func hasShaderStage(program: *const Program, uses: u32)->bool => shaderStage(program, uses) != 0
+
+private func hasUse(program: *Program, uses: u32, name: string)->bool
+{
+    var item = uses
+    while item != 0
+    {
+        resolveUse(program, item - 1)
+        let use = program.attributeUses[item - 1]
+        if deviceAttribute(program, use) == name
+        {
+            return true
+        }
+
+        item = use.previous
+    }
+
+    return false
+}
+
+private func shaderField(program: *Program, uses: u32)->u32
+{
+    var item = uses
+    var field = 0_u32
+    while item != 0
+    {
+        resolveUse(program, item - 1)
+        let use = program.attributeUses[item - 1]
+        if shaderValue!{IrFieldRole}(deviceAttribute(program, use)) != null
+        {
+            if field != 0
+            {
+                program.report(use.unit, .SemaErrShaderRefused, use.item, {"what", "two roles for one field"})
+            }
+
+            field = item
+        }
+
+        item = use.previous
+    }
+
+    return field
+}
+
+private func stageField(program: *Program, uses: u32, role: *IrFieldRole)->u32
+{
+    let index = shaderField(program, uses)
+    if index == 0
+    {
+        return Swag.U32.Max
+    }
+
+    let field = program.attributeUses[index - 1]
+    deref role = deref unwrap shaderValue!{IrFieldRole}(deviceAttribute(program, field))
+    return field.valueCount == 0 ? Swag.U32.Max : cast(u32, program.attributeValues[field.firstValue].value.bits)
 }

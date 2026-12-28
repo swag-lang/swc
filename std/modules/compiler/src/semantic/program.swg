@@ -180,6 +180,7 @@ struct Program
     hasRuntime:      bool                               // Its sources include those of the runtime
     system:          Swag.TargetOs                      // System the program is made for
     machine:         CodeTarget                         // What its code is made of
+    waitingShaders:  Array!{u32}                        // Functions whose stage attribute still needs name lookup
     shaders:         Array!{u32}                        // Functions that a device starts
     shaderUses:      Array!{ShaderUse}                  // Those whose code the program holds
     shaderCode:      Array!{SpirvShader}                // Code of the ones that are compiled

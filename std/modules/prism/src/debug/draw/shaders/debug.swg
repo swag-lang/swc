@@ -133,7 +133,7 @@ func storedColor(push: *const DebugPush, color: F32x4, coverage: f32)->F32x4
 {
     if coverage * color.w <= 1.0 / 512.0
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     let alpha = color.w * coverage * push.viewport.z

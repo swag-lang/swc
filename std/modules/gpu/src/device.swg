@@ -554,11 +554,11 @@ struct VertexAttribute
 //
 // `Swag.shaderOf(f)` and a `string` convert to it, so the value goes straight in [[Gpu.ShaderSources]].
 //
-// - `code` is a function with `Swag.Shader` that was compiled with the program. Its mistakes are errors
+// - `code` is a function with a shader stage attribute that was compiled with the program. Its mistakes are errors
 //   of the build, it needs neither the compiler of the device nor a cook tier, and it knows its stage,
 //   its workgroup and the size of its push constants. Nothing copies the words: they stay valid as long
 //   as the device, as what `Swag.shaderOf` returns does. Its specialization constants are zero.
-// - `text` names a function with `Swag.Shader` and the bits of its generic arguments, then holds the
+// - `text` names a function with a shader stage attribute and the bits of its generic arguments, then holds the
 //   files that declare it (see the device contract). A text whose SPIR-V a cook tier holds, such as the
 //   baked set a program ships, loads without the compiler. It is borrowed during a call.
 struct StageSource

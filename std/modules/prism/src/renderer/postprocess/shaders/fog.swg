@@ -101,12 +101,12 @@ struct FogColumnPush
 private groupshared var ColumnDepths: [64] f32
 
 // Finds the farthest depth of the pixels of a column, one for each group.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func measureColumns(push: FogColumnPush)
 {
     // Its pixels are those whose centers are in its share of the screen.
-    let column = Swag.Gpu.workgroupId().xy
-    let first  = column * push.size / push.columns + Swag.Gpu.localInvocationId().xy
+    let column = Swag.Shader.workgroupId().xy
+    let first  = column * push.size / push.columns + Swag.Shader.localInvocationId().xy
     let last   = Swag.min(((column + 1) * push.size + push.columns - 1) / push.columns, push.size)
     var stored = 0.0_f32
     var y      = first.y
@@ -122,9 +122,9 @@ func measureColumns(push: FogColumnPush)
         y += 8
     }
 
-    let index = Swag.Gpu.localInvocationIndex()
+    let index = Swag.Shader.localInvocationIndex()
     ColumnDepths[index] = stored
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if index != 0 or Swag.vecAny(column >= push.columns)
     {
         return
@@ -137,7 +137,7 @@ func measureColumns(push: FogColumnPush)
 
     let view  = screenView(push.view)
     let depth = stored < 1 ? Swag.min(view.linearDepth(stored), push.far) : push.far
-    Swag.Gpu.store(push.destination.image(), cast(S32x2, column), splat4(depth))
+    Swag.Shader.store(push.destination.image(), cast(S32x2, column), splat4(depth))
 }
 
 struct FogReachPush
@@ -148,14 +148,14 @@ struct FogReachPush
 }
 
 // Gives each column the farthest depth of its neighbors, once for all its slices.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func dilateColumns(push: FogReachPush)
 {
-    let column = Swag.Gpu.globalInvocationId().xy
+    let column = Swag.Shader.globalInvocationId().xy
     if Swag.vecAll(column < push.size)
     {
         let at = cast(S32x2, column)
-        Swag.Gpu.store(push.destination.image(), at, splat4(fogReach(push.source, at)))
+        Swag.Shader.store(push.destination.image(), at, splat4(fogReach(push.source, at)))
     }
 }
 
@@ -171,10 +171,10 @@ struct FogIntegratePush
 }
 
 // Adds up the cells of a column. `IsDilated` tells that the depths of the columns include those of their neighbors.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func integrateColumns!{IsDilated: bool}(push: FogIntegratePush)
 {
-    let column = Swag.Gpu.globalInvocationId().xy
+    let column = Swag.Shader.globalInvocationId().xy
     if Swag.vecAny(column >= push.size)
     {
         return
@@ -194,7 +194,7 @@ func integrateColumns!{IsDilated: bool}(push: FogIntegratePush)
     let count   = cast(s32, push.slices)
     while slice < count and start <= reach
     {
-        let cell       = Swag.Gpu.fetch(source, [at.x, at.y, slice])
+        let cell       = Swag.Shader.fetch(source, [at.x, at.y, slice])
         let end        = slices.depthOf(cast(f32, slice + 1))
         let extinction = Swag.max(cell.w, 1e-7)
         let length     = (end - start) * stretch
@@ -208,7 +208,7 @@ func integrateColumns!{IsDilated: bool}(push: FogIntegratePush)
         light   += cell.xyz * (passing * integral)
         passing *= segment
         start   = end
-        Swag.Gpu.store(output, [at.x, at.y, slice], withAlpha(Swag.min(light, splat3(FogMost)), passing))
+        Swag.Shader.store(output, [at.x, at.y, slice], withAlpha(Swag.min(light, splat3(FogMost)), passing))
         slice += 1
     }
 
@@ -216,7 +216,7 @@ func integrateColumns!{IsDilated: bool}(push: FogIntegratePush)
     let rest = withAlpha(Swag.min(light, splat3(FogMost)), passing)
     while slice < count
     {
-        Swag.Gpu.store(output, [at.x, at.y, slice], rest)
+        Swag.Shader.store(output, [at.x, at.y, slice], rest)
         slice += 1
     }
 }

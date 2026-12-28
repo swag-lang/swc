@@ -460,17 +460,17 @@ impl Tracer
     }
 
     // Tells whether the ray goes on past the triangle that a query has found, because of the surface that it leaves.
-    mtd const isCandidateGuarded(query: *const Swag.Gpu.RayQuery, direction: F32x3)->bool
+    mtd const isCandidateGuarded(query: *const Swag.Shader.RayQuery, direction: F32x3)->bool
     {
-        if .guard.w <= 0 or (Swag.Gpu.hitTableOffset(query, .Candidate) & TopSimplified) == 0
+        if .guard.w <= 0 or (Swag.Shader.hitTableOffset(query, .Candidate) & TopSimplified) == 0
         {
             return false
         }
 
-        let record = .scene.instance(Swag.Gpu.hitCustomIndex(query, .Candidate))
+        let record = .scene.instance(Swag.Shader.hitCustomIndex(query, .Candidate))
         let info   = record.info
         let offset = cast #bit (f32, info.z)
-        let height = Swag.Gpu.hitDistance(query, .Candidate) * Swag.vecDot(direction, .guard.xyz)
+        let height = Swag.Shader.hitDistance(query, .Candidate) * Swag.vecDot(direction, .guard.xyz)
 
         // Only candidates inside the error of the simplification need their triangle and transform.
         if offset <= 0 or height >= offset
@@ -478,21 +478,21 @@ impl Tracer
             return false
         }
 
-        let triangle = .scene.triangle(.scene.primitive(info.x).y + Swag.Gpu.hitPrimitive(query, .Candidate))
+        let triangle = .scene.triangle(.scene.primitive(info.x).y + Swag.Shader.hitPrimitive(query, .Candidate))
         let toObject = record.toObject
         return .isGuarded(ref toObject, .candidateNormal(triangle), height, offset)
     }
 
     // Tells whether the ray goes through the surface that a query has found, and remembers a pane.
-    private mtd isCandidateRejected!{IsAny: bool}(query: *const Swag.Gpu.RayQuery, ray: *const TraceRay)->bool
+    private mtd isCandidateRejected!{IsAny: bool}(query: *const Swag.Shader.RayQuery, ray: *const TraceRay)->bool
     {
         if (Mode & .Plain) != .None
         {
             return false
         }
 
-        let instance = Swag.Gpu.hitCustomIndex(query, .Candidate)
-        let flags    = Swag.Gpu.hitTableOffset(query, .Candidate) & (TopSimplified - 1)
+        let instance = Swag.Shader.hitCustomIndex(query, .Candidate)
+        let flags    = Swag.Shader.hitTableOffset(query, .Candidate) & (TopSimplified - 1)
         if IsAny and (flags & MaterialShadowless) != 0
         {
             return true
@@ -502,8 +502,8 @@ impl Tracer
         if IsAny and (flags & MaterialFrontShadow) != 0
         {
             let first    = .scene.primitive(.scene.instance(instance).info.x).y
-            let triangle = .scene.triangle(first + Swag.Gpu.hitPrimitive(query, .Candidate))
-            if Swag.vecDot(.candidateNormal(triangle), Swag.Gpu.hitObjectDirection(query, .Candidate)) < 0
+            let triangle = .scene.triangle(first + Swag.Shader.hitPrimitive(query, .Candidate))
+            if Swag.vecDot(.candidateNormal(triangle), Swag.Shader.hitObjectDirection(query, .Candidate)) < 0
             {
                 return true
             }
@@ -520,8 +520,8 @@ impl Tracer
             if .films.isReceiver and (flags & MaterialDoubleSided) == 0
             {
                 let first    = .scene.primitive(.scene.instance(instance).info.x).y
-                let triangle = .scene.triangle(first + Swag.Gpu.hitPrimitive(query, .Candidate))
-                if Swag.vecDot(.candidateNormal(triangle), Swag.Gpu.hitObjectDirection(query, .Candidate)) >= 0
+                let triangle = .scene.triangle(first + Swag.Shader.hitPrimitive(query, .Candidate))
+                if Swag.vecDot(.candidateNormal(triangle), Swag.Shader.hitObjectDirection(query, .Candidate)) >= 0
                 {
                     return true
                 }
@@ -538,11 +538,11 @@ impl Tracer
 
         let info      = .scene.instance(instance).info
         let primitive = .scene.primitive(info.x)
-        let index     = primitive.y + Swag.Gpu.hitPrimitive(query, .Candidate)
-        let weights   = Swag.Gpu.hitWeights(query, .Candidate)
+        let index     = primitive.y + Swag.Shader.hitPrimitive(query, .Candidate)
+        let weights   = Swag.Shader.hitWeights(query, .Candidate)
         if (Mode & .Films) != .None and not IsAny and .isThroughPanes and isFilmMaterial(flags)
         {
-            return .rememberFilm(ray, {Swag.Gpu.hitDistance(query, .Candidate), instance, index, weights}, primitive, flags)
+            return .rememberFilm(ray, {Swag.Shader.hitDistance(query, .Candidate), instance, index, weights}, primitive, flags)
         }
 
         if hasAlpha and .isUncovered!{IsAny}(ray, info, primitive, flags, .scene.triangle(index), weights)
@@ -552,13 +552,13 @@ impl Tracer
 
         if isPane
         {
-            let isFull = .rememberPane({Swag.Gpu.hitDistance(query, .Candidate), instance, index, weights})
+            let isFull = .rememberPane({Swag.Shader.hitDistance(query, .Candidate), instance, index, weights})
             return not IsAny or not isFull
         }
 
         if isSheet
         {
-            .rememberSheet({Swag.Gpu.hitDistance(query, .Candidate), instance, index, weights})
+            .rememberSheet({Swag.Shader.hitDistance(query, .Candidate), instance, index, weights})
         }
 
         return isSheet
@@ -573,30 +573,30 @@ impl Tracer
     private mtd walkTop!{IsAny: bool}(ray: *const TraceRay, reach: f32)->TraceHit
     {
         // Keep a hit at the origin of the ray out, as the other walk does. Both take directions of any length.
-        var query: Swag.Gpu.RayQuery
-        let flags = IsAny ? Swag.Gpu.RayFlags.FirstHit : Swag.Gpu.RayFlags.None
-        let every = (Mode & .Films) != .None and .films.isReceiver ? Swag.Gpu.RayFlags.NotOpaque : Swag.Gpu.RayFlags.None
-        Swag.Gpu.startRay(ref query, .scene.frame().top, flags | every, RayMask, ray.origin, Swag.min(reach, 1e-6), ray.direction, reach)
-        while Swag.Gpu.nextCandidate(ref query)
+        var query: Swag.Shader.RayQuery
+        let flags = IsAny ? Swag.Shader.RayFlags.FirstHit : Swag.Shader.RayFlags.None
+        let every = (Mode & .Films) != .None and .films.isReceiver ? Swag.Shader.RayFlags.NotOpaque : Swag.Shader.RayFlags.None
+        Swag.Shader.startRay(ref query, .scene.frame().top, flags | every, RayMask, ray.origin, Swag.min(reach, 1e-6), ray.direction, reach)
+        while Swag.Shader.nextCandidate(ref query)
         {
             if not .isCandidateGuarded(ref query, ray.direction) and not .isCandidateRejected!{IsAny}(ref query, ray)
             {
-                Swag.Gpu.acceptCandidate(ref query)
+                Swag.Shader.acceptCandidate(ref query)
             }
         }
 
-        if Swag.Gpu.hitKind(ref query, .Committed) != .Triangle
+        if Swag.Shader.hitKind(ref query, .Committed) != .Triangle
         {
             return TraceHit.none(reach)
         }
 
-        let instance = Swag.Gpu.hitCustomIndex(ref query, .Committed)
+        let instance = Swag.Shader.hitCustomIndex(ref query, .Committed)
         let first    = .scene.primitive(.scene.instance(instance).info.x).y
         return {
-            Swag.Gpu.hitDistance(ref query, .Committed),
+            Swag.Shader.hitDistance(ref query, .Committed),
             instance,
-            first + Swag.Gpu.hitPrimitive(ref query, .Committed),
-            Swag.Gpu.hitWeights(ref query, .Committed)}
+            first + Swag.Shader.hitPrimitive(ref query, .Committed),
+            Swag.Shader.hitWeights(ref query, .Committed)}
     }
 
     private mtd trace!{IsAny: bool}(origin, direction: F32x3, reach: f32)->TraceHit

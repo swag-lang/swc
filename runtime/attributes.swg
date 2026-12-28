@@ -661,7 +661,7 @@ namespace Swag
     #[AttrUsage(AttributeUsage.Function)]
     attr NeedsTrust(reason: string)
 
-    // Names what starts a function that [[Swag.Shader]] marks.
+    // Names what starts a function with a shader stage attribute.
     enum ShaderStage
     {
         Compute      // Runs once for each invocation of a dispatch.
@@ -671,85 +671,7 @@ namespace Swag
         Mesh         // Runs by workgroups, and gives vertices and triangles instead of a vertex stage.
     }
 
-    // Marks a function that a device starts. The compiler makes a SPIR-V module of it.
-    //
-    // Its parameters are structures, each one there or not: what the previous stage gives, which [[Swag.StageInput]] or a
-    // [[Swag.ShaderField]] tells, and its push constants. What it returns goes to the next stage.
-    //
-    // A task or a mesh stage returns nothing. It writes behind its parameters that are pointers instead:
-    //
-    // - `*T` is what a task stage gives to the mesh stage, which gets it as a `*const T`. Both can leave it out.
-    // - `*[N] T` is the vertices of a mesh stage when a field of `T` is a position, at most `N` of them.
-    // - `*[N] #simd [3] u32` is the triangles, each one the places of its three vertices.
-    // - `*[N] T` of another structure is what each triangle has of its own.
-    //
-    // [[Swag.Gpu.setMeshOutputs]] and [[Swag.Gpu.emitMeshTasks]] tell how many there are.
-    //
-    // It can have generic parameters that are constants: [[Swag.shaderOf]] then names it with its arguments, and each list
-    // of them makes a module. A `tls` variable is one of each invocation, and starts with its initial value.
-    //
-    // It can use the functions of [[Swag.Gpu]], and any function of the program whose code has a meaning there: no
-    // allocation, no error, no recursion. A processor cannot call it.
-    // ```swag
-    // #[Swag.Shader(.Compute), Swag.Workgroup(64)]
-    // func double(push: DoublePush)
-    // {
-    //     let index  = Swag.Gpu.globalInvocationId().x
-    //     let values = Swag.Gpu.buffer!{f32}(0, 0, push.values)
-    //     values[index] *= 2
-    // }
-    // ```
-    #[AttrUsage(AttributeUsage.Function)]
-    attr Shader(stage: ShaderStage)
-
-    // Names what a field of the inputs or of the outputs of a stage is.
-    enum ShaderRole
-    {
-        Smooth             // Goes from one value to another between the vertices, in perspective. Floats are so by default.
-        Linear             // Does it on the screen, without perspective.
-        Sample             // As `Smooth`, at each sample of a pixel instead of once for all.
-        Flat               // Is the one of the first vertex everywhere. Integers are always so.
-        PerPrimitive       // Is the one that a mesh stage gives to the whole triangle.
-        Position           // Place of a vertex in clip space, which each vertex stage gives.
-        StrictPosition     // The same, which two shaders that compute it alike give with the same bits.
-        Depth              // Depth of a fragment, instead of the one of the triangle.
-        PrimitiveIndex     // Number of a triangle that a mesh stage gives, which [[Swag.Gpu.primitiveIndex]] reads.
-    }
-
-    // Tells what a field of a structure that goes from a stage to the next one is.
-    //
-    // `location` is the number that the fields of the two stages share. Without one, a field takes the one after the field
-    // before it, from zero on. The roles that the device knows, such as `Position`, have none.
-    // ```swag
-    // struct PointVaryings
-    // {
-    //     #[Swag.ShaderField(.Position)]
-    //     position: #simd [4] f32
-    //     local:    #simd [2] f32
-    // }
-    // ```
-    #[AttrUsage(AttributeUsage.StructVariable)]
-    attr ShaderField(role: ShaderRole = .Smooth, location: u32 = Swag.U32.Max)
-
-    // Tells that a parameter of a [[Swag.Shader]] is what the previous stage gives, when no field of it has a
-    // [[Swag.ShaderField]]. For a vertex, it is what the buffers of vertices hold.
-    #[AttrUsage(AttributeUsage.FunctionParameter)]
-    attr StageInput()
-
-    // Tells that a parameter of a [[Swag.Shader]] holds what the program chooses when it makes a pipeline, rather than when
-    // it draws.
-    //
-    // The device compiles the shader for these values, so a choice between them costs nothing. Each 32 bits of the
-    // structure are a specialization constant of the module, whose id is their place: 0 for the first ones, then 1. One
-    // that the program does not give is zero.
-    #[AttrUsage(AttributeUsage.FunctionParameter)]
-    attr Specialize()
-
-    // Makes the depth test before a fragment [[Swag.Shader]] runs, even when it discards or writes to a memory.
-    #[AttrUsage(AttributeUsage.Function)]
-    attr EarlyDepthTest()
-
-    // Holds the code of a function that [[Swag.Shader]] marks, for the program to give to a device.
+    // Holds the code of a function with a shader stage attribute, for the program to give to a device.
     struct ShaderCode
     {
         name:               string                  // Name of the function. The entry point of the module is always `main`.
@@ -757,7 +679,7 @@ namespace Swag
         stage:              ShaderStage             // What starts it.
         workgroup:          [3] u32                 // Number of invocations of a workgroup in each direction.
         constantSize:       u32                     // Size of the push constants, in bytes, or zero.
-        specializationSize: u32                     // Size of what [[Swag.Specialize]] marks, in bytes, or zero.
+        specializationSize: u32                     // Size of what [[Swag.Shader.Specialize]] marks, in bytes, or zero.
         arguments:          [..] const u64 = []     // Bits of its generic arguments.
 
         // Structures that the program fills for it: its constants, its specialization and the elements of its buffers. Each
@@ -769,10 +691,6 @@ namespace Swag
         constantLayout:       u64 = 0
         specializationLayout: u64 = 0
     }
-
-    // Tells how many invocations of a compute [[Swag.Shader]] run together in each direction.
-    #[AttrUsage(AttributeUsage.Function)]
-    attr Workgroup(x: u32, y: u32 = 1, z: u32 = 1)
 
     // Sets the alignment of a struct or a struct field, in bytes.
     #[AttrUsage(AttributeUsage.Struct | AttributeUsage.StructVariable)]

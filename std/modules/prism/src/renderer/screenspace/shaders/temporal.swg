@@ -150,7 +150,7 @@ private struct SurfaceHistory
 // Drop bilinear taps across depth boundaries before interpolating radiance or coverage.
 private func surfaceHistory(push: *const TemporalPush, view: *const ScreenView, uv: F32x2, depth: f32)->SurfaceHistory
 {
-    let errors    = Swag.abs(Swag.Gpu.gather(push.previousDepth.texture(), view.nearest().sampler(), uv).wzxy - depth)
+    let errors    = Swag.abs(Swag.Shader.gather(push.previousDepth.texture(), view.nearest().sampler(), uv).wzxy - depth)
     let tolerance = push.depthTolerance * view.reach(depth)
     if Swag.vecAll(errors <= tolerance)
     {
@@ -220,7 +220,7 @@ private func gatherTaps(push: *const TemporalPush, view: *const ScreenView, cell
 
     // Keep taps on the signal grid as the camera starts or stops.
     let tap = mix(cast(F32x2, Swag.abs(result.offset)), quadrant, moving)
-    result.offset = cast(S32x2, Swag.Gpu.roundEven(tap / cast(f32, push.scale))) * cast(s32, push.scale)
+    result.offset = cast(S32x2, Swag.Shader.roundEven(tap / cast(f32, push.scale))) * cast(s32, push.scale)
 
     // A narrow receiver entering the view can lose all four taps: two are off screen and the others land across a depth edge.
     // Keep one pair on the receiver and move the other pair inward.
@@ -412,11 +412,11 @@ private func storeState!{Signal: TemporalSignal}(push: *const TemporalPush, pixe
 {
     if Signal == .Gather
     {
-        Swag.Gpu.store(imageAt!{.Rgba16F}(push.historyLengthOutput), pixel, state)
+        Swag.Shader.store(imageAt!{.Rgba16F}(push.historyLengthOutput), pixel, state)
     }
     else
     {
-        Swag.Gpu.store(imageAt!{.Rg32F}(push.historyLengthOutput), pixel, state)
+        Swag.Shader.store(imageAt!{.Rg32F}(push.historyLengthOutput), pixel, state)
     }
 }
 
@@ -464,7 +464,7 @@ private func loadTile!{Signal: TemporalSignal}(push: *const TemporalPush, view: 
                 continue
             }
 
-            discard Swag.Gpu.atomicOr(ref IsTileTraced, 1)
+            discard Swag.Shader.atomicOr(ref IsTileTraced, 1)
         }
 
         // YCoCg is linear. Transform once per shared texel and reuse its first moment for both the spatial estimate and the history
@@ -860,14 +860,14 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
     // next signal cell.
     const Radius       = Signal == .Reflections ? 2_s32 : 1_s32
     const Group: S32x2 = [GroupWidth, GroupHeight]
-    let p      = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    let p      = cast(S32x2, Swag.Shader.globalInvocationId().xy)
     let view   = screenView(push.view)
     let size   = view.viewport.xy
     let scale  = push.scale
     let offset = view.signalOffset(scale)
-    let first  = cast(S32x2, Swag.Gpu.workgroupId().xy) * Group
+    let first  = cast(S32x2, Swag.Shader.workgroupId().xy) * Group
     let tile   = SignalTile{nearestCell(cast(F32x2, first - offset) / cast(f32, scale)) - Radius, (scale == 1 ? Group : Group / 2 + 1) + 2 * Radius}
-    let local  = Swag.Gpu.localInvocationId()
+    let local  = Swag.Shader.localInvocationId()
     let lane   = local.y * cast(u32, GroupWidth) + local.x
     if Signal == .Reflections
     {
@@ -876,11 +876,11 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
             IsTileTraced = 0
         }
 
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
     }
 
     loadTile!{Signal}(push, ref view, tile, lane, cast(u32, GroupWidth * GroupHeight))
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if Swag.vecAny(p >= cast(S32x2, size))
     {
         return
@@ -890,7 +890,7 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
     let stored      = push.depth.fetch(p).x
     if stored >= 1 or (Signal == .Reflections and IsTileTraced == 0)
     {
-        Swag.Gpu.store(destination, p, [0, 0, 0, IsColor ? 0.0_f32 : 1.0_f32])
+        Swag.Shader.store(destination, p, [0, 0, 0, IsColor ? 0.0_f32 : 1.0_f32])
         storeState!{Signal}(push, p, splat4(0))
         return
     }
@@ -1012,19 +1012,19 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
         value = [light.x, light.y, light.z, value.w]
     }
 
-    Swag.Gpu.store(destination, p, value)
+    Swag.Shader.store(destination, p, value)
     storeState!{Signal}(push, p, result.state)
 }
 
 // Accumulates an occlusion, or the light of screen-space rays.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func accumulateSignal!{Signal: TemporalSignal}(push: TemporalPush)
 {
     accumulate!{Signal, 8}(ref push)
 }
 
 // Accumulates the light of the final gather.
-#[Swag.Shader(.Compute), Swag.Workgroup(16, 8)]
+#[Swag.Shader.Compute(16, 8)]
 func accumulateGather(push: TemporalPush)
 {
     accumulate!{.Gather, 16}(ref push)

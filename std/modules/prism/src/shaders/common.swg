@@ -30,10 +30,10 @@ func splat3(x: f32)->F32x3 => [x, x, x]
 func splat4(x: f32)->F32x4 => [x, x, x, x]
 
 // Returns the buffer of a descriptor, to read it.
-func bufferAt!{T}(descriptor: u32)->[*] const T => Swag.Gpu.readBuffer!{T}(TableSet, BufferTable, descriptor)
+func bufferAt!{T}(descriptor: u32)->[*] const T => Swag.Shader.readBuffer!{T}(TableSet, BufferTable, descriptor)
 
 // Returns the buffer of a descriptor, to write it.
-func writableAt!{T}(descriptor: u32)->[*] T => Swag.Gpu.buffer!{T}(TableSet, BufferTable, descriptor)
+func writableAt!{T}(descriptor: u32)->[*] T => Swag.Shader.buffer!{T}(TableSet, BufferTable, descriptor)
 
 // Returns the record that starts at a word of a buffer, to read it, and to write it.
 //
@@ -60,27 +60,27 @@ const Luminance: F32x3 = [0.2126, 0.7152, 0.0722]
 func windReachOf(response: F32x4)->f32 => response.z + response.w
 
 // Returns a texel of level `level` of the texture of a descriptor.
-func fetchTexel(texture: u32, at: S32x2, level = 0_s32)->F32x4 => Swag.Gpu.fetch(Swag.Gpu.texture2D(TableSet, TextureTable, texture), at, level)
+func fetchTexel(texture: u32, at: S32x2, level = 0_s32)->F32x4 => Swag.Shader.fetch(Swag.Shader.texture2D(TableSet, TextureTable, texture), at, level)
 
 // Returns `x` kept between `low` and `high`, lane by lane.
 func clamp!{T}(x, low, high: T)->T => Swag.min(Swag.max(x, low), high)
 
 // Returns the texture of a descriptor.
-func textureAt(descriptor: u32)->*const Swag.Gpu.Texture2D => Swag.Gpu.texture2D(TableSet, TextureTable, descriptor)
+func textureAt(descriptor: u32)->*const Swag.Shader.Texture2D => Swag.Shader.texture2D(TableSet, TextureTable, descriptor)
 
 // Returns the sampler of a descriptor.
-func samplerAt(descriptor: u32)->*const Swag.Gpu.Sampler => Swag.Gpu.sampler(TableSet, SamplerTable, descriptor)
+func samplerAt(descriptor: u32)->*const Swag.Shader.Sampler => Swag.Shader.sampler(TableSet, SamplerTable, descriptor)
 
 // Returns level `level` of a texture, seen through a sampler.
 func sampleTexture(texture, sampler: u32, at: F32x2, level = 0.0_f32)->F32x4
 {
-    return Swag.Gpu.sampleLevel(textureAt(texture), samplerAt(sampler), at, level)
+    return Swag.Shader.sampleLevel(textureAt(texture), samplerAt(sampler), at, level)
 }
 
 // Returns level `level` of a cube seen from its center along `direction`.
 func sampleCube(texture, sampler: u32, direction: F32x3, level = 0.0_f32)->F32x4
 {
-    return Swag.Gpu.sampleLevel(Swag.Gpu.textureCube(TableSet, TextureTable, texture), samplerAt(sampler), direction, level)
+    return Swag.Shader.sampleLevel(Swag.Shader.textureCube(TableSet, TextureTable, texture), samplerAt(sampler), direction, level)
 }
 
 // Returns a vector of length one with the direction of `v`.
@@ -166,7 +166,7 @@ func mix!{T}(a, b: T, t: f32)->T => a + (b - a) * t
 const ImageTable = 3_u32
 
 // Returns the image of a descriptor.
-func imageAt!{Format: Swag.Gpu.ImageFormat}(descriptor: u32)->*Swag.Gpu.Image2D => Swag.Gpu.image2D(TableSet, ImageTable, descriptor, Format)
+func imageAt!{Format: Swag.Shader.ImageFormat}(descriptor: u32)->*Swag.Shader.Image2D => Swag.Shader.image2D(TableSet, ImageTable, descriptor, Format)
 
 // Returns a color with its alpha.
 func withAlpha(color: F32x3, alpha: f32)->F32x4 => [color.x, color.y, color.z, alpha]
@@ -300,7 +300,7 @@ struct SampledVolume
 }
 
 // Image with a depth, that a shader writes by texel.
-struct VolumeTexels!{Format: Swag.Gpu.ImageFormat}
+struct VolumeTexels!{Format: Swag.Shader.ImageFormat}
 {
     descriptor: u32
 }
@@ -312,7 +312,7 @@ struct SamplerSlot
 }
 
 // Image that a shader writes, and can read back, by texel.
-struct Texels!{Format: Swag.Gpu.ImageFormat}
+struct Texels!{Format: Swag.Shader.ImageFormat}
 {
     descriptor: u32
 }
@@ -335,21 +335,21 @@ impl Sampled
     #[Swag.Inline]
     mtd const exists()->bool => .descriptor != 0
 
-    // Returns the image, for the functions of [[Swag.Gpu]].
+    // Returns the image, for the functions of [[Swag.Shader]].
     #[Swag.Inline]
-    mtd const texture()->*const Swag.Gpu.Texture2D => textureAt(.descriptor)
+    mtd const texture()->*const Swag.Shader.Texture2D => textureAt(.descriptor)
 
     // Returns a texel of level `level`.
     #[Swag.Inline]
-    mtd const fetch(at: S32x2, level = 0_s32)->F32x4 => Swag.Gpu.fetch(.texture(), at, level)
+    mtd const fetch(at: S32x2, level = 0_s32)->F32x4 => Swag.Shader.fetch(.texture(), at, level)
 
     // Returns level `level` between its texels, seen through a sampler.
     #[Swag.Inline]
-    mtd const sample(sampler: SamplerSlot, at: F32x2, level = 0.0_f32)->F32x4 => Swag.Gpu.sampleLevel(.texture(), sampler.sampler(), at, level)
+    mtd const sample(sampler: SamplerSlot, at: F32x2, level = 0.0_f32)->F32x4 => Swag.Shader.sampleLevel(.texture(), sampler.sampler(), at, level)
 
     // Returns the size of level `level`, in texels.
     #[Swag.Inline]
-    mtd const extent(level = 0_s32)->S32x2 => Swag.Gpu.extent(.texture(), level)
+    mtd const extent(level = 0_s32)->S32x2 => Swag.Shader.extent(.texture(), level)
 }
 
 impl SampledCube
@@ -358,34 +358,34 @@ impl SampledCube
     #[Swag.Inline]
     mtd const exists()->bool => .descriptor != 0
 
-    // Returns the images, for the functions of [[Swag.Gpu]].
+    // Returns the images, for the functions of [[Swag.Shader]].
     #[Swag.Inline]
-    mtd const texture()->*const Swag.Gpu.TextureCube => Swag.Gpu.textureCube(TableSet, TextureTable, .descriptor)
+    mtd const texture()->*const Swag.Shader.TextureCube => Swag.Shader.textureCube(TableSet, TextureTable, .descriptor)
 
     // Returns level `level` along `direction`, seen from the center through a sampler.
     #[Swag.Inline]
-    mtd const sample(sampler: SamplerSlot, direction: F32x3, level = 0.0_f32)->F32x4 => Swag.Gpu.sampleLevel(.texture(), sampler.sampler(), direction, level)
+    mtd const sample(sampler: SamplerSlot, direction: F32x3, level = 0.0_f32)->F32x4 => Swag.Shader.sampleLevel(.texture(), sampler.sampler(), direction, level)
 }
 
 impl SampledVolume
 {
-    // Returns the image, for the functions of [[Swag.Gpu]].
+    // Returns the image, for the functions of [[Swag.Shader]].
     #[Swag.Inline]
-    mtd const texture()->*const Swag.Gpu.Texture3D => Swag.Gpu.texture3D(TableSet, TextureTable, .descriptor)
+    mtd const texture()->*const Swag.Shader.Texture3D => Swag.Shader.texture3D(TableSet, TextureTable, .descriptor)
 }
 
 impl VolumeTexels
 {
-    // Returns the image, for the functions of [[Swag.Gpu]].
+    // Returns the image, for the functions of [[Swag.Shader]].
     #[Swag.Inline]
-    mtd const image()->*Swag.Gpu.Image3D => Swag.Gpu.image3D(TableSet, ImageTable, .descriptor, Format)
+    mtd const image()->*Swag.Shader.Image3D => Swag.Shader.image3D(TableSet, ImageTable, .descriptor, Format)
 }
 
 impl SamplerSlot
 {
-    // Returns the sampler, for the functions of [[Swag.Gpu]].
+    // Returns the sampler, for the functions of [[Swag.Shader]].
     #[Swag.Inline]
-    mtd const sampler()->*const Swag.Gpu.Sampler => samplerAt(.descriptor)
+    mtd const sampler()->*const Swag.Shader.Sampler => samplerAt(.descriptor)
 }
 
 impl Texels
@@ -394,9 +394,9 @@ impl Texels
     #[Swag.Inline]
     mtd const exists()->bool => .descriptor != 0
 
-    // Returns the image, for the functions of [[Swag.Gpu]].
+    // Returns the image, for the functions of [[Swag.Shader]].
     #[Swag.Inline]
-    mtd const image()->*Swag.Gpu.Image2D => imageAt!{Format}(.descriptor)
+    mtd const image()->*Swag.Shader.Image2D => imageAt!{Format}(.descriptor)
 }
 
 impl ConstElements

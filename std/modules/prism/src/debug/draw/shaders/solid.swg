@@ -4,30 +4,30 @@
 // A vertex of a face of a shape.
 struct DebugFaceVertex
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
 
-    #[Swag.ShaderField(.Flat)]
+    #[Swag.Shader.Flat]
     color: F32x4
     world: F32x3
 
-    #[Swag.ShaderField(.Flat)]
+    #[Swag.Shader.Flat]
     fade: f32
 }
 
 // Places the faces of a shape, each shaded flat by how much it faces the camera; the shape is the instance, its faces three vertices
 // each.
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placeShapeFace(given: DebugPush)->DebugFaceVertex
 {
     // Light of a face seen edge on, and of a face seen straight on.
     const EdgeLight = 0.35_f32
     const FullLight = 1.0_f32
     let push     = ref given
-    let vertex   = Swag.Gpu.vertexIndex()
+    let vertex   = Swag.Shader.vertexIndex()
     let corner   = vertex % 3
     let first    = vertex - corner
-    let index    = Swag.Gpu.instanceIndex()
+    let index    = Swag.Shader.instanceIndex()
     let shape    = debugShape(push, index)
     let style    = debugStyle(push, index / DebugBlockShapes)
     let isScreen = isOnScreen(style)
@@ -47,12 +47,12 @@ func placeShapeFace(given: DebugPush)->DebugFaceVertex
         light = mix(EdgeLight, FullLight, Swag.abs(Swag.vecDot(normalize(normal), toEye)))
     }
 
-    let color = Swag.Gpu.unpackUnorm4x8(shape.color)
+    let color = Swag.Shader.unpackUnorm4x8(shape.color)
     return {position: anchorClip(push, world, isScreen), color: withAlpha(color.xyz * light, color.w), world: world, fade: style.fade}
 }
 
 // Covers the faces of a shape with their shaded color.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func paintFace(vertex: DebugFaceVertex, given: DebugPush)->F32x4
 {
     let push = ref given

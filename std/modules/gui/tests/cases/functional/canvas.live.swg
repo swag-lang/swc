@@ -10,10 +10,10 @@ private struct LivePush
 
 private struct LiveCell { value: f32; }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 4)]
+#[Swag.Shader.Compute(8, 4)]
 private func fillLive!{Scale: u32}(push: LivePush)
 {
-    Swag.Gpu.buffer!{LiveCell}(0, 2, push.cells)[Swag.Gpu.globalInvocationId().x].value = push.value * Scale
+    Swag.Shader.buffer!{LiveCell}(0, 2, push.cells)[Swag.Shader.globalInvocationId().x].value = push.value * Scale
 }
 
 private struct RenamedLivePush
@@ -28,10 +28,10 @@ private struct ReorderedLivePush
     value: f32
 }
 
-#[Swag.Shader(.Compute)]
+#[Swag.Shader.Compute]
 private func compatibleLive(_: RenamedLivePush) {}
 
-#[Swag.Shader(.Compute)]
+#[Swag.Shader.Compute]
 private func incompatibleLive(_: ReorderedLivePush) {}
 
 private func lineOf(shader: *const Swag.ShaderCode, stage, constants: u32, structures: [..] const u64, layout: u64 = 0)->String

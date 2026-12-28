@@ -31,7 +31,7 @@ private func traceScreenReflection(push: *const ReflectionScreenPush, parameters
 {
     let reach  = view.reach(depth)
     let ray    = view.projectRay(position + normal * (0.002 * reach), direction, Swag.min(parameters.distance, parameters.screenDistance))
-    let levels = cast(s32, Swag.Gpu.levelCount(push.hzb.texture()))
+    let levels = cast(s32, Swag.Shader.levelCount(push.hzb.texture()))
     let hit    = traceHierarchicalDepth(view, {push.hzb, push.depth, push.normals, levels}, ray, direction, parameters.screenThickness, cast(s32, parameters.iterations))
     if not hit.hit or hit.storedDepth >= 1
     {
@@ -69,23 +69,23 @@ private func traceScreenReflection(push: *const ReflectionScreenPush, parameters
     let lit        = push.lit.sample(view.linear(), uv)
     let light      = Swag.min(lit.xyz / Swag.max(view.exposure.y, 1e-8), ReflectionHalfMax)
     let isChanging = motion.w > 0 or lit.w > 0.2 * Swag.vecDot(lit.xyz, Luminance)
-    Swag.Gpu.store(push.rays.image(), cell, [point.x, point.y, point.z, 1])
-    Swag.Gpu.store(push.radiance.image(), cell, [light.x, light.y, light.z, isChanging ? 0.0_f32 : 1.0_f32])
+    Swag.Shader.store(push.rays.image(), cell, [point.x, point.y, point.z, 1])
+    Swag.Shader.store(push.radiance.image(), cell, [light.x, light.y, light.z, isChanging ? 0.0_f32 : 1.0_f32])
     return true
 }
 
 // Draws each GGX ray once, tests the screen and compacts unresolved rays for scene traversal.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func traceScreenReflections(push: ReflectionScreenPush)
 {
-    if Swag.Gpu.localInvocationIndex() == 0
+    if Swag.Shader.localInvocationIndex() == 0
     {
         MissCount = 0
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     let parameters = reflectionParameters(push.parameters)
-    let at         = Swag.Gpu.globalInvocationId().xy
+    let at         = Swag.Shader.globalInvocationId().xy
     let cell       = cast(S32x2, at)
     var isMiss     = false
     var direction: F32x3
@@ -119,28 +119,28 @@ func traceScreenReflections(push: ReflectionScreenPush)
 
         if not isAccepted and not isMiss
         {
-            Swag.Gpu.store(push.rays.image(), cell, [0, 0, 0, -1])
-            Swag.Gpu.store(push.radiance.image(), cell, splat4(0))
+            Swag.Shader.store(push.rays.image(), cell, [0, 0, 0, -1])
+            Swag.Shader.store(push.radiance.image(), cell, splat4(0))
         }
     }
 
     var slot = 0_u32
     if isMiss
     {
-        slot = Swag.Gpu.atomicAdd(ref MissCount, 1)
+        slot = Swag.Shader.atomicAdd(ref MissCount, 1)
     }
 
-    Swag.Gpu.workgroupBarrier()
-    if Swag.Gpu.localInvocationIndex() == 0 and MissCount != 0
+    Swag.Shader.workgroupBarrier()
+    if Swag.Shader.localInvocationIndex() == 0 and MissCount != 0
     {
         let header = writableAt!{ReflectionMissHeader}(push.misses)
-        MissBase = Swag.Gpu.atomicAdd(ref header[0].count, MissCount)
+        MissBase = Swag.Shader.atomicAdd(ref header[0].count, MissCount)
         let groups = (MissBase + MissCount + SceneGroupSize - 1) / SceneGroupSize
-        discard Swag.Gpu.atomicMax(ref header[0].groupsX, Swag.min(groups, MaxDispatch))
-        discard Swag.Gpu.atomicMax(ref header[0].groupsY, (groups + MaxDispatch - 1) / MaxDispatch)
+        discard Swag.Shader.atomicMax(ref header[0].groupsX, Swag.min(groups, MaxDispatch))
+        discard Swag.Shader.atomicMax(ref header[0].groupsY, (groups + MaxDispatch - 1) / MaxDispatch)
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if isMiss
     {
         reflectionMisses(push.misses)[MissBase + slot] = {[direction.x, direction.y, direction.z], at.y * parameters.raySize.x + at.x}

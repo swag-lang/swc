@@ -1132,7 +1132,7 @@ private func lentStruct(body: *Body, node: NodeId)->u32
     }
 
     // No code calls a shader: what its parameters show belongs to the device.
-    if body.function != NoValue and hasAttribute(body.program, ref body.program.function(body.function).attributes, "Shader")
+    if body.function != NoValue and hasShaderStage(body.program, body.program.function(body.function).attributes.uses)
     {
         return 0
     }

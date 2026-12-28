@@ -192,8 +192,8 @@ private impl WaterCausticView
     {
         let q         = transform(.inverseProjection, [at * .screen.xy * 2 - 1, (depth < 1 ? depth : 0.99999) * 2 - 1, 1])
         let receiver  = q.xyz / q.w
-        let dx        = Swag.Gpu.dFdx(receiver.xz)
-        let dy        = Swag.Gpu.dFdy(receiver.xz)
+        let dx        = Swag.Shader.dFdx(receiver.xz)
+        let dy        = Swag.Shader.dFdy(receiver.xz)
         let footprint = Swag.max(Swag.vecLength(dx), Swag.vecLength(dy))
         let incoming  = .sun.y * .sun.w * (1 - smoothstep(0.26, 1.24, footprint))
         if depth >= 1 or incoming <= 0.004
@@ -235,10 +235,10 @@ struct WaterCaptureOutput
     depth:    f32
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func captureWaterScene!{Multisampled: bool, HasCaustics: bool}(push: WaterCapturePush)->WaterCaptureOutput
 {
-    let pixel = Swag.Gpu.fragmentPosition().xy
+    let pixel = Swag.Shader.fragmentPosition().xy
     let at    = cast(S32x2, pixel)
     let scene = fetchTexel(push.tables.x, at)
     let depth = waterSceneDepth!{Multisampled}(push.tables.y, push.tables.w, at)
@@ -260,10 +260,10 @@ private func waterSceneDepth!{Multisampled: bool}(descriptor, count: u32, at: S3
     {
         #static if Multisampled
         {
-            let samples = Swag.Gpu.texture2DMultisampled(TableSet, TextureTable, descriptor)
+            let samples = Swag.Shader.texture2DMultisampled(TableSet, TextureTable, descriptor)
             for i in cast(s32, count)
             {
-                depth = Swag.min(depth, Swag.Gpu.fetch(samples, at, i).x)
+                depth = Swag.min(depth, Swag.Shader.fetch(samples, at, i).x)
             }
         }
         else
@@ -278,7 +278,7 @@ private func waterSceneDepth!{Multisampled: bool}(descriptor, count: u32, at: S3
 private func projectedCaustic(push: WaterCapturePush, pixel: F32x2, depth: f32)->f32
 {
     let guide = 1 - depth
-    let slope = cast(F32x2, [Swag.Gpu.dFdx(guide), Swag.Gpu.dFdy(guide)])
+    let slope = cast(F32x2, [Swag.Shader.dFdx(guide), Swag.Shader.dFdy(guide)])
     if depth >= 1
     {
         return 0
@@ -292,7 +292,7 @@ private func projectedCaustic(push: WaterCapturePush, pixel: F32x2, depth: f32)-
     let uv      = pixelLo * push.guide.xy
     let field   = textureAt(push.tables.z)
     let sampler = samplerAt(push.sampler)
-    let depths  = Swag.Gpu.gather(field, sampler, uv, 1)
+    let depths  = Swag.Shader.gather(field, sampler, uv, 1)
 
     // A continuous surface keeps the bilinear filter. Depth weighting is only
     // needed where the footprint can contain several surfaces.
@@ -313,7 +313,7 @@ private func projectedCaustic(push: WaterCapturePush, pixel: F32x2, depth: f32)-
         return 0
     }
 
-    let focus = Swag.Gpu.gather(field, sampler, uv)
+    let focus = Swag.Shader.gather(field, sampler, uv)
     return Swag.vecDot(focus, weights) / Swag.max(support, 0.25)
 }
 
@@ -325,10 +325,10 @@ struct WaterCausticPush
     extent:  U32x2
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func projectWaterCaustics!{Multisampled: bool}(push: WaterCausticPush)->F32x2
 {
-    let p     = cast(S32x2, Swag.Gpu.fragmentPosition().xy) * 2 + 1
+    let p     = cast(S32x2, Swag.Shader.fragmentPosition().xy) * 2 + 1
     let at    = Swag.min(p, cast(S32x2, push.extent) - 1)
     let depth = waterSceneDepth!{Multisampled}(push.depth, push.samples, at)
     let view  = push.view.items()

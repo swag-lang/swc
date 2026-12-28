@@ -9,7 +9,7 @@
 using Core, Core.Errors, Core.Math
 
 // Marks a texel that mixes both colors and is transparent.
-private const PvrtcTransparent = 0x80_u8
+const PvrtcTransparent = 0x80_u8
 
 // How the texels of a 2-bit block that store no weight get theirs.
 private enum PvrtcFill: u8
@@ -53,11 +53,11 @@ func pvrtcEncodedBytes(format: Format, width, height: u32)->u64
 }
 
 // Blocks follow a Morton curve over the largest square, then the longer side.
-private func pvrtcBlockIndex(column, row, columns, rows: u64)->u64
+func pvrtcBlockIndex!{T}(column, row, columns, rows: T)->T
 {
     let side  = Math.min(columns, rows)
-    var result: u64
-    var bit   = 1_u64
+    var result: T
+    var bit   = cast(T, 1)
     var shift = 0_u32
     while bit < side
     {
@@ -70,45 +70,46 @@ private func pvrtcBlockIndex(column, row, columns, rows: u64)->u64
     return result | (rest << (2 * shift))
 }
 
-private func pvrtcColors(word: u32)->Simd.U16x8
+// Two 16-bit words use different widths for their blue endpoint.
+func pvrtcEndpoint(word: u32, second: bool)->Simd.U32x4
 {
     #[Swag.Inline]
-    func wide(value: u32)->u16 => cast(u16, (value << 1) | (value >> 3))
+    func wide(value: u32)->u32 => (value << 1) | (value >> 3)
 
-    var lanes: [8] u16
-    if word & 0x8000
+    let endpoint = second ? word >> 16 : word
+    if endpoint & 0x8000
     {
-        lanes[0] = cast(u16, (word >> 10) & 31)
-        lanes[1] = cast(u16, (word >> 5) & 31)
-        lanes[2] = wide((word >> 1) & 15)
-        lanes[3] = 15
-    }
-    else
-    {
-        let blue = (word >> 1) & 7
-        lanes[0] = wide((word >> 8) & 15)
-        lanes[1] = wide((word >> 4) & 15)
-        lanes[2] = cast(u16, (blue << 2) | (blue >> 1))
-        lanes[3] = cast(u16, ((word >> 12) & 7) << 1)
+        let blue = second ? endpoint & 31 : wide((endpoint >> 1) & 15)
+        return cast(Simd.U32x4, [(endpoint >> 10) & 31, (endpoint >> 5) & 31, blue, 15_u32])
     }
 
-    let second = word >> 16
-    if second & 0x8000
-    {
-        lanes[4] = cast(u16, (second >> 10) & 31)
-        lanes[5] = cast(u16, (second >> 5) & 31)
-        lanes[6] = cast(u16, second & 31)
-        lanes[7] = 15
-    }
-    else
-    {
-        lanes[4] = wide((second >> 8) & 15)
-        lanes[5] = wide((second >> 4) & 15)
-        lanes[6] = wide(second & 15)
-        lanes[7] = cast(u16, ((second >> 12) & 7) << 1)
-    }
+    let lowBlue = (endpoint >> 1) & 7
+    let blue = second ? wide(endpoint & 15) : (lowBlue << 2) | (lowBlue >> 1)
+    return cast(Simd.U32x4, [wide((endpoint >> 8) & 15), wide((endpoint >> 4) & 15),
+                            blue, ((endpoint >> 12) & 7) << 1])
+}
 
-    return cast(Simd.U16x8, lanes)
+private func pvrtcColors(word: u32)->Simd.U16x8
+{
+    let first  = pvrtcEndpoint(word, false)
+    let second = pvrtcEndpoint(word, true)
+    return cast(Simd.U16x8, [cast(u16, first[0]), cast(u16, first[1]), cast(u16, first[2]), cast(u16, first[3]),
+                            cast(u16, second[0]), cast(u16, second[1]), cast(u16, second[2]), cast(u16, second[3])])
+}
+
+func pvrtc4Weight(selector: u32, special: bool)->u32
+{
+    const Weights = [0_u32, 3, 5, 8]
+    const Punched = [0_u32, 4, 4 | cast(u32, PvrtcTransparent), 8]
+    return special ? Punched[selector] : Weights[selector]
+}
+
+func checkPvrtcShape(width, height: u32) fail
+{
+    if Math.countOnes(width) != 1 or Math.countOnes(height) != 1
+    {
+        fail UnsupportedFormatError{"PVRTC dimensions must be powers of two"}
+    }
 }
 
 private impl PvrtcTexture
@@ -130,10 +131,9 @@ private impl PvrtcTexture
             .colors[row * columns + column] = pvrtcColors(color)
             if .blockWidth == 4
             {
-                const Punched: [4] u8 = [0, 4, 4 | PvrtcTransparent, 8]
                 for index in 16_u64
                 {
-                    let weight = special ? Punched[modulation & 3] : Weights[modulation & 3]
+                    let weight = cast(u8, pvrtc4Weight(modulation & 3, special))
                     texels[(index / 4) * .width + index % 4] = weight
                     modulation >>= 2
                 }
@@ -272,10 +272,7 @@ func decodePvrtc(image: *Image, source: [..] const u8, format: Format, sourceTop
 {
     let width  = cast(u64, image.width)
     let height = cast(u64, image.height)
-    if Math.countOnes(width) != 1 or Math.countOnes(height) != 1
-    {
-        fail UnsupportedFormatError{"PVRTC dimensions must be powers of two"}
-    }
+    try checkPvrtcShape(cast(u32, width), cast(u32, height))
 
     if source.count < pvrtcEncodedBytes(format, cast(u32, width), cast(u32, height))
     {

@@ -144,9 +144,9 @@ internal func checkBlockDecodeGpu(image: *const Image, sourceSize: u64, format: 
     if footprint.width != 4 or footprint.height != 4 or
        (format != .BC1 and format != .BC2 and format != .BC3 and format != .BC4 and format != .BC5 and
         format != .BC7 and format != .BC6HUnsigned and format != .BC6HSigned and
-        not isSampleFormat(format) and not isEtc2Color(format))
+        format != .PVRTC4RGB and format != .PVRTC4RGBA and not isSampleFormat(format) and not isEtc2Color(format))
     {
-        fail ImageProcessingError{"GPU block decoding supports BC1 through BC7, ETC2 and EAC R11/RG11"}
+        fail ImageProcessingError{"GPU block decoding supports BC1 through BC7, ETC2, EAC R11/RG11 and PVRTC4"}
     }
     if image.pixelFormat != decodedFormat(format) or image.width <= 0 or image.height <= 0 or image.byteCount > ImageMapStorageBytes
     {
@@ -157,6 +157,11 @@ internal func checkBlockDecodeGpu(image: *const Image, sourceSize: u64, format: 
        image.byteCount + cast(u64, image.height) * 6 > ImageMapStorageBytes
     {
         fail ImageProcessingError{"GPU BC6H output with packed row padding exceeds the compute storage limit"}
+    }
+
+    if isPvrtc(format)
+    {
+        try checkPvrtcShape(cast(u32, image.width), cast(u32, image.height))
     }
 
     let size = encodedBytes(format, cast(u32, image.width), cast(u32, image.height))
@@ -192,6 +197,13 @@ internal func decodeBlocksGpu(image: *Image, source: [..] const u8, format: Form
     {
         try decodeBc6hGpu(ref compute, source[until size], image.pixels.toSlice(), width, height,
                           format == .BC6HSigned ? 1_u32 : 0_u32, topDown)
+        return
+    }
+
+    if isPvrtc(format)
+    {
+        try decodePvrtc4Gpu(ref compute, source[until size], image.pixels.toSlice(), width, height,
+                            format == .PVRTC4RGB ? 1_u32 : 0_u32, topDown)
         return
     }
 

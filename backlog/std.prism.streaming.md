@@ -1467,19 +1467,19 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   for different input bytes.
 - Related: std.prism.streaming.064
 
-### std.prism.streaming.086 — Consume final GPU instance demand while servicing without draws
+### std.prism.streaming.086 — Consume final GPU demand for classic mesh levels without draws
 
 - Tags: #bug #gpu #3d #streaming
-- Progress: streaming service polls and consumes the last camera batch's cluster-cut
-  feedback once its graphics submission completes. Vulkan regressions load newly
-  requested pages without another draw in both the renderer's own view and a two-view batch.
-- Evidence: texture and classic-mesh demand measured by instance culling still waits
-  for a later draw to reuse the frame slot. A visible asset can stay below the requested
-  residency when the renderer stops presenting.
-- Next: collect the final instance readbacks with the view weights and texture bindings of
-  their batch. Replace the earlier GPU contribution while retaining the CPU demand.
-- Done when: textures and classic meshes first measured by the last instance cull advance
-  without another draw and service reaches idle after consuming their feedback.
+- Progress: service consumes the last camera batch's cluster-cut and texture feedback
+  once its graphics submission completes. The texture sample replaces earlier GPU
+  contributions and retains CPU visibility and per-view material overrides. Native
+  regressions stream pages and texture detail in the renderer's own view and in a batch.
+- Evidence: the classic mesh demand of instances seeded by the last GPU cull still
+  waits for a later draw to reuse the frame slot.
+- Next: find a seeded scene whose last view needs a finer classic mesh level, then
+  check that service consumes the sample without another draw.
+- Done when: classic mesh levels first requested by the last instance cull can arrive
+  through service, and service returns to idle once their requests settle.
 - Related: std.prism.streaming.017
 
 ### std.prism.streaming.087 — Reject stale GPU demand after a view discontinuity

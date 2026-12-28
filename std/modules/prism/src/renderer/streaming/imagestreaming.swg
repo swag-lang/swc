@@ -379,6 +379,9 @@ internal impl ImageStreaming
             planner.demand.clear()
             planner.sample.clear()
             planner.demanded.clear()
+            planner.demandViews.clear()
+            planner.cameraDemand.clear()
+            planner.replayPending = false
             planner.edits.clear()
             planner.demandFrame = 0
             planner.sampleFrame = 0

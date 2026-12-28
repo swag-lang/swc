@@ -48,6 +48,11 @@ private struct InstanceTreeItem
     key:    u64     // Order along the axis being split, with the slot to tell equal centers apart.
 }
 
+private struct InstanceTreeRange
+{
+    first, end: u64
+}
+
 impl InstanceTree
 {
     // Children of a node, slots of a leaf: the invocations of one workgroup of the pass.
@@ -160,7 +165,7 @@ impl InstanceTree
             }
         }
 
-        order(items.toSlice())
+        orderTree(items.toSlice())
 
         // The nodes of each level, from the leaves up to a single root.
         var sizes: [MaxLevels] u64
@@ -234,6 +239,7 @@ impl InstanceTree
         .parents[nodes - 1] = NoNode
 
         // The boxes, from the leaves up.
+        .dirty.markAll()
         .area = 0
         for node in nodes
         {
@@ -246,7 +252,6 @@ impl InstanceTree
         }
 
         .builtArea = .area
-        .dirty.markAll()
     }
 
     // Takes again the boxes of the leaves of the slots `changed` and of the nodes above them.
@@ -418,19 +423,57 @@ impl InstanceTree
         return 4 * (x * y + y * z + z * x)
     }
 
+    // Partitions the top of a large tree first. The resulting subtrees can be ordered
+    // in parallel without changing which slots belong to each leaf.
+    private func orderTree(items: [..] InstanceTreeItem)
+    {
+        if items.count < 32768
+        {
+            order(items)
+            return
+        }
+
+        const Depth = 3
+        var limits: [1 << Depth] InstanceTreeRange
+        limits[0] = {0, items.count}
+        for level in Depth
+        {
+            for index in reversed(1_u64 << level)
+            {
+                let part  = limits[index]
+                let slice = items[part.first until part.end]
+                let split = slice.count > Fanout ? part.first + splitTree(slice) : part.end
+                limits[index * 2]     = {part.first, split}
+                limits[index * 2 + 1] = {split, part.end}
+            }
+        }
+
+        parallel for |items, ref limits| index in limits.count
+        {
+            let part = limits[index]
+            order(items[part.first until part.end])
+        }
+    }
+
     // Orders `items` so that each run of `Fanout` slots, and each run of `Fanout` runs of the level
     // below at every level, holds a compact region: splits them along the longest axis of their
     // centers, the first half holding whole subtrees of the largest level the items span. A split
     // needs the members of each half alone, not their order. The slots of a leaf follow the table.
     private func order(items: [..] InstanceTreeItem)
     {
-        let leaves = (items.count + Fanout - 1) / Fanout
-        if leaves <= 1
+        if items.count <= Fanout
         {
             Slice.sort(items, func(a, b: InstanceTreeItem)->s32 => a.slot <=> b.slot)
             return
         }
 
+        let split = splitTree(items)
+        order(items[0 until split])
+        order(items[split until items.count])
+    }
+
+    private func splitTree(items: [..] InstanceTreeItem)->u64
+    {
         var low  = items[0].center
         var high = low
         for item in items
@@ -448,6 +491,7 @@ impl InstanceTree
         }
 
         // The first half takes whole subtrees of the largest level below the one the items fill.
+        let leaves = (items.count + Fanout - 1) / Fanout
         var unit = 1_u64
         while unit * Fanout < leaves
         {
@@ -457,8 +501,7 @@ impl InstanceTree
         let groups = (leaves + unit - 1) / unit
         let split  = Math.min((groups + 1) / 2 * unit * Fanout, items.count)
         splitAt(items, split)
-        order(items[0 until split])
-        order(items[split until items.count])
+        return split
     }
 
     // Returns a key that orders slots by `center`, then by `slot`. It is distinct for each slot and

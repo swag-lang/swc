@@ -184,6 +184,13 @@ Vulkan's peak reserved memory was 193 MiB in both variants. The used-byte counte
 live and retiring allocations. The arrival CPU job had large outliers on the cloud host.
 The Vulkan hierarchy dominates the remaining time on this replay.
 
+A separate three-pair llvmpipe campaign compared serial and parallel hierarchy ordering after
+the capacity change. Splitting the top partitions on the caller and ordering disjoint
+subtrees in parallel preserved the leaf membership of the reference sort. The median arrival
+hierarchy job fell from 51.04 ms to 30.93 ms and the full draw-table job from 68.26 ms to
+44.86 ms. Their parallel p95 values were 95.64 ms and 205.48 ms. Peak reserved device memory
+was 193 MiB in both variants.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus
@@ -1263,6 +1270,12 @@ bound includes the mesh mapping needed when the region's IDs are noncontiguous.
 
 Both routes drew the first root again on revisit. Clearing released all resident geometry
 and retained the catalogue. The noncontiguous mapping added one four-byte index per tile.
+
+The slot-reuse route mounts two regions, then opens and replaces the inactive slot while the other
+still supplies the current cut. Across two laps of 32 source files it retains 682 primitive and
+stream rows and two error tables. The combined lower bound is 684,728 bytes with a 105,792-byte
+peak of resident geometry. The test visits the start again and checks the packed source for the
+currently drawn tile. The counts exclude files held by cancelled loader requests until retirement.
 
 ## Paint at forced terrain levels
 

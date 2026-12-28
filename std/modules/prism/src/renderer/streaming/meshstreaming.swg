@@ -294,6 +294,7 @@ internal struct StreamedMesh
     profileName:      String
     primitive:        u32                         // Index in `Renderer.primitives`.
     file:             maybe *PrimitiveFile        // Stable storage borrowed by loader workers.
+    terrainFile:      Shared!{PrimitiveFile}     // Holds a terrain descriptor also owned by in-flight loads.
     eager:            maybe *EagerMeshCook        // Admitted input, transferred to the cold cook request.
     eagerIndices:     u32                         // Original index count for an already uploaded primitive.
     eagerBytes:       u64                         // Conventional buffers held until a streamed level can replace them.
@@ -582,7 +583,10 @@ internal impl MeshStreaming
             }
 
             Memory.delete(streamed.pack)
-            Memory.delete(streamed.file)
+            if not streamed.terrainFile.hasValue()
+            {
+                Memory.delete(streamed.file)
+            }
             Memory.delete(streamed.eager)
         }
 
@@ -905,7 +909,7 @@ internal impl MeshStreaming
                                              size: range.size,
                                              priority: streamed.requested,
                                              key: key,
-                                             decode: decode,
+                                             decode: decode, decodeFile: streamed.terrainFile,
                                              profileAsset: streamed.profileName, profileType: .Mesh, cookMemory: cookMemory}
             if retry and not backing
             {
@@ -915,7 +919,8 @@ internal impl MeshStreaming
             ranges.add(retry ? .loader.retryRead(desc) : .loader.request(desc))
         }
 
-        var desc = Streaming.RequestDesc{priority: streamed.requested, after: ranges.toSlice(), profileAsset: streamed.profileName, profileType: .Mesh, cookMemory: cookMemory}
+        var desc = Streaming.RequestDesc{priority: streamed.requested, after: ranges.toSlice(), profileAsset: streamed.profileName,
+                                         profileType: .Mesh, cookMemory: cookMemory, decodeFile: streamed.terrainFile}
         if cooking
         {
             // The cache belongs to the renderer, which waits for every decode.
@@ -992,9 +997,9 @@ internal impl MeshStreaming
         streamed.stage = .Whole
         streamed.limitedCook = true
         let activity = .activity
-        let asset = streamed.profileName.toString()
+        let asset = file.terrain ? "Terrain" : streamed.profileName.toString()
         .cache?.noteLimitedMeshCook()
-        var desc = Streaming.RequestDesc{priority: streamed.requested, cookMemory: memory,
+        var desc = Streaming.RequestDesc{priority: streamed.requested, cookMemory: memory, decodeFile: streamed.terrainFile,
                                          profileAsset: asset, profileType: .Mesh}
         trackViewCook(ref desc, activity, .Meshes, false)
         desc.decode = func|file, activity, asset, cooking|(context: *Streaming.DecodeContext) fail
@@ -2413,14 +2418,27 @@ internal impl Renderer
                                      not mesh.isSkinned() and
                                      not mesh.targetCount() and
                                      not .materials[.primitives[index].material].transparent
-                    let file = Memory.new!{PrimitiveFile}()
+                    var deferred: PrimitiveFile
                     if ownedMeshes.count
                     {
-                        deref file = #move ownedMeshes[meshIndex].primitives[part].deferred
+                        deferred = #move ownedMeshes[meshIndex].primitives[part].deferred
                     }
                     else
                     {
-                        deref file = primitive.deferred
+                        deferred = primitive.deferred
+                    }
+
+                    var terrainFile: Shared!{PrimitiveFile}
+                    var file: *PrimitiveFile
+                    if deferred.terrain
+                    {
+                        terrainFile = Shared!{PrimitiveFile}.create(#move deferred)
+                        file = unwrap terrainFile.getMutable()
+                    }
+                    else
+                    {
+                        file = Memory.new!{PrimitiveFile}()
+                        deref file = #move deferred
                     }
 
                     var name = mesh.name.isEmpty() ? Format.toString("Mesh %", meshIndex) : mesh.name
@@ -2429,7 +2447,7 @@ internal impl Renderer
                         name += Format.toString(" · Part %", part + 1)
                     }
 
-                    streaming.meshes.add(StreamedMesh{profileName: #move name, primitive: index, file: file, backing: backing, proxyBound: proxyBound, cook: {paged: paged}})
+                    streaming.meshes.add(StreamedMesh{profileName: #move name, primitive: index, file: file, terrainFile: #move terrainFile, backing: backing, proxyBound: proxyBound, cook: {paged: paged}})
                 }
 
                 index += 1

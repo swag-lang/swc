@@ -543,12 +543,97 @@ impl IRenderPass for SubmissionPass
     graph.recordPieces(pieces, recorders)
     let before = device.batches.count
     device.submissionQuota = before + 1
+    device.holdQueues = true
     var report = ViewSubmission{status: .Failed}
     requireError(try renderer.endViewExecution(recorders, submission: ref report), Swag.SystemError)
     Swag.require(device.batches.count == before + 1 and report.status == .Failed)
     let partial = report.tickets[cast(u32, QueueKind.Compute)]
     Swag.require(partial.isValid() and partial.queue == .Compute and partial.value == device.batches[before].ticket.value)
     Swag.require(not report.tickets[cast(u32, QueueKind.Graphics)].isValid())
+    Swag.require(not gpu.isComplete(partial))
+    expect report.waitForUses(gpu)
+    Swag.require(gpu.isComplete(partial) and not (expect report.pollReady(gpu)))
+}
+
+struct RejectHostView {}
+
+impl IRenderOverlay for RejectHostView
+{
+    mtd impl declare(_: IDevice, _: *const OverlayContext, _: *OverlayGraph) fail
+    {
+        fail Swag.SystemError{"reject this accepted view"}
+    }
+
+    mtd impl release(_: IDevice) {}
+}
+
+// A host can observe each accepted draw through its report without asking for another frame.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    var requests: [3] RenderView
+    defer
+    {
+        for request in requests
+        {
+            renderer.destroyView(request.view)
+            gpu.destroyTarget(request.target)
+        }
+    }
+
+    for ref request in requests
+    {
+        deref request = {view: renderer.createView(), camera, target: expect gpu.createTarget({width: 16, height: 16}),
+                         settings: {neutralLighting: true, samples: 1}}
+    }
+
+    var reports: [3] ViewSubmission
+    device.holdQueues = true
+    expect renderer.renderViews(ref world, requests, reports)
+    for report, index in reports
+    {
+        Swag.require(report.status == .Submitted and report.serial == index + 1)
+    }
+
+    let last = ref reports[2]
+    Swag.require(not (expect last.pollReady(gpu)))
+    expect last.waitForUses(gpu)
+    Swag.require(expect last.pollReady(gpu))
+
+    let target = requests[2].target
+    requests[2].target = requests[1].target
+    let batches = device.batches.count
+    requireError(try renderer.renderViews(ref world, requests, reports), Errors.BadParameterError)
+    for report in reports
+    {
+        Swag.require(report.status == .Skipped and report.serial == 0)
+    }
+
+    Swag.require(device.batches.count == batches)
+    requests[2].target = target
+
+    var reject: RejectHostView
+    let overlays: [1] IRenderOverlay = [ref reject]
+    requests[1].overlays = overlays
+    requireError(try renderer.renderViews(ref world, requests, reports), Swag.SystemError)
+    Swag.require(reports[0].status == .Submitted and reports[0].serial == 4)
+    Swag.require(reports[1].status == .Failed and reports[1].serial == 5)
+    Swag.require(reports[2].status == .Skipped and reports[2].serial == 0)
+    Swag.require(not (expect reports[1].pollReady(gpu)) and not (expect reports[2].pollReady(gpu)))
+
+    expect renderer.renderViews(ref world, requests[2 until 3], reports[2 until 3])
+    Swag.require(reports[2].status == .Submitted and reports[2].serial == 6)
+    expect reports[2].waitForUses(gpu)
+    Swag.require(expect reports[2].pollReady(gpu))
 }
 
 // Views drawn in turn prepare, record and submit as jobs of the batch's graph, as the frames of a

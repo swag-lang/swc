@@ -76,9 +76,10 @@ impl Renderer
     // consumers when a view samples another view from this batch. For feedback, use a
     // separate source containing a previous frame. Input slices are borrowed only during this
     // call. An empty batch does nothing. If supplied, `submissions` holds one entry per view
-    // in the same order and is reset at the start of the call. A failed view can leave issued
-    // queue tickets in its entry. Wait for those tickets before reusing its targets. Only entries
-    // marked [[Prism.ViewSubmissionStatus.Submitted]] name outputs from this batch.
+    // in the same order and is reset at the start of the call. The entry receives a serial
+    // when the renderer accepts the view and a final submission status before this call returns.
+    // [[Prism.ViewSubmission.pollReady]] checks its output. [[Prism.ViewSubmission.waitForUses]]
+    // also retires work issued before a failed view, so the caller can reuse its targets.
     // Batch validation checks whether visible transmissive surfaces can supply the pane depth
     // required by any GPU particles in their view.
     mtd renderViews(world: *const RenderWorld, views: [..] const RenderView, submissions: [..] ViewSubmission = []) fail
@@ -232,9 +233,11 @@ impl Renderer
             let viewJobs   = FrameJobs{graph: jobs, executor: .deviceThread}
             let enter      = .addDeviceJob(jobs, func|renderer, world, input, state, frame, region, submission|(_) fail
             {
+                renderer.acceptedViewSerial += 1
                 if submission
                 {
                     submission.status = .Failed
+                    submission.serial = renderer.acceptedViewSerial
                 }
 
                 renderer.enterView(input, state)

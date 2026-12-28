@@ -54,6 +54,13 @@ interface ISubmissionTicketValidation
     mtd ownsSubmissionTicket(ticket: SubmitTicket)->bool
 }
 
+// Optional nonblocking ticket polling that reports device errors.
+interface ISubmissionTicketPolling
+{
+    // Reports whether `ticket` is complete. Fails if it is foreign or the device reports a failure.
+    mtd pollSubmissionTicket(ticket: SubmitTicket)->bool fail
+}
+
 // When the device began and ended translating one command list of a submission into the commands
 // of its graphics API, in ticks of `Time.monotonicTicks`.
 //

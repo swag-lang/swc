@@ -903,11 +903,12 @@ func checkCookedLevels(subdivisions: u32)
     Swag.require(large.byteCount() >= MeshStreaming.MinUploadBytes and vertexBytes + small.byteCount() <= large.byteCount())
     Swag.require(small.streams()[0].count < Math.min(vertexBytes, indexBytes) and small.streams()[2].count < indexBytes)
 
-    for deniedSize, attempt in [vertexBytes, indexBytes, vertexBytes]
+    for deniedSize, attempt in [vertexBytes, indexBytes, vertexBytes, MeshStreaming.MinUploadBytes]
     {
         var device: RecordingDevice
         var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
-        renderer.setMeshUploadBudget(large.byteCount())
+        let partial = attempt == 3
+        renderer.setMeshUploadBudget(partial ? deniedSize : large.byteCount())
         expect renderer.upload(ref scene)
         let streaming = unwrap renderer.meshStreaming
         let payloads  = [largeBytes.toSlice(), smallBytes.toSlice(), smallBytes.toSlice()]
@@ -927,7 +928,14 @@ func checkCookedLevels(subdivisions: u32)
             streaming.loader.waitFor(load)
         }
 
-        device.refusedBufferSize = deniedSize
+        if partial
+        {
+            device.refusedWriteSize = Math.min(deniedSize, vertexBytes)
+        }
+        else
+        {
+            device.refusedBufferSize = deniedSize
+        }
         device.bufferBudgetDenial = true
         let budget = StreamingFrameBudget.start(expired, 33)
         if expired
@@ -947,9 +955,10 @@ func checkCookedLevels(subdivisions: u32)
         Swag.require(renderer.primitives[0].indexCount == 0 and not streaming.meshes[0].whole)
         Swag.require(renderer.primitives[1].indexCount == smallPrimitive.indices.count and streaming.meshes[1].whole,
                      "the refused base left no upload room for the smaller base")
-        let abandoned = deniedSize == indexBytes ? vertexBytes : 0_u64
+        let abandoned = not partial and deniedSize == indexBytes ? vertexBytes : 0_u64
         Swag.require(streaming.bytes == abandoned + small.byteCount(), "the pass must count the copies it recorded")
         Swag.require(renderer.meshResidentBytes() == small.byteCount())
+        Swag.require(renderer.meshAdmissionBytes() == small.byteCount(), "a refused first copy retained its destination")
 
         if expired
         {

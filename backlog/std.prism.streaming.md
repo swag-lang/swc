@@ -1439,24 +1439,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Related: std.prism.streaming.097
 
 
-### std.prism.streaming.099 — Preserve staging room for an incremental base mesh upload
-
-- Tags: #bug #robustness #memory #gpu #3d #streaming
-- Evidence: a cold mesh upload can reserve all destination
-  buffers before asking for its first staging slice. Under a
-  hard Vulkan cap, a 24 MiB destination can leave only 1 MiB
-  free for a 2 MiB slice. When no suitable staging chunk can
-  be reused, the failed write keeps the destination and the
-  single incremental transfer slot. The next attempt requests
-  the same slice and can stall other large uploads as well.
-- Next: inject that cap with no evictable allocations and a
-  second visible mesh. Reserve destination and initial staging
-  together, or adapt the slice and release an unstartable
-  reservation before accepting another delivery.
-- Done when: a fitting mesh advances across the boundary,
-  other visible base meshes still get a turn and the hard
-  cap remains enforced.
-
 ### std.prism.streaming.103 — Prepare streamed draw bounds before device publication
 
 - Tags: #optim #gpu #3d #streaming

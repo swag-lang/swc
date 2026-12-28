@@ -19,8 +19,8 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   It also checks clear, partial and opaque regions of a mirrored blended caster.
 
 - Evidence: the world's punctual lights (`src/lighting/lights.swg`) are clustered by
-  `Prism.LightGrid` (16 by 9 tiles, 24 logarithmic slices, built on the CPU, as TaskGraph jobs
-  from 2048 local lights) and shaded by `src/lighting/shaders/lights.glsl` with the Sample
+  `Prism.LightGrid` (16 by 9 base tiles, 24 logarithmic slices, CPU preparation in jobs
+  from 2048 local lights) and shaded by `src/lighting/shaders/lights.swg` with the Sample
   Viewer's range window and spot cone; `Prism.ShadowSettings` gives directional lights stable
   cascades (radius from the frustum shape, centers snapped to texels, PCF) and point and spot
   lights atlas views by screen importance within a view budget. Shadow views draw through the
@@ -36,9 +36,9 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   1,000 lights and the 10,000-light forward p95 from 92–103 to about 54 ms on Intel Arc. The
   two grids produce identical images at two exposures.
   [Paired runs](../bench/render-benchmark/reports/intel-arc-scale.md#adaptive-tiles-for-dense-lighting)
-- Evidence: on Intel Arc the Vulkan point-light share assertion in `integration/lights.swg`
-  fails on both the clustered-light change and its `9d5e403e5d` baseline. Isolate the cause
-  before using that assertion as a hardware photometry reference.
+- Evidence: the [Arc specialization tests](../bench/render-benchmark/reports/intel-arc-scale.md#specializing-forward-shaders-for-punctual-point-lights)
+  report all 15 Vulkan lighting tests passing after the earlier point-light failure.
+  Recheck the low-exposure image before attributing a timing change to equivalent lighting.
 - Decision: the light data is an upload-memory storage buffer of 16-byte texels (header,
   lights, shadow views, cluster ranges, light indices) indexed through the push constants, the
   same for the opaque, transparent and a future compute resolve; each frame slot keeps its own
@@ -47,8 +47,8 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   until its illuminance falls below 1/4096 of display white after exposure. Depth bias is
   pipeline state, read when the shadow pipelines compile and recompiled when the settings
   change; no draw reads it from a uniform.
-- Decision: `RenderSettings.gpuLightClusters` (off by default) leaves the cluster table and the
-  index list to three compute passes (`src/lighting/shaders/lightclusters.comp`: count, scan,
+- Decision: `RenderSettings.gpuLightClusters` (enabled by the realtime presets) leaves the
+  cluster table and index list to three compute passes (`src/lighting/shaders/lightclusters.swg`: count, scan,
   list) recorded as the "light clusters" pass of the render graph. The CPU still gathers the
   lights, bins their bounds into slices and computes each light's tile rectangle and the tile
   edges, which divide (2.5 ULP on Vulkan); the GPU repeats only the sphere and plane tests of
@@ -65,7 +65,7 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   submission to completion; a hardware measurement is still missing.
 - Decision: a one-sided rect or disk light draws only the cube faces whose quadrant reaches its
   lit side (`ShadowMaps.litFaces`); the kept faces are a mask in word 15 of its GPU record, and
-  `lights.glsl` and the volumetric fog count the views of the kept faces before the sampled
+  `lights.swg` and the volumetric fog count the views of the kept faces before the sampled
   one. A rect facing the ground draws five views; its shadow and the ground beside it match the
   six-view result on lavapipe, under the caster and on the open ground.
 - Evidence: the sun's cascades blend over the last 7.5% of each window. On lavapipe a roof's
@@ -127,22 +127,16 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   0.0073, LightVisibility 0.0079, PointLightIntensityTest 0.0120 with its falloff and colors
   matching (its errors are on label text). DiffuseTransmissionPlant's animated firefly lights do
   not move (std.prism.025). Shadows have no reference in this benchmark.
-- Next: run the lighting-tier and Sponza-with-sun scenes on Vulkan, measure the GPU cluster
-  build on hardware and turn `gpuLightClusters` on by default where it is faster, extend static
-  shadow reuse to mutable render worlds and streamed casters. Import IES profiles as a 1D
-  angular texture per light; replace the isotropic lobe of anisotropic surfaces under area
-  lights with an anisotropic LTC; add textured rect lights (prefiltered emission image) for
-  screens and windows. Where the device has ray queries, trace the sun's shadow through the
-  shared traced scene (std.prism.gi.001), with the penumbra of its 0.53 degree disk and no cascade
-  seams; measure and tune the screen-space contact-shadow pass against the lighting-tier and
-  Sponza scenes. Trace the shadows of area lights the same way where PCSS only approximates
-  their penumbra. Without ray queries, replace the sun's cascades by virtual shadow maps (a
-  sparse page table of 16K by 16K texels, pages drawn when the view first needs them and cached
-  while nothing moves).
-- Done when: every lighting-tier scene and Sponza under a sun render their shadows on Vulkan
-  without acne or swimming as the camera moves, and a scene with ten thousand point lights stays
-  within frame budget with the clusters built on the GPU.
-- Related: std.prism.materials.001, std.prism.gi.001, std.prism.materials.003
+- Next: profile lighting-tier and Sponza with a moving sun. Compare cascades, virtual pages,
+  contact shadows and traced visibility for the 0.53° disk. Repeat with a large local
+  emitter and compare PCSS against traced penumbrae. Measure hardware cluster construction
+  separately from forward and visibility shading using std.prism.validation.029.
+- Done when: captures isolate contact loss, bias, swimming and seams on moving cameras.
+  The selected paths preserve the reference shadows and meet the declared frame budget
+  for the 10,000-point test on the target hardware with measured cluster workload.
+- Related: std.prism.materials.001, std.prism.gi.001, std.prism.materials.003,
+  std.prism.shadows.002, std.prism.shadows.005, std.prism.shadows.007,
+  std.prism.shadows.015, std.prism.shadows.019, std.prism.validation.029
 
 ### std.prism.shadows.002 — Shape lights with photometric profiles and projected textures
 
@@ -150,6 +144,9 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 - Evidence: punctual lights follow the glTF range window and spot cone, and area lights use LTC,
   but architectural and product scenes describe real fixtures by IES or EULUMDAT profiles, and
   games project patterns through light cookies.
+- Next: Normalize profile flux against integrated candela. Test asymmetric fixture rotation,
+  invalid data and atlas eviction. Compare spot and directional projections on a wall, a fog
+  shaft and a reflected receiver at fixed exposure. Record angular and total flux errors.
 - Next: import IES and EULUMDAT files into a profile atlas sampled by direction in the light
   shader, the volumetric fog and the traced light; add a projected texture to spot and
   directional lights, sampled with the shadow view's projection.
@@ -533,6 +530,10 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   already covered by an invalidation at the current residency stamp. The replay suppressed
   duplicate feedback in 17 records across 15 timed frames. End-to-end GPU times varied across
   replays and did not establish a gain.
+- Next: Drive a cold cut, low sun, wind, teleport and streamed LOD replacement. Log page
+  age, requests, hits, waiting, stale, unplaced, invalidations, evictions, caster draws and
+  short slots per light. Compare to a forced full redraw. Use std.prism.shadows.020 for the
+  memory sweep.
 - Done when: the animated Bistro exterior spends under 4 ms a frame on its shadow pages at
   960x720 on the Arc with none waiting, and a scene of 2000 moving instances stays within the
   budget of item 2. A static frame spends under 1 ms on the whole virtual shadow path (marks,
@@ -602,3 +603,121 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 - Done when: two active lights in one scene retain their own shadow choices before and after
   changing the renderer's shadow mode, and a light with shadows disabled submits no map work.
 - Related: std.prism.shadows.001, std.prism.032
+
+### std.prism.shadows.015 — Keep compact lights finely clustered when one influence is broad
+
+- Tags: #optim #gpu #rendering #3d
+- Next: Exercise LightGrid.tileSubdivision at 1280 × 720, vertical FOV 90°, with 10,000 points
+  of range 1 at depth 50. Add one range-8 point at x = 1,000 then move it on screen. Reject
+  lateral misses conservatively before subdivision. Compare separate broad lists and a choice
+  based on the distribution of list lengths.
+- Evidence: In lightgrid.swg the early visible flag checks depth. A single bound exceeding the
+  coarse tile slope or ending at the brightness cutoff can force 16 × 9 tiles for the whole view
+  before lateral clipping.
+- Done when: The invisible outlier preserves 64 × 36 tiles and identical radiance. Check 575 and
+  576 lights, narrow spots, orthographic views, camera crossings and CPU/GPU membership. Report
+  p95 candidates, index bytes and frame time for mixed reaches.
+- Related: std.prism.shadows.016, std.prism.validation.029
+
+### std.prism.shadows.016 — Keep the cheap point-light loop for mixed scenes
+
+- Tags: #optim #gpu #rendering #3d
+- Next: In renderer.draws.swg test the pointLightsOnly decision with 10,000 simple points plus
+  one offscreen spot, then a sized point, rectangle, active sun and mapped shadow. Compare
+  splitting simple and complex lists with a single general loop. Separate pipeline compilation
+  from warm draws.
+- Evidence: The [point
+  specialization](../bench/render-benchmark/reports/intel-arc-scale.md#specializing-forward-shaders-for-punctual-point-lights)
+  reached 2.43–2.47 ms forward on Arc at 720p without sun or shadow maps. One live spot
+  disqualifies the whole view.
+- Done when: Report the crossover including draw preparation, shader variants, divergence and
+  uploads. The offscreen spot adds no per-pixel general lighting work. Compare low-exposure HDR
+  and shadow coverage on both sides of the viewport.
+- Related: std.prism.shadows.015, std.prism.validation.029
+
+### std.prism.shadows.017 — Bound aggregate illumination lost to per-source cutoffs
+
+- Tags: #investigate #gpu #rendering #3d
+- Next: Place 1, 100, 1,000 and 10,000 coincident white 1 cd points at the eye without range.
+  Use near 64.5 m, far 70 m and a facing card at 65 m. Sweep exposure.scale from 1 to 1.04 with
+  metering disabled. Compare incident light to an exhaustive sum and TraceScene lamp evaluation.
+  Test spatially distributed dim lights next.
+- Evidence: At scale 1, reach is 64 m and all points miss the first slice. At scale 1.04 it is
+  65.27 m. The uncut axial sum at 10,000 points is 10,000 / 65² ≈ 2.367 lux. This is an
+  analytical stress case.
+- Done when: Record linear error and discontinuity after compensating exposure. Set an aggregate
+  error budget per region and compare a conservative residual bound with sampling the remainder.
+  Verify declared range still wins and bound extra list work.
+- Related: std.prism.shadows.015, std.prism.gi.157, std.prism.validation.029
+
+### std.prism.shadows.018 — Bound cluster storage for overlapping lights and simultaneous views
+
+- Tags: #optim #memory #gpu #rendering #3d
+- Next: Instrument packClusterInputs and upload in lightgrid.swg. Track indexCapacity, actual
+  writes, input words and retained buffer bytes by frame slot and view. Exercise one crowded
+  slice, all depths, two cameras and a burst followed by sparse frames. Check storage range
+  before dispatch.
+- Evidence: 10,000 full-grid rectangles on 16 × 9 × 24 cells imply 34.56 million u32 indices or
+  131.84 MiB for one list before other sections. GPU capacity counts rectangle area before fine
+  tests.
+- Done when: Show bounded allocation under a reduced device limit, an explicit fallback
+  preserving all contributions and recovery after the burst. Compare compact count and scan with
+  conservative rectangle reservation including synchronization costs.
+- Related: std.prism.shadows.015, std.prism.validation.029
+
+### std.prism.shadows.019 — Prioritize local shadow coverage by visible light energy
+
+- Tags: #feature #optim #gpu #rendering #3d
+- Next: Move a camera across a wall lit by 1,000 competing points and spots. Compare screen
+  extent with projected contribution, temporal retention and sparse cached cube faces. Track
+  rejected energy and time to refresh moving lights. Respect individual shadow choices and
+  evaluate static reuse before allocating more pages.
+- Evidence: High budgets 48 local views and UltraHigh 96, enough for at most 8 and 16 complete
+  point cubes before atlas constraints. Rejected lights retain direct lighting.
+- Done when: Plot unoccluded light leaking through the wall against exhaustive visibility,
+  admission churn, memory and p95. Check spot versus cube cost, one-sided panel masks, atlas
+  saturation and a dominant lamp crossing the admission boundary. Preserve direct illumination
+  for intentionally unshadowed lights.
+- Related: std.prism.shadows.007, std.prism.shadows.014, std.prism.validation.029
+
+### std.prism.shadows.020 — Fit virtual sun shadow pools to memory and refresh budgets
+
+- Tags: #optim #memory #gpu #rendering #3d
+- Next: Account for depth, optional static depth, staging, filters, tables, atlas and caster
+  buffers in virtualshadows.swg. Compare pool resizing and page admission under fixed byte caps.
+  Measure cold coverage and oldest stale depth separately on cuts and stationary frames.
+- Evidence: 4096² and 8192² D32 pools use 64 and 256 MiB each. Layering can double this. Filling
+  all 4,096 UltraHigh pages at 256 pages per frame takes at least 16 frames, or 64 for full
+  redraws capped at 64.
+- Done when: Publish peak resident bytes and frames to recover for High and UltraHigh with
+  static layering on and off. Under pressure retain a valid shadow fallback, avoid resize
+  oscillation and meet the moving-scene checks of std.prism.shadows.006.
+- Related: std.prism.shadows.005, std.prism.shadows.006, std.prism.shadows.010
+
+### std.prism.shadows.021 — Accumulate colored visibility through overlapping thin casters
+
+- Tags: #feature #conformance #gpu #rendering #3d
+- Next: Stack two red diffuse-transmission sheets with factor 0.5 between a white source and
+  receiver. Disable secondary light. Compare nearest-layer filtering with bounded layered
+  transmission in classic and virtual maps, then with probe rays. Exercise mirrored blended
+  foliage, reversed order and an opaque blocker.
+- Evidence: The thin-caster filter in std.prism.shadows.001 keeps the nearest thin surface, so
+  overlapping sheets can be filtered only once.
+- Done when: The red channel reaches 0.5 through one ideal sheet and 0.25 through two within
+  sampling tolerance. Opaque depth blocks every channel. Quantify error, bytes and cost beyond
+  supported layer count.
+- Related: std.prism.gi.137, std.prism.shadows.001
+
+### std.prism.shadows.022 — Match anisotropic and textured area highlights to integrated light
+
+- Tags: #feature #conformance #gpu #rendering #3d
+- Next: Compare the current LTC fit with dense integration over rotated rectangles, disks,
+  sphere silhouettes and tubes. Sweep grazing views, emitter aspect, material anisotropy and
+  distance. Evaluate anisotropic LTC and prefiltered image emission on rectangular screens at
+  fixed total flux.
+- Evidence: The raster tube uses a facing rectangle and the sphere a silhouette disk. Error near
+  contact cannot be inferred from nominal candela alone.
+- Done when: Report integrated energy, peak location, penumbra width and p95 error by shape and
+  roughness. Rotation follows the tangent and emitter axes. Uniform textures reproduce constant
+  emitters and the far field preserves total power.
+- Related: std.prism.shadows.002, std.prism.gi.038, std.prism.validation.030

@@ -388,7 +388,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   throughput, dispatch count, transfer bytes and peak host memory. Exercise both sides
   of the batch boundary, clipped counts and oversized cells. Compare end-to-end costs
   before choosing CPU sampling, overlapping transfers or a resident GPU consumer.
-- Related: std.prism.streaming.158, std.prism.streaming.159, std.prism.validation.019
+- Related: std.prism.streaming.158, std.prism.validation.019
 
 ### std.prism.validation.019 — Separate forest world size, visible density and transition cost
 
@@ -556,3 +556,67 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   references. Verify clear weather bypass and rebasing.
 - Related: std.prism.atmosphere.008, std.prism.atmosphere.009, std.prism.atmosphere.010,
   std.prism.atmosphere.011
+
+### std.prism.validation.029 — Measure the cost of light density independently of world size
+
+- Tags: #optim #test #validate #gpu #rendering #3d
+- Next: Extend [prismbench](../bench/render-benchmark/README.md) with 100, 1,000, 10,000 and
+  100,000 short-range points. Grow world area at fixed density then hold area fixed. Start with
+  the [Arc control](../bench/render-benchmark/reports/intel-arc-scale.md) at 720p. Add one broad
+  source, mixed shapes, shadows, fog and GI one at a time. Bound allocations before dense runs.
+  Pin exposure, seed and internal scale before testing dynamic resolution.
+- Evidence: High and UltraHigh target 30 Hz and cap internal pixels at 1080p and 1440p
+  equivalents. A 4K output can hide a render-scale change.
+- Done when: Publish warmed A/B/B/A runs of at least 300 frames per leg on integrated and
+  discrete GPUs. Record actual shading path, CPU vs GPU clustering, uploads, list
+  p50/p95/p99/max, secondary rays, shadow coverage, resident bytes and frame percentiles.
+  Separate cold pipelines, readback and GPU span. Compare 720p, 1080p, 1440p and explicit native
+  4K with 16.67 and 33.33 ms budgets and HDR parity.
+- Related: std.prism.shadows.015, std.prism.shadows.016, std.prism.shadows.018, std.prism.gi.157
+
+### std.prism.validation.030 — Verify photometric units and material energy across lighting paths
+
+- Tags: #test #validate #conformance #gpu #rendering #3d
+- Next: Extend the white furnace in tests/cases/integration/materials.swg with metal, coat,
+  cloth, fiber, thin dielectric and diffuse transmission. Sweep angle and roughness under
+  constant environment, discrete lights and a panel at matched illuminance. Check inverse-square
+  candela falloff, spot cone, lux, flux conversions, area and source rotation.
+- Evidence: The fit and the traced center approximation have different error distributions even
+  at equal total flux.
+- Done when: Publish integrated energy and peak and p95 errors against dense quadrature in
+  linear HDR, including grazing and back faces. Test opaque, masked, blended, forward,
+  visibility and traced paths. Reject nonfinite results. Record separate tolerances per material
+  and source family.
+- Related: std.prism.shadows.002, std.prism.shadows.022, std.prism.gi.038,
+  std.prism.validation.008
+
+### std.prism.validation.031 — Separate lighting fidelity, motion stability and recovery in regressions
+
+- Tags: #test #validate #gpu #rendering #3d
+- Next: Replay the [fixed corpus](../bench/render-benchmark/reports/quality-replay.md) and
+  [motion suite](../bench/render-benchmark/motion.md). Start with RelaySilver, Cove, BounceLamp,
+  Bistro and Namaqualand. Save linear direct, bounced, reflected, emission, visibility and
+  output buffers at matched poses. Repeat light-well-oculus Turn and transparency-intersection
+  Travel to isolate timing outliers.
+- Evidence: The archived 59 fixed views give median RGB MAE 4.65/255 and nearest-rank p95 14.48.
+  Across 82 paths median motion error is 2.03 and median stop error falls from 1.79 to 0.69.
+  These are historical controls for complete images.
+- Done when: Report per-view RGB error versus Cycles separately from luminance residual against
+  settled poses, entering edges, variation and recovery at 1 and 32 frames. Publish p95 between
+  views separately from p95 frame time. Match revisions, driver, exposure and display transform
+  and establish repeat noise before setting regression limits.
+- Related: std.prism.validation.001, std.prism.gi.042, std.prism.gi.154, std.prism.shadows.011
+
+### std.prism.validation.032 — Verify directional light selection across raster and traced receivers
+
+- Tags: #test #gpu #rendering #3d
+- Next: Permute one to sixteen directionals including equal-power ties and differently tinted
+  sources around the fourth slot. Enable and disable solar replacement and rotate the authored
+  primary. Compare the chosen slots and energy in raster, traced hits, shadow views, fog and
+  water.
+- Evidence: LightGrid and RayScene select four brightest directional lights. Solar replacement
+  can change which authored light participates before sorting.
+- Done when: Identify every selected and discarded source, quantify residual energy against an
+  uncapped reference and verify predictable tie breaking and no duplicate solar contribution.
+  Exercise a brightness crossover over consecutive frames.
+- Related: std.prism.atmosphere.001, std.prism.shadows.014, std.prism.postprocess.019

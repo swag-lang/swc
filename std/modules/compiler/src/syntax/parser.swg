@@ -124,6 +124,7 @@ private struct SyntaxParser
     context:     Context
     depth:       Depth     // Delimiters open around the current token
     headerDepth: Depth = NoDepth     // Where a `{` opens the body of a control statement
+    withDepth:    Depth = NoDepth     // Where a `{` opens the statement of a with header
     captureStop: Depth = NoDepth     // Where a `|` can close a capture list
     list:        OpenList
 
@@ -1440,7 +1441,7 @@ private impl SyntaxParser
                     node = .parseCall(node)
 
                 case .SymLeftCurly:
-                    if .blankBefore()
+                    if .blankBefore() or .sameDepth(ref .headerDepth)
                     {
                         break to chain
                     }
@@ -1999,7 +2000,7 @@ private impl SyntaxParser
             {
                 handler = .parseFallback(.consume())
             }
-            else if .kind == .SymLeftCurly and not .sameDepth(ref .headerDepth)
+            else if .kind == .SymLeftCurly and not .sameDepth(ref .headerDepth) and not .sameDepth(ref .withDepth)
             {
                 handler = .parseCodeBlock()
             }
@@ -2486,7 +2487,8 @@ private impl SyntaxParser
     // Returns whether a `{` glued to a type initializes a value of that type.
     mtd const atGluedInitializer()->bool
     {
-        return .kind == .SymLeftCurly and (.context & .WrittenType) == .Zero and not .blankBefore()
+        return .kind == .SymLeftCurly and (.context & .WrittenType) == .Zero and
+               not .blankBefore() and not .sameDepth(ref .headerDepth)
     }
 
     mtd acceptConst()->TokenId
@@ -4746,12 +4748,15 @@ private impl SyntaxParser
 
     mtd parseWith()->NodeId
     {
-        let token  = .consume()
-        let isVar  = .kind == .KwdVar or .kind == .KwdLet
-        let header = .headerDepth
-        .headerDepth = .depth
+        let token    = .consume()
+        let isVar    = .kind == .KwdVar or .kind == .KwdLet
+        let header   = .headerDepth
+        let previous = .withDepth
+        .headerDepth = NoDepth
+        .withDepth   = .depth
         let what = isVar ? .parseVar(false) : .parseAssignment()
         .headerDepth = header
+        .withDepth   = previous
         return .add(isVar ? AstKind.WithVarDecl : AstKind.WithStmt, token, what, .parseSimpleStatement())
     }
 
@@ -4760,11 +4765,14 @@ private impl SyntaxParser
         let token = .consume()
         if .kind == .KwdVar
         {
+            let header = .headerDepth
+            .headerDepth = .depth
             let decl = .parseVar(false)
             discard .expectToken(.SymSemiColon, .ParserErrExpectedTokenBefore)
             let test = .parseExpression()
             discard .expectToken(.SymSemiColon, .ParserErrExpectedTokenBefore)
             let step = .parseSimpleStatement()
+            .headerDepth = header
             return .tree.addWide(.ForCStyleStmt, token, 0, 0, decl, test, step, .parseControlBlock())
         }
 

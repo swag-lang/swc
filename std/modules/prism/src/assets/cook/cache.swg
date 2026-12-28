@@ -1653,7 +1653,7 @@ internal impl Cache
         if Utf8.endsWith(name, PackExtension) and packLeasesEnabled(tier.path)
         {
             let alternate = Path.combine(tier.path, compactPackName(name))
-            if let compact = catch File.info(alternate) orelse File.FileInfo{} where compact.size
+            if let compact = catch File.info(alternate) orelse (File.FileInfo{}) where compact.size
             {
                 var lease = catch lockPackConversion(path) orelse File.FileStream{}
                 if lease.isOpen()

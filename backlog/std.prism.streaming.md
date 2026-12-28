@@ -2257,19 +2257,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   fit the target. For a 24 m cell check each decoded position component within 0.5 mm,
   bound crown-tip displacement at maximum scale, and verify tilted normals, pivots, cell
   seams and rebasing. Report disk, decoded and resident bytes plus decode time at 1 M and 10 M.
-- Related: std.prism.streaming.159, std.prism.validation.018
-
-### std.prism.streaming.159 — Cook large vegetation packs with bounded placement memory
-
-- Tags: #optim #memory #3d #streaming
-- Next: trace peak live transforms, placement arrays and crown data through `cookForest`
-  and [WorldPack.write](../std/modules/prism/src/renderer/streaming/worldpack.swg).
-  The driver retains every cell payload until the write. Try incremental region writes
-  with a final index and shared catalog. Stream crown data alongside the cells.
-- Done when: increasing the cell count at fixed batch size keeps live payload memory within
-  the batch budget. Account for index growth separately. Random cell reads reproduce the
-  original transforms and catalog mapping, and interrupted cooks leave no partial published pack.
-- Related: std.prism.streaming.158, std.prism.validation.018
+- Related: std.prism.validation.018
 
 ### std.prism.streaming.161 — Bound terrain catalogue growth during long journeys
 

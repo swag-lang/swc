@@ -642,18 +642,6 @@ propose language declarations where they can express facts that the compiler can
 - Next: resolve the independent names of generic bodies and count the reports in the workspaces.
 - Done when: the generic above is reported without any instantiation.
 
-### language.design.092 — Let `{` after a control header always open the body
-
-- Tags: #design #language
-- Evidence: `if x{` reads `{` as an initializer because it touches the name, then reports a missing block.
-  A space makes the same statement valid. The expression path is `parsePostfix` in
-  [parser.swg](../std/modules/compiler/src/syntax/parser.swg).
-- Proposed contract: in the header of `if`, `while`, `for` and `switch`, `{` at the header's delimiter depth
-  opens the body. A typed initializer at that depth takes parentheses.
-- Next: use the parser's header depth, and migrate unparenthesized initializers in conditions and ranges.
-  Include the GUI, Pixel, applications and Prism shaders, and preserve the initializer accepted by `with`.
-- Done when: both brace spacings produce the same tree and the migrated workspaces build.
-
 ### language.design.095 — Separate the items of every list by the same rule
 
 - Tags: #design #language

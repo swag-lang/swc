@@ -12,7 +12,7 @@ struct WorldPack
 {
     internal const Producer = 0x505249534D43454C_u64
     internal const Resource = "catalog.glb"
-    private const CellKind  = 1_u32
+    internal const CellKind = 1_u32
 
     // Input for one stored placement cell in [[Prism.WorldPack.write]].
     public struct Cell
@@ -55,27 +55,7 @@ impl WorldPack
         var key = Hash.xxHash64(glb)
         if cells.count
         {
-            let layout = try Gltf.readGlbLayout(glb.count, func|glb|(offset, destination)->bool fail
-            {
-                if offset > glb.count or destination.count > glb.count - offset
-                {
-                    return false
-                }
-
-                Slice.copy(destination, glb[offset until offset + destination.count])
-                return true
-            })
-
-            // Mesh indices in the runtime catalog follow the GLB's table. Only parse that table here.
-            struct MeshTable
-            {
-                meshes: Array!{Gltf.MeshEntry}
-            }
-
-            var decoder: Serialization.Decoder!{Serialization.Read.Json}
-            let json    = glb[layout.json.offset until layout.json.offset + layout.json.size]
-            let catalog = try decoder.readAll!{MeshTable}(json)
-            defer Memory.delete(catalog)
+            let meshes = try catalogMeshCount(glb)
             var coordinates: HashSet!{u64}
             for cell in cells
             {
@@ -86,7 +66,7 @@ impl WorldPack
                 }
 
                 discard coordinates.add(id)
-                for placement in cell.placements where not validPlacement(placement, catalog.meshes.count)
+                for placement in cell.placements where not validPlacement(placement, meshes)
                 {
                     fail Errors.BadParameterError{"a world pack cell has an unknown mesh or an invalid transform"}
                 }
@@ -111,6 +91,32 @@ impl WorldPack
         }
 
         try writer.save(path)
+    }
+
+    internal func catalogMeshCount(glb: [..] const u8)->u64 fail
+    {
+        let layout = try Gltf.readGlbLayout(glb.count, func|glb|(offset, destination)->bool fail
+        {
+            if offset > glb.count or destination.count > glb.count - offset
+            {
+                return false
+            }
+
+            Slice.copy(destination, glb[offset until offset + destination.count])
+            return true
+        })
+
+        // Mesh indices in the runtime catalog follow the GLB's table.
+        struct MeshTable
+        {
+            meshes: Array!{Gltf.MeshEntry}
+        }
+
+        var decoder: Serialization.Decoder!{Serialization.Read.Json}
+        let json    = glb[layout.json.offset until layout.json.offset + layout.json.size]
+        let catalog = try decoder.readAll!{MeshTable}(json)
+        defer Memory.delete(catalog)
+        return catalog.meshes.count
     }
 
     // Loads the placements of one grid cell from the pack without reading the others.
@@ -176,7 +182,7 @@ impl WorldPack
 
     internal func cellName(coordinate: WorldCell)->String => Format.toString("placements-v1.%", coordinate.id())
 
-    private func validPlacement(placement: *const StreamCellPlacement, meshes: u64)->bool
+    internal func validPlacement(placement: *const StreamCellPlacement, meshes: u64)->bool
     {
         let transform = ref placement.transform
         if placement.mesh >= meshes or

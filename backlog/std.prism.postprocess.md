@@ -20,6 +20,10 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Next: compare local strengths on the noon and afternoon Sponza views with exposure compensation
   fixed; tune the bilateral radius and luminance range to preserve highlight and shadow detail
   without halos, then measure the pass on GPU.
+- Next: Save linear scene color, exposed HDR and display output on an interior-to-court walk.
+  Sweep local strength 0, 0.125 and 0.25 with bloom off and on. Compare PBR Neutral, ACES and
+  AgX at fixed input before enabling metering. Record clipped fraction, chroma shift, halo
+  width, adaptation time and p95.
 - Done when: the noon atrium keeps detail in the sky, the sunlit floor and the arcades in one
   frame without manual compensation, and the local operator does not halo along the arches.
 - Related: std.prism.gi.001, std.prism.gi.002
@@ -131,6 +135,10 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   HDR, with a tone mapper that targets the display's peak luminance and an SDR path that stays as
   today; keep the working color space explicit (linear Rec. 709 today, Rec. 2020 as an option)
   and convert material colors at import.
+- Next: Use neutral and saturated ramps, a diffuse white card and a small bright emitter.
+  Capture linear input and encoded output and measure display luminance, white point and gamut
+  clipping on a supported screen. Check monitor switching and SDR fallback against a stored SDR
+  control.
 - Done when: a scene presented on an HDR display shows highlights above SDR white without
   shifting mid-tones, and the SDR output is unchanged.
 - Related: std.prism.postprocess.001, std.screen.005
@@ -319,6 +327,10 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Evidence: The height profile attenuates incident light. The cell shader approximates a further
   isotropic bounce. Surface dimming omits the corresponding scattered return and the sky
   fallback reads the mean coefficient.
+- Next: With High and UltraHigh compare 8, 9, 16 and 17 overlapping local lights, including a
+  dominant spot moved from first to last in the input list. Match surface and shaft
+  contributions to an exhaustive reference over a lake and through foliage. Record omitted
+  energy and flicker during admission changes.
 - Done when: Compare direct and diffuse energy against reference rays for pure absorption and
   varying albedo and anisotropy. A zero-density layer preserves the receiver. Avoid adding the
   same bounce through probes and ambient fog. Measure extra samples and cost.

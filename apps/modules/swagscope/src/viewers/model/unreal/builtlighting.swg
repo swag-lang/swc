@@ -357,7 +357,7 @@ private impl BuiltLighting
         binding.transform       = source.transform
         binding.inversePenumbra = source.penumbra
         let widths = [source.penumbra.x, source.penumbra.y, source.penumbra.z, source.penumbra.w]
-        for id in source.lights where id != Guid128{}
+        for id in source.lights where id != (Guid128{})
         {
             let channel = .lightChannels.tryFind(id)?.value orelse 4
             let light   = lights.tryFind(id)?.value orelse Prism.NoLight

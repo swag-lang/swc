@@ -168,7 +168,7 @@ func guardWhileBindingAlive(drops: *s32, passed: bool)->bool
 func checkIfBindingLifetime(passed: bool)
 {
     var drops = 0
-    if let binding = ObservedBinding{ref drops} where guardWhileBindingAlive(ref drops, passed)
+    if let binding = (ObservedBinding{ref drops}) where guardWhileBindingAlive(ref drops, passed)
     {
         Swag.require(passed and binding.drops == ref drops and drops == 0)
     }

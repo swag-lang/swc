@@ -353,12 +353,12 @@ impl SceneWriter
         prim.authorToken("inputs:wrapS", wrapToken(sampler.wrapS))
         prim.authorToken("inputs:wrapT", wrapToken(sampler.wrapT))
         prim.connect("inputs:st", "float2", coordinates)
-        if scale != Vector4{1, 1, 1, 1} or .isAnimated()
+        if scale != (Vector4{1, 1, 1, 1}) or .isAnimated()
         {
             prim.author("inputs:scale", "float4", scalarValue!{Vector4}(.Vec4f, scale))
         }
 
-        if bias != Vector4{} or ((slot == .Occlusion or slot == .Normal) and .isAnimated())
+        if bias != (Vector4{}) or ((slot == .Occlusion or slot == .Normal) and .isAnimated())
         {
             prim.author("inputs:bias", "float4", scalarValue!{Vector4}(.Vec4f, bias))
         }

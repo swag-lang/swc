@@ -157,11 +157,11 @@ let widened = [1_s32, 2.75, 3]     // a '[3] f32', not a '[3] s32'
 # Multi-Dimensional Arrays
 
 Swag supports multi-dimensional arrays using the syntax '[X, Y, Z...]', where
-each number represents a dimension.
+each number represents a dimension. The dimension list accepts a trailing comma.
 */
 #test
 {
-    var array: [2, 2] s32
+    var array: [2, 2,] s32
     array[0, 0] = 1
     array[0, 1] = 2
     array[1, 0] = 3

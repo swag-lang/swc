@@ -657,11 +657,8 @@ propose language declarations where they can express facts that the compiler can
 ### language.design.095 — Separate the items of every list by the same rule
 
 - Tags: #design #language
-- Evidence: a struct takes `,`, `;` or a line break, an enum refuses `;`, an interface refuses `,`, and
-  arguments need `,`. A trailing comma is accepted in calls and literals but not in the parameters of a
-  declaration nor in `[2,] s32`.
-- Evidence: a field list `x: s32,` followed by `const`, `using`, `public` or `#[...]` on the next line
-  reports `expected an identifier`, because a comma also continues a group `a: T = v, c: U`.
+- Evidence: structs and interfaces accept `,`, `;` or a line break, while enums refuse `;` and
+  argument lists require `,`. A comma in `a: T = v, c: U` still continues one grouped declaration.
 - Proposed contract: declarations are separated by a line break or `,`, values by `,` with a trailing one
   accepted everywhere, `;` stays only in the C form of `for`, and one declaration has one type.
 - Next: count the groups with two types and the `;` of the workspaces.

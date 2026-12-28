@@ -3399,16 +3399,17 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.160 — Check moving shadow and reflection sources during irradiance residency changes
 
 - Tags: #test #validate #gpu #rendering #3d
-- Next: Add a moving blocker to the two-island fixture and evict and restore reflection cubes
-  while the keyed shadow channels change residency. Cross a baked-volume boundary and change
-  the strongest pair of captures.
+- Next: Add a moving blocker while the keyed shadow channels and local reflection cubes
+  change residency. Cross a baked-volume boundary and change the strongest pair of captures.
 - Evidence: The [binding contract](../std/modules/prism/help/04-atmospheric-lighting.md#attach-an-irradiance-atlas)
   permits independent residency of directional and shadow textures. The functional fixture
   covers atlas-to-volume fallback and restoration of atlas, directional and keyed shadow data.
-  The [capture upload fixture](../std/modules/prism/tests/cases/functional/authoredlighting.swg)
-  covers a refused cube shared by multiple placements, a refused capture table, and restored
-  captures on scene upload. Live capture eviction and its overlap with shadow and atlas changes
-  remain to be exercised.
+  The [functional fixture](../std/modules/prism/tests/cases/functional/authoredlighting.swg)
+  evicts and restores a capture while a keyed shadow map leaves and re-enters residency. The
+  [Vulkan capture fixture](../std/modules/prism/tests/cases/integration/reflectioncaptures.streaming.swg)
+  lowers the cubemap budget from 144 to 120 and then zero bytes, and raises it to 144. The overlap
+  changes from red and green to red to the environment, then matches its initial color. The
+  multi-level cube keeps all its mips together during restoration.
 - Done when: The moving shadows and reflection handoff remain coherent with the diffuse
   precedence across atlas islands. Log texture residency, mip changes, linear radiance jumps
   and fallback duration with a fully resident control.

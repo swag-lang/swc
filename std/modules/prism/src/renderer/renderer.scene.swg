@@ -151,6 +151,20 @@ impl Renderer
         .uploadedTextureBytes += .bakedLightVolume.bytes
         try .reflectionCaptureTable.upload(me, scene)
         .uploadedTextureBytes += .reflectionCaptureTable.bytes
+        if .lightingFallbacks and not scene.reflectionCaptures.isEmpty()
+        {
+            .reflectionCaptureSources.placements = scene.reflectionCaptures
+            .reflectionCaptureSources.cubes.resize(scene.reflectionCubes.count)
+            for ref capture in scene.reflectionCaptures where capture.intensity > 0
+            {
+                let source = ref scene.reflectionCubes[capture.cube]
+                let copy   = ref .reflectionCaptureSources.cubes[capture.cube]
+                if copy.pixels.isEmpty() and features.samplesFormat(source.format)
+                {
+                    deref copy = deref source
+                }
+            }
+        }
 
         // Scene materials keep their index; the default material moves after them.
         try .uploadDecals(scene)
@@ -697,6 +711,7 @@ internal impl Renderer
         .bakedIrradianceTable.release(.device)
         .bakedLightVolume.release(.device)
         .reflectionCaptureTable.release(.device)
+        .reflectionCaptureSources = {}
         .wetnessFields.release(.device)
         .wetnessLayout.clear()
         .wetnessScratch.clear()

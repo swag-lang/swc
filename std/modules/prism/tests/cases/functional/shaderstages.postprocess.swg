@@ -56,29 +56,32 @@ func sceneTexels()->Array!{Shading.F32x4}
 {
     var trial: StageTrial
     let texels = sceneTexels()
-    trial.addEmpty(256)
+    trial.addEmpty(PostProcess.HistogramWords * #sizeof(u32))
     trial.addTexture(Width, Height, .Rgba32Float, texels.toSlice())
-    trial.run!{Shading.HistogramPush}(PostProcess.HistogramShaders, {size: [90, 61, 0, 0], range: [-16, 32, 16, 8]}, func(push: *Shading.HistogramPush, tables: [..] const u32)
+    trial.run!{Shading.HistogramPush}(PostProcess.HistogramShaders, countingPush(Width, Height), func(push: *Shading.HistogramPush, tables: [..] const u32)
     {
-        push.tables = [tables[0], tables[1], tables[2], 0]
+        push.tables = [tables[0], tables[1], tables[2], push.tables.w]
     }, [6, 4, 1])
 
     let bins = cast([*] const u32, trial.results[0].toSlice().buffer)
     var total: u32
-    for i in 64
+    for stripe in PostProcess.HistogramStripes
     {
-        total += bins[i]
+        for bin in PostProcess.HistogramBins
+        {
+            total += bins[stripe * PostProcess.HistogramBins * 2 + bin]
+        }
     }
 
     Swag.require(total > Width * Height * 16)
     for isFirst in [0_u32, 1]
     {
         var resolve: StageTrial
-        resolve.add(Swag.makeSlice(bins, 64))
+        resolve.add(Swag.makeSlice(bins, PostProcess.HistogramWords))
         resolve.add!{f32}([3, 0.1, -2, 0])
-        resolve.run!{Shading.ExposurePush}(PostProcess.ResolveShaders, {tables: [0, 0, isFirst, 0], range: [-16, 32, 0.7, 0.5], limits: [-4, 12, 0.3, 0.1], extra: [0.9, 0, 0, 0]}, func(push: *Shading.ExposurePush, tables: [..] const u32)
+        resolve.run!{Shading.ExposurePush}(PostProcess.ResolveShaders, {tables: [0, 0, isFirst, PostProcess.HistogramStripes], range: [-16, 32, 0.7, 0.5], limits: [-4, 12, 0.3, 0.1], extra: [0.9, 1.0_f32 / 256, 0, 0]}, func(push: *Shading.ExposurePush, tables: [..] const u32)
         {
-            push.tables = [tables[0], tables[1], push.tables.z, 0]
+            push.tables = [tables[0], tables[1], push.tables.z, push.tables.w]
         })
     }
 }

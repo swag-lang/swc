@@ -457,15 +457,16 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.031 — Reduce exposure jumps at histogram bin boundaries
 
 - Tags: #investigate #test #gpu #image #rendering #3d
-- Next: Render uniform linear gray 1.190 and 1.195 and a slow sweep across the boundary in
-  exposure.histogram.swg. Set manual scale 1, compensation zero, neutral grade, PBR Neutral, instant
-  adaptation, no local correction, grain or bloom. Read bins, EV and output before dither.
-- Evidence: The 63 positive bins cover 32 stops. A scalar model using bin centers predicts EV 3.000
-  and 3.508 and continuous sRGB codes 81.8 and 61.6. This is a synthetic case to verify on GPU.
-- Done when: Reproduce or explain the predicted inversion. Compare fractional bin weights,
-  within-bin log sums and 128/256 bins on flat fields, a wall covering 90 percent of the frame and
-  Sponza. Bound worst EV step and output inversion relative to a continuous log reference. Check
-  atomic contention and black-frame handling.
+- Progress: Preserve the weighted mean log luminance inside each of the 64 bins.
+  Each workgroup packs the count and offset into one shared atomic per texel and reduces
+  them separately into eight global stripes totaling 4 KiB. Percentiles and adaptation keep their existing controls.
+- Evidence: The Vulkan flat-field regression crosses the boundary between luminances 1.190 and
+  1.195. The old output jumps by over one display code. The revised meter tracks the continuous
+  exposure within 0.006 EV and adjacent output samples stay within one display code.
+- Cost: On lavapipe at 1080p, the exposure pass goes from 3.94 to 4.32 ms median and
+  11.30 to 12.53 ms at p95 across 80 timed frames per version on the test scene.
+- Next: Measure the remaining percentile error in high-contrast architecture and compare
+  the histogram cost on integrated and discrete GPUs.
 - Related: std.prism.postprocess.001, std.prism.postprocess.021
 
 ### std.prism.postprocess.032 — Keep adaptation predictable across cuts, views and manual exposure

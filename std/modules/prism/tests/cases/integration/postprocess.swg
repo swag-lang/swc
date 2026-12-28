@@ -328,7 +328,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     {
         let source = expect Prism.readTexture(gpu, {graph.texture(renderer.post.sourcePass.source)})
         let push   = countingPush(source.width, source.height)
-        var bins: [PostProcess.HistogramBins] u32
+        var bins, moments: [PostProcess.HistogramBins] u32
         for y in source.height
         {
             for x in source.width
@@ -336,23 +336,25 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
                 let texel     = texelAt(source, x, y)
                 let luminance = 0.2126 * texel.x + 0.7152 * texel.y + 0.0722 * texel.z
                 let sample    = Shading.exposureSample(ref push, [cast(s32, x), cast(s32, y)], luminance)
-                bins[sample.bin] += sample.weight
+                bins[sample.bin]    += sample.weight
+                moments[sample.bin] += sample.moment
             }
         }
 
-        let metering = meteringPush(settings, 1)
-        let expected = Shading.meteredExposure(ref metering, bins, 0, 0).ev
+        var metering    = meteringPush(settings, 1)
+        metering.extra.y = 1 / cast(f32, push.tables.w)
+        let expected = Shading.meteredExposure(ref metering, bins, moments, 0, 0).ev
         let state    = readFloats(gpu, renderer.post.exposure, 0, 4)
         Swag.require(Math.abs(state[0] - expected) < 0.001)
         Swag.require(Math.abs(state[1] - Exposure.fromEv100(expected).scale) < 0.0001)
         return state[1]
     }
 
-    // A uniform frame meters to the EV100 of its luminance, within half a bin.
+    // A uniform frame meters to the EV100 of its luminance.
     let uniform = PaintPass{pipeline: pipeline, constants: {inside: {0.5, 0.5, 0.5, 1}, outside: {0.5, 0.5, 0.5, 1}}}
     showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)
     let scale = requireMetered(gpu, ref renderer, ref graph, settings.autoExposure)
-    Swag.require(Math.abs(Exposure{scale}.ev100() - Math.log2(4_f32)) < 0.26)
+    Swag.require(Math.abs(Exposure{scale}.ev100() - Math.log2(4_f32)) < 0.001)
     Swag.require(Math.abs(cast(s32, (expect Prism.readTarget(gpu, display)).pixelColor(10, 10).r) - srgbCode(0.5 * scale)) <= 2)
 
     // Camera gains change the displayed channels without changing the histogram or the EV.
@@ -430,7 +432,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         defer post.release(gpu)
         expect post.prepareFrame(gpu, Width, Height, {autoExposure: {enabled: true}})
         var texels:   [Width * Height] Vector4
-        var expected: [PostProcess.HistogramBins] u32
+        var expected: [PostProcess.HistogramBins * 2] u32
         let counting = countingPush(Width, Height)
         for y in Height
         {
@@ -441,7 +443,9 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
                 let stop      = PostProcess.MinLog2 + (cast(f32, bin) - 0.5) * PostProcess.RangeLog2 / cast(f32, PostProcess.HistogramBins - 1)
                 let luminance = bin == 0 ? 0 : Math.pow(2_f32, stop)
                 texels[index] = {luminance, luminance, luminance, 1}
-                expected[bin] += Shading.exposureSample(ref counting, [cast(s32, x), cast(s32, y)], luminance).weight
+                let sample = Shading.exposureSample(ref counting, [cast(s32, x), cast(s32, y)], luminance)
+                expected[bin]                            += sample.weight
+                expected[PostProcess.HistogramBins + bin] += sample.moment
             }
         }
 
@@ -451,10 +455,8 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         let sourceEntry = expect gpu.createTextureDescriptor(source)
         defer gpu.destroyDescriptor(sourceEntry)
 
-        var constants: Shading.HistogramPush
-        constants.tables = [post.histogramEntry.index, sourceEntry.index, post.samplerEntry.index, 0]
-        constants.size   = [cast(s32, Width), cast(s32, Height), 0, 0]
-        constants.range  = [PostProcess.MinLog2, PostProcess.RangeLog2, PostProcess.HistogramWeightBase, PostProcess.HistogramWeightAccent]
+        var constants    = counting
+        constants.tables = [post.histogramEntry.index, sourceEntry.index, post.samplerEntry.index, counting.tables.w]
         var commands: CommandList
         commands.barrier(Barrier.ofBuffer(post.histogram, .AnyRead, .ShaderWrite))
         commands.setPipeline(post.histogramPipeline)
@@ -464,13 +466,21 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         let lists: [1] *const CommandList = [ref commands]
         expect gpu.wait(expect gpu.submit(SubmitDesc{lists: lists}))
 
-        let raw = readFloats(gpu, post.histogram, 0, PostProcess.HistogramBins)
-        var actual: [PostProcess.HistogramBins] u32
-        Memory.copy(ref actual[0], ref raw[0], #sizeof(actual))
+        let raw = readFloats(gpu, post.histogram, 0, PostProcess.HistogramWords)
+        let actual = cast([*] const u32, raw.toSlice().buffer)
         for bin in PostProcess.HistogramBins
         {
+            var count, moment: u32
+            for stripe in PostProcess.HistogramStripes
+            {
+                let first = stripe * PostProcess.HistogramBins * 2 + bin
+                count  += actual[first]
+                moment += actual[first + PostProcess.HistogramBins]
+            }
+
             Swag.require((expected[bin] > 0) == (not allBlack or bin == 0))
-            Swag.require(actual[bin] == expected[bin])
+            Swag.require(count == expected[bin])
+            Swag.require(Math.abs(cast(s64, moment) - cast(s64, expected[PostProcess.HistogramBins + bin])) <= 1)
         }
     }
 }

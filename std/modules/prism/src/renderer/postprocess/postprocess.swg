@@ -41,7 +41,7 @@ struct PostProcess
     chainTexels:       u64     // Texels in the transient bloom chain.
     levels:            Array!{BloomLevel}
     bloomOffset:       u32     // First texel of the final result.
-    histogram:         BufferHandle     // 64 bin counts, cleared by the resolve.
+    histogram:         BufferHandle     // Stripes of counts and weighted offsets, cleared by the resolve.
     histogramEntry:    Descriptor
     exposure:          BufferHandle     // EV100, exposure scale and the global log-luminance average.
     exposureEntry:     Descriptor
@@ -78,7 +78,9 @@ impl PostProcess
     const SourceTexture = Shading.SourceTexture
 
     // Bins of the exposure histogram, the first for black.
-    const HistogramBins = 64_u32
+    const HistogramBins     = 64_u32
+    const HistogramStripes  = 8_u32
+    const HistogramWords    = HistogramBins * 2 * HistogramStripes
 
     // Metered range of exposed luminance, in stops: 2^-16 to 2^16.
     const MinLog2               = -16.0_f32
@@ -86,6 +88,14 @@ impl PostProcess
     const HistogramWeightBase   = 16.0_f32
     const HistogramWeightAccent = 8.0_f32
     const LocalMapStep          = 8_u32
+
+    // Bounds the offset accumulator even when every texel lands in the same bin.
+    func histogramFractionScale(width, height: u32)->u32
+    {
+        let maxWeight = cast(u64, HistogramWeightBase + 2 * HistogramWeightAccent)
+        let total     = Math.max(cast(u64, width) * height * maxWeight, 1_u64)
+        return cast(u32, Math.min(256_u64, cast(u64, Swag.U32.Max) / total))
+    }
 
     // Reports whether `device` runs the passes: compute and storage buffers.
     func isSupported(device: IDevice)->bool
@@ -112,7 +122,7 @@ impl PostProcess
 
     private mtd createMeteringBuffers(device: IDevice) fail
     {
-        var bins: [HistogramBins] u32
+        var bins: [HistogramWords] u32
         let histogram = try device.createBuffer(BufferDesc{size: #sizeof(bins), usage: .Storage | .CopySource}, Swag.makeSlice(cast([*] const u8, ref bins[0]), #sizeof(bins)))
         defer #fail device.destroyBuffer(histogram)
         let histogramEntry = try device.createBufferDescriptor(histogram, 0, 0)
@@ -329,10 +339,12 @@ impl PostProcess
             output.constants.post.w = auto.saturation - 1
             let histogram = graph.importBuffer("exposure histogram", .histogram)
             .exposurePass = {histogramPipeline: .histogramPipeline, resolvePipeline: .resolvePipeline, histogram: histogram, source: source}
-            .exposurePass.counting.tables = [.histogramEntry.index, 0, .samplerEntry.index, 0]
-            .exposurePass.counting.size   = [cast(s32, level.width), cast(s32, level.height), 0, 0]
-            .exposurePass.counting.range  = [MinLog2, RangeLog2, HistogramWeightBase, HistogramWeightAccent]
-            .exposurePass.resolving       = .exposureConstants(settings)
+            let fractionScale              = histogramFractionScale(level.width, level.height)
+            .exposurePass.counting.tables   = [.histogramEntry.index, 0, .samplerEntry.index, fractionScale]
+            .exposurePass.counting.size     = [cast(s32, level.width), cast(s32, level.height), cast(s32, HistogramStripes), 0]
+            .exposurePass.counting.range    = [MinLog2, RangeLog2, HistogramWeightBase, HistogramWeightAccent]
+            .exposurePass.resolving         = .exposureConstants(settings)
+            .exposurePass.resolving.extra.y = fractionScale > 0 ? 1 / cast(f32, fractionScale) : 0
             let metered = graph.addPass("exposure", .Compute)
             graph.read(metered, source)
             graph.write(metered, histogram)
@@ -399,7 +411,7 @@ private impl PostProcess
         let auto = settings.autoExposure
 
         var result: #returntype
-        result.tables  = [.histogramEntry.index, .exposureEntry.index, .meteredFrames == 0 ? 1 : 0, 0]
+        result.tables  = [.histogramEntry.index, .exposureEntry.index, .meteredFrames == 0 ? 1 : 0, HistogramStripes]
         result.range   = [MinLog2, RangeLog2, settings.exposure.scale, auto.compensation]
         result.limits  = [auto.minEv100, auto.maxEv100, adaptation(seconds, auto.adaptationSpeed), auto.lowPercentile]
         result.extra   = [auto.highPercentile, 0, 0, 0]

@@ -1,6 +1,6 @@
 #global internal
 
-using Core
+using Core, Core.Math.Simd
 
 private struct ParallelFillPush
 {
@@ -145,10 +145,108 @@ func parallelGridHardware(kernel: *const Swag.Shader.Code, values: [..] u32, wid
     try parallelGridOn(device, kernel, values, width, height)
 }
 
+private const ParallelSumGroup = 64_u32
+private groupshared var ParallelSumLow: [ParallelSumGroup] u32
+private groupshared var ParallelSumHigh: [ParallelSumGroup] u32
+
+private struct ParallelSumPush
+{
+    source:   Canvas.ConstElements!{u32}
+    partials: Canvas.Elements!{U32x2}
+    count:    u32
+}
+
+#[Swag.Shader.Compute(ParallelSumGroup)]
+private func parallelSumShader(push: ParallelSumPush)
+{
+    let index = Swag.Shader.globalInvocationId().x
+    let lane  = Swag.Shader.localInvocationId().x
+    var value = 0_u32
+    if index < push.count
+    {
+        value = push.source[index]
+    }
+
+    ParallelSumLow[lane]  = value
+    ParallelSumHigh[lane] = 0
+    Swag.Shader.workgroupBarrier()
+
+    var offset = ParallelSumGroup / 2
+    while offset != 0
+    {
+        if lane < offset
+        {
+            let left  = ParallelSumLow[lane]
+            let low   = left + #wrap ParallelSumLow[lane + offset]
+            let carry = low < left ? 1_u32 : 0_u32
+            ParallelSumLow[lane]   = low
+            ParallelSumHigh[lane] += ParallelSumHigh[lane + offset] + carry
+        }
+
+        Swag.Shader.workgroupBarrier()
+        offset /= 2
+    }
+
+    if lane == 0
+    {
+        push.partials[Swag.Shader.workgroupId().x] = [ParallelSumLow[0], ParallelSumHigh[0]]
+    }
+}
+
+// Adds one host slice exactly using a low word and a carry word per workgroup.
+func parallelSumOn(device: IDevice, source: [..] const u32)->u64 fail
+    where waits
+{
+    if source.count == 0
+    {
+        return 0
+    }
+
+    if source.count > Swag.U32.Max
+    {
+        fail Errors.BadParameterError{"The parallel reduction exceeds a 32-bit invocation extent"}
+    }
+
+    let count    = cast(u32, source.count)
+    let features = device.features()
+    let shader   = Swag.Shader.of(parallelSumShader)
+    let groups   = try checkComputeDispatch(features, shader, #sizeof(ParallelSumPush), [count, 1, 1])
+    discard try computeStorageSize(features, count, #sizeof(u32))
+    discard try computeStorageSize(features, groups[0], #sizeof(U32x2))
+
+    let bind = func|count|(input: Canvas.ConstElements!{u32}, output: Canvas.Elements!{U32x2})->ParallelSumPush
+    {
+        return {input, output, count}
+    }
+
+    var partials: Array!{U32x2}
+    partials.resize(groups[0])
+    var compute: ComputeContext
+    try compute.open(device)
+    defer compute.close()
+    try compute.dispatchTransform(shader, source, partials.toSlice(), bind, count)
+
+    // At most U32.Max unsigned 32-bit values fit in their unsigned 64-bit total.
+    var sum = 0_u64
+    for partial in partials
+    {
+        sum += (cast(u64, partial.y) << 32) | cast(u64, partial.x)
+    }
+    return sum
+}
+
+func parallelSumHardware(source: [..] const u32)->u64 fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    return try parallelSumOn(device, source)
+}
+
 #premain
 {
     Swag.registerParallelFillProvider(ref parallelFillHardware)
     Swag.registerParallelKernelProvider(ref parallelKernelHardware)
     Swag.registerParallelTransformProvider(ref parallelTransformHardware)
     Swag.registerParallelGridProvider(ref parallelGridHardware)
+    Swag.registerParallelSumProvider(ref parallelSumHardware)
 }

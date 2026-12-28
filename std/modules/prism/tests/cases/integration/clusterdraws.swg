@@ -601,6 +601,66 @@ func cameraDrawsOf(renderer: *const Renderer, primitive: u32)->u64
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 
+// Occupied pool chunks with no page of this primitive need table entries but
+// no indirect draws. Adding many of them leaves the seeded camera cut intact.
+#[Swag.TestTag("integration.renderer.vulkan.clusterchunks")]
+#test
+{
+    const OtherChunks = 16_u32
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        reportSkippedCase()
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let world = clusterGrid(ref scene)
+
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 24, sceneRadius: 40, pitch: Angle.fromDegrees(35)}
+    var renderer = clusterRenderer(gpu, ref scene, directory.toString(), true, 1)
+    renderer.settings.gpuOcclusion = false
+    drawClustersUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
+    let culling = ref renderer.viewState.gpuCulling
+    culling.cut.cameraGates = false
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let expected = expect Prism.readTarget(gpu, target)
+    Swag.require(culling.clusters and culling.seeded and coveredPixels(expected) > 0)
+    let before = culling.cut.frames[culling.cut.current].used
+    let active = culling.buckets.count
+    let first  = renderer.clusterPages.chunks.count
+    Swag.require(active > 0)
+
+    // Model chunks held by other meshes, which the camera has no way to draw.
+    for _ in OtherChunks
+    {
+        let buffer     = expect gpu.createBuffer({size: 64, usage: .Storage | .Index}, [])
+        let descriptor = expect gpu.createBufferDescriptor(buffer, 0, 0)
+        renderer.clusterPages.chunks.add({words: buffer, storage: descriptor, pages: 1})
+    }
+
+    let previousLimit = gpu.features().maxStorageBufferBytes
+    Gpu.Diagnostics.setStorageBufferLimit(device, Math.min(previousLimit, 1024_u64 * 1024))
+    defer Gpu.Diagnostics.setStorageBufferLimit(device, previousLimit)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let image = expect Prism.readTarget(gpu, target)
+    let after = culling.cut.frames[culling.cut.current].used
+    Console.printf("cluster chunks: % camera buckets in % pool chunks, % to % bytes with % foreign chunks\n",
+                   culling.buckets.count, first, before * #sizeof(u32), after * #sizeof(u32), OtherChunks)
+    Swag.require(culling.buckets.count == active)
+    Swag.require(after == before + OtherChunks * (1 + GpuClusterCut.MeshTaskWords))
+    Swag.require(image.pixels.toSlice() == expected.pixels.toSlice())
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // A box of six dense faces whose back faces are culled, cut on the GPU from its instance's seeds:
 // a narrow field keeps the finest visible cut cheaper than the full flat faces. The normal
 // cones reject the back-facing clusters

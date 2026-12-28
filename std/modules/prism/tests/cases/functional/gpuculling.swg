@@ -912,6 +912,37 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     Swag.require(cut.output() == output and device.bufferDescs.count == created)
 }
 
+// The chunk counts used by the camera follow page publication, relocation and retirement.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var tables: ClusterCutTables
+    defer tables.release(gpu)
+    var dag: MeshClusterDag
+    dag.groups.add({childCount: 3})
+    dag.clusters.add([{source: MeshPageCook.NoGroup, indexCount: 3, resident: true, place: {chunk: 0}},
+                      {source: MeshPageCook.NoGroup, indexCount: 3, resident: true, place: {chunk: 2}},
+                      {source: MeshPageCook.NoGroup, indexCount: 3, resident: false, place: {chunk: 2}}])
+    let dags: [2] *const MeshClusterDag = [ref dag, ref dag]
+    expect tables.build(gpu, dags)
+    var placements: Array!{ClusterPlacement}
+    tables.setPageResidency(0, ref dag, ref placements)
+    tables.setPageResidency(1, ref dag, ref placements)
+    Swag.require(tables.chunkPages[0].toSlice() == [1_u32, 0, 1])
+
+    dag.clusters[0].place.chunk = 1
+    dag.clusters[1].resident    = false
+    dag.clusters[2].resident    = true
+    tables.setPageResidency(0, ref dag, ref placements)
+    Swag.require(tables.chunkPages[0].toSlice() == [0_u32, 1, 1])
+    Swag.require(tables.chunkPages[1].toSlice() == [1_u32, 0, 1])
+
+    dag.clusters[2].resident = false
+    tables.setPageResidency(0, ref dag, ref placements)
+    Swag.require(tables.chunkPages[0].toSlice() == [0_u32, 1])
+}
+
 // A decision between the clusters and the classic level of a draw belongs to its instance, and leaves once nothing asks for it.
 #test
 {

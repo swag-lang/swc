@@ -182,6 +182,10 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   against 829,304. `integration/clusterpages.swg` decodes the same pages on the CPU device and
   Vulkan. Sharing vertices between the clusters of a page does not arise while each cluster is
   its own resource.
+- Outcome: Camera cluster buckets reserve indirect commands and slots for the resident pages
+  of their mesh in each chunk. The gate can further bound the reservation. In a native waves
+  replay with 16 unrelated chunks, the cut uses 259,136 bytes instead of 30,197,576 and draws
+  the same pixels. Unrelated chunks add only their bucket table entries and counters.
 - Next: weigh retention against the budget instead of a fixed plan count, and keep the children
   out of view of a refined group only within reach of the camera's motion. Measure
   chunk compression on resources of one cluster, compact pool chunks when merged draws split,
@@ -197,7 +201,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   dropped, and reads back one word per cluster of every mesh each frame; read back only the
   meshes a view cut, and move the classic-level measure of the draws the cut only measures. Cut
   shadow casters and deformed instances on the GPU, test clusters against the depth pyramid, and
-  bound bucket capacity, which today reserves every cluster of every view for each chunk. Count
+  bound shadow bucket capacity per chunk, as for the camera buckets. Count
   GPU cluster draws in the frame statistics, which see only the CPU's. Measure the visibility-buffer resolve, mesh shaders where available, and compute
   rasterization for subpixel triangles against the current forward passes (std.prism.materials.003).
 - Outcome: with `RenderSettings.gpuCulling` (off by default) the draw table keeps a GPU copy of

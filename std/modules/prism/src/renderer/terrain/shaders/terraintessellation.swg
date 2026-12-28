@@ -187,6 +187,24 @@ private func terrainGridVertex(push: TerrainTessellationPush, x, z, dense: u32)-
             height = detail[index] * push.amount
             dx     = (detail[index + 1] - detail[index - 1]) * push.amount
             dz     = (detail[index + side] - detail[index - side]) * push.amount
+
+            // The border fade keeps the geometry on the source edge. Its ramp
+            // does not belong to the material slope used for shading.
+            if push.materialTable != 0 and terrainEdgeQuarters(x, z, dense, push.factor) < 4 + 4 / push.factor
+            {
+                let fade = terrainEdgeWeight(x, z, dense, push.factor)
+                if fade > 0
+                {
+                    let relief = height / fade
+                    dx -= relief * (terrainEdgeWeight(x + 1, z, dense, push.factor) - terrainEdgeWeight(x - 1, z, dense, push.factor))
+                    dz -= relief * (terrainEdgeWeight(x, z + 1, dense, push.factor) - terrainEdgeWeight(x, z - 1, dense, push.factor))
+                }
+                else
+                {
+                    dx = 0
+                    dz = 0
+                }
+            }
         }
         else
         {

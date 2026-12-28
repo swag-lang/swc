@@ -157,6 +157,14 @@ func tessellatedTestTile(amount: f32, materialHeight = false, factor = 4_u32, or
     Swag.require(Math.abs(raised.vertices[center].position.y - base.vertices[center].position.y - 0.2 * (128.0 / 255)) < 1e-4)
     Swag.require(raised.vertices[4].position == base.vertices[4].position)
     Swag.require(raised.vertices[81].position == base.vertices[81].position)
+
+    // The constant height texture adds no material slope, even where the
+    // displaced surface ramps back to its original border.
+    for vertex, index in base.vertices
+    {
+        Swag.require((raised.vertices[index].normal - vertex.normal).length() < 1e-5,
+                     "the height fade introduces an artificial shading slope")
+    }
 }
 
 // The generated patch starts on the source triangles, including the saddle's

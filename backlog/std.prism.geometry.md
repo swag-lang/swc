@@ -1101,6 +1101,15 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   checks camera coverage and the depth atlas at grazing incidence with a constant
   height map. Check for a visible grid with nonuniform material heights and through
   the transition.
+- Evidence: the height fade added an artificial slope to layered terrain normals near
+  every tile border. The vertex pass now subtracts that contribution from shading.
+  In a four-by-four tile scene lit by a low sun, the flat, constant-height control
+  shifts from 14.35 red levels of mean error against the unrefined image to zero
+  in the central crop. The terrain seam and anchor tests retain their coverage and
+  displacement checks. At 960 × 540 on lavapipe with shadow maps disabled, 64 timed
+  moving frames per variant measured 50.43 to 49.95 ms median GPU time. The near
+  frames with active patches in a separate approach and retreat took 52.85 to
+  53.26 ms median elapsed time through queue completion.
 - Done when: no uncovered pixels or persistent edge bands exceed measured interior variation.
   If bands reproduce, share border samples between compatible neighbours and retain a safe
   blend to coarser or unavailable neighbours. Repeat with the camera below a ridge.

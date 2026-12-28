@@ -77,3 +77,114 @@ impl IRenderPass for ReadHostBuffer
     requireError(try graph.execute(gpu, recorders), message: "the producer ticket of 'foreign upload' names no usable submission on this device")
     Swag.require(graph.tickets.isEmpty())
 }
+
+const HostTextureFragment = #run testStage("sampleHostTexture", """
+    struct HostTexturePush
+    {
+        texture, sampler: u32
+    }
+
+    #[Swag.Shader.Fragment]
+    func sampleHostTexture(push: HostTexturePush)->F32x4
+    {
+        let base = sampleTexture(push.texture, push.sampler, [0.5, 0.5], 0)
+        let mip  = sampleTexture(push.texture, push.sampler, [0.5, 0.5], 1)
+        return [base.x, mip.y, 0, 1]
+    }
+    """)
+
+struct SampleHostTexture
+{
+    texture:  TextureHandle
+    ready:    SubmitTicket
+    pipeline: PipelineHandle
+    entries:  [2] u32
+}
+
+impl IRenderOverlay for SampleHostTexture
+{
+    mtd impl declare(_: IDevice, _: *const OverlayContext, graph: *OverlayGraph) fail
+    {
+        let input = graph.importTextureAfter("host texture", .texture, .ready, .CopyDest)
+        let pass  = graph.addScreenDraw("sample host texture", me)
+        graph.sample(pass, input)
+    }
+
+    mtd impl release(_: IDevice) {}
+}
+
+impl IOverlayRecorder for SampleHostTexture
+{
+    mtd impl record(commands: *CommandList)
+    {
+        commands.setPipeline(.pipeline)
+        commands.setPushConstants(.entries)
+        commands.draw(3)
+    }
+}
+
+// Transfer writes two mips and releases them to a graphics screen overlay, which samples
+// one channel from each mip. The renderer handles the producer ticket without a host wait.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let texels: [20] u8 = [255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255]
+    let source = expect gpu.createBuffer({size: texels.count, usage: .CopySource, memory: .Upload}, texels)
+    defer gpu.destroyBuffer(source)
+    let texture = expect gpu.createTexture({width: 2, height: 2, format: .Rgba8, levels: 2}, [])
+    defer gpu.destroyTexture(texture)
+    let sampled = expect gpu.createTextureDescriptor(texture)
+    defer gpu.destroyDescriptor(sampled)
+    let sampler = expect gpu.createSampler({magFilter: .Nearest, minFilter: .Nearest, mipFilter: .Nearest})
+    defer gpu.destroySampler(sampler)
+    let samplerEntry = expect gpu.createSamplerDescriptor(sampler)
+    defer gpu.destroyDescriptor(samplerEntry)
+    let target = expect gpu.createTarget({width: 16, height: 12})
+    defer gpu.destroyTarget(target)
+    let pipeline = expect gpu.createPipeline({shaders: {CoverScreenSwag, HostTextureFragment, name: "test.sampleHostTexture"},
+                                              cullMode: .None, depthTest: false, depthWrite: false, pushConstantBytes: 8,
+                                              attachments: {color: .Rgba8, samples: 1}})
+    defer gpu.destroyPipeline(pipeline)
+
+    var renderer = studioRenderer(gpu)
+    var scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    var toCopy = Barrier.ofTexture(texture, .ShaderRead, .CopyDest)
+    var waits: Array!{SubmitTicket}
+    if gpu.features().transferQueue
+    {
+        toCopy.toQueue = .Transfer
+        var ownership: CommandList
+        ownership.barrier(toCopy)
+        let lists: [1] *const CommandList = [ref ownership]
+        waits.add(expect gpu.submit({queue: .Graphics, lists: lists}))
+    }
+
+    var copy: CommandList
+    copy.barrier(Barrier.ofBuffer(source, .AnyRead, .CopySource))
+    copy.barrier(toCopy)
+    copy.copyBufferToTexture(source, 0, {texture})
+    copy.copyBufferToTexture(source, 16, {texture, level: 1})
+    var release = Barrier.ofTexture(texture, .CopyDest, .CopyDest)
+    release.fromQueue = .Transfer
+    release.toQueue   = .Graphics
+    copy.barrier(release)
+    let lists: [1] *const CommandList = [ref copy]
+    let ready = expect gpu.submit({queue: .Transfer, lists: lists, waits: waits.toSlice()})
+
+    var overlay = SampleHostTexture{texture, ready, pipeline, [sampled.index, samplerEntry.index]}
+    let overlays: [1] IRenderOverlay = [ref overlay]
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let image = expect Prism.readTarget(gpu, target)
+    Swag.require(image.pixelColor(8, 6).argb == Pixel.Argb.Yellow)
+    Swag.require(device.stats().stateMismatches == 0)
+    Swag.require(device.stats().validationMessages == 0)
+}

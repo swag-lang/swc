@@ -702,3 +702,74 @@ impl IRenderPass for TextureDrawPass
     requireError(try graph.execute(gpu, single), message: "the producer ticket of 'future upload' names no usable submission on this device")
     Swag.require(device.batches.count == beforeInvalid)
 }
+
+struct TextureReadOverlay
+{
+}
+
+impl IOverlayRecorder for TextureReadOverlay
+{
+    mtd impl record(_: *CommandList) {}
+}
+
+// A screen draw waits on its sampled texture and acquires all its subresources. The
+// preceding graphics work can be submitted while the texture upload stays incomplete.
+#test
+{
+    var device: RecordingDevice
+    device.holdQueues = true
+    let gpu: IDevice = ref device
+    let texture = expect gpu.createTexture({width: 4, height: 4, levels: 3}, [])
+    defer gpu.destroyTexture(texture)
+    let target = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(target)
+    var release = Barrier.ofTexture(texture, .CopyDest, .CopyDest)
+    release.fromQueue = .Transfer
+    release.toQueue   = .Graphics
+    var producer: CommandList
+    producer.barrier(Barrier.ofTexture(texture, .ShaderRead, .CopyDest))
+    producer.barrier(release)
+    let lists: [1] *const CommandList = [ref producer]
+    let ready = expect gpu.submit({queue: .Transfer, lists: lists})
+
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.begin()
+    var overlayRecorders: Array!{OverlayRecorder}
+    var outputDraws, screenDraws: OverlayLatePasses
+    var overlay = OverlayGraph{graph: ref graph, recorders: ref overlayRecorders, output: ref outputDraws, screen: ref screenDraws}
+    let input = overlay.importTextureAfter("host texture", texture, ready, .CopyDest)
+    let duplicate = overlay.importTextureAfter("same texture", texture, ready, .CopyDest)
+    Swag.require(input.id.id == duplicate.id.id)
+    let result = graph.importTarget("result", target)
+    let prefix = graph.addPass("independent prefix")
+    graph.write(prefix, result)
+    var recorder: BarrierPass
+    var recorders: Array!{IRenderPass}
+    recorders.add(ref recorder)
+    var sample: TextureReadOverlay
+    let pass = overlay.addScreenDraw("sample host texture", ref sample)
+    overlay.sample(pass, duplicate)
+    screenDraws.declare(ref graph, result, ref recorders)
+
+    expect graph.execute(gpu, recorders.toSlice())
+    Swag.require(device.batches.count == 3 and device.waited == 0)
+    Swag.require(device.batches[1].waits.isEmpty())
+    let waits = device.batches[2].waits.toSlice()
+    Swag.require(waits.count == 1 and waits[0].queue == .Transfer and waits[0].value == ready.value)
+    let barriers = graph.barriersBefore({2})
+    let acquire = barriers[0]
+    Swag.require(acquire.resource == .Texture and acquire.texture.id == texture.id)
+    Swag.require(acquire.fromQueue == .Transfer and acquire.toQueue == .Graphics)
+    Swag.require(acquire.before == .CopyDest and acquire.after == .CopyDest)
+    Swag.require(acquire.level == 0 and acquire.levelCount == 0 and acquire.face == 0 and acquire.faceCount == 0)
+
+    var transitioned = false
+    for barrier in barriers[1 until barriers.count] where barrier.texture.id == texture.id
+    {
+        Swag.require(not barrier.isQueueTransfer() and barrier.before == .CopyDest and barrier.after == .ShaderRead)
+        transitioned = true
+    }
+
+    Swag.require(transitioned, "the texture did not transition to shader-readable")
+}

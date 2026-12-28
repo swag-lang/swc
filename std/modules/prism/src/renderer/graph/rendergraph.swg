@@ -118,7 +118,7 @@ struct GraphResourceEntry
     bufferDesc:   BufferDesc             // Description of a transient buffer.
     physical:     TargetHandle           // Target used this frame: the imported one, or one of the pool.
     buffer:       BufferHandle           // Buffer used this frame: the imported one, or one of the pool.
-    producerTicket: SubmitTicket         // Host work that leaves this buffer available to graphics.
+    producerTicket: SubmitTicket         // Host work that leaves this resource available to graphics.
     texture:      TextureHandle          // Texture used this frame: the imported one, one of the pool, or an image of a history.
     structure:    AccelerationStructureHandle     // Imported acceleration structure.
     imported:     bool                   // Whether the resource belongs to the caller and outlives the frame.
@@ -612,8 +612,7 @@ impl RenderGraph
                     let original = ref .resources[known.value - 1]
                     let current  = original.producerTicket
                     let incoming = resource.producerTicket
-                    let sameTicket = current.value == incoming.value and
-                                     (not current.isValid() or (current.queue == incoming.queue and current.sameDevice(incoming)))
+                    let sameTicket = current == incoming
                     if original.importState != resource.importState or original.imported != resource.imported or not sameTicket
                     {
                         .badImport   = known.value
@@ -662,11 +661,12 @@ impl RenderGraph
     //
     // It is how persistent data that passes update in place, such as the irradiance atlas of
     // probes or a cache of radiance, enters the graph: the passes that write it always run.
-    mtd importTexture(name: string, texture: TextureHandle, state: ResourceState)->GraphResource
+    mtd importTexture(name: string, texture: TextureHandle, state: ResourceState, ready: SubmitTicket = {})->GraphResource
         where ends .resources
         where ends .imports
     {
-        return .importResource(texture.id, {name: name, kind: .Texture, texture: texture, imported: true, written: true, importState: state})
+        return .importResource(texture.id, {name: name, kind: .Texture, texture: texture, imported: true, written: true,
+                                           importState: state, producerTicket: ready.isValid() ? ready : SubmitTicket{}})
     }
 
     // Declares the caller's acceleration structure, which enters and leaves the frame in `state`.

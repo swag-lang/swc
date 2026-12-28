@@ -36,6 +36,12 @@ impl SubmitTicket
     // Reports whether the ticket names submitted work.
     mtd const isValid()->bool => .value != 0
 
+    // Compares queue, value and issuer. Zero tickets all compare equal. A backend can
+    // use tickets without an issuer, whose equality compares only their queue and value.
+    // Use [[Gpu.ISubmissionTicketValidation]] to check that a device issued a ticket.
+    mtd const opEquals(other: SubmitTicket)->bool
+        => .value == other.value and (not .value or (.queue == other.queue and .issuer == other.issuer))
+
     // Reports whether both tickets name work from the same device lifetime.
     mtd const sameDevice(other: SubmitTicket)->bool
         => .isValid() and other.isValid() and .issuer != 0 and .issuer == other.issuer

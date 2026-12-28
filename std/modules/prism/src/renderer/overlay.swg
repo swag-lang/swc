@@ -42,8 +42,8 @@ impl OverlayContext
 //
 // Overlays are what a caller adds to a frame without the renderer knowing what they are: editor
 // grids, gizmos, debug geometry. Each overlay declares its own passes in the frame's render graph
-// through an [[Prism.OverlayGraph]], with the buffers they read and write, so that the graph
-// orders them, places their barriers and records them in parallel with the other passes. A
+// through an [[Prism.OverlayGraph]], with the textures they sample and the buffers they read or
+// write. The graph orders them, places their barriers and records them in parallel with the other passes. A
 // [[Prism.Renderer]] declares them after the forward pass, overlay after overlay in the order
 // given.
 //
@@ -84,8 +84,7 @@ interface IRenderOverlay
 //
 // Passes are recorded by parallel jobs: `record` may run on a worker thread at the same time as
 // the other passes of the frame, so it reads what `declare` prepared and writes only `commands`.
-// The graph has recorded the barriers of the buffers the pass declared before it: the pass records
-// none for them.
+// The graph has already recorded the barriers for the resources the pass declared.
 interface IOverlayRecorder
 {
     // Records the pass into `commands`. A draw pass records with its target already open.
@@ -103,6 +102,12 @@ struct OverlayPass
 
 // Names a buffer an overlay declared in an [[Prism.OverlayGraph]].
 struct OverlayBuffer
+{
+    id: GraphResource
+}
+
+// Names a sampled texture an overlay declared in an [[Prism.OverlayGraph]].
+struct OverlayTexture
 {
     id: GraphResource
 }
@@ -156,6 +161,24 @@ impl OverlayGraph
         where ends any RenderGraph.imports
     {
         return {.graph.importBuffer(name, buffer, state, ready)}
+    }
+
+    // Declares the caller's sampled color `texture`. Every mip and layer enters and leaves
+    // the frame in `state`. Repeated declarations share the same state and ticket.
+    //
+    // A producer on another queue must release the whole texture to graphics, with `state`
+    // on both sides of the release barrier. The first live graphics use waits on `ready`
+    // and acquires the texture before sampling. A zero ticket describes a texture already
+    // available on the first consuming queue. A backend without
+    // [[Gpu.ISubmissionTicketValidation]] accepts tickets it already reports complete.
+    //
+    // Keep the texture and its sampled descriptors alive until the frame's last use.
+    // Declare each pass's access with [[Prism.OverlayGraph.sample]].
+    mtd importTextureAfter(name: string, texture: TextureHandle, ready: SubmitTicket, state: ResourceState = .ShaderRead)->OverlayTexture
+        where ends any RenderGraph.resources
+        where ends any RenderGraph.imports
+    {
+        return {.graph.importTexture(name, texture, state, ready)}
     }
 
     // Declares a pass that draws into the scene color, tested against its depth, with `recorder`.
@@ -219,21 +242,33 @@ impl OverlayGraph
         case .UniformRead:      graphUsage = .UniformRead
         }
 
+        .useResource(pass, buffer.id, graphUsage)
+    }
+
+    // Declares that `pass`, the last pass declared, samples `texture`. Bind the caller's
+    // sampled descriptor when recording the pass.
+    mtd sample(pass: OverlayPass, texture: OverlayTexture)
+    {
+        .useResource(pass, texture.id, .Sampled)
+    }
+
+    private mtd useResource(pass: OverlayPass, resource: GraphResource, usage: GraphUsage)
+    {
         if pass.screen
         {
             Swag.assert(pass.screen == .screen.draws.count, "declare the accesses of a screen draw right after the pass")
-            .screen.uses.add({buffer.id, graphUsage})
+            .screen.uses.add({resource, usage})
             .screen.draws.backPtr().useCount += 1
         }
         else if pass.output
         {
             Swag.assert(pass.output == .output.draws.count, "declare the accesses of an output draw right after the pass")
-            .output.uses.add({buffer.id, graphUsage})
+            .output.uses.add({resource, usage})
             .output.draws.backPtr().useCount += 1
         }
         else
         {
-            .graph.use(pass.id, buffer.id, graphUsage)
+            .graph.use(pass.id, resource, usage)
         }
     }
 }

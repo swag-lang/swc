@@ -70,8 +70,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   usage, queue ownership and completion tickets. Exercise a host transfer into a buffer,
   a Prism acceleration build, a compute reader and a host overwrite on the next frame.
   Repeat with depth and color on different schedules and independent mips.
-- Evidence: The graph still takes the first consuming queue as the initial queue for resources
-  that have no declared producer. External textures and return ownership need explicit handoffs.
+- Evidence: The graph takes the first consuming queue as the initial queue for resources
+  that have no declared producer. Returning ownership to the host and importing independent
+  image subresources still need explicit handoffs.
 - Progress: Within one execution, repeated imports of a physical handle share the same state and
   queue dependencies. Conflicting state or lifetime declarations fail before submission. A
   recording-device regression checks that a compute write reaches the graphics reader through
@@ -83,7 +84,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   buffer to graphics. The first live graphics reader waits on that ticket and acquires the
   buffer. A recording-device check holds the transfer queue and verifies that the preceding
   graphics batch has no wait. Vulkan copies the uploaded words back and rejects a foreign
-  ticket before submission. Distinct hardware families and handoff back to the host remain open.
+  ticket before submission. OverlayGraph.importTextureAfter and sample carry the same producer
+  dependency for the whole texture. The Vulkan overlay samples two independently uploaded mips.
+  The recording device verifies a whole-texture acquire, the transition to shader read and
+  independent submission before that wait. Repeated imports also agree on tickets issued by
+  portable backends without a device identifier.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global

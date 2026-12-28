@@ -2,6 +2,20 @@
 
 using Core
 
+internal func kernelFiltersAlpha(values: [..] const s32)->bool
+{
+    if values[1] <= 0
+    {
+        return false
+    }
+
+    for weight in values[2 to] where weight < 0
+    {
+        return false
+    }
+    return true
+}
+
 impl Image
 {
     // Predefined convolution kernels for [[Pixel.Image.applyKernel]].
@@ -65,15 +79,7 @@ impl Image
         }
 
         let kernelValues = cast([..] const s32, kernel)
-        var filterAlpha  = .pixelFormat.hasAlpha() and kernelValues[1] > 0
-        for index in kernelValues.count - 2
-        {
-            if kernelValues[index + 2] < 0
-            {
-                filterAlpha = false
-                break
-            }
-        }
+        let filterAlpha  = .pixelFormat.hasAlpha() and kernelFiltersAlpha(kernelValues)
 
         if not .hasStraightByteColors() or filterAlpha
         {

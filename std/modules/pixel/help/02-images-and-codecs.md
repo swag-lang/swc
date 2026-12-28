@@ -34,6 +34,13 @@ for each color channel. These operations share the native byte rounding and pres
 Their packed GPU path preserves unselected bytes and uses the eager implementation's
 format-specific rounding for channel means.
 
+[[Pixel.Image.applyKernel]] and [[Pixel.Image.withKernelApplied]] support the predefined
+3-by-3 and 5-by-5 kernels on straight RGBA8 and BGRA8. Both repeat the nearest pixel at the
+border and preserve the center alpha. On the GPU, signed and unnormalized kernels match
+the CPU exactly. Nonnegative normalized kernels weight colors by source alpha and stay
+within one color sample unit of the CPU. A fully transparent neighborhood preserves
+the center color.
+
 [[Pixel.Image.lightness]] accepts the placement for straight RGBA8 and BGRA8 and uses the
 same signed byte offset as the CPU. [[Pixel.Image.grayscale]] supports full conversion
 and fractional blends for those formats with the same byte weights and rounding as the CPU.

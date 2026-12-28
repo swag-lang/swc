@@ -1,5 +1,7 @@
 #global private
 
+using Core
+
 private func runKernel(shader: *const Swag.ShaderCode, values: [..] u32, first: u32) fail
 {
     Swag.require(shader.constantSize == 12 and shader.hasResourceInfo and shader.resources.count == 1)
@@ -244,4 +246,100 @@ private func runVolume(shader: *const Swag.ShaderCode, values: [..] u32, width, 
     {
         Swag.require(value == expected[i])
     }
+}
+
+private func runFloatTransform(shader: *const Swag.Shader.Code, values: [..] f32, source: [..] const f32,
+                               first: u32, scalar: f32) fail
+{
+    let device = try CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(device)
+    try parallelFloatTransformOn(device, shader, values, source, first, scalar)
+}
+
+#[Swag.StrictFloat, Swag.NoInline]
+private func strictProduct(left, right: f32)->f32 => left * right
+
+#[Swag.StrictFloat, Swag.NoInline]
+private func strictProductPlusOne(left, right: f32)->f32
+{
+    let product = left * right
+    return product + 1.0_f32
+}
+
+#test
+{
+    Swag.registerParallelFloatTransformProvider(ref runFloatTransform)
+    defer Swag.registerParallelFloatTransformProvider(ref parallelFloatTransformHardware)
+
+    var input:  [76] f32
+    var output: [79] f32
+    let bits = [0x0080_0000_u32, 0x8000_0000, 0x3F80_0001, 0xBF80_0001, 0x4000_0001]
+    for index in input.count
+    {
+        input[index] = cast #bit(f32, bits[index % bits.count])
+    }
+    let before = input
+    for ref value in output
+    {
+        deref value = 99
+    }
+
+    expect parallel for #gpu |const input, ref output| i in 7 until 72
+    {
+        output[i] = input[i] * 0.5_f32
+    }
+    for value, index in output
+    {
+        let expected = index >= 7 and index < 72 ? strictProduct(input[index], 0.5) : 99_f32
+        Swag.require(cast #bit(u32, value) == cast #bit(u32, expected))
+    }
+
+    let scale = cast #bit(f32, 0x3F7F_FFFE_u32)
+    expect parallel for #gpu |const input, ref output, scale| i in 7 until 72
+    {
+        let product = input[i] * scale
+        output[i] = product + 1.0
+    }
+
+    for value, index in output
+    {
+        let expected = index >= 7 and index < 72 ? strictProductPlusOne(input[index], scale) : 99_f32
+        Swag.require(cast #bit(u32, value) == cast #bit(u32, expected))
+    }
+    // A fused multiply-add would leave a nonzero result at index eight.
+    Swag.require(cast #bit(u32, output[8]) == 0)
+    for value, index in input
+    {
+        Swag.require(cast #bit(u32, value) == cast #bit(u32, before[index]))
+    }
+}
+
+private func runFloatWithoutDenorm(shader: *const Swag.Shader.Code, values: [..] f32, source: [..] const f32,
+                                   first: u32, scalar: f32) fail
+{
+    let device = try CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(device)
+    device.caps.float32DenormPreserve = false
+    try parallelFloatTransformOn(device, shader, values, source, first, scalar)
+}
+
+#test
+{
+    Swag.registerParallelFloatTransformProvider(ref runFloatWithoutDenorm)
+    defer Swag.registerParallelFloatTransformProvider(ref parallelFloatTransformHardware)
+
+    let input: [3] f32 = [3, 5, 7]
+    var output: [3] f32 = [90, 91, 92]
+    var rejected = false
+    catch parallel for #gpu |const input, ref output| i in 3
+    {
+        output[i] = input[i] * 0.5_f32
+    }
+    as error
+    {
+        Swag.require(error is Errors.BadParameterError)
+        Swag.require(Errors.message(error) == "The shader requires float32 denormal preservation")
+        rejected = true
+    }
+    Swag.require(rejected and output[0] == 90 and output[1] == 91 and output[2] == 92)
 }

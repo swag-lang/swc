@@ -303,6 +303,51 @@ for the whole range of 'u32' values that the parameter can carry.
 }
 
 /**
+# Transforming Floating-Point Values
+
+For a numeric range, '#gpu' also accepts two fixed arrays of 'f32' and
+one optional 'f32' captured by value. Read 'input[i]' and write 'output[i]'.
+Use addition, multiplication, floating-point literals and simple 'let'
+bindings. For a literal binding, write 'let bias = 1.0_f32' or
+'let bias: f32 = 1.0'. The arrays follow the same bounds and overlap
+rules as the integer transform.
+
+The device rounds each operation separately to nearest with ties to even.
+It must preserve subnormals, signed zeros, infinities and NaNs. A device
+missing any of these controls rejects the shader. The sign and payload
+of a NaN result can differ. Use '#[Swag.StrictFloat]' on the surrounding
+function to keep the same operation order in native code.
+*/
+#[Swag.StrictFloat]
+private func checkFloatTransform()
+{
+    var input: [3] f32 = [1.0, 3.0, 5.0]
+    var output: [3] f32
+    let scale = 0.5_f32
+    catch parallel for #gpu |const input, ref output, scale| i in 3
+    {
+        let product = input[i] * scale
+        output[i] = product + 1.0
+    }
+    as error
+    {
+        Swag.require(error is Swag.ParallelComputeUnavailable)
+        parallel for #cpu |const input, ref output, scale| i in 3
+        {
+            let product = input[i] * scale
+            output[i] = product + 1.0
+        }
+    }
+
+    Swag.require(output[0] == 1.5 and output[2] == 3.5)
+}
+
+#test
+{
+    checkFloatTransform()
+}
+
+/**
 # Capturing the Surrounding Scope
 
 'ref name' captures the variable itself, so the body reads and writes the

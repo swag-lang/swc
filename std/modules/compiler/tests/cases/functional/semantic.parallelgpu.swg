@@ -510,3 +510,110 @@
             """
     expectMessages(source, expected)
 }
+
+#test
+{
+    let source =
+        #raw """
+            #global #[Swag.StrictFloat]
+            var calls: u32
+            func provider(shader: *const Swag.ShaderCode, values: [..] f32, source: [..] const f32, first: u32, scalar: f32) fail
+            {
+                calls += 1
+                Swag.require(shader.hasResourceInfo and shader.resources.count == 2)
+                Swag.require(values.count == source.count and source[0] == -2.0)
+                if shader.constantSize == 20
+                {
+                    let words = shader.words
+                    var modes, rounded: u32
+                    var at = 5_u64
+                    while at < words.count
+                    {
+                        let opcode = words[at] & 0xFFFF
+                        let length = words[at] >> 16
+                        if opcode == 16 and length == 4 and words[at + 3] == 32
+                        {
+                            switch words[at + 2]
+                            {
+                            case 4459: modes |= 1
+                            case 4461: modes |= 2
+                            case 4462: modes |= 4
+                            }
+                        }
+                        if opcode == 71 and length == 3 and words[at + 2] == 42 { rounded += 1 }
+                        at += length
+                    }
+                    Swag.require(modes == 7 and rounded == 2)
+                }
+                Swag.print(shader.constantSize, " ", first, " ", values.count, " ", cast #bit (u32, scalar), "\n")
+            }
+            #main
+            {
+                var a, input: [72] f32
+                input[2] = -2.0
+                let scale = 2.0_f32
+                expect parallel for #gpu |ref a, const input| i in 0 { a[i] = input[i] }
+                catch parallel for #gpu |ref a, const input| i in 1 { a[i] = input[i] + 1.0 }
+                as error { Swag.require(error is Swag.ParallelComputeUnavailable); Swag.print("unavailable\n") }
+                Swag.registerParallelFloatTransformProvider(ref provider)
+                expect parallel for #gpu |const input, ref a| i in 2 until 67 { a[i] = input[i] * 0.5_f32 }
+                expect parallel for #gpu |scale, ref a, const input| i in 2 to 66
+                {
+                    let v = input[i]
+                    let product: f32 = v * scale
+                    a[i] = product + 1.0
+                }
+                catch parallel for #gpu |ref a, const src = a| i in 1 { a[i] = src[i] }
+                as error { Swag.require(error is Swag.ParallelComputeRangeError); Swag.print("overlap\n") }
+                Swag.require(calls == 2)
+            }
+            """
+    expectOutput(source, "unavailable\n16 2 65 0\n20 2 65 1073741824\noverlap\n")
+}
+
+#test
+{
+    let source =
+        #raw """
+            #global #[Swag.StrictFloat]
+            #main
+            {
+                var input, output: [4] f32
+                input[1] = cast #bit (f32, 0xBF800001_u32)
+                let scale = cast #bit (f32, 0x3F7FFFFE_u32)
+                parallel for #cpu |ref output, const input, scale| i in 4
+                {
+                    let v = input[i] * scale
+                    output[i] = v + 1.0
+                }
+
+                Swag.print(cast #bit (u32, output[1]), "\n")
+            }
+            """
+    expectOutput(source, "0\n")
+}
+
+#test
+{
+    let source =
+        #raw """
+            #main
+            {
+                var a, input: [8] f32
+                expect parallel for #gpu |ref a| i in 8 { a[i] = 2.0 }
+                expect parallel for #gpu |ref a, const input| i in 8 { a[i] = input[i] / 2.0 }
+                expect parallel for #gpu |ref a, const input| i in 8 { a[i] = input[i % 4] }
+                expect parallel for #gpu |ref a, const input| i in 8 { let n = 1.0; a[i] = input[i] + cast(f32, n) }
+                expect parallel for #gpu |ref a, const input| i in 8 { a[i] = Swag.sqrt(input[i]) }
+            }
+            """
+    let expected =
+        """
+            4:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' f32 array, one 'const' f32 input and optionally one f32 value
+            5:67 sema_err_parallel_gpu: 'parallel for #gpu' needs f32 input elements, scalar values, addition or multiplication
+            6:67 sema_err_parallel_gpu: 'parallel for #gpu' needs an access to the captured input at the loop index
+            7:68 sema_err_parallel_gpu: 'parallel for #gpu' needs an '_f32' suffix or a 'f32' annotation for a literal binding
+            8:72 sema_err_parallel_gpu: 'parallel for #gpu' needs f32 input elements, scalar values, addition or multiplication
+            """
+    expectMessages(source, expected)
+}

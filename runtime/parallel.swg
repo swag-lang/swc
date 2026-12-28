@@ -1649,13 +1649,13 @@ internal func __parallelKernel(kernel: *const ShaderCode, values: [..] u32, begi
     try provider(kernel, values[begin until past], cast(u32, begin))
 }
 
-// Both views cover the same number of u32 elements, checked to fit the device index.
-private func checkParallelTransform(read: [..] const u32, write: [..] u32) fail
+// Both views cover the same number of elements, checked to fit the device index.
+private func checkParallelTransform!{T}(read: [..] const T, write: [..] T) fail
 {
     let readAddress  = cast(u64, read.buffer)
     let writeAddress = cast(u64, write.buffer)
     let distance = readAddress <= writeAddress ? writeAddress - readAddress : readAddress - writeAddress
-    if distance < read.count * #sizeof(u32)
+    if distance < read.count * #sizeof(T)
     {
         fail ParallelComputeRangeError{"The parallel compute input and output ranges overlap"}
     }
@@ -1689,6 +1689,43 @@ internal func __parallelTransform(kernel: *const ShaderCode, values: [..] u32, s
 
     g_ParallelComputeLock.lock()
     let provider = g_ParallelTransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, write, read, cast(u32, begin), scalar)
+}
+
+private alias ParallelFloatTransformProvider = func(*const ShaderCode, [..] f32, [..] const f32, u32, f32) fail
+private var g_ParallelFloatTransformProvider: maybe ParallelFloatTransformProvider
+
+// Registers the optional synchronous provider for a strict f32 kernel with separate arrays.
+#[Swag.NoDoc]
+public func registerParallelFloatTransformProvider(provider: ParallelFloatTransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelFloatTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelFloatTransform(kernel: *const ShaderCode, values: [..] f32, source: [..] const f32,
+                                       begin, end: u64, inclusive: bool, scalar: f32) fail
+{
+    let past = try parallelComputeEnd(Swag.min(values.count, source.count), begin, end, inclusive)
+    if past == begin
+    {
+        return
+    }
+
+    let read = source[begin until past]
+    let write = values[begin until past]
+    try checkParallelTransform(read, write)
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelFloatTransformProvider
     g_ParallelComputeLock.unlock()
     if not provider
     {

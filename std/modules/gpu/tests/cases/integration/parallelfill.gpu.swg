@@ -284,3 +284,72 @@ private func runValidatedExtreme(source: [..] const u32, isMax: bool)->u32 fail
         Swag.require(value == before[index])
     }
 }
+
+private var floatValidationDevice: maybe *VulkanDevice
+
+private func runValidatedFloatTransform(shader: *const Swag.Shader.Code, values: [..] f32, source: [..] const f32,
+                                        first: u32, scalar: f32) fail
+{
+    try parallelFloatTransformOn(unwrap floatValidationDevice, shader, values, source, first, scalar)
+}
+
+#[Swag.TestTag("integration.compute.parallel.hardware")]
+#test
+{
+    let device = expect VulkanDevice.open({requireHardwareCompute: true, validation: true})
+    defer VulkanDevice.close(device)
+    floatValidationDevice = device
+    defer floatValidationDevice = null
+    Swag.registerParallelFloatTransformProvider(ref runValidatedFloatTransform)
+    defer Swag.registerParallelFloatTransformProvider(ref parallelFloatTransformHardware)
+
+    var input:  [77] f32
+    var output: [79] f32
+    for index in input.count
+    {
+        input[index] = cast(f32, index + 1)
+    }
+    for ref value in output
+    {
+        deref value = 99
+    }
+
+    let scale = 0.5_f32
+    var rejected: Swag.Error
+    catch parallel for #gpu |const input, ref output, scale| i in 3 until 72
+    {
+        output[i] = input[i] * scale
+    }
+    as error
+    {
+        rejected.capture(error)
+    }
+
+    let features = cast(IDevice, device).features()
+    let strict = features.float32DenormPreserve and features.float32SignedZeroInfNanPreserve and features.float32Rte
+    if strict
+    {
+        Swag.require(rejected.isEmpty())
+        Core.Console.printf("strict_float32=verified device=\"%\"\n", features.name)
+    }
+    else
+    {
+        Swag.require(rejected.value() is Core.Errors.BadParameterError)
+        let expected = not features.float32DenormPreserve ? "The shader requires float32 denormal preservation" :
+                       not features.float32SignedZeroInfNanPreserve ? "The shader requires float32 signed zero, infinity and NaN preservation" :
+                       "The shader requires float32 round-to-nearest-even"
+        Swag.require(Core.Errors.message(rejected.value()) == expected)
+        Core.Console.printf("strict_float32=rejected device=\"%\" reason=\"%\"\n", features.name, expected)
+    }
+
+    for value, index in output
+    {
+        let expected = strict and index >= 3 and index < 72 ? cast(f32, index + 1) * 0.5 : 99_f32
+        Swag.require(value == expected)
+    }
+    for value, index in input
+    {
+        Swag.require(value == cast(f32, index + 1))
+    }
+    Swag.require(device.stats().validationMessages == 0)
+}

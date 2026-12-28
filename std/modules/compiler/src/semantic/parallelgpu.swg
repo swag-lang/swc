@@ -11,7 +11,7 @@ private struct RangeCapture
     name:  NameId
 }
 
-private func matchRangeCaptures(body: *Body, lambda: NodeId, captured: [..] const Operand, target, source, scalar: *RangeCapture)->bool
+private func matchRangeCaptures(body: *Body, lambda: NodeId, captured: [..] const Operand, target, source, scalar: *RangeCapture, element = Native.U32)->bool
 {
     let tree     = body.tree()
     let captures = tree.childList(lambda, Slot.ClosureExpr.Captures)
@@ -29,7 +29,7 @@ private func matchRangeCaptures(body: *Body, lambda: NodeId, captured: [..] cons
         // A value capture was already detached by readCapture. In particular, do not
         // lower an initializer such as mask = nextMask() a second time on the host.
         if tree.node(capture).flags == 0 and
-           value.type == Native.U32 and
+           value.type == element and
            scalar.name == 0 and
            (tree.kindOf(node) == .Identifier or aliasToken != NoToken)
         {
@@ -41,7 +41,7 @@ private func matchRangeCaptures(body: *Body, lambda: NodeId, captured: [..] cons
         if tree.kindOf(node) != .Identifier or
            value.kind != .Place or
            body.typeOf(value.type).kind != .Array or
-           body.typeOf(value.type).element != Native.U32
+           body.typeOf(value.type).element != element
         {
             return false
         }
@@ -134,7 +134,20 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         break
     }
 
-    let valid  = reduction != .Invalid or matchRangeCaptures(body, lambda, captured, ref target, ref source, ref scalar)
+    // Every capture of a floating transform has the same element type, in any order.
+    let floating = not grid and
+                   reduction == .Invalid and
+                   captured.count != 0 and
+                   (captured[0].type == Native.F32 or
+                    (body.typeOf(captured[0].type).kind == .Array and body.typeOf(captured[0].type).element == Native.F32))
+    let element = floating ? Native.F32 : Native.U32
+    let valid   = reduction != .Invalid or matchRangeCaptures(body, lambda, captured, ref target, ref source, ref scalar, element)
+    if floating and (not valid or source.name == 0)
+    {
+        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' f32 array, one 'const' f32 input and optionally one f32 value"})
+        return
+    }
+
     let volume = depth != NoValue
     if volume and (not valid or source.name != 0)
     {
@@ -191,7 +204,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
                     not grid and
                     source.name == 0 and
                     matchFill(body, statements[0], iteration, ref base, ref factor)
-    let values = convert(body, target.value, program.types.sliceOf(Native.U32), target.node)
+    let values = convert(body, target.value, program.types.sliceOf(element), target.node)
     if values.isError()
     {
         return
@@ -199,7 +212,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
 
     discard loadContext(program)
     let transform  = source.name != 0
-    let rangeEntry = affine ? "__parallelFill" : transform ? "__parallelTransform" : "__parallelKernel"
+    let rangeEntry = floating ? "__parallelFloatTransform" : affine ? "__parallelFill" : transform ? "__parallelTransform" : "__parallelKernel"
     let gridEntry  = transform ? "__parallelGridTransform" : "__parallelGridKernel"
     let entry      = volume ? "__parallelVolumeKernel" : grid ? gridEntry : rangeEntry
     let symbol     = program.find(runtimeScope(program), program.names.intern(entry))
@@ -220,7 +233,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
 
     let expression = tree.child(statements[statements.count - 1], Slot.AssignStmt.Right)
     let bindings   = statements[until statements.count - 1]
-    let shader     = rangeKernel(body, expression, bindings, target.name, iteration, body.typeOf(target.value.type).count, source.name, scalar.name, grid, volume)
+    let shader     = rangeKernel(body, expression, bindings, target.name, iteration, body.typeOf(target.value.type).count, source.name, scalar.name, grid, volume, floating)
     if shader.isError()
     {
         return
@@ -228,13 +241,13 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
 
     if transform
     {
-        let input = convert(body, source.value, program.types.sliceOf(Native.U32, .Const), source.node)
+        let input = convert(body, source.value, program.types.sliceOf(element, .Const), source.node)
         if input.isError()
         {
             return
         }
 
-        let argument = scalar.name == 0 ? Operand.constant(Native.U32, 0) : scalar.value
+        let argument = scalar.name == 0 ? Operand.constant(element, 0) : scalar.value
         if grid
         {
             let columns = Operand.value(Native.U32, width)
@@ -443,19 +456,29 @@ private func coefficient(body: *Body, node: NodeId, value: *Operand)->bool
 
 // Generate a real shader entry point over the runtime's sliced output view. The extra lanes
 // of the final workgroup never compute an address or run the user's arithmetic.
-private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId, target, index: NameId, count: u64, source, scalar: NameId, grid, volume: bool)->Operand
+private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId, target, index: NameId, count: u64, source, scalar: NameId, grid, volume, floating: bool)->Operand
 {
     var module = IrModule{arch: .SpirV}
     let device = ref module.device
     device.layouts.add(IrLayout{kind: .Scalar, type: .I32, size: 4})
     let words     = scalar != 0 ? 5_u32 : (source != 0 or volume) ? 4_u32 : 3_u32
     let rangePush = scalar != 0 ? "ParallelTransformScalarPush" : source != 0 ? "ParallelTransformPush" : "ParallelKernelPush"
+    let floatPush = scalar != 0 ? "ParallelFloatTransformScalarPush" : "ParallelFloatTransformPush"
     let gridPush  = scalar != 0 ? "ParallelGridTransformScalarPush" : source != 0 ? "ParallelGridTransformPush" : "ParallelGridPush"
-    device.layouts.add(IrLayout{kind: .Structure, size: words * 4, count: words, name: volume ? "ParallelVolumePush" : grid ? gridPush : rangePush})
+    device.layouts.add(IrLayout{kind: .Structure, size: words * 4, count: words, name: floating ? floatPush : volume ? "ParallelVolumePush" : grid ? gridPush : rangePush})
+
+    // Descriptor indices and range bounds remain integer words in both layouts.
+    let element = floating ? IrType.F32 : IrType.I32
+    let layout  = floating ? 2_u32 : 0_u32
+    if floating
+    {
+        device.layouts.add(IrLayout{kind: .Scalar, type: .F32, size: 4})
+    }
+
     device.members.add(IrLayoutMember{"values", 0, 0})
     device.members.add(IrLayoutMember{grid ? "width" : "count", 4, 0})
     device.members.add(IrLayoutMember{grid ? "height" : "first", 8, 0})
-    device.resources.add(IrResource{kind: .Buffer, set: 0, binding: 2, layout: 0})
+    device.resources.add(IrResource{kind: .Buffer, set: 0, binding: 2, layout: layout})
     if volume
     {
         device.members.add(IrLayoutMember{"depth", 12, 0})
@@ -464,15 +487,15 @@ private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId,
     if source != 0
     {
         device.members.add(IrLayoutMember{"source", 12, 0})
-        device.resources.add(IrResource{kind: .ReadBuffer, set: 0, binding: 2, layout: 0})
+        device.resources.add(IrResource{kind: .ReadBuffer, set: 0, binding: 2, layout: layout})
     }
 
     if scalar != 0
     {
-        device.members.add(IrLayoutMember{"scalar", 16, 0})
+        device.members.add(IrLayoutMember{"scalar", 16, layout})
     }
 
-    var shader = IrShader{stage: .Compute, workgroup: [64, 1, 1]}
+    var shader = IrShader{stage: .Compute, workgroup: [64, 1, 1], strictFloat32: floating}
     if volume
     {
         shader.workgroup = [4, 4, 4]
@@ -488,7 +511,8 @@ private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId,
     var builder: FunctionBuilder
     builder.start(Format.toString("__parallel_%_%_%", body.unit, node, body.program.shaderCode.count), .Void)
     let push = builder.newValue(.I64)
-    builder.target.paramCount = 1
+    builder.target.paramCount    = 1
+    builder.target.isStrictFloat = floating
     let ids = builder.newValue(.I32x3)
     builder.emit({op: .Compute, type: .I32x3, dst: ids, a: NoValue, detail: cast(u8, IrDeviceCall.GlobalInvocationId)})
     let x = builder.newValue(.I32)
@@ -501,7 +525,8 @@ private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId,
 
     let last   = Math.min(count == 0 ? 0_u64 : count - 1, cast(u64, Swag.U32.Max))
     var inputs = KernelInputs{index, NoValue, last, source}
-    let upper  = builder.load(.I32, push, 8)
+    inputs.floating = floating
+    let upper = builder.load(.I32, push, 8)
     if grid
     {
         // Guard each axis before flattening so an extra column can never reach the next row.
@@ -538,13 +563,13 @@ private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId,
     if source != 0
     {
         let address = elementAddress(ref builder, push, offset, 1, 12)
-        inputs.value = builder.load(.I32, address)
+        inputs.value = builder.load(element, address)
     }
 
     if scalar != 0
     {
         inputs.scalar    = scalar
-        inputs.parameter = builder.load(.I32, push, 16)
+        inputs.parameter = builder.load(element, push, 16)
     }
 
     for binding in bindings
@@ -567,7 +592,7 @@ private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId,
     }
 
     let output = elementAddress(ref builder, push, offset, 0, 0)
-    builder.store(.I32, output, 0, computed.value)
+    builder.store(element, output, 0, computed.value)
     builder.begin(done)
     builder.leave()
     builder.finish()
@@ -597,10 +622,11 @@ private struct KernelInputs
     x:         IrValue = NoValue
     y:         IrValue = NoValue
     z:         IrValue = NoValue
+    floating:  bool
     locals:    HashTable!{NameId, KernelValue}
 }
 
-// A typed u32 computation, with a conservative upper bound for every legal iteration.
+// A typed scalar computation. For u32, limit bounds the value over all legal iterations.
 // A literal can be combined with the index or a computation that depends on it.
 private struct KernelValue
 {
@@ -622,11 +648,12 @@ private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId,
         return false
     }
 
-    let type = tree.child(node, Slot.SingleVarDecl.Type)
-    let init = tree.child(node, Slot.SingleVarDecl.Init)
-    if init == 0 or (type != 0 and (tree.kindOf(type) != .BuiltinType or body.operatorOf(type) != .TypeU32))
+    let type       = tree.child(node, Slot.SingleVarDecl.Type)
+    let init       = tree.child(node, Slot.SingleVarDecl.Init)
+    let scalarType = inputs.floating ? TokenKind.TypeF32 : TokenKind.TypeU32
+    if init == 0 or (type != 0 and (tree.kindOf(type) != .BuiltinType or body.operatorOf(type) != scalarType))
     {
-        discard refuseKernel(body, node, "an initialized 'let' binding of type u32")
+        discard refuseKernel(body, node, inputs.floating ? "an initialized 'let' binding of type f32" : "an initialized 'let' binding of type u32")
         return false
     }
 
@@ -647,12 +674,11 @@ private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId,
         return false
     }
 
-    // An unsuffixed integer on its own would infer a signed host type. Every other
-    // accepted expression is u32 or references a local whose type was checked here.
+    // An unsuffixed literal on its own can infer a different host type.
     let kind = tree.kindOf(insideParens(tree, init))
     if type == 0 and value.literal and kind != .SuffixLiteral and kind != .Identifier
     {
-        discard refuseKernel(body, init, "a '_u32' suffix or a 'u32' annotation for a literal binding")
+        discard refuseKernel(body, init, inputs.floating ? "an '_f32' suffix or a 'f32' annotation for a literal binding" : "a '_u32' suffix or a 'u32' annotation for a literal binding")
         return false
     }
 
@@ -669,7 +695,30 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
     }
 
     var literal: Operand
-    if coefficient(body, node, ref literal)
+    if inputs.floating
+    {
+        var number = node
+        if tree.kindOf(node) == .SuffixLiteral
+        {
+            let suffix = tree.child(node, Slot.SuffixLiteral.Suffix)
+            if tree.kindOf(suffix) != .BuiltinType or body.operatorOf(suffix) != .TypeF32
+            {
+                return refuseKernel(body, node, "an f32 literal")
+            }
+
+            number = tree.child(node, Slot.SuffixLiteral.Literal)
+        }
+
+        if tree.kindOf(number) == .FloatLiteral
+        {
+            var value: f64
+            if parseFloat(body.program.tokenText(body.unit, tree.node(number).token), ref value)
+            {
+                return {builder.constant(.F32, narrowBits(value)), 0, true}
+            }
+        }
+    }
+    else if coefficient(body, node, ref literal)
     {
         return {builder.constant(.I32, literal.bits), literal.bits, true}
     }
@@ -679,7 +728,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         return kernelValue(body, builder, tree.child(node, Slot.ParenExpr.Value), inputs, depth + 1)
     }
 
-    if tree.kindOf(node) == .CastExpr and tree.node(node).modifiers == 0
+    if not inputs.floating and tree.kindOf(node) == .CastExpr and tree.node(node).modifiers == 0
     {
         let type = tree.child(node, Slot.CastExpr.Type)
         if tree.kindOf(type) == .BuiltinType and
@@ -736,6 +785,14 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
     }
 
     let modifiers = tree.node(node).modifiers
+    if inputs.floating and
+       (tree.kindOf(node) != .BinaryExpr or
+        modifiers != 0 or
+        (body.operatorOf(node) != .SymPlus and body.operatorOf(node) != .SymAsterisk))
+    {
+        return refuseKernel(body, node, "f32 input elements, scalar values, addition or multiplication")
+    }
+
     if tree.kindOf(node) != .BinaryExpr or (modifiers != 0 and modifiers != NodeModifier.Wrap)
     {
         return refuseKernel(body, node, "a u32 literal, the loop index cast to u32 or a supported arithmetic expression")
@@ -756,6 +813,12 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
     if a.literal and b.literal
     {
         return refuseKernel(body, node, "a single literal for a constant subexpression")
+    }
+
+    if inputs.floating
+    {
+        let op = body.operatorOf(node) == .SymPlus ? IrOp.AddF : IrOp.MulF
+        return {builder.compute(op, .F32, a.value, b.value, imm: RoundedFloat)}
     }
 
     // The host checked the operations and the runtime checks that the absolute index

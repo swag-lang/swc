@@ -248,9 +248,15 @@ impl TerrainStreaming
         if not changes.isEmpty()
         {
             .cells.prepareGridRebase()
+            var moved = false
             for change in changes
             {
-                change.stream.applyGridOrigin(change.origin, change.width)
+                moved = change.stream.applyGridOrigin(change.origin, change.width) or moved
+            }
+
+            if moved
+            {
+                (unwrap .cells.world).notePlacementChange(depthChanged: true)
             }
         }
 

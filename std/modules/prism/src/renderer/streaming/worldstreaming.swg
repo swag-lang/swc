@@ -453,7 +453,10 @@ impl WorldStreaming
         if not .matchesGridOrigin(origin, cellSize)
         {
             .prepareGridRebase()
-            .applyGridOrigin(origin, cellSize)
+            if .applyGridOrigin(origin, cellSize)
+            {
+                (unwrap .world).notePlacementChange(depthChanged: true)
+            }
         }
     }
 
@@ -472,13 +475,14 @@ impl WorldStreaming
         }
     }
 
-    // Applies a preflighted grid change after the renderer has joined its frame jobs.
-    internal mtd applyGridOrigin(origin: WorldCell, cellSize: u32)
+    // Applies a preflighted grid change and reports whether any placement moved.
+    internal mtd applyGridOrigin(origin: WorldCell, cellSize: u32)->bool
     {
         .origin   = origin
         .cellSize = cellSize
         let world = unwrap .world
         world.setWindOrigin(cast(f64, origin.x) * cellSize, cast(f64, origin.z) * cellSize)
+        var changed = false
         for ref id, cell in .cells
         {
             discard deref id
@@ -494,11 +498,10 @@ impl WorldStreaming
             }
 
             let offset = cell.offset(origin, cellSize)
-            for instance, index in cell.instances where world.contains(instance)
-            {
-                world.setTransform(instance, cell.placements[index].translated(offset))
-            }
+            changed = world.moveStreamPlacements(cell.placements.toSlice(), cell.instances.toSlice(), offset) or changed
         }
+
+        return changed
     }
 
     // Prefetches placements relative to the lower X and Z boundaries of a grid cell.

@@ -852,6 +852,19 @@ internal impl RenderWorld
         .notePlacementChange()
     }
 
+    // Moves live members of a streamed cell to their authored placements at the new offset.
+    // The caller publishes the placement revision after moving all affected cells.
+    mtd moveStreamPlacements(placements: [..] const StreamCellPlacement, handles: [..] const InstanceHandle, offset: Vector3)->bool
+    {
+        var changed = false
+        for instance, index in handles where .contains(instance)
+        {
+            changed = .moveIfChanged(instance.slot, placements[index].translated(offset)) or changed
+        }
+
+        return changed
+    }
+
     // Computes placement data without adding an instance, for a cell prepared over several frames.
     mtd const prepareStreamPlacement(placement: *const StreamCellPlacement, offset: Vector3)->PreparedStreamPlacement
     {

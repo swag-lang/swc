@@ -557,6 +557,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   table at 10k, 100k and 1M placements.
 - Evidence: setGridOrigin revisits visible grid placements. Full draw and culling rows represent
   about 168 MiB per million slots before extra copies.
+- Progress: A shared rebase publishes one placement and depth revision after moving the cells.
+  The change journal still carries each moved slot in order. Across 63 warm replays per variant,
+  the CPU median falls from 1.29 to 1.22 ms at 10k, 13.16 to 12.38 ms at 100k, and 135.39 to
+  124.89 ms at one million placements. The million-placement p95 stays around 190 ms.
 - Done when: Compare against an identical camera path without rebasing. Report p50/p95/p99 and
   worst shift, bytes, shader indirections and preparation work. Preserve handles, in-flight
   readers and resident pages. Confirm a static caster remains static after shifting.

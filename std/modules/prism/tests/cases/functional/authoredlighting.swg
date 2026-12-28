@@ -44,6 +44,32 @@ func checkAtlas(image: *const Pixel.Image)
     Swag.require(right.g > 70 and right.r < 5 and right.b < 5)
 }
 
+// A constant blue irradiance volume around both placements and their atlas islands.
+func blueBakedVolume()->BakedLightVolume
+{
+    var result: #returntype
+    with ref result
+    {
+        .bounds    = {min: {-3, -2, -1}, max: {3, 2, 1}}
+        .gridSize  = [1, 1, 1]
+        .brickSize = 1
+        .atlasSize = [2, 2, 2]
+        .indirection.add([0_u8, 0, 0, 1])
+        for 8
+        {
+            .ambient.add([0_u8, 0, 0, 0x78])     // One in the blue channel of packed R11G11B10.
+        }
+
+        for ref layer in .coefficients
+        {
+            layer.resize(32)
+            Slice.fill(layer.toSlice(), 128)
+        }
+    }
+
+    return result
+}
+
 #test
 {
     var rig = expect GoldenRig.open(checked: true)
@@ -84,6 +110,11 @@ func checkAtlas(image: *const Pixel.Image)
     let left   = absent.pixelColor(18, 20)
     let right  = absent.pixelColor(46, 20)
     Swag.require(left.r > 70 and left.g > 70 and right.r > 70 and right.g > 70)
+
+    rig.renderer.setImageStreamingActive(1, true)
+    drawViewUntil(rig.renderer, ref world, Camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().drawable == 1)
+    let restored = expect rig.frame(ref world, Camera, Width, Height)
+    checkAtlas(ref restored)
 }
 
 #test
@@ -138,6 +169,7 @@ func checkAtlas(image: *const Pixel.Image)
     defer rig.close()
     let folder = CookDirectory.create("prism-lightmap-streaming")
     var scene  = paintedPlacements()
+    scene.bakedLightVolume = blueBakedVolume()
     let path   = folder.file("atlas.png")
     let bytes  = expect scene.images[0].encode(".png")
     expect File.writeAllBytes(path, bytes)
@@ -156,8 +188,15 @@ func checkAtlas(image: *const Pixel.Image)
 
     rig.renderer.setImageStreamingActive(0, false)
     let absent = expect rig.frame(ref world, Camera, Width, Height)
-    Swag.require(absent.pixelColor(18, 20).r < 5 and absent.pixelColor(46, 20).g < 5)
+    let left   = absent.pixelColor(18, 20)
+    let right  = absent.pixelColor(46, 20)
+    Swag.require(left.r < 5 and right.g < 5 and left.b > 40 and right.b > 40)
     Swag.require(rig.renderer.imageStreamingStats().resident == 0)
+
+    rig.renderer.setImageStreamingActive(0, true)
+    drawViewUntil(rig.renderer, ref world, Camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().drawable == 1)
+    let restored = expect rig.frame(ref world, Camera, Width, Height)
+    Swag.require(restored.pixels.toSlice() == image.pixels.toSlice())
 }
 
 #test
@@ -231,24 +270,7 @@ func traceAtlas(push: AtlasTracePush)
     defer rig.close()
     var scene = paintedPlacements()
     scene.nodes[1].bakedIrradiance = NoBakedIrradiance
-    with ref scene.bakedLightVolume
-    {
-        .bounds    = {min: {-3, -2, -1}, max: {3, 2, 1}}
-        .gridSize  = [1, 1, 1]
-        .brickSize = 1
-        .atlasSize = [2, 2, 2]
-        .indirection.add([0_u8, 0, 0, 1])
-        for 8
-        {
-            .ambient.add([0_u8, 0, 0, 0x78])     // One in the blue channel of packed R11G11B10.
-        }
-
-        for ref layer in .coefficients
-        {
-            layer.resize(32)
-            Slice.fill(layer.toSlice(), 128)
-        }
-    }
+    scene.bakedLightVolume = blueBakedVolume()
 
     rig.renderer.settings.environmentIntensity      = 0
     rig.renderer.settings.screenSpace.enabled       = true
@@ -507,4 +529,9 @@ func lookupSphereCapture(push: CaptureLookupPush)
     let undirected = expect rig.frame(ref world, Camera, Width, Height)
     Swag.require(undirected.pixelColor(46, 20).g > cast(u32, green) + 22)
     Swag.require(rig.renderer.imageStreamingStats().resident == 0)
+
+    rig.renderer.setImageStreamingActive(1, true)
+    drawViewUntil(rig.renderer, ref world, Camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().drawable == 1)
+    let restored = expect rig.frame(ref world, Camera, Width, Height)
+    Swag.require(restored.pixels.toSlice() == streamed.pixels.toSlice())
 }

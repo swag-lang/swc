@@ -82,6 +82,91 @@ impl IRenderPass for NotedPass
     }
 }
 
+private enum ReplacementCase
+{
+    Complete
+    Partial
+    SamePassRead
+    Observed
+    ExportedHistory
+}
+
+private struct ReplacementPass
+{
+    output: GraphResource
+    scenario: ReplacementCase
+}
+
+impl IRenderPass for ReplacementPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        let output = graph.target(.output)
+        switch .scenario
+        {
+        case .Partial:      commands.beginRegionPass(output, {1, 1, 2, 2}, {0, 1, 0, 1})
+        case .SamePassRead: commands.resumePass(output)
+        default:           commands.beginPass(output, {0, 1, 0, 1})
+        }
+
+        commands.endPass()
+    }
+}
+
+// A full replacement kills the old producer chain only when no live use still needs it.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let display = expect gpu.createTarget({width: 4, height: 4, sampled: true})
+    defer gpu.destroyTarget(display)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+
+    for scenario in [ReplacementCase.Complete, .Partial, .SamePassRead, .Observed, .ExportedHistory]
+    {
+        graph.begin()
+        let output = graph.importTarget("display", display)
+        let input  = graph.createTarget("input to the old version", transient())
+        let history = graph.createHistory("history", {width: 4, height: 4, format: .Rgba8, storage: true, mipmaps: false})
+        let first = graph.addPass("prepare old version")
+        graph.write(first, input)
+        let old = graph.addPass("write old version")
+        graph.read(old, input)
+        graph.write(old, output)
+        if scenario == .ExportedHistory
+        {
+            graph.write(old, history.current)
+        }
+
+        let observe = graph.addPass("observe earlier output", scenario == .Observed ? .Barriers : .Graphics)
+        if scenario == .Observed
+        {
+            graph.read(observe, output)
+        }
+
+        let last = graph.addPass("show replacement")
+        graph.use(last, output, .ColorTarget, replaces: scenario != .Partial)
+        if scenario == .SamePassRead
+        {
+            graph.read(last, output)
+        }
+
+        var source = LoggedPass{input}
+        var previous = LoggedPass{output}
+        var diagnostic: NotedPass
+        var replacement = ReplacementPass{output, scenario}
+        let recorders: [4] IRenderPass = [ref source, ref previous, ref diagnostic, ref replacement]
+        expect graph.execute(gpu, recorders)
+        let retainsOld = scenario != .Complete
+        Swag.require(graph.isLive(first) == retainsOld and graph.isLive(old) == retainsOld)
+        Swag.require(source.recorded == retainsOld and previous.recorded == retainsOld)
+        Swag.require(graph.target(input).isValid() == retainsOld)
+        Swag.require(diagnostic.recorded == (scenario == .Observed))
+        Swag.require(graph.isLive(last))
+    }
+}
+
 // Writes independent records from each list of a split pass.
 struct RecordWriterPass
 {

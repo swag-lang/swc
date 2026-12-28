@@ -1337,7 +1337,7 @@ impl ScreenSpaceLighting
 
     // Declares the pass that shows `settings.debugView` over `display`, after the output pass;
     // returns the recorder to add, or null when the view shows nothing the frame computed.
-    mtd declareDebug(graph: *RenderGraph, settings: ScreenSpaceSettings, display: GraphResource, width, height: u32, exposure: f32)->maybe *ScreenDebugPass
+    mtd declareDebug(graph: *RenderGraph, settings: ScreenSpaceSettings, display: GraphResource, width, height: u32, exposure: f32, background: Vector4)->maybe *ScreenDebugPass
         where ends graph
     {
         var source = GraphResource{}
@@ -1378,7 +1378,7 @@ impl ScreenSpaceLighting
             return null
         }
 
-        .debugPass = ScreenDebugPass{pipeline: .debugPipeline, display: display, source: source, kind: kind, color: color}
+        .debugPass = ScreenDebugPass{pipeline: .debugPipeline, display: display, source: source, kind: kind, color: color, background: background}
         .debugPass.constants = Shading.DebugViewPush{mode: .diagnostics.isValid() ? 8 : cast(u32, settings.debugView) - 1,
                                                      nearest: .nearest.index,
                                                      exposure: exposure,
@@ -1386,8 +1386,7 @@ impl ScreenSpaceLighting
                                                      range: settings.motionRange}
         let pass = graph.addPass("screen-space debug view")
         graph.read(pass, source)
-        graph.read(pass, display)
-        graph.write(pass, display)
+        graph.use(pass, display, .ColorTarget, replaces: true)
         return ref .debugPass
     }
 }

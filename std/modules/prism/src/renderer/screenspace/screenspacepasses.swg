@@ -210,7 +210,8 @@ struct ScreenDebugPass
     source:    GraphResource
     kind:      ScreenBindingKind     // `Texture` for a history image, `Color` for a G-buffer image.
     color:     u32     // Color image of the G-buffer shown.
-    constants: Shading.DebugViewPush
+    background: Vector4
+    constants:  Shading.DebugViewPush
 }
 
 impl IRenderPass for ScreenDebugPass
@@ -219,7 +220,7 @@ impl IRenderPass for ScreenDebugPass
     {
         var constants = .constants
         constants.source = .kind == .Color ? graph.colorDescriptor(.source, .color).index : graph.textureDescriptor(.source).index
-        commands.resumePass(graph.target(.display))
+        commands.beginPass(graph.target(.display), .background)
         commands.setPipeline(.pipeline)
         commands.setPushConstants(constants)
         commands.draw(3)

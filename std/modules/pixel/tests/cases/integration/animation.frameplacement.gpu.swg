@@ -6,22 +6,29 @@
 {
     let device = expect Gpu.VulkanDevice.open({validation: not #hastag("Pixel.DisableVulkanValidation")})
     defer Gpu.VulkanDevice.close(device)
-    for extension in FrameReplacementFormats
+    for extension in FrameCompositionFormats
     {
-        let bytes = expect frameReplacementAnimationFixture(extension)
-        let name = extension == ".webp" ? "test.webp" : "test.apng"
-        expect checkFrameReplacementParity(name, bytes.toSlice(), device)
+        for repeatedOver in [false, true]
+        {
+            let bytes = expect frameCompositionAnimationFixture(extension, repeatedOver: repeatedOver)
+            let name = extension == ".webp" ? "test.webp" : "test.apng"
+            expect checkFrameCompositionParity(name, bytes.toSlice(), device, repeatedOver: repeatedOver)
+        }
     }
+    expect verifyAnimationAlphaGrid(device)
     Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
 }
 
 #[Swag.TestTag("integration.image.compute.hardware")]
 #test
 {
-    for extension in FrameReplacementFormats
+    for extension in FrameCompositionFormats
     {
-        let bytes = expect frameReplacementAnimationFixture(extension)
-        let name = extension == ".webp" ? "test.webp" : "test.apng"
-        expect checkFrameReplacementParity(name, bytes.toSlice())
+        for repeatedOver in [false, true]
+        {
+            let bytes = expect frameCompositionAnimationFixture(extension, repeatedOver: repeatedOver)
+            let name = extension == ".webp" ? "test.webp" : "test.apng"
+            expect checkFrameCompositionParity(name, bytes.toSlice(), repeatedOver: repeatedOver)
+        }
     }
 }

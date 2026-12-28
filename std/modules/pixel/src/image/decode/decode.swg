@@ -296,9 +296,10 @@ public struct DecodeOptions
         // Auto uses the CPU. Metadata and samples already in native order need no device.
         samplePlacement = Swag.ComputePlacement.Auto
 
-        // Selects the processor for APNG and WebP animation frame replacement in ImageReader.
-        // GPU replacement takes straight RGBA8 or BGRA8 into an RGBA8 canvas. Auto uses the CPU.
-        frameReplacePlacement = Swag.ComputePlacement.Auto
+        // Selects the processor for compositing APNG and WebP frame rectangles in ImageReader.
+        // GPU Replace takes straight RGBA8 or BGRA8 into RGBA8. Over takes straight RGBA8 into RGBA8.
+        // Auto uses the CPU.
+        frameCompositionPlacement = Swag.ComputePlacement.Auto
     }
 
     // A decoder leaves out a color profile that it cannot read, instead of failing.

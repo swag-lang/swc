@@ -1,13 +1,13 @@
 using Core, Core.Errors
 
-// One lazy device for the selected rectangle copies made by a read or replay.
-internal struct FrameReplacementDevice
+// One lazy device for the selected compositing operations made by a read or replay.
+internal struct FrameCompositionDevice
 {
     borrowed: maybe Gpu.IDevice
     owned:    maybe *Gpu.VulkanDevice
 }
 
-impl FrameReplacementDevice
+impl FrameCompositionDevice
 {
     mtd open()->Gpu.IDevice fail
         where waits
@@ -37,21 +37,24 @@ impl FrameReplacementDevice
 
 impl ImageReader
 {
-    mtd replaceFrameOnGpu(frame: ImageFrameInfo, source: *const Image, replacement: *FrameReplacementDevice) fail
+    mtd composeFrameOnGpu(frame: ImageFrameInfo, source: *const Image, composition: *FrameCompositionDevice) fail
         where ends .canvas.pixels
         where waits
     {
-        if .canvas.pixelFormat != .RGBA8 or .canvas.alphaMode != .Straight or source.alphaMode != .Straight or
-           (source.pixelFormat != .RGBA8 and source.pixelFormat != .BGRA8)
+        let over = frame.blend == .Over
+        let supported = source.pixelFormat == .RGBA8 or (not over and source.pixelFormat == .BGRA8)
+        if not supported or .canvas.pixelFormat != .RGBA8 or
+           .canvas.alphaMode != .Straight or source.alphaMode != .Straight
         {
-            fail ImageProcessingError{"GPU animation replacement needs straight RGBA8 or BGRA8 frames and an RGBA8 canvas"}
+            fail ImageProcessingError{"GPU animation composition needs straight RGBA8, or straight BGRA8 with Replace"}
         }
 
         try .canvas.checkPixelMapCompute()
         try source.checkPixelMapCompute()
         let bottom = .canvas.height - frame.y - frame.height
-        let device = try replacement.open()
-        var pixels = try .canvas.mixedByteGpu(source, frame.x, bottom, .Copy, device)
+        let device = try composition.open()
+        let mode = over ? Image.MixMode.SourceOver : .Copy
+        var pixels = try .canvas.mixedByteGpu(source, frame.x, bottom, mode, device)
         swap(ref .canvas.pixels, ref pixels.pixels)
     }
 }

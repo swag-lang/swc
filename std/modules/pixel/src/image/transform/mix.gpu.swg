@@ -13,31 +13,6 @@ private struct ByteMixPush
     sourceOver:       u32
 }
 
-private func overBytePixel(source, destination: u32)->u32
-{
-    let sourceAlpha = source >> 24
-    let fromSource  = sourceAlpha * 255
-    let fromDest    = (destination >> 24) * (255 - sourceAlpha)
-    let alpha       = fromSource + fromDest
-    if alpha == 0
-    {
-        return 0
-    }
-
-    // Every term uses the same denominator. Since 255 is odd, exact alpha
-    // quantization has no halfway cases.
-    var result = ((alpha + 127) / 255) << 24
-    for channel in 3_u32
-    {
-        let shift = channel * 8
-        let upper = (source >> shift) & 255
-        let lower = (destination >> shift) & 255
-        let sum   = upper * fromSource + lower * fromDest
-        result |= ((sum + alpha / 2) / alpha) << shift
-    }
-    return result
-}
-
 #[Swag.Shader.Compute(8, 8)]
 private func mixByteImages(push: ByteMixPush)
 {
@@ -66,7 +41,7 @@ private func mixByteImages(push: ByteMixPush)
     {
         source = (source & 0xFF00FF00_u32) | ((source & 255) << 16) | ((source >> 16) & 255)
     }
-    push.target[index] = push.sourceOver != 0 ? overBytePixel(source, destination) : source
+    push.target[index] = push.sourceOver != 0 ? blendRgba8Pixel(source, destination) : source
 }
 
 public impl Image

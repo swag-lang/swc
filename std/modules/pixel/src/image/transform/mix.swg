@@ -28,6 +28,41 @@ internal func clipImageMix(dstWidth, dstHeight, srcWidth, srcHeight, x, y: s32)-
             width: cast(s32, right - left), height: cast(s32, highRow - lowRow)}
 }
 
+#[Swag.Inline]
+private func blendRgba8Channel!{Shift: u32}(source, behind, sourceWeight, behindWeight, alpha: u32)->u32
+{
+    let sourceByte = (source >> Shift) & 255
+    let behindByte = (behind >> Shift) & 255
+    let numerator  = sourceByte * sourceWeight + behindByte * behindWeight
+    return ((numerator + alpha / 2) / alpha) << Shift
+}
+
+#[Swag.Inline]
+internal func blendRgba8Pixel(source, behind: u32)->u32
+{
+    let sourceAlpha = source >> 24
+    let behindAlpha = behind >> 24
+    if not sourceAlpha
+    {
+        return behindAlpha ? behind : 0
+    }
+
+    if sourceAlpha == 255 or not behindAlpha
+    {
+        return source
+    }
+
+    // The weights share a denominator of 255 squared. Cancel it for each color so
+    // exact half-byte values round up regardless of floating-point contraction.
+    let sourceWeight = sourceAlpha * 255
+    let behindWeight = behindAlpha * (255 - sourceAlpha)
+    let alpha        = sourceWeight + behindWeight
+    return blendRgba8Channel!{0}(source, behind, sourceWeight, behindWeight, alpha) |
+           blendRgba8Channel!{8}(source, behind, sourceWeight, behindWeight, alpha) |
+           blendRgba8Channel!{16}(source, behind, sourceWeight, behindWeight, alpha) |
+           (((alpha + 127) / 255) << 24)
+}
+
 impl Image
 {
     // Selects how source pixels are combined with a destination image.

@@ -185,24 +185,23 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
 
         let cpuDevice = expect Gpu.CpuDevice.open({checkShaders: true})
         defer Gpu.CpuDevice.close(cpuDevice)
-        for extension in FrameReplacementFormats
+        for extension in FrameCompositionFormats
         {
-            let buffer = expect frameReplacementAnimationFixture(extension)
+            let buffer = expect frameCompositionAnimationFixture(extension)
             let name = extension == ".webp" ? "test.webp" : "test.apng"
             var cpuReader = expect ImageReader.decode(name, buffer.toSlice())
-            var replacementReader = expect ImageReader.decode(name, buffer.toSlice(), {frameReplacePlacement: .Gpu})
+            var replacementReader = expect ImageReader.decode(name, buffer.toSlice(), {frameCompositionPlacement: .Gpu})
             let first = expect cpuReader.read(1)
-            let cached = expect replacementReader.readFrame(1, composeAnimation: true, replacementDevice: cpuDevice)
+            let cached = expect replacementReader.readFrame(1, composeAnimation: true, compositionDevice: cpuDevice)
             assertExpandedStorage(ref cached, ref first)
 
-            // Frame 2 composites on the host. The next replacement reaches
-            // hardware acquisition after its preceding disposal has run.
+            // The first Over reaches hardware acquisition after its preceding disposal.
             discard catch replacementReader.read(3) into codecFailure
             Swag.require(codecFailure.value() is Gpu.VulkanStartupError and replacementReader.lastIndex == -1)
             assertExpandedStorage(ref cached, ref first)
 
             let reference = expect cpuReader.read(3)
-            let retry = expect replacementReader.readFrame(3, composeAnimation: true, replacementDevice: cpuDevice)
+            let retry = expect replacementReader.readFrame(3, composeAnimation: true, compositionDevice: cpuDevice)
             assertExpandedStorage(ref retry, ref reference)
         }
 

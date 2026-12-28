@@ -44,18 +44,18 @@ program and read by the shader without padding added by hand.
 
 # The Code Of A Shader
 
-'Swag.shaderOf' gives the address of the 'Swag.ShaderCode' of a shader: the words of the
+'Swag.Shader.of' gives the address of the 'Swag.Shader.Code' of a shader: the words of the
 module, with what the program needs to start it. The words are known when the program runs,
-and not yet in the code that runs at compile time. An optional second argument names the
+and not yet in the code that runs at compile time. An optional type argument names the
 expected push constant type. The compiler checks the type even when another structure has
 the same size.
 */
 #test
 {
-    let code = Swag.shaderOf(scaleValues, ScalePush)
-    Swag.require(code == Swag.shaderOf(scaleValues))
+    let code: *const Swag.Shader.Code = Swag.Shader.of!{ScalePush}(scaleValues)
+    Swag.require(code == Swag.Shader.of(scaleValues))
     Swag.require(code.words[0] == 0x0723_0203)     // Every SPIR-V module starts with this number
-    Swag.require(code.stage == .Compute)
+    Swag.require(code.stage == Swag.Shader.Stage.Compute)
     Swag.require(code.workgroup[0] == 64 and code.workgroup[1] == 1)
     Swag.require(code.constantSize == #sizeof(ScalePush))
 }
@@ -284,9 +284,9 @@ func placeMesh(#[Swag.Shader.StageInput] vertex: MeshVertex)->DiscVarying
 
 #test
 {
-    Swag.require(Swag.shaderOf(placeDisc).stage == .Vertex)
-    Swag.require(Swag.shaderOf(paintDisc).stage == .Fragment)
-    Swag.require(Swag.shaderOf(placeMesh).constantSize == 0)
+    Swag.require(Swag.Shader.of(placeDisc).stage == .Vertex)
+    Swag.require(Swag.Shader.of(paintDisc).stage == .Fragment)
+    Swag.require(Swag.Shader.of(placeMesh).constantSize == 0)
 }
 
 /**
@@ -320,15 +320,15 @@ func paintPaper(varying: DiscVarying, push: DiscPush, #[Swag.Shader.Specialize] 
 
 #test
 {
-    Swag.require(Swag.shaderOf(paintPaper).specializationSize == #sizeof(PaperKey))
-    Swag.require(Swag.shaderOf(paintDisc).specializationSize == 0)
+    Swag.require(Swag.Shader.of(paintPaper).specializationSize == #sizeof(PaperKey))
+    Swag.require(Swag.Shader.of(paintDisc).specializationSize == 0)
 }
 
 /**
 # Generic Shaders
 
 What the program knows when it is built is a generic parameter instead. It must be a number, a
-boolean or a value of an enumeration. 'Swag.shaderOf' names the shader with its arguments, and
+boolean or a value of an enumeration. 'Swag.Shader.of' names the shader with its arguments, and
 makes one module for each list of them. A condition '#static if' then chooses the code, and
 even the declarations.
 */
@@ -356,8 +356,8 @@ func reduceValues!{IsSum: bool, Radius: u32}(push: ScalePush)
 
 #test
 {
-    let sum     = Swag.shaderOf(reduceValues!{true, 4})
-    let largest = Swag.shaderOf(reduceValues!{false, 4})
+    let sum     = Swag.Shader.of(reduceValues!{true, 4})
+    let largest = Swag.Shader.of(reduceValues!{false, 4})
     Swag.require(sum.name != largest.name and sum.workgroup[0] == 64)
 }
 
@@ -493,8 +493,8 @@ func buildBlade(push: BladePush, payload: *const BladeTasks, vertices: *[3] Disc
 
 #test
 {
-    Swag.require(Swag.shaderOf(launchBlades).stage == .Task)
-    Swag.require(Swag.shaderOf(buildBlade).stage == .Mesh)
+    Swag.require(Swag.Shader.of(launchBlades).stage == .Task)
+    Swag.require(Swag.Shader.of(buildBlade).stage == .Mesh)
 }
 
 /**

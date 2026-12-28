@@ -6,6 +6,26 @@
 // program.
 #global namespace Swag.Shader
 
+// The stage that starts a shader function.
+public alias Stage = Swag.ShaderStage
+
+// Compiled SPIR-V and the information the device needs to run it.
+public alias Code = Swag.ShaderCode
+
+// Returns the compiled code of a named shader, including a specialization of a generic entry.
+#[Swag.Macro]
+public func of(entry: #code)->*const Code
+{
+    return Swag.shaderOf(entry)
+}
+
+// Returns the compiled code of a named shader after checking the exact push constant type.
+#[Swag.Macro]
+public func of!{Push}(entry: #code)->*const Code
+{
+    return Swag.shaderOf(entry, Push)
+}
+
 // Runs a compute shader in workgroups of `x` by `y` by `z` invocations. Each shader stage compiles to SPIR-V.
 //
 // Its parameters are structures, each one there or not: what the previous stage gives, which [[Swag.Shader.StageInput]] or a

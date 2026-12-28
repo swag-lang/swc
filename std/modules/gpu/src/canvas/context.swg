@@ -336,12 +336,17 @@ impl Context
     // skips the cells outside.
     mtd dispatch!{T}(shader: *const Swag.ShaderCode, push: T, width: u32, height: u32 = 1, depth: u32 = 1) fail
     {
+        if width == 0 or height == 0 or depth == 0
+        {
+            return
+        }
+
+        let code = .codeOf(shader)
+        try checkComputeDispatch(code, #sizeof(T))
         let pipeline = try .pipelineOf({compute: shader})
         .endWindow()
         .order(.ShaderRead, .AnyRead, .ShaderWrite)
-        .commands.setPipeline(pipeline)
-        .commands.setPushConstants(push)
-        .commands.dispatchInvocations(.codeOf(shader), width, height, depth)
+        recordComputeDispatch(ref .commands, pipeline, code, push, width, height, depth)
         .order(.ShaderWrite, .ShaderWrite, .ShaderRead)
     }
 

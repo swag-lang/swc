@@ -4,13 +4,13 @@ using Core, Core.Errors
 
 #test
 {
-    for scale in [127_u32, 635, 889]
+    for scale in [127_u32, 635, 889, 1023]
     {
         for offset in scale * 2 + 1
         {
             let numerator = cast(s32, offset) - cast(s32, scale)
             let native = floatToHalf(cast(f32, numerator) / cast(f32, scale))
-            Swag.require(TextureBlocks.signedBcHalf(numerator, scale) == native)
+            Swag.require(TextureBlocks.normalizedSampleHalfBits(numerator, scale) == native)
         }
     }
 }
@@ -30,11 +30,11 @@ using Core, Core.Errors
     var target = expandTestImage(.RGBF16, .Straight, 7, 5)
     let reference = target
     var error: Swag.Error
-    catch TextureBlocks.decodeBcGpu(ref target, payload.toSlice()[until payload.count - 1], .BC5Signed, device) into error
+    catch TextureBlocks.decodeBlocksGpu(ref target, payload.toSlice()[until payload.count - 1], .BC5Signed, device) into error
     Swag.require(error.value() is InvalidFormatError)
     assertRearrangedImage(ref target, ref reference)
     error = {}
-    catch TextureBlocks.decodeBcGpu(ref target, payload.toSlice(), .BC4Signed, device) into error
+    catch TextureBlocks.decodeBlocksGpu(ref target, payload.toSlice(), .BC4Signed, device) into error
     Swag.require(error.value() is ImageProcessingError)
     assertRearrangedImage(ref target, ref reference)
 }

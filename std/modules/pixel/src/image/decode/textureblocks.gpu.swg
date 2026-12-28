@@ -136,13 +136,13 @@ private func decodeBcBlocks(push: BcDecodePush)
     }
 }
 
-internal func checkBcGpu(image: *const Image, sourceSize: u64, format: Format, footprint: Footprint = {})->u64 fail
+internal func checkBlockDecodeGpu(image: *const Image, sourceSize: u64, format: Format, footprint: Footprint = {})->u64 fail
 {
     if footprint.width != 4 or footprint.height != 4 or
        (format != .BC1 and format != .BC2 and format != .BC3 and format != .BC4 and format != .BC5 and
-        format != .BC4Signed and format != .BC5Signed)
+        not isSampleFormat(format))
     {
-        fail ImageProcessingError{"GPU block decoding supports BC1 through BC5"}
+        fail ImageProcessingError{"GPU block decoding supports BC1 through BC5 and EAC R11/RG11"}
     }
     if image.pixelFormat != decodedFormat(format) or image.width <= 0 or image.height <= 0 or image.byteCount > ImageMapStorageBytes
     {
@@ -158,12 +158,12 @@ internal func checkBcGpu(image: *const Image, sourceSize: u64, format: Format, f
     return size
 }
 
-internal func decodeBcGpu(image: *Image, source: [..] const u8, format: Format, device: Gpu.IDevice,
+internal func decodeBlocksGpu(image: *Image, source: [..] const u8, format: Format, device: Gpu.IDevice,
                           sourceTopDown = true, footprint: Footprint = {}) fail
     where lends image
     where waits
 {
-    let size = try checkBcGpu(image, source.count, format, footprint)
+    let size = try checkBlockDecodeGpu(image, source.count, format, footprint)
     if not image.isValid()
     {
         fail ImageProcessingError{"GPU block decoding needs allocated pixel storage"}
@@ -178,9 +178,9 @@ internal func decodeBcGpu(image: *Image, source: [..] const u8, format: Format, 
     var compute: Gpu.ComputeContext
     try compute.open(device)
     defer compute.close()
-    if format == .BC4Signed or format == .BC5Signed
+    if isSampleFormat(format)
     {
-        try decodeSignedBcGpu(ref compute, source[until size], image.pixels.toSlice(), width, height, words, topDown)
+        try decodeBlockSamplesGpu(ref compute, source[until size], image.pixels.toSlice(), format, width, height, words, topDown)
         return
     }
 
@@ -205,9 +205,9 @@ internal func decode(image: *Image, source: [..] const u8, format: Format, place
         return .Cpu
     }
 
-    discard try checkBcGpu(image, source.count, format, footprint)
+    discard try checkBlockDecodeGpu(image, source.count, format, footprint)
     let device = try Gpu.VulkanDevice.open({requireHardwareCompute: true})
     defer Gpu.VulkanDevice.close(device)
-    try decodeBcGpu(image, source, format, device, sourceTopDown, footprint)
+    try decodeBlocksGpu(image, source, format, device, sourceTopDown, footprint)
     return .Gpu
 }

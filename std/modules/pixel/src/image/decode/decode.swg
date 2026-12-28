@@ -273,8 +273,8 @@ public struct DecodeOptions
         // Selects the processor for converting DDS YUY2 and UYVY samples to RGB.
         yuvPlacement = Swag.ComputePlacement.Auto
 
-        // Selects the processor for expanding BC1 through BC5 DDS, KTX, KTX2 and PVR blocks.
-        // Signed BC4/BC5 keep the same half-float pixel format as native decoding.
+        // Selects the processor for expanding BC1 through BC5 or EAC R11/RG11 blocks from supported textures.
+        // Decoded channel formats and bits match native decoding.
         // Auto uses the CPU for block expansion. Metadata and compressed reads need no device.
         blockPlacement = Swag.ComputePlacement.Auto
 

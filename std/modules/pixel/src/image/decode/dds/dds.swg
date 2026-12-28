@@ -1051,7 +1051,7 @@ impl Decoder
         {
             if options.blockPlacement == .Gpu
             {
-                discard try TextureBlocks.checkBcGpu(ref result, blocks.length, blocks.format)
+                discard try TextureBlocks.checkBlockDecodeGpu(ref result, blocks.length, blocks.format)
             }
 
             result.allocPixels()

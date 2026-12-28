@@ -620,7 +620,7 @@ impl Decoder
         let blocks = ref parsed.blocks
         if options.blockPlacement == .Gpu
         {
-            discard try TextureBlocks.checkBcGpu(ref result, blocks.length, blocks.format, blocks.footprint)
+            discard try TextureBlocks.checkBlockDecodeGpu(ref result, blocks.length, blocks.format, blocks.footprint)
         }
 
         let stored = levelData.count ? levelData : buffer

@@ -140,7 +140,7 @@ internal impl Layout
 
         if .blocks != .None and options.blockPlacement == .Gpu
         {
-            discard try TextureBlocks.checkBcGpu(ref result, surface.length, .blocks, .footprint)
+            discard try TextureBlocks.checkBlockDecodeGpu(ref result, surface.length, .blocks, .footprint)
         }
 
         result.allocPixels()

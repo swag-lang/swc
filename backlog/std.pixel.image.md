@@ -446,8 +446,11 @@ ships; history lives in Git, not here.
   Signed BC4 and BC5 in DDS, KTX and KTX2 now expand to native-exact GrayF16/RGBF16 using
   integer interpolation and word packing. Tests cover every normalization ratio, both selector
   modes and row directions, clipped blocks and odd half-float tails under SoftGpu and Vulkan software.
-- Next: extend the shared 16-bit decoder to signed and unsigned EAC R11/RG11. Inventory the
-  remaining block formats, predictors, planar reconstruction, subsampling, transfer, color
+  The same kernel also expands signed and unsigned EAC R11/RG11 in KTX/KTX2 and unsigned EAC in
+  PVR. It shares the CPU modifier tables and integer UNORM conversion. SoftGpu and Vulkan software
+  check all modifier tables, multiplier values, column-major selectors, and odd word tails.
+- Next: extend exact shader expansion to ETC2 RGB, punch-through, and RGBA with EAC alpha. Inventory
+  the remaining block formats, predictors, planar reconstruction, subsampling, transfer, color
   conversion and compositing. Record physical-device evidence for each implemented stage.
 - Thread the caller’s Auto, Cpu or Gpu policy through internal image operations. Keep file access,
   container parsing, metadata and validation on the host. Distinguish those stages from actual pixel

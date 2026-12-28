@@ -92,7 +92,7 @@ func verifyBcPlacementDevice(device: Gpu.IDevice) fail
                 var reference = Image.create(width, height, .RGBA8)
                 var actual = Image.create(width, height, .RGBA8)
                 try TextureBlocks.decode(ref reference, payload.toSlice(), format, topDown)
-                try TextureBlocks.decodeBcGpu(ref actual, payload.toSlice(), format, device, topDown)
+                try TextureBlocks.decodeBlocksGpu(ref actual, payload.toSlice(), format, device, topDown)
                 Swag.require(Slice.equals(actual.pixels.toSlice(), reference.pixels.toSlice()))
             }
         }

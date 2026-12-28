@@ -17,15 +17,15 @@ using Core, Core.Errors
     let original = actual
     let payload = bcPlacementPayload(.BC3, 7, 5)
     var error: Swag.Error
-    catch TextureBlocks.decodeBcGpu(ref actual, payload.toSlice()[until payload.count - 1], .BC3, device) into error
+    catch TextureBlocks.decodeBlocksGpu(ref actual, payload.toSlice()[until payload.count - 1], .BC3, device) into error
     Swag.require(error.value() is InvalidFormatError)
     assertRearrangedImage(ref actual, ref original)
     error = {}
-    catch TextureBlocks.decodeBcGpu(ref actual, payload.toSlice(), .BC7, device) into error
+    catch TextureBlocks.decodeBlocksGpu(ref actual, payload.toSlice(), .BC7, device) into error
     Swag.require(error.value() is ImageProcessingError)
     assertRearrangedImage(ref actual, ref original)
     error = {}
-    catch TextureBlocks.decodeBcGpu(ref actual, payload.toSlice(), .BC3, device, footprint: {5, 5}) into error
+    catch TextureBlocks.decodeBlocksGpu(ref actual, payload.toSlice(), .BC3, device, footprint: {5, 5}) into error
     Swag.require(error.value() is ImageProcessingError)
     assertRearrangedImage(ref actual, ref original)
 }
@@ -65,7 +65,7 @@ using Core, Core.Errors
     var tooLarge: Image
     tooLarge.init(8192, 4097, .RGBA8)
     var error: Swag.Error
-    discard catch TextureBlocks.checkBcGpu(ref tooLarge, 0, .BC3) into error
+    discard catch TextureBlocks.checkBlockDecodeGpu(ref tooLarge, 0, .BC3) into error
     Swag.require(error.value() is ImageProcessingError and not tooLarge.pixels.count)
 
     let payload = bcPlacementPayload(.BC3, 7, 5)

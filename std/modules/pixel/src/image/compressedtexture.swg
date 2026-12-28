@@ -396,7 +396,7 @@ impl CompressedTextureSource
 
         let format = .blockDecoderFormat()
         var image = try .makeBlockDecodeTarget(format)
-        discard try TextureBlocks.checkBcGpu(ref image, .blocks.count, format)
+        discard try TextureBlocks.checkBlockDecodeGpu(ref image, .blocks.count, format)
         image.allocPixels()
         discard try TextureBlocks.decode(ref image, .blocks.toSlice(), format, placement, .sourceTopDown)
         .setDecodedBlockAlpha(ref image)

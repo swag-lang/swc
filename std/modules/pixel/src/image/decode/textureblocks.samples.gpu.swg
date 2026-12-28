@@ -3,16 +3,17 @@
 
 using Core, Core.Math, Core.Math.Simd
 
-private struct SignedBcDecodePush
+private struct BlockSamplePush
 {
     source: Gpu.Canvas.ConstElements!{u32}
     target: Gpu.Canvas.Elements!{u32}
+    format: Format
     width, height, columns, gridWidth, wordsPerBlock, topDown: u32
 }
 
-// The signed BC ratios are zero or normal binary16 values. Their odd denominators
+// The signed BC and EAC ratios are zero or normal binary16 values. Their odd denominators
 // are small enough that float32 rounding cannot cross or reach a binary16 midpoint.
-func signedBcHalf(numerator: s32, denominator: u32)->u32
+func normalizedSampleHalfBits(numerator: s32, denominator: u32)->u32
 {
     if numerator == 0
     {
@@ -34,14 +35,14 @@ func signedBcHalf(numerator: s32, denominator: u32)->u32
 
 private func signedBcSample(words: U32x2, pixel: u32)->u32
 {
-    let firstCode  = cast(s32, (words[0] & 255) ^ 128) - 128
-    let secondCode = cast(s32, ((words[0] >> 8) & 255) ^ 128) - 128
+    let firstCode  = signedBlockByte(words[0] & 255)
+    let secondCode = signedBlockByte((words[0] >> 8) & 255)
     let first  = Math.max(firstCode, -127_s32)
     let second = Math.max(secondCode, -127_s32)
     let index  = bcBlockBits(words, 16 + pixel * 3, 7)
     if index < 2
     {
-        return signedBcHalf(index == 0 ? first : second, 127)
+        return normalizedSampleHalfBits(index == 0 ? first : second, 127)
     }
 
     // The original codes choose the mode, even when both clamp to -127.
@@ -52,10 +53,28 @@ private func signedBcSample(words: U32x2, pixel: u32)->u32
     }
 
     let weight = cast(s32, index - 1)
-    return signedBcHalf(first * (steps - weight) + second * weight, cast(u32, 127 * steps))
+    return normalizedSampleHalfBits(first * (steps - weight) + second * weight, cast(u32, 127 * steps))
 }
 
-private func signedBcPixel(push: SignedBcDecodePush, pixel: u32)->U32x2
+private func blockSample(words: U32x2, pixel: u32, format: Format)->u32
+{
+    if format == .BC4Signed or format == .BC5Signed
+    {
+        return signedBcSample(words, pixel)
+    }
+
+    // EAC selectors are big-endian and run down each column.
+    let selectors = cast(U32x2, [Swag.byteSwap(words[1]), Swag.byteSwap(words[0])])
+    let columnOrder = (pixel % 4) * 4 + pixel / 4
+    let index = bcBlockBits(selectors, 45 - 3 * columnOrder, 7)
+    let info = (words[0] >> 8) & 255
+    let signed = format == .EacR11Signed or format == .EacRg11Signed
+    let base = eacSampleBase(words[0] & 255, signed)
+    let value = base + EacModifiers[info & 15, index] * eacSampleScale(info)
+    return signed ? normalizedSampleHalfBits(Math.clamp(value, -1023, 1023), 1023) : eacUnorm16(value)
+}
+
+private func blockSamplePixel(push: BlockSamplePush, pixel: u32)->U32x2
 {
     let x = pixel % push.width
     let row = pixel / push.width
@@ -63,18 +82,18 @@ private func signedBcPixel(push: SignedBcDecodePush, pixel: u32)->U32x2
     let block = (y / 4 * push.columns + x / 4) * push.wordsPerBlock
     let lane = y % 4 * 4 + x % 4
 
-    let red = signedBcSample(cast(U32x2, [push.source[block], push.source[block + 1]]), lane)
+    let red = blockSample(cast(U32x2, [push.source[block], push.source[block + 1]]), lane, push.format)
     var green: u32
     if push.wordsPerBlock == 4
     {
-        green = signedBcSample(cast(U32x2, [push.source[block + 2], push.source[block + 3]]), lane)
+        green = blockSample(cast(U32x2, [push.source[block + 2], push.source[block + 3]]), lane, push.format)
     }
 
     return cast(U32x2, [red, green])
 }
 
 #[Swag.Shader.Compute(8, 8)]
-private func decodeSignedBcBlocks(push: SignedBcDecodePush)
+private func decodeBlockSamples(push: BlockSamplePush)
 {
     let tid = Swag.Shader.globalInvocationId()
     let pair = tid[1] * push.gridWidth + tid[0]
@@ -86,11 +105,11 @@ private func decodeSignedBcBlocks(push: SignedBcDecodePush)
     }
 
     // Two pixels own whole u32 words, including when a pair crosses a row boundary.
-    let first = signedBcPixel(push, pixel)
+    let first = blockSamplePixel(push, pixel)
     var second: U32x2
     if pixel + 1 < count
     {
-        second = signedBcPixel(push, pixel + 1)
+        second = blockSamplePixel(push, pixel + 1)
     }
 
     if push.wordsPerBlock == 2
@@ -109,30 +128,30 @@ private func decodeSignedBcBlocks(push: SignedBcDecodePush)
     }
 }
 
-func decodeSignedBcGpu(compute: *Gpu.ComputeContext, source: [..] const u8, target: [..] u8,
-                               width, height, wordsPerBlock, topDown: u32) fail
+func decodeBlockSamplesGpu(compute: *Gpu.ComputeContext, source: [..] const u8, target: [..] u8, format: Format,
+                           width, height, wordsPerBlock, topDown: u32) fail
     where waits
 {
     let columns = (width + 3) / 4
     let pairs = (width * height + 1) / 2
     let gridWidth = Math.min(pairs, 4096_u32)
     let gridHeight = (pairs + gridWidth - 1) / gridWidth
-    let bind = func|width, height, columns, gridWidth, wordsPerBlock, topDown|
-                   (src: Gpu.Canvas.ConstElements!{u32}, dst: Gpu.Canvas.Elements!{u32})->SignedBcDecodePush
+    let bind = func|format, width, height, columns, gridWidth, wordsPerBlock, topDown|
+                   (src: Gpu.Canvas.ConstElements!{u32}, dst: Gpu.Canvas.Elements!{u32})->BlockSamplePush
     {
-        return {src, dst, width, height, columns, gridWidth, wordsPerBlock, topDown}
+        return {src, dst, format, width, height, columns, gridWidth, wordsPerBlock, topDown}
     }
 
     if target.count % 4 == 0
     {
-        try compute.dispatchTransformBytes(Swag.Shader.of!{SignedBcDecodePush}(decodeSignedBcBlocks),
+        try compute.dispatchTransformBytes(Swag.Shader.of!{BlockSamplePush}(decodeBlockSamples),
                                            source, target, bind, gridWidth, gridHeight)
     }
     else
     {
         var padded: Array!{u8}
         padded.resize(target.count + 2)
-        try compute.dispatchTransformBytes(Swag.Shader.of!{SignedBcDecodePush}(decodeSignedBcBlocks),
+        try compute.dispatchTransformBytes(Swag.Shader.of!{BlockSamplePush}(decodeBlockSamples),
                                            source, padded.toSlice(), bind, gridWidth, gridHeight)
         Slice.copy(target, padded.toSlice()[until target.count])
     }

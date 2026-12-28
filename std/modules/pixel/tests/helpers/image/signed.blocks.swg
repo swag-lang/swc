@@ -47,7 +47,7 @@ func verifySignedBcDevice(device: Gpu.IDevice) fail
                 var reference = Image.create(width, height, pixels)
                 var actual = Image.create(width, height, pixels)
                 try TextureBlocks.decode(ref reference, payload.toSlice(), format, topDown)
-                try TextureBlocks.decodeBcGpu(ref actual, payload.toSlice(), format, device, topDown)
+                try TextureBlocks.decodeBlocksGpu(ref actual, payload.toSlice(), format, device, topDown)
                 assertExpandedStorage(ref actual, ref reference)
             }
         }

@@ -187,6 +187,10 @@ Use 'wrappedIndex' to continue at the opposite edge. 'mirroredIndex' reflects
 inside each edge without repeating the edge cell. On a column or row of size
 one, both policies select its only coordinate.
 
+'cell.sampleOr(input, dx, dy, outside)' reads a 'u32' array, using 'outside'
+when either axis is out of bounds. A GPU kernel can pass a 'u32' literal or
+the optional scalar capture as the fallback. The input must cover the grid.
+
 CPU code accepts any 's32' offsets. A generated GPU kernel accepts the
 literal offsets '-1', '0' and '1' on each axis for reads of the immutable
 input. Each turn still writes only its own cell, so no synchronization

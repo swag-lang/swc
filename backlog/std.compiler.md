@@ -1073,10 +1073,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 - Tags: #feature #safety #concurrency #gpu #language #compiler
 - Evidence: Swag.grid2 and Swag.grid3 have typed coordinates and a row-major index for CPU and GPU.
-  The rectangular transform can read a disjoint array at the same logical index. Partial groups
-  guard every output coordinate before writing.
-- Next: add bounded neighbor sampling on a separate read-only image, then support other border
-  modes and verify collective participation. Use fixtures from Fluid.cellOf and Coral.load.
+  Rectangular transforms can read the center or an immediate neighbor with clamp, wrap, mirror or
+  constant boundaries. Native code accepts general offsets. The generated kernel guards each output
+  coordinate and restricts neighbor reads to the disjoint immutable input. Tests cover partial
+  workgroups, singleton axes and proof-based barrier divergence through helpers.
+- Next: verify current border fixtures on the physical matrix, extend tested subgroup and masked
+  workgroup collectives, and preserve the numeric contracts when adding reusable stencil tiles.
 - Guard logical output coordinates before access. Support clamped, periodic and constant neighbor views
   without clamping writes. Preserve raw globalInvocationId semantics for explicit shaders. Check barrier
   uniformity through helper calls. For partial groups require all lanes to participate with masked memory

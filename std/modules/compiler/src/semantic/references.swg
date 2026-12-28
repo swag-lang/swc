@@ -34,7 +34,10 @@ func noteCall(body: *const Body, node: NodeId, function: SymbolId)
         let program = body.program
         let symbol  = ref program.symbols[function]
         let name    = program.names.get(symbol.name)
-        if (name == "clampedIndex" or name == "wrappedIndex" or name == "mirroredIndex") and
+        if (name == "clampedIndex" or
+            name == "wrappedIndex" or
+            name == "mirroredIndex" or
+            name == "sampleOr") and
            moduleOf(program, symbol.unit) == RuntimeModule and
            symbol.kind == .Function and
            program.function(symbol.index).isMethod and

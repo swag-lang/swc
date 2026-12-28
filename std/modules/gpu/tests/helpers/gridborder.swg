@@ -48,5 +48,23 @@ internal func verifyGridBorderDevice(device: IDevice)
 
         Swag.require(Slice.equals(gpu, native))
         Swag.require(gpu[cast(u64, shape[0]) * shape[1]] == 0xDEAD_BEEF)
+
+        let outside = 0xFDAE_8800_u32
+        parallel for #cpu |const input, ref native, outside| cell in grid
+        {
+            let belowLeft = cell.sampleOr(input, -1, 1, 0xFF_u32)
+            let aboveRight = cell.sampleOr(input, 1, -1, outside)
+            native[cell.index] = belowLeft ^ aboveRight
+        }
+
+        expect parallel for #gpu |const input, ref gpu, outside| cell in grid
+        {
+            let belowLeft = cell.sampleOr(input, -1, 1, 0xFF_u32)
+            let aboveRight = cell.sampleOr(input, 1, -1, outside)
+            gpu[cell.index] = belowLeft ^ aboveRight
+        }
+
+        Swag.require(Slice.equals(gpu, native))
+        Swag.require(gpu[cast(u64, shape[0]) * shape[1]] == 0xDEAD_BEEF)
     }
 }

@@ -62,6 +62,21 @@ impl GridIndex2
         let row    = mirrorGridCoordinate(cast(s64, .y) + dy, .height)
         return cast(u64, row) * .width + cast(u64, column)
     }
+
+    // Reads a shifted cell or returns a constant when either coordinate crosses an edge.
+    public mtd const sampleOr(source: [..] const u32, dx, dy: s32, outside: u32)->u32
+    {
+        Swag.require(.width != 0 and .height != 0, "a neighbor requires a nonempty grid")
+        Swag.require(source.count >= cast(u64, .width) * .height, "the input must cover the grid")
+        let column = cast(s64, .x) + dx
+        let row    = cast(s64, .y) + dy
+        if column < 0 or column >= .width or row < 0 or row >= .height
+        {
+            return outside
+        }
+
+        return source[cast(u64, row) * .width + cast(u64, column)]
+    }
 }
 
 private func wrapGridCoordinate(coordinate, period: s64)->s64

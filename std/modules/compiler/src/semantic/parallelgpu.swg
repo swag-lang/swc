@@ -886,7 +886,7 @@ private enum GridBorder: u8
 
 // Only immediate neighbors are available on the device. Both axes have already
 // passed their bounds guards, so stepping only when in range cannot wrap.
-private func neighborAxis(body: *Body, builder: *FunctionBuilder, node: NodeId, position, extent: IrValue, border: GridBorder)->IrValue
+private func neighborAxis(body: *Body, builder: *FunctionBuilder, node: NodeId, position, extent: IrValue, border: GridBorder, inside: *IrValue)->IrValue
 {
     let tree     = body.tree()
     let negative = tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus
@@ -909,6 +909,7 @@ private func neighborAxis(body: *Body, builder: *FunctionBuilder, node: NodeId, 
     let last    = builder.compute(.Sub, .I32, extent, one)
     let canStep = negative ? builder.compare(.LtU, .I32, zero, position)
                   : builder.compare(.LtU, .I32, position, last)
+    deref inside = canStep
     let step = builder.compute(.Select, .I32, one, zero, canStep)
     let next = builder.compute(negative ? IrOp.Sub : IrOp.Add, .I32, position, step)
     if border == .Clamp
@@ -928,7 +929,7 @@ private func neighborAxis(body: *Body, builder: *FunctionBuilder, node: NodeId, 
     return builder.compute(.Select, .I32, next, edge, canStep)
 }
 
-private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId, inputs: *KernelInputs)->KernelValue
+private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId, inputs: *KernelInputs, sample = false)->KernelValue
 {
     let tree   = body.tree()
     let callee = tree.child(call, Slot.CallExpr.Callee)
@@ -941,18 +942,46 @@ private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId,
         return refuseKernel(body, call, "the GridIndex2.clampedIndex method on the loop cell")
     }
 
-    let id     = body.nameOf(tree.child(callee, Slot.MemberAccessExpr.Name))
-    let name   = body.program.names.get(id)
-    let method = body.program.gridReads.tryFind(key)
-    if args.count != 2 or method == null or method.value != id
+    let id      = body.nameOf(tree.child(callee, Slot.MemberAccessExpr.Name))
+    let name    = body.program.names.get(id)
+    let method  = body.program.gridReads.tryFind(key)
+    var outside = NoValue
+    if sample
+    {
+        if args.count != 4 or method == null or method.value != id or name != "sampleOr"
+        {
+            return refuseKernel(body, call, "the GridIndex2.sampleOr method on the loop cell")
+        }
+
+        if not named(body, args[0], inputs.source)
+        {
+            return refuseKernel(body, call, "the captured input as the first argument of sampleOr")
+        }
+
+        var literal: Operand
+        if coefficient(body, args[3], ref literal)
+        {
+            outside = builder.constant(.I32, literal.bits)
+        }
+        else if inputs.scalar != 0 and named(body, args[3], inputs.scalar)
+        {
+            outside = inputs.parameter
+        }
+        else
+        {
+            return refuseKernel(body, call, "a u32 literal or captured scalar for the sampleOr fallback")
+        }
+    }
+    else if args.count != 2 or method == null or method.value != id or name == "sampleOr"
     {
         let expected = name == "wrappedIndex" or name == "mirroredIndex" ? name : "clampedIndex"
         return refuseKernel(body, call, Format.toString("the GridIndex2.% method on the loop cell", expected))
     }
 
     let border = name == "wrappedIndex" ? GridBorder.Wrap : name == "mirroredIndex" ? GridBorder.Mirror : GridBorder.Clamp
-    let x      = neighborAxis(body, builder, args[0], inputs.x, inputs.width, border)
-    let y      = neighborAxis(body, builder, args[1], inputs.y, inputs.height, border)
+    var insideX, insideY = NoValue
+    let x      = neighborAxis(body, builder, args[sample ? 1 : 0], inputs.x, inputs.width, border, ref insideX)
+    let y      = neighborAxis(body, builder, args[sample ? 2 : 1], inputs.y, inputs.height, border, ref insideY)
     if x == NoValue or y == NoValue
     {
         return refuseKernel(body, call, Format.toString("literal % offsets of -1, 0 or 1", name))
@@ -962,7 +991,21 @@ private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId,
     let offset  = builder.compute(.Mul, .I64, builder.compute(.ExtendU, .I64, local), builder.constant(.I64, 4))
     let address = elementAddress(builder, inputs.push, offset, 1, 12)
     inputs.used = true
-    return {builder.load(.I32, address), Swag.U32.Max}
+
+    // A select evaluates both operands. Load from the already clamped position
+    // and only then substitute the fallback for an out-of-bounds offset.
+    var value = builder.load(.I32, address)
+    if sample and insideX != NoValue
+    {
+        value = builder.compute(.Select, .I32, value, outside, insideX)
+    }
+
+    if sample and insideY != NoValue
+    {
+        value = builder.compute(.Select, .I32, value, outside, insideY)
+    }
+
+    return {value, Swag.U32.Max}
 }
 
 private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, inputs: *KernelInputs, depth: u32)->KernelValue
@@ -1049,6 +1092,15 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
     {
         // A run-time capture has no compile-time bound tighter than the full u32 range.
         return {inputs.parameter, Swag.U32.Max}
+    }
+
+    if inputs.source != 0 and
+       inputs.y != NoValue and
+       inputs.z == NoValue and
+       tree.kindOf(node) == .CallExpr and
+       gridField(body, tree.child(node, Slot.CallExpr.Callee), inputs.index, "sampleOr")
+    {
+        return neighborValue(body, builder, node, inputs, true)
     }
 
     if tree.kindOf(node) == .IndexExpr and inputs.source != 0

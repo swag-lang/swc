@@ -45,18 +45,26 @@ Start with the [device contract](../../../std/modules/gpu/help/01-device-contrac
 ## Windowless compute
 
 [ComputeContext](../../../std/modules/gpu/src/computecontext.swg) records a named compute function
-against a borrowed device. The compiler checks the declared push constants. A standalone overload
-stages one buffer, records the dispatch and copies the result to the host after completion.
+against a borrowed device. The compiler checks the declared parameter type. Named synchronous
+helpers can automatically use read-only storage when a record exceeds the device's push budget.
+The helpers manage input transfer, run the shader and publish a private output after completion.
 [The typed example](../../../examples/scripts/gpu-compute-typed.swgs) uses SoftGpu by default
 and accepts `hardware` to require a physical adapter. The context counts recorded dispatches,
 pipeline creation and reuse, and the host bytes, submissions and waits of synchronous buffer calls.
+
+[ResidentCompute](../../../std/modules/gpu/src/residentcompute.swg) records a bounded sequence of
+passes on one graphics-queue list, orders their declared whole-resource dependencies and retains
+device data until observation. Submit and retire the ticket explicitly when the next consumer
+stays on device. Observe a buffer to copy once at the end and publish the completed host bytes.
 
 The [CPU loop](../../../examples/scripts/parallel-compute.swgs) runs without importing Gpu.
 The [explicit GPU loop](../../../examples/scripts/parallel-compute-gpu.swgs) uses the fixed-array subset of `parallel for #gpu`. The compiler emits guarded SPIR-V for
 supported arithmetic and bitwise expressions of the absolute index. The example links Gpu
 to supply the optional hardware provider.
 The GPU also supports checked unsigned sum, minimum and maximum reductions over one contiguous input,
-bounded rectangular outputs for `Swag.grid2` and volumetric outputs for `Swag.grid3`. A missing provider
+bounded rectangular outputs for `Swag.grid2` and volumetric outputs for `Swag.grid3`.
+Rectangular kernels can read immediate neighbors from an immutable input with clamped, periodic,
+mirrored or constant borders. A missing provider
 or device fails the forced operation before it changes the destination. Each reduction includes the
 initial value once and publishes it after merging.
 
@@ -65,10 +73,11 @@ visibility costs without opening a device. Pixel's `ImageBatch` accepts a worklo
 for opt-in Auto selection. A small host job or a batch without a profile uses CPU. The native and
 device variants read the same immutable input, so Auto may recover from a failed device attempt
 before returning any output. `Pixel.ImageBatchTrace` reports the reason, actual device, transfers,
-barriers, submissions and waits for completed batches. `Swag.setParallelFillProfile` opts proven
-affine parallel loops into the same calculation. `#cpu` bypasses placement. An optional
-`Gpu.withParallelAutoCompute` scope lazily reuses its device and dispatch pipeline. A loop without
-a selected provider still runs on the native pool.
+barriers, submissions and waits for completed batches. `Swag.setParallelComputeProfile` opts proven
+affine fills and bitwise pointwise maps into the same calculation. `#cpu` bypasses placement.
+`Gpu.withParallelAutoCompute` lazily reuses its device and exact cached pipelines within a scope.
+`Swag.traceParallelPlacement` reports the last eligible loop's reason and any error that led to
+native execution. Without a selected provider the original loop runs on the native pool.
 
 Compare soft and physical execution separately. Use the checkout's Release compiler from the
 repository root. These commands exercise Fluid and all six scenes offscreen, the explicit

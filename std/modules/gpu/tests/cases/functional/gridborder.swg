@@ -10,6 +10,10 @@ using Core
         {
             Swag.require(cell.wrappedIndex(-14, 16) == 5)
             Swag.require(cell.mirroredIndex(-14, 16) == 27)
+            var data: [30] u32
+            data[22] = 123
+            Swag.require(cell.sampleOr(data, -14, 16, 77) == 77)
+            Swag.require(cell.sampleOr(data, 3, -1, 77) == 123)
         }
     }
 

@@ -24,7 +24,7 @@ struct TraceSurface
     baseColor:    F32x3
     metallic:     f32
     roughness:    f32
-    iorF0:        f32       // Reflectance at normal incidence, before the specular factor.
+    dielectricF0: F32x3     // Tinted reflectance at normal incidence, before the specular factor.
     specular:     f32       // Specular factor.
     emission:     F32x3     // Radiance toward the ray, zero from the back of a surface with one side.
     transmission: F32x4     // Tint and factor of the diffuse transmission.
@@ -216,12 +216,17 @@ impl TraceScene
 
         let ior = material.coverage.w
         let f0  = (ior - 1) / (ior + 1)
-        result.iorF0     = f0 * f0
-        result.baseColor = base.xyz
-        result.metallic  = values.x
-        result.roughness = values.y
-        result.specular  = values.w
-        result.isUnlit   = (flags & MaterialUnlit) != 0
+        result.dielectricF0 = splat3(f0 * f0)
+        result.baseColor    = base.xyz
+        result.metallic     = values.x
+        result.roughness    = values.y
+        result.specular     = values.w
+        result.isUnlit      = (flags & MaterialUnlit) != 0
+        if (flags & MaterialSpecular) != 0
+        {
+            .readSpecular(primitive.z, ref at, ref result)
+        }
+
         if textures.y != 0
         {
             let map = .sampleHitMap(textures.y, samplers.y, ref at, primitive.z, flags, MapMetallicRoughness)
@@ -294,6 +299,34 @@ impl TraceScene
         }
 
         return result
+    }
+
+    private mtd const readSpecular(index: u32, at: *const TraceCoordinates, surface: *TraceSurface)
+    {
+        let table = .frame().materialTable
+        if table == 0
+        {
+            return
+        }
+
+        let record = ref bufferAt!{MaterialConstants}(table)[index]
+        var tint     = record.specularColor.xyz
+        let color    = cast(u32, SurfaceMap.SpecularColor)
+        let colorMap = record.maps[color]
+        if colorMap.x != 0
+        {
+            let place = .mappedPlace(at, record.mappings[color * 2], record.mappings[color * 2 + 1].xyz)
+            tint *= sampleHitPlace(colorMap.x, colorMap.y, place).xyz
+        }
+
+        surface.dielectricF0 = Swag.min(surface.dielectricF0 * tint, splat3(1))
+        let weight    = cast(u32, SurfaceMap.Specular)
+        let weightMap = record.maps[weight]
+        if weightMap.x != 0
+        {
+            let place = .mappedPlace(at, record.mappings[weight * 2], record.mappings[weight * 2 + 1].xyz)
+            surface.specular *= sampleHitPlace(weightMap.x, weightMap.y, place).w
+        }
     }
 
     // Resolves the same terrain palette at the ray's footprint on its proxy triangle.

@@ -1218,18 +1218,13 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.017 — Carry textured and tinted dielectric reflection into ray hits
 
 - Tags: #bug #conformance #rendering #3d
-- Evidence: `evaluateMaterial` reads the scalar specular map's alpha,
-  the specular color and its RGB map. `RayScene.tracedMaterial` uploads
-  only the scalar factor. Switching from screen hits to scene hits can
-  restore a reflection masked out by a texture or remove its tint.
-- Next: compare a split specular mask and tinted dielectric in direct
-  view and in an off-screen mirror. Include a second UV set and a
-  texture promotion. Carry the inputs through the traced material and
-  preserve colored F0 across ReSTIR receiver storage.
-- Next: Cross the screen boundary with a red dielectric, black and white specular mask in alpha
-  and a transformed UV2 tint. Compare renderer/shaders/material.swg with
-  RayScene.tracedMaterial, a probe hit and an offscreen mirror. Record F0 before lighting on
-  both sides of the transition and repeat after eviction and restoration.
+- Evidence: Ray hits read the same specular weight and tint descriptors as raster, with their
+  own UV sets and footprint. The traced receiver keeps colored F0 and its separate grazing
+  weight in the existing 16-byte ReSTIR record. Colored F0 uses five bits per channel after
+  square-root encoding. Neutral F0 retains half-float precision.
+- Next: Film a red dielectric with a split alpha mask and transformed UV2 tint as a hit
+  crosses from the image to the scene. Compare a probe hit and an offscreen mirror, including
+  eviction and restoration. Quantify receiver error for low and high F0.
 - Done when: both traversals preserve the mask and tint, including
   the distinction between a black F0 and zero specular weight at
   grazing incidence. A metal should remain unaffected.

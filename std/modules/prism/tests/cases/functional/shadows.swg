@@ -133,6 +133,40 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     }
 }
 
+// Local shadow selection and the last cascade cover the authored, off-axis frustum.
+#test
+{
+    for kind in [CameraKind.Perspective, .Orthographic]
+    {
+        let orthographic = kind == .Orthographic
+        let author = Camera{kind: kind, nearPlane: 0.1, farPlane: 40, xMagnify: 8, yMagnify: 4, xShift: 2.5, yShift: -0.5}
+        let view = LightView{view: Matrix4x4.createIdentity(), projection: author.projectionMatrix(1.5),
+                             nearPlane: author.nearPlane, farPlane: author.farPlane, width: 960, height: 640}
+        let spread = orthographic ? 1 : 15
+        let spot = Vector3{author.xShift * spread / view.projection.m[0, 0],
+                           author.yShift * spread / view.projection.m[1, 1], -15}
+        var world: RenderWorld
+        discard world.addLight({kind: .Spot, range: 1, intensity: 30}, Matrix4x4.createTranslation(spot))
+        discard world.addLight({kind: .Directional, intensity: 3}, Matrix4x4.createIdentity())
+
+        var grid: LightGrid
+        grid.build(ref world, view)
+        var maps: ShadowMaps
+        maps.atlasSize = 4096
+        let settings = ShadowSettings{cascadeCount: 1, cascadeSize: 1024, localViews: 1}
+        maps.plan(ref grid, settings, Bounds{min: {-400, -400, -400}, max: {400, 400, 400}})
+        Swag.require(grid.bounds[0].onScreen)
+        for corner in 4
+        {
+            let at = Vector2{corner & 1 ? 1 : -1, corner & 2 ? 1 : -1}
+            let point = view.projection.inverted().transformPoint({at.x, at.y, 1})
+            let clip  = maps.views[0].viewProjection.transformPoint(point)
+            Swag.require(Math.abs(clip.x) <= 1 and Math.abs(clip.y) <= 1, "an authored corner is outside the far shadow cascade")
+        }
+        Swag.require(grid.gpuLights[0].shadow != Swag.U32.Max, "a visible off-axis light has no shadow view")
+    }
+}
+
 // Once a cascade can cover every caster and receiver, the last tile stays fixed in light space.
 #test
 {

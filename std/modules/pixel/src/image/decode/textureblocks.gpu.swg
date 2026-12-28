@@ -144,9 +144,9 @@ internal func checkBlockDecodeGpu(image: *const Image, sourceSize: u64, format: 
     if footprint.width != 4 or footprint.height != 4 or
        (format != .BC1 and format != .BC2 and format != .BC3 and format != .BC4 and format != .BC5 and
         format != .BC7 and format != .BC6HUnsigned and format != .BC6HSigned and
-        format != .PVRTC4RGB and format != .PVRTC4RGBA and not isSampleFormat(format) and not isEtc2Color(format))
+        not isPvrtc(format) and not isSampleFormat(format) and not isEtc2Color(format))
     {
-        fail ImageProcessingError{"GPU block decoding supports BC1 through BC7, ETC2, EAC R11/RG11 and PVRTC4"}
+        fail ImageProcessingError{"GPU block decoding supports BC1 through BC7, ETC2, EAC R11/RG11 and first-generation PVRTC"}
     }
     if image.pixelFormat != decodedFormat(format) or image.width <= 0 or image.height <= 0 or image.byteCount > ImageMapStorageBytes
     {
@@ -202,8 +202,9 @@ internal func decodeBlocksGpu(image: *Image, source: [..] const u8, format: Form
 
     if isPvrtc(format)
     {
-        try decodePvrtc4Gpu(ref compute, source[until size], image.pixels.toSlice(), width, height,
-                            format == .PVRTC4RGB ? 1_u32 : 0_u32, topDown)
+        let opaque = format == .PVRTC2RGB or format == .PVRTC4RGB
+        try decodePvrtcGpu(ref compute, source[until size], image.pixels.toSlice(), width, height,
+                           pvrtcBlockWidth(format), cast(u32, opaque), topDown)
         return
     }
 

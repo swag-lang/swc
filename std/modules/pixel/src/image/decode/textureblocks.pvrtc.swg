@@ -12,7 +12,7 @@ using Core, Core.Errors, Core.Math
 const PvrtcTransparent = 0x80_u8
 
 // How the texels of a 2-bit block that store no weight get theirs.
-private enum PvrtcFill: u8
+enum PvrtcFill: u8
 {
     None
     Both
@@ -97,11 +97,42 @@ private func pvrtcColors(word: u32)->Simd.U16x8
                             cast(u16, second[0]), cast(u16, second[1]), cast(u16, second[2]), cast(u16, second[3])])
 }
 
-func pvrtc4Weight(selector: u32, special: bool)->u32
+func pvrtcModulationWeight(selector: u32, special: bool)->u32
 {
     const Weights = [0_u32, 3, 5, 8]
     const Punched = [0_u32, 4, 4 | cast(u32, PvrtcTransparent), 8]
     return special ? Punched[selector] : Weights[selector]
+}
+
+struct PvrtcModulation
+{
+    bits: u32
+    fill: PvrtcFill
+}
+
+func pvrtc2Modulation(modulation: u32)->PvrtcModulation
+{
+    // The first and central stored texels share bits with the interpolation mode.
+    var result = PvrtcModulation{modulation, .Both}
+    if modulation & 1
+    {
+        result.fill = modulation & (1 << 20) ? .Vertical : .Horizontal
+        result.bits = (modulation & ~(1_u32 << 20)) | ((modulation >> 1) & (1 << 20))
+    }
+
+    result.bits = (result.bits & ~1_u32) | ((result.bits >> 1) & 1)
+    return result
+}
+
+func pvrtcInterpolatedWeight(fill: PvrtcFill, sides, vertical: u32)->u32
+{
+    switch #complete fill
+    {
+    case .Both:       return (sides + vertical + 2) / 4
+    case .Horizontal: return (sides + 1) / 2
+    case .Vertical:   return (vertical + 1) / 2
+    case .None:       return 0
+    }
 }
 
 func checkPvrtcShape(width, height: u32) fail
@@ -117,7 +148,6 @@ private impl PvrtcTexture
     // Reads the colors and the stored weights of one row of blocks.
     mtd readBlockRow(source: [..] const u8, row: u64)
     {
-        const Weights: [4] u8 = [0, 3, 5, 8]
         let columns = .width / .blockWidth
         for column in columns
         {
@@ -127,13 +157,12 @@ private impl PvrtcTexture
             let corner     = row * 4 * .width + column * .blockWidth
             let texels     = .weights.toSlice()[corner until corner + 3 * .width + .blockWidth]
             let special    = (color & 1) != 0
-            var fill       = PvrtcFill.None
             .colors[row * columns + column] = pvrtcColors(color)
             if .blockWidth == 4
             {
                 for index in 16_u64
                 {
-                    let weight = cast(u8, pvrtc4Weight(modulation & 3, special))
+                    let weight = cast(u8, pvrtcModulationWeight(modulation & 3, special))
                     texels[(index / 4) * .width + index % 4] = weight
                     modulation >>= 2
                 }
@@ -149,28 +178,21 @@ private impl PvrtcTexture
                     modulation >>= 1
                 }
 
-                .fills[row * columns + column] = fill
+                .fills[row * columns + column] = .None
                 continue
             }
 
-            // Alternate texels store two bits. The low bits of the first and central ones select
-            // the interpolation of the others, and these texels repeat their high bit instead.
-            fill = .Both
-            if modulation & 1
-            {
-                fill       = modulation & (1 << 20) ? .Vertical : .Horizontal
-                modulation = (modulation & ~(1_u32 << 20)) | ((modulation >> 1) & (1 << 20))
-            }
-
-            modulation = (modulation & ~1_u32) | ((modulation >> 1) & 1)
+            // Alternate texels store two-bit weights. The surrounding ones interpolate.
+            let decoded = pvrtc2Modulation(modulation)
+            modulation = decoded.bits
             for index in 16_u64
             {
                 let y = index / 4
-                texels[y * .width + (index % 4) * 2 + (y & 1)] = Weights[modulation & 3]
+                texels[y * .width + (index % 4) * 2 + (y & 1)] = cast(u8, pvrtcModulationWeight(modulation & 3, false))
                 modulation >>= 2
             }
 
-            .fills[row * columns + column] = fill
+            .fills[row * columns + column] = decoded.fill
         }
     }
 
@@ -197,13 +219,7 @@ private impl PvrtcTexture
                 let x        = column * 8 + step * 2 + 1 - (y & 1)
                 let sides    = cast(u32, line[(x + .width - 1) % .width]) + line[(x + 1) % .width]
                 let vertical = cast(u32, above[x]) + below[x]
-                switch #complete fill
-                {
-                case .None:       unreachable
-                case .Both:       line[x] = cast(u8, (sides + vertical + 2) / 4)
-                case .Horizontal: line[x] = cast(u8, (sides + 1) / 2)
-                case .Vertical:   line[x] = cast(u8, (vertical + 1) / 2)
-                }
+                line[x] = cast(u8, pvrtcInterpolatedWeight(fill, sides, vertical))
             }
         }
     }

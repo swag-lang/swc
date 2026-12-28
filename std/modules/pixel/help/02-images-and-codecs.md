@@ -202,8 +202,9 @@ Signed and unsigned BC6H retain linear RGBF16 output and its exact HDR sample bi
 Unsigned EAC R11 and RG11 in KTX, KTX2 and PVR expand to Gray16 and RGB16. Signed
 EAC in KTX and KTX2 expands to GrayF16 and RGBF16. ETC1-compatible RGB, ETC2 RGB,
 ETC2 punch-through and ETC2 RGBA in the containers that store them expand to RGBA8.
-PVRTC4 RGB and RGBA expand to RGBA8 in KTX and PVR, including wrapped neighboring
-blocks in textures whose dimensions are powers of two. These conversions preserve
+First-generation PVRTC at two or four bits per pixel expands to RGBA8 in KTX and PVR,
+including wrapped neighboring blocks in textures whose dimensions are powers of two.
+These conversions preserve
 the native decoder's exact sample bits.
 `.Auto` and `.Cpu` use the native decoder and work without a graphics driver.
 Metadata reads, compressed payload reads and KTX2 supercompression run on the CPU.

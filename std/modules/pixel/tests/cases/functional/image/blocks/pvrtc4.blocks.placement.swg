@@ -25,8 +25,8 @@ using Core, Core.Errors
     discard catch Image.decode("blocks.pvr", valid.toSlice()[until valid.count - 1], {blockPlacement: .Gpu}) into error
     Swag.require(error.value() is InvalidFormatError)
 
-    let pvrtc2 = expect File.readAllBytes(getTestFixturePath("pvrtc-2bpp.pvr"))
+    let astc = expect File.readAllBytes(getTestFixturePath("footprint.astc"))
     error = {}
-    discard catch Image.decode("blocks.pvr", pvrtc2.toSlice(), {blockPlacement: .Gpu}) into error
+    discard catch Image.decode("blocks.astc", astc.toSlice(), {blockPlacement: .Gpu}) into error
     Swag.require(error.value() is ImageProcessingError)
 }

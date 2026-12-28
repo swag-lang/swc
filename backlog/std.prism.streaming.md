@@ -1423,27 +1423,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Related: std.prism.streaming.003
 
 
-### std.prism.streaming.105 — Invalidate streaming depth when an animated occluder moves
-
-- Tags: #bug #rendering #3d #streaming
-- Evidence: historical streaming depth is accepted when
-  the world and depth revision still match. Updating joint
-  matrices or morph weights without moving the placement
-  leaves that revision unchanged. Animated placement through
-  the rig can also move an otherwise rigid occluder without
-  changing the depth revision. Demand can still omit a
-  mesh that the old pose covered, even though its current
-  draw is visible.
-- Next: capture depth behind a skinned or morphed opaque
-  panel, then uncover a streamed object using only its pose
-  at a fixed camera. Repeat with a rigid panel moved by a
-  translation track and use a direct placement edit as a control.
-- Done when: the uncovered object's detail can be requested
-  immediately and a stationary panel still suppresses demand.
-- Next: compare requested page IDs with occlusion disabled for the uncovered object.
-  Repeat with a paused neighbor and a recycled slot to catch stale depth after reuse.
-- Related: std.prism.streaming.087, std.prism.animation.005, std.prism.animation.021
-
 ### std.prism.streaming.109 — Avoid queue-wide waits for independent asset uploads
 
 - Tags: #optim #concurrency #gpu #image #3d #streaming

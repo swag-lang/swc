@@ -465,9 +465,14 @@ ships; history lives in Git, not here.
   expands 2-bit PVRTC RGB/RGBA with direct weights or horizontal, vertical and four-way
   interpolation across wrapped neighboring blocks. CPU and shader share the checkerboard
   mode bits and rounding. Native, SoftGpu and Vulkan software checks include both PVR fixtures.
-- Next: add exact ASTC LDR expansion with the shared endpoint and weight reconstruction.
-  Inventory the remaining block formats, predictors, planar reconstruction, subsampling,
-  transfer, color conversion and compositing. Record physical-device evidence for each stage.
+  ASTC LDR decodes block modes, partitions, endpoints and weights on the CPU. It uploads compact
+  records, then synthesizes exact RGBA8 on the GPU for all supported 2D footprints. Tests cover
+  legal color blocks, dual-plane weights, constant and invalid blocks, and clipped edge texels.
+- Next: carry ASTC HDR endpoints and logarithmic-channel masks through an exact RGBAF16 stage.
+  Prepare UASTC through the exact ASTC route or a direct shader and validate all modes. The codec
+  stage table in `std/modules/pixel/tests/image-processing-coverage.md` tracks native predictors,
+  transforms, color conversion, animation and encoding stages individually. Add physical-device
+  evidence where the hardware suite currently has only software checks.
 - Thread the caller’s Auto, Cpu or Gpu policy through internal image operations. Keep file access,
   container parsing, metadata and validation on the host. Distinguish those stages from actual pixel
   processing in traces. Validate dimensions, pitches, offsets, allocation limits and truncated input

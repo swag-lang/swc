@@ -55,7 +55,7 @@ using Core, Core.Errors
 #test
 {
     let payload = bcPlacementPayload(.BC3, 7, 5)
-    let fixture = ktx2BcFixture(157, payload.toSlice(), width: 7, height: 5)
+    let fixture = ktx2BcFixture(1000066000, payload.toSlice(), width: 7, height: 5)
     let bytes = fixture.toArray()
     let data = bytes.toSlice()
 
@@ -63,13 +63,6 @@ using Core, Core.Errors
     discard catch Image.decode("blocks.ktx2", data, {blockPlacement: .Gpu}) into error
     Swag.require(error.value() is ImageProcessingError)
 
-    var reader = expect ImageReader.decode("blocks.ktx2", data, {blockPlacement: .Gpu})
-    let blocks = expect reader.readCompressedTexture(0)
-    Swag.require(blocks.format == .ASTC4x4 and blocks.data() == payload.toSlice())
-    error = {}
-    discard catch blocks.decode(.Gpu) into error
-    Swag.require(error.value() is ImageProcessingError)
-    Swag.require(blocks.data() == payload.toSlice())
 
     error = {}
     discard catch Image.decode("blocks.ktx2", data[until data.count - 1], {blockPlacement: .Gpu}) into error

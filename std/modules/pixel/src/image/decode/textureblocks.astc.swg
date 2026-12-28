@@ -570,7 +570,7 @@ private func astcHash(seed: u32)->u32
 }
 
 // Returns the partition of texel (`x`, `y`) with the specification's hash of the partition index.
-private func astcPartition(index, partitions, x, y: u32, small: bool)->u32
+func astcPartition(index, partitions, x, y: u32, small: bool)->u32
 {
     let seed = index + (partitions - 1) * 1024
     let hash = astcHash(seed)
@@ -618,41 +618,48 @@ private func astcPartition(index, partitions, x, y: u32, small: bool)->u32
 }
 
 // Position of a texel on the weight grid, along one axis.
-private struct AstcGridStep
+struct AstcGridStep
 {
     index:    u32
     fraction: u32
 }
 
 #[Swag.Inline]
-private func astcGridStep(position, size, gridSize: u32)->AstcGridStep
+func astcGridStep(position, size, gridSize: u32)->AstcGridStep
 {
     let scaled = ((1024 + size / 2) / (size - 1) * position * (gridSize - 1) + 32) >> 6
     return {scaled >> 4, scaled & 15}
 }
 
-// Bilinearly samples the weight grid of one plane.
 #[Swag.Inline]
-private func astcTexelWeight(grid: [..] const u8, width: u32, column, row: AstcGridStep)->u32
+func interpolateAstcWeight(column, row: AstcGridStep, aboveLeft, aboveRight, belowLeft, belowRight: u32)->u32
 {
     let weight11 = (column.fraction * row.fraction + 8) >> 4
     let weight10 = row.fraction - weight11
     let weight01 = column.fraction - weight11
     let weight00 = 16 + weight11 - column.fraction - row.fraction
 
+    return (aboveLeft * weight00 + aboveRight * weight01 + belowLeft * weight10 + belowRight * weight11 + 8) >> 4
+}
+
+// Bilinearly samples the weight grid of one plane.
+#[Swag.Inline]
+private func astcTexelWeight(grid: [..] const u8, width: u32, column, row: AstcGridStep)->u32
+{
     // Zero-weight neighbors past the grid edge read the padding after it.
     let at    = column.index + row.index * width
-    let above = Math.readLittleEndian!{u16}(grid, at)
-    let below = Math.readLittleEndian!{u16}(grid, at + width)
-    return ((above & 255) * weight00 +
-            (above >> 8) * weight01 +
-            (below & 255) * weight10 +
-            (below >> 8) * weight11 + 8) >> 4
+    let above = cast(u32, Math.readLittleEndian!{u16}(grid, at))
+    let below = cast(u32, Math.readLittleEndian!{u16}(grid, at + width))
+    return interpolateAstcWeight(column, row, above & 255, above >> 8, below & 255, below >> 8)
 }
+
+#[Swag.Inline]
+func interpolateAstcColor(first, second, weight: Simd.U32x4)->Simd.U32x4 =>
+    (first * (64_u32 - weight) + second * weight + 32_u32) >> 6
 
 // Widens packed RGBA8 to UNORM16 channels.
 #[Swag.Inline]
-private func expandAstcColor(color: u32)->Simd.U32x4
+func expandAstcColor(color: u32)->Simd.U32x4
 {
     let channels: Simd.U32x4 = [color & 255, (color >> 8) & 255, (color >> 16) & 255, color >> 24]
     return channels * 257_u32
@@ -911,7 +918,7 @@ func decodeAstcBlock!{HDR: bool}(source: [..] const u8, pixels: [..] u8, footpri
             let weight0   = astcTexelWeight(plane0, block.layout.width, column, row)
             let weight1   = block.layout.dualPlane ? astcTexelWeight(plane1, block.layout.width, column, row) : weight0
             let weight    = Simd.select(planeMask, Simd.splat(weight1), Simd.splat(weight0))
-            let color     = (block.first[partition] * (64_u32 - weight) + block.second[partition] * weight + 32_u32) >> 6
+            let color     = interpolateAstcColor(block.first[partition], block.second[partition], weight)
             storeAstcTexel!{HDR}(target, x * TexelBytes, color, block.logarithmic[partition])
         }
     }
@@ -945,4 +952,82 @@ func decodeAstcRange!{HDR: bool}(pixels: [..] u8, shape: *const BlockShape, sour
             }
         }
     }
+}
+
+func packAstcLdrColor(color: Simd.U32x4)->u32 =>
+    (color[0] >> 8) | ((color[1] >> 8) << 8) | ((color[2] >> 8) << 16) | ((color[3] >> 8) << 24)
+
+func isKnownAstcFootprint(footprint: Footprint)->bool
+{
+    for known in Ktx2.AstcFootprints where footprint.width == known.width and footprint.height == known.height
+    {
+        return true
+    }
+
+    return false
+}
+
+// The first word of each record packs grid dimensions, partition count, dual-plane
+// channel and partition seed. A zero word instead precedes one constant RGBA8 color.
+func prepareAstcLdrBlocks(source: [..] const u8, footprint: Footprint)->Array!{u32} fail
+{
+    let count = source.count / 16
+    let limit = ImageMapStorageBytes / #sizeof(u32)
+    if count > limit
+    {
+        fail ImageProcessingError{"Prepared ASTC blocks exceed the GPU storage limit"}
+    }
+
+    // The block index gives an offset into the compact words following the directory.
+    var words: #returntype
+    words.resize(count)
+    for index in count
+    {
+        var block: AstcBlock
+        readAstcBlock(ref block, source[index * 16 until (index + 1) * 16], footprint, false)
+        words[index] = cast(u32, words.count)
+        if block.uniform
+        {
+            if words.count + 2 > limit
+            {
+                fail ImageProcessingError{"Prepared ASTC blocks exceed the GPU storage limit"}
+            }
+
+            words.add([0_u32, block.failed ? 0xFFFF00FF_u32 : packAstcLdrColor(block.first[0])])
+            continue
+        }
+
+        let layout = block.layout
+        let gridSize = layout.width * layout.height
+        let weightCount = gridSize * (layout.dualPlane ? 2_u32 : 1_u32)
+        let weightWords = (weightCount + 3) / 4
+        if words.count + 1 + block.partitions * 2 + weightWords > limit
+        {
+            fail ImageProcessingError{"Prepared ASTC blocks exceed the GPU storage limit"}
+        }
+
+        let flags = layout.width | (layout.height << 4) | (block.partitions << 8) |
+                    (block.planeChannel << 11) | (block.partitionIndex << 14)
+        words.add(flags)
+        for partition in block.partitions
+        {
+            words.add([packAstcLdrColor(block.first[partition]), packAstcLdrColor(block.second[partition])])
+        }
+
+        // Pack the active weight grids without the native decoder's zero padding.
+        for word in weightWords
+        {
+            var packed: u32
+            for lane in Math.min(4_u32, weightCount - word * 4)
+            {
+                let weight = word * 4 + lane
+                let at = weight / gridSize * AstcPlaneSize + weight % gridSize
+                packed |= cast(u32, block.weights[at]) << (8 * lane)
+            }
+
+            words.add(packed)
+        }
+    }
+
+    return words
 }

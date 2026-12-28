@@ -141,12 +141,12 @@ private func isEtc2Color(format: Format)->bool =>
 
 internal func checkBlockDecodeGpu(image: *const Image, sourceSize: u64, format: Format, footprint: Footprint = {})->u64 fail
 {
-    if footprint.width != 4 or footprint.height != 4 or
-       (format != .BC1 and format != .BC2 and format != .BC3 and format != .BC4 and format != .BC5 and
+    if (format != .ASTC and (footprint.width != 4 or footprint.height != 4)) or
+       (format != .ASTC4x4 and format != .ASTC and format != .BC1 and format != .BC2 and format != .BC3 and format != .BC4 and format != .BC5 and
         format != .BC7 and format != .BC6HUnsigned and format != .BC6HSigned and
         not isPvrtc(format) and not isSampleFormat(format) and not isEtc2Color(format))
     {
-        fail ImageProcessingError{"GPU block decoding supports BC1 through BC7, ETC2, EAC R11/RG11 and first-generation PVRTC"}
+        fail ImageProcessingError{"GPU block decoding supports BC1 through BC7, ETC2, EAC R11/RG11, first-generation PVRTC and ASTC LDR"}
     }
     if image.pixelFormat != decodedFormat(format) or image.width <= 0 or image.height <= 0 or image.byteCount > ImageMapStorageBytes
     {
@@ -159,12 +159,17 @@ internal func checkBlockDecodeGpu(image: *const Image, sourceSize: u64, format: 
         fail ImageProcessingError{"GPU BC6H output with packed row padding exceeds the compute storage limit"}
     }
 
+    if format == .ASTC and not isKnownAstcFootprint(footprint)
+    {
+        fail ImageProcessingError{"GPU ASTC decoding needs a supported two-dimensional footprint"}
+    }
+
     if isPvrtc(format)
     {
         try checkPvrtcShape(cast(u32, image.width), cast(u32, image.height))
     }
 
-    let size = encodedBytes(format, cast(u32, image.width), cast(u32, image.height))
+    let size = encodedBytes(format, cast(u32, image.width), cast(u32, image.height), footprint)
     if size > sourceSize
     {
         fail InvalidFormatError{"block-compressed texture data is truncated"}
@@ -193,6 +198,12 @@ internal func decodeBlocksGpu(image: *Image, source: [..] const u8, format: Form
     var compute: Gpu.ComputeContext
     try compute.open(device)
     defer compute.close()
+    if format == .ASTC or format == .ASTC4x4
+    {
+        try decodeAstcLdrGpu(ref compute, source[until size], image.pixels.toSlice(), width, height, topDown, footprint)
+        return
+    }
+
     if format == .BC6HUnsigned or format == .BC6HSigned
     {
         try decodeBc6hGpu(ref compute, source[until size], image.pixels.toSlice(), width, height,

@@ -54,15 +54,8 @@ func comparePlacedContainer(name: string, bytes: [..] const u8, reference: *cons
     for file in [{name: "blocks.ktx", bytes: ktx.toSlice()}, {"blocks.pvr", pvr.toSlice()}]
     {
         var error: Swag.Error
-        discard catch Image.decode(file.name, file.bytes, {blockPlacement: .Gpu}) into error
-        Swag.require(error.value() is ImageProcessingError)
-        error = {}
         discard catch Image.decode(file.name, file.bytes[until file.bytes.count - 1], {blockPlacement: .Gpu}) into error
         Swag.require(error.value() is InvalidFormatError)
     }
 
-    let astc = expect File.readAllBytes(getTestFixturePath("footprint.astc"))
-    var error: Swag.Error
-    discard catch Image.decode("footprint.astc", astc.toSlice(), {blockPlacement: .Gpu}) into error
-    Swag.require(error.value() is ImageProcessingError)
 }

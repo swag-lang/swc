@@ -38,10 +38,14 @@ const FogLocalShadows       = 4_u32           // Local lights read theirs too.
 const FogHistory            = 8_u32           // The cells of the frame before are valid.
 const FogVirtualShadows     = 16_u32          // Directional lights read their pages of the virtual shadow maps.
 const FogPagesMarked        = 32_u32          // `markCells` ran.
-const FogParticleBins       = 64_u32          // The volume buffer also holds dynamic media and bin masks.
+const FogMediumBins         = 64_u32          // The volume buffer includes particles or local edits in its bins.
 const FogParticleShadows    = 128_u32         // Puffs attenuate the dominant direct source.
 const FogParticleTwoSamples = 1_u32 << 16     // Sample particle media twice along the cell depth.
 const FogSceneBins          = 1_u32 << 18     // Local scene volumes have a mask per block.
+
+// Bits above the sixteen particle indices in the medium mask.
+const FogParticleHistory    = 1_u32 << 16     // Current or previous particle media can contribute.
+const FogExtinctionChanged  = 1_u32 << 17     // A local volume's current or previous bounds cover this block.
 
 // A fog volume: the columns that take a point to its space.
 struct FogShape
@@ -218,7 +222,7 @@ impl FogLightPush
     private mtd const sceneMask(cell: U32x3)->u32
     {
         var first = ((.slices >> 16) & 255) * 16 + (.slices >> 24) * 12
-        if .has(FogParticleBins)
+        if .has(FogMediumBins)
         {
             let groups = (.gridSize() + 7) / 8
             let blocks = groups.x * groups.y * ((.sliceCount() + 7) / 8)
@@ -256,9 +260,9 @@ impl FogLightPush
     }
 
     // Returns the mask of the 8 by 8 by 8 bin that contains the cell.
-    mtd const particleMask(cell: U32x3)->u32
+    mtd const mediumMask(cell: U32x3)->u32
     {
-        if not .has(FogParticleBins)
+        if not .has(FogMediumBins)
         {
             return 0
         }
@@ -828,10 +832,10 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
     }
 
     let point        = push.pointAt(ref view, cast(F32x2, cell.xy) + across, slices.depthOf(slice + along))
-    let particleMask = push.particleMask(cell)
+    let mediumMask   = push.mediumMask(cell)
     var particles: F32x4
     var densityPlace = point.place
-    if (particleMask & 0xFFFF) != 0
+    if (mediumMask & 0xFFFF) != 0
     {
         let center    = push.pointAt(ref view, cast(F32x2, cell.xy) + 0.5, slices.depthOf(slice + 0.5))
         let spread    = view.isOrthographic() ? 1.0_f32 : center.depth
@@ -844,12 +848,12 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
             let footprint = Swag.max(pixel, thickness * 0.5)
             let first     = push.pointAt(ref view, cast(F32x2, cell.xy) + 0.5, slices.depthOf(slice + 0.25))
             let second    = push.pointAt(ref view, cast(F32x2, cell.xy) + 0.5, slices.depthOf(slice + 0.75))
-            particles = (push.particleMedium(particleMask, first.place, footprint) +
-                         push.particleMedium(particleMask, second.place, footprint)) * 0.5
+            particles = (push.particleMedium(mediumMask, first.place, footprint) +
+                         push.particleMedium(mediumMask, second.place, footprint)) * 0.5
         }
         else
         {
-            particles = push.particleMedium(particleMask, densityPlace, Swag.max(pixel, thickness))
+            particles = push.particleMedium(mediumMask, densityPlace, Swag.max(pixel, thickness))
         }
     }
 
@@ -857,14 +861,14 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
     #static if OnlyMarks
     {
         extinction = push.extinctionAt(point.place, cell) + particles.w
-        if not push.has(FogParticleBins)
+        if not push.has(FogMediumBins)
         {
             Swag.Shader.store(Swag.Shader.image3D(TableSet, ImageTable, push.history, .R32F), at, splat4(extinction))
         }
     }
     else
     {
-        extinction = push.has(FogPagesMarked) and not push.has(FogParticleBins)
+        extinction = push.has(FogPagesMarked) and not push.has(FogMediumBins)
                      ? Swag.Shader.fetch(Swag.Shader.texture3D(TableSet, TextureTable, push.volumes), at).x
                      : push.extinctionAt(point.place, cell) + particles.w
     }
@@ -909,14 +913,25 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
 
         light += push.ambientLight(hasProbes ? BlockLight[(local.y >> 1) * 4 + (local.x >> 1)] : splat4(0))
         var result = Swag.min(withAlpha(light * (extinction / FogScale) + particles.xyz / FogScale, extinction), splat4(FogMost))
-        if push.has(FogHistory) and (particleMask & 0x10000) == 0
+        if push.has(FogHistory) and (mediumMask & FogParticleHistory) == 0
         {
             var old: F32x4
             let center = push.pointAt(ref view, cast(F32x2, cell.xy) + 0.5, slices.depthOf(slice + 0.5))
             let weight = push.previousCell(ref view, center.place, ref old)
             if weight > 0
             {
-                result = mix(result, old / weight, weight * (1 - Swag.max(push.blend, 1.0_f32 / 32)))
+                let historyShare = weight * (1 - Swag.max(push.blend, 1.0_f32 / 32))
+                if (mediumMask & FogExtinctionChanged) != 0
+                {
+                    // In edited cells use today's extinction. RGB stores light times
+                    // extinction, so renormalize it to keep the light history.
+                    let light = old.w > weight * 1e-5 ? old.xyz * (result.w / old.w) : result.xyz
+                    result = withAlpha(mix(result.xyz, Swag.min(light, splat3(FogMost)), historyShare), result.w)
+                }
+                else
+                {
+                    result = mix(result, old / weight, historyShare)
+                }
             }
         }
 

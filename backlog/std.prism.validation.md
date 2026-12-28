@@ -491,14 +491,15 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 ### std.prism.validation.027 — Check fog path length and temporal response independently
 
 - Tags: #test #validate #gpu #rendering #3d
+- Evidence: The Vulkan local-volume fixture compares moving, resized and removed overlapping
+  volumes with unfiltered frames at 30, 60 and 120 Hz, and a disjoint region with a stationary control.
 - Next: Extend the near-plane and horizon controls to exponential absorption against
-  double-precision optical depth and to glass. Compare moving volumes with history-free frames
-  independently of tests for authored scattering and shadows.
+  double-precision optical depth and to glass.
 - Done when: Assert finite transmission in [0,1] and absolute error ≤ 0.01 for homogeneous
   absorption. Cover both projections, sky, opaque, blended and glass paths. At 30, 60 and 120 Hz
   compare changed footprints to history-free frames and report decay, edge error and static
   variance separately.
-- Related: std.prism.postprocess.007, std.prism.postprocess.014
+- Related: std.prism.postprocess.014
 
 ### std.prism.validation.028 — Measure cloud detail, temporal reconstruction and shadow alignment
 

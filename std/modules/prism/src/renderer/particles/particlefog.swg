@@ -11,8 +11,7 @@ struct FogVolumeGrid
 
 impl FogVolumeGrid
 {
-    const Side    = 8_u32
-    const History = 1_u32 << 16    // Rejects history where current or previous particle media can contribute.
+    const Side = 8_u32
 
     mtd const width()->u32  => (.columns + Side - 1) / Side
     mtd const height()->u32 => (.rows + Side - 1) / Side
@@ -34,6 +33,44 @@ impl FogVolumeGrid
         {
             .markBounds(masks, camera.viewProjection, box, depth - radius, depth + radius, bits)
         }
+    }
+
+    // Projects the bounds of either authored shape. Returns false if they cannot be bounded.
+    mtd const markShape(masks: [..] u32, camera: *const CameraFrame, toLocal: Matrix4x4, bits: u32)->bool
+    {
+        // The shader uses the affine part of toLocal for both shapes. A transformed unit
+        // box encloses a sphere as well, including under nonuniform scales and shears.
+        var local = toLocal
+        local.m[0, 3] = 0
+        local.m[1, 3] = 0
+        local.m[2, 3] = 0
+        local.m[3, 3] = 1
+        let determinant = local.determinant()
+        if determinant == 0 or not Math.isFinite(determinant)
+        {
+            return false
+        }
+
+        var box = WorldBox{{}, {1, 1, 1}}.transformed(local.inverted())
+        if not box.center.isFinite() or not box.extent.isFinite()
+        {
+            return false
+        }
+
+        // Cover the rounding between the CPU bounds and the shader's reconstructed positions.
+        let scale = Math.max(Math.abs(box.center.x) + box.extent.x,
+                             Math.max(Math.abs(box.center.y) + box.extent.y, Math.abs(box.center.z) + box.extent.z))
+        let padding = 1e-5 * Math.max(scale, 1)
+        box.extent += {padding, padding, padding}
+        let view = box.transformed(camera.view)
+        if not view.center.isFinite() or not view.extent.isFinite()
+        {
+            return false
+        }
+
+        // FogRay reconstructs world positions from the unjittered projection.
+        .markBounds(masks, camera.outputProjection, box, -view.center.z - view.extent.z, -view.center.z + view.extent.z, bits)
+        return true
     }
 
     // Marks every block that may overlap the projected box and view-depth interval.
@@ -76,7 +113,7 @@ impl ScreenSpaceLighting
 {
     // Bins only the nearest visible puff candidates in the existing fog grid. A volume
     // listed in several bins uses the same three texels of optical data in all of them.
-    mtd appendParticleFog(camera: *const CameraFrame, grid: FogVolumeGrid, particles: [..] const ParticleVolume, limit: u32)->struct {count: u32, bins: bool}
+    mtd appendFogMedia(camera: *const CameraFrame, grid: FogVolumeGrid, particles: [..] const ParticleVolume, limit: u32, edits: [..] const Matrix4x4)->struct {count: u32, bins: bool}
         where ends .fogVolumeTexels
     {
         let budget = Math.min(limit, ParticleVolume.MaxVisible)
@@ -124,7 +161,7 @@ impl ScreenSpaceLighting
         }
 
         let count = cast(u32, selected.count)
-        if not count and .previousParticleFog.isEmpty()
+        if not count and .previousParticleFog.isEmpty() and not edits.count
         {
             return {0, false}
         }
@@ -146,7 +183,7 @@ impl ScreenSpaceLighting
         let masks = Swag.makeSlice(words, maskCount)
         for sphere in .previousParticleFog
         {
-            grid.mark(masks, camera, sphere, FogVolumeGrid.History)
+            grid.mark(masks, camera, sphere, Shading.FogParticleHistory)
         }
 
         .previousParticleFog.clear()
@@ -154,8 +191,22 @@ impl ScreenSpaceLighting
         {
             let volume = ref particles[candidate.slot]
             let sphere = Vector4{volume.position.x, volume.position.y, volume.position.z, volume.radius}
-            grid.mark(masks, camera, sphere, FogVolumeGrid.History | (1_u32 << index))
+            grid.mark(masks, camera, sphere, Shading.FogParticleHistory | (1_u32 << index))
             .previousParticleFog.add(sphere)
+        }
+
+        for shape in edits
+        {
+            if not grid.markShape(masks, camera, shape, Shading.FogExtinctionChanged)
+            {
+                // A shape whose bounds cannot be projected can affect any cell.
+                for ref mask in masks
+                {
+                    deref mask |= Shading.FogExtinctionChanged
+                }
+
+                break
+            }
         }
 
         return {count, true}

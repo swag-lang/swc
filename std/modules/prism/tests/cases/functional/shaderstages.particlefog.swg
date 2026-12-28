@@ -27,7 +27,7 @@ using Core
     trial.addTexture(Columns, Rows, .R32Float, reach)
     trial.addVolumeImage(Columns, Rows, Slices, .Rgba16Float)
     let push = Shading.FogLightPush{size: Columns | (Rows << 16), slices: Slices | (1 << 24),
-                                    far: Far, flags: Shading.FogParticleBins}
+                                    far: Far, flags: Shading.FogMediumBins}
     trial.run!{Shading.FogLightPush}(fogShaders(FogCachedInjectPipeline), push, func(push, tables)
     {
         push.view        = tables[0]
@@ -83,7 +83,7 @@ private func litPuff(shadow: bool, noise: f32, seed: f32, scale = 1.85_f32)->Arr
     trial.addVolumeImage(Size, Size, Slices, .Rgba16Float)
     let push = Shading.FogLightPush{size: Size | (Size << 16), slices: Slices | (1 << 24),
                                     far: Far, illuminance: [12, 8, 4], toward: toward,
-                                    flags: Shading.FogParticleBins |
+                                    flags: Shading.FogMediumBins |
                                            (shadow ? Shading.FogParticleShadows : 0) |
                                            (noise > 0 ? Shading.FogParticleTwoSamples : 0)}
     trial.run!{Shading.FogLightPush}(fogShaders(FogCachedInjectPipeline), push, func(push, tables)

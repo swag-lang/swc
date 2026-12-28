@@ -92,6 +92,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [std.neural.md](std.neural.md) | `std/neural` local neural network inference |
 | [std.pixel.image.md](std.pixel.image.md) | Image codecs and SVG decoding in `std/pixel` |
 | [std.pixel.md](std.pixel.md) | `std/pixel` |
+| [std.prism.atmosphere.md](std.prism.atmosphere.md) | Prism sky, atmosphere and clouds |
 | [std.prism.geometry.md](std.prism.geometry.md) | Prism virtualized geometry |
 | [std.prism.gi.md](std.prism.gi.md) | Prism global illumination |
 | [std.prism.import.md](std.prism.import.md) | Prism scene import and format conformance |

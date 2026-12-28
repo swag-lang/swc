@@ -146,6 +146,8 @@ impl Encoder
     }
 
     func packPixels!{Pixel, Predict: bool = false}(image: Image, target: [..] Pixel, solidRows: s32 = 0, solidColor: u32 = 0)
+        where lends image
+        where lends target
     {
         let count  = cast(u64, image.width) * cast(u64, image.height)
         let source = image.pixels.toSlice()
@@ -183,20 +185,20 @@ impl Encoder
             return
         }
 
-        let rowCount = cast(u32, rows.height - FirstRow)
+        // Each turn packs the rows of its own part.
+        let rowCount = cast(u64, rows.height - FirstRow)
         let rowWidth = cast(u64, rows.width)
-        var bands    = Swag.lanesOf(target[FirstRow * rowWidth to], rowWidth, partitions)
-        var works: Array!{EncodePackRows!{Pixel}}
-        for lane in bands.count()
+        let partRows = (rowCount + partitions - 1) / partitions
+        let parts    = Swag.partsOf(target[FirstRow * rowWidth to], partRows * rowWidth)
+        let ordinary = rows.ordinaryRows
+        let (width, height, stride) = (image.width, image.height, image.rowStride)
+        let (format, pixelBytes) = (image.pixelFormat, image.bytesPerPixel)
+        parallel for |source, const parts, partRows, width, height, stride, format, pixelBytes, ordinary, solidColor| lane in parts.count()
         {
-            let first = FirstRow + cast(s32, bands.firstRow(lane))
-            works.add(EncodePackRows!{Pixel}{source, bands.take(), first, rows.width, rows.height, rows.stride, rows.format, rows.pixelBytes, rows.ordinaryRows, rows.solidColor})
-        }
-
-        parallel for |ref works| lane in works.count
-        {
-            let work = ref works[lane]
-            packPixelRows!{Predict, Pixel}(work, work.firstRow, work.firstRow + cast(s32, work.destination.count / cast(u64, work.width)))
+            let part  = parts[lane]
+            let first = FirstRow + cast(s32, lane * partRows)
+            let work  = EncodePackRows!{Pixel}{source, part, first, width, height, stride, format, pixelBytes, ordinary, solidColor}
+            packPixelRows!{Predict, Pixel}(ref work, first, first + cast(s32, part.count / cast(u64, width)))
         }
     }
 

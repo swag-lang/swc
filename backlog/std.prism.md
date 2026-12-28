@@ -7,11 +7,12 @@ model, asset import, the renderer, and the GPU abstraction under them.
 
 | Backlog | Work |
 | --- | --- |
+| [Sky, atmosphere and clouds](std.prism.atmosphere.md) | Solar lighting, atmospheric scattering, aerial perspective and weather. |
 | [Virtualized geometry](std.prism.geometry.md) | Prism’s Nanite-like geometry path, with GPU culling, clusters, the visibility buffer and hierarchical LOD. |
 | [Global illumination](std.prism.gi.md) | Indirect lighting, probes, radiance caches, reflected light, emissive sampling and signal reconstruction. |
 | [Scene import](std.prism.import.md) | Coverage, diagnostics and scale validation for Maya, Blender and GoZ. |
 | [Materials and transparency](std.prism.materials.md) | PBR material models, decals, water, vegetation, transparent passes, refraction and scene-specific material comparisons. |
-| [Post-processing and display](std.prism.postprocess.md) | Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR output. |
+| [Post-processing and display](std.prism.postprocess.md) | Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR output. |
 | [Shaders](std.prism.shaders.md) | Correctness and performance work on the shaders, including material sampling, visibility, temporal reconstruction and post-processing. |
 | [Shadows and light shapes](std.prism.shadows.md) | Classic and virtual shadow maps, shadow-caster submission, projected light shapes and direct-light penumbrae. |
 | [Streaming and cooking](std.prism.streaming.md) | Mesh and texture residency, demand, virtual texturing, texture cooking, and background asset delivery. |
@@ -767,52 +768,19 @@ window samples the scene texture directly. Headless callers can request CPU read
 ### std.prism.032 — Light outdoor scenes with a physical sky, aerial perspective and fog
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: `RenderSettings.solarSky` supplies a Preetham clear sky and an attenuated directional
-  sun to raster and traced lighting. At noon it follows the first authored directional light's
-  bearing. It has no view-dependent atmospheric scattering along the ray to geometry.
-- Evidence: `environmentIntensity` scales the solar sky's dome but not its sun, which stands in
-  for the first authored directional light and is lit like one. A renderer therefore has no
-  environment light only with `environmentIntensity = 0` and `solarSky.enabled = false`, and
-  `Renderer.setEnvironment` lights it only with the sky off. The Vulkan integration tests written
-  before the sky became the default turn it off: emissive lighting, probes and punctual lights
-  without environment light, the white furnace and the ambient occlusion under their own
-  environment. Leaving the sun unscaled is consistent, since that scale never touched authored
-  lights, but the two settings are easy to miss: one switch for "no environment light" that also
-  drops the sun would be clearer.
-- Evidence: `RenderSettings.volumetricFog` (off by default) keeps height fog in a froxel volume.
-  The fog is lit by the scene's directional lights through their shadow cascades. It is also lit
-  by the clustered local lights of each cell, eight at High, and their shadow views. Its ambient
-  is the probe volume's radiance, evaluated once per two-by-two block of cells, and the sky's
-  average radiance outside it. Its density noise drifts with `wind`.
-  A column-depth pass skips the cells behind the farthest visible surface. The integrated volume
-  is blended over the opaque scene before the transparent stages. Blended surfaces read it at
-  their own depth through the frame uniforms.
-  Light reaching a cell is dimmed by the analytic optical depth of the height profile on its way,
-  and the share it lost scatters once more isotropically, an approximation of multiple
-  scattering. Past `maxDistance` the medium goes on analytically to each opaque surface, or to
-  `horizon` for the sky, lit without shadows. The slices start at a hundredth of the far depth.
-  `RenderWorld.addFogVolume` adds boxes and spheres of extra density with stable handles. Cells
-  are lit as deep as their column and its neighbors reach, so filtering at a column edge reads lit
-  cells.
-  `dimsSunlight` (off by default) dims the directional light reaching surfaces by the same
-  analytic transmittance, read from the light data header; the light the medium scatters does not
-  reach them. Transmissive glass shows the fogged scene behind it, since the composite precedes
-  the transmission copy; its own reflections are not fogged.
-  The presets vary columns, slices, local lights, local shadows, noise and temporal blend. On
-  lavapipe at 480x270, Sponza's four fog passes take about 6 ms at Low and Medium, 8 at High and
-  28 at UltraHigh, the probe ambient and the distant medium included.
-- Evidence: on Intel Arc at 1280x720 High, the median times of Sponza's four fog passes add to
-  1.57 ms. The solar sky is sampled inside lighting and output passes.
-  [Pixel cost report](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#solar-sky-fog-and-local-exposure)
-  The cube background control kept the output pass near 0.11 ms when switching from a clear
-  color to the procedural sky. [Sky measurement](../bench/render-benchmark/reports/intel-arc-shader-experiments.md#procedural-sky-in-the-background)
-- Next: add atmospheric transmittance, multiple scattering and aerial perspective after Hillaire
-  (2020). Fog the reflections of transmissive glass, and blended surfaces past `maxDistance`,
-  which read only the volume. Return the light the medium scatters to the surfaces it dims. Measure
-  the passes on a discrete GPU.
-- Done when: Sponza shows haze over distance and light shafts through the arcades at noon and in
-  the afternoon, with the same atmosphere lighting opaque and transparent surfaces.
-- Related: std.prism.shadows.001, std.prism.gi.001, std.prism.gi.002
+- Next: Combine the physical sky and local medium in Sponza and a valley with a lake. Start with
+  the transmission controls in std.prism.postprocess.009 and std.prism.postprocess.013, then
+  verify the clear atmosphere before adding local density. Lock exposure and capture noon and
+  grazing light with and without clouds.
+- Evidence: The Preetham dome and the height profile have separate controls. Blended surfaces
+  already read FogTail in blended.swg. Glass reflection, refraction and reflected sky each need
+  their own path length.
+- Done when: The same solar direction, sky radiance and extinction explain the visible horizon,
+  shadowed arcade shafts, distant ridges, reflections and transparent surfaces. Show the
+  separate contributions in a capture and retain the economical daylight path.
+- Related: std.prism.atmosphere.004, std.prism.atmosphere.005, std.prism.atmosphere.012,
+  std.prism.postprocess.020, std.prism.validation.026, std.prism.shadows.001, std.prism.gi.001,
+  std.prism.gi.002
 
 ### std.prism.044 — Overlap compute with graphics and alias transient memory
 

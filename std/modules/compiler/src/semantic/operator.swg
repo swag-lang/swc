@@ -623,7 +623,7 @@ private func joinOperands(body: *Body, node: NodeId, operand: Operand, expected:
     let kind      = body.kindOf(expected)
     let hint      = kind == .Enum ? expected : 0_u32
     var left      = operand
-    keepLeftVector(body, ref left, leftNode, rightNode)
+    keepLeft(body, ref left, leftNode, rightNode)
 
     let isEnum = not left.isError() and body.kindOf(left.type) == .Enum
 
@@ -1409,11 +1409,13 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
 
     // Whether a `late` value was given can be asked without reading it.
     body.compared = tree.kindOf(leftNode) == .UnaryExpr ? tree.slot(leftNode, 0) : 0_u32
-    let left = tree.kindOf(rightNode) == .NullLiteral ? evaluateSlot(body, leftNode, false) : evaluate(body, leftNode)
+    var left = tree.kindOf(rightNode) == .NullLiteral ? evaluateSlot(body, leftNode, false) : evaluate(body, leftNode)
     if left.isError() and tree.kindOf(rightNode) == .AutoMemberAccessExpr
     {
         return left
     }
+
+    keepLeft(body, ref left, leftNode, rightNode)
 
     // Comparing writes nothing, so a literal can be seen as a slice that is only read.
     let peer = not left.isValue() ? 0_u32 : body.kindOf(left.type) == .Slice ? body.program.types.withFlags(left.type, .Const) : left.type

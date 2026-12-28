@@ -13,7 +13,10 @@ impl IDevice for VulkanDevice
 
     mtd impl destroyBuffer(buffer: BufferHandle)
     {
-        let owned   = catch .buffer(buffer) { return; }
+        let owned   = catch .buffer(buffer)
+        {
+            return
+        }
         var garbage = VulkanGarbage{buffer: owned.buffer, afterStream: owned.lastStream}
         garbage.allocations.add(owned.allocation)
         .discardLater(#move garbage)
@@ -138,7 +141,7 @@ impl IDevice for VulkanDevice
 
     mtd impl bufferAddress(buffer: BufferHandle)->u64
     {
-        let owned = catch .buffer(buffer) { return 0; }
+        let owned = catch .buffer(buffer) { return 0 }
         return owned.address
     }
 
@@ -147,7 +150,10 @@ impl IDevice for VulkanDevice
 
     mtd impl destroyTexture(texture: TextureHandle)
     {
-        let owned = catch .texture(texture) { return; }
+        let owned = catch .texture(texture)
+        {
+            return
+        }
         if owned.windowOwned
         {
             return
@@ -284,7 +290,10 @@ impl IDevice for VulkanDevice
 
     mtd impl destroyTarget(target: TargetHandle)
     {
-        let owned = catch .target(target) { return; }
+        let owned = catch .target(target)
+        {
+            return
+        }
         var garbage: VulkanGarbage
         for index in MaxColorImages
         {
@@ -503,7 +512,10 @@ impl IDevice for VulkanDevice
 
     mtd impl destroyPipeline(pipeline: PipelineHandle)
     {
-        let owned = catch .pipeline(pipeline) { return; }
+        let owned = catch .pipeline(pipeline)
+        {
+            return
+        }
         .cancelCook(pipeline.id)
         .reload.forget(pipeline.id)
         .discardPipeline(owned)
@@ -618,7 +630,7 @@ impl IDevice for VulkanDevice
 
     mtd impl accelerationStructureAddress(structure: AccelerationStructureHandle)->u64
     {
-        let owned = catch .structure(structure) { return 0; }
+        let owned = catch .structure(structure) { return 0 }
         return owned.address
     }
 
@@ -670,7 +682,10 @@ impl IDevice for VulkanDevice
 
     mtd impl destroyQueryPool(pool: QueryPoolHandle)
     {
-        let owned = catch .queryPool(pool) { return; }
+        let owned = catch .queryPool(pool)
+        {
+            return
+        }
         .discardLater(VulkanGarbage{queryPool: owned.pool})
         deref owned = {}
     }

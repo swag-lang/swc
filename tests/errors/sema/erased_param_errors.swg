@@ -1,9 +1,9 @@
 #global private
 
 struct ErasedBase { x: s32 }
-struct ErasedView { using base: ErasedBase; progress: f32 }
-struct ErasedOther { using base: ErasedBase; count: s32 }
-struct ErasedLate { a: s32; using base: ErasedBase }
+struct ErasedView { using base: ErasedBase, progress: f32 }
+struct ErasedOther { using base: ErasedBase, count: s32 }
+struct ErasedLate { a: s32, using base: ErasedBase }
 
 func erasedRead!{T is ErasedBase}(target: *T)->s32 => target.x
 func erasedNotify!{T is ErasedBase}(target: *T, notify: func||(*T)) { notify(target) }

@@ -85,8 +85,8 @@ impl HeldMemory
     // Returns the memory that a file keeps, closed, or null when it is not one written with this key.
     func read(path: string, key: u64)->maybe *HeldMemory
     {
-        var stream = catch File.openRead(path) { return null; }
-        let size   = catch stream.size() { return null; }
+        var stream = catch File.openRead(path) { return null }
+        let size   = catch stream.size() { return null }
         var head: [4] u64
         if size < HeldPage or
            not (catch stream.readExact(Swag.makeSlice(cast([*] u8, ref head[0]), #sizeof(head))) orelse false) or

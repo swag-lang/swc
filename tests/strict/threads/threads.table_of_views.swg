@@ -7,10 +7,10 @@ func writesTheStorage(pixels: [..] u32)
 {
     let none:  [..] u32     = []
     var parts: [4] [..] u32 = [none, none, none, none]
-    for i in 4 { parts[i] = pixels; }
+    for i in 4 { parts[i] = pixels }
     let row = parts[1]
     var group: Swag.TaskGroup
-    group.spawn(func|row|() { row[0] = 1; })
+    group.spawn(func|row|() { row[0] = 1 })
     pixels[0] = 1     // swc-expected-error {{strict_err_lent_storage}}
     catch group.join()
 }

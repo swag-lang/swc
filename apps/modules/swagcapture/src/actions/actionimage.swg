@@ -217,7 +217,10 @@ impl MainWnd
         {
             if btnRatio.isChecked()
             {
-                let w = catch StrConv.toS32(edt.text()) { return; }
+                let w = catch StrConv.toS32(edt.text())
+                {
+                    return
+                }
                 let h = Math.max(1, Math.roundS32(w / ratio))
                 edit1.setText(Format.toString("%", h), notify: false)
             }
@@ -227,7 +230,10 @@ impl MainWnd
         {
             if btnRatio.isChecked()
             {
-                let h = catch StrConv.toS32(edt.text()) { return; }
+                let h = catch StrConv.toS32(edt.text())
+                {
+                    return
+                }
                 let w = Math.max(1, Math.roundS32(h * ratio))
                 edit0.setText(Format.toString("%", w), notify: false)
             }
@@ -240,8 +246,14 @@ impl MainWnd
             return
         }
 
-        let w = catch StrConv.toS32(edit0.text()) { return; }
-        let h = catch StrConv.toS32(edit1.text()) { return; }
+        let w = catch StrConv.toS32(edit0.text())
+        {
+            return
+        }
+        let h = catch StrConv.toS32(edit1.text())
+        {
+            return
+        }
         if acceptsNewSize(w, h, capture.width, capture.height)
         {
             .doProcessImage(ActionImage.ResizeImage, w: w, h: h)

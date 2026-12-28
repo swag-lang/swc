@@ -74,6 +74,34 @@ using Core, Core.Math, Core.Errors
     Swag.require(a.isEqualEpsilon(b, 1e-5) and a.isEqualEpsilon(direct, 1e-5))
 }
 
+#test
+{
+    // Copies share steady air and mesh vertices, while their roots set the phase.
+    let air                   = WindField{velocity: {6, 0, 0}}
+    let range:  Shading.F32x4 = [0, 1, 0.25, 0.5]
+    let corner: Shading.F32x3 = [0.25, 0.8, 0.37]
+    let first                 = expect air.prepareSample(3_000_000_000, 0, 128, 2.5)
+    let model                 = columnsOf(Matrix4x4.createTranslation({33, 2, 4}))
+    let original              = Shading.windBend(first.values, range, model, corner)
+    var varied                = false
+    for x in [34_f32, 35]
+    {
+        let copy   = columnsOf(Matrix4x4.createTranslation({x, 2, 4}))
+        let nearby = Shading.windBend(first.values, range, copy, corner)
+        varied = varied or (vector3Of(original.offset) - vector3Of(nearby.offset)).length() > 0.02
+    }
+
+    Swag.require(varied)
+
+    let second  = expect air.prepareSample(3_000_000_032, 0, 96, 2.5)
+    let shifted = columnsOf(Matrix4x4.createTranslation({1, 2, 36}))
+    let rebased = Shading.windBend(second.values, range, shifted, corner)
+    Swag.require(vector3Of(original.offset).isEqualEpsilon(vector3Of(rebased.offset), 1e-4))
+    Swag.require(vector3Of(original.leafSlope).isEqualEpsilon(vector3Of(rebased.leafSlope), 2e-4))
+    let root = Shading.windBend(first.values, range, model, [0.1, 0, 0.2])
+    Swag.require(vector3Of(root.offset) == Vector3.Zero)
+}
+
 // An uploaded wind profile expands bounds and marks a moving caster without changing the model.
 #test
 {

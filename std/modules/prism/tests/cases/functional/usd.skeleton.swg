@@ -282,7 +282,7 @@ func requireNear(a, b: Vector3) => Swag.require((a - b).length() < 1e-4)
     var found: [2] bool
     for ref node, index in scene.nodes where node.name == "Body"
     {
-        for position, vertex in scene.meshes[node.mesh].primitives[0].positions where deref position == Vector3{0, 2, 0}
+        for position, vertex in scene.meshes[node.mesh].primitives[0].positions where deref position == (Vector3{0, 2, 0})
         {
             let point  = deformed(ref scene, cast(u32, index), vertex)
             let isCopy = point.x > 5
@@ -397,9 +397,15 @@ func requireNear(a, b: Vector3) => Swag.require((a - b).length() < 1e-4)
 {
     func visit(text: string)
     {
-        let stage = catch Usd.readText(text, "test.usda") { return; }
+        let stage = catch Usd.readText(text, "test.usda")
+        {
+            return
+        }
         var source: MemorySource
-        let scene = catch Usd.buildScene(stage, ref source, {}) { return; }
+        let scene = catch Usd.buildScene(stage, ref source, {})
+        {
+            return
+        }
         for ref node in scene.nodes where node.skin != NoSkin
         {
             for vertex in scene.meshes[node.mesh].primitives[0].positions.count

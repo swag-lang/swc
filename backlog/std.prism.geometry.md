@@ -1105,18 +1105,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   not prepare a classic draw for each visible placement of its resident fixed level.
 - Related: std.prism.geometry.007, std.prism.streaming.001, std.prism.validation.019
 
-### std.prism.geometry.092 — Measure opt-in spacing in a large forest cook
-
-- Tags: #test #3d #streaming
-- Next: compare [Scatter.cookCell](../std/modules/prism/src/renderer/scatter/cellscatter.swg) with the
-  unspaced canopy from [cookForest](../bench/render-benchmark/jungle/forest.swg) at side 128 and
-  density 1. Hold the receiver and palette fixed while varying the seed and species radii.
-- Evidence: the native unspaced cook after the triangle-order fix produced 447,078 crowns and
-  18,204 pairs under one metre. 1,129 crossed actual cell boundaries. Offset grids crossed
-  between 1,096 and 1,168 pairs, so seam crossings no longer dominate close pairs.
-- Done when: the large cook reports spacing loss separately from budget clipping, and an
-  independent spatial pass finds no pair below its species and scale-dependent clearance.
-
 ### std.prism.geometry.094 — Render dense grass from resident patches
 
 - Tags: #feature #optim #memory #gpu #rendering #3d #streaming
@@ -1129,18 +1117,17 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   reports blade, fragment and shadow costs per distance band, and preserves ground coverage
   across patch edges, wind animation and origin shifts. Compare frame times and silhouettes
   with the individual baseline on a smaller identical window.
-- Related: std.prism.streaming.158, std.prism.materials.009, std.prism.validation.019
+- Related: std.prism.materials.009, std.prism.validation.019
 
 ### std.prism.geometry.096 — Prioritize terrain detail in the camera's field of view
 
 - Tags: #optim #gpu #rendering #3d #streaming
-- Next: instrument [enqueueView and planView](../std/modules/prism/src/renderer/terrain/terrainstreaming.swg)
-  by visibility, projected error and bytes requested. Compare an expanded frustum and
-  velocity lead with current ranking. Reserve coarse coverage, shadow casters and turn margin.
-- Evidence: a cold queue model with a centred eye inside the height range of a 1,024 m
-  region, 32 m cells, 1 m internal errors, 1080 pixels vertically, 60° vertical FOV and
-  1.5 px threshold placed 44 of 88 leaves behind the eye at a 117-tile cap. Actual draw
-  cost depends on subsequent culling and shadow use.
+- Next: compare the viewport-weighted ranking, distance ranking and a velocity lead on the
+  same constrained route. Log projected error, visibility, request bytes and recoveries
+  after a rapid turn. Check the quality of offscreen shadow casters.
+- Evidence: the 160 by 90 CPU descent ends with 1,889 detailed placements with viewport
+  weighting and 3,327 with distance ranking. The cuts also differ in impostor count. Check
+  which visible placements differ and how much of the difference comes from load timing.
 - Done when: at equal tile and request caps, visible p95 error improves on a constrained
   flight without holes, missing casters or longer recovery after a 180° turn. Check edge
   pixels against the finest surface, including orthographic views and negative origins.
@@ -1149,15 +1136,15 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.097 — Avoid unnecessary frame joins for settled terrain
 
 - Tags: #optim #investigate #concurrency #gpu #3d #streaming
-- Next: time Renderer.finishFrames from TerrainRefinement.begin/update and TerrainMorph.
-  Count pending slots, completed tickets, published buffers and actual waits on a fixed
-  camera, during flight and on reversal. Separate CPU job joins from GPU dependencies.
-- Evidence: resident patches can reach finishFrames before the ticket check and again
-  before deciding whether any new commands are needed, even at full blend.
-- Done when: quantify p95 and p99 waits with refinement off, steady and changing. If joins
-  stall the steady path, skip unchanged work and retire replaced buffers after their last
-  reader. Verify camera, depth and shadow agreement under delayed completion and cancellation.
-  Close with a trace if no avoidable stalls reproduce.
+- Next: profile TerrainRefinement and TerrainMorph during flight, reversal, and a
+  stationary camera at the geometry budget. Count pending slots, completed tickets,
+  published buffers and actual waits. Separate CPU job joins from GPU dependencies.
+- Evidence: a selected patch that fails the geometry budget can still trigger a frame
+  join before allocation. Active transitions also join when publishing or retiring
+  buffers a renderer job can still borrow.
+- Done when: quantify p95 and p99 waits with refinement off, steady and changing.
+  Skip joins for requests that cannot allocate if the trace shows a stall. Verify
+  camera, depth and shadow agreement under delayed completion and cancellation.
 - Related: std.prism.geometry.098, std.prism.validation.020
 
 ### std.prism.geometry.098 — Adapt near terrain subdivision to projected relief
@@ -1185,14 +1172,14 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: record and enforce vertical tolerances per object size throughout the route.
   Verify meshes and impostors at cell edges, no position jump on handoff, and unchanged
   placements without compute. Measure update cost for dense cells.
-- Related: std.prism.geometry.092, std.prism.materials.026, std.prism.validation.021
+- Related: std.prism.materials.026, std.prism.validation.021
 
 ### std.prism.geometry.100 — Keep relief continuous across terrain patch edges
 
 - Tags: #test #investigate #gpu #rendering #3d
-- Next: light four adjacent patches at grazing incidence. Sweep the shared corner across
-  region boundaries, mixed refinement factors and different morph phases. Compare edge
-  height, normals and shadow profiles with a continuous reference and visualize skirts.
+- Next: light four adjacent patches at grazing incidence and sweep the shared corner
+  across region boundaries and morph phases. Compare screen coverage and shadow profiles
+  with a continuous reference. Visualize skirts and the band where relief fades.
 - Evidence: [terrainEdgeWeight](../std/modules/prism/src/renderer/terrain/shaders/terraintessellation.swg)
   attenuates material relief over four dense steps. On a 32 m tile at factor four the
   first 25 cm stay flat and full relief starts at 1 m. Check for a visible grid.

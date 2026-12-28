@@ -26,16 +26,16 @@ Each field is defined with a specific type.
 /**
 # Field Separators
 
-Fields within a struct can be separated by either a comma ',' or a semicolon ';'.
-The trailing separator is optional and can be omitted.
+A line break or a comma can separate declarations in a struct.
+A comma can also follow the last declaration before the closing brace.
 */
 #test
 {
-    // Fields separated by commas
     struct MyStruct
     {
-        name: maybe string
-        val1: bool
+        name: maybe string,
+        val1: bool,
+        const DefaultActive = true,
     }
 
     struct MyStruct1

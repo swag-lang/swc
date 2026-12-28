@@ -40,7 +40,7 @@ func generalNumber(value: f64, precision = GeneralPrecision, scientific = false)
 
 func formatGeneral(stored: string)->FormattedCell
 {
-    let number = catch StrConv.toF64(stored) { return FormattedCell{String.from(stored)}; }
+    let number = catch StrConv.toF64(stored) { return FormattedCell{String.from(stored)} }
     if not Math.isFinite(number)
     {
         return FormattedCell{String.from(stored)}
@@ -89,7 +89,7 @@ private func matchCondition(option: string, value: f64)->ConditionMatch
         length = 2
     }
 
-    let threshold = catch StrConv.toF64(option[length to]) { return .Invalid; }
+    let threshold = catch StrConv.toF64(option[length to]) { return .Invalid }
     if not Math.isFinite(threshold)
     {
         return .Invalid
@@ -473,7 +473,7 @@ impl NumberFormat
         func dateText(items: [..] const FormatToken, number: f64, date1904: bool, locale: string)->FormattedCell
         {
             var result:    #returntype = {omitted: true}
-            let date = catch excelDate(number, date1904) { return result; }
+            let date = catch excelDate(number, date1904) { return result }
             var localized: Globalization.DateTimeFormatInfo
             if locale.count
             {
@@ -820,7 +820,7 @@ impl NumberFormat
         }
 
         result.omitted = true
-        let number = catch StrConv.toF64(stored) { return result; }
+        let number = catch StrConv.toF64(stored) { return result }
         if not Math.isFinite(number) or .code.isEmpty()
         {
             return result
@@ -856,7 +856,7 @@ impl NumberFormat
                 return formatGeneral(stored)
             }
 
-            let value = catch excelDate(number, date1904) { return result; }
+            let value = catch excelDate(number, date1904) { return result }
             if not value.isValid()
             {
                 return result
@@ -1272,7 +1272,7 @@ private func scientificFormat(items: [..] const FormatToken, marker: u64, number
         // Obtain the decimal exponent even for subnormals, without scaling the input by a power of ten.
         let precise = generalNumber(magnitude, 17, scientific: true)
         let split   = Utf8.indexOf(precise.toString(), 'E'_rune)
-        let power   = catch StrConv.toS64(precise.toString()[split + 1 to]) { return failed; }
+        let power   = catch StrConv.toS64(precise.toString()[split + 1 to]) { return failed }
         shift = (power % step + step) % step
     }
 
@@ -1289,7 +1289,7 @@ private func scientificFormat(items: [..] const FormatToken, marker: u64, number
             return failed
         }
 
-        power = catch StrConv.toS64(precise.toString()[exponent + 1 to]) { return failed; }
+        power = catch StrConv.toS64(precise.toString()[exponent + 1 to]) { return failed }
         digits.clear()
         for byte in precise.toString()[until exponent] where byte != '.'_u8
         {

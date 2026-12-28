@@ -6363,8 +6363,8 @@ private impl RenderCpu
         let insetY = 0.5_f32 / source.height
         if params.type != .Texture or
            params.uvMode != .FillSubRect or
-           params.boundRect != Vector4{0, 0, cast(f32, target.width), cast(f32, target.height)} or
-           params.textureRect != Vector4{insetX, insetY, 1 - insetX, 1 - insetY}
+           params.boundRect != (Vector4{0, 0, cast(f32, target.width), cast(f32, target.height)}) or
+           params.textureRect != (Vector4{insetX, insetY, 1 - insetX, 1 - insetY})
         {
             return false
         }
@@ -6509,10 +6509,10 @@ private impl RenderCpu
 
         let first = vertices[0].pos
         let last  = vertices[2].pos
-        if vertices[1].pos != Vector2{last.x, first.y} or
+        if vertices[1].pos != (Vector2{last.x, first.y}) or
            vertices[3].pos != first or
            vertices[4].pos != last or
-           vertices[5].pos != Vector2{first.x, last.y}
+           vertices[5].pos != (Vector2{first.x, last.y})
         {
             return false
         }
@@ -8005,7 +8005,7 @@ private impl RenderCpu
            transform.m11 <= 0 or
            transform.m22 <= 0 or
            transform.transformPoint(topLeft) != Vector2.Zero or
-           transform.transformPoint(bottomRight) != Vector2{width, height}
+           transform.transformPoint(bottomRight) != (Vector2{width, height})
         {
             return false
         }

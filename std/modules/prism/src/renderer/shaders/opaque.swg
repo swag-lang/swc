@@ -179,7 +179,7 @@ func opaqueLight(frame: *const FrameConstants, at: F32x4, place, color: F32x3)->
 func shadeOpaque!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
 {
     let push = ref given
-    if SurfaceKey{Key}.has(SurfaceKey.LevelFade)
+    if (SurfaceKey{Key}).has(SurfaceKey.LevelFade)
     {
         clipLevelFade(push.levelFade)
     }

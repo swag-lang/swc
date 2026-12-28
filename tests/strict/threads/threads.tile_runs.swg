@@ -53,8 +53,8 @@ func givesItTwice(pixels: [..] u32)
     var runs = Swag.tilesOf(pixels, 16, 4, 4).runs(2)
     let run  = runs.take()
     var group: Swag.TaskGroup
-    group.spawn(func|const run|() { fillsRun(run); })
-    group.spawn(func|const run|() { fillsRun(run); })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|const run|() { fillsRun(run) })
+    group.spawn(func|const run|() { fillsRun(run) })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -65,8 +65,8 @@ func takesFromACopy(pixels: [..] u32)
     let a     = runs.take()
     let b     = other.take()
     var group: Swag.TaskGroup
-    group.spawn(func|const a|() { fillsRun(a); })
-    group.spawn(func|const b|() { fillsRun(b); })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|const a|() { fillsRun(a) })
+    group.spawn(func|const b|() { fillsRun(b) })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -76,7 +76,7 @@ func writesATileMeanwhile(pixels: [..] u32)
     var runs  = tiles.runs(2)
     let run   = runs.take()
     var group: Swag.TaskGroup
-    group.spawn(func|const run|() { fillsRun(run); })
+    group.spawn(func|const run|() { fillsRun(run) })
     let tile = tiles[0]     // swc-expected-error {{strict_err_lent_storage}}
     fills(tile)             // swc-expected-error {{strict_err_lent_storage}}
     catch group.join()
@@ -95,8 +95,8 @@ func sharesWhatTheElementsShow(pixels: [..] *u32)
     let a    = runs.take()
     let b    = runs.take()
     var group: Swag.TaskGroup
-    group.spawn(func|const a|() { fillsBelow(a); })
-    group.spawn(func|const b|() { fillsBelow(b); })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|const a|() { fillsBelow(a) })
+    group.spawn(func|const b|() { fillsBelow(b) })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -108,8 +108,8 @@ func sharesOneElement()
     let a    = runs.take()
     let b    = runs.take()
     var group: Swag.TaskGroup
-    group.spawn(func|const a|() { fillsBelow(a); })
-    group.spawn(func|const b|() { fillsBelow(b); })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|const a|() { fillsBelow(a) })
+    group.spawn(func|const b|() { fillsBelow(b) })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -169,7 +169,7 @@ func takesEach(pixels: [..] u32) fail
     for 1 until runs.count()
     {
         let run = runs.take()
-        group.spawn(func|run|() { fillsRun(run); })
+        group.spawn(func|run|() { fillsRun(run) })
     }
 
     fillsRun(runs.take())

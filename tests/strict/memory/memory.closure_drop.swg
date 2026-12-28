@@ -39,7 +39,7 @@ func atTheEndOfItsScope()
     if text.count != 7
     {
         var panel: Panel
-        panel.onClose = func|ref name|() { name.clear(); }
+        panel.onClose = func|ref name|() { name.clear() }
     }
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -49,7 +49,7 @@ func replacedByAnother()
     var name = String.from("a")
     let text = name.toString()
     var panel: Panel
-    panel.onClose = func|ref name|() { name.clear(); }
+    panel.onClose = func|ref name|() { name.clear() }
     panel         = {tag: 1}
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -67,7 +67,7 @@ func byTheListOfAList()
     let text = name.toString()
     var floor: Floor
     var desk:  Desk
-    desk.panels.add({tag: 1, onClose: func|ref name|() { name.clear(); }})     // swc-expected-error {{strict_err_escaping_view}}
+    desk.panels.add({tag: 1, onClose: func|ref name|() { name.clear() }})     // swc-expected-error {{strict_err_escaping_view}}
     floor.desks.add(#move desk)     // swc-expected-error {{strict_err_ended_view}} {{strict_err_escaping_view}}
     empties(ref floor)     // swc-expected-error {{strict_err_shared_argument}}
     discard text.count     // swc-expected-error {{strict_err_ended_view}}

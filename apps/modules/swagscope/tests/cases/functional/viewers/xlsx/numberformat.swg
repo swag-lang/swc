@@ -30,7 +30,7 @@ using Core, Viewers
 // Common numeric formats display quantities rather than their unformatted stored scalars.
 #test
 {
-    struct Case {code: string; stored: string; expected: string}
+    struct Case {code: string, stored: string, expected: string}
     let cases = [
         Case{"0.00", "12.5", "12.50"},
         Case{"#,##0.00", "1234567.895", "1,234,567.90"},
@@ -136,7 +136,7 @@ using Core, Viewers
 {
     let code   = "#\\ ###\\ ###\\ ##0;\\-#\\ ###\\ ###\\ ##0;0"
     let format = Xlsx.NumberFormat{String.from(code)}
-    struct Case {stored: string; expected: string}
+    struct Case {stored: string, expected: string}
     let cases = [
         Case{"4874.4560000000001", "  4 874"},
         Case{"487.456", "   487"},
@@ -204,7 +204,7 @@ using Core, Viewers
 // Time formats distinguish minute tokens from months and support elapsed hours.
 #test
 {
-    struct Case {code: string; stored: string; expected: string}
+    struct Case {code: string, stored: string, expected: string}
     let cases = [
         Case{"h:mm", "0.5", "12:00"},
         Case{"h:mm:ss AM/PM", "0.75", "6:00:00 PM"},

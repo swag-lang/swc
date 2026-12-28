@@ -8,7 +8,7 @@ private struct LivePush
     cells: u32
 }
 
-private struct LiveCell { value: f32; }
+private struct LiveCell { value: f32, }
 
 #[Swag.Shader.Compute(8, 4)]
 private func fillLive!{Scale: u32}(push: LivePush)

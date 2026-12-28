@@ -40,7 +40,7 @@ impl VulkanBc7Encoder
         if not .opened
         {
             .opened = true
-            catch .open() { return {}; }
+            catch .open() { return {} }
         }
 
         let device = .device

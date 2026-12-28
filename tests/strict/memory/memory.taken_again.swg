@@ -40,7 +40,7 @@ func givenByAClosure()
 {
     var name = String.from("a")
     name.append("b")
-    let give = func|ref name|()->string { return name.toString(); }
+    let give = func|ref name|()->string { return name.toString() }
     let text = give()
     discard text.count
 }
@@ -49,7 +49,7 @@ func givenAndTakenAgain()
 {
     var name = String.from("a")
     name.append("b")
-    let give = func|ref name|()->string { return name.toString(); }
+    let give = func|ref name|()->string { return name.toString() }
     var text = give()
     discard text.count
     text = name.toString()
@@ -91,7 +91,7 @@ func closureAfterARelease()
     registry.create("a")
     registry.release()
     var box  = Box{name: String.from("a")}
-    let give = func|ref box|()->string { return box.name.toString(); }
+    let give = func|ref box|()->string { return box.name.toString() }
     let text = give()
     discard text.count
 }
@@ -101,7 +101,7 @@ func closureOfAnotherOwner()
     var name = String.from("a")
     name.clear()
     let other = String.from("b")
-    let give  = func|const other|()->string { return other.toString(); }
+    let give  = func|const other|()->string { return other.toString() }
     let text  = give()
     discard text.count
 }

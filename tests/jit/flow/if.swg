@@ -206,7 +206,7 @@ impl EarlyReturnAndElifBox
             {
                 let box = me
                 .button = ref EarlyReturnAndElifGlobalButton
-                .cb     = func|box|() { box.setText(null); }
+                .cb     = func|box|() { box.setText(null) }
                 .applyLayout()
             }
         }

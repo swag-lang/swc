@@ -53,7 +53,7 @@ func touchedChoice(isLeft: bool)
     var left, right: Bell
     let one  = isLeft ? ref left : ref right
     discard one.onRing
-    left.onRing = func|ref name|() { name.clear(); }
+    left.onRing = func|ref name|() { name.clear() }
     one.onRing!()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -65,7 +65,7 @@ func touchedChoiceGiven(isLeft: bool)
     var left, right: Bell
     let one  = isLeft ? ref left : ref right
     discard one.onRing
-    left.onRing = func|ref name|() { name.clear(); }
+    left.onRing = func|ref name|() { name.clear() }
     rings(one)
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -77,7 +77,7 @@ func touchedResult(isLeft: bool)
     var tower: Tower
     let one  = bellOf(ref tower, isLeft)
     discard one.onRing
-    tower.left.onRing = func|ref name|() { name.clear(); }
+    tower.left.onRing = func|ref name|() { name.clear() }
     one.onRing!()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -89,7 +89,7 @@ func touchedResultGiven(isLeft: bool)
     var tower: Tower
     let one  = bellOf(ref tower, isLeft)
     discard one.onRing
-    tower.left.onRing = func|ref name|() { name.clear(); }
+    tower.left.onRing = func|ref name|() { name.clear() }
     rings(one)
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -101,7 +101,7 @@ func byTheWhole(isLeft: bool)
     var tower: Tower
     discard tower.left.onRing
     let one = bellOf(ref tower, isLeft)
-    one.onRing = func|ref name|() { name.clear(); }
+    one.onRing = func|ref name|() { name.clear() }
     tower.left.onRing!()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -113,7 +113,7 @@ func byARope(isLeft: bool)
     var tower: Tower
     var rope = ropeOf(bellOf(ref tower, isLeft))
     discard rope.bell.onRing
-    tower.left.onRing = func|ref name|() { name.clear(); }
+    tower.left.onRing = func|ref name|() { name.clear() }
     pulls(ref rope)        // swc-expected-error {{strict_err_shared_argument}}
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -125,7 +125,7 @@ func behindARope(isLeft: bool)
     var tower: Tower
     var rope = ropeOf(bellOf(ref tower, isLeft))
     discard tower.left.onRing
-    rope.bell.onRing = func|ref name|() { name.clear(); }
+    rope.bell.onRing = func|ref name|() { name.clear() }
     tower.left.onRing!()     // swc-expected-error {{strict_err_shared_argument}}
     discard text.count       // swc-expected-error {{strict_err_ended_view}}
 }
@@ -138,7 +138,7 @@ func twoRopes(isLeft: bool)
     var rope  = ropeOf(bellOf(ref tower, isLeft))
     var other = ropeOf(ref tower.left)
     discard other.bell.onRing
-    rope.bell.onRing = func|ref name|() { name.clear(); }
+    rope.bell.onRing = func|ref name|() { name.clear() }
     pulls(ref other)       // swc-expected-error {{strict_err_shared_argument}}
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -149,7 +149,7 @@ func copiedWhole()
     let text = name.toString()
     var tower: Tower
     discard tower.right.onRing
-    tower.left.onRing = func|ref name|() { name.clear(); }
+    tower.left.onRing = func|ref name|() { name.clear() }
     let other = tower
     other.left.onRing!()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
@@ -162,7 +162,7 @@ func ranBefore()
     var bell: Bell
     rings(ref bell)
     discard text.count
-    bell.onRing = func|ref name|() { name.clear(); }
+    bell.onRing = func|ref name|() { name.clear() }
 }
 
 func inALoop()
@@ -174,6 +174,6 @@ func inALoop()
         let text = name.toString()
         bells[i].onRing!()     // swc-expected-error {{strict_err_shared_argument}}
         discard text.count     // swc-expected-error {{strict_err_ended_view}}
-        bells[i].onRing = func|ref name|() { name.clear(); }
+        bells[i].onRing = func|ref name|() { name.clear() }
     }
 }

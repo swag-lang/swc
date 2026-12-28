@@ -153,7 +153,7 @@ func resolveSurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->F32x
 
     #static if SurfaceKey{Key}.extraSets() != 0
     {
-        for i in SurfaceKey{Key}.extraSets()
+        for i in (SurfaceKey{Key}).extraSets()
         {
             input.texCoords[i] = mixed(a.texCoords[i], b.texCoords[i], c.texCoords[i], inside.weights)
             quad.texDx[i + 1]  = mixed(a.texCoords[i], b.texCoords[i], c.texCoords[i], inside.dx)

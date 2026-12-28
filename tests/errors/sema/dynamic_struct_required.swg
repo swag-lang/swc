@@ -1,7 +1,7 @@
 #global private
 
 struct PlainBase { value: s32 }
-struct PlainChild { using base: PlainBase; extra: s32 }
+struct PlainChild { using base: PlainBase, extra: s32 }
 
 func plainDowncast(base: *PlainBase)->*PlainChild
 {
@@ -11,7 +11,7 @@ func plainDowncast(base: *PlainBase)->*PlainChild
 
 #[Swag.DynCast]
 struct CheckedBase { value: s32 }
-struct CheckedChild { using base: CheckedBase; extra: s32 }
+struct CheckedChild { using base: CheckedBase, extra: s32 }
 
 func uncheckedDowncast(base: *CheckedBase)->*CheckedChild
 {

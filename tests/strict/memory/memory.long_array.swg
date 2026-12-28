@@ -36,7 +36,7 @@ func byIndex(index, other: u64)
     var views = noText()
     views[index % 12] = item.name.toString()
     item.name.append("xyz")
-    if views[other % 12].count { use(views[other % 12][0]); }     // swc-expected-error {{strict_err_ended_view}}
+    if views[other % 12].count { use(views[other % 12][0]) }     // swc-expected-error {{strict_err_ended_view}}
 }
 
 func byConstant()
@@ -45,7 +45,7 @@ func byConstant()
     var views = noText()
     views[3] = item.name.toString()
     item.name.append("xyz")
-    if views[3].count { use(views[3][0]); }     // swc-expected-error {{strict_err_ended_view}}
+    if views[3].count { use(views[3][0]) }     // swc-expected-error {{strict_err_ended_view}}
 }
 
 // Another element receives something good, which changes nothing of the first one.
@@ -56,7 +56,7 @@ func besideAnother()
     views[3] = item.name.toString()
     item.name.append("xyz")
     views[5] = "good"
-    if views[3].count { use(views[3][0]); }     // swc-expected-error {{strict_err_ended_view}}
+    if views[3].count { use(views[3][0]) }     // swc-expected-error {{strict_err_ended_view}}
 }
 
 func besideAnIndex(index: u64)
@@ -66,7 +66,7 @@ func besideAnIndex(index: u64)
     views[3] = item.name.toString()
     item.name.append("xyz")
     views[index % 12] = "good"
-    if views[3].count { use(views[3][0]); }     // swc-expected-error {{strict_err_ended_view}}
+    if views[3].count { use(views[3][0]) }     // swc-expected-error {{strict_err_ended_view}}
 }
 
 // Some elements are not all of them.
@@ -81,7 +81,7 @@ func besideSome()
         views[i] = "good"
     }
 
-    if views[3].count { use(views[3][0]); }     // swc-expected-error {{strict_err_ended_view}}
+    if views[3].count { use(views[3][0]) }     // swc-expected-error {{strict_err_ended_view}}
 }
 
 func inAStruct(board: *Board, index: u64)->u64
@@ -99,18 +99,19 @@ func inACopy(index: u64)
     board.views[index % 12] = item.name.toString()
     let views = board.views
     item.name.append("xyz")
-    if views[2].count { use(views[2][0]); }     // swc-expected-error {{strict_err_ended_view}}
+    if views[2].count { use(views[2][0]) }     // swc-expected-error {{strict_err_ended_view}}
 }
 
 func byClosure(index: u64)
 {
     var item  = Item{String.from("ab")}
     var calls = noCall()
-    calls[2] = func|ref item|()->u64 { item.name.append("xyz"); return 1; }
-    calls[index % 12] = func()->u64 { return 1; }
+    calls[2] = func|ref item|()->u64 { item.name.append("xyz")
+        return 1 }
+    calls[index % 12] = func()->u64 { return 1 }
     let view = item.name.toString()
     let done = calls[4]()
-    if done and view.count { use(view[0]); }     // swc-expected-error {{strict_err_ended_view}}
+    if done and view.count { use(view[0]) }     // swc-expected-error {{strict_err_ended_view}}
 }
 
 // Right: the index stays in its array, and the two lists are something else.
@@ -145,5 +146,5 @@ func wholeArray(index: u64)
     views[index % 12] = item.name.toString()
     item.name.append("xyz")
     views = noText()
-    if views[2].count { use(views[2][0]); }
+    if views[2].count { use(views[2][0]) }
 }

@@ -6,9 +6,9 @@ using Core
 
 interface IReader
 {
-    mtd size()->u64 where never writes where never allocates;
-    mtd first()->u64 where never panics;
-    mtd anything();
+    mtd size()->u64 where never writes where never allocates,
+    mtd first()->u64 where never panics,
+    mtd anything(),
 }
 
 struct Good

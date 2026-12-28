@@ -78,7 +78,7 @@ impl Scene
                not Math.isFinite(capture.sphere.radius) or
                capture.sphere.radius < 0 or
                not capture.origin.isFinite() or
-               not Vector4{q.x, q.y, q.z, q.w}.isFinite() or
+               not (Vector4{q.x, q.y, q.z, q.w}).isFinite() or
                not Math.isFinite(capture.fadeDistance) or
                capture.fadeDistance < 0 or
                not Math.isFinite(capture.intensity) or

@@ -9,7 +9,7 @@ func materialReader!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, O
     var texCoords: [4] F32x2 = [input.texCoord, input.texCoord, input.texCoord, input.texCoord]
     #static if SurfaceKey{Key}.extraSets() != 0
     {
-        for i in SurfaceKey{Key}.extraSets()
+        for i in (SurfaceKey{Key}).extraSets()
         {
             texCoords[i + 1] = input.texCoords[i]
         }
@@ -74,7 +74,7 @@ func cutDepth!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, give
         clipLevelFade(push.levelFade)
     }
 
-    if SurfaceOptions{Options}.pass() == .TransmissionDepth and frame.transmissionDepth.z != 0
+    if (SurfaceOptions{Options}).pass() == .TransmissionDepth and frame.transmissionDepth.z != 0
     {
         let at = Swag.Shader.fragmentPosition()
         if at.z <= fetchTexel(frame.transmissionDepth.z, cast(S32x2, at.xy)).x
@@ -99,7 +99,7 @@ func cutDepth!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, give
 func coverDepth!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
 {
     let push = ref given
-    if SurfaceKey{Key}.has(SurfaceKey.LevelFade)
+    if (SurfaceKey{Key}).has(SurfaceKey.LevelFade)
     {
         clipLevelFade(push.levelFade)
     }

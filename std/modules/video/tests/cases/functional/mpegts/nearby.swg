@@ -119,7 +119,7 @@ impl TemporaryFile
         return {Path.combine(Env.getSpecialDirectory(.Temp), name)}
     }
 
-    mtd opDrop() { discard catch File.delete(.path); }
+    mtd opDrop() { discard catch File.delete(.path) }
 }
 
 func requireHash(picture: *const PlanarFrame, hashes: *const Array!{u8}, index: u64)

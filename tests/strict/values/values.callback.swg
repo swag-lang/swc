@@ -146,7 +146,8 @@ func givesOneThatWritesOneOfTwo(counter: *Counter)->u32
     where never writes
 {
     var total = 0_u32
-    runs(func|counter, ref total|() { total = 5; counter.total = 5; })     // swc-expected-error {{strict_err_effect}}
+    runs(func|counter, ref total|() { total = 5     // swc-expected-error {{strict_err_effect}}
+        counter.total = 5 })
     return total
 }
 
@@ -154,7 +155,7 @@ func givesOneThatStops(count: u32)->u32
     where never panics
 {
     var total = 0_u32
-    runs(func|ref total, count|() { total += count; })     // swc-expected-error {{strict_err_effect}}
+    runs(func|ref total, count|() { total += count })     // swc-expected-error {{strict_err_effect}}
     return total
 }
 
@@ -210,14 +211,14 @@ func givesToWhatItReceived(counter: *Counter, action: func||(func||()))
 func givesToAValue(counter: *Counter)
     where never writes
 {
-    let call = func(action: func||()) { action(); }
+    let call = func(action: func||()) { action() }
     call(func|counter|() { counter.total = 5 })     // swc-expected-error {{strict_err_effect}}
 }
 
 func givesThroughAnInterface(runner: IRunner, counter: *Counter)
     where never writes
 {
-    runner.each(func|counter|(value: u32) { counter.total = value; })     // swc-expected-error {{strict_err_effect}}
+    runner.each(func|counter|(value: u32) { counter.total = value })     // swc-expected-error {{strict_err_effect}}
 }
 
 // Right: the closure writes a variable of this function.
@@ -225,7 +226,7 @@ func sums(values: [..] const u32)->u32
     where never writes
 {
     var total = 0_u32
-    runsForEach(values, func|ref total|(value: u32) { total += #wrap value; })
+    runsForEach(values, func|ref total|(value: u32) { total += #wrap value })
     return total
 }
 
@@ -234,7 +235,7 @@ func sumsHere()->u32
     where never writes
 {
     var total = 0_u32
-    passesHere(func|ref total|() { total += #wrap 1; })
+    passesHere(func|ref total|() { total += #wrap 1 })
     return total
 }
 
@@ -243,7 +244,7 @@ func sumsThroughAnInterface(runner: IRunner)->u32
     where never writes
 {
     var total = 0_u32
-    runner.each(func|ref total|(value: u32) { total = value; })
+    runner.each(func|ref total|(value: u32) { total = value })
     return total
 }
 
@@ -264,23 +265,24 @@ func keepsWhatWasProven(values: [..] const u32)->u32
         return 0
     }
 
-    runs(func|values|() { discard values.count; })
+    runs(func|values|() { discard values.count })
     return getAt(values, index)
 }
 
-func says(counter: *Counter) { counter.total = 1; }
+func says(counter: *Counter) { counter.total = 1 }
 
 // A closure does what it calls.
 func givesOneThatCalls(counter: *Counter)
     where never writes
 {
-    runs(func|counter|() { says(counter); })     // swc-expected-error {{strict_err_effect}}
+    runs(func|counter|() { says(counter) })     // swc-expected-error {{strict_err_effect}}
 }
 
 func givesOneThatAllocates()
     where never allocates
 {
-    runsLoudly(func||() { var list: Array!{u32}; list.add(1); })     // swc-expected-error {{strict_err_effect}}
+    runsLoudly(func||() { var list: Array!{u32}     // swc-expected-error {{strict_err_effect}}
+        list.add(1) })
 }
 
 func runsLoudly(action: func||())
@@ -289,7 +291,7 @@ func runsLoudly(action: func||())
 func givesItself(count: u32)
     where never recurses
 {
-    runsOnce(func|count|() { if count { givesItself(count - 1); }; })     // swc-expected-error {{strict_err_effect}}
+    runsOnce(func|count|() { if count { givesItself(count - 1) } })     // swc-expected-error {{strict_err_effect}}
 }
 
 func runsOnce(action: func||())
@@ -298,14 +300,14 @@ func runsOnce(action: func||())
 func givesOneInAnother(counter: *Counter)
     where never writes
 {
-    var inner = func|counter|() { counter.total = 5; }
-    runs(func|ref inner|() { inner(); })     // swc-expected-error {{strict_err_effect}}
+    var inner = func|counter|() { counter.total = 5 }
+    runs(func|ref inner|() { inner() })     // swc-expected-error {{strict_err_effect}}
 }
 
 func givesWhatItReceivedInAnother(action: func||())
     where never writes
 {
-    runs(func|ref action|() { action(); })     // swc-expected-error {{strict_err_effect}}
+    runs(func|ref action|() { action() })     // swc-expected-error {{strict_err_effect}}
 }
 
 func makes()->func||()
@@ -323,7 +325,7 @@ func givesOneOfItsOwn(counter: *Counter, action: func||(), isOwn: bool)
     var chosen = action
     if isOwn
     {
-        chosen = func|counter|() { counter.total = 5; }
+        chosen = func|counter|() { counter.total = 5 }
     }
 
     runs(chosen)     // swc-expected-error {{strict_err_effect}}
@@ -341,7 +343,7 @@ func givesTwo(counter: *Counter)->u32
     where never writes
 {
     var total = 0_u32
-    runsTwo(func|ref total|() { total = 5; }, func|counter|() { counter.total = 5; })     // swc-expected-error {{strict_err_effect}}
+    runsTwo(func|ref total|() { total = 5 }, func|counter|() { counter.total = 5 })     // swc-expected-error {{strict_err_effect}}
     return total
 }
 
@@ -351,6 +353,6 @@ func givesTwoOfItsOwn()->u32
 {
     var total = 0_u32
     var count = 0_u32
-    runsTwo(func|ref total|() { total = 5; }, func|ref count|() { count = 5; })
+    runsTwo(func|ref total|() { total = 5 }, func|ref count|() { count = 5 })
     return total + #wrap count
 }

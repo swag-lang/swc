@@ -85,7 +85,8 @@ func messageAfter(change: func(function: *IrFunction))->String
                  "function 0 `valid`, block 0, instruction 0 (SlotAddress): slot is 1, there are 1 slots")
     Swag.require(messageAfter(func(f) { f.code[SlotAddress].imm = 9 }) ==
                  "function 0 `valid`, block 0, instruction 0 (SlotAddress): refers to 9, which must be below 9")
-    Swag.require(messageAfter(func(f) { f.code[CallHost].type = .F32 ; f.code[CallHost].dst = NoValue }) ==
+    Swag.require(messageAfter(func(f) { f.code[CallHost].type = .F32
+        f.code[CallHost].dst = NoValue }) ==
                  "function 0 `valid`, block 1, instruction 5 (CallHost): has type F32, but its callee returns F64")
     Swag.require(messageAfter(func(f) { f.code[CallHost].imm = 0 }) ==
                  "function 0 `valid`, block 1, instruction 5 (CallHost): gives 0 arguments to a callee with 1 parameters")
@@ -101,7 +102,8 @@ func messageAfter(change: func(function: *IrFunction))->String
                  "function 0 `valid`, block 1, instruction 9 (Call): argument 0 is value 1 of type F64, not I32")
     Swag.require(messageAfter(func(f) { f.code[Return].type = .Void }) ==
                  "function 0 `valid`, block 1, instruction 10 (Return): returns Void, but the function returns I32")
-    Swag.require(messageAfter(func(f) { f.code[Return].op = .Nop ; f.code[Return].type = .Void }) ==
+    Swag.require(messageAfter(func(f) { f.code[Return].op = .Nop
+        f.code[Return].type = .Void }) ==
                  "function 0 `valid`, block 1, instruction 10 (Nop): does not end the block")
     Swag.require(messageAfter(func(f) { f.code[Add] = {op: .Jump, dst: NoValue} }) ==
                  "function 0 `valid`, block 0, instruction 1 (Jump): ends the block before its last instruction")

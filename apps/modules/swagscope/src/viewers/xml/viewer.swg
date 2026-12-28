@@ -188,7 +188,10 @@ impl Panel
                                    func|panel = me|(arguments)
                                    {
                                        var options: StructureOptions
-                                       let parsed = catch Commands.parse(ref options, arguments) { return; }
+                                       let parsed = catch Commands.parse(ref options, arguments)
+                                       {
+                                           return
+                                       }
                                        if parsed.isSet(ref options.index)
                                        {
                                            if not options.index

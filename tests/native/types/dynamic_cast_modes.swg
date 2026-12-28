@@ -206,3 +206,17 @@ func readCastValue!{T}(value: *T)->s32
 
     Swag.require(sum == 30)
 }
+
+#test
+{
+    let matrix: [2, 2] const any = [[10_s32, 20_s32], [30_s32, 40_s32]]
+    Swag.require(matrix[1, 0] is s32)
+    var fromMatrix: s32
+    if matrix[1, 0] is s32 as number
+    {
+        #assert(#typeof(number) == #type *const s32)
+        fromMatrix = deref number
+    }
+
+    Swag.require(fromMatrix == 30)
+}

@@ -24,7 +24,7 @@ func givenToATask() fail
 {
     var low:   Low
     var group: Swag.TaskGroup
-    group.spawn(func|ref low|() { adds(ref low); })     // swc-expected-error {{strict_err_effect}}
+    group.spawn(func|ref low|() { adds(ref low) })     // swc-expected-error {{strict_err_effect}}
     scope
     {
         Swag.scopedLock(ref low.lock)     // swc-expected-error {{strict_err_effect}}
@@ -54,7 +54,7 @@ func lent()
 {
     var low:   Low
     var group: Swag.TaskGroup
-    group.spawn(func|ref low|() { adds(ref low); })
+    group.spawn(func|ref low|() { adds(ref low) })
     Swag.scopedLock(ref low.lock)
     low.count = 0
 }

@@ -28,7 +28,10 @@ impl Panel
     mtd setNamedOptions(arguments: [..] const string)
     {
         var options: MidiOptions
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if parsed.isSet(ref options.track) or parsed.isSet(ref options.mode)
         {
             if not .hasRoll()
@@ -40,7 +43,10 @@ impl Panel
         var track = Swag.U32.Max
         if parsed.isSet(ref options.track) and options.track != "all"
         {
-            let number = catch StrConv.toU32(options.track) { return; }
+            let number = catch StrConv.toU32(options.track)
+            {
+                return
+            }
             if not number or number > .roll.document.tracks.count
             {
                 return

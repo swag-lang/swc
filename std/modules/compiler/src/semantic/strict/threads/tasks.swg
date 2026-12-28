@@ -1336,6 +1336,19 @@ private func describe(program: *const Program, effects: *const ThreadEffects, se
     }
 }
 
+// Returns whether a call can put a view behind one of its arguments: it finds there a type that shows something, or owns something that does.
+func canPutView(program: *const Program, signatures: *const StrictSignatures, info: *const FunctionInfo, index: u32)->bool
+{
+    let param  = paramAt(program, info, index)
+    let record = param == NoValue ? null : program.types.get(program.types.plainOf(program.params[info.firstParam + param].type))
+    if record == null or record.kind != .Pointer and record.kind != .BlockPointer and record.kind != .Slice
+    {
+        return true
+    }
+
+    return signatures.isView(program, record.element) or viewsHeld(program, signatures, record.element).isAny
+}
+
 // Tells what the things that a value owns show, as the elements of a list.
 private struct HeldViews
 {

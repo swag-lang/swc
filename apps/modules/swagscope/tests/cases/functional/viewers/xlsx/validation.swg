@@ -100,7 +100,7 @@ internal func validationWorkbookVariant()->String
 
     values.appendString("<row r='54'><c r='D54' t='inlineStr'><is><t>Total</t></is></c></row></sheetData><tableParts><tablePart id='t'/></tableParts></worksheet>")
     let listSheet = values.moveToString()
-    struct Part {name: string; xml: string}
+    struct Part {name: string, xml: string}
     let parts: [6] Part = [
         {"xl/workbook.xml",                     """
 

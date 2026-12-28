@@ -47,7 +47,10 @@ impl VulkanDevice
     mtd releasePresentTexture(handle: TextureHandle)
         where ends .textures
     {
-        let texture = catch .texture(handle) { return; }
+        let texture = catch .texture(handle)
+        {
+            return
+        }
         Swag.assert(texture.windowOwned)
         .vkd.vkDestroyImageView(.device, texture.passViews[0], null)
         deref texture = {}

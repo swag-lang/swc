@@ -7,9 +7,9 @@ using Core
 func writtenBefore() fail
 {
     var total = 0_u32
-    let add   = func|ref total|() { total += #wrap 1; }
+    let add   = func|ref total|() { total += #wrap 1 }
     var group: Swag.TaskGroup
-    group.spawn(func|ref total|() { total += #wrap 1; })
+    group.spawn(func|ref total|() { total += #wrap 1 })
     add()     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }
@@ -18,8 +18,8 @@ func writtenAfter() fail
 {
     var total = 0_u32
     var group: Swag.TaskGroup
-    group.spawn(func|ref total|() { total += #wrap 1; })
-    let add = func|ref total|() { total += #wrap 1; }
+    group.spawn(func|ref total|() { total += #wrap 1 })
+    let add = func|ref total|() { total += #wrap 1 }
     add()     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }
@@ -27,9 +27,9 @@ func writtenAfter() fail
 func onlyReads()->u32 fail
 {
     var total = 0_u32
-    let read  = func|ref total|()->u32 { return total; }
+    let read  = func|ref total|()->u32 { return total }
     var group: Swag.TaskGroup
-    group.spawn(func|ref total|() { total += #wrap 1; })
+    group.spawn(func|ref total|() { total += #wrap 1 })
     let seen = read()     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
     return seen
@@ -37,8 +37,8 @@ func onlyReads()->u32 fail
 
 func byPointer(place: *u32, group: *Swag.TaskGroup)
 {
-    let add = func|place|() { deref place += #wrap 1; }
-    group.spawn(func|place|() { deref place += #wrap 1; })
+    let add = func|place|() { deref place += #wrap 1 }
+    group.spawn(func|place|() { deref place += #wrap 1 })
     add()     // swc-expected-error {{strict_err_lent_storage}}
 }
 
@@ -50,9 +50,9 @@ func runs(callback: func||())
 func passedToAFunction() fail
 {
     var total = 0_u32
-    let add   = func|ref total|() { total += #wrap 1; }
+    let add   = func|ref total|() { total += #wrap 1 }
     var group: Swag.TaskGroup
-    group.spawn(func|ref total|() { total += #wrap 1; })
+    group.spawn(func|ref total|() { total += #wrap 1 })
     runs(add)     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }
@@ -61,9 +61,9 @@ func passedToAFunction() fail
 func afterJoin() fail
 {
     var total = 0_u32
-    let add   = func|ref total|() { total += #wrap 1; }
+    let add   = func|ref total|() { total += #wrap 1 }
     var group: Swag.TaskGroup
-    group.spawn(func|ref total|() { total += #wrap 1; })
+    group.spawn(func|ref total|() { total += #wrap 1 })
     try group.join()
     add()
 }
@@ -72,9 +72,9 @@ func afterJoin() fail
 func ofAnotherVariable() fail
 {
     var total, other = 0_u32
-    let add = func|ref other|() { other += #wrap 1; }
+    let add = func|ref other|() { other += #wrap 1 }
     var group: Swag.TaskGroup
-    group.spawn(func|ref total|() { total += #wrap 1; })
+    group.spawn(func|ref total|() { total += #wrap 1 })
     add()
     try group.join()
 }

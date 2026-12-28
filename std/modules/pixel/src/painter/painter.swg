@@ -2023,7 +2023,7 @@ impl Painter
         let {width, height} = .recordingTargetSize()
         if sourcePixels.isEmpty() or
            sourcePixels != aligned or
-           not Math.Rectangle{0, 0, width, height}.contains(sourcePixels) or
+           not (Math.Rectangle{0, 0, width, height}).contains(sourcePixels) or
            not target.colorBuffer.isValid() or
            (.curRT and target.handle == .curRT.handle) or
            sourcePixels.width > target.colorBuffer.width or

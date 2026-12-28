@@ -24,6 +24,6 @@ func inSteps(values: [..] u32) fail
 {
     for 2
     {
-        parallel for |values| i in values.count { values[i] += 1; }
+        parallel for |values| i in values.count { values[i] += 1 }
     }
 }

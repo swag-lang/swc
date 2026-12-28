@@ -9,34 +9,34 @@ struct Counter
 
 impl Counter
 {
-    mtd set() { .value = 1; }
+    mtd set() { .value = 1 }
 }
 
 #test
 {
     var counter: Counter
-    let bad = func|const counter|() { counter.value = 2; }     // swc-expected-error {{sema_err_assign_to_capture}}
+    let bad = func|const counter|() { counter.value = 2 }     // swc-expected-error {{sema_err_assign_to_capture}}
     bad()
 }
 
 #test
 {
     var counter: Counter
-    let bad = func|const counter|() { counter.set(); }     // swc-expected-error {{sema_err_cannot_cast_const}}
+    let bad = func|const counter|() { counter.set() }     // swc-expected-error {{sema_err_cannot_cast_const}}
     bad()
 }
 
 #test
 {
     var number = 0
-    let bad    = func|const number|() { number += 1; }     // swc-expected-error {{sema_err_assign_to_capture}}
+    let bad    = func|const number|() { number += 1 }     // swc-expected-error {{sema_err_assign_to_capture}}
     bad()
 }
 
 #test
 {
     var number = 0
-    let bad    = func|const number|()->*s32 { return ref number; }     // swc-expected-error {{sema_err_cannot_cast_const}}
+    let bad    = func|const number|()->*s32 { return ref number }     // swc-expected-error {{sema_err_cannot_cast_const}}
     discard bad()
 }
 
@@ -45,7 +45,7 @@ impl Counter
     var number = 0
     let bad    = func|const number|()
     {
-        let inner = func|ref number|() { number = 1; }     // swc-expected-error {{sema_err_assign_to_capture}}
+        let inner = func|ref number|() { number = 1 }     // swc-expected-error {{sema_err_assign_to_capture}}
         inner()
     }
 

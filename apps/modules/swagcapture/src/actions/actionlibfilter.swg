@@ -222,7 +222,7 @@ impl IActionUI for ActionLibFilter
             }
             else
             {
-                discard catch Commands.parse(ref options, cxt.arguments) { return true; }
+                discard catch Commands.parse(ref options, cxt.arguments) { return true }
             }
 
             if cxt.id == .Application
@@ -242,7 +242,7 @@ impl IActionUI for ActionLibFilter
             }
             else
             {
-                discard catch Commands.parse(ref options, cxt.arguments) { return true; }
+                discard catch Commands.parse(ref options, cxt.arguments) { return true }
             }
 
             if options.date.isEmpty()

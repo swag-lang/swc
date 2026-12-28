@@ -199,8 +199,10 @@ impl LifecycleCounter
 {
     let fromLet                = 10
     var fromVar                = 20
-    let bumpLet: func||()->s32 = func|var fromLet|()->s32 { fromLet += 1; return fromLet }
-    let bumpVar: func||()->s32 = func|var fromVar|()->s32 { fromVar += 1; return fromVar }
+    let bumpLet: func||()->s32 = func|var fromLet|()->s32 { fromLet += 1
+        return fromLet }
+    let bumpVar: func||()->s32 = func|var fromVar|()->s32 { fromVar += 1
+        return fromVar }
 
     Swag.require(bumpLet() == 11)
     Swag.require(bumpLet() == 12)
@@ -213,8 +215,10 @@ impl LifecycleCounter
 #test
 {
     var seed = 5
-    let first:  func||()->s32 = func|var seed|()->s32 { seed += 1; return seed }
-    let second: func||()->s32 = func|var seed|()->s32 { seed += 10; return seed }
+    let first:  func||()->s32 = func|var seed|()->s32 { seed += 1
+        return seed }
+    let second: func||()->s32 = func|var seed|()->s32 { seed += 10
+        return seed }
 
     Swag.require(first() == 6)
     Swag.require(second() == 15)

@@ -630,7 +630,8 @@ impl RunFormat
                         return result
                     }
 
-                    let number = catch StrConv.toU32(Format.toString("0x%", value)) { result.valid = false; return result; }
+                    let number = catch StrConv.toU32(Format.toString("0x%", value)) { result.valid = false
+                        return result }
                     result.value = number
                     return result
                 }
@@ -643,7 +644,9 @@ impl RunFormat
                     return
                 }
 
-                let rgb = catch StrConv.toU32(Format.toString("0x%", color)) { .limited = true; return; }
+                let rgb = catch StrConv.toU32(Format.toString("0x%", color)) { .limited = true
+                    return
+                }
                 if tintValue.value == 255 and shadeValue.value == 255
                 {
                     .color = color

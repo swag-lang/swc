@@ -127,7 +127,7 @@ impl ViewerResumePoint
                         }
 
                         let path = Path.combine(view.book.root, view.book.chapters[visit.chapter].path)
-                        let info = catch File.info(path) { break; }
+                        let info = catch File.info(path) { break }
                         if info.size
                         {
                             .progress = cast(f32, visit.position.sourceByteOffset()) / cast(f32, info.size)

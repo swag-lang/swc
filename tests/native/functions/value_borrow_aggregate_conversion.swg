@@ -54,7 +54,7 @@ func readOptions(value: Options)->u64
     Swag.require(readOptions({marker: 79}) == 79)
 }
 
-struct Nested { rect: Rect; options: Options }
+struct Nested { rect: Rect, options: Options }
 #[Swag.Inline]
 func readNested(value: Nested)->f32 => value.rect.width + value.options.height
 

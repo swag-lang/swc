@@ -95,7 +95,7 @@ impl Fields
                 continue
             }
 
-            let source = catch layout.fieldBytes(field, size) { continue; }
+            let source = catch layout.fieldBytes(field, size) { continue }
             deref budget -= cost
             var copy = Field{tag: tag, type: field.type, count: cast(u32, field.count)}
             copy.bytes.add(source)
@@ -119,14 +119,14 @@ impl Fields
         var result = Fields{littleEndian: layout.littleEndian}
         var budget = MaxFieldBytes
         catch result.collectDirectory(layout, offset, ref result.image, true, ref budget)
-        let table = catch layout.entries(offset) { return result; }
+        let table = catch layout.entries(offset) { return result }
         var entry = table.buffer
         for table.count / layout.entrySize()
         {
             let tag = cast(u32, Tiff.rd16(entry, layout.littleEndian))
             if tag == TagPhoto or tag == TagGps
             {
-                let values = catch layout.readValues(entry) { return result; }
+                let values = catch layout.readValues(entry) { return result }
                 let place  = values.count ? values.read(0) : 0_u64
                 if place
                 {
@@ -146,7 +146,7 @@ impl Fields
     internal func ofMetadata(metadata: [..] const ImageMetadata)->Fields
     {
         let payload = recordOf(metadata)
-        let layout  = catch Tiff.FileLayout.parse(payload) { return {}; }
+        let layout  = catch Tiff.FileLayout.parse(payload) { return {} }
         return collect(layout, layout.firstDirectory)
     }
 

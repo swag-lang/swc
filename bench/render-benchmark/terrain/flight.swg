@@ -381,6 +381,43 @@ private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *
     return result
 }
 
+private const FlightTerrainJob = "Flight terrain update"
+private const FlightScatterJob = "Flight scatter update"
+
+private struct FlightTiming
+{
+    frame:     u64
+    frameMs:   f64
+    cpuMs:     f64
+    waitMs:    f64
+    gpuMs:     f64
+    gpuTimed:  bool
+    terrainMs: f64 = -1
+    scatterMs: f64
+}
+
+private func addFlightTiming(timings: *Array!{FlightTiming}, stats: *const FrameStats)
+{
+    var timing = FlightTiming{frame: stats.frameIndex, frameMs: stats.frameMs, cpuMs: stats.cpuMs,
+                              waitMs: stats.waitMs, gpuMs: stats.gpuMs, gpuTimed: stats.gpuTimed}
+    for ref job in stats.jobs
+    {
+        if job.name == FlightTerrainJob
+        {
+            timing.terrainMs = job.cpuMs
+        }
+        else if job.name == FlightScatterJob
+        {
+            timing.scatterMs = job.cpuMs
+        }
+    }
+
+    if timing.terrainMs >= 0
+    {
+        timings.add(timing)
+    }
+}
+
 func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
 {
     if frames < 12 or frames > 360
@@ -389,6 +426,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     }
 
     let rasterMode = Env.variable("SWAG_PRISM_TERRAIN_RASTER")
+    let timing = Env.variable("SWAG_PRISM_TERRAIN_TIMING") == "1"
     let roundTrip = Env.variable("SWAG_PRISM_TERRAIN_ROUNDTRIP") == "1"
     if rasterMode != "" and rasterMode != "forward" and rasterMode != "hardware" and rasterMode != "compute"
     {
@@ -417,6 +455,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         impostors = try bakeFlightImpostors(gpu, ref scene, output)
     }
 
+    var timings: Array!{FlightTiming}
     var renderer = try Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 32, brdfTableSamples: 64})
     renderer.settings = renderSettings(.Alpine)
     let features   = gpu.features()
@@ -489,9 +528,19 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
 
     let initial = flightCamera(0)
     let height = width * 9 / 16
-    try warmCamera(gpu, ref renderer, ref terrain, ref world, initial, flightFocus(initial), height)
+    try warmCamera(gpu, ref renderer, ref terrain, ref world, initial, flightFocus(initial), viewportHeight: height, viewportWidth: width)
     let target = try gpu.createTarget({width: width, height: height})
     defer gpu.destroyTarget(target)
+
+    let profiler = renderer.profiler()
+    if timing
+    {
+        timings.reserve(frames)
+        profiler.setEnabled(true)
+        profiler.setFrameObserver(func|ref timings|(stats) { addFlightTiming(ref timings, stats) })
+    }
+
+    defer profiler.setFrameObserver(null)
     var low, high: s32
     low = Swag.S32.Max
     high = Swag.S32.Min
@@ -520,9 +569,13 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
 
         low  = Math.min(low, focus.z >> FlightRoot)
         high = Math.max(high, focus.z >> FlightRoot)
-        let cut = try terrain.updateView(camera, height, 1.0 / 24)
+        let terrainJob = timing ? profiler.beginJob(FlightTerrainJob) : ProfileJob{}
+        let cut = try terrain.updateView(camera, height, 1.0 / 24, viewportWidth: width)
+        profiler.endJob(terrainJob)
         peakMorphs = Math.max(peakMorphs, cut.morphingGroups)
+        let scatterJob = timing ? profiler.beginJob(FlightScatterJob) : ProfileJob{}
         scatterStats = try updateFlightGroundCover(ref terrain, ref scatter, scatterCells.toSlice(), impostors.toSlice(), focus, eye)
+        profiler.endJob(scatterJob)
         peakPlaced = Math.max(scatterStats.placed, peakPlaced)
         peakImpostors = Math.max(scatterStats.proxies, peakImpostors)
         try renderer.render(ref world, camera, target, {})
@@ -538,20 +591,47 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
             fail Errors.BadParameterError{"flight lost material or terrain coverage or exceeded its streaming budget"}
         }
 
-        let image = try Prism.readTarget(gpu, target)
+        if not timing
+        {
+            let image = try Prism.readTarget(gpu, target)
+            if compute
+            {
+                terrainRaster = try renderer.visibilityRasterStats()
+                peakRaster = Math.max(peakRaster, terrainRaster.computeTriangles)
+            }
+
+            try image.save(Path.combine(output, Format.toString("frame-%.png", i)))
+            if i % 8 == 0 or i + 1 == frames
+            {
+                Console.printf("flight %/% cell=%/% tiles=% patches=% scatter=% impostors=% scatter_covered=% scatter_ready=% morphs=% splits=% merges=% triangles=% shadow_triangles=% proxies=% terrain_compute=% terrain_samples=% terrain_tail=%\n",
+                               i + 1, frames, focus.x - start.x, focus.z - start.z, cut.requested, cut.refinedPatches,
+                               scatterStats.placed, scatterStats.proxies, scatterStats.covered, scatterStats.ready, cut.morphingGroups, cut.morphedSplits, cut.morphedMerges, meshes.drawnTriangles, meshes.shadowTriangles, meshes.proxies,
+                               terrainRaster.computeTriangles, terrainRaster.computeSamples, terrainRaster.hardwareTail)
+            }
+        }
+    }
+
+    if timing
+    {
+        // Collect the last timestamp queries on an unmeasured frame after readback.
+        discard try Prism.readTarget(gpu, target)
         if compute
         {
             terrainRaster = try renderer.visibilityRasterStats()
-            peakRaster = Math.max(peakRaster, terrainRaster.computeTriangles)
+        }
+        try renderer.render(ref world, flightCamera(roundTrip ? 0 : 1), target, {})
+
+        if timings.count != frames
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("flight submitted % frames and collected % timing samples", frames, timings.count))}
         }
 
-        try image.save(Path.combine(output, Format.toString("frame-%.png", i)))
-        if i % 8 == 0 or i + 1 == frames
+        let size = renderer.renderSize(width, height)
+        Console.printf("flight-timing output=%x% render=%x% device=%\n", width, height, size.width, size.height, features.name)
+        for ref sample in timings
         {
-            Console.printf("flight %/% cell=%/% tiles=% patches=% scatter=% impostors=% scatter_covered=% scatter_ready=% morphs=% splits=% merges=% triangles=% shadow_triangles=% proxies=% terrain_compute=% terrain_samples=% terrain_tail=%\n",
-                           i + 1, frames, focus.x - start.x, focus.z - start.z, cut.requested, cut.refinedPatches,
-                           scatterStats.placed, scatterStats.proxies, scatterStats.covered, scatterStats.ready, cut.morphingGroups, cut.morphedSplits, cut.morphedMerges, meshes.drawnTriangles, meshes.shadowTriangles, meshes.proxies,
-                           terrainRaster.computeTriangles, terrainRaster.computeSamples, terrainRaster.hardwareTail)
+            Console.printf("flight-timing frame=% frame_ms=% cpu_ms=% wait_ms=% gpu_ms=% gpu_timed=% terrain_ms=% scatter_ms=%\n",
+                           sample.frame, sample.frameMs, sample.cpuMs, sample.waitMs, sample.gpuMs, sample.gpuTimed, sample.terrainMs, sample.scatterMs)
         }
     }
 
@@ -592,6 +672,8 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         fail Errors.BadParameterError{"flight retained terrain geometry after clearing the cut"}
     }
 
-    Console.printf("flight frames=% peak_geometry_bytes=% peak_texture_bytes=% peak_patches=% peak_terrain_compute=% peak_scatter=% peak_impostors=% peak_morphs=% splits=% merges=%\n",
-                   frames, worstMesh, worstTexture, refined, peakRaster, peakPlaced, peakImpostors, peakMorphs, splits, merges)
+    let rasterLabel = timing ? "final_terrain_compute" : "peak_terrain_compute"
+    let rasterTriangles = timing ? terrainRaster.computeTriangles : peakRaster
+    Console.printf("flight frames=% peak_geometry_bytes=% peak_texture_bytes=% peak_patches=% %=% peak_scatter=% peak_impostors=% peak_morphs=% splits=% merges=%\n",
+                   frames, worstMesh, worstTexture, refined, rasterLabel, rasterTriangles, peakPlaced, peakImpostors, peakMorphs, splits, merges)
 }

@@ -50,7 +50,8 @@ struct OpaqueLifecycleOwner
 impl OpaqueLifecycleOwner
 {
     #[Swag.NoInline]
-    mtd arm() { .payload.id = 1; .payload.armed = true }
+    mtd arm() { .payload.id = 1
+        .payload.armed = true }
 
     #[Swag.NoInline]
     mtd const isArmed()->bool => .payload.armed

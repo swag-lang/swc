@@ -104,7 +104,7 @@ impl Decoder
     }
 
     // Keeps the metadata decoded so far for every sequence, once the units a container states are decoded.
-    mtd endSetup() { .messages.setup = .messages.current; }
+    mtd endSetup() { .messages.setup = .messages.current }
 
     private mtd forgetReferences()
     {

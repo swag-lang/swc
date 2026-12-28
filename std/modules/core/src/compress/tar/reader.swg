@@ -361,7 +361,7 @@ func isHeader(bytes: [..] const u8, fileSize: u64)->bool
         return false
     }
 
-    let size      = catch octal(header[124 until 136]) { return false; }
+    let size      = catch octal(header[124 until 136]) { return false }
     let available = (fileSize - BlockSize - EndBytes) & ~(BlockSize - 1)
     if size > available or ((type == '1' or type == '2' or type == '5') and size)
     {
@@ -474,7 +474,10 @@ private func readMode(bytes: [..] const u8, entry: *Entry)
         return
     }
 
-    let mode = catch octal(bytes) { return; }
+    let mode = catch octal(bytes)
+    {
+        return
+    }
     if mode <= Swag.U16.Max
     {
         entry.mode    = cast(u16, mode)
@@ -497,7 +500,7 @@ private func dateTime(bytes: [..] const u8)->Time.DateTime
         return result
     }
 
-    let seconds = catch octal(digits) { return result; }
+    let seconds = catch octal(digits) { return result }
     let epoch   = Time.Timestamp.fromDateTime({1970, 1, 1})
     return Time.Timestamp.fromTicks(epoch.ticks + seconds * Time.TicksPerSecond).toDateTime().toLocal()
 }

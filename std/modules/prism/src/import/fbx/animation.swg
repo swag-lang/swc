@@ -358,7 +358,10 @@ private impl ClipBuilder
         {
             for index in objects.count * piece / pieces until objects.count * (piece + 1) / pieces
             {
-                var curve = catch Curve.read(graph, objects[index]) { return; }
+                var curve = catch Curve.read(graph, objects[index])
+                {
+                    return
+                }
                 curves[index] = #move curve
                 isRead[index] = true
             }
@@ -627,7 +630,10 @@ private impl ClipBuilder
                 runPieces(items, func|ref bake, first, share, ref channels, ref isBaked, ref budgets|(item)
                 {
                     budgets[item] = share
-                    catch bake(first + item, ref budgets[item], ref channels[item]) { return; }
+                    catch bake(first + item, ref budgets[item], ref channels[item])
+                    {
+                        return
+                    }
                     isBaked[item] = true
                 })
             }

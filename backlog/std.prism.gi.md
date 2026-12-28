@@ -382,8 +382,8 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   no red reflection of the off-screen emissive slab. Changing only that ray to the GPU software
   BVH gave mean RGB (248, 72, 72) at the expected reflection, with the control patch still gray.
   The slab test also failed before the Sponza material update. The cause within the hardware query
-  path remains open. The one-triangle test then built and traced in a list whose barriers the
-  device derived; it now states them itself, so rerun it on that driver first.
+  path on that driver needs the device-address retest in std.prism.gi.015. Keep the
+  101.9261 triangle result separate from the older driver and full-scene controls.
 - Decision: a probe ray that hits a surface brings its emission plus its diffuse light: the punctual
   lights with traced shadows, the probes themselves (every further bounce), and the environment
   times one minus the probes' coverage; one-sided back faces store a negative distance a fifth of
@@ -1101,9 +1101,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   at `vkQueueSubmit2`. The same call failed with the cell-relative distance atlas.
   Validation reported a timeline value of 18446744073709551615 before signal 44.
   The software traversal and the synthetic visibility checks passed on both versions.
-- Next: isolate the one-triangle failure on Intel before comparing traversal cost. Measure the
-  software path on a ray-query-free device. Add parallax-corrected reflection captures and
-  offline-baked probes for static scenes.
+- Next: use the driver-specific controls in std.prism.gi.015 before comparing traversal cost.
+  On a ray-query-free device measure software traversal with a moving sun and a blocked
+  emitter. Compare live probes, placed captures and an authored light volume, including
+  transitions at their boundaries under std.prism.gi.160.
 - Done when: Sponza with ray queries turned off keeps the probes' bounce within an agreed error
   of the ray-query path, at a cost a device without ray tracing affords.
 - Related: std.prism.gi.001, std.prism.gi.002
@@ -1208,6 +1209,11 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   shared passes on a GPU with hardware ray queries before deciding their defaults; a spatial
   pass should be retried only against a metric that sees the residual noise, such as
   frame-to-frame flicker after a camera cut.
+- Next: Replay [ArcadeGlow](../bench/render-benchmark/reports/prism-nrd-relax-arcade-glow.md)
+  with the same noisy input for Prism and RELAX. Add camera motion, disocclusion and an emitter
+  switching off. Sweep variance and history age. Report detail error, still flicker, step
+  response and filter-only p95 separately. The fixed capture favors Prism for still variation
+  (0.156 vs 0.796) and RELAX for late error (1.746 vs 2.444).
 - Done when: the screen and traced signals share one denoiser, Sponza's scores are no worse than
   with the separate filters, and the passes cost less in total.
 - Related: std.prism.gi.001, std.prism.gi.002
@@ -1516,6 +1522,12 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   `render-benchmark/reports/forge-arc/report.html` reproduces the software results on
   the shipping path. At 960 × 720, GPU medians were 14.83, 16.37 and 13.02 ms versus
   7.87, 8.31 and 8.02 ms with screen-space reflections alone.
+- Next: Before comparing times replay the known triangle hit, miss and update, logging ID,
+  distance and barycentrics. Compare array slots zero and one with the device-address path, then
+  a blocked panel, Cornell, Sponza GI on/off and an offscreen red reflector. Record actual
+  traversal, driver, barriers and queue usage on both Intel drivers and two other GPU families.
+  Keep the software fallback on failed controls. The [older Arc run](../bench/render-benchmark/reports/intel-arc-ray-queries.md#sponza-diffuse-gi) gave GI-off pixels at all three
+  ray budgets.
 - Done when: hardware traversal preserves the room shadows and reflected panels on
   all three fixtures and agrees with software on the first hit of controlled rays.
 
@@ -1763,6 +1775,11 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Next: give the light without the reflectance to the forward pass, which would multiply it by that
   of its own material. The textures would stay sharp and the filter would not read the surface
   material. `shadeSurface` must then return the reflectance.
+- Next: At fixed flux split one panel into 2, 128 and 8,192 triangles. Compare an animated
+  screen and a concealed strip through a slit. Isolate explicit mesh light, screen and probe
+  transport and their sum. Measure reservoir rejection, reused visibility bias at penumbrae,
+  outliers, decay after switch-off and cost by resolution. Require invariance to tessellation
+  and no duplicate first path using std.prism.gi.022.
 - Done when: the pass costs under 3 ms in Cove at 960x720 on the Arc, the noise of Salon stays below
   0.1 code, and the shadow edges of the halls are no softer.
 - Related: std.prism.gi.002, std.prism.gi.006, std.prism.shadows.003, std.prism.gi.022
@@ -2075,6 +2092,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   and stop the distance pass once it has settled. Let the relocation pass keep the count in the word
   the excess leaves. The only free word today is in the second directional texel, and the irradiance
   update sets it to zero at every visit.
+- Next: Track active, newly exposed and sleeping probes and the oldest unvisited cell by
+  cascade. With 6,144 fully active slots, nominal Low through UltraHigh budgets allow a visit to
+  every slot in 24, 12, 6 and 3 frames at best. Compare first response, time to halve error and
+  settled bias after a light edit and grid scroll at 30 and 60 Hz.
 - Done when: a light edit reaches every active probe once before any probe is updated twice, and a
   settled scene runs no distance update.
 - Related: std.prism.gi.001, std.prism.gi.030
@@ -2194,38 +2215,37 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   the passes cost no more in total.
 - Related: std.prism.gi.001, std.prism.gi.004
 
-### std.prism.gi.037 — Filter textures and sky by the width of each ray
+### std.prism.gi.037 — Filter texture and sky footprints consistently across ray paths
 
-- Tags: #bug #gpu #rendering #3d
-- Evidence: traced hits read textures at level 0, and `traceEnvironmentRadiance` reads level 0 of a
-  cube of up to 1,024 texels, for 16 to 128 wide rays. A small sun in a panorama becomes a rare,
-  very bright hit. Reflected hits outside the probes use one such texel times Pi as irradiance.
-- Next: choose the sky level from the solid angle of the ray, for the probes and the gather together
-  so that they agree. Stop at faces of 32 to 64 texels, which is level 4 or 5 of a cube of
-  1,024 and level 0 or 1 of a cube of 64 (faces go from 16 to 1,024): a coarser texel would leak
-  the sun through an opening that does not see it. Do the same for textures from the hit distance
-  and the texel density of the triangle. Keep level 0 for alpha tests and smooth reflections.
-- Next: replace the single texel in `reflectedIndirectLight` by the nine-coefficient irradiance of the
-  raster path. The distance floor of punctual lights at hits is in std.prism.gi.038.
-- Done when: a room lit by a panorama with a visible sun shows no bright flashes, with the same mean
-  light as the reference, and trace times do not rise.
-- Related: std.prism.gi.004, std.prism.gi.034
+- Tags: #investigate #gpu #rendering #image #3d
+- Next: Trace a colored mip ramp on a grazing floor with UV0 and UV2 and transforms (1,1) and
+  (16,1/16). Record footprint, resident base and sampled level for probe, gather, glossy and
+  mirror hits. Compare area-only sampling with a directional footprint and preserve visibility
+  and degenerate-coordinate controls. Compare sky LOD by ray solid angle for 16 to 128 rays,
+  with 64 and 1,024 texel cube faces.
+- Evidence: tracesurface.swg passes footprint area to sampleHitMap in tracescene.swg. mapPlace
+  scales area by the absolute UV determinant. Reciprocal stretches keep that area constant. A
+  zero area selects level zero.
+- Done when: Against supersampled references, bound shimmer and mean radiance error for the
+  floor and a small sun seen through an opening. No sky leak through the wall or loss of mirror
+  detail. Compare nine-coefficient diffuse sky irradiance outside probe coverage with the
+  current fallback and report trace time.
+- Related: std.prism.gi.004, std.prism.gi.034, std.prism.streaming.051, std.prism.materials.017
 
-### std.prism.gi.038 — Bounce the right amount of light from area lights
+### std.prism.gi.038 — Match area-light bounces to equivalent emitting panels
 
-- Tags: #bug #conformance #rendering #3d
-- Evidence: by reading, `rayscene.swg` copies a rectangle or disk light without its area or its
-  two-sided flag, and `tracePunctual` treats it as a point. The raster path multiplies by the area
-  and the cosine at the light, so the indirect light is wrong by the area and appears behind a
-  panel too. A tube is in candela and has no area factor in the raster path: its energy is right.
-  Imported glTF lights are not concerned.
-- Next: store the area, the side and the larger extent in the three free words of `TracedLight`, and
-  apply the formula and distance floor of `localIlluminance` in `volumetricfog.comp`. Apply the
-  area and the side to rectangles and disks only. For a light with no size and no range, that
-  floor is only 1 mm, against 1e-6 m in `tracePunctual` today: choose a larger one.
-- Done when: a room lit by a rectangle light bounces the same energy as the same emissive panel, and
-  nothing is lit behind it.
-- Related: std.prism.gi.002
+- Tags: #test #validate #gpu #rendering #3d
+- Next: Compare an analytic rectangle and disk to equal-radiance mesh emitters at indirectScale
+  1. Sweep aspect ratio at fixed area, incidence, sidedness, range and near-contact distance.
+  Measure direct raster, fog and indirect irradiance separately against integrated solid angle.
+  Include points and tubes as candela controls.
+- Evidence: TracedLight.from in rayscene.swg already converts nits to on-axis candela and
+  carries area and twoSided. lamp in tracelights.swg samples the center with an equal-area disk
+  approximation. Its near field can differ from raster LTC.
+- Done when: A single-sided panel emits no rear contribution. Record error versus distance and
+  aspect, agree with the mesh reference within declared bounds, keep point attenuation finite
+  near contact and avoid counting area twice.
+- Related: std.prism.gi.002, std.prism.shadows.022, std.prism.validation.030
 
 ### std.prism.gi.039 — Keep direct light in the screen bounce at Low and Medium
 
@@ -2288,17 +2308,17 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.041 — Trace one shadow ray per hit among many lights
 
 - Tags: #optim #gpu #rendering #3d
-- Evidence: at every hit, probes and reflections trace one shadow ray per contributing punctual
-  light, and so does the gather unless its cache holds the hit. With 16 lights without a range, one probe update goes from 96 rays to
-  1,632 at most, when every light faces every hit. The ray budget counts only the primary rays.
-- Next: above two contributing lights, keep one by weighted reservoir on its unshadowed light, and
-  trace only that one. Leave the sun out of the reservoir. In the probe version, keep the side of
-  the picked lobe for the sheet test of `probeReceivedLight`. Keep the loop for smooth
-  reflections with few lights. Beyond about 32 lights, build a world-space list of lights per cell:
-  the clusters of `LightGrid` cover only the view frustum, and these hits are often outside it.
-- Done when: the GI passes cost within 30 % of the two-light scene with 64 lights, with the same mean
-  light and no more noise after settling.
-- Related: std.prism.gi.029
+- Next: Above two contributing lights compare a weighted reservoir of unshadowed contributions
+  with exhaustive visibility. Compensate for selection probability, keep the sun separate and
+  preserve the sampled sheet side. Keep the small loop for smooth reflections. Measure both
+  full-list and spatially restricted candidates from std.prism.gi.157.
+- Evidence: The primary budget excludes visibility queries. For 131,072 general probe hits and
+  16 contributing lamps a single bounce could request 2,097,152 lamp visibility tests before
+  other paths.
+- Done when: GI with 64 lights costs within 30% of the two-light control with matched mean light
+  and no additional settled noise. Report shadow rays, candidate selection time, variance and
+  bias on moving blockers, foliage and glossy receivers.
+- Related: std.prism.gi.029, std.prism.gi.157, std.prism.validation.029
 
 ### std.prism.gi.042 — Measure the stability of indirect light in the benchmark
 
@@ -3279,6 +3299,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   sunlit one 0.94 to 0.95 and the colored box 0.98 to 1.
 - Next: measure the white box with a longer path depth and a finer surface cache separately, to
   tell a lost bounce from coarse cached light.
+- Next: Sweep proxy error and probe spacing separately at fixed exposure. Record irradiance
+  before albedo and energy per bounce at walls, corners and a narrow opening at frames 15 and
+  120 and after convergence. Guard the colored, sunlit and overcast rooms against a global gain
+  correction.
 - Done when: the white box is within 3 % of Cycles with no leak through the thin divider fixture.
 
 ### std.prism.gi.155 — The camera-motion test sees a stripe over its bound on uplink-gold
@@ -3305,3 +3329,59 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   sources. Verify the directional response against the world-space normal.
 - Done when: Treatment Station uses its authored atlas regions and a directional fixture agrees
   in raster and traced views when its normal varies.
+
+### std.prism.gi.157 — Bound light candidates at secondary hits outside the camera
+
+- Tags: #optim #memory #gpu #rendering #3d
+- Next: Instrument received in probetrace.swg, gather misses and reflection hit shading
+  separately. Compare a world grid and a hierarchy of conservative local bounds. Keep
+  directional and unbounded sources available. Sweep cell size, 1 to 10,000 lamps and moving
+  edits. Include impacts behind the eye and across cell boundaries.
+- Evidence: RayScene uploads all active local lamps. The general probe loop over
+  frame().counts.y can visit 1,310,720,000 lamp records per bounce for 131,072 hits and 10,000
+  lamps. Reservoir sampling alone still scans its input.
+- Done when: At fixed local density, expanding the world keeps candidate visits near the local
+  count. Report update cost, memory, overflow handling, cache hits, visits and nonzero
+  contributions. Check exhaustive linear radiance before enabling stochastic selection.
+- Related: std.prism.gi.041, std.prism.gi.027, std.prism.shadows.017, std.prism.validation.029
+
+### std.prism.gi.158 — Keep diffuse occlusion from darkening a path twice
+
+- Tags: #investigate #gpu #rendering #3d
+- Next: Render a white corner, thin divider, furniture feet and grass under a uniform sky,
+  direct light alone and indirect light alone. Toggle material AO, GTAO, traced occlusion,
+  contact shadows and probe visibility separately and in pairs. Inspect the weights in
+  renderer/shaders/lighting.swg.
+- Evidence: Gather coverage, fallback visibility and material occlusion enter through different
+  branches of the diffuse composition.
+- Done when: Measure energy before and after each visibility term against traced controls. No
+  contact shadow darkens the sky-only case and the same obstruction is counted once along a
+  given path. Check silhouettes and screen exits for both opaque and blended surfaces.
+- Related: std.prism.gi.018, std.prism.gi.135, std.prism.validation.030
+
+### std.prism.gi.159 — Preserve reflected energy through changes of reflection source
+
+- Tags: #test #investigate #gpu #rendering #3d
+- Next: Move a red emitter across the viewport on a roughness ramp from 0.25 to 0.55 across
+  overlapping captures. Record SSR, scene trace, placed cube and sky weights and radiance
+  separately. Repeat behind glass and across a second interface with a streamed proxy update.
+- Evidence: High and UltraHigh configure 3 half-resolution and 5 full-resolution samples with a
+  0.4 roughness threshold. The potential sample count differs by 6.67× at equal internal
+  resolution before pixel selection.
+- Done when: Check constant-radiance closure and edge continuity against a full trace. Report
+  hits, rays per pixel, history rejection and recovery. No missing or doubled highlight at the
+  screen boundary, capture handoff or roughness fade.
+- Related: std.prism.gi.024, std.prism.gi.112, std.prism.gi.139, std.prism.gi.141
+
+### std.prism.gi.160 — Keep baked and dynamic lighting coherent through residency changes
+
+- Tags: #test #validate #gpu #rendering #3d
+- Next: Place two instances on different atlas islands with a mobile blocker. Evict and restore
+  the irradiance map, directional coefficients, keyed shadow channels and reflection cubes
+  independently. Cross a baked-volume boundary and change the strongest pair of captures.
+- Evidence: The [binding contract](../std/modules/prism/help/04-atmospheric-lighting.md#L29)
+  permits independent residency of directional and shadow textures.
+- Done when: Verify atlas then volume then dynamic diffuse precedence, no bleed across UV
+  islands and correct light keys while dynamic shadows stay active. Log texture residency, mip
+  changes, linear radiance jumps and fallback duration with a fully resident control.
+- Related: std.prism.gi.156, std.prism.gi.007, std.prism.gi.159

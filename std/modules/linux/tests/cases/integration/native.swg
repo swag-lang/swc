@@ -1051,7 +1051,7 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
     Swag.require(#offsetof(ff_effect.trigger) == 6 and #offsetof(ff_effect.replay) == 10)
     Swag.require(EVIOCGKEY(96) == 0x80604518 and EVIOCGABS(ABS_X) == 0x80184540)
     Swag.require(EVIOCSFF == 0x40304580 and EVIOCRMFF == 0x40044581)
-    var guarded: struct { before: u64; effect: ff_effect; after: u64 }
+    var guarded: struct { before: u64, effect: ff_effect, after: u64 }
     guarded.before      = 0x123456789ABCDEF0
     guarded.after       = 0xFEDCBA9876543210
     guarded.effect.type = FF_RUMBLE

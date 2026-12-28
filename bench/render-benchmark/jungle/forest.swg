@@ -47,14 +47,16 @@ func cookForest(catalogPath, packPath: string, side: u32, density: f32, crownPat
         }
     }
 
-    var cells:      Array!{WorldPack.Cell}
-    var placements: Array!{Array!{StreamCellPlacement}}
-    var crowns:     Array!{ForestCrown}
+    var writer = try WorldPackWriter.create(packPath, glb.toSlice())
+    var crownStage:  File.StagedFile
+    var crownStream: File.FileStream
+    if crownPath.count
+    {
+        crownStage  = File.stage(crownPath)
+        crownStream = try File.open(crownStage.path.toString(), .CreateNew, .Write, .Zero)
+    }
 
-    // Reserve all owners before handing out slices of the cell payloads.
-    cells.reserve(side * side)
-    placements.resize(side * side)
-    var trees, vegetation, triangles: u64
+    var trees, vegetation, triangles, peakCellBytes: u64
     let half = cast(s32, side / 2)
     for x in -half until half
     {
@@ -73,8 +75,11 @@ func cookForest(catalogPath, packPath: string, side: u32, density: f32, crownPat
             let terrain = receivers[tile].toSlice()
             let crown   = try Scatter.cellPlacements(ref scene, terrain, canopy, {density: 0.047 * density, seed: seed})
             let cover   = try Scatter.cellPlacements(ref scene, terrain, floor, {density: 0.245 * density, seed: seed + 239})
+
+            var crowns: Array!{ForestCrown}
             if crownPath.count
             {
+                crowns.reserve(crown.count)
                 let offset = Vector3{cast(f32, x + half) * CellSize, 0, cast(f32, z + half) * CellSize}
                 for ref tree in crown
                 {
@@ -82,9 +87,12 @@ func cookForest(catalogPath, packPath: string, side: u32, density: f32, crownPat
                     let axis     = Vector3{tree.transform.m[0, 0], tree.transform.m[0, 1], tree.transform.m[0, 2]}
                     crowns.add({position + offset, axis.length(), tree.mesh})
                 }
+
+                try crownStream.writeAll(cast([..] const u8, crowns.toSlice()))
             }
 
-            let cell = ref placements[cells.count]
+            var cell: Array!{StreamCellPlacement}
+            cell.reserve(1 + crown.count + cover.count)
             cell.add({PrototypeCount + tile, Matrix4x4.createIdentity()})
             cell.add(crown.toSlice())
             cell.add(cover.toSlice())
@@ -93,26 +101,36 @@ func cookForest(catalogPath, packPath: string, side: u32, density: f32, crownPat
                 triangles += sourceTriangles[cell[index].mesh]
             }
 
-            cells.add({{ForestOrigin.x + x, ForestOrigin.z + z}, cell.toSlice()})
-            trees      += crown.count
-            vegetation += crown.count + cover.count
+            try writer.add({ForestOrigin.x + x, ForestOrigin.z + z}, cell.toSlice())
+            let bytes = (cell.capacity + crown.capacity + cover.capacity) * #sizeof(StreamCellPlacement) +
+                        crowns.capacity * #sizeof(ForestCrown)
+            peakCellBytes = Math.max(peakCellBytes, bytes)
+            trees         += crown.count
+            vegetation    += crown.count + cover.count
         }
     }
 
-    try WorldPack.write(packPath, glb.toSlice(), cells.toSlice())
     if crownPath.count
     {
-        discard try File.writeAllBytes(crownPath, Swag.makeSlice(cast([*] const u8, crowns.storage()), crowns.count * #sizeof(ForestCrown)))
+        try crownStream.flush()
+        crownStream.close()
     }
 
-    Console.printf("forest side=% cells=% cell_m=% density=% trees=% placements=% instanced_source_triangles=%\n",
+    try writer.publish()
+    if crownPath.count
+    {
+        try crownStage.commit(durable: false)
+    }
+
+    Console.printf("forest side=% cells=% cell_m=% density=% trees=% placements=% instanced_source_triangles=% peak_cell_bytes=%\n",
                    side,
-                   cells.count,
+                   side * side,
                    CellSize,
                    density,
                    trees,
                    vegetation,
-                   triangles)
+                   triangles,
+                   peakCellBytes)
 }
 
 private struct ForestView
@@ -462,8 +480,12 @@ func runForest(vulkan: *VulkanDevice, renderer: *Renderer, world: *RenderWorld, 
             globalFrame += 1
         }
 
-        let image = try Prism.readTarget(device, target)
-        try image.save(Format.toString("%-%.png", output, name))
+        if options.forestCapture
+        {
+            let image = try Prism.readTarget(device, target)
+            try image.save(Format.toString("%-%.png", output, name))
+        }
+
         Console.printf("view_end name=% eye_y=% distance=%\n", name, camera.position().y, camera.distance)
     }
 

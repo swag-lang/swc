@@ -13,7 +13,7 @@ struct Button
 func ending(name: *String)->Button
     where result from name
 {
-    return Button{func|name|() { name.clear(); }}     // swc-expected-error {{strict_err_stored_capture}}
+    return Button{func|name|() { name.clear() }}     // swc-expected-error {{strict_err_stored_capture}}
 }
 
 func click(button: *const Button)
@@ -54,7 +54,7 @@ func insideAnother()
     let text   = name.toString()
     let button = ending(ref name)
     let click  = unwrap button.onClick
-    runs(func|const click|() { click(); })
+    runs(func|const click|() { click() })
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
 

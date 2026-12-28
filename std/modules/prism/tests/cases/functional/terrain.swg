@@ -150,6 +150,42 @@ func terrainOffset(x: f64, _: f64, spacing: f64)->f32 fail
     Swag.require(region.errors[2].meters == 0)
 }
 
+struct TerrainCookCalls
+{
+    samples:      u32
+    displacement: u32
+}
+
+// Adjacent stencils and skirt segments can reuse samples at the same spacing.
+#test
+{
+    var files = documentFiles()
+    let path  = Path.combine(files.directory, "sample-work.terrain")
+    files.names.add("sample-work.terrain")
+
+    var calls:  TerrainCookCalls
+    let reads = ref calls
+    let sample: TerrainSampler = func|reads|(x, z) fail
+    {
+        reads.samples += 1
+        return TerrainSample{height: cast(f32, x + z)}
+    }
+
+    let displacement: TerrainDisplacement = func|reads|(_, _, spacing) fail
+    {
+        reads.displacement += 1
+        return cast(f32, spacing)
+    }
+
+    var scene: Scene
+    expect scene.writeTerrain(path, {-2, 2}, 1, sample, {cellSize: 4, quads: 4, displacement})
+
+    // Five surface tiles use at most 305 samples. The skirts add at most 36 on the
+    // displaced parent and 32 where the children follow the coarser outer edges.
+    Swag.require(calls.samples > 0 and calls.samples <= 373)
+    Swag.require(calls.displacement == calls.samples)
+}
+
 // Coarse coverage appears first. The traced proxies of all four children are
 // ready before the terrain swaps representations. Rebase and eviction keep budgets.
 #test
@@ -279,6 +315,63 @@ func terrainPlateau(x: f64, z: f64)->TerrainSample fail
         Swag.require(cut.requested <= 5)
         return terrain.hasCoverage({0, 0})
     })
+}
+
+// Only one of two equally distant regions fits at the finer level. A turn transfers the
+// detail budget to the region visible in the new view while both roots stay available.
+#test
+{
+    var files = documentFiles()
+    let northPath = Path.combine(files.directory, "north.terrain")
+    let southPath = Path.combine(files.directory, "south.terrain")
+    files.names.add("north.terrain")
+    files.names.add("south.terrain")
+
+    let grid = WorldCell{-1024, -1024}
+    let north = WorldCell{grid.x, grid.z - 4}
+    let south = WorldCell{grid.x, grid.z + 4}
+    let options = TerrainCookOptions{cellSize: 16, quads: 4, displacement: func||(_, _, spacing) fail => spacing < 8 ? 8_f32 : 0}
+    var scene: Scene
+    expect scene.writeTerrain(northPath, north, 2, ref terrainFlat, options)
+    expect scene.writeTerrain(southPath, south, 2, ref terrainFlat, options)
+    var northRegion = expect TerrainRegion.open(northPath, 16)
+    var southRegion = expect TerrainRegion.open(southPath, 16)
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, grid, 16, 2, {regionRadius: 1, maxTiles: 9})
+    expect terrain.mount(ref northRegion)
+    expect terrain.mount(ref southRegion)
+    let target = expect gpu.createTarget({width: 32, height: 16})
+    defer gpu.destroyTarget(target)
+
+    var hadCoverage = false
+    for southbound in [false, true]
+    {
+        let front = southbound ? south : north
+        let back  = southbound ? north : south
+        let camera = OrbitCamera{target: {32, 8, southbound ? 33 : 31}, yaw: Angle.fromDegrees(southbound ? 180 : 0),
+                                 sceneRadius: 60, halfHeight: southbound ? 16 : 0}
+        Threading.waitUntil("the visible terrain receives the detail budget",
+                            func|renderer = ref renderer, terrain = ref terrain, world = ref world, target, camera = ref camera, front, back, hadCoverage|()->bool
+        {
+            let stats = expect terrain.updateView(deref camera, 16, 0.1, viewportWidth: 32)
+            expect renderer.render(world, deref camera, target, {})
+            Swag.require(stats.requested <= 9)
+            if hadCoverage
+            {
+                Swag.require(terrain.hasCoverage(front, 2) and terrain.hasCoverage(back, 2))
+            }
+
+            return terrain.hasCoverage(front, 1) and terrain.hasCoverage(back, 2) and not terrain.hasCoverage(back, 1)
+        })
+
+        hadCoverage = true
+    }
 }
 
 // Draws a 16 km region from two points on different cascades, then rebases at the

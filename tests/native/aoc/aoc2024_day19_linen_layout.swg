@@ -331,7 +331,11 @@ func solve(text: string)->SolveResult
     pat.len      = 2
 
     var buf: [5] u8
-    buf[0] = 'b'; buf[1] = 'r'; buf[2] = 'w'; buf[3] = 'r'; buf[4] = 'r'
+    buf[0] = 'b'
+    buf[1] = 'r'
+    buf[2] = 'w'
+    buf[3] = 'r'
+    buf[4] = 'r'
     let sl = Swag.makeSlice(ref buf[0], 5_u64)
 
     Swag.require(pat.matchAt(sl, 0))
@@ -380,7 +384,9 @@ func solve(text: string)->SolveResult
     pats.count             = 1
 
     var buf: [3] u8
-    buf[0] = 'a'; buf[1] = 'a'; buf[2] = 'a'
+    buf[0] = 'a'
+    buf[1] = 'a'
+    buf[2] = 'a'
     let sl = Swag.makeSlice(ref buf[0], 3_u64)
     Swag.require(countWays(sl, 3, ref pats) == 1_u64)
 }
@@ -397,7 +403,9 @@ func solve(text: string)->SolveResult
     pats.count             = 2
 
     var buf: [3] u8
-    buf[0] = 'a'; buf[1] = 'a'; buf[2] = 'a'
+    buf[0] = 'a'
+    buf[1] = 'a'
+    buf[2] = 'a'
     let sl = Swag.makeSlice(ref buf[0], 3_u64)
     // "aaa" = a+a+a, a+aa, aa+a → 3 ways
     Swag.require(countWays(sl, 3, ref pats) == 3_u64)
@@ -412,7 +420,8 @@ func solve(text: string)->SolveResult
     pats.count             = 1
 
     var buf: [2] u8
-    buf[0] = 'a'; buf[1] = 'b'
+    buf[0] = 'a'
+    buf[1] = 'b'
     let sl = Swag.makeSlice(ref buf[0], 2_u64)
     Swag.require(countWays(sl, 2, ref pats) == 0_u64)
 }
@@ -457,7 +466,8 @@ func solve(text: string)->SolveResult
     pat.len      = 3
 
     var buf: [2] u8
-    buf[0] = 'a'; buf[1] = 'b'
+    buf[0] = 'a'
+    buf[1] = 'b'
     let sl = Swag.makeSlice(ref buf[0], 2_u64)
     Swag.require(not pat.matchAt(sl, 0))
 }

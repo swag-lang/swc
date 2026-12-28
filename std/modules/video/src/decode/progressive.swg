@@ -313,7 +313,7 @@ impl ProgressiveIndex
         .task.wait()
     }
 
-    mtd requestCancel() { Atomic.exchange(ref .cancel, 1); }
+    mtd requestCancel() { Atomic.exchange(ref .cancel, 1) }
 
     // Describes the stream as opening it reports it, without a count that is not final.
     mtd const streamInfo()->StreamInfo

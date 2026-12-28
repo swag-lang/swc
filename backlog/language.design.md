@@ -642,30 +642,16 @@ propose language declarations where they can express facts that the compiler can
 - Next: resolve the independent names of generic bodies and count the reports in the workspaces.
 - Done when: the generic above is reported without any instantiation.
 
-### language.design.092 — Let `{` after a control header always open the body
-
-- Tags: #design #language
-- Evidence: `if x{` reads `{` as an initializer because it touches the name, then reports a missing block.
-  A space makes the same statement valid. The expression path is `parsePostfix` in
-  [parser.swg](../std/modules/compiler/src/syntax/parser.swg).
-- Proposed contract: in the header of `if`, `while`, `for` and `switch`, `{` at the header's delimiter depth
-  opens the body. A typed initializer at that depth takes parentheses.
-- Next: use the parser's header depth, and migrate unparenthesized initializers in conditions and ranges.
-  Include the GUI, Pixel, applications and Prism shaders, and preserve the initializer accepted by `with`.
-- Done when: both brace spacings produce the same tree and the migrated workspaces build.
-
 ### language.design.095 — Separate the items of every list by the same rule
 
 - Tags: #design #language
-- Evidence: a struct takes `,`, `;` or a line break, an enum refuses `;`, an interface refuses `,`, and
-  arguments need `,`. A trailing comma is accepted in calls and literals but not in the parameters of a
-  declaration nor in `[2,] s32`.
-- Evidence: a field list `x: s32,` followed by `const`, `using`, `public` or `#[...]` on the next line
-  reports `expected an identifier`, because a comma also continues a group `a: T = v, c: U`.
-- Proposed contract: declarations are separated by a line break or `,`, values by `,` with a trailing one
-  accepted everywhere, `;` stays only in the C form of `for`, and one declaration has one type.
-- Next: count the groups with two types and the `;` of the workspaces.
-- Done when: one table of the reference states the rule and every list follows it.
+- Evidence: declarations in enums, aggregates and interfaces take a comma or a line break.
+  Statement lists still accept semicolons. More than 2,000 remain outside C-style loop headers
+  across the tracked sources, with further examples in embedded compiler and runtime source.
+- Next: migrate these statement separators to line breaks and reserve semicolons for the C form of
+  `for`. Document the list rules together in the reference.
+- Done when: statements and declaration lists follow the reference table and C-style `for` keeps
+  both of its semicolons.
 
 ### language.design.096 — Keep one spelling per declaration and per loop
 
@@ -737,7 +723,7 @@ propose language declarations where they can express facts that the compiler can
   `break` are accepted too.
 - Next: count the binding, test and exit sequences of the workspaces, and write ten of them in the proposed form.
 - Done when: the form is accepted with tests of cleanup and evaluation order, or refused on stated grounds.
-- Related: std.compiler.105, language.design.094.
+- Related: language.design.094.
 
 ### language.design.102 — Test a value against a set
 

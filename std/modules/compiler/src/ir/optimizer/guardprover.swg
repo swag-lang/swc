@@ -2418,7 +2418,7 @@ private impl GuardProver
             let least = .rangeOf(def.a, isSigned, true, moment, depth - 1)
             let most  = .rangeOf(def.a, isSigned, false, moment, depth - 1)
             let room  = limitOf(def.type, isSigned, false).low >> cast(u32, bits.bits)
-            if least.isNegative() or Wide{room, 0}.isBelow(most)
+            if least.isNegative() or (Wide{room, 0}).isBelow(most)
             {
                 return limit
             }

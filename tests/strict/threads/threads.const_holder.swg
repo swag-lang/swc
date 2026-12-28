@@ -14,7 +14,7 @@ struct Owner
 
 impl Owner
 {
-    mtd opDrop() { .leaf = null; }
+    mtd opDrop() { .leaf = null }
 
     mtd const shows()->maybe *Leaf => .leaf
 }

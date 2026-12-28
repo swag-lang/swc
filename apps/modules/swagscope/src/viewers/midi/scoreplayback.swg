@@ -35,8 +35,14 @@ impl ScorePlayback
             return
         }
 
-        .player   = catch Audio.Midi.SequencePlayer.create(#move document.performance, document.durationSeconds) { return; }
-        .sound    = catch .player.sound() { return; }
+        .player   = catch Audio.Midi.SequencePlayer.create(#move document.performance, document.durationSeconds)
+        {
+            return
+        }
+        .sound    = catch .player.sound()
+        {
+            return
+        }
         .duration = document.durationSeconds
         .isReady  = true
     }

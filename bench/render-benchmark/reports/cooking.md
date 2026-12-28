@@ -1,6 +1,6 @@
 # Prism CPU cooking measurements
 
-Compiler: version 0.1.1194, older than the current `swc`. Not measured again since.
+The mesh and texture measurements use compiler version 0.1.1194.
 
 Produced by [`bench/render-benchmark`](../README.md).
 
@@ -9,6 +9,80 @@ Release tests. The published Linux compiler used here did not discover the sibli
 directory. The runs used a temporary copy with the selected test sources and helpers
 under the module source root. The test runner reused unchanged dependencies. No graphics
 device was involved. Timings exclude compilation of the test programs.
+
+## Incremental forest world packs
+
+Native Linux Release cooks used the same generated GLB, seed and density at both sizes.
+Each pair produced byte-identical packs and crown files. Peak RSS includes the process,
+catalog, index and allocator. The live placement and crown arrays reserved at most 23,884
+bytes in the incremental cook at either size. The index is tracked separately.
+
+| Cells per side | Placements | Pack index | Buffered peak RSS | Incremental peak RSS | Buffered elapsed | Incremental elapsed |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 24 | 97,645 | 83,043 B | 183.6 MiB | 147.7 MiB | 1.45 s | 0.64 s |
+| 128 | 2,777,785 | 1,964,195 B | 850.3 MiB | 147.8 MiB | 6.29 s | 4.66 s |
+
+The incremental writer compresses each chunk as it arrives and holds the payload on disk
+while assembling the index. The final file replaces its target in a single rename. The elapsed
+times are single runs with three runtime workers on a Linux cloud host.
+
+## Compact world placement records
+
+The paired native Release packs used the same catalog and batches of 1,000 varying rotations,
+scales and elevations in 24 m cells. Compact records store 24 bytes each before chunk compression.
+The reader visited all cells in a permuted order from the same host filesystem. Each read and
+decode time includes opening and decompressing cell ranges. The maximum resident placement
+payload during the sequential traversal was 68,000 bytes for a decoded cell in either format.
+
+| Placements | Full pack | Compact pack | Decoded bytes | Full read and decode | Compact read and decode |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000,000 | 76,355,523 B | 39,469,022 B | 68,000,000 B | 2.96 s | 3.61 s |
+| 10,000,000 | 593,807,299 B | 224,927,710 B | 680,000,000 B | 31.69 s | 32.94 s |
+
+The placement test checks tilted trees at scale four and a 15 m crown point. Horizontal error
+is within 0.5 mm and crown displacement stays below 8 mm. The affine path preserves transforms
+for cells with nonuniform scale. The synchronous and asynchronous results agree at shared edges
+and through an origin shift.
+
+## Scatter preparation and extraction
+
+The seed was 91, with the generated forest GLB and zero frames. Both paths emitted identical
+placement hashes on every case, including a separate conversion to cell records at one million
+placements. Vulkan used Mesa llvmpipe with LLVM 19.1.7. Each row is one matched pair of runs.
+Peak process RSS includes extraction. GPU waits include execution and the device copy.
+
+| Placements | CPU preparation | Vulkan preparation | CPU extraction | Vulkan extraction | CPU / Vulkan peak RSS | Dispatches | Sample readback | Placement hash |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 46.1 ms | 27.9 ms | 332 ms | 55 ms | 67 / 134 MiB | 1 | 1.6 MB | `17319859408760556722` |
+| 1,000,000 | 123 ms | 188 ms | 483 ms | 709 ms | 384 / 456 MiB | 4 | 16 MB | `6358876681821462992` |
+| 10,000,000 | 2.77 s | 2.94 s | 12.91 s | 16.40 s | 3,082 / 3,083 MiB | 39 | 160 MB | `5318597379414943089` |
+
+The ten-million compute run spent 1.60 ms planning, 1.01 ms in device setup, 23.55 ms submitting,
+921.25 ms waiting and 1.71 s building transforms. Mapping completed readbacks took 38 µs. The
+shader accounted for 455.19 ms of the wait and each scale uploaded 36,864 bytes of spans. A run
+at 262,143 placements dispatched once and one at 262,145 dispatched twice. On the fixed 128 m
+square, densities 0.5, 2, 16 and 96 requested 4,529, 18,116, 144,932 and 869,594 placements. The
+last case emitted 200,000 under the cap. A separate million-placement cell conversion hashed
+to `16104059222620586439` on both paths and produced 68 MB of records. The extract stage dominated
+the largest case. Discrete and integrated GPU throughput require their own measurements.
+
+## Forest spacing across 24 m cell boundaries
+
+The 128-by-128 forest cook produced 447,078 unspaced crowns. Of the 18,204 pairs within one
+metre, 1,129 crossed the original cell grid. Four offset grids crossed 1,096 to 1,168 pairs.
+
+A second native Release replay used the same terrain and six canopy prototypes with unit-scale
+radii between 0.44 and 0.59 m. The density was 0.047 placements per square metre and the cap was
+26 placements per cell. Each seed used the same candidate stream for the two spacing settings.
+An independent spatial pass over the emitted transforms found zero prohibited pairs for both
+seeds, including pairs belonging to different cells.
+
+| Seed | Spacing | Candidates | Emitted | Spacing rejects | Cap rejects |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 39 | Off | 447,075 | 425,984 | 0 | 21,091 |
+| 39 | On | 447,075 | 418,209 | 22,269 | 6,597 |
+| 93 | Off | 447,247 | 425,984 | 0 | 21,263 |
+| 93 | On | 447,247 | 418,175 | 22,342 | 6,730 |
 
 ## Cumulative check, 15 December 2026
 
@@ -1025,3 +1099,37 @@ cooked texture payloads and mesh cuts byte for byte, and hold pack writes
 to verify early delivery, queue saturation and fallback on write failure.
 The two focused Vulkan cases passed on both versions, comparing the
 cold and cached texture frames for the CPU and Vulkan cooking paths.
+
+## Streamed terrain cooking
+
+Native Linux Release with swc 0.1.1203, a four-core quota and the same pack writer on both
+sides of the comparison. The control was `eb32fcd255`. Each cook wrote an aligned region at
+(-256,000,000 m, +256,000,000 m), with 32 quads per tile, a one-metre finest spacing and
+four paint weights. The cheap sampler used a plane and constant weights. The procedural
+sampler and spacing-dependent displacement came from the [alpine flight](../terrain/flight.swg).
+Times include writing the pack. The report uses median wall time and maximum process RSS over
+three fresh processes at 1,024 m, and one fresh process at 4,096 m.
+
+| Region | Sampler | Wall seconds before → after | Peak RSS MiB before → after |
+| --- | --- | ---: | ---: |
+| 1,024 m | Plane | 0.69 → 0.44 | 28.0 → 28.2 |
+| 1,024 m | Alpine | 11.32 → 6.48 | 28.3 → 28.4 |
+| 4,096 m | Plane | 11.97 → 9.62 | 32.3 → 32.5 |
+| 4,096 m | Alpine | 177.60 → 92.09 | 31.6 → 32.0 |
+
+| Region | Sampler | Surface and normal reads before → after | Skirt reads before → after |
+| --- | --- | ---: | ---: |
+| 1,024 m | Plane | 7,432,425 → 3,107,049 | 416,640 → 199,296 |
+| 1,024 m | Alpine | 7,432,425 → 3,107,049 | 557,952 → 284,436 |
+| 4,096 m | Plane | 118,946,025 → 49,740,009 | 6,908,800 → 3,247,232 |
+| 4,096 m | Alpine | 118,946,025 → 49,740,009 | 9,222,272 → 4,658,108 |
+
+The finest cascade uses 1,221 reads per tile, down from 5,445. Coarser surface normal stencils
+use 5,445 reads per tile. The surface counts follow from those per-level totals. Subtracting them
+from the instrumented sampler totals gives the skirt counts. The alpine displacement ran once per
+sample. Scratch space is bounded by three rows of up to 131 samples and one edge's cascade entries.
+
+The complete packs matched byte for byte in all four comparisons. For the 4,096 m alpine pack,
+the shared SHA-256 was `b377161598a2328b10e2051fe9be9c6f0d90805ec59b419f52561bd14430c8da`.
+The native terrain tests also checked shared normals at signed region coordinates, paint, spacing-
+dependent displacement, skirt coverage and geometric error.

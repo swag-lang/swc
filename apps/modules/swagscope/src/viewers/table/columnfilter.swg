@@ -47,7 +47,7 @@ func parseColumnFilter(column: u32, text: string, kind: ColumnKind)->{valid: boo
         filter.test    = .Matches
         filter.operand = text[1 until text.count - 1]
         var expression: Parser.RegExp
-        catch expression.compile(filter.operand, FilterPatternLimits, ignoreCase: true) { return {false, filter}; }
+        catch expression.compile(filter.operand, FilterPatternLimits, ignoreCase: true) { return {false, filter} }
         return {true, #move filter}
     }
 

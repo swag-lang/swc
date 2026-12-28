@@ -7,7 +7,10 @@ using Core, Gui
 func collectPageMatches(content: *const HtmlDocumentText, query: string, options: Viewer.SearchOptions, major: u64, matches: *Array!{Viewer.SearchMatch})
     where ends matches
 {
-    var matcher = catch Text.NameMatcher.create(query, {matchCase: options.matchCase, wholeWord: options.wholeWord, comparisonType: .UnicodeNoCase}) { return; }
+    var matcher = catch Text.NameMatcher.create(query, {matchCase: options.matchCase, wholeWord: options.wholeWord, comparisonType: .UnicodeNoCase})
+    {
+        return
+    }
     Viewer.collectTextMatches(content.text.toString(), ref matcher, major, 0, 0, matches)
 }
 

@@ -62,6 +62,9 @@ private struct TerrainPatch
     drawn:        u32
     visible:      bool
     queued:       bool
+
+    heightRevisions:        [4] u64
+    pendingHeightRevisions: [4] u64
 }
 
 private impl TerrainPatch
@@ -123,7 +126,7 @@ private impl TerrainPatch
         device.destroyBuffer(.heights)
     }
 
-    mtd record(commands: *CommandList, pipeline, detailPipeline: PipelineHandle, factor: u32, relief, blend: f32, materialTable, material: u32)
+    mtd record(commands: *CommandList, pipeline, detailPipeline: PipelineHandle, factor: u32, relief, blend: f32, materialTable, material: u32, bakeHeight: bool)
     {
         let output = .drawn ^ 1
         let vertex = .positions[output]
@@ -140,15 +143,16 @@ private impl TerrainPatch
         {
             commands.barrier(Barrier.ofBuffer(.indices, .AnyRead, .ShaderWrite))
             commands.barrier(Barrier.ofBuffer(.colors, .AnyRead, .ShaderWrite))
-            if .heights.isValid()
-            {
-                let side = .request.quads * factor + 1
-                commands.barrier(Barrier.ofBuffer(.heights, .AnyRead, .ShaderWrite))
-                commands.setPipeline(detailPipeline)
-                commands.setPushConstants(push)
-                commands.dispatch((side * side + 63) / 64)
-                commands.barrier(Barrier.ofBuffer(.heights, .ShaderWrite, .AnyRead))
-            }
+        }
+
+        if bakeHeight
+        {
+            let side = .request.quads * factor + 1
+            commands.barrier(Barrier.ofBuffer(.heights, .AnyRead, .ShaderWrite))
+            commands.setPipeline(detailPipeline)
+            commands.setPushConstants(push)
+            commands.dispatch((side * side + 63) / 64)
+            commands.barrier(Barrier.ofBuffer(.heights, .ShaderWrite, .AnyRead))
         }
 
         commands.setPipeline(pipeline)
@@ -168,6 +172,44 @@ private impl TerrainPatch
     }
 }
 
+private func terrainHeightRevisions(renderer: *const Renderer, material: u32)->[4] u64
+{
+    var revisions: [4] u64
+    let layers = renderer.materialTable[material].terrainLayers
+    for layer, index in layers where layer
+    {
+        revisions[index] = renderer.materials[layer - 1].heightRevision
+    }
+
+    return revisions
+}
+
+private func terrainHeightTableReady(renderer: *const Renderer, material: u32)->bool
+{
+    let slot = renderer.drawTableSlot
+    let dirty = ref renderer.materialsDirty[slot]
+    if dirty.whole or not renderer.materialBuffers[slot].descriptor.isValid()
+    {
+        return false
+    }
+
+    let layers = renderer.materialTable[material].terrainLayers
+    for index in dirty.indices
+    {
+        if index == material
+        {
+            return false
+        }
+
+        for layer in layers where layer and layer - 1 == index
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
 internal struct TerrainRefinement
 {
     wanted:   Array!{TerrainPatchRequest}
@@ -175,6 +217,8 @@ internal struct TerrainRefinement
     pipeline: PipelineHandle
     detailPipeline: PipelineHandle
     ticket:   SubmitTicket
+
+    heightChanges: u64
 }
 
 internal impl TerrainRefinement
@@ -218,7 +262,7 @@ internal impl TerrainRefinement
     mtd begin(cells: *WorldStreaming, relief: f32)
     {
         .wanted.clear()
-        if .patches.isEmpty() and not .ticket.isValid()
+        if not .ticket.isValid()
         {
             return
         }
@@ -234,10 +278,11 @@ internal impl TerrainRefinement
         for ref patch in .patches where patch.queued
         {
             let gpu = ref renderer.primitives[patch.request.primitive]
-            patch.queued  = false
-            patch.drawn   ^= 1
-            patch.blend   = patch.pendingBlend
-            patch.visible = true
+            patch.queued          = false
+            patch.drawn          ^= 1
+            patch.blend           = patch.pendingBlend
+            patch.heightRevisions = patch.pendingHeightRevisions
+            patch.visible         = true
             gpu.visibility.release(renderer.device)
             gpu.vertices     = patch.positions[patch.drawn]
             gpu.extras       = patch.colors
@@ -296,6 +341,31 @@ internal impl TerrainRefinement
         }
     }
 
+    private mtd const keeps(tile: u64)->bool
+    {
+        for request in .wanted where request.tile == tile
+        {
+            return true
+        }
+
+        return false
+    }
+
+    private mtd const settled()->bool
+    {
+        if .wanted.count != .patches.count
+        {
+            return false
+        }
+
+        for ref patch in .patches where not patch.visible or patch.blend < 1 or not .keeps(patch.request.tile)
+        {
+            return false
+        }
+
+        return true
+    }
+
     mtd update(cells: *WorldStreaming, options: TerrainTessellationOptions, elapsed: f32) fail
     {
         if .ticket.isValid() or (.wanted.isEmpty() and .patches.isEmpty())
@@ -310,9 +380,14 @@ internal impl TerrainRefinement
 
         .wanted.sort(ref closer)
         .wanted.resize(Math.min(.wanted.count, options.maxPatches))
-
         let renderer = unwrap cells.renderer
+        if .settled() and (not options.materialHeight or renderer.terrainHeightChanges.load() == .heightChanges)
+        {
+            return
+        }
+
         renderer.finishFrames()
+        let heightChanges = renderer.terrainHeightChanges.load()
         let device = renderer.device
         let factor = 1_u32 << options.subdivisions
         let materialTable = renderer.materialBuffers[renderer.drawTableSlot].descriptor.index
@@ -353,6 +428,7 @@ internal impl TerrainRefinement
         var commands: CommandList
         let step = Math.min(elapsed / options.seconds, 0.25)
         var recorded = false
+        var pendingHeightChange = false
 
         // A failed submission changes no drawable buffers. Retry the same transitions.
         defer #fail
@@ -369,28 +445,38 @@ internal impl TerrainRefinement
             remaining -= 1
             let patch = ref .patches[remaining]
 
-            func keeps(requests: [..] const TerrainPatchRequest, tile: u64)->bool
-            {
-                for request in requests where request.tile == tile
-                {
-                    return true
-                }
-
-                return false
-            }
-
-            let wanted = keeps(.wanted.toSlice(), patch.request.tile)
+            let wanted = .keeps(patch.request.tile)
             if not wanted and patch.blend == 0
             {
                 .removeAt(cells, remaining)
                 continue
             }
 
-            let next = patch.visible ? Math.clamp(patch.blend + (wanted ? step : -step), 0.0_f32, 1.0_f32) : 0
-            if not patch.visible or next != patch.blend
+            let material = renderer.primitives[patch.request.primitive].material
+            var revisions: [4] u64
+            var changedHeight = false
+            if wanted and patch.heights.isValid()
             {
-                patch.record(ref commands, .pipeline, .detailPipeline, factor, options.relief, next,
-                             materialTable, renderer.primitives[patch.request.primitive].material)
+                revisions = terrainHeightRevisions(renderer, material)
+                changedHeight = patch.visible and revisions != patch.heightRevisions
+            }
+
+            // Fade to the original surface before replacing the detail samples. The next
+            // blend starts on that same surface, even if several mip levels arrived together.
+            let bakeHeight = patch.heights.isValid() and (not patch.visible or (changedHeight and patch.blend == 0))
+            if bakeHeight and not terrainHeightTableReady(renderer, material)
+            {
+                pendingHeightChange = true
+                continue
+            }
+
+            pendingHeightChange = pendingHeightChange or changedHeight
+            let rising = wanted and not changedHeight
+            let next = patch.visible ? Math.clamp(patch.blend + (rising ? step : -step), 0.0_f32, 1.0_f32) : 0
+            if not patch.visible or bakeHeight or next != patch.blend
+            {
+                patch.record(ref commands, .pipeline, .detailPipeline, factor, options.relief, next, materialTable, material, bakeHeight)
+                patch.pendingHeightRevisions = bakeHeight ? revisions : patch.heightRevisions
                 recorded = true
             }
         }
@@ -413,12 +499,18 @@ internal impl TerrainRefinement
             .ticket = try device.submit({lists: lists, waits: waits})
             renderer.frames.track(.ticket)
         }
+
+        if not pendingHeightChange
+        {
+            .heightChanges = heightChanges
+        }
     }
 
     mtd remove(cells: *WorldStreaming, tile: u64)
     {
         for patch, index in .patches where patch.request.tile == tile
         {
+            (unwrap cells.renderer).finishFrames()
             .removeAt(cells, index)
             return
         }

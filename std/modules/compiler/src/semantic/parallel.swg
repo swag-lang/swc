@@ -10,13 +10,17 @@ private const RangeText = """
     func __parallelRange(begin, end: u64, body: func||(u64, u64))
     {
     if Swag.__isInterpreted == 0 { Swag.__parallelRange(begin, end, body) }
-    else if begin < end { let last = __rangeAllocator(null); body(begin, end); discard __rangeAllocator(last) }
+    else if begin < end { let last = __rangeAllocator(null)
+        body(begin, end)
+        discard __rangeAllocator(last) }
     }
 
     func __parallelRangeFallible(begin, end: u64, body: func||(u64, u64) fail) fail
     {
     if Swag.__isInterpreted == 0 { try Swag.__parallelRangeFallible(begin, end, body) }
-    else if begin < end { let last = __rangeAllocator(null); defer discard __rangeAllocator(last); try body(begin, end) }
+    else if begin < end { let last = __rangeAllocator(null)
+        defer discard __rangeAllocator(last)
+        try body(begin, end) }
     }
 
     func __parallelVolumeCount(area: u64, depth: u32)->u64

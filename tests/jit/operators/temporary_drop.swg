@@ -164,7 +164,7 @@ func relayTemporaryOwner(value: s32)->TemporaryOwner => makeTemporaryOwner(value
 #[Swag.NoInline]
 func visitFailureTemporary() fail
 {
-    for value in TemporaryVisits{}
+    for value in (TemporaryVisits{})
     {
         if value == -1
         {
@@ -272,7 +272,7 @@ func visitFailureTemporary() fail
 {
     DropCount  = 0
     EventTrace = 0
-    for value in TemporaryVisits{}
+    for value in (TemporaryVisits{})
     {
         if value == 0
         {

@@ -3994,7 +3994,7 @@ private impl HtmlLayout
             return 1
         }
 
-        let value = catch StrConv.toU64(.document.attribute(node, "colspan")) { return 1; }
+        let value = catch StrConv.toU64(.document.attribute(node, "colspan")) { return 1 }
         return Math.clamp(value, 1_u64, HtmlTableColumnLimit)
     }
 
@@ -4006,7 +4006,7 @@ private impl HtmlLayout
             return 1
         }
 
-        let value = catch StrConv.toU64(.document.attribute(node, "rowspan")) { return 1; }
+        let value = catch StrConv.toU64(.document.attribute(node, "rowspan")) { return 1 }
         return Math.clamp(value, 1_u64, HtmlTableRowSpanLimit)
     }
 

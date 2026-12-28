@@ -743,7 +743,7 @@ an index that it cannot tell from the one of another partition.
         for lanes.count()
         {
             let lane = lanes.take()
-            group.spawn(func|lane|() { lane[0] = cast(u32, lane.count); })
+            group.spawn(func|lane|() { lane[0] = cast(u32, lane.count) })
         }
     }
 

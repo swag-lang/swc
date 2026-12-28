@@ -17,7 +17,7 @@ struct HeldItem
     let allocator = memory.allocator()
     var dice      = IrDice{7}
 
-    struct Block { address: *u8; size: u64; mark: u8; }
+    struct Block { address: *u8, size: u64, mark: u8, }
 
     var blocks:  Array!{Block}
     var largest: u64
@@ -54,7 +54,7 @@ struct HeldItem
 #test
 {
     let path = Path.combine(Env.getSpecialDirectory(Env.SpecialDirectory.Temp), Format.toString("swag_held_%", Guid64.random()))
-    defer { discard catch File.delete(path); }
+    defer { discard catch File.delete(path) }
     let key      = Hash.xxHash64(cast([..] const u8, Format.toString("%", Guid64.random()).toString()))
     let memory   = unwrap Driver.HeldMemory.make(key)
     let context  = Swag.getContext()
@@ -103,7 +103,7 @@ struct HeldItem
     Swag.require(Driver.HeldMemory.read(path, key) == null)
     let bytes = expect File.readAllBytes(path)
     let half  = Format.toString("%.half", path)
-    defer { discard catch File.delete(half); }
+    defer { discard catch File.delete(half) }
     expect File.writeAllBytes(half, bytes.toSlice()[0 until bytes.count / 2])
     again.drop()
     Swag.require(Driver.HeldMemory.read(half, key) == null)

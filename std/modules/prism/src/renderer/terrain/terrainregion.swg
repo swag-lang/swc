@@ -67,6 +67,7 @@ struct TerrainCookOptions
 }
 
 internal const TerrainMaxQuads = 128_u32
+private const TerrainMaxLevel  = 30_u8
 
 internal func terrainTileCount(level: u8)->u64 => ((1_u64 << (2 * (cast(u32, level) + 1))) - 1) / 3
 
@@ -99,6 +100,25 @@ private func validTerrainOrigin(origin: WorldCell, level: u8)->bool
 {
     let mask = (1_u32 << level) - 1
     return not ((cast #bit (u32, origin.x) | cast #bit (u32, origin.z)) & mask)
+}
+
+private struct TerrainCoarseEdge
+{
+    corner: s64
+    low:    f32
+    high:   f32
+    valid:  bool
+}
+
+private struct TerrainSkirtEdge
+{
+    across:      s64
+    level:       u8
+    alongX:      bool
+    backward:    bool
+    hasPrevious: bool
+    endpoints:   [TerrainMaxLevel] f32
+    coarser:     [TerrainMaxLevel + 1] TerrainCoarseEdge
 }
 
 private struct TerrainCook
@@ -149,6 +169,16 @@ private impl TerrainCook
         return point
     }
 
+    mtd const readFinestRow(row: [..] TerrainSample, firstX, z: s64, spacing: f64) fail
+    {
+        let worldZ = cast(f64, z) * spacing
+        for ref sample, column in row
+        {
+            let worldX = cast(f64, firstX + cast(s64, column)) * spacing
+            deref sample = try .readSample(worldX, worldZ, spacing)
+        }
+    }
+
     mtd const buildTile(origin: WorldCell, level: u8)->Primitive fail
     {
         let quads      = .options.quads
@@ -177,26 +207,64 @@ private impl TerrainCook
         part.indices.reserve(6 * (quads * quads + 4 * quads))
         coords.reserve(vertices)
 
+        // At finest spacing the normal stencil shares the surface lattice. Roll three
+        // rows so the two outside rows need only their vertical-stencil samples.
+        var rows: [3] [TerrainMaxQuads + 3] TerrainSample
+        if not level
+        {
+            try .readFinestRow(rows[0][1 until side + 1], firstX, firstZ - 1, spacing)
+            try .readFinestRow(rows[1][0 until side + 2], firstX - 1, firstZ, spacing)
+        }
+
         for row in side
         {
-            let z       = cast(f64, row) * spacing
-            let sampleZ = firstZ + cast(s64, row) * step
-            let worldZ  = cast(f64, sampleZ) * normalStep
+            let z        = cast(f64, row) * spacing
+            let sampleZ  = firstZ + cast(s64, row) * step
+            let worldZ   = cast(f64, sampleZ) * normalStep
+            let nearRow  = row % 3
+            let pointRow = (row + 1) % 3
+            let farRow   = (row + 2) % 3
+            if not level
+            {
+                if row < quads
+                {
+                    try .readFinestRow(rows[farRow][0 until side + 2], firstX - 1, sampleZ + 1, spacing)
+                }
+                else
+                {
+                    try .readFinestRow(rows[farRow][1 until side + 1], firstX, sampleZ + 1, spacing)
+                }
+            }
+
             for column in side
             {
-                let x       = cast(f64, column) * spacing
-                let sampleX = firstX + cast(s64, column) * step
-                let worldX  = cast(f64, sampleX) * normalStep
-                let sample  = try .readSample(worldX, worldZ, spacing)
-                let left    = try .readSample(cast(f64, sampleX - 1) * normalStep, worldZ, spacing)
-                let right   = try .readSample(cast(f64, sampleX + 1) * normalStep, worldZ, spacing)
-                let near    = try .readSample(worldX, cast(f64, sampleZ - 1) * normalStep, spacing)
-                let far     = try .readSample(worldX, cast(f64, sampleZ + 1) * normalStep, spacing)
-                let riseX   = cast(f64, right.height) - cast(f64, left.height)
-                let riseZ   = cast(f64, far.height) - cast(f64, near.height)
-                let scale   = 2 * normalStep
-                let norm    = Math.sqrt(riseX * riseX + scale * scale + riseZ * riseZ)
-                let length  = Math.sqrt(riseX * riseX + scale * scale)
+                let x = cast(f64, column) * spacing
+                var sample: TerrainSample
+                var left, right, near, far: f32
+                if not level
+                {
+                    sample = rows[pointRow][column + 1]
+                    left   = rows[pointRow][column].height
+                    right  = rows[pointRow][column + 2].height
+                    near   = rows[nearRow][column + 1].height
+                    far    = rows[farRow][column + 1].height
+                }
+                else
+                {
+                    let sampleX = firstX + cast(s64, column) * step
+                    let worldX  = cast(f64, sampleX) * normalStep
+                    sample = try .readSample(worldX, worldZ, spacing)
+                    left   = (try .readSample(cast(f64, sampleX - 1) * normalStep, worldZ, spacing)).height
+                    right  = (try .readSample(cast(f64, sampleX + 1) * normalStep, worldZ, spacing)).height
+                    near   = (try .readSample(worldX, cast(f64, sampleZ - 1) * normalStep, spacing)).height
+                    far    = (try .readSample(worldX, cast(f64, sampleZ + 1) * normalStep, spacing)).height
+                }
+
+                let riseX  = cast(f64, right) - cast(f64, left)
+                let riseZ  = cast(f64, far) - cast(f64, near)
+                let scale  = 2 * normalStep
+                let norm   = Math.sqrt(riseX * riseX + scale * scale + riseZ * riseZ)
+                let length = Math.sqrt(riseX * riseX + scale * scale)
                 part.positions.add({cast(f32, x), sample.height, cast(f32, z)})
                 part.normals.add({cast(f32, -riseX / norm), cast(f32, scale / norm), cast(f32, -riseZ / norm)})
                 part.tangents.add({cast(f32, scale / length), cast(f32, riseX / length), 0, -1})
@@ -214,60 +282,72 @@ private impl TerrainCook
         return part
     }
 
-    mtd const edgeHeight(along, across: s64, alongX: bool, meters, spacing: f64)->f32 fail
+    mtd const edgeHeight(edge: *const TerrainSkirtEdge, along: s64, meters, spacing: f64)->f32 fail
     {
         let a      = cast(f64, along) * meters
-        let b      = cast(f64, across) * meters
-        let sample = try .readSample(alongX ? a : b, alongX ? b : a, spacing)
+        let b      = cast(f64, edge.across) * meters
+        let sample = try .readSample(edge.alongX ? a : b, edge.alongX ? b : a, spacing)
         return sample.height
     }
 
-    // With displacement, each finer edge can sample a different height at the same lattice
-    // point. Each possible coarser line is linear across this segment.
-    mtd const edgeMinimum(first, across: s64, level: u8, alongX: bool, height: f32)->f32 fail
+    // Displacement may change the height at the same lattice point with cascade spacing.
+    // The finer endpoint and the enclosing coarse segment are shared only within their cascade.
+    mtd const edgeMinimum(first: s64, height: f32, edge: *TerrainSkirtEdge)->f32 fail
     {
-        let step   = 1_s64 << level
+        let step   = 1_s64 << edge.level
         let meters = cast(f64, .options.cellSize) / cast(f64, .options.quads)
         var lowest = height
         if .options.displacement
         {
-            for finer in level
+            for finer in edge.level
             {
                 let stride  = 1_s64 << finer
                 let spacing = cast(f64, stride) * meters
-                for sample in step / stride + 1
+                let start   = edge.hasPrevious and not edge.backward ? edge.endpoints[finer] : try .edgeHeight(edge, first, meters, spacing)
+                lowest = Math.min(lowest, start)
+                for offset in 1_s64 until step / stride
                 {
-                    let along = first + cast(s64, sample) * stride
-                    lowest = Math.min(lowest, try .edgeHeight(along, across, alongX, meters, spacing))
+                    lowest = Math.min(lowest, try .edgeHeight(edge, first + offset * stride, meters, spacing))
                 }
+
+                let end = edge.hasPrevious and edge.backward ? edge.endpoints[finer] : try .edgeHeight(edge, first + step, meters, spacing)
+                lowest = Math.min(lowest, end)
+                edge.endpoints[finer] = edge.backward ? start : end
             }
         }
         else
         {
             for offset in 1_s64 until step
             {
-                lowest = Math.min(lowest, try .edgeHeight(first + offset, across, alongX, meters, meters))
+                lowest = Math.min(lowest, try .edgeHeight(edge, first + offset, meters, meters))
             }
         }
 
-        for cascade in level + 1 to .rootLevel
+        for cascade in edge.level + 1 to .rootLevel
         {
             let coarse = 1_s64 << cascade
-            if across & (coarse * .options.quads - 1)
+            if edge.across & (coarse * .options.quads - 1)
             {
                 break
             }
 
-            let corner       = first & ~(coarse - 1)
-            let spacing      = cast(f64, coarse) * meters
-            let low          = try .edgeHeight(corner, across, alongX, meters, spacing)
-            let high         = try .edgeHeight(corner + coarse, across, alongX, meters, spacing)
-            let point        = high < low ? first + step : first
+            let corner = first & ~(coarse - 1)
+            let range  = ref edge.coarser[cascade]
+            if not range.valid or range.corner != corner
+            {
+                let spacing = cast(f64, coarse) * meters
+                let low     = try .edgeHeight(edge, corner, meters, spacing)
+                let high    = try .edgeHeight(edge, corner + coarse, meters, spacing)
+                deref range = {corner, low, high, true}
+            }
+
+            let point        = range.high < range.low ? first + step : first
             let mix          = cast(f64, point - corner) / cast(f64, coarse)
-            let interpolated = cast(f64, low) + (cast(f64, high) - low) * mix
+            let interpolated = cast(f64, range.low) + (cast(f64, range.high) - range.low) * mix
             lowest = Math.min(lowest, cast(f32, interpolated))
         }
 
+        edge.hasPrevious = true
         return lowest
     }
 
@@ -281,6 +361,7 @@ private impl TerrainCook
         let firstX = cast(s64, origin.x) * quads
         let firstZ = cast(s64, origin.z) * quads
         let across = alongX ? firstZ + (start / side) * stride : firstX + (start % side) * stride
+        var edge   = TerrainSkirtEdge{across, level, alongX, backward: step < 0}
         var previousMinimum = Swag.F32.Max
         for offset in quads + 1
         {
@@ -292,7 +373,7 @@ private impl TerrainCook
                 let next  = top + step
                 let lower = Math.min(top, next)
                 let along = alongX ? firstX + (lower % side) * stride : firstZ + (lower / side) * stride
-                minimum = try .edgeMinimum(along, across, level, alongX, Math.min(position.y, part.positions[next].y))
+                minimum = try .edgeMinimum(along, Math.min(position.y, part.positions[next].y), ref edge)
                 let bottom         = base + cast(u32, offset)
                 let strip: [6] u32 = [cast(u32, top), cast(u32, next), bottom, cast(u32, next), bottom + 1, bottom]
                 part.indices.add(strip)
@@ -406,7 +487,7 @@ impl Scene
     // Invalid settings or samples report `BadParameterError`. Sampling and file errors propagate.
     mtd const writeTerrain(path: string, origin: WorldCell, level: u8, sample: TerrainSampler, options: TerrainCookOptions = {}) fail
     {
-        if level > 30 or
+        if level > TerrainMaxLevel or
            not validTerrainOrigin(origin, level) or
            not options.cellSize or
            options.quads < 2 or

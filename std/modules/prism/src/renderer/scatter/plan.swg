@@ -111,6 +111,7 @@ struct Plan
 {
     faces:      Array!{Face}     // One face per nonempty sample interval.
     spans:      Array!{Shading.ScatterSpan}
+    requested:  f64
     count:      u32
     nextFace:   u64
     nextSample: u32
@@ -176,9 +177,9 @@ impl Plan
         }
 
         // The shifted prefix assigns even sub-sample faces a share without independent rounding.
-        let phase     = cast(f64, Shading.mixBits(options.seed ^ 0x4CF5AD43_u32) >> 8) / Shading.ScatterUnit
-        let requested = Math.floor(area * options.density + phase)
-        result.count = cast(u32, Math.min(requested, cast(f64, options.maxInstances)))
+        let phase = cast(f64, Shading.mixBits(options.seed ^ 0x4CF5AD43_u32) >> 8) / Shading.ScatterUnit
+        result.requested = Math.floor(area * options.density + phase)
+        result.count     = cast(u32, Math.min(result.requested, cast(f64, options.maxInstances)))
         if not result.count
         {
             return result
@@ -268,8 +269,14 @@ impl Plan
         compute: #run swagShader("sampleScatter", "scatter.sample.swg", #include("shaders/sample.swg")),
         name: "scatter.sample.comp"}
 
-    mtd sampleOnDevice(device: IDevice, palette: *const Palette, nodes: [..] Node, measure: bool)->Profile fail
+    mtd sampleOnDevice(device: IDevice, palette: *const Palette, nodes: [..] Node, profile: *Profile, measure: bool) fail
     {
+        var clock: Time.Stopwatch
+        if measure
+        {
+            clock.restart()
+        }
+
         let features    = device.features()
         let spanBytes   = .spans.count * #sizeof(Shading.ScatterSpan)
         let sampleBytes = #sizeof(Shading.U32x4)
@@ -297,10 +304,16 @@ impl Plan
         let pipeline = try device.createComputePipeline({shaders: Shaders, pushConstantBytes: #sizeof(Shading.ScatterPush)})
         defer device.destroyPipeline(pipeline)
 
-        var result: #returntype
-        result.timed = measure and features.timestamps
-        let queries = result.timed ? try device.createQueryPool(2) : QueryPoolHandle{}
+        profile.timed = measure and features.timestamps
+        let queries = profile.timed ? try device.createQueryPool(2) : QueryPoolHandle{}
         defer device.destroyQueryPool(queries)
+        if measure
+        {
+            profile.prepareDeviceUs = clock.elapsedMicroseconds()
+            profile.uploadedBytes   = spanBytes
+            profile.readbackBytes   = .count * sampleBytes
+        }
+
         while .nextSample < .count
         {
             let count  = Math.min(batch, .count - .nextSample)
@@ -311,14 +324,14 @@ impl Plan
             commands.barrier(Barrier.ofBuffer(output, before, .ShaderWrite))
             commands.setPipeline(pipeline)
             commands.setPushConstants(push)
-            if result.timed
+            if profile.timed
             {
                 commands.resetQueries(queries, 0, 2)
                 commands.writeTimestamp(queries, 0)
             }
 
             commands.dispatch((count + WorkgroupSize - 1) / WorkgroupSize)
-            if result.timed
+            if profile.timed
             {
                 commands.writeTimestamp(queries, 1)
             }
@@ -327,30 +340,59 @@ impl Plan
             commands.copyBuffer(output, 0, readback, 0, length)
 
             let lists: [1] *const CommandList = [ref commands]
+            if measure
+            {
+                clock.restart()
+            }
+
             let ticket = try device.submit({lists: lists})
+            if measure
+            {
+                profile.submitUs += clock.elapsedMicroseconds()
+                clock.restart()
+            }
+
             try device.wait(ticket)
-            result.dispatches += 1
-            if result.timed
+            profile.dispatches += 1
+            if measure
+            {
+                profile.waitUs += clock.elapsedMicroseconds()
+            }
+
+            if profile.timed
             {
                 var times: [2] u64
                 try device.readTimestamps(queries, 0, times)
                 if times[1] >= times[0]
                 {
-                    result.sampleNanoseconds += times[1] - times[0]
+                    profile.sampleNanoseconds += times[1] - times[0]
                 }
                 else
                 {
-                    result.timed = false
-                    result.sampleNanoseconds = 0
+                    profile.timed = false
+                    profile.sampleNanoseconds = 0
                 }
+            }
+
+            if measure
+            {
+                clock.restart()
             }
 
             try device.invalidateBuffer(readback, 0, length)
             let mapped  = try device.mapBuffer(readback)
             let samples = Swag.makeSlice(cast([*] const Shading.U32x4, mapped.buffer), count)
-            .appendSamples(palette, nodes, count, samples)
-        }
+            if measure
+            {
+                profile.readbackUs += clock.elapsedMicroseconds()
+                clock.restart()
+            }
 
-        return result
+            .appendSamples(palette, nodes, count, samples)
+            if measure
+            {
+                profile.transformUs += clock.elapsedMicroseconds()
+            }
+        }
     }
 }

@@ -37,7 +37,8 @@ func reentrantStoreInvoke(owner: *ReentrantStoreHolder, callback: func||())
 func reentrantStoreRejectInvocation()
 {
     var value = 7
-    reentrantStoreInvoke(ref reentrantStoreGlobalHolder, func|ref value|() { reentrantStorePublishGlobal(); value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
+    reentrantStoreInvoke(ref reentrantStoreGlobalHolder, func|ref value|() { reentrantStorePublishGlobal()     // swc-expected-error {{sanity_err_borrow_escape}}
+        value = 9 })
 }
 
 // A zero-argument call can reach the owner through a global alias.

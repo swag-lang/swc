@@ -9,7 +9,7 @@ struct Thing
     value: u32
 }
 
-func consume(thing: #move Own!{Thing}) { discard thing.isEmpty(); }
+func consume(thing: #move Own!{Thing}) { discard thing.isEmpty() }
 
 func readAfterMove()
 {

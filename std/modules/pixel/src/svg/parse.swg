@@ -7999,7 +7999,7 @@ private impl Parser
             part.first = next - 1
             part.x     = .geoNumber(attrs, .Dx, 2)
             part.y     = .geoNumber(attrs, .Dy, 2)
-            if not Vector2{part.x, part.y}.isFinite() or not Vector2{part.radius, part.radiusY}.isFinite()
+            if not (Vector2{part.x, part.y}).isFinite() or not (Vector2{part.radius, part.radiusY}).isFinite()
             {
                 return false
             }
@@ -9518,8 +9518,8 @@ private impl Parser
                                .gradientCoordinate(filter.width, 0, bounds.width, .drawing.width, filter.userSpace),
                                .gradientCoordinate(filter.height, 0, bounds.height, .drawing.height, filter.userSpace)}
         if filter.primitives.count and
-           Vector2{region.x, region.y}.isFinite() and
-           Vector2{region.right(), region.bottom()}.isFinite()
+           (Vector2{region.x, region.y}).isFinite() and
+           (Vector2{region.right(), region.bottom()}).isFinite()
         {
             .drawing.filterScopes[index].region = region
         }
@@ -9575,7 +9575,7 @@ private impl Parser
         region.height = .gradientCoordinate(mask.height, 0, bounds.height, .drawing.height, mask.userSpace)
         let isBounded = isKnown or mask.userSpace
         let covered   = isBounded ? effectRange.transform.transformBounds(region) : Rectangle{0, 0, .drawing.width, .drawing.height}
-        if not Vector2{covered.x, covered.y}.isFinite() or not Vector2{covered.right(), covered.bottom()}.isFinite()
+        if not (Vector2{covered.x, covered.y}).isFinite() or not (Vector2{covered.right(), covered.bottom()}).isFinite()
         {
             return
         }
@@ -10241,7 +10241,7 @@ private impl Parser
            not size.isFinite() or
            size.x <= 0 or
            size.y <= 0 or
-           not Vector2{placed.tx, placed.ty}.isFinite()
+           not (Vector2{placed.tx, placed.ty}).isFinite()
         {
             return {0, true}
         }

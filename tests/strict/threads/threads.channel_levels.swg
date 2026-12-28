@@ -213,7 +213,7 @@ func inATask() fail
     #[Swag.Level("Read")]
     var (sender, receiver) = Swag.channel!{u32}(8)
     var group: Swag.TaskGroup
-    group.spawn(func|#move sender|() { discard sender.isReady(); })
+    group.spawn(func|#move sender|() { discard sender.isReady() })
     try group.join()
     discard #move receiver
 }

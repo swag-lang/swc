@@ -139,7 +139,7 @@ func focusFor(shot: Shot)->WorldCell
             Origin.z + cast(s32, Math.floor(shot.eye.y / FinestCellMeters))}
 }
 
-internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: OrbitCamera, focus: WorldCell, viewportHeight: u32 = 0) fail
+internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: OrbitCamera, focus: WorldCell, viewportHeight: u32 = 0, viewportWidth: u32 = 0) fail
 {
     let target = try gpu.createTarget({width: 80, height: 45})
     defer gpu.destroyTarget(target)
@@ -156,7 +156,7 @@ internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStr
     var readyFrames = 0_u32
     for 240
     {
-        let terrainStats = viewportHeight ? try terrain.updateView(camera, viewportHeight, 0.125) : try terrain.update(focus, 0.125)
+        let terrainStats = viewportHeight ? try terrain.updateView(camera, viewportHeight, 0.125, viewportWidth: viewportWidth) : try terrain.update(focus, 0.125)
         try renderer.render(world, camera, target, {})
         let mesh   = renderer.meshStreamingStats()
         let images = renderer.imageStreamingStats()
@@ -284,16 +284,17 @@ func run(args: [..] const string) fail
         fail Errors.BadParameterError{"usage: terrainviews OUTPUT [alpine|canyon|both|wide|ground|flight] [width] [flightFrames]"}
     }
 
+    let mode = args.count == 1 ? "both" : args[1]
     let width = args.count >= 3 ? try StrConv.toU32(args[2]) : 720_u32
-    if width < 160 or width > 1920
+    let maxWidth = mode == "flight" ? 3840_u32 : 1920_u32
+    if width < 160 or width > maxWidth
     {
-        fail Errors.BadParameterError{"capture width must be between 160 and 1920 pixels"}
+        fail Errors.BadParameterError{Errors.mkString(Format.toString("capture accepts a width from 160 to % pixels, found %", maxWidth, width))}
     }
 
     let output = try Path.absolute(args[0])
     try Directory.create(output, recurse: true)
     let cache = Path.combine(output, "cache")
-    let mode  = args.count == 1 ? "both" : args[1]
     if mode == "flight" and Env.variable("SWAG_PRISM_TERRAIN_VULKAN") == "1"
     {
         let vulkan = try Prism.openVulkanDevice({cacheDirectory: cache, shaderFallbacks: false,

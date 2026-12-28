@@ -131,6 +131,7 @@ struct Renderer
     animatedMaterials:                   Array!{AnimatedMaterial}     // Materials the clips of the uploaded scene change.
     variant:                             u32  = NoVariant             // Material variant `primitives` show.
     materialRevision:                    u64                          // Values of the world `animatedMaterials` hold, zero for the authored ones.
+    terrainHeightChanges:                 Swag.AtomicValue!{u64}     // Published changes to streamed terrain height inputs.
     samplers:                            Array!{SamplerHandle}        // Device sampler of each scene sampler.
     colorTextures:                       Array!{TextureHandle}        // sRGB copy of each scene image a material reads as a color.
     dataTextures:                        Array!{TextureHandle}        // Linear copy of each scene image a material reads as data.

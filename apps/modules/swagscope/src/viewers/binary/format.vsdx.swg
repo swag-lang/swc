@@ -253,7 +253,9 @@ func reportVsdxPackage(fileName: string, size: u64, report: *Report)
         return
     }
 
-    let archive = catch Archive.Zip.load(fileName) { report.note(texts.visio_InvalidPackage); return; }
+    let archive = catch Archive.Zip.load(fileName) { report.note(texts.visio_InvalidPackage)
+        return
+    }
     if archive.entries.count > VisioMemberLimit
     {
         report.note(texts.visio_InspectionLimit)

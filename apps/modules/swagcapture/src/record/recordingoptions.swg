@@ -14,7 +14,7 @@ struct RecordingArguments
 func applyRecordingOptions(options: *CaptureOptions, mode: CaptureMedia, arguments: [..] const string)->bool
 {
     var values: RecordingArguments
-    let parsed = catch Commands.parse(ref values, arguments) { return false; }
+    let parsed = catch Commands.parse(ref values, arguments) { return false }
     if parsed.isSet(ref values.cursor)
     {
         options.captureCursor = values.cursor

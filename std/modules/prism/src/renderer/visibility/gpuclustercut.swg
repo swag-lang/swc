@@ -2053,7 +2053,7 @@ impl Renderer
         cut.slot  = item.instance
         if draws and
            not world.singular[item.instance] and
-           not ShaderKey{.primitives[item.primitive].key}.has(ShaderKey.DoubleSidedBit)
+           not (ShaderKey{.primitives[item.primitive].key}).has(ShaderKey.DoubleSidedBit)
         {
             cut.flags |= Shading.CutView.Cone
         }

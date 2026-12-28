@@ -80,7 +80,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 // A saved worksheet shape keeps its text, fill and local workbook link.
 #test
 {
-    struct Part {name: string; xml: string}
+    struct Part {name: string, xml: string}
     let parts: [7] Part = [
         {"xl/workbook.xml",                    "<workbook><sheets><sheet name='Home' id='h'/><sheet name='Details' id='d'/></sheets></workbook>"},
         {"xl/_rels/workbook.xml.rels",         """

@@ -27,6 +27,7 @@ const A0, B0: s32 = 0
 #assert(#typeof(A0) == s32)
 #assert(#typeof(B0) == s32)
 
-const A2 = 1, B2 = 2
+const A2 = 1
+const B2 = 2
 #assert(A2 == 1)
 #assert(B2 == 2)

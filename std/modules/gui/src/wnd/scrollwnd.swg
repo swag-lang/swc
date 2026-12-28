@@ -174,7 +174,7 @@ public impl IWnd for ScrollWnd
                 break
             }
 
-            if evt.delta == Math.Point{}
+            if evt.delta == (Math.Point{})
             {
                 break
             }

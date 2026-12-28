@@ -121,7 +121,7 @@ struct Pair
     var hits          = 0
     for v in arr
     {
-        if deref v == Pair{2, 2}
+        if deref v == (Pair{2, 2})
         {
             hits += 1
         }

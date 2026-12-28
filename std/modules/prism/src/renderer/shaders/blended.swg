@@ -327,7 +327,7 @@ func shadeBlended!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, 
     let push  = ref given
     let frame = frameAt(push.frame)
     let at    = Swag.Shader.fragmentPosition()
-    if SurfaceKey{Key}.has(SurfaceKey.LevelFade)
+    if (SurfaceKey{Key}).has(SurfaceKey.LevelFade)
     {
         clipLevelFade(push.levelFade)
     }
@@ -414,7 +414,7 @@ func captureSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}
     let push  = ref given
     let frame = frameAt(push.frame)
     let at    = Swag.Shader.fragmentPosition()
-    if SurfaceKey{Key}.has(SurfaceKey.LevelFade)
+    if (SurfaceKey{Key}).has(SurfaceKey.LevelFade)
     {
         clipLevelFade(push.levelFade)
     }

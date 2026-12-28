@@ -427,7 +427,8 @@ namespace SessionWatch
             }
         }
 
-        mtd stop() { .closeBus(); .closeDisplayConnection() }
+        mtd stop() { .closeBus()
+            .closeDisplayConnection() }
         mtd opDrop() { .stop() }
     }
 }

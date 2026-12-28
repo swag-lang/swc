@@ -125,6 +125,19 @@ messages.
 | Descent | [Frame 20](reference/flight-descent-swag.png) |
 | Ground | [Frame 47](reference/flight-ground-swag.png) |
 
+### Measure streaming in flight
+
+```sh
+SWAG_PRISM_TERRAIN_TIMING=1 "$output/bin/terrainviews" "$output/flight-timing" flight 1920 96
+```
+
+The timing run records the frame interval, CPU jobs, CPU waits, GPU timestamps when available,
+and the time spent updating terrain and scatter. It prints one line per submitted flight frame
+after collecting the timestamps. A final untimed readback drains the submissions. The output
+reports the device name, target size and internal render size. Use a width of 3840 for 4K.
+Keep the mode, frame count, cache state and the hashes of the `.terrain` packs with the results.
+The moving cut follows streaming readiness, so use these samples to measure free streaming.
+
 ### Compare visibility rasterizers
 
 The flight selects compute rasterization when supported. To compare it to hardware rasterization,

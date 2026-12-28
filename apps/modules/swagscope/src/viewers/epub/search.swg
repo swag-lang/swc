@@ -226,7 +226,7 @@ impl RegexWorker
         .discardCancelled()
         if .task.isDone()
         {
-            var completed = catch .task.take() { return true; }
+            var completed = catch .task.take() { return true }
             .report       = completed.report()
             deref matches = #move completed.matches
             .active       = {}

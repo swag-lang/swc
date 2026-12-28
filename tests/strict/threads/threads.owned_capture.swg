@@ -30,7 +30,7 @@ impl Ticket
 func joinsUnderTheLock(ticket: #move Ticket) fail
 {
     var group: Swag.TaskGroup
-    group.spawn(func|#move ticket|() { Swag.assert(ticket.number != 0); })
+    group.spawn(func|#move ticket|() { Swag.assert(ticket.number != 0) })
     Swag.scopedLock(ref g_Lock)
     try group.join()     // swc-expected-error {{strict_err_lock_order}}
 }
@@ -41,7 +41,7 @@ func startsUnderTheLock(ticket: #move Ticket) fail
     scope
     {
         Swag.scopedLock(ref g_Lock)
-        group.spawn(func|#move ticket|() { Swag.assert(ticket.number != 0); })     // swc-expected-error {{strict_err_lock_order}}
+        group.spawn(func|#move ticket|() { Swag.assert(ticket.number != 0) })     // swc-expected-error {{strict_err_lock_order}}
     }
 
     try group.join()
@@ -51,7 +51,7 @@ func startsUnderTheLock(ticket: #move Ticket) fail
 func waitsWithoutTheLock(ticket: #move Ticket)->u32 fail
 {
     var group: Swag.TaskGroup
-    group.spawn(func|#move ticket|() { Swag.assert(ticket.number != 0); })
+    group.spawn(func|#move ticket|() { Swag.assert(ticket.number != 0) })
     try group.join()
     Swag.scopedLock(ref g_Lock)
     return g_Count
@@ -62,7 +62,7 @@ func givesUnderTheLock(giver: #move Swag.Promise!{u32}) fail
 {
     Swag.scopedLock(ref g_Lock)
     var group: Swag.TaskGroup
-    group.spawn(func|#move giver|() { giver.give(1); })
+    group.spawn(func|#move giver|() { giver.give(1) })
     try group.join()
     g_Count += 1
 }

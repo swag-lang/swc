@@ -281,25 +281,69 @@ private const LimitsText = """
     fileName, funcName: maybe string
     lineStart, colStart, lineEnd, colEnd: u32
     }
-    namespace S8  { const Min = -128_s8, Max = 127_s8 }
-    namespace S16 { const Min = -32768_s16, Max = 32767_s16 }
-    namespace S32 { const Min = -2147483648_s32, Max = 2147483647_s32 }
-    namespace S64 { const Min = -9223372036854775808_s64, Max = 9223372036854775807_s64 }
-    namespace U8  { const Min = 0_u8, Max = 255_u8 }
-    namespace U16 { const Min = 0_u16, Max = 65535_u16 }
-    namespace U32 { const Min = 0_u32, Max = 4294967295_u32 }
-    namespace U64 { const Min = 0_u64, Max = 18446744073709551615_u64 }
+    namespace S8
+    {
+    const Min = -128_s8
+    const Max = 127_s8
+    }
+    namespace S16
+    {
+    const Min = -32768_s16
+    const Max = 32767_s16
+    }
+    namespace S32
+    {
+    const Min = -2147483648_s32
+    const Max = 2147483647_s32
+    }
+    namespace S64
+    {
+    const Min = -9223372036854775808_s64
+    const Max = 9223372036854775807_s64
+    }
+    namespace U8
+    {
+    const Min = 0_u8
+    const Max = 255_u8
+    }
+    namespace U16
+    {
+    const Min = 0_u16
+    const Max = 65535_u16
+    }
+    namespace U32
+    {
+    const Min = 0_u32
+    const Max = 4294967295_u32
+    }
+    namespace U64
+    {
+    const Min = 0_u64
+    const Max = 18446744073709551615_u64
+    }
     namespace F32
     {
-    const Min = -3.40282347e+38_f32, Max = 3.40282347e+38_f32, MinNormal = 1.17549435082228750797e-38_f32
-    const NaN = cast #bit (f32, 0x7F800001), Inf = cast #bit (f32, 0x7F800000), NegInf = cast #bit (f32, 0xFF800000)
-    const MantBits = 23, ExpBits = 8, Bias = -127
+    const Min = -3.40282347e+38_f32
+    const Max = 3.40282347e+38_f32
+    const MinNormal = 1.17549435082228750797e-38_f32
+    const NaN = cast #bit (f32, 0x7F800001)
+    const Inf = cast #bit (f32, 0x7F800000)
+    const NegInf = cast #bit (f32, 0xFF800000)
+    const MantBits = 23
+    const ExpBits = 8
+    const Bias = -127
     }
     namespace F64
     {
-    const Min = -1.7976931348623157e+308_f64, Max = 1.7976931348623157e+308_f64, MinNormal = 2.2250738585072014e-308_f64
-    const NaN = cast #bit (f64, 0x7FF8000000000001), Inf = cast #bit (f64, 0x7FF0000000000000), NegInf = cast #bit (f64, 0xFFF0000000000000)
-    const MantBits = 52, ExpBits = 11, Bias = -1023
+    const Min = -1.7976931348623157e+308_f64
+    const Max = 1.7976931348623157e+308_f64
+    const MinNormal = 2.2250738585072014e-308_f64
+    const NaN = cast #bit (f64, 0x7FF8000000000001)
+    const Inf = cast #bit (f64, 0x7FF0000000000000)
+    const NegInf = cast #bit (f64, 0xFFF0000000000000)
+    const MantBits = 52
+    const ExpBits = 11
+    const Bias = -1023
     }
     }
 
@@ -424,7 +468,10 @@ const FailureText = """
     func shareError(target: *Error)
     {
     let allocator = Swag.getContext().defaultAllocator
-    if allocator == null { return; }
+    if allocator == null
+    {
+        return
+    }
     settleError(target)
     var request: AllocatorRequest
     request.size      = 32 + #sizeof(Error)
@@ -441,7 +488,10 @@ const FailureText = """
     }
     func releaseShared(place: u64)
     {
-    if Swag.atomicAdd(cast(*u64, place), Swag.U64.Max) != 1 { return; }
+    if Swag.atomicAdd(cast(*u64, place), Swag.U64.Max) != 1
+    {
+        return
+    }
     dropError(cast(*Error, place + 32))
     let allocator = deref cast(*const IAllocator, place + 8)
     var request: AllocatorRequest
@@ -453,15 +503,23 @@ const FailureText = """
     func textsOf(kind: u64)->u64 => kind & 0
     func runHook(kind, which: u64, address: *void)
     {
-    const InfoKind = 44, InfoHooks = 9, StructKind = 14
-    if cast([*] const u8, kind)[InfoKind] != StructKind { return; }
+    const InfoKind = 44
+    const InfoHooks = 9
+    const StructKind = 14
+    if cast([*] const u8, kind)[InfoKind] != StructKind
+    {
+        return
+    }
     let hook = ref cast([*] const u64, kind)[InfoHooks + which]
     if deref hook != 0 { (deref cast(*const func(*void), hook))(address) }
     }
     func dropError(target: *Error)
     {
     let kind = target.kind
-    if kind == 0 { return; }
+    if kind == 0
+    {
+        return
+    }
     if kind == 1
     {
     target.kind = 0
@@ -487,8 +545,14 @@ const FailureText = """
     func settleError(target: *Error)
     {
     let address = cast(u64, target)
-    if target.kind == 1 { return; }
-    if target.origin == 0 or target.origin == address { return; }
+    if target.kind == 1
+    {
+        return
+    }
+    if target.origin == 0 or target.origin == address
+    {
+        return
+    }
     let fields = cast([*] u64, ref target.content[0])
     for i in 62
     {
@@ -502,13 +566,20 @@ const FailureText = """
     func reportError(target: *Error)
     {
     let error = target.value()
-    if error == null { return; }
+    if error == null
+    {
+        return
+    }
     if error is BaseError as base
     {
     let message = base.message
-    if message != null { Swag.print("error: ", message, "\\n"); return; }
+    if message != null { Swag.print("error: ", message, "\\n")
+        return
     }
-    if error is string as text { Swag.print("error: ", deref text, "\\n"); return; }
+    }
+    if error is string as text { Swag.print("error: ", deref text, "\\n")
+        return
+    }
     Swag.print("error: nothing handles an error of the program\\n")
     }
     func keepCastError(target: *Error)

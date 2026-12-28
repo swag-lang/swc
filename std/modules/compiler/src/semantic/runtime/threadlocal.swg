@@ -12,12 +12,12 @@ private const ThreadText = """
 
     #[Swag.Foreign("libc.so.6", callconv: Swag.CallConv.C)]
     {
-    func pthread_key_create(key: *u32, release: u64)->s32;
-    func pthread_key_delete(key: u32)->s32;
-    func pthread_getspecific(key: u32)->maybe *void;
-    func pthread_setspecific(key: u32, value: *const void)->s32;
-    func aligned_alloc(alignment, size: u64)->maybe *void;
-    func free(address: maybe *void);
+    func pthread_key_create(key: *u32, release: u64)->s32
+    func pthread_key_delete(key: u32)->s32
+    func pthread_getspecific(key: u32)->maybe *void
+    func pthread_setspecific(key: u32, value: *const void)->s32
+    func aligned_alloc(alignment, size: u64)->maybe *void
+    func free(address: maybe *void)
     }
 
     func __tlsVarPtr(slot: *u64, size: u64, alignment: u32, initial: *const void)->maybe *void
@@ -61,12 +61,12 @@ private const WindowsThreadText = """
 
     #[Swag.Foreign("kernel32.dll", callconv: Swag.CallConv.C)]
     {
-    func FlsAlloc(release: u64)->u32;
-    func FlsFree(key: u32)->s32;
-    func FlsGetValue(key: u32)->u64;
-    func FlsSetValue(key: u32, value: u64)->s32;
-    func LocalAlloc(flags: u32, size: u64)->u64;
-    func LocalFree(address: u64)->u64;
+    func FlsAlloc(release: u64)->u32
+    func FlsFree(key: u32)->s32
+    func FlsGetValue(key: u32)->u64
+    func FlsSetValue(key: u32, value: u64)->s32
+    func LocalAlloc(flags: u32, size: u64)->u64
+    func LocalFree(address: u64)->u64
     }
 
     func __tlsVarPtr(slot: *u64, size: u64, alignment: u32, initial: *const void)->maybe *void

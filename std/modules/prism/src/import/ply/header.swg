@@ -461,7 +461,10 @@ private impl Header
     {
         let name   = words.next()
         let value  = words.next()
-        let parsed = catch StrConv.parseU64(value) { return; }
+        let parsed = catch StrConv.parseU64(value)
+        {
+            return
+        }
         if parsed.eat != value.count or parsed.ovf
         {
             return

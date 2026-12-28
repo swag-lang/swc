@@ -149,7 +149,7 @@ struct TimedIndex!{T}
 
 impl TimedIndex
 {
-    mtd opDrop() { .releasePart(); }
+    mtd opDrop() { .releasePart() }
 
     private mtd releasePart()
     {

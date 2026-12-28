@@ -104,6 +104,7 @@ impl Renderer
                 plan.clusters.work.wait()
                 if (not meshes.active.items.isEmpty() and plan.hasPendingResidency()) or
                    plan.nextDelivery < meshes.delivered.count or
+                   plan.cuts.pending() or
                    plan.headers.work.isPending() or
                    not plan.headers.waiting.isEmpty() or
                    not plan.headers.deferred.isEmpty() or
@@ -858,6 +859,7 @@ internal impl Renderer
 
             if let plan = meshes.planner where (not meshes.active.items.isEmpty() and plan.hasPendingResidency()) or
                                                plan.nextDelivery < meshes.delivered.count or
+                                               plan.cuts.pending() or
                                                plan.headers.work.isPending() or
                                                not plan.headers.waiting.isEmpty() or
                                                not plan.headers.deferred.isEmpty() or

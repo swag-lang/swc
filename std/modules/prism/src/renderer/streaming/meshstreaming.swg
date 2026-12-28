@@ -268,6 +268,7 @@ internal struct StreamedMeshLevel
     request:    Streaming.Request     // Its load, while it is requested and not resident.
     priority:   f32      // Priority its load was last given.
     ready:      bool     // Whether its load delivered it and it waits for a frame.
+    cutTicket:  u64      // Identifies asynchronous construction of this cut request.
 }
 
 // The texels the casters of a primitive needed over the recent plans, which a retained shadow
@@ -591,6 +592,7 @@ internal impl MeshStreaming
             planner.clusters.work.wait()
             planner.retireWork.wait()
             planner.headers.clear()
+            planner.cuts.clear(ref .loader)
             planner.clusters.running = false
             planner.clearPlan()
             planner.cameraDemand.clear()
@@ -1159,8 +1161,9 @@ internal impl MeshStreaming
         for ref level in streamed.levels
         {
             .forget(level.request)
-            level.request = {}
-            level.ready   = false
+            level.request   = {}
+            level.ready     = false
+            level.cutTicket = 0
         }
 
         for ref cluster in streamed.clusters.clusters where cluster.request.isValid()
@@ -1579,7 +1582,7 @@ internal impl MeshStreaming
             return
         }
 
-        for ref level, number in streamed.levels where level.request == request
+        for ref level, number in streamed.levels where level.request == request and not level.ready
         {
             if not ready
             {
@@ -1877,8 +1880,9 @@ internal impl MeshStreaming
         {
             let slot = ref streamed.levels[level]
             .forget(slot.request)
-            slot.request = {}
-            slot.ready   = false
+            slot.request   = {}
+            slot.ready     = false
+            slot.cutTicket = 0
         }
 
         for offset in reversed(resident - first)
@@ -1898,6 +1902,23 @@ internal impl MeshStreaming
             let priority = .levelPriority(streamed, level)
             if not slot.request.isValid()
             {
+                if let planner = .planner where streamed.cuts and not baseOnly and
+                                                level + 1 < streamed.levels.count and
+                                                streamed.clusters.clusters.count > MeshCutRequests.InlinePages
+                {
+                    if not slot.cutTicket
+                    {
+                        slot.cutTicket = planner.cuts.enqueue(index, level)
+                        if not slot.cutTicket
+                        {
+                            planner.requestsToVisit = .active.items.count
+                        }
+                    }
+
+                    // Build coarser cuts first while leaving the other meshes their turn.
+                    break
+                }
+
                 slot.priority = priority
                 if streamed.cuts
                 {
@@ -1923,43 +1944,13 @@ internal impl MeshStreaming
         }
     }
 
-    // Requests the level of a primitive that is the cut at `threshold` of its hierarchy: the
-    // clusters the cut draws, which the views' own cuts read and share, then their merge.
+    // Requests a cut inline on synchronous devices and for small cuts.
     mtd requestCut(streamed: *const StreamedMesh, threshold, priority: f32)->Streaming.Request
         where ends .loader
     {
-        let dag  = ref streamed.clusters
-        let pack = unwrap streamed.pack
-        var drawn: Array!{u32}
-        ClusterLevel.clustersOf(dag.groups.toSlice(), dag.clusters.toSlice(), threshold, ref drawn)
-        var reads: Array!{Streaming.Request}
-        reads.reserve(drawn.count)
-        for cluster in drawn
-        {
-            reads.add(requestMeshCluster(ref .loader, pack, ref dag.clusters[cluster], priority, streamed.profileName))
-        }
-
-        let merge = func(context: *Streaming.DecodeContext) fail
-        {
-            var parts: Array!{[..] const u8}
-            parts.reserve(context.dependencyCount())
-            for part in context.dependencyCount()
-            {
-                parts.add(context.dependency(part))
-            }
-
-            try ClusterLevel.merge(ref context.output, parts.toSlice())
-        }
-
-        let result = .loader.request({priority: priority, after: reads.toSlice(), decode: merge, profileAsset: streamed.profileName, profileType: .Mesh})
-
-        // The merge holds the clusters until it has read them.
-        for request in reads
-        {
-            .loader.release(request)
-        }
-
-        return result
+        let dag = ref streamed.clusters
+        return requestMeshCut(ref .loader, unwrap streamed.pack, dag.groups.toSlice(), dag.clusters.toSlice(),
+                              threshold, priority, streamed.profileName)
     }
 
     // Follows the demand the last frame measured: requests the levels each primitive needs, and
@@ -2095,6 +2086,44 @@ internal impl MeshStreaming
         result.loader          = .loader.stats()
         return result
     }
+}
+
+// Requests the selected groups' pages, then the decode that joins those pages into a classic level.
+internal func requestMeshCut(loader: *Streaming.Loader, pack: *Streaming.Pack.Source,
+                             groups: [..] const MeshClusterGroup, clusters: [..] const MeshCluster,
+                             threshold, priority: f32, asset: string)->Streaming.Request
+    where ends loader
+{
+    var drawn: Array!{u32}
+    ClusterLevel.clustersOf(groups, clusters, threshold, ref drawn)
+    var reads: Array!{Streaming.Request}
+    reads.reserve(drawn.count)
+    for cluster in drawn
+    {
+        reads.add(requestMeshCluster(loader, pack, ref clusters[cluster], priority, asset))
+    }
+
+    let merge = func(context: *Streaming.DecodeContext) fail
+    {
+        var parts: Array!{[..] const u8}
+        parts.reserve(context.dependencyCount())
+        for part in context.dependencyCount()
+        {
+            parts.add(context.dependency(part))
+        }
+
+        try ClusterLevel.merge(ref context.output, parts.toSlice())
+    }
+
+    let result = loader.request({priority: priority, after: reads.toSlice(), decode: merge, profileAsset: asset, profileType: .Mesh})
+
+    // The merge holds the clusters until it has read them.
+    for request in reads
+    {
+        loader.release(request)
+    }
+
+    return result
 }
 
 // Returns the level of `levels`, finest first, that the traced scene takes for a primitive whose

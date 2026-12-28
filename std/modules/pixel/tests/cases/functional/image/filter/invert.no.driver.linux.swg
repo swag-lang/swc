@@ -19,6 +19,12 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
             Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
         }
 
+        let codec = "upright.tiff"
+        let packet = expect orientedCodecPacket(codec)
+        let referenceImage = expect Image.decode(codec, packet.toSlice(), {orientationPlacement: .Cpu})
+        let autoImage = expect Image.decode(codec, packet.toSlice(), {orientationPlacement: .Auto})
+        assertDecodedOrientation(ref autoImage, ref referenceImage)
+
         let maps = expect File.readAllText("/proc/self/maps")
         Swag.require(Utf8.contains(maps.toString(), "[stack]"))
         Swag.require(not Utf8.contains(maps.toString(), "libvulkan.so"), "CPU processing must leave the Vulkan loader unmapped")
@@ -49,6 +55,10 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
             Swag.require(false, "expected a typed Vulkan startup error")
         }
         Swag.require(Slice.equals(image.pixels.toSlice(), Input))
+
+        var codecFailure: Swag.Error
+        discard catch Image.decode(codec, packet.toSlice(), {orientationPlacement: .Gpu}) into codecFailure
+        Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
 
         Env.exit(0)
     }

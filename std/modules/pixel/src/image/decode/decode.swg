@@ -266,6 +266,10 @@ public struct DecodeOptions
         useDisplayColors    = false     // Convert integer samples to sRGB when their file describes other colors, as [[Pixel.Image.convertToDisplayColors]] does.
         useDisplayRange     = false     // Map the finite measurements of grayscale FITS and TIFF files linearly to [0, 1] for display. By default, return physical values.
 
+        // Selects the processor for turning decoded TIFF and JPEG XL pixels upright.
+        // Metadata-only reads and frames already upright do not need a device.
+        orientationPlacement = Swag.ComputePlacement.Auto
+
         // Block format that [[Pixel.ImageReader.readCompressedTexture]] transcodes BasisLZ (ETC1S)
         // and UASTC textures to.
         transcodeTarget = CompressedTextureTarget.BC7

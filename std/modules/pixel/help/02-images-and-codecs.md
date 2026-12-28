@@ -123,6 +123,11 @@ python tools/tool.py scripts run pixel-compute -bc release --run-arg gpu
 
 ## Load, transform, save
 
+Set `DecodeOptions.orientationPlacement` to select the processor for turning decoded TIFF and
+JPEG XL frames upright. The default runs on CPU. `.Gpu` uses the packed permutation after the
+codec has validated and decoded the frame. Metadata-only reads, frames already upright and
+native TIFF region decoding do not start a GPU operation.
+
 The filename extension selects the decoder or encoder. Built-in decoding covers BMP,
 DDS, EXR, GIF, ICO, JPEG, KTX2, PNG, PSD, QOI, TGA, TIFF, WebP, and camera RAW
 previews. PSD and camera RAW have no built-in encoders.

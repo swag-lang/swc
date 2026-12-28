@@ -326,7 +326,7 @@ impl Codestream
                 image.metadata = .metadata
             }
 
-            image.orient(.header.orientation, keepWorkingBuffer: false)
+            try options.orientDecodedImage(ref image, .header.orientation, keepWorkingBuffer: false)
             return #move image
         }
     }

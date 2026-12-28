@@ -770,7 +770,7 @@ impl Decoder
 
         if applyOrientation
         {
-            result.orient(page.orientation)
+            try options.orientDecodedImage(ref result, page.orientation)
         }
 
         return result

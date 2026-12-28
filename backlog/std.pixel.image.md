@@ -427,10 +427,12 @@ ships; history lives in Git, not here.
 ### std.pixel.image.104 — Expose the same processor choice for pixel work inside image codecs
 
 - Tags: #feature #test #conformance #security #gpu #image
-- Next: Using the coverage matrix of std.pixel.059, inspect std/modules/pixel/src/image/decode, encode,
-  compressedtexture.swg, imagereader.swg and filecodecs.swg. Identify pixel-producing and pixel-consuming
-  stages including block expansion, predictors, planar reconstruction, subsampling, transfer, color
-  conversion, orientation and compositing. Start with one round trip and a tiled reader.
+- Evidence: DecodeOptions.orientationPlacement selects the packed orientation pass for TIFF and JPEG XL
+  through Image.decode and ImageReader. The tests cover round-tripped frames, metadata-only reads,
+  bounded or tiled decoding, and Auto and forced GPU without a driver.
+- Next: inventory and implement the other pixel-producing and pixel-consuming stages, including block
+  expansion, predictors, planar reconstruction, subsampling, transfer, color conversion and compositing.
+  Pick a packed block or tile conversion with identical native decoded bytes for the next physical test.
 - Thread the caller’s Auto, Cpu or Gpu policy through internal image operations. Keep file access,
   container parsing, metadata and validation on the host. Distinguish those stages from actual pixel
   processing in traces. Validate dimensions, pitches, offsets, allocation limits and truncated input

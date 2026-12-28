@@ -128,7 +128,7 @@ func clean(dirty: *DirtyRecords)
 {
     for layout in 5
     {
-        for count in [0_u64, 1, 63, 64, 65, 129, 4095, 4097, 6000]
+        for count in [0_u64, 1, 63, 64, 65, 129, 4095, 4097, 6000, 40_001] where count < 40_001 or layout == 0
         {
             var records: Array!{CullRecord}
             var seed = 0x2545_F491_u64 + count

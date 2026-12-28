@@ -16,6 +16,20 @@ impl RenderViewHandle
     mtd const isValid()->bool => .slot != 0
 }
 
+// Host clocks for a logical [[Prism.RenderView]].
+//
+// Supply the time since this view last drew, including time elapsed while it was skipped.
+// Both durations must be finite and at least zero. Each effect initializes on its first draw.
+// The clocks leave dynamic resolution and streaming under [[Prism.FramePacing]].
+struct RenderViewTiming
+{
+    public
+    {
+        displaySeconds:    f32     // Advances timed exposure adaptation and seconds-based LOD fades.
+        simulationSeconds: f32     // Advances fog drift. Use zero while the simulation is paused.
+    }
+}
+
 // Renders one camera into a caller-owned target in [[Prism.Renderer.renderViews]].
 //
 // Reuse the handle for the same camera across frames to preserve its temporal history. The
@@ -43,6 +57,7 @@ struct RenderView
         waterTime:   f64                               // Animation time in seconds, shared by its water bodies and finite at shader precision.
         wetnessFields: [..] const SurfaceWetnessField = []  // Extra wetness fields borrowed for this draw on the renderer's device.
         explicitCamera: maybe *const RenderCamera         // Host camera borrowed for this draw. Null uses `camera`.
+        timing:      maybe *const RenderViewTiming         // Borrowed clocks for this draw. Null follows [[Prism.FramePacing]].
     }
 }
 

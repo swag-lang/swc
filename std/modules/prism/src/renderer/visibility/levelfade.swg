@@ -6,7 +6,7 @@ using Core, Core.Math
 // ([[Prism.Renderer.setMeshLevelFade]]).
 enum LevelFadeUnit
 {
-    Seconds     // Time between frames, measured by the renderer: the fade looks the same at any frame rate.
+    Seconds     // Elapsed display time, from the host or measured by the renderer.
     Frames      // Frames drawn: the fade spans the same number of frames whatever their rate.
 }
 
@@ -48,7 +48,7 @@ internal struct LevelFades
     transitions: HashTable!{u64, LevelTransition}     // By instance, then primitive.
     stale:       Array!{u64}        // Keys of the transitions to forget, kept between frames.
     clock:       Time.Stopwatch     // Time since the previous frame, for `.Seconds`.
-    fixedFrame:  f32                // Seconds every frame lasts in place of the clock's, or zero.
+    frameSeconds: f32 = -1         // Display time from the pacing mode or the host. A negative value uses the clock.
     duration:    f32 = 0.25         // Length of a crossfade, in `unit`; zero switches at once.
     unit:        LevelFadeUnit = .Seconds
     hysteresis:  f32 = 0.25     // Share of the allowed error a coarser level must stay under, below one.
@@ -78,9 +78,9 @@ internal impl LevelFades
         if .unit == .Seconds
         {
             elapsed = .clock.isRunning() ? Math.min(cast(f32, .clock.elapsedMicroseconds()) / 1_000_000, MaxFrameTime) : 0
-            if .fixedFrame > 0 and .clock.isRunning()
+            if .frameSeconds >= 0 and .clock.isRunning()
             {
-                elapsed = .fixedFrame
+                elapsed = .frameSeconds
             }
 
             .clock.restart()

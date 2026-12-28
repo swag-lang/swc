@@ -43,6 +43,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   tick twice, skip a view and catch up several simulation steps before one display.
 - Evidence: FramePacing.Fixed uses 1/60 s and also changes dynamic resolution and streaming
   limits. RenderView.waterTime and RenderWorld wind updates have separate inputs.
+- Progress: RenderViewTiming supplies two elapsed times for each host view. Display time
+  drives metered exposure and duration-based LOD fades. Simulation time drives fog drift.
+  The functional replay matches exposure, fade progress and fog drift at 30, 60 and 120 Hz,
+  including skipped views, slow simulation and a pause. Vulkan confirms that a paused view
+  can adapt its exposure beside another view that holds its exposure and fog.
 - Done when: At 30, 60 and 120 Hz, matched simulation samples agree within documented
   tolerances. Pause and slow motion preserve the chosen UI and streaming behavior. No effect
   advances twice for a second camera. Previous transforms follow each view's last valid frame.

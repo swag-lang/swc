@@ -483,9 +483,9 @@ impl ScreenSpaceLighting
 
         // The wind carries the noise by the time since the previous fogged frame.
         var elapsed = .fogClock.isRunning() ? Math.min(cast(f32, .fogClock.elapsedMicroseconds()) / 1_000_000, FogMaxFrameTime) : 0
-        if .fixedFrame > 0 and .fogClock.isRunning()
+        if .fogSeconds >= 0 and .fogClock.isRunning()
         {
-            elapsed = .fixedFrame
+            elapsed = .fogSeconds
         }
 
         .fogClock.restart()

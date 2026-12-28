@@ -133,6 +133,8 @@ enum RendererMode
 }
 
 // How a [[Prism.Renderer]] measures the time between its frames and bounds their work.
+//
+// A view can provide its own effect times through [[Prism.RenderViewTiming]].
 enum FramePacing
 {
     Automatic     // `Fixed` in a test run, started with the `swag.test` argument, `Clock` otherwise.

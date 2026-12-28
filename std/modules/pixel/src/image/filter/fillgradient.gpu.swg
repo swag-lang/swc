@@ -227,7 +227,7 @@ impl Image
             return args
         }
 
-        try .writeGradient(Swag.Shader.of!{GradientRowPush}(repeatGradientRow), bind, push.gridWidth, rows, device)
+        try .writePackedCompute(Swag.Shader.of!{GradientRowPush}(repeatGradientRow), bind, push.gridWidth, rows, device)
     }
 
     private mtd fillGradientCornersOnDevice(corners: *const FillGradient4Context, device: Gpu.IDevice) fail
@@ -283,7 +283,7 @@ impl Image
             return args
         }
 
-        try .writeGradient(Swag.Shader.of!{GradientCornerPush}(interpolateGradientCorners), bind, push.width, push.height, device)
+        try .writePackedCompute(Swag.Shader.of!{GradientCornerPush}(interpolateGradientCorners), bind, push.width, push.height, device)
     }
 
     private mtd fillPaletteGradient(lower, upper: *const Image, device: Gpu.IDevice) fail
@@ -344,10 +344,10 @@ impl Image
             return args
         }
 
-        try .writeGradient(Swag.Shader.of!{GradientPalettePush}(indexGradientPalette), bind, push.width, push.height, device)
+        try .writePackedCompute(Swag.Shader.of!{GradientPalettePush}(indexGradientPalette), bind, push.width, push.height, device)
     }
 
-    private mtd writeGradient!{P}(shader: *const Swag.Shader.Code, bind: func||(Gpu.Canvas.Elements!{u32})->P,
+    internal mtd writePackedCompute!{P}(shader: *const Swag.Shader.Code, bind: func||(Gpu.Canvas.Elements!{u32})->P,
                                    width, height: u32, device: Gpu.IDevice) fail
         where lends me
         where waits

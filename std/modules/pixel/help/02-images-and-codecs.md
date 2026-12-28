@@ -67,6 +67,11 @@ same exact colors from a palette when the palette and its column indices fit wit
 8 MiB and half the output size. The four corners follow the same picture coordinates
 as the eager call.
 
+[[Pixel.Image.fillHsl]] supports the six one-axis modes on every packed format, plus
+the GreenBlue, RedBlue and RedGreen planes on non-grayscale packed formats. The GPU
+assembles native row and column samples to preserve byte rounding, orientation and
+full opacity.
+
 [[Pixel.Image.lightness]] accepts the placement for straight RGBA8 and BGRA8 and uses the
 same signed byte offset as the CPU. [[Pixel.Image.grayscale]] supports full conversion
 and fractional blends for those formats with the same byte weights and rounding as the CPU.

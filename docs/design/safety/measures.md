@@ -566,3 +566,6 @@ of instructions:
 | `swagvault` | 25,390 / 25,395 | 10,375 / 10,381 |
 
 No error more or less with every source strict. Time of three runs each, in ms: `gui` 13,725, 13,992 and 13,688 before, 14,057, 14,174 and 13,726 after.
+
+**Numbers that the tasks read (C32).** Sources as they are, in millions of instructions of the whole command, before / after: `core` 3,914.1 / 3,914.2,
+`pixel` 10,800 / 10,802. The strict suite has one program more, and `strictwatch` with 25 seeds accepts no fault.

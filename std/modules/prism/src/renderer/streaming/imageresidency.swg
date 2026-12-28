@@ -67,6 +67,8 @@ internal struct PlannedRaise
     partCount: u32
     uploadBytes: u64
     baseUploadBytes: u64
+    residentBytes: u64      // Logical bytes of the replacement after publication.
+    baseResidentBytes: u64  // Logical bytes when only the coarsest delivery is admitted.
     fallback: bool     // Used only if the preferred uploads left enough allowance.
 }
 
@@ -558,6 +560,7 @@ internal impl ImageStreaming
             let bytes = whole ? .wholeBytes(image, head.width, head.height, head.format, head.normalZ) : .rangeBytes(image, head.format, delivery.first, delivery.end)
             let payload = mapped ? data.count : data.count - Math.min(data.count, #sizeof(StreamedLevels))
             let incoming = head.colorFirst != Swag.U32.Max ? bytes : payload * copiesOf(image)
+            let held     = whole ? 0_u64 : image.residentBytes
             let tail = delivery.end == image.levels.levelCount
             if upload and incoming > uploadBudget - Math.min(upload, uploadBudget)
             {
@@ -566,7 +569,8 @@ internal impl ImageStreaming
                 // for both alternatives.
                 if not fallback.fallback and (whole or tail) and incoming <= uploadBudget
                 {
-                    fallback = {image: delivery.image, first: delivery.first, uploadBytes: incoming, fallback: true}
+                    fallback = {image: delivery.image, first: delivery.first, uploadBytes: incoming,
+                                residentBytes: held + bytes, baseResidentBytes: held + bytes, fallback: true}
                 }
 
                 continue
@@ -590,14 +594,16 @@ internal impl ImageStreaming
             if raise == Swag.U32.Max
             {
                 raise = cast(u32, .raises.count)
-                .raises.add(PlannedRaise{image: delivery.image, first: delivery.first, baseUploadBytes: incoming})
+                .raises.add(PlannedRaise{image: delivery.image, first: delivery.first, baseUploadBytes: incoming,
+                                         residentBytes: held, baseResidentBytes: held + bytes})
             }
             else
             {
                 .raises[raise].first = delivery.first
             }
 
-            .raises[raise].uploadBytes += incoming
+            .raises[raise].uploadBytes   += incoming
+            .raises[raise].residentBytes += bytes
             if not whole and upload < uploadBudget
             {
                 .queueLevel(delivery.image, delivery.first, raise)

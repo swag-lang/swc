@@ -1108,22 +1108,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   admission slots for detail.
 - Related: std.prism.streaming.050
 
-### std.prism.streaming.072 — Publish image raises that fit during an unrelated drop
-
-- Tags: #bug #optim #memory #image #3d #streaming
-- Evidence: the renderer suppresses every planned image raise
-  while any image drop is incomplete. An independent 1 MiB
-  texture tail may already be prepared with 2 MiB of current
-  logical room and enough GPU memory. It still waits for the
-  drop that a larger raise needs.
-- Next: hold the unrelated drop's preparation or transfer
-  ticket and let the small texture use the room available
-  before the drop completes. Keep admission of the larger
-  raise tied to the bytes actually reclaimed.
-- Done when: the small texture becomes resident during the
-  pending drop, and both the logical and GPU budgets hold.
-- Related: std.prism.streaming.066
-
 ### std.prism.streaming.078 — Keep existing placement deltas valid when mounting catalog entries
 
 - Tags: #optim #3d #streaming

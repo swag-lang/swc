@@ -2233,7 +2233,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   floor and a small sun seen through an opening. No sky leak through the wall or loss of mirror
   detail. Compare nine-coefficient diffuse sky irradiance outside probe coverage with the
   current fallback and report trace time.
-- Related: std.prism.gi.004, std.prism.gi.034, std.prism.streaming.051, std.prism.materials.017
+- Related: std.prism.gi.004, std.prism.gi.034, std.prism.materials.017
 
 ### std.prism.gi.038 — Match area-light bounces to equivalent emitting panels
 

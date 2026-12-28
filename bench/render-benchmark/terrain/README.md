@@ -141,7 +141,8 @@ The moving cut follows streaming readiness, so use these samples to measure free
 Set `SWAG_PRISM_TERRAIN_RELIEF_PIXELS` to a positive threshold, such as `2`, to compare adaptive
 factors two and four against the default fixed factor four on the same route. Compare
 `peak_patch_bytes` (including buffers waiting for GPU retirement) and `peak_patch_triangles`
-in the summary.
+in the summary. The `flight-topology` line reports how many patch topologies the GPU
+generated during travel and the index bytes it wrote, excluding warm-up.
 
 A 40-frame descent at 160 × 90 on SoftGpu CPU used identical terrain packs and the same camera
 route for both policies. Each run recorded eight splits, twelve merges and identical scatter

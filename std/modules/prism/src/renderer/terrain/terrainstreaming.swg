@@ -33,6 +33,12 @@ struct TerrainStreamingStats
         morphedMerges:  u64  // Completed geometric coarsenings since creation or the last clear.
         refinedBytes:   u64  // Allocated refinement buffers, including patches waiting for GPU retirement.
         refinedTriangles: u64 // Triangles in the currently published refinement patches.
+
+        // Patch index buffers generated since creation or the last clear.
+        refinementTopologyBuilds: u64
+
+        // Index bytes written by patch compute submissions since creation or the last clear.
+        refinementTopologyBytes: u64
     }
 }
 

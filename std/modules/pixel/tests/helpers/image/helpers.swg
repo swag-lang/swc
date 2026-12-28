@@ -358,3 +358,72 @@ func verifyPackedGrayscaleGpu(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDe
         }
     }
 }
+
+func floatChannelInput(format: PixelFormat)->Image
+{
+    const Singles = [0_u32, 0x80000000, 1, 0x80000001, 0x00800000, 0xBF7FFFFF, 0x3F800000,
+                     0x7F7FFFFF, 0xFF7FFFFF, 0x7F800000, 0xFF800000, 0x7F800001, 0xFFC10003]
+    const Halves = [0_u16, 0x8000, 1, 0x8001, 0x0400, 0xBC01, 0x3C00, 0x7BFF,
+                    0xFBFF, 0x7C00, 0xFC00, 0x7C01, 0xFE03]
+    var image = Image.create(13, 7, format)
+    image.metadata.add({tag: "channel input", value: "kept", signature: 372})
+    let bytes = image.pixels.toSlice()
+    let half = format.bitDepth() == 16
+    let size = half ? 2_u64 : 4_u64
+    for i in bytes.count / size
+    {
+        if half
+        {
+            Slice.storeAt(bytes, i * size, Halves[(i + i / 7) % Halves.count])
+        }
+        else
+        {
+            Slice.storeAt(bytes, i * size, Singles[(i + i / 7) % Singles.count])
+        }
+    }
+    return image
+}
+
+func verifyFloatChannelWrites(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
+{
+    for format in [PixelFormat.RGBF16, .RGBAF16, .RGBF32, .RGBAF32]
+    {
+        let input = floatChannelInput(format)
+        for mask in [Image.ChannelMode.Green, .Alpha, .RGBA]
+        {
+            for mode in [Image.ChannelValueMode.Color, .Alpha]
+            {
+                var expected = input
+                expected.setChannel(mask, mode, 127)
+                var actual = input
+                let pixels = actual.pixels.buffer
+                if let borrowed = hardware
+                {
+                    Swag.require((try actual.setChannel(mask, mode, 127, .Gpu, borrowed)) == .Gpu)
+                }
+                else
+                {
+                    try actual.setChannelGpu(mask, mode, 127, device)
+                }
+                assertExpandedStorage(ref actual, ref expected)
+                Swag.require(actual.pixels.buffer == pixels)
+            }
+        }
+
+        if format.hasAlpha()
+        {
+            var expected = input
+            expected.setAlpha(63)
+            var actual = input
+            if let borrowed = hardware
+            {
+                Swag.require((try actual.setAlpha(63, .Gpu, borrowed)) == .Gpu)
+            }
+            else
+            {
+                try actual.setChannelGpu(.Alpha, .Color, 63, device)
+            }
+            assertExpandedStorage(ref actual, ref expected)
+        }
+    }
+}

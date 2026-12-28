@@ -6,10 +6,18 @@ private struct IntegerFormatPush
 {
     source:                    Gpu.Canvas.ConstElements!{u32}
     target:                    Gpu.Canvas.Elements!{u32}
+    normalized:                Gpu.Canvas.ConstElements!{f32}
     samples, gridWidth:        u32
     sourceChannels, targetChannels: u32
     sourceBits, targetBits:    u32
     swapColors:                u32
+}
+
+private func readRawFormatSample(push: IntegerFormatPush, sample: u32)->u32
+{
+    let perWord = 32 / push.sourceBits
+    let word = push.source[sample / perWord]
+    return (word >> ((sample % perWord) * push.sourceBits)) & ((1_u32 << push.sourceBits) - 1)
 }
 
 private func readIntegerFormatSample(push: IntegerFormatPush, pixel, channel: u32)->u32
@@ -30,10 +38,7 @@ private func readIntegerFormatSample(push: IntegerFormatPush, pixel, channel: u3
         sourceChannel = push.swapColors != 0 ? 2 - channel : channel
     }
 
-    let sample = pixel * push.sourceChannels + sourceChannel
-    let perWord = 32 / push.sourceBits
-    let word = push.source[sample / perWord]
-    let value = (word >> ((sample % perWord) * push.sourceBits)) & ((1_u32 << push.sourceBits) - 1)
+    let value = readRawFormatSample(push, pixel * push.sourceChannels + sourceChannel)
     if push.sourceBits == push.targetBits
     {
         return value
@@ -44,8 +49,26 @@ private func readIntegerFormatSample(push: IntegerFormatPush, pixel, channel: u3
     return push.sourceBits == 8 ? value * 257 : (value + 128) / 257
 }
 
-#[Swag.Shader.Compute(8, 8)]
-private func integerFormatShader(push: IntegerFormatPush)
+private func readLuminanceFormatSample(push: IntegerFormatPush, pixel, channel: u32)->u32
+{
+    if channel != 0
+    {
+        return readIntegerFormatSample(push, pixel, channel)
+    }
+
+    let first = pixel * push.sourceChannels
+    let red   = push.normalized[readRawFormatSample(push, first + push.swapColors * 2)]
+    let green = push.normalized[readRawFormatSample(push, first + 1)]
+    let blue  = push.normalized[readRawFormatSample(push, first + (1 - push.swapColors) * 2)]
+    let gray  = red * 0.2126 + green * 0.7152 + blue * 0.0722
+    let scaled = Math.saturate(gray) * cast(f32, (1_u32 << push.targetBits) - 1)
+    let whole  = cast(u32, scaled)
+    // The CPU's positive half ties round up. Compare the fraction directly so
+    // values just below a tie cannot cross it in an extra floating-point addition.
+    return whole + (scaled - cast(f32, whole) >= 0.5 ? 1_u32 : 0_u32)
+}
+
+private func packIntegerFormat!{Luminance: bool}(push: IntegerFormatPush)
 {
     let id = Swag.Shader.globalInvocationId()
     if id.x >= push.gridWidth
@@ -67,11 +90,26 @@ private func integerFormatShader(push: IntegerFormatPush)
         let sample = first + lane
         if sample < push.samples
         {
-            let value = readIntegerFormatSample(push, sample / push.targetChannels, sample % push.targetChannels)
+            let pixel = sample / push.targetChannels
+            let channel = sample % push.targetChannels
+            let value = Luminance ? readLuminanceFormatSample(push, pixel, channel) : readIntegerFormatSample(push, pixel, channel)
             packed |= value << (lane * push.targetBits)
         }
     }
-    push.target[word] = packed
+    var target = push.target
+    target[word] = packed
+}
+
+#[Swag.Shader.Compute(8, 8)]
+private func integerFormatShader(push: IntegerFormatPush)
+{
+    packIntegerFormat!{false}(push)
+}
+
+#[Swag.Shader.Compute(8, 8), Swag.Shader.StrictFloat32]
+private func integerLuminanceShader(push: IntegerFormatPush)
+{
+    packIntegerFormat!{true}(push)
 }
 
 internal impl Image
@@ -86,12 +124,29 @@ internal impl Image
         let gridWidth = Math.min(targetWords, 4096_u32)
         let sourceBlueFirst = source.pixelFormat == .BGR8 or source.pixelFormat == .BGRA8
         let targetBlueFirst = .pixelFormat == .BGR8 or .pixelFormat == .BGRA8
-        let push = IntegerFormatPush{source: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input),
+        let luminance = source.pixelFormat.channels() > 2 and .pixelFormat.isGrayscale()
+        var lookup: ImageComputeBuffer
+        defer if lookup.handle.id { releaseImageComputeBuffer(device, lookup) }
+        var push = IntegerFormatPush{source: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input),
                                      samples: cast(u32, .byteCount) * 8 / toBits, gridWidth: gridWidth,
                                      sourceChannels: cast(u32, source.bytesPerPixel) * 8 / fromBits,
                                      targetChannels: cast(u32, .bytesPerPixel) * 8 / toBits,
                                      sourceBits: fromBits, targetBits: toBits,
                                      swapColors: sourceBlueFirst != targetBlueFirst ? 1_u32 : 0_u32}
+        if luminance
+        {
+            let count = 1_u32 << fromBits
+            let divisor = cast(f32, count - 1)
+            var normalized: Array!{f32}
+            normalized.resize(count)
+            for ref value, index in normalized
+            {
+                deref value = cast(f32, index) / divisor
+            }
+            let bytes = Slice.asBytes(normalized.toSlice())
+            lookup = try createImageComputeBuffer(device, bytes.count, bytes)
+            push.normalized = try Gpu.Canvas.ConstElements!{f32}.fromDescriptor(lookup.descriptor)
+        }
         let bind = func|push|(target: Gpu.Canvas.Elements!{u32})->IntegerFormatPush
         {
             var args = push
@@ -100,6 +155,8 @@ internal impl Image
         }
 
         let rows = (targetWords + gridWidth - 1) / gridWidth
-        try .writePackedCompute(Swag.Shader.of!{IntegerFormatPush, .Compute}(integerFormatShader), bind, gridWidth, rows, device)
+        let shader = luminance ? Swag.Shader.of!{IntegerFormatPush, .Compute}(integerLuminanceShader) :
+                                 Swag.Shader.of!{IntegerFormatPush, .Compute}(integerFormatShader)
+        try .writePackedCompute(shader, bind, gridWidth, rows, device)
     }
 }

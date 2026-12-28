@@ -664,7 +664,9 @@ ships; history lives in Git, not here.
   luminance rounding ties. Premultiplied channel changes, gray replication and alpha removal to
   RGB use the same stored color and alpha rules. Straight RGB/RGBA and gray inputs also support
   exact 8/16-bit conversion where the destination remains color or the source is gray. Extend
-  color-to-gray at 16 bits, premultiplied, floating-point and linear-light variants. Straight
+  premultiplied, floating-point and linear-light variants. Straight RGB to gray involving
+  a 16-bit layout now runs on strict float32 devices with the native component values,
+  Rec. 709 coefficients and independent alpha quantization. Straight
   half-float gray and RGB color transfer now uses exact packed sample tables on GPU, with and
   without alpha. The grayscale integer ICC path uses the same lookup kernel. Add RGB ICC,
   float32 transfer and premultiplied coverage. Gamma, contrast and lightness now provide exact

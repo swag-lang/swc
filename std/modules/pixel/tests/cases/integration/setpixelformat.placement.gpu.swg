@@ -66,6 +66,8 @@ func verifyVulkanByteFormats(hardware: bool) fail
         }
     }
 
+    try verifyWideGrayConversion(device, hardware ? device : null)
+
     Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
 }
 

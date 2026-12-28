@@ -5,9 +5,14 @@ The shared GPU architecture and its validation are documented in the [GPU design
 ### design.gpu.012 — Run the same Swag computation on a CPU or GPU, including the Pixel image pipeline
 
 - Tags: #feature #design #test #validate #robustness #concurrency #gpu #api #language #image
-- Next: Start with the three cases below in `examples/scripts`. Keep the
-  explicit gpu-compute.swgs as a low-level reference. Add the same 13 integers as one portable loop, then
-  a windowless Pixel chain. Use shaders.swgs for explicit stages.
+- Evidence: `examples/scripts` has the explicit, typed, portable and resident 13-value examples,
+  a headless Pixel chain and the six-scene shader showcase. The compiler emits guarded scalar and
+  SIMD maps, grids, volumes and checked reductions. Proven Auto rectangular maps account for one
+  or two input transfers and reuse a device by scope. Pixel tracks implemented operation, format,
+  alpha and codec cases in [its coverage matrix](../std/modules/pixel/tests/image-processing-coverage.md).
+- Next: Verify newer fixtures on Iris Xe and RTX 4050 Laptop, including the owned BC6H transfer
+  fix. Qualify support with device capabilities. Complete the remaining Pixel operations and codec
+  stages, expand resident scheduling and measure cold and warm useful work before changing defaults.
 - Contract: an agent writes one algorithm. A reader sees the domain, mutations, equations and
   dependencies. Derive bindings, work sizes, transfers and synchronization when unambiguous. Keep
   explicit device commands available. Use a single placement policy across loops and Pixel. Auto must run

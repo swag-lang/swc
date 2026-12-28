@@ -77,3 +77,60 @@ func wideConversionInput(format: PixelFormat)->Image
     image.metadata.add(#move record)
     return image
 }
+
+func verifyWideGrayConversion(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
+{
+    let strict = supportsWeightedResizeFloat(device)
+    for source in [PixelFormat.RGB8, .BGR8, .RGBA8, .BGRA8, .RGB16, .RGBA16]
+    {
+        var input = source.bitDepth() == 16 ?
+                    Image.create(257, 257, source) : grayTieStressImage(source)
+        if source.bitDepth() == 16
+        {
+            input.setColorEncoding(.Srgb)
+            input.metadata.add({tag: "wide luminance", signature: 37})
+            let target = input.pixels.toSlice()
+            let step = input.bytesPerPixel
+            for i in target.count / step
+            {
+                let red = cast #wrap(u32, i * 6151) & 0xFFFF
+                let green = cast #wrap(u32, i * 5917 + i / 17) & 0xFFFF
+                let exact = ((7500 - (1063 * red + 3576 * green) % 5000) * 3241) % 5000
+                let near = exact + 5000 * (cast(u32, i) % 12)
+                let blue = near + cast(u32, i % 3) - (near != 0 ? 1_u32 : 0_u32)
+                let at = i * step
+                Slice.storeAt(target, at, cast(u16, red))
+                Slice.storeAt(target, at + 2, cast(u16, green))
+                Slice.storeAt(target, at + 4, cast(u16, blue))
+                if source.hasAlpha()
+                {
+                    Slice.storeAt(target, at + 6, cast #wrap(u16, i))
+                }
+            }
+        }
+
+        for format in [PixelFormat.Gray8, .GrayAlpha8, .Gray16, .GrayAlpha16] where source.bitDepth() == 16 or format.bitDepth() == 16
+        {
+            let native = input.convertedTo(format)
+            if not strict
+            {
+                var error: Swag.Error
+                discard catch input.convertedIntegerFormatGpu(format, device) into error
+                Swag.require(error.value() is ImageProcessingError)
+                continue
+            }
+
+            if let adapter = hardware
+            {
+                let actual = try input.convertedTo(format, .Gpu, adapter)
+                Swag.require(actual.placement == .Gpu)
+                assertRearrangedImage(ref actual.image, ref native)
+            }
+            else
+            {
+                let actual = try input.convertedIntegerFormatGpu(format, device)
+                assertRearrangedImage(ref actual, ref native)
+            }
+        }
+    }
+}

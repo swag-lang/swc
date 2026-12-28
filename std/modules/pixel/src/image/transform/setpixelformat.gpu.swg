@@ -171,9 +171,8 @@ public impl Image
     // Converts the packed format and returns the compute placement used.
     //
     // Cpu and Auto use the eager implementation. Gpu supports the packed byte color matrix
-    // and straight 8/16-bit conversion between RGB formats or from a gray source. It preserves
-    // native integer rounding and the source encoding. Premultiplied color reduction to gray
-    // and conversion of non-gray 16-bit samples to gray need CPU placement.
+    // and straight 8/16-bit integer conversion. RGB to gray involving 16 bits requires strict
+    // float32 controls. Premultiplied RGB reduction to gray needs CPU placement.
     // The hardware compute device is borrowed when supplied. Failure preserves the input.
     mtd convertTo(newPf: PixelFormat, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -256,11 +255,6 @@ impl Image
         {
             fail ImageProcessingError{"GPU 16-bit integer conversion needs straight packed integer formats"}
         }
-        if not .pixelFormat.isGrayscale() and newPf.isGrayscale()
-        {
-            fail ImageProcessingError{"GPU conversion to gray from wider color needs CPU placement"}
-        }
-
         let targetBytes = .byteCount / .bytesPerPixel * (newPf.bitsPerPixel() / 8)
         if targetBytes > ImageMapStorageBytes
         {
@@ -298,6 +292,12 @@ impl Image
     private mtd const convertIntegerOnDevice(newPf: PixelFormat, device: Gpu.IDevice)->Image fail
         where waits
     {
+        let wide = .pixelFormat.bitDepth() == 16 or newPf.bitDepth() == 16
+        if wide and not .pixelFormat.isGrayscale() and newPf.isGrayscale() and not supportsWeightedResizeFloat(device)
+        {
+            fail ImageProcessingError{"GPU conversion to gray involving 16 bits needs strict float32 controls"}
+        }
+
         var result = Image.create(.width, .height, newPf, alphaMode: .convertedAlphaAssociation(newPf))
         result.colorEncoding = .colorEncoding
 
@@ -313,7 +313,7 @@ impl Image
             try device.writeBuffer(input.handle, fullWords, tail)
         }
 
-        if .pixelFormat.bitDepth() == 16 or newPf.bitDepth() == 16
+        if wide
         {
             try result.writeIntegerFormatGpu(me, input.descriptor, device)
             return #move result

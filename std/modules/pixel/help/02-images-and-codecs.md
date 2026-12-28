@@ -157,9 +157,9 @@ python tools/tool.py scripts run pixel-compute -bc release --run-arg gpu
 [[Pixel.Image.sampleRange]] can reduce a region of a straight packed floating-point image on the
 GPU. The two finite extrema include the nominal interval, with the same result for CPU execution.
 
-[[Pixel.Image.inspected]] can render straight RGBA8 and BGRA8 on the GPU, including the individual
-channels, composite, opaque and unmarked luminance views. Straight packed F16 and F32 images support
-the channel, composite and opaque views. Clipping is decided in the original sample domain before
+[[Pixel.Image.inspected]] can render RGBA8 and BGRA8 on the GPU in channel, composite and opaque
+views with either alpha association. The unmarked luminance view accepts straight RGBA8 and BGRA8.
+Straight packed F16 and F32 images support the channel, composite and opaque views. Clipping is decided in the original sample domain before
 linear light is shown in sRGB. CPU and GPU agree on all returned bytes, including how undefined
 samples and infinities are displayed. [[Pixel.ImageHistogram.add]] accepts placement when
 accumulating regions of the straight RGBA8 and BGRA8 formats.

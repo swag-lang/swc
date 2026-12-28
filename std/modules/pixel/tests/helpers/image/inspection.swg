@@ -31,3 +31,18 @@ func floatInspectionFixture(format: PixelFormat, encoding: ColorEncoding)->Image
 
     return image
 }
+
+func associatedInspectionFixture(format: PixelFormat, exhaustive: bool)->Image
+{
+    var image = Image.create(exhaustive ? 256 : 17, exhaustive ? 256 : 17, format, alphaMode: .Premultiplied)
+    for i in image.pixels.count / 4
+    {
+        let color = cast #wrap(u8, 151 * i + 37)
+        let at = i * 4
+        image.pixels[at]     = color
+        image.pixels[at + 1] = cast #wrap(u8, 229 * i + 79)
+        image.pixels[at + 2] = cast #wrap(u8, 103 * i + 71)
+        image.pixels[at + 3] = cast #wrap(u8, exhaustive ? i / 256 : 17 * i + 19)
+    }
+    return image
+}

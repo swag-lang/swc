@@ -91,3 +91,26 @@ using Core
         }
     }
 }
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    for format in [PixelFormat.RGBA8, .BGRA8]
+    {
+        let source = associatedInspectionFixture(format, true)
+        for rendition in FloatInspectionRenditions
+        {
+            let inspection = ImageInspection{rendition: rendition, markClipping: true, thresholds: {0.25, 0.75},
+                                              shadowColor: Color.fromArgb(17_u8, 63_u8, 101_u8, 202_u8),
+                                              highlightColor: Color.fromArgb(23_u8, 91_u8, 35_u8, 103_u8)}
+            let native = source.inspected(inspection)
+            let gpu = expect source.inspectedGpu(inspection, device)
+            Swag.require(Slice.equals(gpu.pixels.toSlice(), native.pixels.toSlice()))
+        }
+        let noMarks = ImageInspection{rendition: .Composite}
+        let native = source.inspected(noMarks)
+        let gpu = expect source.inspectedGpu(noMarks, device)
+        Swag.require(Slice.equals(gpu.pixels.toSlice(), native.pixels.toSlice()))
+    }
+}

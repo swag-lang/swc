@@ -42,7 +42,7 @@ impl SequentialWriter
     }
 
     // The caller supplies distinct names and contiguous sections in increasing kind order.
-    mtd add(kind: u32, name: string, bytes: [..] const u8) fail
+    mtd add(kind: u32, name: string, bytes: [..] const u8, descriptor: [..] const u8 = []) fail
     {
         if .failed or not .payload.canWrite or not bytes.count
         {
@@ -53,8 +53,9 @@ impl SequentialWriter
         let chunkCount = (bytes.count - 1) / ChunkSize + 1
         let extra      = #sizeof(ResourceEntry) + #sizeof(Range) + (newSection ? #sizeof(SectionEntry) : 0)
         if name.count > Swag.U32.Max or
+           descriptor.count > Swag.U32.Max or
            chunkCount > Swag.U32.Max / #sizeof(ChunkEntry) or
-           .indexSize() + name.count + chunkCount * #sizeof(ChunkEntry) + extra > Swag.U32.Max
+           .indexSize() + name.count + descriptor.count + chunkCount * #sizeof(ChunkEntry) + extra > Swag.U32.Max
         {
             fail BadParameterError{"the sequential pack index exceeds its format limit"}
         }
@@ -67,10 +68,12 @@ impl SequentialWriter
         Swag.assert(.sections.backPtr().kind == kind)
         .sections.backPtr().resourceCount += 1
         .resources.add({nameOffset: cast(u32, .strings.count), nameSize: cast(u32, name.count),
-                        descriptorOffset: cast(u32, .strings.count + name.count), firstPart: cast(u32, .parts.count),
+                        descriptorOffset: cast(u32, .strings.count + name.count), descriptorSize: cast(u32, descriptor.count),
+                        firstPart: cast(u32, .parts.count),
                         partCount: 1, firstChunk: cast(u32, .chunks.count), chunkCount: cast(u32, chunkCount), size: bytes.count})
         .parts.add({0, bytes.count})
         .strings.add(cast([..] const u8, name))
+        .strings.add(descriptor)
 
         .failed = true
         try .payload.seek(.End, 0)

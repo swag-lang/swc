@@ -1129,7 +1129,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   reports blade, fragment and shadow costs per distance band, and preserves ground coverage
   across patch edges, wind animation and origin shifts. Compare frame times and silhouettes
   with the individual baseline on a smaller identical window.
-- Related: std.prism.streaming.158, std.prism.materials.009, std.prism.validation.019
+- Related: std.prism.materials.009, std.prism.validation.019
 
 ### std.prism.geometry.096 — Prioritize terrain detail in the camera's field of view
 

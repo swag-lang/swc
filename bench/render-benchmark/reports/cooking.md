@@ -26,6 +26,24 @@ The incremental writer compresses each chunk as it arrives and holds the payload
 while assembling the index. The final file replaces its target in a single rename. The elapsed
 times are single runs with three runtime workers on a Linux cloud host.
 
+## Compact world placement records
+
+The paired native Release packs used the same catalog and batches of 1,000 varying rotations,
+scales and elevations in 24 m cells. Compact records store 24 bytes each before chunk compression.
+The reader visited all cells in a permuted order from the same host filesystem. Each read and
+decode time includes opening and decompressing cell ranges. The maximum resident placement
+payload during the sequential traversal was 68,000 bytes for a decoded cell in either format.
+
+| Placements | Full pack | Compact pack | Decoded bytes | Full read and decode | Compact read and decode |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000,000 | 76,355,523 B | 39,469,022 B | 68,000,000 B | 2.96 s | 3.61 s |
+| 10,000,000 | 593,807,299 B | 224,927,710 B | 680,000,000 B | 31.69 s | 32.94 s |
+
+The placement test checks tilted trees at scale four and a 15 m crown point. Horizontal error
+is within 0.5 mm and crown displacement stays below 8 mm. The affine path preserves transforms
+for cells with nonuniform scale. The synchronous and asynchronous results agree at shared edges
+and through an origin shift.
+
 ## Scatter preparation and extraction
 
 The seed was 91, with the generated forest GLB and zero frames. Both paths emitted identical

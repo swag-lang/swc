@@ -2,6 +2,7 @@
 
 #global namespace Exif
 #global private
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors, Core.Math
 
@@ -66,7 +67,7 @@ func swapSize(type, size: u32)->u32 => type == 5 or type == 10 ? 4_u32 : size
 
 impl Fields
 {
-    mtd const collectDirectory(layout: Tiff.FileLayout, offset: u64, result: *Array!{Field}, isImage: bool, budget: *u64) fail
+    func collectDirectory(layout: Tiff.FileLayout, offset: u64, result: *Array!{Field}, isImage: bool, budget: *u64) fail
     {
         let table = try layout.entries(offset)
         var entry = table.buffer
@@ -118,7 +119,7 @@ impl Fields
     {
         var result = Fields{littleEndian: layout.littleEndian}
         var budget = MaxFieldBytes
-        catch result.collectDirectory(layout, offset, ref result.image, true, ref budget)
+        catch collectDirectory(layout, offset, ref result.image, true, ref budget)
         let table = catch layout.entries(offset) { return result; }
         var entry = table.buffer
         for table.count / layout.entrySize()
@@ -132,7 +133,7 @@ impl Fields
                 {
                     let target = tag == TagPhoto ? ref result.photo : ref result.gps
                     target.clear()
-                    catch result.collectDirectory(layout, place, target, false, ref budget)
+                    catch collectDirectory(layout, place, target, false, ref budget)
                 }
             }
 
@@ -186,6 +187,10 @@ impl Fields
     // of the link to the next image directory. `base` is the file offset of the first byte of
     // `output`, which must be even.
     internal mtd write(output: *Array!{u8}, base: u64)->u64
+        where ends .gps
+        where ends .image
+        where ends .photo
+        where ends output.buffer
     {
         let start = output.count
         for list, i in [ref .photo, ref .gps] where list.count != 0
@@ -199,10 +204,10 @@ impl Fields
             let place = cast(u32, base + output.count)
             for ref field, index in .image where field.tag == (i ? TagGps : TagPhoto)
             {
-                Math.writeLittleEndian!{u32}(output.storage() + start + 2 + cast(u64, index) * 12 + 8, place)
+                putLittleEndian(output.toSlice(), start + 2 + cast(u64, index) * 12 + 8, place)
             }
 
-            discard writeDirectory(output, base, list)
+            discard i ? writeDirectory(output, base, ref .gps) : writeDirectory(output, base, ref .photo)
         }
 
         return link
@@ -210,6 +215,9 @@ impl Fields
 
     // Returns a TIFF block that holds the fields.
     internal mtd encode()->Array!{u8}
+        where ends .gps
+        where ends .image
+        where ends .photo
     {
         var result: #returntype
         result.add([0x49_u8, 0x49, 42, 0, 8, 0, 0, 0])
@@ -233,8 +241,7 @@ internal func shortField(tag: u32, values: [..] const u16)->Field
 internal func longField(tag, value: u32)->Field
 {
     var result = Field{tag: tag, type: 4, count: 1}
-    result.bytes.resize(4)
-    Math.writeLittleEndian!{u32}(result.bytes.storage(), value)
+    result.bytes.addLittleEndian(value)
     return result
 }
 
@@ -260,12 +267,17 @@ internal func rationalOf(value: f64)->[2] u32
 func rationalField(tag: u32, value: f64)->Field
 {
     var result = Field{tag: tag, type: 5, count: 1}
-    result.bytes.resize(8)
-    let parts = rationalOf(value)
-    Math.writeLittleEndian!{u32}(result.bytes.storage(), parts[0])
-    Math.writeLittleEndian!{u32}(result.bytes.storage() + 4, parts[1])
+    for part in rationalOf(value)
+    {
+        result.bytes.addLittleEndian(part)
+    }
+
     return result
 }
+
+// Writes a value at an offset of `bytes`, which must have room for it.
+#[Swag.Inline]
+func putLittleEndian!{T}(bytes: [..] u8, offset: u64, value: T) => Slice.storeAt(bytes, offset, Math.nativeToLittleEndian(value))
 
 // Appends a directory with its values, sorted by tag, and returns the offset in `output` of the
 // link to the next directory. `base` is the file offset of the first byte of `output`.
@@ -275,21 +287,20 @@ func writeDirectory(output: *Array!{u8}, base: u64, fields: *Array!{Field})->u64
     let start  = output.count
     let values = start + 2 + fields.count * 12 + 4
     output.resize(values)
-    Math.writeLittleEndian!{u16}(output.storage() + start, cast(u16, fields.count))
+    putLittleEndian(output.toSlice(), start, cast(u16, fields.count))
     for ref field, i in deref fields
     {
-        let at     = start + 2 + cast(u64, i) * 12
-        let target = output.storage() + at
-        Math.writeLittleEndian!{u16}(target, cast(u16, field.tag))
-        Math.writeLittleEndian!{u16}(target + 2, cast(u16, field.type))
-        Math.writeLittleEndian!{u32}(target + 4, field.count)
+        let entry = output.toSlice()[start + 2 + cast(u64, i) * 12 to]
+        putLittleEndian(entry, 0, cast(u16, field.tag))
+        putLittleEndian(entry, 2, cast(u16, field.type))
+        putLittleEndian(entry, 4, field.count)
         if field.bytes.count <= 4
         {
-            Memory.copy(target + 8, field.bytes.storage(), field.bytes.count)
+            Slice.copy(entry[8 until 8 + field.bytes.count], field.bytes.toSlice())
             continue
         }
 
-        Math.writeLittleEndian!{u32}(target + 8, cast(u32, base + output.count))
+        putLittleEndian(entry, 8, cast(u32, base + output.count))
         output.add(field.bytes.toSlice())
         if output.count & 1
         {

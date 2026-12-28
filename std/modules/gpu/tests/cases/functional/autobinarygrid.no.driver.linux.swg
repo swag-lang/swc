@@ -41,13 +41,10 @@ const NoBinaryGridDriverPeer = "--binary-grid-without-vulkan-driver"
     }
 }
 
+// Only the native test binary can launch itself as the no-driver peer.
+#[Swag.TestTag("native.only")]
 #test
 {
-    if Swag.jit()
-    {
-        return
-    }
-
     var environment = Env.currentEnvironment()
     let missingManifest = Path.combine(Env.executablePath(), "no-binary-grid-icd.json")
     environment.set("VK_DRIVER_FILES", missingManifest.toString())

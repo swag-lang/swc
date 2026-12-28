@@ -37,7 +37,8 @@ using Core, Core.Math
     func meter(bins: [PostProcess.HistogramBins] u32, settings: AutoExposure, scale, current: f32)->f32
     {
         let push = meteringPush(settings, scale)
-        return Shading.meteredExposure(ref push, bins, current, 0).ev
+        var offsets: [PostProcess.HistogramBins] u32
+        return Shading.meteredExposure(ref push, bins, offsets, current, 0).ev
     }
 
     bins[binOf(0.25)] = 1000
@@ -66,6 +67,11 @@ using Core, Core.Math
     let twice = PostProcess.adaptation(0.1, 3)
     Swag.require(Math.abs(once - (1 - (1 - twice) * (1 - twice))) < 0.0001)
     Swag.require(PostProcess.adaptation(1, 0) == 1)
+
+    // A flat field can put every weighted sample in one bin.
+    Swag.require(PostProcess.histogramFractionScale(640, 360) == 256)
+    Swag.require(PostProcess.histogramFractionScale(1920, 1080) == 64)
+    Swag.require(PostProcess.histogramFractionScale(8192, 8192) == 1)
 }
 
 // Metering alone keeps the source but needs no bloom storage. Enabling bloom

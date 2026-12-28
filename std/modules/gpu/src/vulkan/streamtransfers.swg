@@ -343,6 +343,39 @@ impl VulkanDevice
         }
     }
 
+    // Estimates the largest buffer write that can obtain staging in the current upload.
+    // Includes reusable chunks even when the device cannot commit more memory.
+    public mtd const bufferUploadRoom()->u64
+    {
+        var room = .memory.available()
+        if room == Swag.U64.Max
+        {
+            return room
+        }
+
+        const Mask = BufferUploadAlignment - 1
+        if .captureTransfers
+        {
+            let sequence = .streamDraft?.sequence orelse .streamSequence + 1
+            for ref block in .streamChunks where block.sequence == sequence or block.sequence <= .streamRetired
+            {
+                let used   = block.sequence == sequence ? block.data.used : 0
+                let offset = (used + Mask) & ~Mask
+                room = Math.max(room, block.data.size - Math.min(block.data.size, offset))
+            }
+        }
+        else
+        {
+            for ref chunk in .chunks where chunk.active or not chunk.used
+            {
+                let offset = (chunk.used + Mask) & ~Mask
+                room = Math.max(room, chunk.size - Math.min(chunk.size, offset))
+            }
+        }
+
+        return room
+    }
+
     mtd reserveStreamTransfer(size, alignment: u64, sequence: u64)->struct {stage: VulkanStreamStaging, allocation: VulkanAllocation} fail
     {
         for ref block in .streamChunks where block.sequence == sequence or block.sequence <= .streamRetired
@@ -378,7 +411,7 @@ impl VulkanDevice
     mtd captureStreamBuffer(buffer: *VulkanBuffer, offset: u64, data: [..] const u8) fail
     {
         let batch   = try .streamBatch()
-        let staging = try .reserveStreamTransfer(data.count, 16, batch.sequence)
+        let staging = try .reserveStreamTransfer(data.count, BufferUploadAlignment, batch.sequence)
         batch.copies.add(VulkanStreamCopy{kind: .Buffer, buffer: buffer.buffer, offset: offset, size: data.count,
                                           ordered: buffer.lastStream == batch.sequence,
                                           bytes: data, staging: staging.stage, flush: .memory.streamFlushRange(staging.allocation, staging.stage.offset, data.count)})

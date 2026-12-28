@@ -279,6 +279,8 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
     var world: RenderWorld
     world.extract(ref scene)
     let moved = world.instanceOf(0)
+    Swag.require(world.updateBakedIrradiance(moved.slot, 3))
+    world.notePlacementChange()
     let secondary = world.add(0, Matrix4x4.createTranslation({2, 0, 0}))
     discard world.add(lampMesh, Matrix4x4.createTranslation({0, 0, 5}))
     for i in 2 until 128
@@ -298,6 +300,8 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
     let lights = rays.lightArray.buffer
     let lightBytes = rays.lights.count * #sizeof(EmissiveTriangle)
     let originalLights = readFloats(gpu, lights, 0, lightBytes / #sizeof(f32))
+    let irradiance = rays.irradianceArray.buffer
+    let irradianceBytes = rays.orderedIrradiance.count * #sizeof(u32)
     let buildCost = rays.placementBuildCost
     Swag.require(buffer.isValid() and buildCost > 0 and rays.lightWeights.count == 12)
     for x in [-1.0_f32, -2, 0]
@@ -316,5 +320,8 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
         Swag.require(rays.lightArray.buffer.id == lights.id)
         let uploadedLights = readFloats(gpu, lights, 0, lightBytes / #sizeof(f32))
         Swag.require(Memory.compare(uploadedLights.toSlice().buffer, originalLights.toSlice().buffer, lightBytes) == 0)
+        Swag.require(rays.irradianceArray.buffer.id == irradiance.id and rays.orderedIrradiance[rays.orderedLocations[0]] == 3)
+        let uploadedIrradiance = readFloats(gpu, irradiance, 0, irradianceBytes / #sizeof(f32))
+        Swag.require(Memory.compare(uploadedIrradiance.toSlice().buffer, rays.orderedIrradiance.toSlice().buffer, irradianceBytes) == 0)
     }
 }

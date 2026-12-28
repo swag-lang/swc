@@ -472,6 +472,25 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
         Swag.require(write.buffer != nodeBuffer.id and write.buffer != instanceBuffer.id)
     }
 
+    // A transform with a retained binding refits the existing placement without uploading
+    // either the irradiance indices or the unchanged light table.
+    let beforeBakedMove = device.bufferWrites.count
+    world.setTransform(moved, Matrix4x4.createTranslation({-3, 0, 0}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.orderedIrradiance[rays.orderedLocations[0]] == 3)
+    for write in device.bufferWrites[beforeBakedMove until device.bufferWrites.count]
+    {
+        Swag.require(write.buffer != rays.irradianceArray.buffer.id and write.buffer != rays.lightArray.buffer.id)
+    }
+
+    // A binding edit may share a placement update with a different slot's journal entry.
+    // The full build must still see the binding even if that slot did not move.
+    Swag.require(world.updateBakedIrradiance(moved.slot, 5))
+    world.logChange(placements[1].slot)
+    world.notePlacementChange()
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.orderedIrradiance[rays.orderedLocations[0]] == 5)
+
     // A dense edit to orientations keeps the order but repacks and copies the whole table.
     let beforeDense = device.bufferWrites.count
     for i in 16 until 40
@@ -512,6 +531,7 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
     world.setTransform(moved, Matrix4x4.createTranslation({-100000, 0, 0}))
     expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
     Swag.require(rays.placementBuildCost > initialCost and rays.tlasNodes[0].lo.x == -100000.5)
+    Swag.require(rays.orderedIrradiance[rays.orderedLocations[0]] == 5)
     var nodes: Array!{Gpu.BvhNode}
     var builtOrder: Array!{u32}
     discard Gpu.buildBvh(rays.instanceBoxes.toSlice(), 0, ref nodes, ref builtOrder)

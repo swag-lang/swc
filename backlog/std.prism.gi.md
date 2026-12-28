@@ -3473,8 +3473,13 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   sparsity. With one fixed mesh emitter among 1,000,000 placements, receiver translation took
   57.6 ms before and 1.04 µs after in the CPU placement benchmark (median of three Release runs).
   Vulkan readback verifies that the light table and the updated hierarchy stay consistent.
-- Next: Extend direct updates to retained baked bindings and moving emitters, and compare 1%,
-  10% and 100% motion with traversal cost on physical adapters.
+- Progress: A transform with fixed baked bindings uses the journal path. If refitting requires a
+  reorder, the binding indices follow their leaves. An independent binding revision preserves the
+  full rebuild for binding edits. For one translated instance with one baked binding among
+  1,000,000 placements, median CPU placement time fell from 57.6 ms to 1.03 µs in three Release
+  runs. The Vulkan refit proof also reads back the binding table.
+- Next: Extend direct updates to moving emitters and changing baked bindings. Compare 1%, 10% and
+  100% motion with traversal cost on physical adapters.
 - Done when: A single rigid edit on fixed topology avoids a full scan and upload. Compare hits,
   coverage seeds, emitter IDs and irradiance slots after holes, handle reuse and rebuild. Record CPU
   p95/p99, bytes and node visits to set the rebuild threshold.

@@ -438,6 +438,7 @@ struct RayScene
     // Placement and emissive tables are reusable across views of the same world.
     preparedPlacement:  u64     // Placement revision the instance and light tables hold; zero to build them again.
     preparedOffsets:    bool
+    preparedIrradiance: u64     // Baked binding revision of the ordered instance table.
     preparedWorld:      u64     // Lifetime of the world whose placement order the hierarchy covers.
     placementCursor:    ChangeCursor     // World slot edits incorporated into the traced tables.
     placementStarts:    Array!{u32}      // First traced record of each world slot, plus one end index.
@@ -625,6 +626,7 @@ impl RayScene
         .hierarchyStarts.clear()
         .preparedPlacement  = 0
         .preparedWorld      = 0
+        .preparedIrradiance = 0
         .placementCursor    = {}
         .placementStarts.clear()
         .preparedInstances  = 0
@@ -1239,9 +1241,24 @@ internal impl RayScene
         .instanceDirty.markAll()
     }
 
-    // Small edits in a nonblended scene need only the changed world slots if none is an emitter.
-    // Validate the whole batch before changing the tables: topology and moved lights need
-    // the full builder.
+    // Copies the authored binding indices into the order the ray hierarchy uses.
+    private mtd repackOrderedIrradiance()
+    {
+        .orderedIrradiance.clear()
+        if not .irradianceIndices.isEmpty()
+        {
+            .orderedIrradiance.resize((.irradianceIndices.count + 3) & ~3_u64)
+            for index, leaf in .instanceOrder
+            {
+                .orderedIrradiance[leaf] = .irradianceIndices[index]
+            }
+        }
+
+        .unwrittenIrradiance = true
+    }
+
+    // Small edits in a nonblended scene need only the changed world slots when the baked
+    // bindings stay fixed and no changed slot emits. Validate the whole batch before writing.
     private mtd tryPlaceChanges(world: *const RenderWorld, revision: u64)->bool
     {
         if .preparedPlacement == 0 or .preparedWorld != world.lifetime or .preparedInstances != world.instancesRevision or
@@ -1252,7 +1269,7 @@ internal impl RayScene
         }
 
         if .hasBlendedMaterials or .hasVariant or .primitivesChanged or
-           not world.irradianceSlots.isEmpty() or not .irradianceIndices.isEmpty()
+           .preparedIrradiance != world.irradianceBindingRevision
         {
             return false
         }
@@ -1359,6 +1376,10 @@ internal impl RayScene
             if .updatePlacementHierarchy(true, moved[0 until movedCount])
             {
                 .repackOrderedInstances()
+                if not .irradianceIndices.isEmpty()
+                {
+                    .repackOrderedIrradiance()
+                }
             }
 
             .updateEmitterSparsity()
@@ -1390,7 +1411,8 @@ internal impl RayScene
         }
 
         let revision = world.placementRevision
-        if revision != 0 and revision == .preparedPlacement and .offsets == .preparedOffsets
+        if revision != 0 and revision == .preparedPlacement and .offsets == .preparedOffsets and
+           .preparedIrradiance == world.irradianceBindingRevision
         {
             .relight()
             return
@@ -1430,8 +1452,7 @@ internal impl RayScene
         var reassigned = false
         var coverageSeeds: Array!{u32}
         let hasIrradiance = not world.irradianceSlots.isEmpty()
-        let trackSlots = not hasIrradiance and world.liveCount >= MinRefitPlacements and
-                         not .hasBlendedMaterials and not .hasVariant
+        let trackSlots = world.liveCount >= MinRefitPlacements and not .hasBlendedMaterials and not .hasVariant
         .placementStarts.resize(trackSlots ? world.slotCount() + 1 : 0)
         if not hasIrradiance and not .irradianceIndices.isEmpty()
         {
@@ -1574,18 +1595,12 @@ internal impl RayScene
 
         if reordered or irradianceChanged
         {
-            .orderedIrradiance.clear()
             if hasIrradiance
             {
                 .irradianceIndices.resize(count)
-                .orderedIrradiance.resize((count + 3) & ~3_u64)
-                for index, leaf in .instanceOrder
-                {
-                    .orderedIrradiance[leaf] = .irradianceIndices[index]
-                }
             }
 
-            .unwrittenIrradiance = true
+            .repackOrderedIrradiance()
         }
 
         if changed or rebuild or irradianceChanged
@@ -1631,6 +1646,7 @@ internal impl RayScene
         .preparedInstances = world.instancesRevision
         .preparedPlacement = revision
         .preparedOffsets   = .offsets
+        .preparedIrradiance = world.irradianceBindingRevision
         .placementCursor   = world.changeCursor()
     }
 

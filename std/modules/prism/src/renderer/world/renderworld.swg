@@ -6,6 +6,7 @@ private var g_PlacementRevision: Swag.AtomicValue!{u64}
 private var g_LightingRevision:  Swag.AtomicValue!{u64}
 private var g_ChangeOrigin:      Swag.AtomicValue!{u64}
 private var g_MaterialRevision:  Swag.AtomicValue!{u64}
+private var g_IrradianceBindingRevision: Swag.AtomicValue!{u64}
 
 // A node index that names no node.
 private const NoNode = Swag.U32.Max
@@ -315,6 +316,7 @@ struct RenderWorld
     generations:       Array!{u32}           // Generation of the handle naming each slot.
     freeSlots:         Array!{u32}
     irradianceSlots:   HashTable!{u32, u32}     // World slot to baked irradiance index plus one, for authored bindings only.
+    irradianceBindingRevision: u64           // Changes when the slots are assigned different baked irradiance.
     liveCount:         u64
     depthRevision:     u64     // Changes when placements, deformation or wind can change scene depth.
     localBoxes:        Array!{WorldBox}     // Box of each instance in its own space: its mesh's, or the deformed one.
@@ -638,7 +640,7 @@ impl RenderWorld
         .meshes[slot]    = NoMesh
         if not .irradianceSlots.isEmpty()
         {
-            .irradianceSlots.remove(slot)
+            .updateBakedIrradiance(slot, 0)
         }
 
         if .isDeformed(slot)
@@ -764,6 +766,7 @@ impl RenderWorld
         .boxes.clear()
         .meshes.clear()
         .irradianceSlots = {}
+        .irradianceBindingRevision = 0
         .mirrored.clear()
         .singular.clear()
         .moving.clear()
@@ -1275,6 +1278,7 @@ internal impl RenderWorld
             .irradianceSlots.remove(slot)
         }
 
+        .irradianceBindingRevision = g_IrradianceBindingRevision.add(1) + 1
         return true
     }
 

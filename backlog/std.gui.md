@@ -533,13 +533,13 @@ Operating-system integrations, including native accessibility and input methods,
   finds its object again. The 26 take a clause that names the closure, or the mark on the field, with the migration of their sources.
 - Done when: `sema` has no `strict_err_stored_capture` in `gui` with every source strict.
 
-### std.gui.082 — The gui11 smoke run sometimes faults in Release
+### std.gui.083 — An application runs animation completions after the globals of the program are dropped
 
 - Tags: #bug #robustness
-- Evidence: on Windows, 2026-12-26, `swc smoke -w examples -m gui11 -bc release` ended with a memory access violation
-  (`0xC0000005`) in 1 run of 10, and once in a full smoke pass. The fault offsets in `gui11.exe` were `0x2d9c0` and, in
-  an earlier build, `0x2b4e0`. 12 runs with `-bc devmode` all passed, with no safety report. The smoke run walks the four
-  pages of the motion laboratory, so animations and page transitions are in play. The cause is not known.
-- Next: find the faulting function at that offset, then tell whether the program or the code generator is wrong. Compare with
-  an older compiler to see when it started.
-- Done when: the cause is fixed with a test that fails without the fix, and 50 runs in a row pass.
+- Evidence: on Windows, 2026-12-28, `examples/gui11` faulted at exit in every Release run. `Application.opDrop` calls
+  `animator.cancelAll()`, which ran the completion of the animation still in flight, and that completion read a global
+  array that had already been dropped. The stack was `Application.opDrop`, `Animator.finishAt`, `gui11.onEntranceEnded`,
+  `Wnd.invalidatePresentation`, `Wnd.surfaceRect`. The example now ignores a cancelled completion.
+- Next: decide what an application promises to the callbacks it holds when it drops: run none of them, or run them before
+  the globals of the program are dropped.
+- Done when: a completion that reads a global is safe when the program ends in the middle of its animation, with a test.

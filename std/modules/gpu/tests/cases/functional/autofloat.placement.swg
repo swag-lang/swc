@@ -21,6 +21,8 @@ using Core
     {
         let single = func||() fail { autoFloatFixture(65, false) }
         let pair   = func||() fail { autoFloatFixture(65, true) }
+        let volume = func||() fail { autoFloatVolumeFixture(5, 7, 9, false) }
+        let volumes = func||() fail { autoFloatVolumeFixture(5, 7, 9, true) }
         var trace: Swag.ParallelPlacementTrace
         try Swag.traceParallelPlacement(ref trace, pair)
         Swag.require(trace.decided and not trace.attempted and trace.decision.reason == .NoProfile)
@@ -31,6 +33,9 @@ using Core
 
         let grids = func||() fail { autoFloatBinaryGridFixture(17, 13) }
         try Swag.traceParallelPlacement(ref trace, grids)
+        Swag.require(not trace.attempted and trace.decision.reason == .NoProfile)
+
+        try Swag.traceParallelPlacement(ref trace, volumes)
         Swag.require(not trace.attempted and trace.decision.reason == .NoProfile)
 
         var profile = mapFixtureProfile()
@@ -50,6 +55,10 @@ using Core
         let smallPair = func||() fail { autoFloatBinaryGridFixture(3, 3) }
         try Swag.traceParallelPlacement(ref trace, smallPair)
         Swag.require(not trace.attempted and trace.decision.reason == .SmallHostWork)
+        let thin = func||() fail { autoFloatVolumeFixture(2, 2, 2, false) }
+        try Swag.traceParallelPlacement(ref trace, thin)
+        Swag.require(not trace.attempted and trace.decision.reason == .SmallHostWork)
+        autoFloatVolumeFixture(5, 7, 0, true)
         Swag.require(parallelAutoComputeStats().state == .Cold)
 
         try Swag.traceParallelPlacement(ref trace, single)
@@ -102,6 +111,25 @@ using Core
         Swag.require(borders.compute.submissions == 11 and borders.compute.waits == 11)
         Swag.require(borders.compute.uploadBytes - binary.compute.uploadBytes == 3 * 17 * 13 * 4)
         Swag.require(borders.compute.readbackBytes - binary.compute.readbackBytes == 2 * 17 * 13 * 4)
+
+        const Cells = 5 * 7 * 9
+        profile.deviceBudgetBytes = Cells * 12
+        Swag.setParallelComputeProfile(ref profile)
+        try Swag.traceParallelPlacement(ref trace, volumes)
+        Swag.require(not trace.attempted and trace.decision.reason == .MemoryBudget)
+        try Swag.traceParallelPlacement(ref trace, volume)
+        Swag.require(trace.attempted and trace.decision.reason == .GpuCost)
+        profile.deviceBudgetBytes = Cells * 16
+        Swag.setParallelComputeProfile(ref profile)
+        try Swag.traceParallelPlacement(ref trace, volumes)
+        Swag.require(trace.attempted and trace.decision.reason == .GpuCost)
+        autoFloatVolumeFixture(1, 1, 17, true)
+        let final = parallelAutoComputeStats()
+        Swag.require(final.compute.pipelinesCreated == borders.compute.pipelinesCreated + 2)
+        Swag.require(final.compute.pipelineReuses == borders.compute.pipelineReuses + 1)
+        Swag.require(final.compute.submissions == 14 and final.compute.waits == 14)
+        Swag.require(final.compute.uploadBytes - borders.compute.uploadBytes == 4 * (3 * Cells + 2 * 17))
+        Swag.require(final.compute.readbackBytes - borders.compute.readbackBytes == 4 * (2 * Cells + 17))
     }
 
     expect withParallelAutoScope(acquire, run)

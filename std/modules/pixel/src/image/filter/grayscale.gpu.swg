@@ -43,9 +43,13 @@ public impl Image
     }
 }
 
+internal const ByteGrayscaleMaxSide = 8 * 65535
+internal const ByteGrayscaleTableBytes = 256_u64 * 256
+
 private struct GrayscalePush
 {
     pixels:  Gpu.Canvas.Elements!{u32}
+    source:  Gpu.Canvas.ConstElements!{u32}
     width:   u32
     height:  u32
     weight0: u32
@@ -77,14 +81,65 @@ private func grayscaleByteColor(word, weight0, weight2, mapped: u32, table: Gpu.
 }
 
 #[Swag.Shader.Compute(8, 8)]
-private func grayscaleShader(push: GrayscalePush)
+private func grayscaleShader!{SeparateSource: bool = false}(push: GrayscalePush)
 {
     let cell = Swag.Shader.globalInvocationId()
     if cell.x < push.width and cell.y < push.height
     {
         let index = cell.y * push.width + cell.x
-        push.pixels[index] = grayscaleByteColor(push.pixels[index], push.weight0, push.weight2, push.mapped, push.table)
+        #static if SeparateSource
+        {
+            let word = push.source[index]
+        }
+        else
+        {
+            let word = push.pixels[index]
+        }
+        push.pixels[index] = grayscaleByteColor(word, push.weight0, push.weight2, push.mapped, push.table)
     }
+}
+
+internal func uploadByteGrayscaleTable(device: Gpu.IDevice, amount: f32)->ImageComputeBuffer fail
+{
+    if amount == 1
+    {
+        return ImageComputeBuffer{}
+    }
+
+    var data: Array!{u8}
+    data.resize(ByteGrayscaleTableBytes)
+    for gray in 256_u32
+    {
+        for sample in 256_u32
+        {
+            data[gray * 256 + sample] = blendPackedGray(cast(u8, sample), cast(u8, gray), amount)
+        }
+    }
+
+    return try createImageComputeBuffer(device, data.count, data.toSlice(), .Storage)
+}
+
+private func byteGrayscalePush(format: PixelFormat, width, height: u32, table: Gpu.Descriptor)->GrayscalePush fail
+{
+    let blue = format == .BGR8 or format == .BGRA8
+    var push = GrayscalePush{width: width, height: height,
+                             weight0: blue ? GrayBlueWeight : GrayRedWeight, weight2: blue ? GrayRedWeight : GrayBlueWeight}
+    if table.isValid()
+    {
+        push.table = try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(table)
+        push.mapped = 1
+    }
+    return push
+}
+
+internal func recordByteGrayscaleGpu(commands: *Gpu.CommandList, compute: *Gpu.ComputeContext,
+                                     source, target, table: Gpu.Descriptor, format: PixelFormat, width, height: u32) fail
+    where ends commands.commands
+{
+    var push = try byteGrayscalePush(format, width, height, table)
+    push.source = try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(source)
+    push.pixels = try Gpu.Canvas.Elements!{u32}.fromDescriptor(target)
+    try compute.dispatch(commands, grayscaleShader!{true}, push, width, height)
 }
 
 private struct GrayscaleRgbPush
@@ -145,7 +200,7 @@ internal impl Image
         }
 
         try .checkPixelMapCompute()
-        if format.bitDepth() == 8 and (.width > 8 * 65535 or .height > 8 * 65535)
+        if format.bitDepth() == 8 and (.width > ByteGrayscaleMaxSide or .height > ByteGrayscaleMaxSide)
         {
             fail ImageProcessingError{"GPU grayscale exceeds the byte compute extent"}
         }
@@ -205,28 +260,9 @@ internal impl Image
             return
         }
 
-        let blue = .pixelFormat == .BGR8 or .pixelFormat == .BGRA8
-        var push = GrayscalePush{width: cast(u32, .width), height: cast(u32, .height),
-                                 weight0: blue ? GrayBlueWeight : GrayRedWeight, weight2: blue ? GrayRedWeight : GrayBlueWeight}
-        var table: ImageComputeBuffer
+        let table = try uploadByteGrayscaleTable(device, amount)
         defer if table.handle.id { releaseImageComputeBuffer(device, table) }
-
-        if amount != 1
-        {
-            var data: Array!{u8}
-            data.resize(256 * 256)
-            for gray in 256_u32
-            {
-                for sample in 256_u32
-                {
-                    data[gray * 256 + sample] = blendPackedGray(cast(u8, sample), cast(u8, gray), amount)
-                }
-            }
-
-            table = try createImageComputeBuffer(device, data.count, data.toSlice(), .Storage)
-            push.table = try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(table.descriptor)
-            push.mapped = 1
-        }
+        let push = try byteGrayscalePush(.pixelFormat, cast(u32, .width), cast(u32, .height), table.descriptor)
 
         if not .pixelFormat.hasAlpha()
         {
@@ -244,7 +280,7 @@ internal impl Image
         var compute: Gpu.ComputeContext
         try compute.open(device)
         defer compute.close()
-        try compute.dispatchBufferBytes(Swag.Shader.of!{GrayscalePush}(grayscaleShader), .pixels.toSlice(), bind, push.width, push.height)
+        try compute.dispatchBufferBytes(Swag.Shader.of!{GrayscalePush, .Compute}(grayscaleShader!{false}), .pixels.toSlice(), bind, push.width, push.height)
     }
 
     private mtd grayscaleRgbGpu(device: Gpu.IDevice, color: GrayscalePush) fail

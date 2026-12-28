@@ -388,6 +388,13 @@ func parallelVolumeTransformOn!{T}(device: IDevice, kernel: *const Swag.Shader.C
     var compute: ComputeContext
     try compute.open(device)
     defer compute.close()
+    try parallelVolumeTransformWithContext(ref compute, kernel, result, source, width, height, depth, scalar)
+}
+
+func parallelVolumeTransformWithContext!{T}(compute: *ComputeContext, kernel: *const Swag.Shader.Code, result: [..] T,
+                                           source: [..] const T, width, height, depth: u32, scalar: T) fail
+    where waits
+{
     if kernel.constantSize == #sizeof(ParallelVolumeTransformPush!{T})
     {
         let bind = func|width, height, depth|(input: Canvas.ConstElements!{T}, output: Canvas.Elements!{T})->ParallelVolumeTransformPush!{T}
@@ -432,14 +439,21 @@ func parallelFloatBinaryVolumeTransformOn(device: IDevice, kernel: *const Swag.S
                                           left, right: [..] const f32, width, height, depth: u32) fail
     where waits
 {
+    var compute: ComputeContext
+    try compute.open(device)
+    defer compute.close()
+    try parallelFloatBinaryVolumeWithContext(ref compute, kernel, result, left, right, width, height, depth)
+}
+
+func parallelFloatBinaryVolumeWithContext(compute: *ComputeContext, kernel: *const Swag.Shader.Code, result: [..] f32,
+                                         left, right: [..] const f32, width, height, depth: u32) fail
+    where waits
+{
     let bind = func|width, height, depth|(lhs, rhs: Canvas.ConstElements!{f32}, target: Canvas.Elements!{f32})->ParallelFloatBinaryVolumeTransformPush
     {
         return {target, width, height, depth, lhs, rhs}
     }
 
-    var compute: ComputeContext
-    try compute.open(device)
-    defer compute.close()
     try compute.dispatchTransform(kernel, left, right, result, bind, width, height, depth)
 }
 
@@ -698,5 +712,6 @@ func parallelSumHardware(source: [..] const u32)->u64 fail
     Swag.registerParallelAutoFloatGridProvider(ref parallelAutoFloatGridTransform, ref parallelAutoTransformState)
     Swag.registerParallelAutoBinaryGridProvider(ref parallelAutoBinaryGrid, ref parallelAutoTransformState)
     Swag.registerParallelAutoFloatBinaryGridProvider(ref parallelAutoFloatBinaryGrid, ref parallelAutoTransformState)
+    Swag.registerParallelAutoFloatVolumeProvider(ref parallelAutoFloatVolume, ref parallelAutoTransformState)
     Swag.registerParallelSumProvider(ref parallelSumHardware)
 }

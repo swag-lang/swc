@@ -159,6 +159,9 @@ buffers sized for the largest alternate stage. Auto uses the CPU without a profi
 can provide a measured `Swag.ComputeProfile` to let the batch consider GPU execution and an
 `ImageBatchTrace` to inspect the actual choice, transfers, passes and waits.
 
+`batch.grayscale(factor)` blends straight RGBA8 or BGRA8 toward grayscale on the GPU with the
+same byte results as `Image.grayscale`. It uses the intermediate image already on the device.
+
 ```swag
 using Pixel
 

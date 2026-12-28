@@ -276,3 +276,30 @@ func parallelAutoFloatGridTransform(shader: *const Swag.Shader.Code, values: [..
 
     try parallelFloatGridTransformHardware(shader, values, source, width, height, scalar)
 }
+
+func parallelAutoFloatVolume(shader: *const Swag.Shader.Code, values: [..] f32, left, right: [..] const f32,
+                             width, height, depth: u32, scalar: f32) fail
+{
+    if let session = ActiveParallelAutoScope
+    {
+        try session.prepare()
+        if right.count
+        {
+            try parallelFloatBinaryVolumeWithContext(ref session.compute, shader, values, left, right, width, height, depth)
+        }
+        else
+        {
+            try parallelVolumeTransformWithContext(ref session.compute, shader, values, left, width, height, depth, scalar)
+        }
+        return
+    }
+
+    if right.count
+    {
+        try parallelFloatBinaryVolumeTransformHardware(shader, values, left, right, width, height, depth)
+    }
+    else
+    {
+        try parallelFloatVolumeTransformHardware(shader, values, left, width, height, depth, scalar)
+    }
+}

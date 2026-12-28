@@ -718,7 +718,7 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
             """
     var parsed  = ParsedSources.from([source])
     var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 8)
+    Swag.require(program.errorCount == 0 and program.shaders.count == 9)
     for ref shader, i in program.shaders
     {
         let ops = i == 7 ? 1_u32 : 0_u32

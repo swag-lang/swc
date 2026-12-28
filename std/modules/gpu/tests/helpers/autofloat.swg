@@ -129,3 +129,40 @@ internal func autoFloatBorderFixture(binary: bool)
     Swag.require(cast #bit(u32, target[1]) == (binary ? 2_u32 : 1_u32))
     Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
 }
+
+internal func autoFloatVolumeFixture(width, height, depth: u32, binary: bool)
+{
+    var a, b, native, target: [321] f32
+    let scale = cast #bit(f32, 0x3F80_0001_u32)
+    for i in a.count
+    {
+        a[i]      = cast(f32, i) * 0.125
+        b[i]      = 100 - cast(f32, i)
+        native[i] = 81
+        target[i] = 81
+    }
+
+    a[0] = scale
+    b[0] = scale
+    a[1] = 0
+    b[1] = -1
+    a[2] = cast #bit(f32, 1_u32)
+    b[2] = 2
+    let domain = Swag.grid3(width, height, depth)
+    if binary
+    {
+        parallel for #cpu |const a, const b, ref native| v in domain { native[v.index] = a[v.index] * b[v.index] - a[v.index] }
+        parallel for |const b, ref target, const a| v in domain
+        {
+            let product = a[v.index] * b[v.index]
+            target[v.index] = product - a[v.index]
+        }
+    }
+    else
+    {
+        parallel for #cpu |const a, ref native, scale| v in domain { native[v.index] = a[v.index] * scale - a[v.index] }
+        parallel for |const a, ref target, scale| v in domain { target[v.index] = a[v.index] * scale - a[v.index] }
+    }
+
+    Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
+}

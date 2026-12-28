@@ -374,7 +374,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: Readers append the retained journal in at most two contiguous runs. Wrap and duplicate
   order are preserved for independent cursors and deltas. Three paired Release runs reduced the
   median for 32,768 entries from 34.4 to 2.66 µs and the p95 from 62.0 to 2.77 µs. At 262,144
-  entries the median fell from 298 to 39.8 µs; the one-entry median stayed at 0.030 µs.
+  entries the median fell from 298 to 39.8 µs. The one-entry median stayed at 0.030 µs.
+  Mirror replay copies the same runs and keeps the existing full-recovery behavior when a delta
+  outgrows the mirror's ring. At 32,768 entries, the replay median fell from 20.4 to 2.93 µs
+  and the p95 from 34.7 to 2.97 µs across three paired Release runs.
+  Temporal snapshots collect large edit sets with one bit per retained slot and copy each affected
+  transform and generation in slot order. On 131,072 slots with 65,536 edits to 16,384 slots,
+  three paired Release runs measured 896 to 183 µs median and 1,145 to 260 µs p95. With 4,096
+  distinct edits, the medians were 52.9 and 53.6 µs. Draw-table refresh remains separate work.
 - Done when: Match serial results across wrap, growth, alternating mirrors and full recovery.
   Preserve cursors for independent readers. Report bytes and p99 versus edit density including
   repeated writes to one slot.

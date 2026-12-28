@@ -117,6 +117,7 @@ func stateInfo(state: ResourceState, stages: ShaderStages, meshShaders: bool)->V
     {
     case .Undefined: result = {.VK_PIPELINE_STAGE_2_NONE, .VK_ACCESS_2_NONE, .VK_IMAGE_LAYOUT_UNDEFINED}
     case .Present:   result = {.VK_PIPELINE_STAGE_2_NONE, .VK_ACCESS_2_NONE, .VK_IMAGE_LAYOUT_PRESENT_SRC_KHR}
+    case .HostRead:  result = {.VK_PIPELINE_STAGE_2_HOST_BIT, .VK_ACCESS_2_HOST_READ_BIT, .VK_IMAGE_LAYOUT_GENERAL}
 
     case .VertexInput: result = {.VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT | .VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
                                  .VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | .VK_ACCESS_2_INDEX_READ_BIT,

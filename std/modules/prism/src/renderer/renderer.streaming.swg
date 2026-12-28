@@ -579,10 +579,9 @@ private impl Renderer
             return
         }
 
-        let count = Math.min(culling.demand.count, meshes.byPrimitive.count)
-        for primitive in count where culling.demand[primitive].scale > 0
+        for sample in culling.demand where sample.scale > 0 and sample.primitive < meshes.byPrimitive.count
         {
-            meshes.addInstanceDemand(primitive, culling.demand[primitive], weight)
+            meshes.addInstanceDemand(sample.primitive, sample, weight)
         }
     }
 
@@ -637,9 +636,9 @@ private impl Renderer
                 .measureCulledMeshDemand(meshes, culling, weight)
             }
 
-            for primitive in buffer.demandPrimitives
+            for sample in buffer.samples
             {
-                let sample = buffer.demandOf(primitive)
+                let primitive = sample.primitive
                 if sample.scale <= 0
                 {
                     continue
@@ -665,11 +664,9 @@ private impl Renderer
             return
         }
 
-        let count = Math.min(culling.demand.count, images.texelScales.count)
-        for index in count where culling.demand[index].scale > 0
+        for sample in culling.demand where sample.scale > 0 and sample.primitive < images.texelScales.count
         {
-            let demand = culling.demand[index]
-            .addImageDemand(images, cast(u32, index), demand.scale, demand.coverage * weight)
+            .addImageDemand(images, sample.primitive, sample.scale, sample.coverage * weight)
         }
     }
 
@@ -746,7 +743,7 @@ internal impl Renderer
                 continue
             }
 
-            try .device.invalidateBuffer(buffer.readback, 0, buffer.demandPrimitives * GpuCulling.DemandWords * #sizeof(u32))
+            try buffer.sampleDemand(.device)
             culling.finalDemandSample = true
             demand.replayPending = true
         }

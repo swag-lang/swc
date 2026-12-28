@@ -221,6 +221,91 @@ func compareImageStreaming(gpu: Prism.IDevice, occlusion: bool)
     Swag.require(culling.demand[1].coverage == cast(f32, FullInstances), "the accumulation lost a carry")
 }
 
+// A sparse view reads back only the primitives whose instances contributed demand.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Catalog = 1024_u32
+    const Visible = 2_u32
+    let image = writeLevelsFile(0)
+    defer catch File.delete(image.toString())
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var scene = texturedSquares(1, {magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .Nearest})
+    addImageFile(ref scene, image)
+    let prototype = scene.meshes[0]
+    for _ in Catalog - 1
+    {
+        scene.meshes.add(prototype)
+    }
+
+    scene.nodes.clear()
+    scene.roots.clear()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var instances: Array!{Prism.InstanceHandle}
+    for mesh in Catalog
+    {
+        let x = mesh < Visible ? 0.0_f32 : 20.0 + cast(f32, mesh)
+        instances.add(world.add(mesh, Matrix4x4.createTranslation({x, 0, 0})))
+    }
+
+    var camera: Prism.OrbitCamera
+    camera.fit(squareBounds(0))
+    var renderer = streamingRenderer(gpu, ref scene, true)
+    renderer.settings.samples = 1
+    let culling = ref renderer.viewState.gpuCulling
+    Threading.waitUntil("the sparse view reads back instance demand", func|renderer = ref renderer, world = ref world, camera = ref camera, target, culling|()->bool
+    {
+        expect renderer.render(world, deref camera, target, {})
+        return culling.measured
+    })
+
+    var contributed = 0_u32
+    for sample in culling.demand where sample.scale > 0
+    {
+        contributed += 1
+    }
+
+    Swag.require(culling.instanceSecond)
+    let readbackBytes = culling.demandReadbackBytes
+    Console.printf("sparse demand: % of % primitives visible, % records scanned, % bytes read back\n",
+                   contributed, Catalog, culling.demand.count, readbackBytes)
+    Swag.require(contributed == Visible)
+    Swag.require(culling.demand.count == Visible, "the GPU read back records with zero demand")
+    Swag.require(readbackBytes == 36 and culling.demand[0].primitive == 0 and culling.demand[1].primitive == 1)
+
+    // Make the entire catalog visible. Read its first compact measurement, then the dense
+    // measurement the renderer switches to when it sees that the view is full.
+    renderer.settings.gpuOcclusion = false
+    for instance in instances
+    {
+        world.setTransform(instance, Matrix4x4.createScale({0.01, 0.01, 0.01}))
+    }
+
+    Threading.waitUntil("the formerly sparse view reads back the full catalog", func|renderer = ref renderer, world = ref world, camera = ref camera, target, culling|()->bool
+    {
+        expect renderer.render(world, deref camera, target, {})
+        return culling.measured and culling.demand.count == Catalog and culling.demandReadbackBytes == (1 + 4 * Catalog) * 4
+    })
+    let compact = culling.demand
+    Threading.waitUntil("the full view switches back to the dense copy", func|renderer = ref renderer, world = ref world, camera = ref camera, target, culling|()->bool
+    {
+        expect renderer.render(world, deref camera, target, {})
+        return culling.measured and culling.demand.count == Catalog and culling.demandReadbackBytes == Catalog * 12
+    })
+    Console.printf("dense demand: % records, % bytes read back\n", culling.demand.count, culling.demandReadbackBytes)
+    for sample, index in culling.demand
+    {
+        Swag.require(sample.primitive == index and sample.scale > 0)
+        Swag.require(sample.primitive == compact[index].primitive and sample.scale == compact[index].scale and
+                     sample.coverage == compact[index].coverage, "compact and dense readback disagree")
+    }
+}
+
 // Returns two squares that stream their images, the second hidden behind the first, which is
 // twice as large, and a camera that frames the first.
 func hiddenSquare(first, second: String)->struct {scene: Prism.Scene, camera: Prism.OrbitCamera}

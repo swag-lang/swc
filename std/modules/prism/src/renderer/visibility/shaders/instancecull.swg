@@ -116,6 +116,7 @@ private const HiddenBit  = 0x80000000_u32
 // Words of the demand of a primitive, and fixed-point units per screen of coverage.
 // With 24 fractional bits, small boxes survive rounding before the two-word sum.
 const DemandWords  = 3_u32
+const CompactDemandWords = 4_u32
 const CoverageUnit = 16_777_216.0_f32
 
 // The planes of a view in the input: normal, then distance.
@@ -598,4 +599,47 @@ func cullInstances(push: InstanceCullPush)
     let list  = lists + words[4 + below] * share + place * 2
     output[list]     = tested | (wasHidden ? HiddenBit : 0)
     output[list + 1] = view
+}
+
+struct CompactInstanceDemand
+{
+    source:     ConstElements!{u32}
+    target:     Elements!{u32}
+    first:      u32
+    primitives: u32
+}
+
+// Writes the measured IDs and their accumulated demand to mapped readback memory.
+#[Swag.Shader.Compute(64)]
+func compactInstanceDemand(push: CompactInstanceDemand)
+{
+    let invocation = Swag.Shader.globalInvocationId()
+    let target     = push.target.items()
+    if not push.primitives
+    {
+        if invocation.x == 0
+        {
+            target[0] = 0
+        }
+
+        return
+    }
+
+    let primitive = invocation.x + invocation.y * GroupRow * 64
+    if primitive >= push.primitives
+    {
+        return
+    }
+
+    let source = push.source.items()
+    let first  = push.first + primitive * DemandWords
+    let scale  = source[first]
+    if scale
+    {
+        let record = 1 + Swag.Shader.atomicAdd(ref target[0], 1) * CompactDemandWords
+        target[record]     = primitive
+        target[record + 1] = scale
+        target[record + 2] = source[first + 1]
+        target[record + 3] = source[first + 2]
+    }
 }

@@ -566,7 +566,7 @@ impl Image
     }
 
     internal mtd const executeImagePassPairGpu(first, second: [..] const ImageComputePass, device: Gpu.IDevice,
-                                              trace = false, join: maybe *const ImageCopyJoin = null)->ImageBatchPairReadback fail
+                                              trace = false, join: maybe *const ImageGraphJoin = null)->ImageBatchPairReadback fail
     {
         try .checkPixelMapCompute()
         let left  = try planImagePasses(me, first, device, true)
@@ -576,9 +576,15 @@ impl Image
         let rightBytes = (right.outputBytes + 3) & ~3_u64
         let download   = join ? leftBytes : leftBytes + rightBytes
         var region: ImageMixRegion
-        if let copy = join
+        var mode = Image.MixMode.Copy
+        if let composition = join
         {
-            region = clipImageMix(left.width, left.height, right.width, right.height, copy.x, copy.y)
+            region = clipImageMix(left.width, left.height, right.width, right.height, composition.x, composition.y)
+            mode = composition.mode
+            if mode == .SourceOver and (left.width > 8 * 65535 or left.height > 8 * 65535)
+            {
+                fail ImageProcessingError{"GPU SourceOver in an image graph exceeds the supported extent"}
+            }
         }
         let mix = region.width != 0
         let lastLeftSlot = left.slots.nextIndex ^ 1
@@ -649,8 +655,16 @@ impl Image
             tracker.transition(ref commands, [Gpu.ComputeAccess.read(firstResult.buffer.handle),
                                                Gpu.ComputeAccess.read(secondResult.buffer.handle),
                                                Gpu.ComputeAccess.write(target.handle)])
-            try recordPackedMixCopyGpu(ref commands, ref compute, firstResult.buffer, secondResult.buffer,
-                                       target, region, left.width, right.width, .bytesPerPixel, left.outputBytes)
+            if mode == .SourceOver
+            {
+                try recordSourceOverGpu(ref commands, ref compute, firstResult.buffer, secondResult.buffer,
+                                        target, region, left.width, left.height, right.width)
+            }
+            else
+            {
+                try recordPackedMixCopyGpu(ref commands, ref compute, firstResult.buffer, secondResult.buffer,
+                                           target, region, left.width, right.width, .bytesPerPixel, left.outputBytes)
+            }
             recordPairOutput(ref commands, ref tracker, target.handle, readback, 0, leftBytes)
         }
         else if not join

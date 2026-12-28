@@ -44,6 +44,25 @@ private func mixByteImages(push: ByteMixPush)
     push.target[index] = push.sourceOver != 0 ? blendRgba8Pixel(source, destination) : source
 }
 
+private func byteMixPush(overlay: ImageComputeBuffer, region: ImageMixRegion, width, height, overlayWidth: s32,
+                         swapRedBlue, sourceOver: bool)->ByteMixPush fail
+{
+    return {overlay: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(overlay.descriptor),
+            width: width, height: height, overlayWidth: overlayWidth, region: region,
+            swapRedBlue: swapRedBlue ? 1_u32 : 0_u32, sourceOver: sourceOver ? 1_u32 : 0_u32}
+}
+
+internal func recordSourceOverGpu(commands: *Gpu.CommandList, compute: *Gpu.ComputeContext,
+                                  base, overlay, target: ImageComputeBuffer, region: ImageMixRegion,
+                                  width, height, overlayWidth: s32) fail
+    where ends commands.commands
+{
+    var push = try byteMixPush(overlay, region, width, height, overlayWidth, false, true)
+    push.base = try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(base.descriptor)
+    push.target = try Gpu.Canvas.Elements!{u32}.fromDescriptor(target.descriptor)
+    try compute.dispatch(commands, mixByteImages, push, cast(u32, width), cast(u32, height))
+}
+
 public impl Image
 {
     // Draws the source into the image and returns the compute placement used.
@@ -147,10 +166,8 @@ impl Image
         let buffer = try createImageComputeBuffer(device, source.byteCount, source.pixels.toSlice())
         defer releaseImageComputeBuffer(device, buffer)
 
-        let push = ByteMixPush{overlay: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(buffer.descriptor),
-                               width: .width, height: .height, overlayWidth: source.width, region: region,
-                               swapRedBlue: source.pixelFormat != .pixelFormat ? 1_u32 : 0_u32,
-                               sourceOver: mode == .SourceOver ? 1_u32 : 0_u32}
+        let push = try byteMixPush(buffer, region, .width, .height, source.width,
+                                  source.pixelFormat != .pixelFormat, mode == .SourceOver)
         let bind = func|push|(base: Gpu.Canvas.ConstElements!{u32}, target: Gpu.Canvas.Elements!{u32})->ByteMixPush
         {
             var args = push

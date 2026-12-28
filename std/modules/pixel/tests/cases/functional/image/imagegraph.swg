@@ -17,7 +17,7 @@ using Core
     base.resize(5, 5)
     overlay.resize(7, 4)
     overlay.crop(0, 1, 4, 3)
-    let graph = ImageGraph.copy(base, overlay, x: -1, y: 1)
+    let graph = ImageGraph.mix(base, overlay, x: -1, y: 1)
     base.clear()
     overlay.invert()
 
@@ -42,7 +42,7 @@ using Core
     let input = imageGraphFixture(.RGB8)
     var base, overlay: ImageBatch
     overlay.invert()
-    let graph = ImageGraph.copy(base, overlay, 2, 1)
+    let graph = ImageGraph.mix(base, overlay, 2, 1)
     var trace: ImageBatchTrace
     let profile = Swag.ComputeProfile{nativeUnitsPerMs: 1, gpuUnitsPerMs: 100_000,
                                       uploadBytesPerMs: 100_000, downloadBytesPerMs: 100_000}
@@ -52,8 +52,18 @@ using Core
     assertExpandedStorage(ref automatic.image, ref native.image)
     requireError(try graph.run(ref input, .Gpu), ImageProcessingError)
 
+    let composite = imageGraphPlan(.SourceOver)
+    requireError(try composite.run(ref input, .Cpu), ImageProcessingError)
+    requireError(try composite.run(ref input, .Gpu), ImageProcessingError)
+    let wide = imageGraphFixture(.RGBA16)
+    let expectedWide = eagerImageGraph(ref wide, .SourceOver)
+    let nativeWide = expect composite.run(ref wide, profile: ref profile, trace: ref trace)
+    Swag.require(nativeWide.placement == .Cpu and trace.decision.reason == .Unsupported and trace.submissions == 0)
+    assertExpandedStorage(ref nativeWide.image, ref expectedWide)
+    requireError(try composite.run(ref wide, .Gpu), ImageProcessingError)
+
     overlay.crop(0, 0, 0, 1)
-    let invalid = ImageGraph.copy(base, overlay)
+    let invalid = ImageGraph.mix(base, overlay)
     requireError(try invalid.run(ref input, .Cpu), ImageProcessingError)
     requireError(try invalid.run(ref input, .Gpu), ImageProcessingError)
 }

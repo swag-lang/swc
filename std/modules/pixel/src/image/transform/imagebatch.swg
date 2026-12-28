@@ -336,7 +336,7 @@ impl ImageBatch
 
     internal mtd const evaluatePair(source: *const Image, other: *const ImageBatch, placement: Swag.ComputePlacement,
                                     device: maybe *Gpu.VulkanDevice, profile: maybe *const Swag.ComputeProfile,
-                                    trace: maybe *ImageBatchTrace, join: maybe *const ImageCopyJoin)
+                                    trace: maybe *ImageBatchTrace, join: maybe *const ImageGraphJoin)
         ->struct { first: Image, second: Image, placement: Swag.ComputePlacement } fail
         where waits
         where ends trace
@@ -345,8 +345,21 @@ impl ImageBatch
         {
             deref report = {}
         }
+        var gpuJoin = true
+        if let composition = join
+        {
+            if composition.mode == .SourceOver and not source.pixelFormat.hasAlpha()
+            {
+                fail ImageProcessingError{"SourceOver in an image graph needs an input with alpha"}
+            }
+            gpuJoin = composition.supportsGpu(source)
+        }
         if placement == .Gpu
         {
+            if not gpuJoin
+            {
+                fail ImageProcessingError{"GPU SourceOver in an image graph requires straight RGBA8 or BGRA8"}
+            }
             let decision = Swag.chooseCompute(placement, {})
             return try .evaluatePairHardware(source, other, device, placement, decision, trace, join)
         }
@@ -354,7 +367,8 @@ impl ImageBatch
         let estimate = placement == .Auto and profile != null
         let first = try .preflight(source, false, false, estimate)
         let second = try other.preflight(source, false, false, estimate)
-        let work = pairedImageWork(first.work, second.work, source.byteCount, source.bytesPerPixel, device, join != null)
+        var work = pairedImageWork(first.work, second.work, source.byteCount, source.bytesPerPixel, device, join != null)
+        work.gpuLegal = work.gpuLegal and gpuJoin
         var decision = Swag.chooseCompute(placement, work, profile)
         var hardwareError: Swag.Error
         if decision.placement == .Gpu
@@ -379,9 +393,9 @@ impl ImageBatch
         {
             deref report = {requested: placement, decision: decision, fallbackError: #move hardwareError}
         }
-        if let copy = join
+        if let composition = join
         {
-            return {left.mixed(right, copy.x, copy.y), Image{}, .Cpu}
+            return {left.mixed(right, composition.x, composition.y, composition.mode), Image{}, .Cpu}
         }
 
         return {#move left, #move right, .Cpu}
@@ -389,7 +403,7 @@ impl ImageBatch
 
     private mtd const evaluatePairHardware(source: *const Image, other: *const ImageBatch, device: maybe *Gpu.VulkanDevice,
                                            requested: Swag.ComputePlacement, decision: Swag.ComputeDecision,
-                                           trace: maybe *ImageBatchTrace, join: maybe *const ImageCopyJoin)
+                                           trace: maybe *ImageBatchTrace, join: maybe *const ImageGraphJoin)
         ->struct { first: Image, second: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
@@ -410,7 +424,7 @@ impl ImageBatch
     }
 
     internal mtd const evaluatePairOnComputeDevice(source: *const Image, other: *const ImageBatch, device: Gpu.IDevice,
-                                                    trace: maybe *ImageBatchTrace = null, join: maybe *const ImageCopyJoin = null)
+                                                    trace: maybe *ImageBatchTrace = null, join: maybe *const ImageGraphJoin = null)
         ->struct { first: Image, second: Image, placement: Swag.ComputePlacement } fail
         where ends trace
     {
@@ -787,7 +801,7 @@ private func pairedImageWork(first, second: Swag.ComputeWork, sourceBytes: u64, 
 private func executeImageBatchPairPlans(first, second: *const ImageBatchPlan, source: *const Image, device: Gpu.IDevice,
                                         requested = Swag.ComputePlacement.Gpu,
                                         decision = Swag.ComputeDecision{.Gpu, .RequestedGpu},
-                                        trace: maybe *ImageBatchTrace = null, join: maybe *const ImageCopyJoin = null)
+                                        trace: maybe *ImageBatchTrace = null, join: maybe *const ImageGraphJoin = null)
     ->struct { first: Image, second: Image, placement: Swag.ComputePlacement } fail
 {
     var result = try source.executeImagePassPairGpu(first.passes.toSlice(), second.passes.toSlice(), device, trace != null, join)

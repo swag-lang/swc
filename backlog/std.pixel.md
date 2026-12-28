@@ -164,7 +164,9 @@ ships; history lives in Git, not here.
 - Tags: #feature #design #gpu #rendering #api #image
 - Evidence: blur and shadow are layer operations, and SVG evaluates a private linear subset. There
   is no public DAG that applies effects to rendered content, shares an intermediate, or feeds one
-  result to several consumers. Skia's filter contract maps crop bounds through node inputs.
+  result to several consumers. `ImageGraph.mix` now supports two immutable `ImageBatch` branches
+  sharing one source and joining with Copy or straight byte SourceOver. Skia's filter contract
+  maps crop bounds through node inputs.
   [Skia image filters](https://github.com/google/skia/blob/main/include/effects/SkImageFilters.h)
 - Next: define graph inputs, immutable node ownership, bounds propagation, evaluation, temporary
   target lifetime, caching, color-space transitions, and backend fallback independently of the
@@ -737,13 +739,14 @@ ships; history lives in Git, not here.
   convolution and terminal histogram resident. Two alternating buffers bound memory for long map
   chains. Optional Auto profiles use measured costs and can recover an unpublished image on device
   failure. A trace reports placement and actual device work.
-- Next: extend graph joins to blend modes and keep track of host and device versions. Keep single
-  eager calls synchronous.
+- Next: extend graph joins to further formats and keep track of host and device versions. Keep
+  single eager calls synchronous.
 - An explicit `ImageBatch.runPair` now records two branches from one immutable upload, reuses their
   alternate image slots and publishes both results after a single submit, readback and wait. CPU,
   software Vulkan and a no-driver Auto retry validate the shared-source contract.
-- `ImageGraph.copy` owns two batches and records their Copy join on the same device. The branches
-  share the upload, retain the first result until the join, and publish only the final image.
+- `ImageGraph.mix` owns two batches and records their Copy or straight byte SourceOver join on the
+  same device. The branches share the upload, retain the first result until the join, and publish
+  only the final image.
   SoftGpu and software Vulkan cover clipped RGB8, RGBA8 and Gray16 plus aliased branches.
   The missing-driver Auto fixture verifies whole-graph retry.
 - `ImageBatch.runTiled` bounds upload, storage, readback and table bytes for straight RGBA8/BGRA8

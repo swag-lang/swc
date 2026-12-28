@@ -34,6 +34,13 @@ exercise the expected fallback. At `aa33e852f3cf3e8e453f09a6a6334b46e9cdaa52`, b
 cases. Iris Xe passed 53, including the paired batch fallback, and then stopped on a packed PNG
 pixel mismatch. The current PNG fixture reports the failing variant and byte coordinates.
 
+At `0eeb2d4b53b8fdef0162d8c7c6faec2b7b6a5386`, the specialized Adam7 pass addressing passed
+that fixture on Iris Xe. Both adapters passed 32 Gpu tests. RTX 4050 passed all 72 Pixel tests.
+Iris Xe passed 66 Pixel tests and stopped on the forced Attention rectangle assertion. Native
+CPU and SoftGpu both reproduce the rectangle with identical scores for the same flat gray
+input. The revised fixture compares with native saliency and continues to require one actual
+GPU dispatch and wait.
+
 ```text
 python tools/tool.py swc
 python tools/tool.py std test pixel -bc release --test-tag integration.image.compute.hardware --test-file png.packed.placement.gpu
@@ -86,7 +93,7 @@ The rows below identify later code and formats that still need a physical run.
 
 | Public surface | Coverage dimensions and CPU oracle | GPU status and evidence |
 | --- | --- | --- |
-| `ImageGraph.copy` | Compare independently evaluated eager branches followed by byte-exact Copy. Cover aliased source, signed offsets, clipping and later changes to the recipes. | SoftGpu and Vulkan software execute two branches and the join using a shared source upload and one terminal readback, submit and wait. The no-driver test exercises whole-graph Auto fallback. Physical runs and additional joins remain open. |
+| `ImageGraph.mix` | Compare independently evaluated eager branches followed by exact Copy or straight RGBA8 and BGRA8 SourceOver. SourceOver preserves alpha and pixels outside the region exactly and stays within one byte for color. Cover aliased source, signed offsets, clipping and later changes to the recipes. | SoftGpu and Vulkan software execute two branches and the join using a shared source upload and one terminal readback, submit and wait. The no-driver test exercises whole-graph Auto fallback. Physical runs and additional joins remain open. |
 | `ImageBatch` | `cases/functional/image/imagebatch.swg` checks reusable sequences against the eager CPU references. It covers interleaved byte gamma and crops, nearest and CPU weighted resize, clamped output, metadata ownership and invalid recipes. | Packed crop and nearest, plus straight RGBA8/BGRA8 color adjustments, convolution, weighted resize and terminal histogram, run in one resident batch. The weighted device must support strict float32. SoftGpu verifies exact parity for the supported sequence and actual submission/copy counts. The Auto trace checks missing-driver recovery and records GPU dispatches and visibility costs. Reusing alternate image buffers bounds memory across long packed map chains. `runPair` shares a source upload and execution slots across two independent branches, with one combined readback, submission and wait. Tests cover odd RGB8 rows, leading RGBA/BGRA color passes and recovery from a failure in the second branch. `runTiled` processes local gamma, contrast and invert plans with a bounded reusable staging set. Tests cover partial stripes, actual copies and waits, cancellation after readback and native restart after a later tile fails. Broader formats and physical validation of the new resident stages remain open. Tiled execution also supports one predefined convolution with explicit neighboring rows. It downloads only the interior, counts halo transfers, and keeps partial output private until success. SoftGpu and Vulkan software match native edges and alpha within the eager kernel contract. |
 | `ImageCanvas` and painter effects over an image | `src/image/canvas.swg`, `src/painter`, renderer and parity fixtures. Cover clear, canvas copies, region clipping, target sampling and changes to alpha by effect composition. | Windowless Pixel compute coverage open. Existing GPU rendering parity is separate. |
 | `ImageHistogram` and `ImageStatistics` | `src/image/stats/histogram.swg` and `haar.swg`. Cover additive histograms, level ranges, full and quick variants, odd sizes, repeatability and ties. Preserve exact integer counts. | Open. |

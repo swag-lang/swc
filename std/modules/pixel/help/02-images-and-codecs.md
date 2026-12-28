@@ -41,6 +41,12 @@ the CPU exactly. Nonnegative normalized kernels weight colors by source alpha an
 within one color sample unit of the CPU. A fully transparent neighborhood preserves
 the center color.
 
+[[Pixel.Image.mix]] and [[Pixel.Image.mixed]] support Copy and SourceOver on straight RGBA8
+and BGRA8, including when the images use different byte orders. Their GPU path uses the
+same bottom-left placement and clipping as the eager calls. Copy and pixels outside the
+region match exactly. SourceOver matches CPU alpha exactly and stays within one color
+sample unit of the CPU.
+
 [[Pixel.Image.lightness]] accepts the placement for straight RGBA8 and BGRA8 and uses the
 same signed byte offset as the CPU. [[Pixel.Image.grayscale]] supports full conversion
 and fractional blends for those formats with the same byte weights and rounding as the CPU.

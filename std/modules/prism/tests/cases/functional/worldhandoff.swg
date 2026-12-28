@@ -233,6 +233,19 @@ func requireMirror(mirror, source: *const RenderWorld)
         Swag.require(relayed.containsFogVolume(fog))
     }
 
+    // A fog edit does not copy the light catalog, including when a mirror forwards it.
+    source.setFogVolumeTransform(fog, moved)
+    let fogPacket = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.packets[fogPacket].lights.isEmpty() and handoff.packets[fogPacket].lightGenerations.isEmpty())
+    Swag.require(handoff.receive(ref mirror) == 1)
+    let fogRelay = relay.writer
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(relay.packets[fogRelay].lights.isEmpty() and relay.packets[fogRelay].lightGenerations.isEmpty())
+    Swag.require(relay.receive(ref relayed) == 1)
+    requireVector(relayed.fogVolumes.records[fog.slot].center, {2, 0, 0})
+    Swag.require(relayed.lightCount() == 10000 and relayed.containsLight(light))
+
     source.setLightTransform(light, moved)
     source.removeFogVolume(fog)
     Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)

@@ -47,7 +47,8 @@ internal struct WorldChanges
     slotCount:         u64
     liveCount:         u64
     deformElements:    u64
-    hasLighting:       bool     // Whether this delta replaces light and fog tables.
+    hasLights:         bool     // Whether this delta replaces the direct lights.
+    hasFog:            bool     // Whether this delta replaces the fog volumes.
     lights:            Array!{RenderLight}
     lightGenerations:  Array!{u32}
     lightCount:        u64
@@ -66,6 +67,7 @@ internal struct WorldChanges
     depthRevision:     u64
     instancesRevision: u64
     lightingRevision:  u64
+    fogRevision:       u64
     logOrigin:         u64             // Change log of the source the entries belong to.
     logStart:          u64             // First serial the log of `world` answers for, when `full`.
     logFirst:          u64             // Serial of the first of `log`.
@@ -106,18 +108,23 @@ internal impl WorldChanges
         .records.add(record)
     }
 
-    // Records the counts and revisions, plus the lighting tables if the delta replaces them.
-    mtd addTotals(source: *const RenderWorld, lightingChanged: bool)
+    // Records the counts and revisions, plus any light or fog data the delta replaces.
+    mtd addTotals(source: *const RenderWorld, lightsChanged, fogChanged: bool)
     {
         .slotCount      = source.slotCount()
         .liveCount      = source.liveCount
         .deformElements = source.deformation.count
-        .hasLighting    = lightingChanged
-        if .hasLighting
+        .hasLights      = lightsChanged
+        .hasFog         = fogChanged
+        if .hasLights
         {
             .lights.add(source.lights.records.toSlice())
             .lightGenerations.add(source.lights.generations.toSlice())
             .lightCount = source.lights.liveCount
+        }
+
+        if .hasFog
+        {
             .fogVolumes = source.fogVolumes
         }
 
@@ -144,6 +151,7 @@ internal impl WorldChanges
         .depthRevision     = source.depthRevision
         .instancesRevision = source.instancesRevision
         .lightingRevision  = source.lightingRevision
+        .fogRevision       = source.fogRevision
     }
 
     // Brings `target` to the state the packet describes, and its change log to the point of the
@@ -179,14 +187,18 @@ internal impl WorldChanges
 
         target.resizeSlots(.slotCount)
         target.liveCount = .liveCount
-        if .hasLighting
+        if .hasLights
         {
             target.lights.records.clear()
             target.lights.records.add(.lights.toSlice())
             target.lights.generations.clear()
             target.lights.generations.add(.lightGenerations.toSlice())
             target.lights.liveCount = .lightCount
-            target.fogVolumes       = .fogVolumes
+        }
+
+        if .hasFog
+        {
+            target.fogVolumes = #move .fogVolumes
         }
 
         target.windField        = .windField
@@ -212,6 +224,7 @@ internal impl WorldChanges
         target.depthRevision     = .depthRevision
         target.instancesRevision = .instancesRevision
         target.lightingRevision  = .lightingRevision
+        target.fogRevision       = .fogRevision
         target.continueChanges(.logOrigin, .logFirst, .log.toSlice())
     }
 }
@@ -376,7 +389,8 @@ struct WorldHandoff
     published:        u64               // Next serial the writer publishes.
     received:         u64               // Next serial the reader applies.
     revision:         u64               // Placement revision of the source at the last publish.
-    lightingRevision: u64               // Light and fog state of the source at the last publish.
+    lightingRevision: u64               // Direct lights of the source at the last publish.
+    fogRevision:      u64               // Fog volumes of the source at the last publish.
     materialRevision: u64               // Animated materials of the source at the last publish.
     windRevision:     u64               // Field, origin and time of the source at the last publish.
     cursor:           ChangeCursor      // Where the writer read the source's change log up to.
@@ -398,6 +412,7 @@ impl WorldHandoff
            cursor.serial == .cursor.serial and
            source.placementRevision == .revision and
            source.lightingRevision == .lightingRevision and
+           source.fogRevision == .fogRevision and
            source.materialRevision == .materialRevision and
            source.windRevision == .windRevision
         {
@@ -440,12 +455,14 @@ impl WorldHandoff
             packet.logFirst = cursor.serial
         }
 
-        // A whole snapshot already holds the lighting. For a delta, compare with the last
-        // published revision, since the reader applies every queued packet in order.
-        packet.addTotals(source, lightingChanged: not packet.full and source.lightingRevision != .lightingRevision)
+        // A whole snapshot already holds both tables. A delta follows the last published
+        // revisions because the reader applies every queued packet in order.
+        packet.addTotals(source, lightsChanged: not packet.full and source.lightingRevision != .lightingRevision,
+                         fogChanged: not packet.full and source.fogRevision != .fogRevision)
         .cursor           = cursor
         .revision         = source.placementRevision
         .lightingRevision = source.lightingRevision
+        .fogRevision      = source.fogRevision
         .materialRevision = source.materialRevision
         .windRevision     = source.windRevision
         packet.serial     = .published

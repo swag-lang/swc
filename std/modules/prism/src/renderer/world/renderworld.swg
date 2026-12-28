@@ -344,7 +344,8 @@ struct RenderWorld
     windMeshes:       u32
     lights:           WorldLights         // Lights placed by nodes or added, see `lights.swg`.
     fogVolumes:       WorldFogVolumes     // Fog volumes added, see `fogvolumes.swg`.
-    lightingRevision: u64                 // Identifies the current light and fog volume state.
+    lightingRevision: u64                 // Identifies the current direct lights.
+    fogRevision:      u64                 // Identifies the current fog volumes.
 
     // Materials of the scene that a pose changed, with their current values.
     materials:        Array!{WorldMaterial}
@@ -721,6 +722,7 @@ impl RenderWorld
         .fogVolumes.freeSlots.clear()
         .fogVolumes.liveCount = 0
         .lightingRevision     = 0
+        .fogRevision          = 0
         .materials.clear()
         .materialRevision = 0
         .casters.clear()
@@ -874,10 +876,16 @@ internal impl RenderWorld
         Swag.atomicStore(ref .placementRevision, g_PlacementRevision.add(1) + 1)
     }
 
-    // Updates the hand-off revision. Jobs can place disjoint lights in parallel.
+    // Marks a change to the direct lights. Jobs can place disjoint lights in parallel.
     mtd noteLightingChange()
     {
         Swag.atomicStore(ref .lightingRevision, g_LightingRevision.add(1) + 1)
+    }
+
+    // Marks a change to fog independently of the direct lights.
+    mtd noteFogChange()
+    {
+        Swag.atomicStore(ref .fogRevision, g_LightingRevision.add(1) + 1)
     }
 
     // Returns where a reader that has read every change so far stands.

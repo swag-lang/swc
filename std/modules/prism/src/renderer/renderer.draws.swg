@@ -220,7 +220,7 @@ internal impl Renderer
                               not .settings.shadows.enabled and
                               not hasSun and
                               world.lightCount() > 0
-        let viewport = lightView ? LightViewport.from(deref lightView) : LightViewport{}
+        let viewport = pointLightsOnly and lightView ? LightViewport.from(deref lightView, world) : LightViewport{}
         for ref light in world.lights.records where light.live
         {
             let area = light.extentX > 0 or light.kind == .Tube or light.kind == .Rect or light.kind == .Disk

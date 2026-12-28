@@ -88,7 +88,7 @@ impl Quaternion
     // Multiplies quaternions using the Hamilton product, composing rotations for unit inputs.
     #[Inline]
     mtd const opBinary!{op: Swag.Operator}(other: Quaternion)->Quaternion
-        where op == .Mul
+        #when op == .Mul
     {
         return .multiply(other)
     }

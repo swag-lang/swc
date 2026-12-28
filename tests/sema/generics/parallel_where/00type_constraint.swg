@@ -6,7 +6,7 @@ struct Base
 }
 
 func compatible!{T}()->u32
-    where #type *T is *Base
+    #when #type *T is *Base
 {
     return 17
 }

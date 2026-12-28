@@ -18,6 +18,21 @@ and the whole frame. The wait includes a queue signal submitted after the render
 the warmed simulation without advancing it. `water-completed-ms` identifies GPU samples by their
 completed profiler frame index, which can lag the CPU frame number.
 
+`water-grid` records the solver dimensions and cell spacing. `water-upload-us` breaks down
+the texture update into interpolation, state packing and half conversion, curvature, wetness,
+and the host time spent inside device writes. The last column counts logical bytes handed to
+the device. The device-write column includes any synchronous wait inside the write call.
+The graphics queue wait is still reported with the whole frame.
+
+At 128 × 72 with 4× MSAA on lavapipe, the following median CPU durations in microseconds
+excluded the initial draw and the first update. Tern Inlet used `--physics-clock` and wetness.
+Alder Lake used immediate advance with wetness disabled. Each row samples seven frames.
+
+| Fixture | Grid | Interpolate | Pack state | Curvature | Wetness | Device writes | Bytes per update |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tern Inlet beach | 166 × 170 | 44 | 665 | 321 | 257 | 104 | 677,280 |
+| Alder Lake | 136 × 136 | 0 | 541 | 97 | 0 | 72 | 295,936 |
+
 Omit `--measure` to save the animated frames. Repeat a held ocean view with a shot from the static
 preview list, such as `ocean`, and give a positive timed-frame count with zero animation frames. The
 script saves one image before timing the held state. The repeated frames wait for the queue without
@@ -43,9 +58,15 @@ swc run -f bench/render-benchmark/water/water-preview.swgs -bc release \
 depth, discharge and transported foam between the last two solved states. Wet marks update on
 the physical clock. The interpolated texture needs 16 additional CPU bytes per cell while in use.
 Breaker shots also fit the crest, entrain foam and update spray once per completed substep with
-this option. The fitted crest and live sprites use the latest solved poses. To capture the spray
-along with the surface, select `spray-detail` and add `--run-arg=--spray`. The `water-spray` row
-reports emitted and live droplet counts for a snapshot.
+this option. The fitted crest and spray sprites use the surface's display fraction. Sprites born
+at the step end appear at that endpoint. Expiring sprites follow their fading path up to their
+lifetime. Wet marks keep the last physical sample, within 33.4 ms behind or one solver step
+(at most 22.3 ms) ahead of the displayed surface during cadence-independent stepping.
+
+To capture spray along with the surface, select `spray-detail` and add `--run-arg=--spray`.
+The `water-spray` row reports emitted, physically active and displayed droplet counts. At frame 39
+of Tern Inlet, the solver had emitted 595 drops and kept 24 active at its latest step. The surface's
+earlier display time showed 26.
 
 ## Shallow-water solver baseline
 

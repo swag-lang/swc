@@ -10,7 +10,7 @@
     discard rangeTo(1.0_f32, 2.0_f32)     // swc-expected-error {{sema_err_function_where_failed}}
 }
 
-func requiresText!{T}(value: T)->T where T == string
+func requiresText!{T}(value: T)->T #when T == string
 {
     return value
 }
@@ -32,7 +32,7 @@ struct RejectedConditionalValue
 
 impl IConditionalValue for RejectedConditionalValue
 {
-    mtd value()->s32 where false
+    mtd value()->s32 #when false
     {
         return .number
     }

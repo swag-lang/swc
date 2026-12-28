@@ -1272,8 +1272,8 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 - Tags: #optim #test #validate #gpu #rendering #3d
 - Next: use the [water benchmark](../bench/render-benchmark/water/README.md) to compare
-  animated and held-state runs without image readback in the timed frames. Split texture
-  packing and upload, then replay ocean, beach, backwash, river contact, lake and
+  animated and held-state runs without image readback in the timed frames. Replay ocean,
+  beach, backwash, river contact, lake and
   immersion with matching camera, forcing, exposure and lighting in a reference renderer.
 - Evidence: the logical output of HDR capture, depth and half-resolution caustics
   totals 102.83 MiB at 4K
@@ -1393,25 +1393,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: reduce amplitude error at matched cost without increasing phase error,
   losing lake-at-rest balance or introducing negative depths. Verify wetting, runup,
   open-boundary fluxes and foam transport on the native suite before switching defaults.
-- Related: std.prism.materials.021, std.prism.materials.031
-
-### std.prism.materials.031 — Decouple the shallow solve from render cadence
-
-- Tags: #design #test #3d
-- Next: interpolate the fitted crest and airborne sprites onto the displayed surface time.
-  Compare the contact line and droplet trajectories around a stalled frame, including
-  particles that enter or leave the active set between the two solved states.
-- Evidence: the [adaptive clock](../bench/render-benchmark/water/README.md#cadence-comparison-on-a-fixture)
-  preserves the same forced channel state across these cadences and a 710 ms hitch. Its
-  standalone shallow-water texture interpolates the last two states and holds the last
-  physical wet mark. At 32 cells per wavelength it retains 19.42% after three periods,
-  versus 19.18% at 24 Hz and 16.98% at 120 Hz with immediate advance.
-  Breaker fitting, foam injection and spray now use completed physics substeps in the
-  benchmark. The impact replay preserves the impulse timestamp, emission order, final
-  droplet positions and foam at 24, 60 and 120 Hz and across a 360 ms hitch.
-- Done when: bound the error between the displayed contact line, wet marks, foam and spray
-  during catch-up and across frames that complete no physics substep.
-- Related: std.prism.materials.018, std.prism.materials.030
+- Related: std.prism.materials.021
 
 ### std.prism.materials.032 — Calibrate ocean spectra and preserve distant wave detail
 
@@ -1486,13 +1468,14 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.039 — Keep large shallow-water fields resident on the GPU
 
 - Tags: #optim #memory #gpu #3d
-- Next: separate flux, wetness, curvature, half conversion, upload and waits in
-  [ShallowWaterTexture.update](../std/modules/prism/src/renderer/water/shallowwatertexture.swg).
+- Next: time flux and wet-mark evolution separately inside the solver on large fields.
   Compare dirty tile uploads with a resident compute solve. Define bounded queries
   for gameplay, immersion range and breaker tracking, and preserve the CPU fallback.
 - Evidence: two RGBA16F textures plus optional wetness cost 16 or 24 bytes per cell
   per full update. At 1,024² with wetness that is 24 MiB per update or 1,440 MiB/s
-  at 60 Hz, excluding driver copies.
+  at 60 Hz, excluding driver copies. The [water benchmark](../bench/render-benchmark/water/README.md)
+  separates CPU interpolation, state and half packing, curvature, wetness packing and device
+  writes, and records the logical upload size.
 - Done when: compare end-to-end p95, transfer volume, peak memory and query latency
   against the dense CPU and active tile paths. Avoid full-field readback per frame.
   Match depth, discharge, foam and wetness within recorded numerical tolerances through

@@ -31,7 +31,7 @@ impl ReversedCount
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: T))
-        where not ptr
+        #when not ptr
     {
         var item = .count
         for .count
@@ -45,7 +45,7 @@ impl ReversedCount
 // Returns a zero-allocation view that visits the indices of `count` in descending order.
 #[Swag.Inline]
 func reversed!{T}(count: T)->ReversedCount!{T}
-    where __isIntegerType(T)
+    #when __isIntegerType(T)
 {
     return {count: count}
 }
@@ -61,7 +61,7 @@ struct IterationRange!{T}
 // Returns a zero-allocation half-open interval `[lower, upper)` with integer bounds.
 #[Swag.Inline]
 func range!{T}(lower, upper: T)->IterationRange!{T}
-    where __isIntegerType(T)
+    #when __isIntegerType(T)
 {
     return {lower: lower, upper: upper}
 }
@@ -69,7 +69,7 @@ func range!{T}(lower, upper: T)->IterationRange!{T}
 // Returns a zero-allocation closed interval `[lower, upper]` with integer bounds.
 #[Swag.Inline]
 func rangeTo!{T}(lower, upper: T)->IterationRange!{T}
-    where __isIntegerType(T)
+    #when __isIntegerType(T)
 {
     return {lower: lower, upper: upper, inclusive: true}
 }
@@ -86,7 +86,7 @@ impl IterationRange
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: T))
-        where not ptr
+        #when not ptr
     {
         if .lower <= .upper
         {
@@ -118,7 +118,7 @@ impl ReversedRange
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: T))
-        where not ptr
+        #when not ptr
     {
         if .lower <= .upper and (.inclusive or .upper != .lower)
         {
@@ -186,7 +186,7 @@ impl ConstReversedSlice
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
-        where not ptr
+        #when not ptr
     {
         var scan = .values.buffer + .values.count
         for offset in .values.count
@@ -234,7 +234,7 @@ impl Pairs
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(left, right, index: u64))
-        where not ptr
+        #when not ptr
     {
         let count = .values.count
         if count < 2
@@ -278,7 +278,7 @@ impl ReversedCString
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: u8, index: u64))
-        where not ptr
+        #when not ptr
     {
         let count = .value.count
         for offset in count

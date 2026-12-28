@@ -241,17 +241,17 @@ func readWaterFixture(fixture: string)->*WaterFixture fail
     return try decoder.readAll!{WaterFixture}(bytes.toSlice())
 }
 
-func localWaterElevation(water: *const ShallowWater, grid: ShallowWaterDesc, world: Vector2)->f32 fail
+func localWaterElevation(water: *const ShallowWater, grid: ShallowWaterDesc, world: Vector2, interpolated: bool)->f32 fail
 {
     let uv = (world - grid.origin) / grid.cellSize - Vector2{0.5, 0.5}
     let x0 = cast(u32, Math.clamp(Math.floor(uv.x), 0, cast(f32, grid.width - 1)))
     let z0 = cast(u32, Math.clamp(Math.floor(uv.y), 0, cast(f32, grid.height - 1)))
     let x1 = Math.min(x0 + 1, grid.width - 1)
     let z1 = Math.min(z0 + 1, grid.height - 1)
-    let a  = try water.sample(x0, z0)
-    let b  = try water.sample(x1, z0)
-    let c  = try water.sample(x0, z1)
-    let d  = try water.sample(x1, z1)
+    let a  = interpolated ? (try water.sampleInterpolated(x0, z0)) : (try water.sample(x0, z0))
+    let b  = interpolated ? (try water.sampleInterpolated(x1, z0)) : (try water.sample(x1, z0))
+    let c  = interpolated ? (try water.sampleInterpolated(x0, z1)) : (try water.sample(x0, z1))
+    let d  = interpolated ? (try water.sampleInterpolated(x1, z1)) : (try water.sample(x1, z1))
     let x  = Math.clamp(uv.x - cast(f32, x0), 0, 1)
     let z  = Math.clamp(uv.y - cast(f32, z0), 0, 1)
     return Math.lerp(Math.lerp(a.elevation, b.elevation, x), Math.lerp(c.elevation, d.elevation, x), z)
@@ -335,11 +335,13 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
             }
 
             let showCrest = shot.closeBreaker and shot.name != "backwash"
+            var currentCrest: WaterBreaker
             if showCrest
             {
-                water[0].breaker = try simulation.breakingWave(basin.breaker)
+                currentCrest = try simulation.breakingWave(basin.breaker)
             }
 
+            var previousCrest = currentCrest
             var toward = Vector3{-0.57, 0.51, 0.64}
             switch shot.name
             {
@@ -368,6 +370,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
             var spray:        ParticleSystem
             var sprayEmitter: WaterSprayEmitter
             var splashSpawns: [128] ParticleSpawn
+            var displayedSprites: Array!{ParticleSprite}
             if sprayEnabled
             {
                 spray        = try ParticleSystem.create(768)
@@ -382,7 +385,9 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
             if measureOnly
             {
                 Console.println("water-frame-us shot frame solve texture-update spray record queue-wait frame-total")
+                Console.println("water-upload-us shot frame interpolation state curvature wetness device-write source-bytes")
                 Console.println(Format.toString("water-settings % % % %", shot.name, width, height, settings.samples))
+                Console.println(Format.toString("water-grid % % % %", shot.name, basin.grid.width, basin.grid.height, basin.grid.cellSize))
             }
 
             for frame in frames
@@ -394,6 +399,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                 var solveUs  = 0_u64
                 var uploadUs = 0_u64
                 var sprayUs  = 0_u64
+                var timing: ShallowWaterTextureTiming
                 if frame > 0
                 {
                     var clock: Time.Stopwatch
@@ -439,13 +445,22 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                             try simulation.entrainBreakerFoam(crest, seconds)
                             if showCrest
                             {
-                                water[0].breaker = crest
+                                previousCrest = currentCrest
+                                currentCrest  = crest
                             }
 
                             if sprayEnabled
                             {
                                 let began = clock.elapsedMicroseconds()
-                                try spray.advance(seconds, world.windSample(), 1.65, {0, -9.80665, 0})
+                                if physicsClock
+                                {
+                                    try spray.advanceInterpolated(seconds, world.windSample(), 1.65, {0, -9.80665, 0})
+                                }
+                                else
+                                {
+                                    try spray.advance(seconds, world.windSample(), 1.65, {0, -9.80665, 0})
+                                }
+
                                 let spawns = try sprayEmitter.spawn(ref simulation, crest, seconds, splashSpawns)
                                 for spawn in spawns
                                 {
@@ -465,7 +480,11 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                     if draw
                     {
                         let uploadStart = clock.elapsedMicroseconds()
-                        if physicsClock
+                        if measureOnly
+                        {
+                            timing = try texture.updateTimed(ref simulation, physicsClock)
+                        }
+                        else if physicsClock
                         {
                             try texture.updateInterpolated(ref simulation)
                         }
@@ -514,7 +533,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                     let seconds = cast(f32, frame) / cast(f32, CaptureRate)
                     let drift   = Math.smoothstep(0.0, 3.0, seconds)
                     let point   = Vector2{19.30 - 0.78 * drift, 5.85 + 0.62 * drift}
-                    let level   = try localWaterElevation(ref simulation, basin.grid, point)
+                    let level   = try localWaterElevation(ref simulation, basin.grid, point, physicsClock)
                     let height  = level + (0.008 + 0.014 * Math.cos(2.2 * seconds))
                     let eye     = Vector3{point.x, height, point.y}
                     camera.yaw      = Angle.fromDegrees(94 + 10 * drift)
@@ -524,10 +543,24 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
 
                 request[0].camera    = camera
                 request[0].waterTime = physicsClock ? simulation.displayTime() : simulation.time()
+                let fraction = physicsClock ? simulation.displayFraction() : 1.0_f64
+                if showCrest
+                {
+                    water[0].breaker = physicsClock ? (try WaterBreaker.interpolate(previousCrest, currentCrest, fraction)) : currentCrest
+                }
+
                 var frameViews = request
                 if sprayEnabled
                 {
-                    frameViews[0].particles = spray.sprites()
+                    if physicsClock
+                    {
+                        try spray.sampleSprites(fraction, ref displayedSprites)
+                        frameViews[0].particles = displayedSprites.toSlice()
+                    }
+                    else
+                    {
+                        frameViews[0].particles = spray.sprites()
+                    }
                 }
 
                 let beginRecord = frameClock.elapsedMicroseconds()
@@ -540,6 +573,13 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                     Console.println(Format.toString("water-frame-us % % % % % % % %", shot.name, frame,
                                                     solveUs, uploadUs, sprayUs, recorded - beginRecord,
                                                     completed - recorded, completed))
+                    if frame > 0
+                    {
+                        Console.println(Format.toString("water-upload-us % % % % % % % %", shot.name, frame,
+                                                        timing.interpolationUs, timing.stateUs, timing.curvatureUs,
+                                                        timing.wetnessUs, timing.uploadUs, timing.uploadBytes))
+                    }
+
                     if let stats = renderer.frameStats(view) where stats.gpuTimed
                     {
                         Console.println(Format.toString("water-completed-ms % % % % % % %", stats.frameIndex,
@@ -565,7 +605,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                                                     simulation.time(), request[0].waterTime, simulation.queuedTime()))
                     if sprayEnabled
                     {
-                        Console.println(Format.toString("water-spray emitted % live %", emitted, spray.sprites().count))
+                        Console.println(Format.toString("water-spray emitted % live % displayed %", emitted, spray.sprites().count, frameViews[0].particles.count))
                     }
                 }
 

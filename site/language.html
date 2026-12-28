@@ -128,7 +128,7 @@
 <ul>
 <li><a href="#_009_001_functions_swg">Functions</a></li>
 <li><a href="#_009_002_structs_swg">Structs</a></li>
-<li><a href="#_009_003_where_constraints_swg">Where Constraints</a></li>
+<li><a href="#_009_003_constraints_swg">Constraints</a></li>
 <li><a href="#_009_004_erased_parameters_swg">Erased Parameters</a></li>
 </ul>
 </li>
@@ -2415,7 +2415,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">assume</span> <span class="SKwd">cast</span> (<span class="STpe">s32</span>, boxed) == <span class="SNum">42</span>)
 }</span></div>
 <h4 id="_003_007_cast_swg_Compile-Time_Compatibility">Compile-Time Compatibility</h4>
-<p><span class="code-inline">Source is Target</span> tests whether <span class="code-inline">Source</span> exposes a view of type <span class="code-inline">Target</span> and returns a boolean. This relation also works in generic <span class="code-inline">where</span> constraints. Exact type equality remains <span class="code-inline">Source == Target</span>.</p>
+<p><span class="code-inline">Source is Target</span> tests whether <span class="code-inline">Source</span> exposes a view of type <span class="code-inline">Target</span> and returns a boolean. This relation also works in generic <span class="code-inline">#when</span> constraints. Exact type equality remains <span class="code-inline">Source == Target</span>.</p>
 <p>Write <span class="code-inline">where Source is Target</span> for a generic compatibility constraint. The same relation applies when the source is a <span class="code-inline">typeinfo</span> value evaluated at runtime. Numeric widening does not establish type compatibility: <span class="code-inline">s32</span> and <span class="code-inline">s64</span> are different dynamic types. Non-strict aliases are transparent; strict aliases and enumerations retain their identity.</p>
 <div class="code-block"><span class="SCde"><span class="SCmp">#assert</span>(<span class="SCst">Counter</span> <span class="SLgc">is</span> <span class="SCst">ICount</span>)
 <span class="SCmp">#assert</span>(<span class="SLgc">not</span> (<span class="STpe">s32</span> <span class="SLgc">is</span> <span class="SCst">ICount</span>))
@@ -2471,6 +2471,24 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">let</span> values: [<span class="SNum">2</span>] <span class="STpe">u16</span> = [<span class="SKwd">cast</span>(<span class="STpe">u16</span>, count), <span class="SKwd">cast</span>(<span class="STpe">u16</span>, count)]
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(field.value == <span class="SNum">42</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values == [<span class="SNum">42_</span><span class="STpe">u16</span>, <span class="SNum">42_</span><span class="STpe">u16</span>])
+}</span></div>
+<h4 id="_003_007_cast_swg_Casts_Between_Structures">Casts Between Structures</h4>
+<p>Two declared structures are two types, even when their fields are the same: a place is not a speed, and the number of a texture is not the one of a buffer. When their fields have the same types at the same places, <span class="code-inline">cast</span> copies one into the other.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">CastPlace</span> { x, y: <span class="STpe">f32</span> }
+<span class="SKwd">struct</span> <span class="SCst">CastSpeed</span> { x, y: <span class="STpe">f32</span> }
+
+<span class="SFct">#test</span>
+{
+    <span class="SKwd">let</span> speed = <span class="SCst">CastSpeed</span>{<span class="SNum">1</span>, <span class="SNum">2</span>}
+    <span class="SKwd">let</span> place = <span class="SKwd">cast</span>(<span class="SCst">CastPlace</span>, speed)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(place.x == <span class="SNum">1</span> <span class="SLgc">and</span> place.y == <span class="SNum">2</span>)
+}</span></div>
+<p>A literal and a structure without a name have no meaning of their own, so they need no cast.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">let</span> place: <span class="SCst">CastPlace</span>   = {x: <span class="SNum">1</span>, y: <span class="SNum">2</span>}
+    <span class="SKwd">let</span> pair:  {x, y: <span class="STpe">f32</span>} = place
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pair.x == <span class="SNum">1</span> <span class="SLgc">and</span> pair.y == <span class="SNum">2</span>)
 }</span></div>
 <h3 id="_003_007_cast_swg_Bit_Cast">Bit Cast</h3>
 <p>The <span class="code-inline">#bit</span> cast mode performs a <b>bit-level reinterpretation</b> of a value’s type without altering its underlying bit pattern. Source and destination types must have the same size.</p>
@@ -6818,7 +6836,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmt">// Binary operation. 'op' is the 'Swag.Operator' member the compiler asks for:</span>
     <span class="SCmt">// Add, Sub, Mul, Div, Mod, BitOr, BitAnd, BitXor, Shl, Shr</span>
     <span class="SKwd">func</span> opBinary!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(<span class="STpe">me</span>, other: <span class="SCst">OneType</span>)-&gt;<span class="SCst">Struct</span>
-        <span class="SLgc">where</span> op == .<span class="SCst">Add</span> <span class="SLgc">or</span> op == .<span class="SCst">Sub</span>
+        <span class="SCmp">#when</span> op == .<span class="SCst">Add</span> <span class="SLgc">or</span> op == .<span class="SCst">Sub</span>
     {
         <span class="SCmp">#static</span> <span class="SLgc">switch</span> op
         {
@@ -7023,7 +7041,7 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Macro]</span>
     <span class="SKwd">mtd</span> <span class="SKwd">const</span> opVisit!{ptr: <span class="STpe">bool</span>}(stmt: <span class="SItr">#code</span>(item: <span class="STpe">s32</span>, doubled: <span class="STpe">s32</span>, index: <span class="STpe">u64</span>))
-        <span class="SLgc">where</span> <span class="SLgc">not</span> ptr
+        <span class="SCmp">#when</span> <span class="SLgc">not</span> ptr
     {
         <span class="SLgc">for</span> index <span class="SLgc">in</span> <span class="SNum">3</span>
         {
@@ -7074,7 +7092,7 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Macro]</span>
     <span class="SKwd">mtd</span> <span class="SKwd">const</span> opVisit!{ptr: <span class="STpe">bool</span>}(stmt: <span class="SItr">#code</span>(item: <span class="STpe">s32</span>, index: <span class="STpe">u64</span>))
-        <span class="SLgc">where</span> <span class="SLgc">not</span> ptr
+        <span class="SCmp">#when</span> <span class="SLgc">not</span> ptr
     {
         <span class="SCmp">#inject</span>(stmt, item = <span class="STpe">me</span>.source.z, index = <span class="SNum">2_</span><span class="STpe">u64</span>)
         <span class="SCmp">#inject</span>(stmt, item = <span class="STpe">me</span>.source.y, index = <span class="SNum">1_</span><span class="STpe">u64</span>)
@@ -8567,7 +8585,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>After <span class="code-inline">where</span>, a function can also say what a call does that its types do not show: what its result refers to, what it keeps, what it ends, which locks it takes. A clause is read by the compiler, which refuses a name that does not exist, and it is part of the interface of the module.</p>
 <div class="blockquote blockquote-warning">
 <div class="blockquote-title-block"><span class="blockquote-title">Warning</span></div>
-<p>The compiler checks <span class="code-inline">holds</span>, <span class="code-inline">lends</span>, <span class="code-inline">locks</span>, <span class="code-inline">waits</span> and <span class="code-inline">never</span> in a file with <span class="code-inline">Swag.StrictSafety</span>. It does not check the other clauses yet. They are written now for the checks that come later.</p>
+<p>The compiler compares the clauses with the body in a file with <span class="code-inline">Swag.StrictSafety</span> only. In another file, a clause can say less than what the body does, and nothing reports it.</p>
 </div>
 <p>A clause never takes part in overload resolution, unlike a condition. A function can have both, each one after its own <span class="code-inline">where</span>.</p>
 <h3 id="_007_009_clauses_swg_Views">Views</h3>
@@ -8579,17 +8597,52 @@ swc test -w path/to/workspace -m messages</span></div>
 <tbody>
 <tr><td><span class="code-inline">result from a or b</span></td><td>The result refers to what <span class="code-inline">a</span> or <span class="code-inline">b</span> refers to</td></tr>
 <tr><td><span class="code-inline">result from nothing</span></td><td>The result refers to nothing that the caller gave</td></tr>
-<tr><td><span class="code-inline">.first keeps value</span></td><td>After the call, <span class="code-inline">.first</span> refers to what <span class="code-inline">value</span> refers to</td></tr>
+<tr><td><span class="code-inline">result keeps value</span></td><td>The result is a new object, which refers to <span class="code-inline">value</span></td></tr>
+<tr><td><span class="code-inline">result keeps value.next</span></td><td>The same, for the object that the field <span class="code-inline">next</span> shows, or for what it owns</td></tr>
+<tr><td><span class="code-inline">.first keeps value</span></td><td>After the call, <span class="code-inline">.first</span> refers to the object <span class="code-inline">value</span>, or to something that it owns</td></tr>
+<tr><td><span class="code-inline">.first keeps value.next</span></td><td>The same, for the object that the field <span class="code-inline">next</span> shows</td></tr>
 <tr><td><span class="code-inline">ends .items</span></td><td>The call can release <span class="code-inline">.items</span>, or move it</td></tr>
 <tr><td><span class="code-inline">ends any Pool</span>, <span class="code-inline">ends any Pool.items</span></td><td>The same, for any object of this type</td></tr>
+<tr><td><span class="code-inline">ends released</span></td><td>The same, for each clause of the group <span class="code-inline">released</span></td></tr>
 <tr><td><span class="code-inline">ends tls</span></td><td>The call can run other code of this thread, which changes its <span class="code-inline">tls</span> variables</td></tr>
+<tr><td><span class="code-inline">.items apart from other</span></td><td>What the call ends of <span class="code-inline">.items</span> is not shown by <span class="code-inline">other</span>, nor by what it leads to</td></tr>
 <tr><td><span class="code-inline">drops T</span></td><td>The call can end a value of type <span class="code-inline">T</span></td></tr>
 </tbody>
 </table>
+<p>A call cannot give a text, a slice or a value moved with <span class="code-inline">#move</span> that is in what <span class="code-inline">ends any</span> names: the function takes these as apart.</p>
+<p>A clause <span class="code-inline">keeps</span> names what is kept, and not what this leads to. When the object has nothing of the type that is kept, by itself or in what it owns, the clause means what the object shows: a pair of views has no text of its own, so <span class="code-inline">line keeps pair</span> is about the texts that the pair shows. In a generic function, <span class="code-inline">keeps value</span> with a <span class="code-inline">value</span> of type <span class="code-inline">*T</span> means both, since the signature cannot name the fields of <span class="code-inline">T</span>.</p>
+<p><span class="code-inline">result keeps</span> names one object in each clause: this object itself, and not what it owns or shows, which has its own name. A function that returns a new object or one that <span class="code-inline">value</span> has says both <span class="code-inline">result from value</span> and <span class="code-inline">result keeps value</span>.</p>
+<p><span class="code-inline">apart from</span> goes with a clause <span class="code-inline">ends</span> for the same place or for the one that has it, and names one parameter or several, as in <span class="code-inline">.items apart from first, second</span>. In a file with <span class="code-inline">Swag.StrictSafety</span>, the function keeps its views of these parameters after the end, and each call proves that they are apart. Without the clause, the function loses its views of any other parameter of a type that can lead there.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Pool</span>
 {
     items: <span class="SKwd">maybe</span> [..] <span class="SKwd">const</span> <span class="STpe">s32</span>
     first: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="STpe">s32</span>
+}
+
+<span class="SKwd">struct</span> <span class="SCst">Step</span>
+{
+    next: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst">Step</span>
+    rank: <span class="STpe">s32</span>
+}
+
+<span class="SKwd">struct</span> <span class="SCst">Path</span>
+{
+    current: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst">Step</span>
+}
+
+<span class="SKwd">impl</span> <span class="SCst">Path</span>
+{
+    <span class="SKwd">mtd</span> <span class="SFct">start</span>(step: *<span class="SKwd">const</span> <span class="SCst">Step</span>)
+        <span class="SLgc">where</span> .current keeps step
+    {
+        .current = step
+    }
+
+    <span class="SKwd">mtd</span> <span class="SFct">startAfter</span>(step: *<span class="SKwd">const</span> <span class="SCst">Step</span>)
+        <span class="SLgc">where</span> .current keeps step.next
+    {
+        .current = step.next
+    }
 }
 
 <span class="SKwd">impl</span> <span class="SCst">Pool</span>
@@ -8607,6 +8660,53 @@ swc test -w path/to/workspace -m messages</span></div>
         .items = <span class="SKwd">null</span>
         .first = <span class="SKwd">null</span>
     }
+
+    <span class="SCmt">// Replaces the items, and returns the value that the caller still has.</span>
+    <span class="SKwd">mtd</span> <span class="SFct">replace</span>(items: [..] <span class="SKwd">const</span> <span class="STpe">s32</span>, kept: *<span class="SKwd">const</span> <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span>
+        <span class="SLgc">where</span> .items keeps items
+        <span class="SLgc">where</span> ends .items
+        <span class="SLgc">where</span> .items apart from kept
+    {
+        .items = items
+        <span class="SLgc">return</span> <span class="SKwd">deref</span> kept
+    }
+}
+
+<span class="SCmt">// All that a round of the program releases.</span>
+<span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">EndsGroup]</span>
+<span class="SKwd">func</span> <span class="SFct">released</span>()
+    <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst">Pool</span>.first
+    <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst">Counter</span>
+{}
+
+<span class="SKwd">struct</span> <span class="SCst">Counter</span>
+{
+    value: <span class="STpe">s32</span>
+}
+
+<span class="SKwd">func</span> <span class="SFct">runRound</span>(pool: *<span class="SCst">Pool</span>, counter: *<span class="SCst">Counter</span>)
+    <span class="SLgc">where</span> ends released
+{
+    pool.first    = <span class="SKwd">null</span>
+    counter.value = <span class="SNum">0</span>
+}
+
+<span class="SKwd">struct</span> <span class="SCst">Walker</span>
+{
+    step:  <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst">Step</span>
+    total: <span class="STpe">s32</span>
+}
+
+<span class="SCmt">// The walker is new, and shows the step.</span>
+<span class="SKwd">func</span> <span class="SFct">makeWalker</span>(step: *<span class="SKwd">const</span> <span class="SCst">Step</span>)-&gt;*<span class="SCst">Walker</span>
+    <span class="SLgc">where</span> result keeps step
+{
+    <span class="SKwd">let</span> allocator = <span class="SKwd">unwrap</span> <span class="SNsp">Swag</span>.<span class="SFct">getContext</span>().allocator
+    <span class="SKwd">var</span> request   = <span class="SNsp">Swag</span>.<span class="SCst">AllocatorRequest</span>{size: <span class="SItr">#sizeof</span>(<span class="SCst">Walker</span>)}
+    allocator.<span class="SFct">alloc</span>(<span class="SKwd">ref</span> request)
+    <span class="SKwd">let</span> walker = <span class="SKwd">cast</span>(*<span class="SCst">Walker</span>, <span class="SKwd">unwrap</span> request.address)
+    <span class="SKwd">deref</span> walker = {step: step}
+    <span class="SLgc">return</span> walker
 }
 
 <span class="SKwd">func</span> <span class="SFct">longest</span>(a, b: <span class="STpe">string</span>)-&gt;<span class="STpe">string</span>
@@ -8625,6 +8725,22 @@ swc test -w path/to/workspace -m messages</span></div>
     pool.<span class="SFct">clear</span>()
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pool.first == <span class="SKwd">null</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">longest</span>(<span class="SStr">"one"</span>, <span class="SStr">"three"</span>) == <span class="SStr">"three"</span>)
+
+    <span class="SKwd">let</span> numbers = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>]
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pool.<span class="SFct">replace</span>(numbers, <span class="SKwd">ref</span> <span class="SCst">Answer</span>) == <span class="SNum">42</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pool.items != <span class="SKwd">null</span> <span class="SLgc">and</span> pool.items.count == <span class="SNum">3</span>)
+
+    <span class="SKwd">let</span> last  = <span class="SCst">Step</span>{rank: <span class="SNum">2</span>}
+    <span class="SKwd">let</span> first = <span class="SCst">Step</span>{next: <span class="SKwd">ref</span> last, rank: <span class="SNum">1</span>}
+    <span class="SKwd">var</span> path: <span class="SCst">Path</span>
+    path.<span class="SFct">start</span>(<span class="SKwd">ref</span> first)
+    path.<span class="SFct">startAfter</span>(<span class="SKwd">ref</span> first)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(path.current != <span class="SKwd">null</span> <span class="SLgc">and</span> path.current.rank == <span class="SNum">2</span>)
+
+    <span class="SKwd">let</span> walker = <span class="SFct">makeWalker</span>(<span class="SKwd">ref</span> last)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(walker.step != <span class="SKwd">null</span> <span class="SLgc">and</span> walker.step.rank == <span class="SNum">2</span>)
+    <span class="SKwd">var</span> request = <span class="SNsp">Swag</span>.<span class="SCst">AllocatorRequest</span>{address: walker, size: <span class="SItr">#sizeof</span>(<span class="SCst">Walker</span>)}
+    (<span class="SKwd">unwrap</span> <span class="SNsp">Swag</span>.<span class="SFct">getContext</span>().allocator).<span class="SFct">free</span>(<span class="SKwd">ref</span> request)
 }</span></div>
 <h3 id="_007_009_clauses_swg_Locks_and_Threads">Locks and Threads</h3>
 <table class="table-markdown">
@@ -8639,9 +8755,14 @@ swc test -w path/to/workspace -m messages</span></div>
 <tr><td><span class="code-inline">on Main</span></td><td>The function runs on this executor</td></tr>
 <tr><td><span class="code-inline">lends value to group</span></td><td>The call leaves <span class="code-inline">value</span> to a task of <span class="code-inline">group</span></td></tr>
 <tr><td><span class="code-inline">lends value</span></td><td>The call lends <span class="code-inline">value</span> to its own tasks, until its end</td></tr>
+<tr><td><span class="code-inline">lends work</span>, for a closure</td><td>Several tasks can run <span class="code-inline">work</span> before the call returns</td></tr>
+<tr><td><span class="code-inline">lends work to group</span>, for a closure</td><td>One task of <span class="code-inline">group</span> runs <span class="code-inline">work</span></td></tr>
 </tbody>
 </table>
 <p>In a file with <span class="code-inline">Swag.StrictSafety</span>, a public function without <span class="code-inline">locks</span> nor <span class="code-inline">never locks</span> can take any lock, so that nobody calls it with a lock held. Who calls a function with <span class="code-inline">waits</span> has no lock either, and says <span class="code-inline">waits</span> too.</p>
+<p>A closure given to a function with <span class="code-inline">lends work</span> is checked in such a file as the body of a 'parallel for': it reads what it captured, and writes only atomic values and its own variables.</p>
+<h3 id="_007_009_clauses_swg_Groups">Groups</h3>
+<p>A list of clauses <span class="code-inline">ends any</span> that many functions share can have one name: a function with <span class="code-inline">Swag.EndsGroup</span>, no parameter, no result and an empty body. <span class="code-inline">ends</span> followed by this name says each clause of the group, for the function and for its callers. A group only has clauses <span class="code-inline">ends any</span>, and <span class="code-inline">ends</span> with another group. No code can call it nor take its address. A parameter with the same name goes first in a clause.</p>
 <h3 id="_007_009_clauses_swg_Effects">Effects</h3>
 <p><span class="code-inline">never</span> promises that a call does not do something: <span class="code-inline">panics</span>, <span class="code-inline">allocates</span>, <span class="code-inline">locks</span>, <span class="code-inline">waits</span>, <span class="code-inline">recurses</span>, <span class="code-inline">varies</span> (give another result for the same arguments), <span class="code-inline">writes</span> (change something that the caller can see), or <span class="code-inline">touches</span> followed by <span class="code-inline">disk</span>, <span class="code-inline">network</span> or <span class="code-inline">process</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">half</span>(value: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span>
@@ -8657,11 +8778,11 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">half</span>(<span class="SNum">8</span>) == <span class="SNum">4</span>)
 }</span></div>
 <h3 id="_007_009_clauses_swg_Conditions_on_the_Arguments">Conditions on the Arguments</h3>
-<p>A condition after <span class="code-inline">where</span> can use the parameters of the function. Each call tests it once the arguments are computed, and stops the program when it does not hold. No configuration removes this test.</p>
+<p>A condition after <span class="code-inline">#when</span> can use the parameters of the function. Each call tests it once the arguments are computed, and stops the program when it does not hold. No configuration removes this test.</p>
 <p>In a file with <span class="code-inline">Swag.StrictSafety</span>, the compiler has to prove the condition in place of testing it: from the tests, the loops and the conditions that come before the call. A call that nothing proves is an error, so that the condition costs nothing when the program runs. What a test says of a value in memory is forgotten at each write that can reach it, and at each call that does not say <span class="code-inline">never writes</span>.</p>
 <p>Such a function has no address and cannot implement a method of an interface, since a call through one of these does not show the condition. The end and the copies of a value cannot have a condition either.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">ratio</span>(value, by: <span class="STpe">u32</span>)-&gt;<span class="STpe">u32</span>
-    <span class="SLgc">where</span> by != <span class="SNum">0</span>
+    <span class="SCmp">#when</span> by != <span class="SNum">0</span>
 {
     <span class="SLgc">return</span> value / by
 }
@@ -8675,7 +8796,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_007_009_clauses_swg_The_Words_Stay_Free">The Words Stay Free</h3>
 <p>The words of a clause mean something at this place only. They are ordinary names anywhere else, in a condition too.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> sum!{ends: <span class="STpe">s32</span>}(result, keeps: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span>
-    <span class="SLgc">where</span> ends &gt; <span class="SNum">0</span>
+    <span class="SCmp">#when</span> ends &gt; <span class="SNum">0</span>
 {
     <span class="SLgc">return</span> result + keeps + ends
 }
@@ -9171,7 +9292,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(visited.<span class="SFct">loadRelaxed</span>() == <span class="SNum">16</span>)
 }</span></div>
 <h2 id="_009_000_generics_swg">Generics</h2>
-<p>Generics accept types and compile-time values. Swag specializes a generic when it is used, then applies <span class="code-inline">where</span> constraints to decide whether the candidate is valid. Prefer constraints that describe required capabilities rather than testing a concrete type name.</p>
+<p>Generics accept types and compile-time values. Swag specializes a generic when it is used, then applies <span class="code-inline">#when</span> constraints to decide whether the candidate is valid. Prefer constraints that describe required capabilities rather than testing a concrete type name.</p>
 <p>A declaration lists its generic parameters in braces after <span class="code-inline">!</span>, right after its name: <span class="code-inline">func classify!{T}(value: T)</span>, <span class="code-inline">struct Box!{T}</span>, <span class="code-inline">mtd start!{T}(...)</span>. A use spells the explicit generic arguments with the same delimiter, as in <span class="code-inline">readValue!{ConstantValue}(ref value)</span>. The delimiter keeps type and value arguments visually separate from character literals; numeric literal suffixes use <span class="code-inline">_</span>, as in <span class="code-inline">42_u32</span>.</p>
 <p>Inside the list, a bare name such as <span class="code-inline">T</span> declares a type parameter and <span class="code-inline">Name: Type</span> declares a compile-time value parameter. <span class="code-inline">= default</span> supplies a default, and <span class="code-inline">T is Bound</span> declares an erased type parameter. A list cannot carry a <span class="code-inline">var</span> or <span class="code-inline">const</span> marker, and a parenthesised list between the keyword and the name is rejected: it also reads like the parameters of an anonymous function.</p>
 <p>The declarations that take a generic list are <span class="code-inline">func</span>, <span class="code-inline">mtd</span>, <span class="code-inline">struct</span>, <span class="code-inline">union</span>, and <span class="code-inline">interface</span>.</p>
@@ -9221,7 +9342,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_009_001_functions_swg_Compile-Time_Value_Parameters">Compile-Time Value Parameters</h3>
 <p>Value parameters can shape types and declarations. They are constants inside the specialization.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> genericRepeat!{<span class="SCst">T</span>, <span class="SCst">Count</span>: <span class="STpe">s32</span>}(value: <span class="SCst">T</span>)-&gt;[<span class="SCst">Count</span>] <span class="SCst">T</span>
-    <span class="SLgc">where</span> <span class="SCst">Count</span> &gt;= <span class="SNum">0</span>
+    <span class="SCmp">#when</span> <span class="SCst">Count</span> &gt;= <span class="SNum">0</span>
 {
     <span class="SKwd">var</span> result: [<span class="SCst">Count</span>] <span class="SCst">T</span>
     <span class="SLgc">for</span> index <span class="SLgc">in</span> <span class="SCst">Count</span>
@@ -9249,7 +9370,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(bytes) == <span class="SItr">#type</span> [<span class="SNum">4</span>] <span class="STpe">u8</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(bytes[<span class="SNum">3</span>] == <span class="SNum">0xA5</span>)
 }</span></div>
-<p>A specialization is compiled when used. Its body must be valid for the selected arguments; use <span class="code-inline">where</span> constraints to exclude unsupported candidates with a clear overload contract.</p>
+<p>A specialization is compiled when used. Its body must be valid for the selected arguments; use <span class="code-inline">#when</span> constraints to exclude unsupported candidates with a clear overload contract.</p>
 <h3 id="_009_002_structs_swg">Structs</h3>
 <h3 id="_009_002_structs_swg_Generic_Structs">Generic Structs</h3>
 <p>A generic struct lists its parameters the same way a generic function does, in braces after <span class="code-inline">!</span> right after the struct name. Each specialization is a distinct type with its own layout.</p>
@@ -9272,7 +9393,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_009_002_structs_swg_Type_and_Value_Parameters">Type and Value Parameters</h3>
 <p>Compile-time values can determine field types and array dimensions.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">GenericBuffer</span>!{<span class="SCst">T</span>, <span class="SCst">Count</span>: <span class="STpe">s32</span>}
-    <span class="SLgc">where</span> <span class="SCst">Count</span> &gt; <span class="SNum">0</span>
+    <span class="SCmp">#when</span> <span class="SCst">Count</span> &gt; <span class="SNum">0</span>
 {
     values: [<span class="SCst">Count</span>] <span class="SCst">T</span>
 }
@@ -9323,24 +9444,24 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(defaultCounter.value) == <span class="STpe">s32</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(wideCounter.value) == <span class="STpe">u64</span>)
 }</span></div>
-<h3 id="_009_003_where_constraints_swg">Where Constraints</h3>
-<h3 id="_009_003_where_constraints_swg_Generic__where__Constraints">Generic <span class="code-inline">where</span> Constraints</h3>
-<p>The <span class="code-inline">where</span> clause constrains generic functions and generic structs. It is evaluated at compile time from generic parameters and other constant data.</p>
-<p>For functions, a failing <span class="code-inline">where</span> removes that specialization from overload resolution. For generic structs, a failing <span class="code-inline">where</span> prevents the instantiation entirely because structs do not participate in overload selection.</p>
+<h3 id="_009_003_constraints_swg">Constraints</h3>
+<h3 id="_009_003_constraints_swg_Generic_Constraints">Generic Constraints</h3>
+<p>The <span class="code-inline">#when</span> clause constrains generic functions and generic structs. It is evaluated at compile time from generic parameters and other constant data.</p>
+<p>For functions, a failing <span class="code-inline">#when</span> removes that specialization from overload resolution. For generic structs, a failing <span class="code-inline">#when</span> prevents the instantiation entirely because structs do not participate in overload selection.</p>
 <p>A condition that uses the arguments of a function chooses nothing: each call tests it.</p>
-<p>After <span class="code-inline">where</span>, a function can also have a signature clause, which says what a call does and chooses nothing: see the chapter about functions.</p>
-<h3 id="_009_003_where_constraints_swg_Function_Specialization">Function Specialization</h3>
-<p>Different overloads can share the same generic signature and still be selected by different <span class="code-inline">where</span> clauses.</p>
+<p><span class="code-inline">where</span> introduces a signature clause, which describes what a call does.</p>
+<h3 id="_009_003_constraints_swg_Function_Specialization">Function Specialization</h3>
+<p>Different overloads can share the same generic signature and still be selected by different <span class="code-inline">#when</span> constraints.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">func</span> classify!{<span class="SCst">T</span>}(value: <span class="SCst">T</span>)-&gt;<span class="STpe">u8</span>
-        <span class="SLgc">where</span> <span class="SCst">T</span> == <span class="STpe">s32</span> <span class="SLgc">or</span> <span class="SCst">T</span> == <span class="STpe">s64</span>
+        <span class="SCmp">#when</span> <span class="SCst">T</span> == <span class="STpe">s32</span> <span class="SLgc">or</span> <span class="SCst">T</span> == <span class="STpe">s64</span>
     {
         <span class="SLgc">return</span> <span class="SNum">1</span>
     }
 
     <span class="SKwd">func</span> classify!{<span class="SCst">T</span>}(value: <span class="SCst">T</span>)-&gt;<span class="STpe">u8</span>
-        <span class="SLgc">where</span> <span class="SCst">T</span> == <span class="STpe">f32</span> <span class="SLgc">or</span> <span class="SCst">T</span> == <span class="STpe">f64</span>
+        <span class="SCmp">#when</span> <span class="SCst">T</span> == <span class="STpe">f32</span> <span class="SLgc">or</span> <span class="SCst">T</span> == <span class="STpe">f64</span>
     {
         <span class="SLgc">return</span> <span class="SNum">2</span>
     }
@@ -9348,12 +9469,12 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">classify</span>(<span class="SNum">1_</span><span class="STpe">s32</span>) == <span class="SNum">1</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">classify</span>(<span class="SNum">1.5_</span><span class="STpe">f32</span>) == <span class="SNum">2</span>)
 }</span></div>
-<h3 id="_009_003_where_constraints_swg_Interface_Requirements">Interface Requirements</h3>
-<p>An interface requirement uses the same compatibility test as a value: <span class="code-inline">where T is IValue</span>. When the operand denotes a type, the compiler checks whether that type can be viewed through the requested contract. The result is a compile-time boolean. This does not construct an object or perform a runtime check.</p>
+<h3 id="_009_003_constraints_swg_Interface_Requirements">Interface Requirements</h3>
+<p>An interface requirement uses the same compatibility test as a value: <span class="code-inline">#when T is IValue</span>. When the operand denotes a type, the compiler checks whether that type can be viewed through the requested contract. The result is a compile-time boolean. This does not construct an object or perform a runtime check.</p>
 <p>A struct satisfies the interface contract when it implements that interface, directly or through a <span class="code-inline">using</span> field. An interface satisfies its own contract.</p>
-<p>The bound participates in overload selection just like other <span class="code-inline">where</span> clauses. Combine requirements with <span class="code-inline">and</span>, or write one <span class="code-inline">where</span> per interface.</p>
+<p>The bound participates in overload selection just like other <span class="code-inline">#when</span> constraints. Combine requirements with <span class="code-inline">and</span>, or write one <span class="code-inline">#when</span> per interface.</p>
 <p>Borrow the concrete argument through the required interface to call its operations. The body is checked for each concrete specialization; the bound does not make the generic parameter an interface type or check the body independently of instantiation.</p>
-<p>A type that does not implement <span class="code-inline">IValue</span> is rejected at the call. The diagnostic names the function, its generic arguments, and the failed <span class="code-inline">where T is IValue</span> declaration. For exact type equality, use <span class="code-inline">T == U</span>.</p>
+<p>A type that does not implement <span class="code-inline">IValue</span> is rejected at the call. The diagnostic names the function, its generic arguments, and the failed <span class="code-inline">#when T is IValue</span> declaration. For exact type equality, use <span class="code-inline">T == U</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">interface</span> <span class="SCst">IValue</span>
 {
     <span class="SKwd">mtd</span> <span class="SFct">value</span>()-&gt;<span class="STpe">s32</span>
@@ -9367,7 +9488,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }
 
 <span class="SKwd">func</span> readValue!{<span class="SCst">T</span>}(value: *<span class="SCst">T</span>)-&gt;<span class="STpe">s32</span>
-    <span class="SLgc">where</span> <span class="SCst">T</span> <span class="SLgc">is</span> <span class="SCst">IValue</span>
+    <span class="SCmp">#when</span> <span class="SCst">T</span> <span class="SLgc">is</span> <span class="SCst">IValue</span>
 {
     <span class="SKwd">let</span> view = <span class="SKwd">cast</span>(<span class="SCst">IValue</span>, value)
     <span class="SLgc">return</span> view.<span class="SFct">value</span>()
@@ -9379,12 +9500,12 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">readValue</span>(<span class="SKwd">ref</span> value) == <span class="SNum">42</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(readValue!{<span class="SCst">ConstantValue</span>}(<span class="SKwd">ref</span> value) == <span class="SNum">42</span>)
 }</span></div>
-<h3 id="_009_003_where_constraints_swg_Block-based_Constraints">Block-based Constraints</h3>
-<p><span class="code-inline">where</span> can also be a block returning a compile-time <span class="code-inline">bool</span>. This is useful when the constraint is clearer as ordinary control flow.</p>
+<h3 id="_009_003_constraints_swg_Block-based_Constraints">Block-based Constraints</h3>
+<p><span class="code-inline">#when</span> can also be a block returning a compile-time <span class="code-inline">bool</span>. This is useful when the constraint is clearer as ordinary control flow.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">func</span> sameTypePair!{<span class="SCst">T</span>, <span class="SCst">U</span> = <span class="SCst">T</span>}(left: <span class="SCst">T</span>, right: <span class="SCst">U</span>)-&gt;<span class="SCst">U</span>
-        <span class="SLgc">where</span>
+        <span class="SCmp">#when</span>
         {
             <span class="SLgc">if</span> <span class="SCst">T</span> == <span class="SCst">U</span>
             {
@@ -9400,21 +9521,21 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">sameTypePair</span>(<span class="SNum">10_</span><span class="STpe">s32</span>, <span class="SNum">20_</span><span class="STpe">s32</span>) == <span class="SNum">20</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(sameTypePair!{<span class="STpe">f64</span>}(<span class="SNum">1.0_</span><span class="STpe">f64</span>, <span class="SNum">2.0_</span><span class="STpe">f64</span>) == <span class="SNum">2.0_</span><span class="STpe">f64</span>)
 }</span></div>
-<h3 id="_009_003_where_constraints_swg_Generic_Struct_Constraints">Generic Struct Constraints</h3>
+<h3 id="_009_003_constraints_swg_Generic_Struct_Constraints">Generic Struct Constraints</h3>
 <p>Generic structs can also be constrained. The condition is checked as soon as the compiler tries to instantiate the type.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">struct</span> <span class="SCst">FloatPoint</span>!{<span class="SCst">T</span> = <span class="STpe">f64</span>}
-        <span class="SLgc">where</span> <span class="SCst">T</span> == <span class="STpe">f32</span> <span class="SLgc">or</span> <span class="SCst">T</span> == <span class="STpe">f64</span>
+        <span class="SCmp">#when</span> <span class="SCst">T</span> == <span class="STpe">f32</span> <span class="SLgc">or</span> <span class="SCst">T</span> == <span class="STpe">f64</span>
     {
         x, y: <span class="SCst">T</span>
     }
 
     <span class="SKwd">struct</span> <span class="SCst">SquareMatrix</span>!{<span class="SCst">T</span>, <span class="SCst">Rows</span>: <span class="STpe">s32</span>, <span class="SCst">Cols</span>: <span class="STpe">s32</span> = <span class="SCst">Rows</span>}
-        <span class="SLgc">where</span> <span class="SCst">Rows</span> &gt; <span class="SNum">0</span>
-        <span class="SLgc">where</span> <span class="SCst">Cols</span> &gt; <span class="SNum">0</span>
-        <span class="SLgc">where</span> <span class="SCst">Rows</span> == <span class="SCst">Cols</span>
-        <span class="SLgc">where</span> <span class="SCst">T</span> == <span class="STpe">f32</span> <span class="SLgc">or</span> <span class="SCst">T</span> == <span class="STpe">f64</span>
+        <span class="SCmp">#when</span> <span class="SCst">Rows</span> &gt; <span class="SNum">0</span>
+        <span class="SCmp">#when</span> <span class="SCst">Cols</span> &gt; <span class="SNum">0</span>
+        <span class="SCmp">#when</span> <span class="SCst">Rows</span> == <span class="SCst">Cols</span>
+        <span class="SCmp">#when</span> <span class="SCst">T</span> == <span class="STpe">f32</span> <span class="SLgc">or</span> <span class="SCst">T</span> == <span class="STpe">f64</span>
     {
         data: [<span class="SCst">Rows</span> * <span class="SCst">Cols</span>] <span class="SCst">T</span>
     }
@@ -9425,7 +9546,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(point.x) == <span class="STpe">f64</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(matrix.data) == <span class="SItr">#type</span> [<span class="SNum">4</span>] <span class="STpe">f32</span>)
 }</span></div>
-<h3 id="_009_003_where_constraints_swg_Generic_Methods_with_Inherited_Arguments">Generic Methods with Inherited Arguments</h3>
+<h3 id="_009_003_constraints_swg_Generic_Methods_with_Inherited_Arguments">Generic Methods with Inherited Arguments</h3>
 <p>Method constraints can use a method's own generic parameters together with the generic arguments inherited from the surrounding generic struct instance.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">RefWindow</span>!{<span class="SCst">T</span>, <span class="SCst">Count</span>: <span class="STpe">s32</span>}
 {
@@ -9435,15 +9556,15 @@ swc test -w path/to/workspace -m messages</span></div>
 <span class="SKwd">impl</span> <span class="SCst">RefWindow</span>
 {
     <span class="SKwd">func</span> at!{<span class="SCst">Index</span>: <span class="STpe">s32</span>}(<span class="SKwd">const</span> <span class="STpe">me</span>)-&gt;<span class="SCst">T</span>
-        <span class="SLgc">where</span> <span class="SCst">Index</span> &gt;= <span class="SNum">0</span>
-        <span class="SLgc">where</span> <span class="SCst">Index</span> &lt; <span class="SCst">Count</span>
+        <span class="SCmp">#when</span> <span class="SCst">Index</span> &gt;= <span class="SNum">0</span>
+        <span class="SCmp">#when</span> <span class="SCst">Index</span> &lt; <span class="SCst">Count</span>
     {
         <span class="SLgc">return</span> <span class="STpe">me</span>.values[<span class="SCst">Index</span>]
     }
 
     <span class="SKwd">func</span> sameSample!{<span class="SCst">U</span> = <span class="SCst">T</span>}(<span class="SKwd">const</span> <span class="STpe">me</span>, other: <span class="SCst">U</span>)-&gt;<span class="SCst">U</span>
-        <span class="SLgc">where</span> <span class="SCst">Count</span> &gt; <span class="SNum">0</span>
-        <span class="SLgc">where</span> <span class="SCst">T</span> == <span class="SCst">U</span>
+        <span class="SCmp">#when</span> <span class="SCst">Count</span> &gt; <span class="SNum">0</span>
+        <span class="SCmp">#when</span> <span class="SCst">T</span> == <span class="SCst">U</span>
     {
         <span class="SLgc">return</span> other
     }
@@ -13251,13 +13372,13 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Generic Structs|_009_002_structs_swg_Generic_Structs|",
 "h|Type and Value Parameters|_009_002_structs_swg_Type_and_Value_Parameters|",
 "h|Generic Methods|_009_002_structs_swg_Generic_Methods|",
-"h|Where Constraints|_009_003_where_constraints_swg|",
-"h|Generic where Constraints|_009_003_where_constraints_swg_Generic__where__Constraints|",
-"h|Function Specialization|_009_003_where_constraints_swg_Function_Specialization|",
-"h|Interface Requirements|_009_003_where_constraints_swg_Interface_Requirements|",
-"h|Block-based Constraints|_009_003_where_constraints_swg_Block-based_Constraints|",
-"h|Generic Struct Constraints|_009_003_where_constraints_swg_Generic_Struct_Constraints|",
-"h|Generic Methods with Inherited Arguments|_009_003_where_constraints_swg_Generic_Methods_with_Inherited_Arguments|",
+"h|Constraints|_009_003_constraints_swg|",
+"h|Generic Constraints|_009_003_constraints_swg_Generic_Constraints|",
+"h|Function Specialization|_009_003_constraints_swg_Function_Specialization|",
+"h|Interface Requirements|_009_003_constraints_swg_Interface_Requirements|",
+"h|Block-based Constraints|_009_003_constraints_swg_Block-based_Constraints|",
+"h|Generic Struct Constraints|_009_003_constraints_swg_Generic_Struct_Constraints|",
+"h|Generic Methods with Inherited Arguments|_009_003_constraints_swg_Generic_Methods_with_Inherited_Arguments|",
 "h|Erased Parameters|_009_004_erased_parameters_swg|",
 "h|Erased Type Parameters|_009_004_erased_parameters_swg_Erased_Type_Parameters|",
 "h|What the Call Checks|_009_004_erased_parameters_swg_What_the_Call_Checks|",

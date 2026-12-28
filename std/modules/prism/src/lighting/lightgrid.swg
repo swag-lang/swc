@@ -60,13 +60,22 @@ internal struct LightViewport
 
 internal impl LightViewport
 {
-    func from(view: LightView)->LightViewport
+    func from(view: LightView, world: *const RenderWorld)->LightViewport
     {
+        // Each unbounded source gets an equal share of the exposed error budget, anywhere in the
+        // view. Counting before culling makes this independent of camera or cluster membership.
+        var unbounded = 0_u64
+        for ref light in world.lights.records where light.live and light.kind != .Directional and light.range == 0
+        {
+            unbounded += 1
+        }
+
+        let cutoff = LightGrid.ExposedCutoff / Math.max(view.exposure, 1e-30) / cast(f32, Math.max(unbounded, 1))
         return {view: view,
                 tanX: 1 / Math.max(Math.abs(view.projection.m[0, 0]), 1e-6),
                 tanY: 1 / Math.max(Math.abs(view.projection.m[1, 1]), 1e-6),
                 orthographic: view.projection.m[2, 3] == 0,
-                cutoff: LightGrid.ExposedCutoff / Math.max(view.exposure, 1e-30)}
+                cutoff: cutoff}
     }
 
     // Returns how many times wider the view is at `depth` than at depth one.
@@ -81,7 +90,7 @@ internal impl LightViewport
         let reach  = light.reach(.cutoff)
         var center = light.position
         result.radius     = reach
-        result.rangeBound = light.range > 0 and reach == light.range
+        result.rangeBound = light.range > 0
         if light.kind == .Spot and light.extentX == 0
         {
             // The smallest sphere around a cone of slant `reach` and half angle `angle`: around
@@ -259,7 +268,7 @@ impl LightGrid
     // A directional light without a virtual shadow record.
     const NoRecord = Swag.U32.Max
 
-    // Illuminance, after exposure, below which a light without range counts as gone. At 1/4096
+    // The total exposed illuminance that can be lost when unbounded lights are clipped. At 1/4096
     // of display white, the cut is far below an 8-bit step of the output.
     const ExposedCutoff = 1.0 / 4096.0
 
@@ -308,7 +317,7 @@ impl LightGrid
         .clustersOnGpu = false
         .indexCapacity = 0
         .buildWords.clear()
-        .viewport      = LightViewport.from(view)
+        .viewport      = LightViewport.from(view, world)
         .shadowAtlas   = {}
         .gatherLights(world, sun)
 
@@ -359,6 +368,12 @@ impl LightGrid
         }
 
         .binSlices()
+        if .shareFullView()
+        {
+            .fillHeader()
+            return
+        }
+
         if onGpu
         {
             if runInJobs
@@ -780,6 +795,50 @@ internal impl LightGrid
         let subdivision = available >= MaxTileSubdivision ? MaxTileSubdivision : 2
         let tiles       = TilesX * TilesY * subdivision * subdivision
         return compact >= DenseLights and broadSlices * tiles <= compact ? subdivision : 1
+    }
+
+    // The widened bounds of unbounded lights can cover the entire view. Share that exact list.
+    mtd shareFullView()->bool
+    {
+        let span   = .spread(.view.farPlane)
+        let width  = .tanX * span
+        let height = .tanY * span
+        var count = 0_u32
+        for bound in .bounds where bound.onScreen
+        {
+            if bound.rangeBound or not bound.plane.isZero()
+            {
+                return false
+            }
+
+            let farthest = Vector3{Math.abs(bound.center.x) + width, Math.abs(bound.center.y) + height,
+                                   Math.max(Math.abs(bound.center.z - .view.nearPlane), Math.abs(bound.center.z - .view.farPlane))}
+            if farthest.lengthSquared() >= bound.radius * bound.radius
+            {
+                return false
+            }
+
+            count += 1
+        }
+
+        if count == 0
+        {
+            return false
+        }
+
+        .indices.clear()
+        for bound, index in .bounds where bound.onScreen
+        {
+            .indices.add(.localLights[index])
+        }
+
+        for cluster in .clusters.count / 2
+        {
+            .clusters[cluster * 2]     = 0
+            .clusters[cluster * 2 + 1] = count
+        }
+
+        return true
     }
 
     // Lists in each slice the local lights that cross it.

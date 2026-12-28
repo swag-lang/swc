@@ -17,13 +17,13 @@ struct Vec2!{T}
 impl Vec2
 {
     func opUnary!{op: Swag.Operator}(const me)->Vec2
-        where op == .Neg
+        #when op == .Neg
     {
         return {x: -me.x, y: -me.y}
     }
 
     func opBinary!{op: Swag.Operator}(const me, other: Vec2)->Vec2
-        where op == .Add or op == .Sub or op == .Mul
+        #when op == .Add or op == .Sub or op == .Mul
     {
         #static switch op
         {
@@ -40,7 +40,7 @@ impl Vec2
     }
 
     func opBinary!{op: Swag.Operator}(const me, scalar: T)->Vec2
-        where op == .Mul or op == .Div
+        #when op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -138,7 +138,7 @@ impl AABB
     }
 
     func opBinary!{op: Swag.Operator}(const me, offset: Vec2)->AABB
-        where op == .Add or op == .Sub
+        #when op == .Add or op == .Sub
     {
         #static switch op
         {
@@ -152,7 +152,7 @@ impl AABB
     }
 
     func opBinary!{op: Swag.Operator}(const me, scalar: T)->AABB
-        where op == .Mul
+        #when op == .Mul
     {
         return {lo: me.lo * scalar, hi: me.hi * scalar}
     }

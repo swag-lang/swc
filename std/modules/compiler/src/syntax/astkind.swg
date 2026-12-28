@@ -38,8 +38,8 @@ enum AstKind: u8
     AttrDecl                  // `attr Name(params)`
     Attribute                 // One attribute of a list
     AttributeList             // `#[...]` and what it applies to
-    ConstraintBlock           // `where { ... }`
-    ConstraintExpr            // `where condition`
+    ConstraintBlock           // `#when { ... }`
+    ConstraintExpr            // `#when condition`
     ClauseDecl                // `where ends .items`, and the other clauses of a signature
     GenericParamType          // A type parameter
     GenericParamValue         // A compile-time value parameter

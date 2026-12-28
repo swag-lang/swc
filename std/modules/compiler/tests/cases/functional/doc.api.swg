@@ -588,9 +588,9 @@ private func pageOf(source, runtime: string, isRuntime = false)->String
         enum Kind { Add, Sub }
         attr Takes(first: s32 = 0, kind: Kind = .Add)
         attr Lists(kinds: Kind...)
-        func apply!{op: Kind}() where op == .Sub {}
+        func apply!{op: Kind}() #when op == .Sub {}
         struct Holder!{op: Kind} {}
-        impl Holder { func inner() where .Add == op {} }
+        impl Holder { func inner() #when .Add == op {} }
         #[Takes(kind: .Sub), Lists(.Add, .Sub)]
         func marked() {}
 

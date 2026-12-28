@@ -198,6 +198,88 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
     return result
 }
 
+// Samples the same pixels on the receiver plane regardless of the cluster tile size.
+func samplePlane(grid: *const LightGrid, energy: *Array!{Shading.F32x3})->u32
+{
+    const SamplesX = 64_u32
+    const SamplesY = 36_u32
+    let slice = grid.sliceOf(50)
+    var counts: Array!{u32}
+    energy.clear()
+    for y in SamplesY
+    {
+        for x in SamplesX
+        {
+            let nx = (cast(f32, x) + 0.5) * 2 / SamplesX - 1
+            let ny = (cast(f32, y) + 0.5) * 2 / SamplesY - 1
+            let place: Shading.F32x3 = [nx * grid.tanX * 50, ny * grid.tanY * 50, -50]
+            let lights = grid.clusterLights(x * grid.tilesX / SamplesX, y * grid.tilesY / SamplesY, slice)
+            counts.add(cast(u32, lights.count))
+            var received: Shading.F32x3
+            for index in lights
+            {
+                let light = ref grid.gpuLights[index]
+                received += light.localIlluminance(light.position.xyz - place)
+            }
+
+            energy.add(received)
+        }
+    }
+
+    counts.sort()
+    return counts[(counts.count * 95 + 99) / 100 - 1]
+}
+
+// A single broader light crossing the viewport must not make a crowded plane fall back to coarse lists.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    var view = gridView()
+    view.view       = Matrix4x4.createIdentity()
+    view.projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 2, 16.0 / 9.0, view.nearPlane, view.farPlane)
+    var world: RenderWorld
+    let compact = Light{kind: .Point, intensity: 1, range: 1}
+    for y in 100
+    {
+        for x in 100
+        {
+            let tx = cast(f32, x) * 1.6 - 79.4
+            let ty = cast(f32, y) * 0.9 - 44.6
+            discard world.addLight(compact, Matrix4x4.createTranslation({tx, ty, -50}))
+        }
+    }
+
+    let broad = world.addLight({kind: .Point, intensity: 4, range: 8}, Matrix4x4.createIdentity())
+    var grid: LightGrid
+    defer grid.release(gpu)
+    var coarseEnergy, fineEnergy: Array!{Shading.F32x3}
+    for x, frame in [-120.0_f32, -90, 0, 90, 120]
+    {
+        world.setLightTransform(broad, Matrix4x4.createTranslation({x, 0, -50}))
+        grid.build(ref world, view)
+        let coarseP95 = samplePlane(ref grid, ref coarseEnergy)
+        let coarseBytes = grid.indices.count * 4
+        grid.buildWithSun(ref world, view, {}, refineTiles: true)
+        Swag.require(grid.tilesX == 64 and grid.tilesY == 36, "one broader light disables fine tiles")
+        let fineP95 = samplePlane(ref grid, ref fineEnergy)
+        Swag.require(coarseEnergy.toSlice() == fineEnergy.toSlice(), "fine tiles changed incident light")
+        Swag.require(fineP95 * 3 < coarseP95)
+        Console.printf("mixed light plane at %: p95 % to %, indices % to % bytes\n",
+                       x, coarseP95, fineP95, coarseBytes, grid.indices.count * 4)
+        discard expect compareBuilds(gpu, ref grid, ref world, view, true, cast(u64, frame + 1))
+    }
+
+    // A broad light spanning most of the view depth should keep its coarse lists.
+    world.setLight(broad, {kind: .Point, intensity: 4, range: 48})
+    world.setLightTransform(broad, Matrix4x4.createTranslation({0, 0, -50}))
+    grid.buildWithSun(ref world, view, {}, refineTiles: true)
+    Swag.require(grid.tilesX == LightGrid.TilesX)
+}
+
 // The GPU build lists the same lights as the CPU build in every cluster, in the same order, for
 // random light sets of every kind seen from random cameras, on coarse and refined tiles. A light
 // may differ only where its sphere or plane touches a cluster box to within a rounding.

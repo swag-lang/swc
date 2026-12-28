@@ -541,7 +541,9 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   constant environment, discrete lights and a panel at matched illuminance. Check inverse-square
   candela falloff, spot cone, lux, flux conversions, area and source rotation.
 - Evidence: The fit and the traced center approximation have different error distributions even
-  at equal total flux.
+  at equal total flux. The functional light test verifies inverse-square illuminance from shader
+  records at 1, 2 and 4 m. Integrating a 10 cd spot with 15-degree inner and 30-degree outer
+  half angles gives 4.233 lm; the uniform-cone conversion of Light.power gives 8.418 lm.
 - Done when: Publish integrated energy and peak and p95 errors against dense quadrature in
   linear HDR, including grazing and back faces. Test opaque, masked, blended, forward,
   visibility and traced paths. Reject nonfinite results. Record separate tolerances per material
@@ -570,7 +572,9 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 - Tags: #test #gpu #rendering #3d
 - Evidence: The raster and traced light tables agree on the selected sources at tied scores
-  and across a solar or authored brightness crossover. Water uses one of those sources.
+  and across a solar or authored brightness crossover. Water uses one of those sources. The Vulkan
+  fog fixture gives the same image with four directionals and with twelve dimmer sources
+  inserted before them in reverse admitted order. Muting the fourth source changes fog.
 - Next: Permute one to sixteen directionals and rotate the authored primary. Compare linear
   energy in raster surfaces, traced hits, shadow views, fog and water, including when a source
   enters or leaves the four-light budget.

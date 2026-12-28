@@ -2,6 +2,21 @@
 
 using Core
 
+// Uploads the packed source without copying the complete image into padded host memory.
+internal func uploadPackedComputeSource(device: Gpu.IDevice, source: [..] const u8)->ImageComputeBuffer fail
+{
+    let aligned = source.count & ~3_u64
+    let input = try createImageComputeBuffer(device, (source.count + 3) & ~3_u64, source[until aligned], .Storage)
+    defer #fail releaseImageComputeBuffer(device, input)
+    if aligned < source.count
+    {
+        var tail: [4] u8
+        Slice.copy(tail[until source.count - aligned], source[aligned to])
+        try device.writeBuffer(input.handle, aligned, tail)
+    }
+    return input
+}
+
 private struct PackedCurvePush
 {
     source:                 Gpu.Canvas.ConstElements!{u32}

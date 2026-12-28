@@ -81,3 +81,10 @@ using Core
     Swag.require(placement == .Cpu and actual.metadata[0].signature == 0x7AC12D01)
     Swag.require(Slice.equals(actual.pixels.toSlice(), reference.pixels.toSlice()))
 }
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    expect verifyPackedMixCopy(device)
+}

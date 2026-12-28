@@ -49,3 +49,55 @@ func assertByteMixImage(actual, reference, base, overlay: *const Image, x, y: s3
         }
     }
 }
+
+func verifyPackedMixCopy(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
+{
+    for format in PackedRearrangeTestFormats
+    {
+        for alpha in [AlphaMode.Straight, .Premultiplied] where format.hasAlpha() or alpha == .Straight
+        {
+            let base = expandTestImage(format, alpha, 17, 7)
+            var overlay = expandTestImage(format, alpha, 9, 5)
+            if format.isFloat()
+            {
+                overlay.setColorEncoding(.Linear)
+            }
+            for ref byte, index in overlay.pixels.toSlice()
+            {
+                deref byte = cast #wrap(u8, 151 * index + 47)
+            }
+            let original = overlay
+            for position in ByteMixPositions
+            {
+                let native = base.mixed(overlay, position.x, position.y, .Copy)
+                var actual: Image
+                if let adapter = hardware
+                {
+                    let result = try base.mixed(overlay, position.x, position.y, .Copy, .Gpu, adapter)
+                    Swag.require(result.placement == .Gpu and result.image.metadata[0].signature == 23)
+                    actual = result.image
+                }
+                else
+                {
+                    actual = try base.mixedByteGpu(ref overlay, position.x, position.y, .Copy, device)
+                }
+                Swag.require(actual.pixelFormat == format and actual.alphaMode == alpha and actual.colorEncoding == base.colorEncoding)
+                Swag.require(Slice.equals(actual.pixels.toSlice(), native.pixels.toSlice()))
+            }
+            Swag.require(Slice.equals(overlay.pixels.toSlice(), original.pixels.toSlice()))
+        }
+    }
+
+    var aliased = expandTestImage(.RGBF16, .Straight, 13, 9)
+    let native = aliased.mixed(aliased, 2, -1, .Copy)
+    if let adapter = hardware
+    {
+        Swag.require(try aliased.mix(aliased, 2, -1, .Copy, .Gpu, adapter) == .Gpu)
+        assertRearrangedImage(ref aliased, ref native)
+    }
+    else
+    {
+        let actual = try aliased.mixedByteGpu(ref aliased, 2, -1, .Copy, device)
+        Swag.require(Slice.equals(actual.pixels.toSlice(), native.pixels.toSlice()))
+    }
+}

@@ -153,21 +153,6 @@ private func halvePackedIntegerImage(push: PackedHalfPush)
     push.target[word] = packed
 }
 
-// Uploads the packed source without copying the complete image into padded host memory.
-internal func uploadHalfSource(device: Gpu.IDevice, source: [..] const u8)->ImageComputeBuffer fail
-{
-    let aligned = source.count & ~3_u64
-    let input = try createImageComputeBuffer(device, (source.count + 3) & ~3_u64, source[until aligned], .Storage)
-    defer #fail releaseImageComputeBuffer(device, input)
-    if aligned < source.count
-    {
-        var tail: [4] u8
-        Slice.copy(tail[until source.count - aligned], source[aligned to])
-        try device.writeBuffer(input.handle, aligned, tail)
-    }
-    return input
-}
-
 public impl Image
 {
     // Halves the image with a 2-by-2 box filter and returns the compute placement used.
@@ -300,7 +285,7 @@ impl Image
     private mtd const halvePackedOnDevice(device: Gpu.IDevice)->Image fail
         where waits
     {
-        let input = try uploadHalfSource(device, .pixels.toSlice())
+        let input = try uploadPackedComputeSource(device, .pixels.toSlice())
         defer releaseImageComputeBuffer(device, input)
 
         var result = .createSimilar(.width / 2, .height / 2)

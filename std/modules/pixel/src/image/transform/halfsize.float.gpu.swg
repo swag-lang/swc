@@ -213,7 +213,7 @@ impl Image
         {
             fail ImageProcessingError{"GPU float half-size filtering needs strict 32-bit floating-point controls"}
         }
-        let input = try uploadHalfSource(device, .pixels.toSlice())
+        let input = try uploadPackedComputeSource(device, .pixels.toSlice())
         defer releaseImageComputeBuffer(device, input)
 
         var result = .createSimilar(.width / 2, .height / 2)

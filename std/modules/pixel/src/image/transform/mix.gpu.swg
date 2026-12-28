@@ -74,8 +74,9 @@ public impl Image
     // Draws the source into the image and returns the compute placement used.
     //
     // The bottom-left position and clipping match the eager [[Pixel.Image.mix]] call.
-    // Cpu and Auto use the eager implementation. Gpu accepts straight RGBA8 and BGRA8
-    // for both images and borrows the hardware compute device when supplied.
+    // Cpu and Auto use the eager implementation. Gpu Copy accepts any matching packed format
+    // and alpha association. All combinations of straight RGBA8 and BGRA8 also support Copy
+    // and SourceOver. A supplied hardware compute device is borrowed.
     // Copy and pixels outside the region match the CPU exactly. SourceOver matches
     // CPU alpha exactly and stays within one color sample unit of the CPU.
     // The source is read as a snapshot. Failure leaves the previous image intact.
@@ -118,6 +119,13 @@ impl Image
 {
     private mtd const checkMixCompute(source: *const Image, mode: MixMode) fail
     {
+        if mode == .Copy and .pixelFormat == source.pixelFormat and .alphaMode == source.alphaMode
+        {
+            try .checkPixelMapCompute()
+            try source.checkPixelMapCompute()
+            return
+        }
+
         try .checkStraightColorCompute()
         try source.checkStraightColorCompute()
         if mode != .Copy and mode != .SourceOver
@@ -156,6 +164,11 @@ impl Image
         where waits
     {
         let region = clipImageMix(.width, .height, source.width, source.height, x, y)
+        if mode == .Copy and .pixelFormat == source.pixelFormat and .alphaMode == source.alphaMode
+        {
+            return try .mixedPackedCopyGpu(source, region, device)
+        }
+
         let buffer = try createImageComputeBuffer(device, source.byteCount, source.pixels.toSlice())
         defer releaseImageComputeBuffer(device, buffer)
 

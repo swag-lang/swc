@@ -41,6 +41,7 @@ func verifyVulkanMix(hardware: bool) fail
             Swag.require(Slice.equals(overlay.pixels.toSlice(), before.pixels.toSlice()))
         }
     }
+    try verifyPackedMixCopy(device, hardware ? device : null)
     Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
 }
 

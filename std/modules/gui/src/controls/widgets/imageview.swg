@@ -43,6 +43,14 @@ struct ImageView
     image:                Image          // Still image owned by the view, empty for a planar picture.
     uploadedTexture:      Texture        // Renderer texture for the current still, movie or planar frame.
     isPanning:            bool           // Whether the left mouse button currently pans the image.
+    previousTexture:      Texture
+    previousBounds:       Math.Rectangle
+    previousOpacity:      f32
+    pictureFade:          AnimationHandle
+    transformMotion:      AnimationHandle
+    fromRect:             Math.Rectangle
+    turnOffset:           f32
+    remaining:            f32
     lastPointer:          Math.Point     // Previous surface position of a pan gesture.
     reportedMovieFailure: bool
 
@@ -314,8 +322,63 @@ private impl ImageView
         }
     }
 
+    // Publish geometry and signals once. Only the texture moves between the two
+    // rectangles, so intermediate scales never cause another decode or layout.
+    mtd const paintedSource()->Math.Rectangle
+    {
+        var rect = .sourceRect()
+        if .remaining > 0
+        {
+            rect.x      += (.fromRect.x - rect.x) * .remaining
+            rect.y      += (.fromRect.y - rect.y) * .remaining
+            rect.width  += (.fromRect.width - rect.width) * .remaining
+            rect.height += (.fromRect.height - rect.height) * .remaining
+        }
+
+        return rect
+    }
+
+    mtd stopTransform()
+    {
+        if .previousTexture.isValid()
+        {
+            .app().animator.cancel(.pictureFade)
+        }
+
+        if .remaining > 0
+        {
+            .app().animator.cancel(.transformMotion)
+            .remaining = 0
+        }
+    }
+
+    mtd settleTransform(origin: Math.Rectangle, turns: f32 = 0)
+    {
+        if not .image.isValid() or .tiledImage or .hasDrawing() or .movie.isValid() or
+           .gridZoom > 0 or .isPanning or .app().isReducedMotion() or origin.isEmpty()
+        {
+            return
+        }
+
+        if turns == 0 and origin == .sourceRect()
+        {
+            return
+        }
+
+        .fromRect   = origin
+        .turnOffset = turns
+        let metrics = .themeMetrics()
+        var options: AnimationOptions
+        options.duration = Time.Duration.fromSeconds(turns == 0 ? metrics.motion_QuickSeconds : metrics.motion_PageSeconds)
+        options.easing   = .EaseOut
+        .transformMotion = .app().animator.animateF32(me, AnimationChannel.from("Gui.Image.Transform"), 1, 0,
+            func(view, value) { view.remaining = value }, options,
+            func|view = me|(_) { view.remaining = 0 })
+    }
+
     mtd applyZoom(value: f32, anchor: maybe *const Math.Point = null)
     {
+        .stopTransform()
         let oldZoom = .effectiveZoom()
         let oldRect = .contentRect()
 
@@ -357,6 +420,7 @@ private impl ImageView
 
     mtd applyTransform(quarterTurns: u32, mirrored: bool)
     {
+        .stopTransform()
         .rotationQuarterTurns = quarterTurns & 3
         .isMirrored = mirrored
         .panOffset  = {}
@@ -375,6 +439,7 @@ impl IWnd for ImageView
 
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
+        .stopTransform()
         .keepPanInRange()
         if .isFitted
         {
@@ -437,7 +502,8 @@ impl IWnd for ImageView
 
         let source      = .currentImage()
         let destination = .contentRect()
-        let sourceRect  = .sourceRect()
+        let sourceRect  = .paintedSource()
+        let moving      = .remaining > 0
         let tint        = .themeColors().imageRect_Fg
         let transparent = source.isValid() ? source.pixelFormat.hasAlpha() and texture.pixelFormat.hasAlpha() :
                           .planarWidth and .planarHasAlpha
@@ -445,7 +511,7 @@ impl IWnd for ImageView
         // A picture that covers the view with opaque samples hides the ground completely, and a
         // video repaints this view as many times a second as it has frames. Filling first would
         // be one whole-view fill per frame that nothing can ever see.
-        if transparent or not tint.isOpaque() or not destination.contains(client)
+        if moving or transparent or not tint.isOpaque() or not destination.contains(client)
         {
             painter.fillRect(client, .themeColors().view_Bk)
         }
@@ -453,6 +519,24 @@ impl IWnd for ImageView
         let sampling = painter.interpolationMode()
         painter.setInterpolationMode(.sampling)
         defer painter.setInterpolationMode(sampling)
+        if moving
+        {
+            let base   = painter.transform()
+            let center = sourceRect.center()
+            var transform = .transformedPaint(Math.Transform2.Identity, center)
+            transform.multiply(Math.Transform2.createRotation(Math.toRadians(.turnOffset * 90 * .remaining), center.x, center.y))
+            transform.multiply(base)
+            painter.setTransform(transform)
+            if transparent
+            {
+                painter.fillRect(sourceRect, Brush.createHatch(.CheckBoardLarge, .themeColors().colorPicker_BackAlpha))
+            }
+
+            painter.drawTexture(sourceRect, texture, tint)
+            painter.setTransform(base)
+            return
+        }
+
         if transparent
         {
             painter.fillRect(destination, Brush.createHatch(.CheckBoardLarge, .themeColors().colorPicker_BackAlpha))
@@ -471,6 +555,35 @@ impl IWnd for ImageView
         }
 
         .paintPixelGrid(painter, client)
+        if .previousTexture.isValid() and .previousOpacity > 0
+        {
+            // Fade each pixel once. Painting the ground across both images first
+            // would darken their overlap halfway through the transition.
+            let old = Math.Rectangle.intersect(client, .previousBounds)
+            let ground = .themeColors().view_Bk.withAlphaF32(.previousOpacity)
+            if old.y > client.y
+            {
+                painter.fillRect({client.x, client.y, client.width, old.y - client.y}, ground)
+            }
+
+            if old.bottom() < client.bottom()
+            {
+                painter.fillRect({client.x, old.bottom(), client.width, client.bottom() - old.bottom()}, ground)
+            }
+
+            if old.x > client.x
+            {
+                painter.fillRect({client.x, old.y, old.x - client.x, old.height}, ground)
+            }
+
+            if old.right() < client.right()
+            {
+                painter.fillRect({old.right(), old.y, client.right() - old.right(), old.height}, ground)
+            }
+
+            painter.drawTexture(.previousBounds, .previousTexture, tint.withAlphaF32(.previousOpacity))
+        }
+
         if .movie.isValid() and .movie.frameCount > 1 and not .movie.isPaused
         {
             .invalidate()
@@ -490,9 +603,15 @@ impl IWnd for ImageView
 
             let factor = evt.delta.y > 0 ? 1.12_f32 : 1.0_f32 / 1.12
             let anchor = .surfaceToLocal(evt.surfacePos)
+            let origin = .paintedSource()
             .stepZoom(.effectiveZoom() * factor, ref anchor)
+            if Math.trunc(evt.delta.y) == evt.delta.y
+            {
+                .settleTransform(origin)
+            }
 
         case .DoubleClick where evt.button == .Left:
+            let origin = .paintedSource()
             if .isFitted
             {
                 .actualSize()
@@ -502,7 +621,10 @@ impl IWnd for ImageView
                 .zoomToFit()
             }
 
+            .settleTransform(origin)
+
         case .Pressed where evt.button == .Left:
+            .stopTransform()
             if not .canPan()
             {
                 return
@@ -582,6 +704,42 @@ impl ImageView
         return result
     }
 
+    // Takes the texture of a retiring still view to cover a short change of pictures.
+    //
+    // Both views must belong to the same application. Call immediately before destroying
+    // `previous`. Unsupported transforms, rapid changes and reduced motion skip the fade.
+    // The texture is released on completion, interruption or destruction.
+    mtd fadeFromRetiringPicture(previous: *ImageView)
+    {
+        if previous == me or previous.app() != .app() or .app().isReducedMotion() or
+           not .canFadePicture() or not previous.canFadePicture()
+        {
+            return
+        }
+
+        .previousBounds           = previous.contentRect()
+        .previousTexture          = previous.uploadedTexture
+        previous.uploadedTexture  = {}
+        var options: AnimationOptions
+        options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds)
+        options.easing   = .EaseOut
+        .pictureFade = .app().animator.animateF32(me, AnimationChannel.from("Gui.Image.Previous"), 1, 0,
+            func(view, value) { view.previousOpacity = value }, options,
+            func|view = me|(_)
+            {
+                if view.previousTexture.isValid()
+                {
+                    view.app().renderer.removeTexture(ref view.previousTexture)
+                }
+            })
+    }
+
+    private mtd canFadePicture()->bool =>
+        .image.isValid() and .uploadedTexture.isValid() and not .movie.isValid() and
+        not .tiledImage and not .hasDrawing() and not .isMirrored and not .rotationQuarterTurns and
+        not .pixelFilter.isActive() and not .previousTexture.isValid() and .gridZoom == 0 and
+        not .app().animator.isActive(.transformMotion) and not .pictureHasAlpha()
+
     // Releases renderer-owned content and restores an empty fitted view.
     mtd clear()
         where ends .movie.cachedFrames
@@ -589,6 +747,7 @@ impl ImageView
         where ends .movie.frame
         where ends .movie.reader
     {
+        .stopTransform()
         .resetFittedPreview()
         if .uploadedTexture.isValid()
         {
@@ -822,8 +981,8 @@ impl ImageView
             return result
         }
 
-        let content = .contentRect()
-        let scale   = .effectiveZoom()
+        let content = .remaining > 0 ? .paintedSource() : .contentRect()
+        let scale   = .remaining > 0 ? content.width / Math.max(1, .sourceSize().width) : .effectiveZoom()
         if scale <= 0
         {
             return result
@@ -832,6 +991,14 @@ impl ImageView
         // Undo the rotation, then the mirror, about the centre of the content, in source units.
         var dx = (local.x - content.horzCenter()) / scale
         var dy = (local.y - content.vertCenter()) / scale
+        if .remaining > 0 and .turnOffset != 0
+        {
+            let angle = Math.toRadians(.turnOffset * 90 * .remaining)
+            let x = dx
+            dx = x * Math.cos(angle) + dy * Math.sin(angle)
+            dy = dy * Math.cos(angle) - x * Math.sin(angle)
+        }
+
         for _ in .rotationQuarterTurns % 4
         {
             let x = dx
@@ -1367,7 +1534,9 @@ impl ImageView
     // Nothing changes while [[Gui.ImageView.canZoomIn]] is false.
     mtd zoomIn()
     {
+        let origin = .paintedSource()
         .stepZoom(.effectiveZoom() * 1.25)
+        .settleTransform(origin)
     }
 
     // Decreases the current image scale by one viewer step, down to [[Gui.ImageView.MinZoom]].
@@ -1375,7 +1544,9 @@ impl ImageView
     // Nothing changes while [[Gui.ImageView.canZoomOut]] is false.
     mtd zoomOut()
     {
+        let origin = .paintedSource()
         .stepZoom(.effectiveZoom() / 1.25)
+        .settleTransform(origin)
     }
 
     // Reports whether [[Gui.ImageView.zoomIn]] would enlarge the image: it is shown below
@@ -1397,6 +1568,7 @@ impl ImageView
     // The scale follows the viewport until an explicit zoom replaces it.
     mtd zoomToFit(fit = ImageViewFit.Whole)
     {
+        .stopTransform()
         .isFitted  = true
         .fit       = fit
         .panOffset = {}
@@ -1410,6 +1582,7 @@ impl ImageView
     // while smaller, covering it while larger.
     mtd setPanOffset(offset: Math.Point)
     {
+        .stopTransform()
         let clamped = .clampPan(offset)
         if .panOffset == clamped
         {
@@ -1470,7 +1643,9 @@ impl ImageView
             return
         }
 
+        let origin = .paintedSource()
         .applyTransform(.rotationQuarterTurns + 1, .isMirrored)
+        .settleTransform(origin, -1)
     }
 
     // Rotates the displayed content counter-clockwise without changing its source pixels.
@@ -1481,7 +1656,9 @@ impl ImageView
             return
         }
 
+        let origin = .paintedSource()
         .applyTransform(.rotationQuarterTurns + 3, .isMirrored)
+        .settleTransform(origin, 1)
     }
 
     // Reflects the displayed content across the viewport's vertical axis.

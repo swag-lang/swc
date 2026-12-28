@@ -74,8 +74,7 @@ internal impl Properties
         {
             if mouseEvt.target and prop.edView.isAncestorOf(mouseEvt.target)
             {
-                let sp = prop.scrollWnd.scrollPosition()
-                prop.scrollWnd.setScrollPos(sp.x, sp.y - mouseEvt.delta.y * prop.scrollWnd.verticalScrollStep)
+                prop.scrollWnd.wheelStep(mouseEvt.delta.y, false)
                 return true
             }
         }

@@ -75,3 +75,41 @@ private func optionsGroup(grid: *PropertiesCtrl, name: string)->*PropertiesItem
     Swag.require(not optionsGroup(grid, "shadows").flags.has(.Expanded))
     dialog.surface?.destroy()
 }
+
+// The option list grows as the renderer gains settings. Its scroll range must still reach
+// the last row, including when a group above it closes while the reader is at the bottom.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(1100, 860)
+    defer host.shutdown()
+    registerAppStrings(ref host.app.resources)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    var media = ScopeMediaOptions{onlineMovies: true, onlineMusic: true,
+                                 movieDetection: Viewers.Film.MovieDetectionSettings.defaults()}
+    let dialog = window.createGeneralOptionsDialog(ref media)
+    defer dialog.surface?.destroy()
+    dialog.applyLayout()
+    let grid   = unwrap optionsGrid(dialog)
+    let scroll = grid.properties.scrollWnd
+    let fog    = optionsGroup(grid, "volumetricFog")
+    let lights = optionsGroup(grid, "globalIllumination")
+    Swag.require(fog.flags.has(.Expanded) and lights.flags.has(.Expanded))
+    let full = scroll.scrollSize.y
+    let page = scroll.clientRect().height
+    Swag.require(full > page and page > 0 and scroll.scrollPosition().y == 0)
+    scroll.setScrollPos(0, full)
+    Swag.require(scroll.scrollPosition().y == full - page)
+
+    grid.properties.setItemExpanded(fog, false)
+    dialog.applyLayout()
+    Swag.require(scroll.scrollSize.y < full and scroll.scrollSize.y > page)
+    Swag.require(scroll.scrollPosition().y == scroll.scrollSize.y - page)
+    Swag.require(scroll.scrollTarget() == scroll.scrollPosition())
+
+    grid.properties.setItemExpanded(fog, true)
+    dialog.applyLayout()
+    Swag.require(scroll.scrollSize.y == full)
+    scroll.setScrollPos(0, full)
+    Swag.require(scroll.scrollPosition().y == full - page)
+}

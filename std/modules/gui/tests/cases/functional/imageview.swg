@@ -2,6 +2,64 @@
 
 using Swag, Core, Pixel
 
+// A still picture publishes its zoom and orientation immediately, even while the
+// texture settles. Direct manipulation and replacement must retire the old movement.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 220)
+    defer host.shutdown()
+    host.setReducedMotion(false)
+    var image = Image.create(600, 400, .RGBA8)
+    image.fill(Argb.White)
+    let view = ImageView.create(ref host.root, {0, 0, 300, 200})
+    view.setImage(#move image)
+    host.finishAnimations()
+    let anchor = Math.Point{100, 80}
+    let before = view.pixelAt(anchor)
+    host.mouseWheel(anchor, 1)
+    let after = view.pixelAt(anchor)
+    Swag.require(before.x == after.x and before.y == after.y)
+    Swag.require(host.app.animator.isActive(view.transformMotion))
+    host.advanceAnimations(0.04)
+    Swag.require(view.remaining > 0 and view.remaining < 1)
+    discard host.render()
+    let during = view.pixelAt(anchor)
+    Swag.require(Math.abs(during.x - before.x) <= 1 and Math.abs(during.y - before.y) <= 1)
+    view.setPanOffset({1, 1})
+    Swag.require(not host.app.animator.isActive(view.transformMotion))
+    view.rotateClockwise()
+    Swag.require(view.rotationQuarterTurns == 1)
+    host.advanceAnimations(0.04)
+    Swag.require(view.remaining > 0 and view.remaining < 1)
+    discard host.render()
+    view.clear()
+    host.finishAnimations()
+    Swag.require(view.remaining == 0 and not view.hasPicture())
+}
+
+// Only the renderer texture survives the old view, and only for one short handoff.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 220)
+    defer host.shutdown()
+    host.setReducedMotion(false)
+    let previous = ImageView.create(ref host.root, {0, 0, 300, 200})
+    let incoming = ImageView.create(ref host.root, {0, 0, 300, 200})
+    previous.setImage(Image.create(80, 60, .RGB8))
+    incoming.setImage(Image.create(120, 80, .RGB8))
+    host.paint()
+    incoming.fadeFromRetiringPicture(previous)
+    Swag.require(not previous.presentationTexture().isValid())
+    previous.destroy()
+    host.advanceAnimations(0.04)
+    discard host.render()
+    Swag.require(incoming.previousTexture.isValid() and incoming.previousOpacity > 0 and incoming.previousOpacity < 1)
+    host.finishAnimations()
+    Swag.require(not incoming.previousTexture.isValid() and incoming.presentationTexture().isValid())
+}
+
 // A movie decoded away from the widget is published by ownership exchange only.
 #test
 {

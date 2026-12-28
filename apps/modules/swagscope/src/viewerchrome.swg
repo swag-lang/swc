@@ -894,7 +894,16 @@ impl ViewerErrorView
         }
 
         result.actions = Wnd.create!{Wnd}(content)
-        result.actions.hide()
+        if source == .Folder
+        {
+            let retry = PushButton.create(result.actions, appStrings().explore_Refresh, {}, ViewerCommands.Refresh)
+            retry.fitWidthToLabel()
+        }
+        else
+        {
+            result.actions.hide()
+        }
+
         content.owner = result
         result.layoutContent()
         return result
@@ -941,6 +950,15 @@ impl ViewerErrorView
     mtd retranslate(window: maybe *ViewerWindow = null)
     {
         .summaryLabel.setText(.summaryText())
+        if .source == .Folder
+        {
+            let retry = assume cast(*PushButton, .actions.children.back())
+            retry.setText(appStrings().explore_Refresh)
+            retry.fitWidthToLabel()
+            .layoutContent()
+            return
+        }
+
         if not window or not .actions.isLocallyVisible()
         {
             .layoutContent()

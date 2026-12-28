@@ -2633,10 +2633,19 @@ impl View
                 break
             }
 
-            // This is a known document coordinate, not a scrollbar gesture to estimate again.
-            .repositioning = true
-            .scroll.setScrollPos(position.x, top)
-            .repositioning = false
+            // Only travel through nearby, fully laid-out text. A streamed seek needs
+            // the exact location immediately so its loader can replace the right blocks.
+            if not .isStreamed() and Math.abs(top - position.y) <= room
+            {
+                .scroll.smoothScrollTo({position.x, top})
+            }
+            else
+            {
+                .repositioning = true
+                .scroll.setScrollPos(position.x, top)
+                .repositioning = false
+            }
+
             .scheduleMore()
             return true
         }

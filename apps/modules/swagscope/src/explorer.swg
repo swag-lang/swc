@@ -216,6 +216,7 @@ struct Explorer
         skippedLink:   *IconButton     // Opens the places a search did not enter.
         emptyBelow:    *IconButton     // The two ways out of an empty filter result.
         emptyClear:    *IconButton
+        emptyReveal:   *IconButton
         filter:        *EditBox
         list:          *ListCtrl
         archiveHeader: *Header
@@ -390,6 +391,13 @@ impl Explorer
         {
             .wndFlags   |= .TopMost
             .sigPressed += func|result|(_) { discard result.window.runCommand(ViewerCommands.ClearFilter) }
+            .hide()
+        }
+
+        with result.emptyReveal = IconButton.createQuiet(result, menu: false)
+        {
+            .wndFlags   |= .TopMost
+            .sigPressed += func|result|(_) { discard result.window.runCommand(ViewerCommands.HiddenItems) }
             .hide()
         }
 
@@ -1333,8 +1341,13 @@ impl Explorer
 
     mtd showListingFailure(error: string)
     {
+        let entering = not .failure.isLocallyVisible()
         .failure.setReason(error)
         .failure.show()
+        if entering
+        {
+            discard .app().animator.fadeIn(.failure, Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds))
+        }
         .refreshListingVisibility()
         .setStatus("")
         .updateFolderSpinner(Time.monotonicMicroseconds())
@@ -1965,6 +1978,16 @@ impl Explorer
     {
         .leave()
         .startListing()
+    }
+
+    private mtd pollFolderChanges()->bool
+    {
+        if .selected < .entries.count and not .listing.isArchive
+        {
+            return .load.pollChanges(.entries[.selected].path)
+        }
+
+        return .load.pollChanges()
     }
 
     private mtd updateWatchTimer()
@@ -3082,6 +3105,7 @@ impl Explorer
             return
         }
 
+        .grid.endBox(false)
         let preserveRows = preserveListSelection and .list.isLocallyVisible()
         let listPosition = .list.scrollWnd.scrollPosition()
         var previousRows: Array!{u64}
@@ -3569,7 +3593,30 @@ impl Explorer
         .modeChoice = choice
         if .listingMatchesRequest
         {
+            let previous = .mode
+            let anchor   = .grid.hovered
+            let onTile   = .isThumbnailView() and anchor < .shown.count and .grid.board != .Album
+            let top      = onTile ? .grid.tileRect(anchor).y - .grid.scrollPos.y : 0
+            let item     = onTile ? .shown[anchor] : .selected
             .applyMode(.resolvedMode())
+            if previous != .mode and item < .entries.count
+            {
+                for index, row in .shown where index == item
+                {
+                    if .isThumbnailView() and .grid.board != .Album
+                    {
+                        let tile = .grid.tileRect(row)
+                        .scroll.setScrollPos(0, tile.y - (onTile ? top : .grid.flow.headingHeight))
+                    }
+                    else if .list.isLocallyVisible()
+                    {
+                        .list.ensureVisibleLine(cast(u32, row))
+                    }
+
+                    break
+                }
+            }
+
             .rememberView()
         }
     }
@@ -3630,6 +3677,11 @@ impl Explorer
 
     private mtd clearFileDrag()
     {
+        if .grid != null
+        {
+            .grid.endBox(false)
+        }
+
         let source = .dragSource
         .dragSource = null
         .dragPath.clear()
@@ -4603,7 +4655,7 @@ impl IWnd for Explorer
         }
 
         let now = Time.monotonicMicroseconds()
-        if .load.pollChanges() and not .watchRefreshAt
+        if .pollFolderChanges() and not .watchRefreshAt
         {
             .watchRefreshAt = now + .watchDebounce
         }
@@ -4699,7 +4751,7 @@ impl IWnd for Explorer
             .watchReload = false
             if keepPreviews
             {
-                if .load.pollChanges() and not .watchRefreshAt
+                if .pollFolderChanges() and not .watchRefreshAt
                 {
                     .watchRefreshAt = Time.monotonicMicroseconds() + .watchDebounce
                 }
@@ -4723,6 +4775,22 @@ impl IWnd for Explorer
                 .restoringView = true
             }
 
+            // A watcher event is a hint. Only follow a rename confirmed by the fresh listing,
+            // and never override a selection made while enumeration was in flight.
+            var oldName, newName: String
+            if keepPreviews and .restoringView and not .load.renameFrom.isEmpty() and .restoredView.selected == .load.renameFrom
+            {
+                for ref entry in listing.entries where entry.path == .load.renameTo
+                {
+                    oldName = Path.fileName(.load.renameFrom) orelse ""
+                    newName = entry.name
+                    .restoredView.selected = entry.path
+                    break
+                }
+            }
+
+            .load.renameFrom.clear()
+            .load.renameTo.clear()
             .failure.hide()
             .replaced.wait()
             .replaced.archive = #move .listing.archive
@@ -4739,6 +4807,16 @@ impl IWnd for Explorer
             .listingMatchesRequest = true
             .listingRevision       += 1
             .publish(keepPreviews)
+            if not oldName.isEmpty() and not newName.isEmpty()
+            {
+                if not .toast
+                {
+                    .toast = Toast.create(me, "scope.explorer.toast")
+                }
+
+                .toast.show(Format.toString(appStrings().explore_Renamed, newName), oldName)
+            }
+
             if not .search.reveal.isEmpty()
             {
                 let reveal = #move .search.reveal
@@ -4905,6 +4983,7 @@ impl IWnd for Explorer
                         }
 
                         .entries[preview.index].texture       = uploaded
+                        .entries[preview.index].previewStart  = .grid.previewArrival(replacing)
                         .entries[preview.index].framing       = preview.framing
                         .entries[preview.index].previewReader = preview.readerKey
                         .entries[preview.index].media.setMosaic(folderMosaic(ref preview.image))
@@ -5085,6 +5164,15 @@ struct ExplorerGrid
     using wnd:       Wnd
     using flow:      ExplorerGridFlow     // Where the cells stand, under the labels of their groups.
     late explorer:   *Explorer
+    selectionOpacity: f32 = 1
+    boxPending:      bool
+    boxActive:       bool
+    boxStart:        Math.Point
+    boxPoint:        Math.Point
+    boxTimer:        maybe *Timer
+    previewClock:    f32
+    previewMotion:   AnimationHandle
+    hoverOpacity:    f32        = 1
     hovered:         u64        = Swag.U64.Max
     selectionAnchor: u64        = Swag.U64.Max
     spinners:        Array!{*Spinner}
@@ -5497,6 +5585,24 @@ impl ExplorerGrid
         .invalidateRect(rect)
     }
 
+    // One linear clock drives the entire visible batch. Never keep a pointer into
+    // the listing across a sort, a refresh or an eviction from the texture cache.
+    mtd previewArrival(replacing: bool)->f32
+    {
+        if replacing or .rows or not .isVisible() or .app().isReducedMotion()
+        {
+            return -1
+        }
+
+        let start = .previewClock
+        var options: AnimationOptions
+        options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds)
+        options.easing   = .Linear
+        .app().animator.cancel(.previewMotion)
+        .previewMotion = .app().animator.animateF32(me, AnimationChannel.from("Scope.Grid.Previews"), start, start + 1, func(grid, value) { grid.previewClock = value }, options)
+        return start
+    }
+
     // The virtual grid supplies data and custom document previews; Gui owns the tile rendering.
     mtd paintTile(painter: *Painter, row: u64, tile: Math.Rectangle)
     {
@@ -5579,11 +5685,13 @@ impl ExplorerGrid
         content.placeholder = thumbnailFailureLabel(entry.previewFailure)
 
         var options: FileTile.Options
-        options.fit         = .Contain
-        options.hovered     = hovered
-        options.selected    = .explorer.isSelected(index)
-        options.focused     = index == .explorer.selected and .showsFocusRing()
-        options.showCaption = .explorer.showTileCaption
+        options.fit              = .Contain
+        options.hovered          = hovered
+        options.hoverOpacity     = .hoverOpacity
+        options.selected         = .explorer.isSelected(index)
+        options.selectionOpacity = index == .explorer.selected ? .selectionOpacity : 1
+        options.focused          = index == .explorer.selected and .showsFocusRing()
+        options.showCaption      = .explorer.showTileCaption
         for scroll in .nameScrolls where scroll.endTick and scroll.row == row
         {
             options.nameTick = scroll.tick
@@ -5602,7 +5710,8 @@ impl ExplorerGrid
                 let shape: ThumbnailShape = grid.posters ? .Poster :
                                             (grid.board == .Covers ? .Square :
                                              (grid.explorer.previewAspect == ExplorerFilmPreviewAspect ? .Wide : .Grid))
-                entry.framing.paint(grid, painter, entry.texture, tile, shape, grid.thumbnailPresentation(entry))
+                let opacity = grid.app().animator.isActive(grid.previewMotion) ? Math.saturate(grid.previewClock - entry.previewStart) : 1
+                entry.framing.paint(grid, painter, entry.texture, tile, shape, grid.thumbnailPresentation(entry), opacity)
                 return true
             }
 
@@ -5869,7 +5978,7 @@ impl ExplorerGrid
             }
             else if .hovered == at
             {
-                painter.fillRoundRect(place, radius, radius, colors.raised)
+                painter.fillRoundRect(place, radius, radius, colors.raised.withAlphaF32(.hoverOpacity))
             }
 
             let ink   = chosen ? colors.arc : colors.text
@@ -5955,7 +6064,7 @@ impl ExplorerGrid
             }
             else if .hovered == row
             {
-                painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, colors.raised)
+                painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, colors.raised.withAlphaF32(.hoverOpacity))
             }
 
             let glyph    = explorer.entryIcon(index, metrics.menuPopup_IconSize)
@@ -6170,7 +6279,10 @@ impl ExplorerGrid
             return {first: first, end: end}
         }
 
-        return .flow.visibleRange(.scrollPos.y, .clientRect().height)
+        // The layout already looks two lines ahead when scrolling down. On the way
+        // back, spend one of those lines above the viewport within the same budget.
+        let ahead = Math.clamp(.scrollPos.y - .explorer.scroll.scrollTarget().y, 0, .cell.y)
+        return .flow.visibleRange(.scrollPos.y - ahead, .clientRect().height)
     }
 
     // Draws the mark of the file shown in the linked cell: an Arc dot ringed with the ground, in
@@ -6244,6 +6356,7 @@ impl ExplorerGrid
         let explorer = .explorer
         let entry    = explorer.shown[row]
         let multi    = explorer.window.workspace and not explorer.listing.isArchive
+        let previous = explorer.selected
         if multi and modifiers.has(.Shift)
         {
             let anchorEntry = .selectionAnchor == Swag.U64.Max ? explorer.selected : .selectionAnchor
@@ -6296,6 +6409,16 @@ impl ExplorerGrid
             .selectionAnchor  = entry
         }
 
+        if not .rows and .board != .Album and previous != explorer.selected and explorer.selected == entry
+        {
+            // The ground and the keyboard focus appear at once. Only the ring settles.
+            var options: AnimationOptions
+            options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds)
+            options.easing   = .EaseOut
+            discard .app().animator.animateF32(me, AnimationChannel.from("Scope.Grid.Selection"), 0, 1, func(grid, value) { grid.selectionOpacity = value }, options,
+                func|grid = me|(_) { grid.selectionOpacity = 1 })
+        }
+
         .explorer.showMediaInfo()
         if .rows
         {
@@ -6325,6 +6448,12 @@ impl IWnd for ExplorerGrid
 {
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
+        if evt.timer == .boxTimer
+        {
+            .scrollBox()
+            return
+        }
+
         if evt.timer != .nameTimer
         {
             return
@@ -6461,11 +6590,18 @@ impl IWnd for ExplorerGrid
         {
             spinner.show(.busy[slot])
         }
+
+        if .boxActive
+        {
+            let rect = .selectionBox()
+            painter.fillRect(rect, .themeColors().selection)
+            painter.drawRect(rect, .themeColors().arc, .themeMetrics().wnd_BorderSize)
+        }
     }
 
     mtd impl onMouseEvent(evt: *MouseEvent)
     {
-        if .explorer.handleFileDrag(me, evt)
+        if .trackBox(evt) or .explorer.handleFileDrag(me, evt)
         {
             return
         }
@@ -6489,6 +6625,14 @@ impl IWnd for ExplorerGrid
             {
                 let previous = .hovered
                 .hovered = row
+                if row != Swag.U64.Max
+                {
+                    var options: AnimationOptions
+                    options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds)
+                    options.easing   = .EaseOut
+                    discard .app().animator.animateF32(me, AnimationChannel.from("Scope.Grid.Hover"), 0, 1, func(grid, value) { grid.hoverOpacity = value }, options)
+                }
+
                 .startNameScroll()
                 if .rows or .board == .Album
                 {
@@ -6571,6 +6715,12 @@ impl IWnd for ExplorerGrid
         if evt.kind != .Pressed or evt.modifiers.has(.Alt)
         {
             evt.accepted = false
+            return
+        }
+
+        if .boxPending and evt.key == .Escape
+        {
+            .endBox(false)
             return
         }
 

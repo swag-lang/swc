@@ -217,6 +217,7 @@ public struct InlineView
     hotAtom:         maybe *InlineAtom
     standaloneImage: bool
     horizontalAlignment = StringHorzAlignment.Left
+    searchEmphasis:  f32
     searchStart         = Swag.U64.Max
     searchEnd:       u64
 }
@@ -388,6 +389,18 @@ impl InlineView
         for ref atom in .atoms where atom.textStart < .searchEnd and atom.textStart + atomTextLength(atom) > .searchStart
         {
             atom.searchHit = true
+        }
+
+        if .isVisible() and not .app().isReducedMotion()
+        {
+            var options: AnimationOptions
+            options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_PanelSeconds)
+            options.easing   = .EaseOut
+            discard .app().animator.animateF32(me, AnimationChannel.from("Gui.Markdown.Match"), 1, 0, func(view, value)
+            {
+                view.searchEmphasis = value
+                view.invalidateRenderCache()
+            }, options)
         }
 
         .invalidateRenderCache()
@@ -1608,6 +1621,10 @@ impl InlineView
         if .searchMatchRectLocal(ref rect)
         {
             painter.fillRect(rect, .themeColors().edit_SelectedBk)
+            if .searchEmphasis > 0
+            {
+                painter.drawRect(rect, .themeColors().arc.withAlphaF32(.searchEmphasis), .themeMetrics().wnd_BorderSize)
+            }
         }
     }
 

@@ -174,7 +174,9 @@ explore_FirstRelease Première sortie
 explore_Source Source
 explore_FileTags Métadonnées du fichier
 explore_ReadFailed Le dossier n’a pas pu être lu.
-explore_Empty Aucun fichier à afficher
+explore_ShowHidden Afficher les éléments masqués
+explore_Renamed Nouveau nom : %
+explore_Empty Ce dossier est vide.
 explore_Location Emplacement
 explore_ThisFolder Ce dossier
 explore_SearchFolder Chercher dans ce dossier

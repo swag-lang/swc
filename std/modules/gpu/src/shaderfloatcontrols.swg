@@ -5,7 +5,7 @@ using Core
 // Rejects an explicitly requested 32-bit execution mode that this device cannot honor.
 func checkShaderFloat32Controls(words: [..] const u32, features: DeviceFeatures) fail
 {
-    if features.float32DenormPreserve and features.float32SignedZeroInfNanPreserve and features.float32Rte
+    if features.supportsStrictFloat32()
     {
         return
     }

@@ -228,8 +228,7 @@ private func weightedResizeGray(push: WeightedResizeGrayPush)
 
 internal func supportsWeightedResizeFloat(device: Gpu.IDevice)->bool
 {
-    let features = device.features()
-    return features.float32Rte and features.float32DenormPreserve and features.float32SignedZeroInfNanPreserve
+    return device.features().supportsStrictFloat32()
 }
 
 private func keepResizeBuffer(device: Gpu.IDevice, buffers: *Array!{ImageComputeBuffer},

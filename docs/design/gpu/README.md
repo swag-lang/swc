@@ -117,6 +117,10 @@ GPU placement for crop, resize, gamma and histogram.
 
 ## Validation
 
+`Gpu.DeviceFeatures.supportsStrictFloat32()` reports whether an adapter can honor
+`Swag.Shader.StrictFloat32`. Portable placement checks these modes before shader
+execution and can recover on CPU before publishing output.
+
 Linux window integration uses Xvfb with lavapipe and the Khronos validation layer. It exercises
 resize, shared Canvas and Prism frames, and the startup path without a usable driver. Windows
 semantic checks cover the native presentation path. Wine runs the Windows offscreen Vulkan and

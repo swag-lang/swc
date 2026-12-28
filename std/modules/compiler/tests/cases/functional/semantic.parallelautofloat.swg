@@ -85,6 +85,7 @@
     let source =
         #raw """
             func f(x: f32)->f32 => x
+            func shift()->s32 => -1
             #[Swag.StrictFloat]
             func strict()
             {
@@ -94,15 +95,19 @@
                 parallel for |ref d, const a| i in 15 { d[i] = a[i + 1] }
                 let grid = Swag.grid2(4, 4)
                 parallel for |ref d, const a| at in grid { d[at.index] = a[at.wrappedIndex(-2, 0)] }
-                parallel for |ref d, const a| at in grid { d[at.index] = at.sampleOr(a, -1, 0, 0.0_f32) }
+                parallel for |ref d, const a| at in grid { d[at.index] = at.sampleOr(a, -1, 0, f(0.0_f32)) }
+                parallel for |ref d, const a| at in grid { d[at.index] = at.sampleOr(a, shift(), 0, 0.0_f32) }
+                let border = -1.0_f32
+                parallel for |ref d, const a, border| at in grid { d[at.index] = at.sampleOr(a, -1, 0, border) }
                 parallel for |ref d, const a, const b| at in grid { d[at.index] = a[at.index] + b[at.wrappedIndex(-2, 0)] }
-                parallel for |ref d, const a, const b| at in grid { d[at.index] = a[at.index] + at.sampleOr(b, 1, 0, 0.0_f32) }
+                parallel for |ref d, const a, const b| at in grid { d[at.index] = a[at.index] + at.sampleOr(b, 1, 2, 0.0_f32) }
                 parallel for |ref d, const a, const b| i in 15 { d[i] = a[i] / b[i] }
             }
             #main
             {
                 strict()
                 var a, b, d: [16] f32
+                parallel for |ref d, const a| at in Swag.grid2(4, 4) { d[at.index] = at.sampleOr(a, -1, 0, -0.0_f32) }
                 parallel for |ref d, const a| at in Swag.grid2(4, 4) { d[at.index] = a[at.index] + a[at.index] }
                 parallel for |ref d, const a, const b| at in Swag.grid2(4, 4) { d[at.index] = a[at.index] + b[at.index] }
                 parallel for |ref d, const a| i in 15 { d[i] = a[i] }
@@ -141,6 +146,11 @@
                     Swag.require(shader.constantSize == 16 and scalar == 0)
                     values[0] = 123
                     return
+                }
+                if calls == 4
+                {
+                    Swag.require(shader.constantSize == 16 and scalar == 0)
+                    fail Swag.BaseError{"rejected"}
                 }
                 Swag.require(shader.constantSize == 20 and scalar == 2)
                 fail Swag.BaseError{"rejected"}
@@ -204,11 +214,18 @@
                     d[at.index] = a[at.wrappedIndex(-1, 0)] * b[at.mirroredIndex(0, -1)] - a[at.index]
                 }
                 Swag.require(d[0] == 72 and d[221] == 81 and probes == 3 and calls == 3 and extents == 2)
+                parallel for |ref d, const a| at in grid { d[at.index] = at.sampleOr(a, -1, 0, -0.0_f32) }
+                Swag.require(cast #bit(u32, d[0]) == 0x8000_0000_u32 and d[1] == 5)
+                parallel for |ref d, const a, const b = a| at in grid
+                {
+                    d[at.index] = at.sampleOr(a, -1, 0, -2.0_f32) * at.sampleOr(b, 0, -1, 3.0_f32)
+                }
+                Swag.require(d[0] == -6 and d[1] == 15 and d[221] == 81 and probes == 5 and calls == 5)
             }
             """
     var parsed  = ParsedSources.from([source])
     var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 12)
+    Swag.require(program.errorCount == 0 and program.shaders.count == 14)
     for ref shader in program.shaders
     {
         requireValidSpirv(shader)

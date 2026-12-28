@@ -745,9 +745,9 @@ internal impl LightGrid
         return cast(u32, Math.clamp(slice, 0, cast(f32, Slices - 1)))
     }
 
-    // Crowds of compact local lights benefit from smaller screen tiles. A sphere that reaches
-    // farther than a coarse tile can cover many fine tiles, so keep the coarse lists for those
-    // views and for bounds that depend on the brightness cutoff rather than the authored range.
+    // Refine crowded compact lights while the upper bound on broad-light entries stays
+    // proportional to the compact set. A broad light could cover every tile of each slice it
+    // touches. Keep coarse tiles for bounds based on the brightness cutoff.
     mtd const tileSubdivision()->u32
     {
         let available = Math.min(.view.width / (TilesX * MinTilePixels),
@@ -758,24 +758,28 @@ internal impl LightGrid
         }
 
         let tileSlope = Math.min(.tanX / TilesX, .tanY / TilesY)
-        var visible   = 0_u32
+        var compact, broadSlices: u64
         for bound in .bounds where bound.onScreen
         {
-            let nearDepth = bound.center.z - bound.radius
-            if not bound.rangeBound or bound.radius > .spread(nearDepth) * tileSlope
+            if not bound.rangeBound
             {
                 return 1
             }
 
-            visible += 1
+            let nearDepth = bound.center.z - bound.radius
+            if bound.radius > .spread(nearDepth) * tileSlope
+            {
+                broadSlices += bound.lastSlice - bound.firstSlice + 1
+            }
+            else
+            {
+                compact += 1
+            }
         }
 
-        if visible < DenseLights
-        {
-            return 1
-        }
-
-        return available >= MaxTileSubdivision ? MaxTileSubdivision : 2
+        let subdivision = available >= MaxTileSubdivision ? MaxTileSubdivision : 2
+        let tiles       = TilesX * TilesY * subdivision * subdivision
+        return compact >= DenseLights and broadSlices * tiles <= compact ? subdivision : 1
     }
 
     // Lists in each slice the local lights that cross it.

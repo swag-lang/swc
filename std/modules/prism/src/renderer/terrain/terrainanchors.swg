@@ -72,7 +72,7 @@ impl TerrainStreaming
     {
         let relief = .refinement.anchorField(cell, .cellSize, .options.tessellation.relief)
         let authored = TerrainScatterSurface{relief: relief, origin: cell, stamp: [0, 0, 0, relief.revision]}
-        if not .options.coarseScatterAnchors
+        if not .rootLevel
         {
             return authored
         }
@@ -140,20 +140,18 @@ impl TerrainStreaming
         return authored
     }
 
-    // Moves a registered scatter cell with the published near-field relief.
+    // Moves a registered scatter cell with the published terrain surface.
     //
-    // Use [[Prism.TerrainTessellationOptions.scatterAnchors]] and cook the placements
-    // with [[Prism.TerrainRegion.scatterSurface]]. The scatter streamer must share the
-    // terrain's renderer, world and grid origin. Its cell size must divide the terrain's
-    // finest tile width. Use this after the terrain
-    // update, before showing the cell or submitting a frame. Call it for both sides
-    // of a mesh-to-impostor handoff.
+    // Cook the placements with [[Prism.TerrainRegion.scatterSurface]], with each
+    // placement's origin on the cooked terrain. The coarse surface supplies the
+    // anchor's height when a coarse tile covers its cell. At the finest level
+    // the anchor keeps its authored height and follows the published relief.
     //
-    // By default this adds the rendered relief to the authored vertical placement.
-    // [[Prism.TerrainStreamingOptions.coarseScatterAnchors]] also follows the drawn coarse
-    // surface and its transitions. In that mode the placement origin must lie on the
-    // cooked terrain, since the coarse surface supplies its vertical position. A missing
-    // registration needs no update. A different grid fails with BadParameterError.
+    // The scatter streamer must share the terrain's renderer, world and grid
+    // origin. Its cell size must divide the terrain's finest tile width. Use this
+    // after the terrain update, before showing the cell or submitting a frame.
+    // Call it for both sides of a mesh-to-impostor handoff. A different grid fails
+    // with BadParameterError. An unregistered cell needs no update.
     mtd const alignScatterCell(stream: *WorldStreaming, id: u64) fail
     {
         let ratio = cast(s64, .cellSize / stream.cellSize)

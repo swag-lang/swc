@@ -17,7 +17,6 @@ struct TerrainStreamingOptions
         pixelHysteresis:   f32 = 0.25     // Fraction below the pixel threshold required to coarsen.
         geomorphSeconds:   f32            // Geometric parent-child transition in seconds. Zero uses the original cut policy.
         tessellation:      TerrainTessellationOptions   // Optional GPU detail on the visible terrain.
-        coarseScatterAnchors: bool        // Keeps base heights for [[Prism.TerrainStreaming.alignScatterCell]] across LODs.
     }
 }
 
@@ -653,7 +652,7 @@ impl TerrainStreaming
 
         if .options.tessellation.maxPatches
         {
-            try .refinement.update(ref .cells, .options.tessellation, elapsedSeconds, .options.coarseScatterAnchors)
+            try .refinement.update(ref .cells, .options.tessellation, elapsedSeconds)
             .refinement.sample(ref .stats)
         }
 
@@ -690,7 +689,7 @@ impl TerrainStreaming
             return false
         }
 
-        if .options.coarseScatterAnchors
+        if .rootLevel
         {
             let renderer = unwrap .cells.renderer
             let streaming = unwrap renderer.meshStreaming

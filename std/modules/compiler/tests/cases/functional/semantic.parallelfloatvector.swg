@@ -228,7 +228,7 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
                 }
                 expect parallel for #gpu |ref b, const a, const second = a| at in Swag.grid3(2, 2, 5)
                 {
-                    b[at.index] = a[at.index] + second[at.index]
+                    b[at.index] = a[at.index] + second[at.x]
                 }
                 expect parallel for #gpu |ref b, const a| at in Swag.grid3(2, 2, 5)
                 {
@@ -240,7 +240,7 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
         """
             7:23 sema_err_parallel_gpu: 'parallel for #gpu' needs f32 input elements, scalar values, addition, subtraction or multiplication
             11:25 sema_err_parallel_gpu: 'parallel for #gpu' needs literal wrappedIndex offsets of -1, 0 or 1
-            13:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' f32 array, one 'const' f32 input and optionally one f32 value
+            15:37 sema_err_parallel_gpu: 'parallel for #gpu' needs an access to the captured input at cell.index
             19:23 sema_err_parallel_gpu: 'parallel for #gpu' needs an access to the captured input at cell.index
             """
     expectMessages(source, expected)
@@ -870,6 +870,77 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
     for ref shader in program.shaders
     {
         checkFloatOps(shader, 0, 1)
+    }
+    expectOutput(source, "")
+}
+
+// Grid3 has two source descriptors after the dimensions. Both immutable
+// inputs must cover the whole volume before a provider can be selected.
+#test
+{
+    let source =
+        #raw """
+            var probes: u32
+            func observe(code: *const Swag.ShaderCode, values: [..] f32, left, right: [..] const f32, w, h, d: u32) fail
+            {
+                probes += 1
+                Swag.require(w == 5 and h == 7 and d == 9)
+                Swag.require(left.count == 315 and right.count == 315 and values.count == 315)
+                Swag.require(left[314] == 5 and right[314] == 3)
+                Swag.require(code.constantSize == 24 and code.hasResourceInfo and code.resources.count == 3)
+                for n in code.workgroup { Swag.require(n == 4) }
+                var seen: u32
+                for r in code.resources
+                {
+                    Swag.require(r.stride == 4 and r.set == 0 and r.binding == 2)
+                    switch r.descriptorOffset
+                    {
+                    case 0:  Swag.require(r.access == .Write)
+                        seen |= 1
+                    case 16: Swag.require(r.access == .Read)
+                        seen |= 2
+                    case 20: Swag.require(r.access == .Read)
+                        seen |= 4
+                    }
+                }
+                Swag.require(seen == 7)
+            }
+            #main
+            {
+                var a, b, d: [317] f32
+                var small: [314] f32
+                a[314] = 3
+                b[314] = 5
+                d[314] = 77
+                let grid = Swag.grid3(5, 7, 9)
+                expect parallel for #gpu |ref d, const a, const b| v in Swag.grid3(Swag.U32.Max, Swag.U32.Max, 0) { d[v.index] = a[v.index] + b[v.index] }
+                catch parallel for #gpu |ref d, const a, const b| v in grid { d[v.index] = a[v.index] + b[v.index] }
+                as e { Swag.require(e is Swag.ParallelComputeUnavailable) }
+                catch parallel for #gpu |ref d, const a, const small| v in grid { d[v.index] = a[v.index] + small[v.index] }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError) }
+                catch parallel for #gpu |ref d, const small, const b| v in grid { d[v.index] = small[v.index] + b[v.index] }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError) }
+                catch parallel for #gpu |ref small, const a, const b| v in grid { small[v.index] = a[v.index] + b[v.index] }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError) }
+                catch parallel for #gpu |ref d, const a, const x = d| v in grid { d[v.index] = a[v.index] + x[v.index] }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError) }
+                catch parallel for #gpu |ref d, const x = d, const b| v in grid { d[v.index] = x[v.index] + b[v.index] }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError) }
+                catch parallel for #gpu |ref d, const a, const b| v in Swag.grid3(Swag.U32.Max, Swag.U32.Max, 2) { d[v.index] = a[v.index] + b[v.index] }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError) }
+                Swag.registerParallelFloatBinaryVolumeTransformProvider(ref observe)
+                expect parallel for #gpu |const b, ref d, const a| v in grid { d[v.index] = a[v.index] + b[v.index] }
+                Swag.require(probes == 1 and d[314] == 77)
+                parallel for |const a, const b, ref d| v in grid { d[v.index] = a[v.index] + b[v.index] }
+                Swag.require(probes == 1 and d[314] == 8)
+            }
+            """
+    var parsed  = ParsedSources.from([source])
+    var program = lowerSources(parsed.sources.toSlice())
+    Swag.require(program.errorCount == 0 and program.shaders.count == 9)
+    for ref shader in program.shaders
+    {
+        checkFloatOps(shader, 1, 0)
     }
     expectOutput(source, "")
 }

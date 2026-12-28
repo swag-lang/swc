@@ -262,8 +262,10 @@ The compiler generates 4 by 4 by 4 workgroups with a guard on each axis.
 A volume transform can read one disjoint 'const' input array of 'u32' at
 'input[cell.index]' and capture an optional 'u32' scalar. The input must
 also cover the entire volume. A strict 'f32' volume transform uses one
-disjoint 'f32' input and optional scalar, with the same index and float
-operations as a numeric range.
+'f32' input and an optional scalar, or two immutable 'f32' inputs at the
+same index. The inputs may share storage. Each input must cover the whole
+volume and be disjoint from the destination. The same floating-point
+operations as a numeric range are available.
 */
 #test
 {

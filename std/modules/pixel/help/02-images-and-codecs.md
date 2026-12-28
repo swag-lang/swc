@@ -34,6 +34,8 @@ native rounding and alpha. Fade can use a separate curve for each color channel.
 RGBAF16, RGBF32 and RGBAF32 support Color and Alpha channel sources on GPU. Binary16 NaNs
 follow the native rounding, and binary32 writes preserve stored sample bits. Premultiplied RGBA8,
 BGRA8 and GrayAlpha8 can replace alpha on GPU using native rounding for the associated colors.
+Premultiplied RGBA16 and GrayAlpha16 also replace alpha exactly on devices with strict float32
+controls. A zero old alpha clears hidden color during reassociation.
 GPU channel edits support straight RGB, BGR, RGBA and BGRA byte layouts and straight
 RGB16 and RGBA16. Straight GrayAlpha8 and GrayAlpha16 support alpha writes. These paths preserve
 unselected samples and use the native rounding for channel means.

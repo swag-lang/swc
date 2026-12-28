@@ -448,17 +448,15 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         return
     }
 
-    let binaryGrid = grid and not volume
-    if floating and (not valid or source.name == 0 or (second.name != 0 and volume))
+    if floating and (not valid or source.name == 0)
     {
-        let what = binaryGrid ? "one 'ref' f32 grid and either two 'const' f32 inputs or one input and an optional f32 value"
-                   : volume ? "one 'ref' f32 array, one 'const' f32 input and optionally one f32 value"
+        let what = grid ? "one 'ref' f32 grid and either two 'const' f32 inputs or one input and an optional f32 value"
                    : "one 'ref' f32 array and either two 'const' f32 inputs or one input and an optional f32 value"
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", what})
         return
     }
 
-    if volume and (not valid or second.name != 0)
+    if volume and not floating and (not valid or second.name != 0)
     {
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' u32 volume destination, optionally a 'const' u32 input and one u32 value with that input"})
         return
@@ -531,7 +529,8 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     let gridEntry  = second.name != 0 and floating ? "__parallelFloatBinaryGridTransform"
                      : second.name != 0 ? "__parallelBinaryGridTransform"
                      : floating ? "__parallelFloatGridTransform" : transform ? "__parallelGridTransform" : "__parallelGridKernel"
-    let volumeEntry = floating ? "__parallelFloatVolumeTransform" : transform ? "__parallelVolumeTransform" : "__parallelVolumeKernel"
+    let volumeEntry = floating and second.name != 0 ? "__parallelFloatBinaryVolumeTransform"
+                      : floating ? "__parallelFloatVolumeTransform" : transform ? "__parallelVolumeTransform" : "__parallelVolumeKernel"
     let entry       = volume ? volumeEntry : grid ? gridEntry : rangeEntry
     let symbol      = program.find(runtimeScope(program), program.names.intern(entry))
     if symbol == 0
@@ -580,7 +579,15 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
             {
                 let columns = Operand.value(Native.U32, width)
                 let rows    = Operand.value(Native.U32, height)
-                discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, columns, rows], Native.Void, {}, node, errorState(body))
+                if volume
+                {
+                    let layers = Operand.value(Native.U32, depth)
+                    discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, columns, rows, layers], Native.Void, {}, node, errorState(body))
+                }
+                else
+                {
+                    discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, columns, rows], Native.Void, {}, node, errorState(body))
+                }
             }
             else
             {
@@ -842,6 +849,7 @@ private func rangeKernel(body: *Body, loop, node: NodeId, bindings: [..] const N
     let signedPush      = scalar != 0 ? "ParallelSignedTransformScalarPush" : "ParallelSignedTransformPush"
     let name            = inputs.signedWord and binary ? "ParallelSignedBinaryTransformPush"
                           : inputs.signedWord ? signedPush
+                          : binary and volume and floating ? "ParallelFloatBinaryVolumeTransformPush"
                           : binary and grid and floating ? "ParallelFloatBinaryGridTransformPush"
                           : binary and grid ? "ParallelBinaryGridTransformPush"
                           : binary and floating ? "ParallelFloatBinaryTransformPush"

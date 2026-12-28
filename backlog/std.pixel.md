@@ -676,7 +676,9 @@ ships; history lives in Git, not here.
   including odd rows, color encoding and alpha. Gamma, Contrast and Lightness also map
   premultiplied RGBA8, BGRA8 and GrayAlpha8 through an exact color-by-alpha table. Strict FP32
   grayscale blends on premultiplied RGBA8 and BGRA8 share native luminance and quantization and
-  preserve stored alpha. Keep wider premultiplied and float adjustments open.
+  preserve stored alpha. Premultiplied GrayAlpha16 and RGBA16 support exact replacement alpha
+  with native saturation and luminance rounding. Nonzero replacement uploads a single 256 KiB
+  normalization table and uses strict FP32 arithmetic. Wider curves and float adjustments stay open.
   Planar PQ and HLG display conversion uses native coded rows and strict device transfer, gamut
   conversion and packing. Alpha is exact and a per-pixel check bounds RGB to one byte before
   publishing. Chroma reconstruction and native Auto remain available on a machine without Vulkan.

@@ -7,7 +7,9 @@ public impl Image
     // Sets alpha using the requested placement and returns the processor that ran the operation.
     //
     // Gpu accepts straight RGBA8, BGRA8, RGBA16, GrayAlpha8, GrayAlpha16, RGBAF16 and RGBAF32.
-    // Premultiplied RGBA8, BGRA8 and GrayAlpha8 also use native color reassociation.
+    // Premultiplied RGBA8, BGRA8, GrayAlpha8, RGBA16 and GrayAlpha16 use native color
+    // reassociation. An old alpha of zero gives zero color. The premultiplied 16-bit formats
+    // require strict 32-bit floating-point controls.
     // On failure the original pixels and metadata are preserved. A supplied hardware compute
     // device is borrowed.
     mtd setAlpha(value: u8, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
@@ -34,7 +36,8 @@ public impl Image
     // BGRA8, RGB16 and RGBA16, and alpha-only writes on straight GrayAlpha8 and GrayAlpha16.
     // It uses the format-specific CPU rounding for integer MeanRGB. Straight RGBF16, RGBAF16,
     // RGBF32 and RGBAF32 also support Color and Alpha, including native binary16 NaN rounding.
-    // Premultiplied RGBA8, BGRA8 and GrayAlpha8 support copying Color to Alpha alone.
+    // Premultiplied RGBA8, BGRA8, GrayAlpha8, RGBA16 and GrayAlpha16 support copying Color to
+    // Alpha alone with the reassociation rules of [[Pixel.Image.setAlpha]].
     mtd setChannel(mode: ChannelMode, value: ChannelValueMode, color: u8, placement: Swag.ComputePlacement,
                    device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -196,7 +199,14 @@ impl Image
     {
         if .alphaMode == .Premultiplied and mode == .Alpha and value == .Color
         {
-            try .checkPackedAdjustmentGpu(true)
+            if .pixelFormat == .GrayAlpha16 or .pixelFormat == .RGBA16
+            {
+                try .checkPixelMapCompute()
+            }
+            else
+            {
+                try .checkPackedAdjustmentGpu(true)
+            }
             return
         }
         if .hasFastByteAdjustment()
@@ -228,6 +238,12 @@ impl Image
         try .checkSetChannelsGpu(mode, value)
         if .alphaMode == .Premultiplied
         {
+            if .pixelFormat.bitDepth() == 16
+            {
+                try .setPremultipliedAlpha16Gpu(color, device)
+                return
+            }
+
             var ramp = associatedAdjustmentRamp(.pixelFormat)
             ramp.setAlpha(color)
             let table = associatedAdjustmentTable(ref ramp)

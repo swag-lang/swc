@@ -8,8 +8,8 @@ using Swag, Core, Prism.Streaming
 //
 // The resource of a read is the name of a resource of the pack, its range counts bytes of that
 // resource once decompressed, and its codec is `None`. Each batch becomes one batch of reads of
-// the inner source, one read per range of consecutive chunks, into page-aligned staging memory the
-// source keeps from one read to the next. Standard packs align chunks to [[Prism.Streaming.Pack.Alignment]]
+// the inner source, one read per range of consecutive chunks, into page-aligned staging memory.
+// Pack sources share up to 8 MiB of free staging blocks. Standard packs align chunks to [[Prism.Streaming.Pack.Alignment]]
 // for sources that can read them past the page cache (see [[Prism.Streaming.FileSourceOptions.direct]]).
 // Compact local packs store consecutive chunks for buffered reads. Whole uncompressed chunks that are contiguous in
 // the file can be read straight into caller-owned memory and checked there. Otherwise, the stored
@@ -37,13 +37,27 @@ struct Source
     leasing:         bool    // A compacting local cache requires a lease before handing out ranges.
 
     private callbackReady: AtomicFlag
+}
 
-    // Memory of the chunk reads, guarded by `mutex`: free blocks are kept up to the most bytes
-    // that were in flight at once.
-    mutex:        Mutex
-    staging:      StagingArena
-    stagingBytes: u64
-    stagingPeak:  u64
+private const SourceStagingLimit = 8 * 1024 * 1024_u64
+private var g_SourceStaging: StagingArena
+private var g_SourceStagingMutex: Mutex
+
+private func takeSourceStaging(size: u64)->StagingBlock
+{
+    g_SourceStagingMutex.lock()
+    defer g_SourceStagingMutex.unlock()
+    Memory.useProcessAllocator()
+    return g_SourceStaging.take(size)
+}
+
+private func giveSourceStaging(block: StagingBlock)
+{
+    g_SourceStagingMutex.lock()
+    defer g_SourceStagingMutex.unlock()
+    Memory.useProcessAllocator()
+    g_SourceStaging.give(block)
+    g_SourceStaging.trim(SourceStagingLimit)
 }
 
 // One read of a [[Prism.Streaming.Pack.Source]] and the read of its chunks.
@@ -213,7 +227,7 @@ impl ISource for Source
             job.inPlace     = (read.borrowedDestination or .directLocalRead) and .storesContiguously(read, first, last)
             if not job.inPlace
             {
-                job.block = .takeStaging(end - start)
+                job.block = takeSourceStaging(end - start)
             }
 
             with job.stored
@@ -291,26 +305,6 @@ private impl Source
     }
 
     // Returns a staging block for a span of `size` bytes.
-    mtd takeStaging(size: u64)->StagingBlock
-    {
-        .mutex.lock()
-        defer .mutex.unlock()
-        let block = .staging.take(size)
-        .stagingBytes += block.capacity
-        .stagingPeak  = Math.max(.stagingPeak, .stagingBytes)
-        return block
-    }
-
-    // Returns the staging block of a completed span.
-    mtd giveStaging(block: StagingBlock)
-    {
-        .mutex.lock()
-        defer .mutex.unlock()
-        .stagingBytes -= block.capacity
-        .staging.give(block)
-        .staging.trim(.stagingPeak - .stagingBytes)
-    }
-
     // Copies the chunks the inner source read to their reads, and returns those to their
     // loaders, which check and decompress them.
     mtd complete()
@@ -334,7 +328,7 @@ private impl Source
             let completions       = unwrap job.completions
             if not job.inPlace
             {
-                .giveStaging(job.block)
+                giveSourceStaging(job.block)
             }
 
             Memory.delete(job)

@@ -255,8 +255,50 @@ impl ComputeContext
         where .pipelines keeps shader
         where waits
     {
+        try .runTransform(shader, source, result, bind, width, height, depth)
+    }
+
+    // Binds packed input and output bytes as separate typed buffers on the device.
+    //
+    // Each byte count must contain complete elements of its bound type. No host alignment is
+    // required. The source is copied before execution and the result is updated after readback.
+    mtd dispatchTransformBytes!{S, T, P}(shader: *const Swag.Shader.Code, source: [..] const u8, result: [..] u8,
+                                        bind: func||(Canvas.ConstElements!{S}, Canvas.Elements!{T})->P,
+                                        width: u32, height: u32 = 1, depth: u32 = 1) fail
+        where .pipelines keeps shader
+        where waits
+    {
+        try .runTransform(shader, source, result, bind, width, height, depth)
+    }
+}
+
+private impl ComputeContext
+{
+    mtd runTransform!{S, T, P, Source, Output}(shader: *const Swag.Shader.Code, source: [..] const Source, result: [..] Output,
+                                              bind: func||(Canvas.ConstElements!{S}, Canvas.Elements!{T})->P,
+                                              width, height, depth: u32) fail
+        where .pipelines keeps shader
+        where waits
+    {
         let start = .trace ? .beginTrace(shader.name, [width, height, depth]) : ComputeTraceStart{}
         defer if let trace = .trace { .finishTrace(trace, start) }
+        #static if Source != S
+        {
+            #assert(Source == u8 and #sizeof(S) > 0)
+            if source.count % #sizeof(S) != 0
+            {
+                fail Errors.BadParameterError{"The input byte count is not a whole number of compute buffer elements"}
+            }
+        }
+        #static if Output != T
+        {
+            #assert(Output == u8 and #sizeof(T) > 0)
+            if result.count % #sizeof(T) != 0
+            {
+                fail Errors.BadParameterError{"The output byte count is not a whole number of compute buffer elements"}
+            }
+        }
+
         if result.count == 0 or width == 0 or height == 0 or depth == 0
         {
             .traceStage(.Empty)
@@ -266,8 +308,8 @@ impl ComputeContext
         let device   = try .openedDevice()
         let features = device.features()
         let groups   = try checkComputeDispatch(features, shader, #sizeof(P), [width, height, depth])
-        let size     = try computeStorageSize(features, source.count, #sizeof(S))
-        discard try computeStorageSize(features, result.count, #sizeof(T))
+        let size     = try computeStorageSize(features, source.count, #sizeof(Source))
+        discard try computeStorageSize(features, result.count, #sizeof(Output))
         .tracePipeline(groups)
         let pipeline = try .pipelineOf(shader)
         .traceStage(.Allocation)
@@ -281,10 +323,7 @@ impl ComputeContext
         let bindOutput = func|ref bind, input|(output: Canvas.Elements!{T})->P => bind(input, output)
         try .dispatchOutput(device, pipeline, Slice.asMutableBytes(result), bindOutput, groups, preserve: false)
     }
-}
 
-private impl ComputeContext
-{
     mtd dispatchOutput!{T, P}(device: IDevice, pipeline: PipelineHandle, bytes: [..] u8,
                               bind: func||(Canvas.Elements!{T})->P, groups: [3] u32, preserve: bool) fail
         where waits

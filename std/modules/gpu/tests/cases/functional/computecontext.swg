@@ -283,3 +283,43 @@ func writePastTheResult(push: TransformPush)
     Swag.require(values[0] == 90 and device.stats().submissions == 1)
     Swag.require(gpu.memoryStatus().heaps[0].usage == before and context.stats().readbackBytes == 0)
 }
+
+// Packed slices can start at any host byte address. Validate both layouts before preparing a pipeline.
+#test
+{
+    let device = expect CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(device)
+    var context: ComputeContext
+    expect context.open(device)
+    defer context.close()
+
+    var input, output: [13] u8
+    input[0]  = 55
+    output[0] = 71
+    let source = input[1 to]
+    let result = output[1 to]
+    for i in 3_u64
+    {
+        Slice.storeAt(source, i * 4, cast(u32, i) + 1)
+    }
+
+    let shader = Swag.Shader.of(copyWithOffset)
+    let bind = func||(source: Canvas.ConstElements!{u32}, target: Canvas.Elements!{u32})->TransformPush => {source, target, 3}
+    requireError(try context.dispatchTransformBytes(shader, source[until 11], result, bind, 3),
+                 Errors.BadParameterError, "The input byte count is not a whole number of compute buffer elements")
+    requireError(try context.dispatchTransformBytes(shader, source, result[until 11], bind, 3),
+                 Errors.BadParameterError, "The output byte count is not a whole number of compute buffer elements")
+    Swag.require(context.stats().pipelinesCreated == 0 and device.stats().submissions == 0)
+    for byte in result
+    {
+        Swag.require(byte == 0)
+    }
+
+    expect context.dispatchTransformBytes(shader, source, result, bind, 3)
+    for i in 3_u64
+    {
+        Swag.require(Slice.loadAt!{u32}(source, i * 4) == cast(u32, i) + 1)
+        Swag.require(Slice.loadAt!{u32}(result, i * 4) == cast(u32, i) + 11)
+    }
+    Swag.require(input[0] == 55 and output[0] == 71)
+}

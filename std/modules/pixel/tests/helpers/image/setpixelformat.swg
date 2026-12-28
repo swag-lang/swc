@@ -44,3 +44,36 @@ func grayTieStressImage(format: PixelFormat)->Image
     image.metadata.add(#move record)
     return image
 }
+
+const WideConversionFormats = [PixelFormat.RGB16, .RGBA16, .Gray16, .GrayAlpha16, .RGB8, .BGR8,
+                               .RGBA8, .BGRA8, .Gray8, .GrayAlpha8]
+
+func wideConversionPair(source, target: PixelFormat)->bool
+{
+    return (source.bitDepth() == 16 or target.bitDepth() == 16) and (source.isGrayscale() or not target.isGrayscale())
+}
+
+func wideConversionInput(format: PixelFormat)->Image
+{
+    var image = Image.create(17, 7, format)
+    image.setColorEncoding(.Srgb)
+    const Levels = [0_u16, 1, 128, 129, 256, 257, 1024, 16383, 16384, 32767, 32768, 0xDEAD, 65534, 65535]
+    if format.bitDepth() == 16
+    {
+        for i in image.pixels.count / 2
+        {
+            Slice.storeAt(image.pixels.toSlice(), i * 2, Levels[(13 * i + i / Levels.count) % Levels.count])
+        }
+    }
+    else
+    {
+        for i in image.pixels.count
+        {
+            image.pixels[i] = cast #wrap(u8, 151 * i + 37)
+        }
+    }
+    var record = ImageMetadata{tag: "wide conversion", signature: 37}
+    record.value.add([13_u8, 41, 79])
+    image.metadata.add(#move record)
+    return image
+}

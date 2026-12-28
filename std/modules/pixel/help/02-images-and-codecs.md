@@ -76,7 +76,9 @@ full opacity.
 support GPU conversion between straight RGB8, BGR8, RGBA8, BGRA8, Gray8 and GrayAlpha8.
 The GPU also supports premultiplied channel changes, gray replication and alpha removal
 to RGB. These paths preserve the CPU's byte rounding and color encoding.
-Premultiplied RGB reduction to gray uses CPU placement.
+Straight RGB and RGBA can also convert between 8- and 16-bit integer storage. Straight gray can
+convert to 8- or 16-bit gray or RGB. These paths preserve alpha insertion and exact integer
+rounding. Premultiplied RGB reduction to gray and conversion from wider color to gray use CPU placement.
 
 [[Pixel.Image.lightness]] accepts the placement for straight RGBA8 and BGRA8 and uses the
 same signed byte offset as the CPU. [[Pixel.Image.grayscale]] supports full conversion

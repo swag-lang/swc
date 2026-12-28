@@ -15,7 +15,7 @@ using Core
                 for target in ByteConversionTestFormats where byteConversionTestPair(source, target, mode)
                 {
                     let reference = input.convertedTo(target)
-                    let actual = expect input.convertedByteFormatGpu(target, device)
+                    let actual = expect input.convertedIntegerFormatGpu(target, device)
                     assertRearrangedImage(ref actual, ref reference)
                 }
             }
@@ -34,7 +34,7 @@ using Core
         for gray in [PixelFormat.Gray8, .GrayAlpha8]
         {
             let reference = input.convertedTo(gray)
-            let actual = expect input.convertedByteFormatGpu(gray, device)
+            let actual = expect input.convertedIntegerFormatGpu(gray, device)
             assertRearrangedImage(ref actual, ref reference)
         }
     }
@@ -57,7 +57,7 @@ using Core
     }
 
     let reference = input.convertedTo(.RGB8)
-    let actual = expect input.convertedByteFormatGpu(.RGB8, device)
+    let actual = expect input.convertedIntegerFormatGpu(.RGB8, device)
     assertRearrangedImage(ref actual, ref reference)
 
     var gray = expandTestImage(.GrayAlpha8, .Premultiplied, 256, 256)
@@ -69,7 +69,7 @@ using Core
     for target in [PixelFormat.Gray8, .RGB8, .RGBA8, .BGRA8]
     {
         let grayReference = gray.convertedTo(target)
-        let grayActual = expect gray.convertedByteFormatGpu(target, device)
+        let grayActual = expect gray.convertedIntegerFormatGpu(target, device)
         assertRearrangedImage(ref grayActual, ref grayReference)
     }
 }
@@ -92,4 +92,32 @@ using Core
     discard catch unchanged.convertTo(.RGBAF32, .Gpu) into error
     Swag.require(error.value() is ImageProcessingError)
     assertRearrangedImage(ref unchanged, ref input)
+}
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    for source in WideConversionFormats
+    {
+        let input = wideConversionInput(source)
+        for target in WideConversionFormats where wideConversionPair(source, target)
+        {
+            let native = input.convertedTo(target)
+            let gpu = expect input.convertedIntegerFormatGpu(target, device)
+            assertRearrangedImage(ref gpu, ref native)
+        }
+    }
+
+    var gray = Image.create(256, 256, .Gray16)
+    for i in 65536
+    {
+        Slice.storeAt(gray.pixels.toSlice(), i * 2, cast(u16, i))
+    }
+    for format in [PixelFormat.Gray8, .RGB8]
+    {
+        let native = gray.convertedTo(format)
+        let gpu = expect gray.convertedIntegerFormatGpu(format, device)
+        Swag.require(Slice.equals(gpu.pixels.toSlice(), native.pixels.toSlice()))
+    }
 }

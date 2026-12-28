@@ -170,9 +170,10 @@ public impl Image
 {
     // Converts the packed format and returns the compute placement used.
     //
-    // Cpu and Auto use the eager implementation. Gpu supports RGB8, BGR8, RGBA8,
-    // BGRA8, Gray8 and GrayAlpha8. It preserves the native byte rounding, alpha
-    // association and encoding. Premultiplied RGB reduction to gray needs CPU placement.
+    // Cpu and Auto use the eager implementation. Gpu supports the packed byte color matrix
+    // and straight 8/16-bit conversion between RGB formats or from a gray source. It preserves
+    // native integer rounding and the source encoding. Premultiplied color reduction to gray
+    // and conversion of non-gray 16-bit samples to gray need CPU placement.
     // The hardware compute device is borrowed when supplied. Failure preserves the input.
     mtd convertTo(newPf: PixelFormat, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -186,7 +187,7 @@ public impl Image
             return .Cpu
         }
 
-        var result = try .convertedBytesOnHardware(newPf, device)
+        var result = try .convertedIntegerOnHardware(newPf, device)
         .applyWorkingImage(ref result)
         return .Gpu
     }
@@ -201,7 +202,7 @@ public impl Image
             return {.convertedTo(newPf), .Cpu}
         }
 
-        var result = try .convertedBytesOnHardware(newPf, device)
+        var result = try .convertedIntegerOnHardware(newPf, device)
         result.metadata = .metadata
         return {#move result, .Gpu}
     }
@@ -242,34 +243,59 @@ impl Image
         }
     }
 
-    private mtd const convertedBytesOnHardware(newPf: PixelFormat, device: maybe *Gpu.VulkanDevice)->Image fail
+    private mtd const checkIntegerFormatConversion(newPf: PixelFormat) fail
+    {
+        if .pixelFormat.bitDepth() == 8 and newPf.bitDepth() == 8
+        {
+            try .checkByteFormatConversion(newPf)
+            return
+        }
+
+        try .checkPixelMapCompute()
+        if not newPf.isPacked() or .pixelFormat.isFloat() or newPf.isFloat() or .alphaMode != .Straight
+        {
+            fail ImageProcessingError{"GPU 16-bit integer conversion needs straight packed integer formats"}
+        }
+        if not .pixelFormat.isGrayscale() and newPf.isGrayscale()
+        {
+            fail ImageProcessingError{"GPU conversion to gray from wider color needs CPU placement"}
+        }
+
+        let targetBytes = .byteCount / .bytesPerPixel * (newPf.bitsPerPixel() / 8)
+        if targetBytes > ImageMapStorageBytes
+        {
+            fail ImageProcessingError{"GPU format conversion exceeds the compute storage limit"}
+        }
+    }
+
+    private mtd const convertedIntegerOnHardware(newPf: PixelFormat, device: maybe *Gpu.VulkanDevice)->Image fail
         where waits
     {
-        try .checkByteFormatConversion(newPf)
+        try .checkIntegerFormatConversion(newPf)
         if let borrowed = device
         {
             if not borrowed.hasHardwareCompute()
             {
                 fail ImageProcessingError{"Image format conversion needs a hardware compute device"}
             }
-            return try .convertBytesOnDevice(newPf, borrowed)
+            return try .convertIntegerOnDevice(newPf, borrowed)
         }
 
         let owned = try Gpu.VulkanDevice.open({requireHardwareCompute: true})
         defer Gpu.VulkanDevice.close(owned)
-        return try .convertBytesOnDevice(newPf, owned)
+        return try .convertIntegerOnDevice(newPf, owned)
     }
 
-    internal mtd const convertedByteFormatGpu(newPf: PixelFormat, device: Gpu.IDevice)->Image fail
+    internal mtd const convertedIntegerFormatGpu(newPf: PixelFormat, device: Gpu.IDevice)->Image fail
         where waits
     {
-        try .checkByteFormatConversion(newPf)
-        var result = try .convertBytesOnDevice(newPf, device)
+        try .checkIntegerFormatConversion(newPf)
+        var result = try .convertIntegerOnDevice(newPf, device)
         result.metadata = .metadata
         return #move result
     }
 
-    private mtd const convertBytesOnDevice(newPf: PixelFormat, device: Gpu.IDevice)->Image fail
+    private mtd const convertIntegerOnDevice(newPf: PixelFormat, device: Gpu.IDevice)->Image fail
         where waits
     {
         var result = Image.create(.width, .height, newPf, alphaMode: .convertedAlphaAssociation(newPf))
@@ -285,6 +311,12 @@ impl Image
             var tail: [4] u8
             Slice.copy(tail[until size - fullWords], source[fullWords to])
             try device.writeBuffer(input.handle, fullWords, tail)
+        }
+
+        if .pixelFormat.bitDepth() == 16 or newPf.bitDepth() == 16
+        {
+            try result.writeIntegerFormatGpu(me, input.descriptor, device)
+            return #move result
         }
 
         let words = cast(u32, (result.byteCount + 3) / 4)

@@ -31,7 +31,7 @@ func verifyVulkanByteFormats(hardware: bool) fail
                 }
                 else
                 {
-                    let actual = try input.convertedByteFormatGpu(target, device)
+                    let actual = try input.convertedIntegerFormatGpu(target, device)
                     assertRearrangedImage(ref actual, ref reference)
                 }
             }
@@ -42,8 +42,28 @@ func verifyVulkanByteFormats(hardware: bool) fail
     {
         let input = grayTieStressImage(format)
         let reference = input.convertedTo(.GrayAlpha8)
-        let actual = try input.convertedByteFormatGpu(.GrayAlpha8, device)
+        let actual = try input.convertedIntegerFormatGpu(.GrayAlpha8, device)
         assertRearrangedImage(ref actual, ref reference)
+    }
+
+    for source in WideConversionFormats
+    {
+        let input = wideConversionInput(source)
+        for target in WideConversionFormats where wideConversionPair(source, target)
+        {
+            let reference = input.convertedTo(target)
+            if hardware
+            {
+                let gpu = try input.convertedTo(target, .Gpu, device)
+                Swag.require(gpu.placement == .Gpu)
+                assertRearrangedImage(ref gpu.image, ref reference)
+            }
+            else
+            {
+                let gpu = try input.convertedIntegerFormatGpu(target, device)
+                assertRearrangedImage(ref gpu, ref reference)
+            }
+        }
     }
 
     Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)

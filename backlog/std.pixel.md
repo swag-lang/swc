@@ -662,8 +662,9 @@ ships; history lives in Git, not here.
   coverage. Compare wider fractal settings against the CPU before raising the 32-octave and gain bounds.
 - Packed byte format conversion matches the native RGB/BGR and gray matrix, including native
   luminance rounding ties. Premultiplied channel changes, gray replication and alpha removal to
-  RGB use the same stored color and alpha rules. Extend premultiplied RGB reduction to gray and
-  wider, floating-point and linear-light conversions before marking the format row complete.
+  RGB use the same stored color and alpha rules. Straight RGB/RGBA and gray inputs also support
+  exact 8/16-bit conversion where the destination remains color or the source is gray. Extend
+  color-to-gray at 16 bits, premultiplied, floating-point and linear-light variants.
 - Cover setAlphaMode, setPixelFormat, packed rows, color transfer, ICC transforms, HDR, display range and
   planar YUV conversion using the existing CPU definitions. Preserve channel order, premultiplication at
   zero alpha, clipping, rounding, out-of-range floats and padded rows. Define seed and coordinate mapping

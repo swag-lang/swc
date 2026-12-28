@@ -94,7 +94,7 @@ struct Renderer
     colorLutSize:                        u32
     resolvePipeline:                     PipelineHandle     // Tone-mapped resolve of the multisampled scene color.
     backgroundPipeline:                  PipelineHandle
-    transparentVisibilityPipeline:       PipelineHandle
+    transparentVisibilityPipelines:      [TransparentVisibilityPass.Modes] PipelineHandle
     transparentVisibilityFilterPipeline: PipelineHandle
     glassReflectionPipeline:             PipelineHandle
     glassHistoryPipeline:                PipelineHandle
@@ -507,7 +507,11 @@ impl Renderer
         .device.destroyPipeline(.transmissionRefreshPipeline)
         .water.release(.device)
         .device.destroyPipeline(.compositionPipeline)
-        .device.destroyPipeline(.transparentVisibilityPipeline)
+        for pipeline in .transparentVisibilityPipelines
+        {
+            .device.destroyPipeline(pipeline)
+        }
+
         .device.destroyPipeline(.transparentVisibilityFilterPipeline)
         .device.destroyPipeline(.glassReflectionPipeline)
         .device.destroyPipeline(.glassHistoryPipeline)

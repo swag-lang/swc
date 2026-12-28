@@ -638,8 +638,17 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   thread is waiting on the Vulkan fence. A driver thread is in LLVM `CoroSplitPass` and
   `buildCoroutineFrame`, and the test process grows past 4 GiB RSS in the broader run. The same
   wait occurs before local fog binning and with fog or multisampling disabled independently.
-- Next: Identify the dispatch and its SPIR-V, compare current Mesa and a physical Vulkan adapter,
-  and measure cold compilation time and peak memory independently from frame execution.
+- Isolated `transparent indirect visibility` (`transparentvisibility.comp`) by waiting for each
+  graph pass. The original 307,304-byte SPIR-V contains nine ray-query initializations and the
+  dispatch still waited at 70 seconds. Reusing the traversal sites across samples and specializing
+  by the available traced materials and emitters gives the diffuse fixture a 54,012-byte SPIR-V
+  with two initializations. The isolated dispatch completed in 10 seconds with the Mesa cache
+  disabled and took 1 ms on the next frame with caching. The metallic and emissive variants keep
+  the respective reflected-ray paths and are covered by the stage tests.
+- Next: With the Mesa cache disabled, the same fixture now reaches `probe trace`
+  (`probetrace.comp`), which still times out and takes the test process above 5 GiB RSS. Isolate that
+  shader, then compare current Mesa and a physical Vulkan adapter and measure cold compilation
+  time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change
   preserves the pixels and its cold and warm cost on the supported adapters.
 - Related: std.prism.shaders.103, std.prism.postprocess.018

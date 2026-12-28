@@ -17,6 +17,13 @@ struct TransparentVisibilityPush
 const VisibilityGuarded  = 1_u32     // Simplified geometries are traced: see [[Tracer.guard]].
 const VisibilityTemporal = 2_u32     // The filter keeps the light of the past frames.
 
+enum TransparentVisibilityMode
+{
+    Diffuse     // No metallic blended receiver.
+    Metallic    // A metallic receiver can reflect its surroundings.
+    Emissive    // A metallic receiver can reflect emissive surfaces.
+}
+
 // The two blended surfaces that a pixel sees first.
 private struct Receivers
 {
@@ -287,7 +294,7 @@ impl Tracer
     }
 
     // Returns the visibility of the reflections of a metal, with the bits of their light and of their count in Y.
-    private mtd reflected(surface: *const TraceSurface, toCamera: F32x3, reach: f32, draw: RayDraw, random: *TraceRandom)->F32x2
+    private mtd reflected!{Visibility: TransparentVisibilityMode}(surface: *const TraceSurface, toCamera: F32x3, reach: f32, draw: RayDraw, random: *TraceRandom)->F32x2
     {
         let tangent     = TangentFrame.of(surface.normal)
         let localCamera = tangent.toLocal(toCamera)
@@ -298,8 +305,7 @@ impl Tracer
 
         // A dense stack keeps the reach of the near field for its drawn receiver.
         let alpha    = Swag.max(surface.roughness * surface.roughness, 1e-4)
-        let farthest = draw.isOrdered ? emitterReach(reach, surface.roughness) : reach
-        let radial   = draw.count == 2 ? 0.5 * draw.radial : draw.radial
+        let radial = draw.count == 2 ? 0.5 * draw.radial : draw.radial
         var emission: F32x4
         var sum:      f32
         var count:    f32
@@ -315,8 +321,9 @@ impl Tracer
 
             let start = traceOffset(surface.position, surface.geometric, direction)
             var open: f32
-            if .scene.frame().counts.x != 0
+            #static if Visibility == .Emissive
             {
+                let farthest = draw.isOrdered ? emitterReach(reach, surface.roughness) : reach
                 emission += .reflectedEmission(start, direction, reach, farthest, ref open)
             }
             else
@@ -336,7 +343,7 @@ impl Tracer
     //
     // A reflection stores its visibility as -(1 + visibility). The guide holds the bits of the light of a reflection, or of the
     // mean direction that is blocked, then the count of the rays.
-    private mtd measure(hit: TraceHit, origin, direction: F32x3, push: *const TransparentVisibilityPush, draw: RayDraw, random: *TraceRandom)->F32x4
+    private mtd measure!{Visibility: TransparentVisibilityMode}(hit: TraceHit, origin, direction: F32x3, push: *const TransparentVisibilityPush, draw: RayDraw, random: *TraceRandom)->F32x4
     {
         if not hit.isFound()
         {
@@ -352,16 +359,19 @@ impl Tracer
         var normal     = toObject.normal(.candidateNormal(.scene.triangle(hit.triangle)))
         let isBack     = Swag.vecDot(normal, direction) > 0
         let name       = isTemporal ? .scene.placementName(hit.instance, isBack) : cast(f32, hit.instance)
-        let material   = .scene.primitive(record.info.x).z
-        if .scene.material(material).surface.x >= 1
+        #static if Visibility != .Diffuse
         {
-            var surface = .scene.surface!{.None}(hit, direction)
-            if surface.metallic >= 1
+            let material = .scene.primitive(record.info.x).z
+            if .scene.material(material).surface.x >= 1
             {
-                .guard = [surface.geometric.x, surface.geometric.y, surface.geometric.z, guarded]
-                surface.position = position
-                let result = .reflected(ref surface, -direction, push.reach, draw, random)
-                return [-1 - result.x, depth, name, result.y]
+                var surface = .scene.surface!{.None}(hit, direction)
+                if surface.metallic >= 1
+                {
+                    .guard = [surface.geometric.x, surface.geometric.y, surface.geometric.z, guarded]
+                    surface.position = position
+                    let result = .reflected!{Visibility}(ref surface, -direction, push.reach, draw, random)
+                    return [-1 - result.x, depth, name, result.y]
+                }
             }
         }
 
@@ -379,15 +389,26 @@ impl Tracer
         .guard = [normal.x, normal.y, normal.z, guarded]
         let start      = traceOffset(position, normal, normal)
         let radial     = draw.count == 2 ? 0.5 * draw.radial : draw.radial
-        let first      = cosineDirection(normal, radial, draw.azimuth)
-        var visibility = .visibility(start, first, push.reach, random.next())
-        var blocked    = first * (1 - visibility)
-        if draw.count == 2
+        // Keep both samples on one traversal path through the driver compiler.
+        var visibility: f32
+        var blocked: F32x3
+        for rayIndex in draw.count
         {
-            let second = cosineDirection(normal, radial + 0.5, draw.azimuth + Pi)
-            let other  = .visibility(start, second, push.reach, random.next())
-            blocked    = (blocked + second * (1 - other)) * 0.5
-            visibility = 0.5 * (visibility + other)
+            let at = rayIndex ? radial + 0.5 : radial
+            let angle = rayIndex ? draw.azimuth + Pi : draw.azimuth
+            let sampleDirection = cosineDirection(normal, at, angle)
+            let open = .visibility(start, sampleDirection, push.reach, random.next())
+            let occlusion = sampleDirection * (1 - open)
+            if rayIndex
+            {
+                blocked    = (blocked + occlusion) * 0.5
+                visibility = 0.5 * (visibility + open)
+            }
+            else
+            {
+                blocked    = occlusion
+                visibility = open
+            }
         }
 
         if not isTemporal
@@ -406,7 +427,7 @@ impl Tracer
 // One ray of the camera finds them. Two short rays then go to the layers that count more. A metal takes its reflection in place of the
 // diffuse directions.
 #[Swag.Shader.Compute(8, 8)]
-func traceTransparentVisibility!{Mode: TraceMode}(push: TransparentVisibilityPush)
+func traceTransparentVisibility!{Mode: TraceMode, Visibility: TransparentVisibilityMode}(push: TransparentVisibilityPush)
 {
     let cell = Swag.Shader.globalInvocationId().xy
     if Swag.vecAny(cell >= push.size)
@@ -432,7 +453,8 @@ func traceTransparentVisibility!{Mode: TraceMode}(push: TransparentVisibilityPus
         let azimuth   = 2 * Pi * random.next()
         let radial    = random.next()
         var rays      = 2_u32
-        if seen.rear.isFound()
+        let rearFound = seen.rear.isFound()
+        if rearFound
         {
             // Each group of two by two cells has one threshold for each quarter.
             var shared  = TraceRandom.of(cell >> 1, push.frame, 67)
@@ -441,8 +463,24 @@ func traceTransparentVisibility!{Mode: TraceMode}(push: TransparentVisibilityPus
             rays = frontRays(seen.opacity, fraction(shared.next() + 0.25 * cast(f32, stratum)))
         }
 
-        first  = tracer.measure(seen.front, origin, direction, ref push, {radial, azimuth, rays, seen.isOrdered}, ref random)
-        second = tracer.measure(seen.rear, origin, direction, ref push, {fraction(radial + 0.5), azimuth + Pi, 2 - rays, seen.isOrdered}, ref random)
+        // Visit the front first so the two receivers consume the same random draws in order.
+        let receivers = rearFound ? 2_u32 : 1_u32
+        for receiver in receivers
+        {
+            let hit = receiver ? seen.rear : seen.front
+            let draw = RayDraw{radial: receiver ? fraction(radial + 0.5) : radial,
+                               azimuth: receiver ? azimuth + Pi : azimuth,
+                               count: receiver ? 2 - rays : rays, isOrdered: seen.isOrdered}
+            let measured = tracer.measure!{Visibility}(hit, origin, direction, ref push, draw, ref random)
+            if receiver
+            {
+                second = measured
+            }
+            else
+            {
+                first = measured
+            }
+        }
     }
 
     let destination = push.destination.image()

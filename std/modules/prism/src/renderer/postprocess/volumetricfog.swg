@@ -67,6 +67,12 @@ struct FogVolumeCandidate
     slot:     u32
 }
 
+// Higher priority means farther away, then a later world slot.
+private func farthestFogFirst(a, b: *const FogVolumeCandidate)->s32
+{
+    return a.distance > b.distance ? -1 : a.distance < b.distance ? 1 : b.slot <=> a.slot
+}
+
 // The light the volumetric fog scatters.
 struct FogLighting
 {
@@ -535,34 +541,44 @@ impl ScreenSpaceLighting
             return true
         }
 
-        var nearest: Array!{FogVolumeCandidate}     // Distance to the volume, then its slot.
+        var nearest = PriorityQueue!{FogVolumeCandidate}.create(ref farthestFogFirst)
         for slot in world.fogVolumes.records.count where world.fogVolumes.records[slot].live
         {
-            let record   = ref world.fogVolumes.records[slot]
-            let distance = (record.center - eye).length() - record.radius
-            if record.volume.density > 0 and reaches(ref camera.view, record.center, record.radius)
+            let record = ref world.fogVolumes.records[slot]
+            if record.volume.density <= 0 or not reaches(ref camera.view, record.center, record.radius)
             {
-                if not nearest.count
+                continue
+            }
+
+            let candidate = FogVolumeCandidate{(record.center - eye).length() - record.radius, cast(u32, slot)}
+            if nearest.count == MaxFogVolumes
+            {
+                if farthestFogFirst(ref candidate, nearest.peekPtr()) <= 0
                 {
-                    nearest.reserve(Math.min(cast(u64, world.fogVolumes.liveCount), cast(u64, MaxFogVolumes)))
+                    continue
                 }
 
-                nearest.add({distance, cast(u32, slot)})
+                discard nearest.pop()
             }
+            else if nearest.isEmpty()
+            {
+                nearest.reserve(Math.min(world.fogVolumes.liveCount, MaxFogVolumes))
+            }
+
+            nearest.push(candidate)
         }
 
-        if nearest.count > 1
+        let count = cast(u32, nearest.count)
+        var slots: [MaxFogVolumes] u32
+        for index in count
         {
-            nearest.sort(func(a, b: FogVolumeCandidate)->s32 => a.distance < b.distance ? -1 :
-                         a.distance > b.distance ? 1 :
-                         a.slot < b.slot ? -1 : a.slot > b.slot ? 1 : 0)
+            slots[count - index - 1] = nearest.pop().slot
         }
 
-        let count = cast(u32, Math.min(nearest.count, cast(u64, MaxFogVolumes)))
         .fogVolumeTexels.clear()
         for i in count
         {
-            let record = ref world.fogVolumes.records[nearest[i].slot]
+            let record = ref world.fogVolumes.records[slots[i]]
             let m      = record.toLocal.m
             for column in 3
             {

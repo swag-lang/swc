@@ -391,6 +391,64 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
     Swag.require(renderer.screenSpace.fogVolumeTexels[3].x == 7)
 }
 
+// Matches the sorted reference when thousands of candidates compete for a 32-volume upload.
+#[Swag.TestTag("stress")]
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Medium})
+    renderer.settings.volumetricFog.maxDistance = 300
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 64, height: 48})
+    defer gpu.destroyTarget(target)
+    let eye     = camera.position()
+    let forward = (camera.target - eye).normalized()
+    let side    = forward.cross({0, 1, 0}).normalized()
+    var handles: Core.Array!{FogVolumeHandle}
+    const Count = 4096_u32
+    const Moved = 3_u32
+    for index in Count
+    {
+        let rank = (index * 97) % 257 + 4
+        let position = eye + forward * rank + side * (index & 3 ? 0 : 1000)
+        handles.add(world.addFogVolume({density: cast(f32, index + 1)}, Matrix4x4.createTranslation(position)))
+    }
+
+    var removed = Swag.U32.Max
+    for changed in [false, true]
+    {
+        if changed
+        {
+            world.removeFogVolume(handles[removed])
+            world.setFogVolumeTransform(handles[Moved], Matrix4x4.createTranslation(eye + forward * 2))
+        }
+
+        var expected: Core.Array!{u64}
+        for index in Count where index & 3 and index != removed
+        {
+            let rank = changed and index == Moved ? 2 : (index * 97) % 257 + 4
+            expected.add(cast(u64, rank) << 32 | index)
+        }
+
+        expected.sort()
+        removed = cast(u32, expected[0] & Swag.U32.Max)
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let actual = renderer.screenSpace.fogVolumeTexels.toSlice()
+        Swag.require(actual.count == MaxFogVolumes * FogVolumeTexels)
+        for index in MaxFogVolumes
+        {
+            let slot = cast(u32, expected[index] & Swag.U32.Max)
+            Swag.require(actual[index * FogVolumeTexels + 3].x == cast(f32, slot + 1))
+        }
+    }
+}
+
 // A fog that ends before the near plane keeps a range past it: a volume without depth would sample
 // its slices at undefined coordinates.
 #test

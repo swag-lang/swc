@@ -279,14 +279,11 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.016 — Select local fog volumes without sorting every candidate
 
 - Tags: #optim #gpu #rendering #3d
-- Next: Instrument uploadFogVolumes with 32, 256 and 4,096 sparse and overlapping shapes.
-  Compare a spatial query and bounded selection against the distance sort. Define stable tie
-  breaking, hysteresis and overflow handling when more than 32 volumes contribute.
-- Evidence: The CPU scans records, sorts qualifying bounds by distance and retains at most
-  MaxFogVolumes. Volumetric particles have a separate limit of 16.
-- Done when: Record visited records, selected and omitted shapes, CPU p95 and transmission error
-  versus an all-shapes control. Crossing the selection boundary avoids abrupt density jumps.
-  Moving and deleting handles leaves no stale contribution.
+- Progress: The CPU retains at most MaxFogVolumes candidates in a heap and computes the
+  distance only for qualifying volumes. The 4,096-volume fixture matches a sorted reference
+  before and after a move and removal, including world-slot ties.
+- Next: Measure CPU p95 for sparse and overlapping fog, then compare boundary hysteresis and
+  transmission against an all-shapes control.
 - Related: std.prism.postprocess.007, std.prism.postprocess.017, std.prism.validation.025
 
 ### std.prism.postprocess.017 — Restrict local density evaluations to intersecting froxel blocks

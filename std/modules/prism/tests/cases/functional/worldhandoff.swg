@@ -252,6 +252,61 @@ func deliverWorld(thread: *const Threading.Thread)
     Swag.require(not mirror.isMoving(10))
 }
 
+// Moving 10,000 skinned placements carries their transforms through both mirrors.
+// Editing one palette then carries just that palette.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Rigs    = 10000_u32
+    const Joints  = 100_u32
+    const Weights = 8_u32
+    const Elements = Joints * 3 + Weights / 4
+    let scene = rowScene(0)
+    var source, mirror, frame: RenderWorld
+    source.extract(ref scene)
+    let identity = Matrix4x4.createIdentity()
+    var handles: Array!{InstanceHandle}
+    for _ in Rigs
+    {
+        handles.add(source.addDeformed(0, identity, jointCount: Joints, weightCount: Weights))
+    }
+
+    var handoff, relay: WorldHandoff
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref frame) == 1)
+    for handle, index in handles
+    {
+        source.setTransform(handle, Matrix4x4.createTranslation({cast(f32, index + 1), 0, 0}))
+    }
+
+    let moved = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.packets[moved].records.count == Rigs and handoff.packets[moved].deformation.isEmpty())
+    Swag.require(handoff.receive(ref mirror) == 1)
+    let forwarded = relay.writer
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(relay.packets[forwarded].records.count == Rigs and relay.packets[forwarded].deformation.isEmpty())
+    Swag.require(relay.receive(ref frame) == 1)
+    requireMirror(ref frame, ref source)
+
+    var joints: [Joints] Matrix4x4
+    Slice.fill(joints, identity)
+    joints[Joints - 1] = Matrix4x4.createTranslation({0, 3, 0})
+    let edited = handles[7]
+    source.setJointMatrices(edited, joints)
+    source.setMorphWeights(edited, [0.75_f32])
+    source.setTransform(handles[8], identity)
+    let editedPacket = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.packets[editedPacket].records.count == 2 and handoff.packets[editedPacket].deformation.count == Elements)
+    Swag.require(handoff.receive(ref mirror) == 1)
+    let editedRelay = relay.writer
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(relay.packets[editedRelay].deformation.count == Elements)
+    Swag.require(relay.receive(ref frame) == 1)
+    Swag.require(frame.deformationData() == source.deformationData())
+}
+
 // Removing and replacing the last skinned instance reuses its palette allocation.
 // The mirror keeps the persistent instance and uploads a bounded array.
 #test

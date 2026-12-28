@@ -1006,14 +1006,14 @@ impl GpuClusterCut
     // frame's.
     mtd prepare(device: IDevice, tables: *ClusterCutTables, slot: u32, views: [..] const Shading.CutView, buckets: [..] ClusterCutBucket, occlusion: ClusterOcclusion = {}, seeding: ClusterSeeding = {}, camera: ClusterCutCamera = {}) fail
     {
-        if .frames.count <= slot
+        let limit = GpuCullBuffer.wordLimit(device)
+        for required in [seeding.feedbackWords, seeding.runs, seeding.cameraRuns, seeding.seeds, seeding.poolWords, seeding.casterPoolWords] where required > limit
         {
-            .frames.resize(slot + 1)
+            fail Errors.OverflowError{"the seeded cluster cut exceeds the storage binding"}
         }
 
         // The views, the bucket table, the visibility of each view, the camera, the seeding of each
         // primitive, then the seeded shadow views.
-        let frame       = ref .frames[slot]
         let seeds       = seeding.primitives.count != 0
         let viewWords   = views.count * (#sizeof(Shading.CutView) / #sizeof(u32))
         let tableWords  = viewWords + buckets.count * (#sizeof(Shading.CutBucket) / #sizeof(u32))
@@ -1022,15 +1022,7 @@ impl GpuClusterCut
         let shadowTable = seedTable + seeding.primitives.count * (#sizeof(Shading.CutPrimitive) / #sizeof(u32))
         let gateTable   = shadowTable + seeding.shadows.count * (#sizeof(Shading.CutShadow) / #sizeof(u32))
         let inputWords  = gateTable + seeding.gates.count
-        if frame.viewData.count < inputWords
-        {
-            frame.releaseViews(device)
-            let capacity = GpuCullBuffer.grownWords(device, inputWords)
-            frame.views = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage, memory: .Upload}, [])
-            frame.viewsDescriptor = try device.createBufferDescriptor(frame.views, 0, 0)
-            var bytes = try device.mapBuffer(frame.views)
-            frame.viewData = Swag.makeSlice(cast([*] u32, bytes.buffer), capacity)
-        }
+        let inputCapacity = try GpuCullBuffer.grownWords(inputWords, limit)
 
         // The demand of the clusters of every mesh follows the wanted indices, when a view asks
         // for clusters, then the counts of the buckets and the arguments of their mesh task
@@ -1061,29 +1053,26 @@ impl GpuClusterCut
         let counts   = wanted + demands
         let meshes   = counts + buckets.count
         let runs     = meshes + buckets.count * MeshTaskWords
-        var refine   = runs + seeding.runs + seeding.cameraRuns
-        var pairs    = 0_u64
+        let values   = runs + seeding.runs + seeding.cameraRuns
         var groups   = 0_u64
+        var pairs    = 0_u64
+        var tests    = 0_u64
+        var seedBits = 0_u64
         var resident = seeds
-        let records  = Swag.makeSlice(cast([*] Shading.CutView, frame.viewData.buffer), views.count)
-        for view, index in views
+        for view in views
         {
             let mesh = tables.meshes[view.mesh]
-            records[index]        = view
-            records[index].values = cast(u32, refine)
-            records[index].demand = Shading.CutNone
-            if demands and
-               (view.flags & Shading.CutView.Resident) and
-               not (view.flags & Shading.CutView.Measure)
-            {
-                records[index].demand = cast(u32, wanted + bases[view.mesh])
-            }
-
-            refine += cast(u64, mesh.groupCount) * ViewGroupWords
             groups += mesh.groupCount
             if not (view.flags & (Shading.CutView.Draw | Shading.CutView.Measure))
             {
                 pairs += mesh.clusterCount
+            }
+
+            if occlusion.occludes and (view.flags & Shading.CutView.Draw) and not (view.flags & Shading.CutView.Shadow)
+            {
+                let count = cast(u64, mesh.clusterCount)
+                seedBits += VisibilityHeader + (count + 31) / 32
+                tests    += count
             }
 
             resident = resident or (view.flags & Shading.CutView.Resident) != 0
@@ -1094,8 +1083,8 @@ impl GpuClusterCut
         // written. Then the record of each view the setup resolves, and the queue, which holds
         // every group of every view once, and when the traversal hides groups, every group of the
         // camera's seeded views a second time, for those the second phase descends again.
-        let resetWords = refine
-        let seedBase   = refine
+        let resetWords = values + groups * ViewGroupWords
+        let seedBase   = resetWords
         let pool       = seedBase + SeedHeader + seeding.seeds * SeedWords
         let casterPool = pool + seeding.poolWords
         let resolved   = casterPool + seeding.casterPoolWords
@@ -1106,52 +1095,83 @@ impl GpuClusterCut
         let listBase   = queue + queueSize * 2
         var words      = listBase + pairs * 2
 
-        // The clusters in view of the views that draw, listed for the second phase, and the
-        // visibility of each such view, then that of the seeded views, the same words for each
-        // instance slot.
-        var tests      = 0_u64
-        var visibility = 0_u64
-        var seedBits   = 0_u64
+        for bucket in buckets
+        {
+            words += cast(u64, bucket.capacity) * (ArgumentWords + 2)
+        }
+
+        // The optional late list comes last and makes room for future instance culling.
+        let testBase = words
         if occlusion.occludes
         {
-            for view, index in views
+            tests = fittingLateTests(Math.min(tests, LateTestBudgetWords) + Math.min(seeding.tests, LateTestBudgetWords), testBase, limit)
+            words += tests * LateTestWords
+        }
+        let outputCapacity = try GpuCullBuffer.grownWords(words, limit)
+        if occlusion.occludes
+        {
+            let room = limit - Math.min(seedBits, limit)
+            if seeding.slotWords and seeding.slots > room / seeding.slotWords
             {
-                var offset = 0_u64
-                if (view.flags & Shading.CutView.Draw) and not (view.flags & Shading.CutView.Shadow)
-                {
-                    let count = cast(u64, tables.meshes[view.mesh].clusterCount)
-                    offset     = visibility
-                    visibility += VisibilityHeader + (count + 31) / 32
-                    tests      += count
-                }
-
-                frame.viewData[tableWords + index] = cast(u32, offset)
+                fail Errors.OverflowError{"the seeded cluster visibility exceeds the storage binding"}
             }
 
-            seedBits   = visibility
-            visibility += seeding.slots * seeding.slotWords
-            tests      += seeding.tests
-            try .reserveVisibility(device, visibility)
+            try .reserveVisibility(device, seedBits + seeding.slots * seeding.slotWords)
             .stamp += occlusion.history ? 1 : 2
         }
 
+        if .frames.count <= slot
+        {
+            .frames.resize(slot + 1)
+        }
+
+        let frame = ref .frames[slot]
+        if frame.viewData.count < inputWords
+        {
+            frame.releaseViews(device)
+            frame.views = try device.createBuffer(BufferDesc{size: inputCapacity * #sizeof(u32), usage: .Storage, memory: .Upload}, [])
+            frame.viewsDescriptor = try device.createBufferDescriptor(frame.views, 0, 0)
+            var bytes = try device.mapBuffer(frame.views)
+            frame.viewData = Swag.makeSlice(cast([*] u32, bytes.buffer), inputCapacity)
+        }
+
+        var refine     = values
+        var visibility = 0_u64
+        let records = Swag.makeSlice(cast([*] Shading.CutView, frame.viewData.buffer), views.count)
+        for view, index in views
+        {
+            let mesh = tables.meshes[view.mesh]
+            records[index]        = view
+            records[index].values = cast(u32, refine)
+            records[index].demand = Shading.CutNone
+            if demands and (view.flags & Shading.CutView.Resident) and not (view.flags & Shading.CutView.Measure)
+            {
+                records[index].demand = cast(u32, wanted + bases[view.mesh])
+            }
+
+            refine += cast(u64, mesh.groupCount) * ViewGroupWords
+            if occlusion.occludes and (view.flags & Shading.CutView.Draw) and not (view.flags & Shading.CutView.Shadow)
+            {
+                frame.viewData[tableWords + index] = cast(u32, visibility)
+                visibility += VisibilityHeader + (cast(u64, mesh.clusterCount) + 31) / 32
+            }
+            else if occlusion.occludes
+            {
+                frame.viewData[tableWords + index] = 0
+            }
+        }
+
         let table = Swag.makeSlice(cast([*] Shading.CutBucket, frame.viewData.buffer + viewWords), buckets.count)
+        var commands = listBase + pairs * 2
         for ref bucket, index in buckets
         {
             bucket.count      = cast(u32, counts + index)
             bucket.meshRecord = cast(u32, meshes + index * MeshTaskWords)
-            bucket.commands   = cast(u32, words)
-            bucket.slots      = cast(u32, words + cast(u64, bucket.capacity) * ArgumentWords)
-            words             += cast(u64, bucket.capacity) * (ArgumentWords + 2)
+            bucket.commands   = cast(u32, commands)
+            bucket.slots      = cast(u32, commands + cast(u64, bucket.capacity) * ArgumentWords)
+            commands          += cast(u64, bucket.capacity) * (ArgumentWords + 2)
             table[index]      = bucket.draws
         }
-
-        // Put the optional list last so its size can leave room for camera
-        // instance culling when that later adds its words to this buffer.
-        let testBase = words
-        let limit    = device.features().maxStorageBufferBytes / #sizeof(u32)
-        tests         = fittingLateTests(tests, testBase, limit)
-        words        += tests * LateTestWords
 
         // The camera, then the seeding of each primitive with the demand of its mesh.
         deref cast(*Shading.CutFrame, frame.viewData.buffer + frameWords) = {
@@ -1215,10 +1235,9 @@ impl GpuClusterCut
         if frame.outputCapacity < words
         {
             frame.releaseOutput(device)
-            let capacity = GpuCullBuffer.grownWords(device, words)
-            frame.output           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
+            frame.output           = try device.createBuffer(BufferDesc{size: outputCapacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
             frame.outputDescriptor = try device.createBufferDescriptor(frame.output, 0, 0)
-            frame.outputCapacity   = capacity
+            frame.outputCapacity   = outputCapacity
             fresh                  = true
         }
 
@@ -1299,21 +1318,22 @@ impl GpuClusterCut
     // whole.
     mtd reserveTail(device: IDevice, words: u64)->u64 fail
     {
-        let frame = ref .frames[.current]
-        if .constants.testCapacity
+        let frame     = ref .frames[.current]
+        let limit     = GpuCullBuffer.wordLimit(device)
+        let mandatory = frame.used - cast(u64, .constants.testCapacity) * LateTestWords
+        let room      = limit - Math.min(mandatory, limit)
+        if words > room
         {
-            let testBase = cast(u64, .constants.testBase)
-            let limit    = device.features().maxStorageBufferBytes / #sizeof(u32)
-            let tests    = fittingLateTests(.constants.testCapacity, testBase + words, limit)
-            .constants.testCapacity = cast(u32, tests)
-            frame.used = testBase + tests * LateTestWords
+            fail Errors.OverflowError{Errors.mkString(Format.toString("the culling tail needs % words and the cut leaves %", words, room))}
         }
 
-        let base = frame.used
-        if frame.outputCapacity < base + words
+        let tests    = fittingLateTests(.constants.testCapacity, mandatory + words, limit)
+        let base     = mandatory + tests * LateTestWords
+        let required = base + words
+        let capacity = try GpuCullBuffer.grownWords(required, limit)
+        if frame.outputCapacity < required
         {
             frame.releaseOutput(device)
-            let capacity = GpuCullBuffer.grownWords(device, base + words)
             frame.output           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
             frame.outputDescriptor = try device.createBufferDescriptor(frame.output, 0, 0)
             frame.outputCapacity   = capacity
@@ -1321,6 +1341,8 @@ impl GpuClusterCut
             .constants.resetWords  = .constants.listBase
         }
 
+        .constants.testCapacity = cast(u32, tests)
+        frame.used = base
         return base
     }
 
@@ -1335,8 +1357,8 @@ impl GpuClusterCut
             return
         }
 
+        let capacity = try GpuCullBuffer.grownWords(words, GpuCullBuffer.wordLimit(device))
         .releaseVisibility(device)
-        let capacity = GpuCullBuffer.grownWords(device, words)
         .visibility           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage}, [])
         .visibilityDescriptor = try device.createBufferDescriptor(.visibility, 0, 0)
         .visibilityCapacity   = capacity

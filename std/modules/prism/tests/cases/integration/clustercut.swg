@@ -266,6 +266,16 @@ func clusterChains(branches, depth: u32)->MeshClusterDag
             let previousLimit = gpu.features().maxStorageBufferBytes
             Gpu.Diagnostics.setStorageBufferLimit(device, (testBase + TailWords + room * 2) * #sizeof(u32))
             defer Gpu.Diagnostics.setStorageBufferLimit(device, previousLimit)
+            if not room
+            {
+                let output   = cut.output()
+                let entry    = cut.frames[0].outputDescriptor
+                let capacity = cut.constants.testCapacity
+                requireError(try cut.reserveTail(gpu, TailWords + 1), Errors.OverflowError)
+                Swag.require(cut.output() == output and cut.frames[0].outputDescriptor == entry)
+                Swag.require(cut.constants.testCapacity == capacity)
+            }
+
             let tail = expect cut.reserveTail(gpu, TailWords)
             Swag.require(tail == testBase + room * 2)
         }

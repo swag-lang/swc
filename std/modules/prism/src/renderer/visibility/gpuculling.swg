@@ -492,8 +492,8 @@ impl GpuCulling
             return
         }
 
+        let capacity = try GpuCullBuffer.grownWords(slots, GpuCullBuffer.wordLimit(device))
         .releaseVisibility(device)
-        let capacity = GpuCullBuffer.grownWords(device, slots)
         .visibility           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage}, [])
         .visibilityDescriptor = try device.createBufferDescriptor(.visibility, 0, 0)
         .visibilityCapacity   = capacity
@@ -814,6 +814,9 @@ impl GpuCullBuffer
         where result from buffers
         where ends buffers
     {
+        let limit          = wordLimit(device)
+        let inputCapacity  = inputWords ? try grownWords(inputWords, limit) : 0
+        let outputCapacity = outputWords ? try grownWords(outputWords, limit) : 0
         if buffers.count <= slot
         {
             buffers.resize(slot + 1)
@@ -823,32 +826,40 @@ impl GpuCullBuffer
         if buffer.inputCapacity < inputWords
         {
             buffer.releaseInput(device)
-            let capacity = grownWords(device, inputWords)
-            buffer.input = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage, memory: .Upload}, [])
+            buffer.input = try device.createBuffer(BufferDesc{size: inputCapacity * #sizeof(u32), usage: .Storage, memory: .Upload}, [])
             buffer.inputDescriptor = try device.createBufferDescriptor(buffer.input, 0, 0)
             var bytes = try device.mapBuffer(buffer.input)
-            buffer.data = Swag.makeSlice(cast([*] u32, bytes.buffer), capacity)
-            buffer.inputCapacity = capacity
+            buffer.data = Swag.makeSlice(cast([*] u32, bytes.buffer), inputCapacity)
+            buffer.inputCapacity = inputCapacity
         }
 
         if buffer.outputCapacity < outputWords
         {
             buffer.releaseOutput(device)
-            let capacity = grownWords(device, outputWords)
-            buffer.output           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
+            buffer.output           = try device.createBuffer(BufferDesc{size: outputCapacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
             buffer.outputDescriptor = try device.createBufferDescriptor(buffer.output, 0, 0)
-            buffer.outputCapacity   = capacity
+            buffer.outputCapacity   = outputCapacity
         }
 
         return buffer.data[0 until inputWords]
     }
 
-    // Returns the words to allocate for `words` in a storage buffer that a later frame may outgrow.
-    // The room for growth never takes the buffer past the range one descriptor names.
-    func grownWords(device: IDevice, words: u64)->u64
+    // Both the binding range and the shader's 32-bit word offsets bound the buffer.
+    func wordLimit(device: IDevice)->u64
     {
-        let largest = device.features().maxStorageBufferBytes / #sizeof(u32)
-        return Math.clamp(Math.max(words + words / 2, 1024), words, largest)
+        let bytes = device.features().maxStorageBufferBytes
+        return bytes ? Math.min(bytes / #sizeof(u32), cast(u64, Swag.U32.Max)) : Swag.U32.Max
+    }
+
+    // Leaves room for a later frame within the range one descriptor names.
+    func grownWords(words, limit: u64)->u64 fail
+    {
+        if Math.max(words, 1) > limit
+        {
+            fail Errors.OverflowError{Errors.mkString(Format.toString("the draw buffer needs % words and the storage binding fits %", words, limit))}
+        }
+
+        return Math.min(Math.max(words + words / 2, 1024), limit)
     }
 
     // Makes the slot's readback buffer hold the dense or compact demand.

@@ -3662,15 +3662,18 @@ internal impl Renderer
         }
     }
 
+    // Eager geometry takes its share before the classic planner budgets the streamed levels.
+    mtd const meshPlanBudget()->u64 => .meshMemoryBudget - Math.min(.meshMemoryBudget, .eagerMeshBytes)
+
     // Collects ready mesh deliveries and drops levels outside the current plan.
     #[Swag.Discardable]
     mtd prepareMeshUploads(streaming: *MeshStreaming, trim: bool)->bool
     {
         .retryBlockedMeshUploads(streaming)
-        let memoryBudget = trim ? 0_u64 : .meshMemoryBudget - Math.min(.meshMemoryBudget, .eagerMeshBytes)
+        let memoryBudget = trim ? 0_u64 : .meshPlanBudget()
         if let planner = streaming.planner
         {
-            return .prepareMeshPlan(streaming, planner, memoryBudget, .meshBudgetPending and not trim)
+            return .prepareMeshPlan(streaming, planner, memoryBudget)
         }
 
         streaming.loader.batch(func|streaming, memoryBudget|()

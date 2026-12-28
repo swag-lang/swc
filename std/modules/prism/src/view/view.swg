@@ -126,6 +126,7 @@ struct View
     panePivot:        f32                         // Distance of the point the derived panes turn around, or zero.
     playersSet:       bool            // Whether `players` changed since the worker last took them.
     environment:      Pixel.Image     // Radiance panorama waiting to be baked; empty for the studio.
+    extractSun:       bool
     relight:          bool            // Whether `environment` changed since the worker last took it.
     colorLut:         ColorLut        // Table waiting to be uploaded on the render thread.
     colorLutSet:      bool            // Whether the next rendered frame changes its table.
@@ -493,11 +494,12 @@ impl View
     // The view bakes the panorama on its thread before the next frame. A panorama it cannot bake
     // leaves the current environment and fails that frame with the reason, as
     // [[Prism.Renderer.setEnvironment]] does. Panoramas baked before are recognized by content and
-    // reused.
-    mtd setEnvironment(image: #move Pixel.Image)
+    // reused. With `extractSun`, a dominant HDR source lights the scene separately and casts shadows.
+    mtd setEnvironment(image: #move Pixel.Image, extractSun = false)
     {
         Sync.scopedLock(ref .mutex)
         .environment = #move image
+        .extractSun  = extractSun
         .relight     = true
         .wake.signal()
     }
@@ -1158,6 +1160,7 @@ internal impl View
             var changeColorLut     = false
             var request:        FrameRequest
             var requested          = false
+            var extractSun         = false
             var relight            = false
             var variant:        u32
             var profiling          = true
@@ -1242,6 +1245,7 @@ internal impl View
                 if view.relight
                 {
                     newEnvironment = #move view.environment
+                    extractSun     = view.extractSun
                     relight        = true
                     view.relight   = false
                 }
@@ -1415,6 +1419,7 @@ internal impl View
                 else
                 {
                     work.environment = #move newEnvironment
+                    work.extractSun  = extractSun
                 }
             }
 

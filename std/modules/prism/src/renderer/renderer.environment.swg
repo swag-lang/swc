@@ -14,16 +14,19 @@ impl Renderer
     // or OpenEXR panorama decoded by [[Pixel.Image]]. The renderer keeps the last few environments
     // it baked, recognized by the content of their image and `options`, so that switching back to
     // one bakes nothing. Fails, keeping the current environment, when the image cannot be baked.
-    mtd setEnvironment(image: Pixel.Image, options: EnvironmentOptions = {}) fail
+    // With `extractSun`, a dominant HDR source above the horizon becomes a shadow-casting
+    // directional light. Its energy is removed from the panorama, including the background.
+    // Leave it off when the scene already supplies the corresponding light.
+    mtd setEnvironment(image: Pixel.Image, options: EnvironmentOptions = {}, extractSun = false) fail
         where ends .environments
     {
         .finishFrames()
-        try .useEnvironment(image, options)
+        try .useEnvironment(image, options, extractSun: extractSun)
     }
 
     // Makes the environment of `image` and `options` current, baking it unless it is kept. A frame
     // calls it from its own jobs once the frame before has completed, so it waits for no frame.
-    internal mtd useEnvironment(image: Pixel.Image, options: EnvironmentOptions, panorama: bool = true) fail
+    internal mtd useEnvironment(image: Pixel.Image, options: EnvironmentOptions, panorama: bool = true, extractSun = false) fail
         where ends .environments
     {
         // Environments kept besides the one in use; each holds a few megabytes of cubes.
@@ -33,6 +36,12 @@ impl Renderer
         key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref options), #sizeof(EnvironmentOptions)), key)
         let shape: [3] u32 = [cast(u32, image.width), cast(u32, image.height), cast(u32, image.pixelFormat)]
         key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref shape), #sizeof(shape)), key)
+        let split = extractSun and image.width >= 2 and image.height >= 1 and (image.pixelFormat == .RGBF32 or image.pixelFormat == .RGBAF32)
+        if split
+        {
+            key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref split), #sizeof(split)), key)
+        }
+
         for cached in .environments where cached.key == key
         {
             .panoramaSelected = panorama
@@ -42,7 +51,26 @@ impl Renderer
 
         let baked = Memory.new!{Environment}()
         defer #fail Memory.delete(baked)
-        deref baked      = try .baker.bake(image, options)
+        if split
+        {
+            let bytes  = cast(u64, image.width) * cast(u64, image.height) * 12
+            let memory = .baker.reserveBake(bytes)
+            if not memory.hasValue()
+            {
+                .baker.refuseBake(bytes)
+                fail Cook.MemoryBudgetError{"the panorama could not reserve CPU cook memory"}
+            }
+
+            var residual = image.convertedTo(.RGBF32)
+            let sun = splitPanoramaSun(ref residual)
+            deref baked = try .baker.bake(residual, options)
+            baked.panoramaSun = sun
+        }
+        else
+        {
+            deref baked = try .baker.bake(image, options)
+        }
+
         baked.contentKey = key
         if .environments.count > Kept
         {
@@ -152,6 +180,17 @@ impl Renderer
 
     internal mtd const frameSun()->RenderLight
     {
+        if not .settings.solarSky.enabled and not .settings.neutralLighting and .settings.environmentIntensity > 0
+        {
+            if let sky = .frameEnvironment where sky.panoramaSun.live
+            {
+                var sun = sky.panoramaSun
+                sun.direction = sky.rotation.rotate(sun.direction)
+                sun.radiance  *= sky.intensity
+                return sun
+            }
+        }
+
         if not .settings.solarSky.enabled or not .solarEnvironment or .settings.neutralLighting
         {
             return {}

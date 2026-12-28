@@ -103,7 +103,7 @@ impl Renderer
             {
                 plan.work.wait()
                 plan.clusters.work.wait()
-                if (not meshes.active.items.isEmpty() and plan.hasPendingResidency()) or
+                if (not meshes.active.items.isEmpty() and plan.hasPendingResidency(meshes, .meshPlanBudget())) or
                    plan.nextDelivery < meshes.delivered.count or
                    plan.cuts.pending() or
                    plan.headers.work.isPending() or
@@ -206,7 +206,7 @@ internal impl Renderer
                not request.settings.neutralLighting and
                request.settings.shadows.enabled and
                not request.settings.shadows.virtual.enabled and
-               not request.settings.solarSky.enabled and
+               not renderer.frameSun().live and
                world.lightCount() == 1
             {
                 for ref light in world.lights.records where light.live
@@ -865,7 +865,7 @@ internal impl Renderer
                 return true
             }
 
-            if let plan = meshes.planner where (not meshes.active.items.isEmpty() and plan.hasPendingResidency()) or
+            if let plan = meshes.planner where (not meshes.active.items.isEmpty() and plan.hasPendingResidency(meshes, .meshPlanBudget())) or
                                                plan.nextDelivery < meshes.delivered.count or
                                                plan.cuts.pending() or
                                                plan.headers.work.isPending() or

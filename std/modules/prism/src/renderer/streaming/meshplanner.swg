@@ -397,6 +397,28 @@ impl MeshCutRequests
     }
 }
 
+struct MeshPlanPolicy
+{
+    budget:      u64
+    wholeBytes:  u64
+    levelError:  f32
+    shadowError: f32
+}
+
+impl MeshPlanPolicy
+{
+    func capture(streaming: *const MeshStreaming, budget: u64)->MeshPlanPolicy
+    {
+        return {budget, streaming.wholeBytes, streaming.levelError, streaming.shadowError}
+    }
+
+    mtd const matches(other: MeshPlanPolicy)->bool
+    {
+        return .budget == other.budget and .wholeBytes == other.wholeBytes and
+               .levelError == other.levelError and .shadowError == other.shadowError
+    }
+}
+
 // Snapshots only the demand and level metadata needed to make a plan. The worker does not
 // borrow live mesh records, since draws and cluster feedback read and update them.
 #[Swag.NoCopy]
@@ -417,7 +439,8 @@ struct MeshPlanner
     input:         u64
     inputRevision: u64
     output:        u64
-    budget:        u64
+    policy:        MeshPlanPolicy
+    appliedPolicy: MeshPlanPolicy
     clusterBudget: u64
 
     residencyRevision: u64     // Changes to the LOD layout, decoded costs or final camera demand.
@@ -434,7 +457,11 @@ struct MeshPlanner
 
 impl MeshPlanner
 {
-    mtd const hasPendingResidency()->bool => .requestsToVisit != 0 or .appliedResidency != .residencyRevision
+    mtd const hasPendingResidency(streaming: *const MeshStreaming, budget: u64)->bool
+    {
+        return .requestsToVisit != 0 or .appliedResidency != .residencyRevision or
+               not .appliedPolicy.matches(MeshPlanPolicy.capture(streaming, budget))
+    }
 
     mtd captureCameraDemand(streaming: *const MeshStreaming)
     {
@@ -501,14 +528,12 @@ impl MeshPlanner
             return
         }
 
-        let planner     = me
-        let levelError  = streaming.levelError
-        let shadowError = streaming.shadowError
-        let wholeBytes  = streaming.wholeBytes
+        let planner = me
+        let policy  = MeshPlanPolicy.capture(streaming, budget)
         .running = true
-        .budget  = budget
+        .policy  = policy
         let scheduler = unwrap .scheduler
-        scheduler.submit(ref .work, func|planner, scheduler, budget, wholeBytes, levelError, shadowError|()
+        scheduler.submit(ref .work, func|planner, scheduler, policy|()
         {
             let span = scheduler.beginWork("Plan mesh residency")
             defer span.finish()
@@ -527,15 +552,15 @@ impl MeshPlanner
                 entry.levels = levels[entry.first until entry.first + entry.count]
             }
 
-            planner.clusterBudget = planner.scratch.planMeshes!{MeshPlanEntry}(planner.entries.toSlice(), planner.active.toSlice(), budget,
-                                                                               wholeBytes, levelError, shadowError)
+            planner.clusterBudget = planner.scratch.planMeshes!{MeshPlanEntry}(planner.entries.toSlice(), planner.active.toSlice(), policy.budget,
+                                                                               policy.wholeBytes, policy.levelError, policy.shadowError)
         })
     }
 }
 
 impl Renderer
 {
-    mtd prepareMeshPlan(streaming: *MeshStreaming, planner: *MeshPlanner, budget: u64, budgetChanged: bool)->bool
+    mtd prepareMeshPlan(streaming: *MeshStreaming, planner: *MeshPlanner, budget: u64)->bool
     {
         // A clock that never starts keeps every time limit below open.
         var clock: Time.Stopwatch
@@ -544,11 +569,13 @@ impl Renderer
             clock.start()
         }
 
+        let policy = MeshPlanPolicy.capture(streaming, budget)
+        let changed = not planner.appliedPolicy.matches(policy)
         var published = false
         if planner.running and not planner.work.isPending()
         {
-            // A manual budget change must not publish the old cap and put the renderer back to sleep.
-            if (planner.budget == 0) != (budget == 0) or (budgetChanged and planner.budget != budget)
+            // The device budget and both error tolerances can change between publication batches.
+            if not planner.policy.matches(policy)
             {
                 planner.clearPlan()
             }
@@ -579,12 +606,13 @@ impl Renderer
             {
                 published = true
                 streaming.clusterBudget = planner.clusterBudget
-                if budgetChanged or planner.appliedResidency != planner.capturedResidency
+                if changed or planner.appliedResidency != planner.capturedResidency
                 {
                     planner.requestsToVisit = streaming.active.items.count
                 }
 
                 planner.appliedResidency = planner.capturedResidency
+                planner.appliedPolicy    = policy
                 planner.clearPlan()
             }
         }

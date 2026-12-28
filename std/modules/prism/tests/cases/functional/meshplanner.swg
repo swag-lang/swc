@@ -64,6 +64,103 @@ using Core
     }
 }
 
+enum ClassicPolicyEdit
+{
+    DeviceBudget
+    ViewTolerance
+    ShadowTolerance
+}
+
+// A change between publication batches makes the rest of the eviction plan obsolete.
+#test
+{
+    const Meshes = 130_u32
+    const LevelBytes = 8_u64
+    for edit in [ClassicPolicyEdit.DeviceBudget, .ViewTolerance, .ShadowTolerance]
+    {
+        var scheduler: StreamingScheduler
+        scheduler.executor.start()
+        defer scheduler.executor.close()
+        let streaming = MeshStreaming.create(null, false, ref scheduler)
+        defer MeshStreaming.close(streaming)
+        streaming.untimed = true
+        let planner = unwrap streaming.planner
+        var device: RecordingDevice
+        let gpu: IDevice = ref device
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+        renderer.primitives.resize(Meshes)
+        renderer.meshLevels.resize(2 * Meshes)
+        renderer.meshLevelBytes = 2 * Meshes * LevelBytes
+        streaming.meshes.resize(Meshes)
+        streaming.clusterBudget = 17
+
+        func applyBudget(renderer: *Renderer, bytes: u64)
+        {
+            var sample: DeviceMemory
+            sample.heapCount = 1
+            sample.heaps[0] = {size: bytes, budget: bytes, deviceLocal: true}
+            renderer.applyDeviceMemory(sample, settle: false)
+        }
+
+        applyBudget(ref renderer, edit == .DeviceBudget ? 3_000 : 12_288)
+        streaming.levelError  = edit == .ViewTolerance ? 100 : 1
+        streaming.shadowError = edit == .ShadowTolerance ? 100 : 1
+        for index in Meshes
+        {
+            let mesh = ref streaming.meshes[index]
+            mesh.primitive   = index
+            mesh.stage       = .Resident
+            mesh.limitedCook = true
+            mesh.seen        = true
+            mesh.scale       = edit == .ShadowTolerance ? 0 : 1
+            mesh.shadow      = edit == .ShadowTolerance ? 1 : 0
+            mesh.coverage    = 0.25
+            mesh.proxy       = 1
+            mesh.keep        = 1
+            mesh.drawn       = 1
+            mesh.resident    = 0
+            mesh.levels.add(StreamedMeshLevel{bytes: LevelBytes})
+            mesh.levels.add(StreamedMeshLevel{bytes: LevelBytes, error: 2})
+            streaming.active.add(index)
+            renderer.primitives[index] = {levelFirst: index * 2, levelCount: 2}
+            for level in 2
+            {
+                let buffer = expect gpu.createBuffer({size: LevelBytes, usage: .Vertex}, [])
+                renderer.meshLevels[index * 2 + level] = {vertices: buffer, bytes: LevelBytes, indexCount: 3}
+            }
+        }
+
+        Swag.require(not renderer.prepareMeshUploads(streaming, false))
+        planner.work.wait()
+        Swag.require(planner.entries.count == Meshes and planner.entries[Meshes - 1].target == 1)
+        Swag.require(not renderer.prepareMeshUploads(streaming, false))
+        Swag.require(planner.output == 128 and streaming.meshes[127].resident == 1 and streaming.meshes[128].resident == 0)
+        Swag.require(streaming.clusterBudget == 17)
+
+        switch #complete edit
+        {
+        case .DeviceBudget:     applyBudget(ref renderer, 12_288)
+        case .ViewTolerance:    streaming.levelError = 1
+        case .ShadowTolerance:  streaming.shadowError = 1
+        }
+        Swag.require(not renderer.meshBudgetPending)
+        let before = renderer.meshLevelBytes
+        let published = renderer.prepareMeshUploads(streaming, false)
+        Console.printf("classic policy: % change, mesh bytes % to %, old allowance published %\n",
+                       edit, before, renderer.meshLevelBytes, published)
+        Swag.require(not published and planner.hasPendingResidency(streaming, renderer.meshPlanBudget()))
+        Swag.require(renderer.meshLevelBytes == before and streaming.clusterBudget == 17)
+        Swag.require(streaming.meshes[128].resident == 0 and streaming.meshes[129].resident == 0)
+
+        planner.work.wait()
+        Swag.require(not renderer.prepareMeshUploads(streaming, false))
+        Swag.require(renderer.prepareMeshUploads(streaming, false))
+        Swag.require(planner.appliedPolicy.matches(MeshPlanPolicy.capture(streaming, renderer.meshPlanBudget())))
+        Swag.require(streaming.clusterBudget == renderer.meshMemoryBudget - 2 * Meshes * LevelBytes)
+        Swag.require(renderer.meshLevelBytes == before)
+    }
+}
+
 // A requested level that cannot fit leaves room for a recent resident level.
 // If the requested level does fit, it takes precedence over that retained level.
 #test

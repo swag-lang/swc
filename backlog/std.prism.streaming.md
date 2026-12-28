@@ -1112,25 +1112,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   pack remains preferred and normal maps skip the redundant lookup.
 - Related: std.prism.streaming.061
 
-### std.prism.streaming.068 — Apply classic mesh eviction under the current budget
-
-- Tags: #bug #memory #concurrency #3d #streaming
-- Evidence: the background classic mesh planner captures the
-  memory budget and the mesh and shadow error tolerances.
-  Publishing checks membership, level revision, stage and
-  priority, then immediately releases levels for each output
-  entry. Manual budget edits now invalidate an older request.
-  Automatic budgets and error tolerances still need validation
-  at each publication batch.
-- Next: pause publication of a trim plan, raise the budget with
-  the camera fixed and then let it finish. Revalidate the policy
-  used by the plan before applying releases and publishing the
-  remaining budget for cluster pages.
-- Done when: neither eviction nor the reported cluster allowance
-  can come from an earlier budget or error policy, including when
-  the policy changes between two publication batches.
-- Related: std.prism.streaming.045
-
 ### std.prism.streaming.070 — Admit texture tails before fine mips during prefetch
 
 - Tags: #optim #startup #image #3d #streaming

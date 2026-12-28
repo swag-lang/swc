@@ -91,6 +91,7 @@ private struct BufferStorage
 {
     buffer: BufferHandle
     entry:  Descriptor
+    count, stride: u64
 }
 
 private struct Stages
@@ -279,7 +280,7 @@ impl Context
         result.count         = count
         result.elements      = {result.entry.index}
         result.constElements = {result.entry.index}
-        .buffers.add({result.buffer, result.entry})
+        .buffers.add({result.buffer, result.entry, count, #sizeof(T)})
         return result
     }
 
@@ -347,6 +348,24 @@ impl Context
         {
             .commands.barrier(Barrier.ofTarget(target, .Color, .ShaderRead, .ColorTarget))
         }
+    }
+
+    // Runs a named compute shader once per element or texel of its output.
+    //
+    // The current shader must have exactly one reflected writable push field, with no atomic
+    // accesses to it. The field must bind the canvas's original whole-buffer or level-zero 2D image descriptor,
+    // with its allocated element stride or texel format. The extent is the buffer's element count
+    // or the 2D image's width and height. Give an explicit extent for scatters, reductions, subviews,
+    // or shaders without complete resource information.
+    //
+    // The push field carries an index in the current canvas device's table. A reused index or
+    // an equal index from another device resolves to the current allocation. Keep the original
+    // output alive through completion of the submitted commands. The shader must skip extra
+    // invocations at the edges. A rejected call records no work.
+    #[Swag.Macro]
+    mtd dispatch!{T}(shader: #code, push: T) fail
+    {
+        try .dispatchOverOutput(Swag.Shader.of!{T, .Compute}(shader), push)
     }
 
     // Runs a named compute shader with its declared push constant type.
@@ -542,6 +561,70 @@ private impl Context
             .commands.endPass()
             .isOpen = false
         }
+    }
+
+    mtd dispatchOverOutput!{T}(shader: *const Swag.ShaderCode, push: T) fail
+    {
+        let grid = try .outputExtent(.codeOf(shader), ref push)
+        try .dispatchCode(shader, push, grid[0], grid[1])
+    }
+
+    mtd const outputExtent!{T}(code: *const Swag.ShaderCode, push: *const T)->[2] u32 fail
+    {
+        if not code.hasResourceInfo or code.constantSize != #sizeof(T)
+        {
+            fail Errors.BadParameterError{"Canvas output extent requires complete matching shader resource information"}
+        }
+
+        var output: maybe *const Swag.Shader.Resource
+        for ref resource in code.resources where (resource.access & (Swag.Shader.Access.Write | .Atomic)) != 0
+        {
+            if output or resource.access & .Atomic
+            {
+                fail Errors.BadParameterError{"Canvas output extent needs exactly one non-atomic shader output"}
+            }
+            output = resource
+        }
+        if not output
+        {
+            fail Errors.BadParameterError{"Canvas output extent needs a writable shader resource"}
+        }
+
+        let resource = unwrap output
+        let offset = cast(u64, resource.descriptorOffset)
+        if resource.set != 0 or offset + #sizeof(u32) > #sizeof(T)
+        {
+            fail Errors.BadParameterError{"Canvas output extent needs a descriptor in the bound push constants"}
+        }
+        let bytes = Swag.makeSlice(cast([*] const u8, push), #sizeof(T))
+        let index = Slice.loadAt!{u32}(bytes, offset)
+        if resource.kind == .Buffer and resource.binding == 2
+        {
+            for buffer in .buffers where buffer.entry.index == index
+            {
+                if buffer.stride != resource.stride
+                {
+                    fail Errors.BadParameterError{"The Canvas output buffer stride differs from the shader binding"}
+                }
+                if buffer.count > Swag.U32.Max
+                {
+                    fail Errors.BadParameterError{"The Canvas output buffer exceeds a 32-bit invocation extent"}
+                }
+                return [cast(u32, buffer.count), 1]
+            }
+        }
+        else if resource.kind == .Image and resource.binding == 3
+        {
+            for image in .images where image.storedEntry.index == index
+            {
+                if image.format != textureFormatOf(resource.format)
+                {
+                    fail Errors.BadParameterError{"The Canvas output image format differs from the shader binding"}
+                }
+                return [image.width, image.height]
+            }
+        }
+        fail Errors.BadParameterError{"Canvas output extent needs the original storage descriptor of a live Canvas resource"}
     }
 
     // Resolves descriptor indices in the current argument block to whole canvas resources.

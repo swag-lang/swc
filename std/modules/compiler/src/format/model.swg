@@ -51,7 +51,7 @@ enum Roles: u64
     FuncDeclStart           // First piece of a function declaration
     TernaryOp               // `?` or `:` of a conditional expression
     TypeDeclStart           // First piece of a type, `impl` or namespace
-    WhereKeyword            // `#when` of a constraint or `where` of a clause
+    WhereKeyword            // `when` of a constraint or `where` of a clause
     LogicalOp               // `and` or `or`
     ClosureCaptureComma     // `,` of a capture list
     DestructuringClose      // `}` of an assigned destructuring pattern

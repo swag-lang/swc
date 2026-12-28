@@ -6,7 +6,7 @@ using Swag
 // Binds a visited struct through a constant pointer, so that visiting a collection never copies it.
 #[Inline]
 internal func visitedValue!{T}(element: *const T)->*const T
-    #when Reflection.isStruct(T)
+    when Reflection.isStruct(T)
 {
     return element
 }
@@ -14,7 +14,7 @@ internal func visitedValue!{T}(element: *const T)->*const T
 // Binds any other visited value by copy.
 #[Inline]
 internal func visitedValue!{T}(element: *const T)->T
-    #when not Reflection.isStruct(T)
+    when not Reflection.isStruct(T)
 {
     return deref element
 }

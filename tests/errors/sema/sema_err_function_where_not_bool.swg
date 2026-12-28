@@ -1,6 +1,6 @@
 #global private
 
-func requiresBool!{T}(value: T)->T #when 1
+func requiresBool!{T}(value: T)->T when 1
 {
     return value
 }

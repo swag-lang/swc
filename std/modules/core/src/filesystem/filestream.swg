@@ -321,7 +321,7 @@ impl FileStream
     // `T` is a number, an array or a struct of them without a private field: a file can hold any bytes, which
     // would make no valid `bool`, enum or private state.
     mtd readValue!{T}(value: *T)->bool fail
-        #when Slice.isRecordValue(T)
+        when Slice.isRecordValue(T)
         where locks Core
     {
         #[Swag.Trusted("The value has the bytes of its type, and any bytes make a valid one")]

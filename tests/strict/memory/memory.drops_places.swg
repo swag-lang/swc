@@ -101,7 +101,7 @@ func numbers()
 
 // Right: the same, for two elements of a slice.
 func elements(values: [..] u32)
-    #when values.count > 1
+    when values.count > 1
 {
     let first = ref values[0]
     exchange(ref values[0], ref values[1])

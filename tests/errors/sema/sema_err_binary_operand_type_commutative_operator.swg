@@ -9,7 +9,7 @@ impl RestrictedCommutativeBox
 {
     #[Swag.Commutative(.Mul)]
     mtd const opBinary!{op: Swag.Operator}(scalar: s32)->RestrictedCommutativeBox
-        #when op == .Mul or op == .Sub
+        when op == .Mul or op == .Sub
     {
         #static switch op
         {

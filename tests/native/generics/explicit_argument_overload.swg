@@ -6,13 +6,13 @@ struct Entry
 }
 
 func load!{T}(source: *const T)->*const T
-    #when #typeof(#type T).kind == .Struct
+    when #typeof(#type T).kind == .Struct
 {
     return source
 }
 
 func load!{T}(source: *const T)->T
-    #when #typeof(#type T).kind != .Struct
+    when #typeof(#type T).kind != .Struct
 {
     return deref source
 }

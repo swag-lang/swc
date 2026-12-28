@@ -27,14 +27,14 @@ impl Rectangle
     //
     // This scales the rectangle about the origin, like [[Core.Math.Rectangle.scaledFromOrigin]].
     mtd const opBinary!{op: Swag.Operator}(value: f32)->Rectangle
-        #when op == .Mul
+        when op == .Mul
     {
         return Rectangle{.x * value, .y * value, .width * value, .height * value}
     }
 
     // Multiplies the position and size of this rectangle by `value`, as `*` does.
     mtd opAssign!{op: Swag.Operator}(value: f32)
-        #when op == .MulAssign
+        when op == .MulAssign
     {
         .x      *= value
         .y      *= value

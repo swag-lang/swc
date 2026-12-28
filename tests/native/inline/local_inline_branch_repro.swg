@@ -11,14 +11,14 @@ impl ReproVector
 {
     #[Swag.Inline]
     mtd const opBinary!{op: Swag.Operator}(other: ReproVector)->ReproVector
-        #when op == .Sub
+        when op == .Sub
     {
         return ReproVector{.x - other.x, .y - other.y}
     }
 
     #[Swag.Inline]
     mtd const opBinary!{op: Swag.Operator}(value: f32)->ReproVector
-        #when op == .Mul
+        when op == .Mul
     {
         return ReproVector{.x * value, .y * value}
     }

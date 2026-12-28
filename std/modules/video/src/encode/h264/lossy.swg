@@ -1520,7 +1520,7 @@ func lossySad16Below(a: [*] const u8, aStride: u64, b: [*] const u8, bStride: u6
 // follows the bits a residual costs once transformed far closer than a plain difference does: a
 // shift of brightness lands in one coefficient per block, and noise spreads over all of them.
 func lossySatd!{Width: u64}(a: [*] const u8, aStride: u64, b: [*] const u8, bStride: u64, rows: u64)->u32
-    #when Width == 8 or Width == 16
+    when Width == 8 or Width == 16
 {
     // The pair of lines under transform, once in each order of the last butterfly. Every term is at
     // most 2040 and a block of sixteen rows adds sixteen to a lane, so words do not overflow.

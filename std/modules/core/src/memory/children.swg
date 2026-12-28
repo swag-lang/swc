@@ -80,13 +80,13 @@ impl Children
     //
     // `owner` is the object that has this field.
     mtd add(owner: *Owner, child: #move Own!{T}, loc = #callerlocation)->*T
-        #when hasUp(T)
+        when hasUp(T)
         where result from .items
         where ends .items.buffer => .insertAt(.count(), owner, #move child, loc)
 
     // Moves `value` to the heap, adds it after the others, and returns it.
     mtd addNew!{D}(owner: *Owner, value: #move D, loc = #callerlocation)->*T
-        #when hasUp(T)
+        when hasUp(T)
         where result from .items
         where ends .items.buffer => .add(owner, Own!{T}.create(#move value), loc)
 
@@ -96,7 +96,7 @@ impl Children
     // this circle.
     // This is not seen when `Owner` is another type than `T`.
     mtd insertAt(index: u64, owner: *Owner, child: #move Own!{T}, loc = #callerlocation)->*T
-        #when hasUp(T)
+        when hasUp(T)
         where result from .items
         where ends .items.buffer
     {

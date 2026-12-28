@@ -11,7 +11,7 @@ struct Vec
 impl Vec
 {
     mtd const opBinary!{op: Swag.Operator}(other: Vec)->Vec
-        #when op == .Add or op == .Sub or op == .Mul or op == .BitXor or op == .Shl
+        when op == .Add or op == .Sub or op == .Mul or op == .BitXor or op == .Shl
     {
         #static switch op
         {
@@ -31,7 +31,7 @@ impl Vec
     // Unary '-' arrives as 'Neg' and unary '+' as 'Pos', so neither collides with the
     // binary 'Sub' and 'Add' handled above.
     mtd const opUnary!{op: Swag.Operator}()->Vec
-        #when op == .Neg or op == .Pos or op == .BitNot
+        when op == .Neg or op == .Pos or op == .BitNot
     {
         #static switch op
         {
@@ -45,7 +45,7 @@ impl Vec
     }
 
     mtd opAssign!{op: Swag.Operator}(other: Vec)
-        #when op == .AddAssign or op == .SubAssign or op == .ShrAssign
+        when op == .AddAssign or op == .SubAssign or op == .ShrAssign
     {
         #static switch op
         {
@@ -135,7 +135,7 @@ impl Scaled
 {
     #[Swag.Commutative(.Add, .Mul)]
     mtd const opBinary!{op: Swag.Operator}(scalar: s32)->Scaled
-        #when op == .Add or op == .Mul or op == .Sub
+        when op == .Add or op == .Mul or op == .Sub
     {
         #static switch op
         {

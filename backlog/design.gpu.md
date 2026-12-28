@@ -42,19 +42,15 @@ The shared GPU architecture and its validation are documented in the [GPU design
 ### design.gpu.013 — Give each Fluid output cell a single writer and measure the baseline
 
 - Tags: #test #validate #concurrency #gpu #rendering
-- Next: Add a regression fixture for turning, whirl, gain, press and settle in Fluid from
-  `examples/scripts/shaders.swgs`. Count writes after the logical domain guard. Include a zero-sized
-  frame and a positive aspect ratio that would truncate the simulation width to zero.
-- At 480 by 270 with groups of 8 by 8, dispatchInvocations covers 272 rows. Clamping destinations makes
-  rows 269 through 271 write row 269. Instrument a test variant with atomic visits per destination. Test
-  1 by 1, 7 by 9, 8 by 8, 479 and 480 by 270. Equal output colors alone can hide duplicate writers.
-- Record the eight tracked images and 24 pressure iterations in a command recording test.
-  Canvas.Context.order currently requests 2 times 8 times 24 barriers there before driver processing.
-  Record resources, submissions, copies and GPU timing separately. Do not freeze the old count as the
-  desired result.
-- Done when: each pass visits each valid destination once, never writes padding, and matches a bounded
-  CPU stencil including corners on SoftGpu and Vulkan with validation enabled. Keep the fixture for
-  comparing future scheduling.
+- Next: Run the permanent Fluid fixture on an integrated and a discrete GPU with Vulkan validation.
+  From the checkout, set `SWAG_TEST_FLUID_VULKAN=1` and `SWAG_TEST_FLUID_TRACE=1`, then run
+  `swc test -f examples/scripts/shaders.swgs -bc release` with the checkout-local compiler.
+- The fixture counts writes and checks the five stencils on exact and partial workgroups, checks
+  empty and narrow frame geometry, and reports the number of barriers before and between 24 pressure
+  dispatches. Keep the SoftGpu run in headless validation. Use its counts for comparison when
+  implementing design.gpu.015, independently of timing on Vulkan.
+- Done when: both physical device classes agree with the CPU stencil and validation reports no
+  errors. Record the baseline counters and hardware timing in the benchmark report.
 - Related: design.gpu.015, std.compiler.134
 
 ### design.gpu.014 — Dispatch typed Swag functions without a window or manual resource bindings

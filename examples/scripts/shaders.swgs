@@ -803,6 +803,102 @@ namespace Fluid
             try testDomain(gpu, 480, 270)
         }
 
+        func testPressureCommands(gpu: IDevice, timestamps = false) fail
+        {
+            var canvas: Gpu.Canvas.Context
+            try canvas.open(gpu)
+            defer canvas.close()
+
+            // The untouched context has an empty frame. The draw must not allocate an image.
+            try draw(ref canvas)
+            Swag.require(g_Speed.now.width == 0 and g_Ink.now.width == 0)
+
+            let target = try gpu.createTarget({width: 1, height: 1024, format: .Rgba8})
+            defer gpu.destroyTarget(target)
+            try canvas.begin(target, {})
+            try draw(ref canvas)
+            defer
+            {
+                g_Speed    = {}
+                g_Pressure = {}
+                g_Ink      = {}
+                g_Whirl    = {}
+                g_Gain     = {}
+                g_Last     = [0, 0]
+            }
+
+            // The speed width would truncate to zero for this positive aspect ratio.
+            Swag.require(g_Speed.now.width == 1 and g_Pressure.now.width == 1 and g_Ink.now.width == 1)
+
+            let list = canvas.finish()
+            var longest = 0_u32
+            var run = 0_u32
+            var pipeline, previous: PipelineHandle
+            var before, current, longestBarriers, copies: u64
+            for command in list.commands
+            {
+                switch command.kind
+                {
+                case .Barrier:
+                    before += list.barriersOf(command).count
+                case .SetPipeline:
+                    pipeline = command.pipeline
+                case .Dispatch:
+                    if pipeline != previous
+                    {
+                        run = 0
+                        current = 0
+                    }
+
+                    run += 1
+                    current += before
+                    if run > longest
+                    {
+                        longest = run
+                        longestBarriers = current
+                    }
+
+                    previous = pipeline
+                    before = 0
+                case .CopyBuffer, .CopyBufferToTexture:
+                    copies += 1
+                default:
+                    break
+                }
+            }
+
+            // The only long run of the same compute pipeline is the pressure solver.
+            Swag.require(longest == Rounds and copies == 0)
+
+            // Include the frame's final draw in the timestamp measurement; report request counts separately.
+            if timestamps and gpu.features().timestamps
+            {
+                let queries = try gpu.createQueryPool(2)
+                defer gpu.destroyQueryPool(queries)
+                var start, stop: CommandList
+                start.resetQueries(queries, 0, 2)
+                start.writeTimestamp(queries, 0)
+                stop.writeTimestamp(queries, 1)
+                try gpu.wait(try gpu.submit({lists: [ref start, list, ref stop]}))
+                var elapsed: [2] u64
+                try gpu.readTimestamps(queries, 0, elapsed)
+                Console.println("fluid frame GPU time (ns): ", elapsed[1] - elapsed[0])
+            }
+            else
+            {
+                try gpu.wait(try gpu.submit({lists: [list]}))
+            }
+
+            if Env.variable("SWAG_TEST_FLUID_TRACE") == "1"
+            {
+                Console.println("pressure dispatches: ", longest)
+                Console.println("barriers before and between pressure dispatches: ", longestBarriers)
+                Console.println("copies in Fluid command list: ", copies)
+                Console.println("Fluid command list submissions: 1")
+                Console.println("host waits for the Fluid frame: 1")
+            }
+        }
+
         // Set SWAG_TEST_FLUID_VULKAN=1 to run the same fixture on a physical GPU with validation.
         #test
         {
@@ -811,6 +907,7 @@ namespace Fluid
                 let device = expect VulkanDevice.open({validation: true, requireHardwareCompute: true})
                 defer VulkanDevice.close(device)
                 expect testPartialWorkgroups(device)
+                expect testPressureCommands(device, timestamps: true)
                 Swag.require(device.stats().validationMessages == 0)
             }
             else
@@ -818,10 +915,10 @@ namespace Fluid
                 let device = expect CpuDevice.open({checkShaders: true})
                 defer CpuDevice.close(device)
                 expect testPartialWorkgroups(device)
+                expect testPressureCommands(device)
             }
         }
     }
-
 }
 
 /**

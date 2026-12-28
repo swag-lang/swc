@@ -96,6 +96,47 @@ trace reports actual dispatches and barriers and the final copy's command index,
 handles and half-open byte ranges. With 8,193 elements, the terminal copy reads and writes
 the range `[0,32772)`. There is no host copy between passes.
 
+### Repeated measurements on the same adapters
+
+Run the sampler once on the selected host after building its checkout-local compiler.
+It builds the benchmark executable once, then starts a fresh process for each cold
+sample. Use adapter-name substrings from the host. This example selects the Intel and
+NVIDIA devices on the Windows laptop used for the Fluid measurements below.
+
+```text
+python bench/parallel-compute-benchmark/resident.py --adapter Intel --adapter NVIDIA --cold-runs 20 --elements 8193 --passes 8 --validate
+```
+
+The two paths run the same stencil SPIR-V. `resident` uploads the immutable input
+during setup, keeps intermediate buffers on the device, and waits for one final copy.
+`sync` uses a cached `ComputeContext` pipeline and uploads, copies and waits on every
+pass. Both verify every output word. The default strict backend requires a physical
+integrated or discrete adapter. Select `--backend cpu` for the native pool,
+`--backend softgpu` for the simulator, or `--backend vulkan` to admit a software Vulkan
+ICD. Use `--path resident` or `--path sync` to select one device path.
+
+Each output line is a JSON record. Host cold timings include device open, setup and
+the first completed stencil. Each process contributes twenty warm measurements to
+the warm distribution. Both use nearest-rank p50 and p95. The timing starts inside the
+compiled program. The process does not own the operating system or driver caches.
+Transfer bytes are the logical host uploads and recorded buffer copies. Resident
+upload bytes are charged once at setup. `copy_bytes` includes all copies in a sample.
+The allocation high-water mark covers the Vulkan device wrapper’s allocations over
+the entire process, including reserved memory blocks.
+
+Queue timings come from the graphics submissions. The synchronous row sums the
+individual intervals only when every pass has a measured interval. The report
+counts disabled, unsupported and unavailable samples separately. Use
+`--no-queue-timing` for a run without timestamp commands. `--validate` runs one
+additional parity check per measured path after sampling, with Vulkan validation
+enabled. Timing processes disable the application’s validation option and clear Vulkan
+loader settings that force validation layers on. Reports identify the driver and adapter,
+and give the benchmark error for failed or refused runs.
+
+For a separate validated device check without the sampler, set
+`SWAG_GPU_VALIDATION=1` and append `--run-arg check` to the existing device command.
+Append `--run-arg sync` for the synchronous path.
+
 
 ## Fluid pressure
 

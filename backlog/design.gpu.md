@@ -126,6 +126,11 @@ The shared GPU architecture and its validation are documented in the [GPU design
   and publishes both host slices after validating the mapped size. Distinct resource states and
   adjacent mixed-size ranges are covered on SoftGpu and Vulkan software, including an odd-byte
   destination offset and rollback after a failed submission.
+- `bench/parallel-compute-benchmark/resident.py` measures synchronous and resident runs of the
+  same stencil in fresh processes. It reports cold and warm p50 and p95, queue intervals, peak
+  driver allocation and command counts. The separate validation run verifies output and checks
+  the device identity. At 8,193 elements and eight passes on software Vulkan, the resident path
+  used one copy, submission and wait. The synchronous path used eight of each.
 - Next: expose trace inspection and timing through typed Core.Commands operations and record
   measured durations on integrated and discrete hardware.
 - For deterministic fixtures compare native CPU with SoftGpu running the emitted SPIR-V and with physical

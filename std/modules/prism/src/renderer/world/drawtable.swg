@@ -64,6 +64,8 @@ impl DrawTable
     const CullHeadroom = 1024 * 1024_u64 / #sizeof(Vector4)
     const CopyPrefixMin = 1024 * 1024_u64 / #sizeof(Vector4)
     const DrawElements = #sizeof(Shading.DrawConstants) / #sizeof(Vector4)
+    const DrawMirrorHeadroom = 16 * 1024 * 1024_u64 / #sizeof(Shading.DrawConstants)
+    const CullMirrorHeadroom = 4 * 1024 * 1024_u64 / #sizeof(CullRecord)
     const BackgroundTreeSlots = 32768_u64
     const DenseCullChanges = 4096_u64
     const TreeCatchUpSlots = 1024_u64
@@ -119,6 +121,14 @@ impl DrawTable
             }
             else
             {
+                // A dense table's first growth otherwise copies both old CPU mirrors before
+                // writing any new records. Reserve bounded space when those mirrors are empty.
+                if .records.isEmpty() and count >= BackgroundTreeSlots
+                {
+                    .records.reserve(count + Math.min(count, DrawMirrorHeadroom))
+                    .cullRecords.reserve(count + Math.min(count, CullMirrorHeadroom))
+                }
+
                 .refreshAll(world)
             }
         }
@@ -286,9 +296,10 @@ impl DrawTable
             return
         }
 
-        // Start a replacement on entry. If a burst overtakes it, wait for a quieter update
-        // before taking another snapshot. Flat culling uses the current records throughout.
-        if not .treeBuild and (not .treeDeferred or not dense)
+        // A dense edit to a published tree is likely to be followed by more changes. Wait for
+        // a quieter update before copying the records. The first tree can start immediately.
+        let first = not .treeDeferred and not .tree.nodeCount
+        if not .treeBuild and (first or not dense)
         {
             let job = Memory.new!{InstanceTreeBuild}()
             job.records.add(records)
@@ -337,7 +348,7 @@ impl DrawTable
     {
         let count    = world.slotCount()
         let uploaded = Math.min(.records.count, count)
-        .records.resize(count)
+        .records.resizeUninitialized(count)
         for slot in .changes where slot < uploaded
         {
             if .records[slot].refresh(world, slot, uploaded: true)
@@ -347,7 +358,7 @@ impl DrawTable
         }
 
         const Block = 512_u64
-        if count - uploaded >= 32768
+        if count - uploaded >= Block * 16 and Swag.workerCount() > 1
         {
             let draws = .records.toSlice()
             parallel for |world, draws, uploaded, count| block in (count - uploaded + Block - 1) / Block
@@ -376,7 +387,7 @@ impl DrawTable
         }
 
         let culled = Math.min(.cullRecords.count, count)
-        .cullRecords.resize(count)
+        .cullRecords.resizeUninitialized(count)
         for slot in .changes where slot < culled
         {
             .refreshCull(world, slot)
@@ -429,7 +440,7 @@ impl DrawTable
     private mtd refreshAllCulls(world: *const RenderWorld)
     {
         let count = world.slotCount()
-        .cullRecords.resize(count)
+        .cullRecords.resizeUninitialized(count)
         .meshCounts.clear()
         .meshCounts.resize(world.meshBoxes.count * 2)
         for slot in count
@@ -473,7 +484,7 @@ impl DrawTable
         // Records past the previous count are new.
         let count    = world.slotCount()
         let uploaded = .records.count
-        .records.resize(count)
+        .records.resizeUninitialized(count)
         let draws   = .records.toSlice()
         var changed = DrawTableRange{count, 0}
 

@@ -90,6 +90,10 @@ The cubemap data contains each mip's six faces in [[Gpu.TextureView]] order. The
 uploads the cube once for all its captures, uses the baked roughness levels directly, and
 releases the GPU copy with the scene. The capture sampler reads no cubemap outside an active
 volume. A cube in a format the device cannot sample leaves the normal environment fallback.
+If GPU memory is insufficient during an interactive scene upload, the renderer uses the remaining
+captures and fills uncovered areas with the sky and probes. If the capture table itself cannot
+fit, the sky and probes fill all areas. Uploading the scene again retries the missing captures.
+Thumbnail uploads report the memory error.
 
 ## Supply a material reflection map
 

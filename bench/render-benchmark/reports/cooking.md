@@ -223,6 +223,30 @@ Peak sampled device memory in use was 85.6 MiB before and 81.6 MiB after, with
 193 MiB reserved in both cases. The remaining peaks include rebuilding the CPU
 mirrors and rewriting the culling table when the world change log grows.
 
+A further four-pair replay kept the change log's retained serials when it grew,
+so the table could still read its short list of changes. Dense CPU mirrors
+reserved capacity on first use and filled new rows directly. The extra initial
+CPU capacity is capped at 16 MiB for draw records and 4 MiB for culling records
+per table. On the arrival where the log grew, median table time fell from
+50.99 ms to 2.29 ms.
+
+| Arrival (llvmpipe) | GPU prefix copy p50 / p95 | Retained log and CPU capacity p50 / p95 |
+| --- | ---: | ---: |
+| Draw-table upload | 9.39 / 74.82 ms | 4.19 / 20.50 ms |
+| Write cull records | 0.08 / 11.89 ms | 0.06 / 0.40 ms |
+
+Both variants peaked at 193 MiB of reserved device memory. The software GPU
+instance culling pass still took 25.58 ms at the median in the second variant.
+The draw-table job and the GPU pass are timed separately.
+
+The next four-pair replay waited for a quiet update before taking a hierarchy
+snapshot after a dense edit to a published tree. Preparing new draw records
+also used parallel blocks from 8192 new slots when workers were available.
+The first arrival's median upload fell from 16.70 ms to 3.58 ms. Across all
+arrivals the paired p50 / p95 changed from 12.50 / 40.90 ms to 5.26 / 20.55 ms.
+The tree was published two frames after retirement in each updated run.
+Peak sampled device memory stayed at 81.3 MiB used and 193 MiB reserved.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus
@@ -1309,6 +1333,24 @@ stream rows and two error tables. The combined lower bound is 684,728 bytes with
 peak of resident geometry. The sealed route rejects extra mounts, cancels a returning root's
 request before reusing its range, and checks the source, elevation and shared material of each
 drawn root. The counts exclude files held by cancelled loader requests until retirement.
+
+The three-lap control uses two-quad tiles in five-tile regions and streams one root at a time.
+It compares append-only mounts and a sealed two-slot catalogue over 128 and 1,000 unique packs.
+The counts stayed the same across all three laps.
+
+| Packs visited | Catalogue policy | Primitive and stream row pairs | Row and error bytes | Retained file descriptors |
+| --- | --- | ---: | ---: | ---: |
+| 128 | Append | 640 | 673,280 | 640 |
+| 128 | Sealed | 10 | 10,520 | 10 |
+| 1,000 | Append | 5,000 | 5,260,000 | 5,000 |
+| 1,000 | Sealed | 10 | 10,520 | 10 |
+
+The byte counts cover occupied primitive, stream and error records. Every region's IDs were
+contiguous and needed zero mapping bytes. Resident geometry was 1,632 bytes at the end of
+each lap and zero after clearing. At the lap boundaries every retained descriptor had one
+owner and no decode request still owned a file. The control held a reader of the first pack
+through publication of its replacement and checked the material and uploaded vertex height
+on every visit. The 32-region control also checks cancellation while a frame holds the old slot.
 
 ## Paint at forced terrain levels
 

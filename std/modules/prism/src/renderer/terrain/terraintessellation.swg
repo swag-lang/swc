@@ -18,9 +18,6 @@ struct TerrainTessellationOptions
         // two below it, with hysteresis and a factor-two fallback when the mesh budget is tight.
         // Zero uses a fixed factor.
         reliefPixelThreshold: f32
-
-        // Keeps the finest patches' sampled relief for [[Prism.TerrainStreaming.alignScatterCell]].
-        scatterAnchors: bool
     }
 }
 
@@ -52,12 +49,12 @@ private struct TerrainPatchRequest
 private struct TerrainPatchLayout
 {
     vertexCount, indexCount: u32
-    vertices, colors, indices, heights, anchorBytes: u64
+    vertices, colors, indices, heights: u64
 }
 
 private impl TerrainPatchLayout
 {
-    func of(quads, factor: u32, materialHeight, anchors: bool)->TerrainPatchLayout
+    func of(quads, factor: u32)->TerrainPatchLayout
     {
         let dense = quads * factor
         let grid = (dense + 1) * (dense + 1)
@@ -65,10 +62,10 @@ private impl TerrainPatchLayout
         let indexCount = 6 * (dense * dense + quads * 4)
         let heightBytes = cast(u64, grid) * #sizeof(f32)
         return {vertexCount, indexCount, cast(u64, vertexCount) * #sizeof(Vertex), cast(u64, vertexCount) * PaintStride,
-                cast(u64, indexCount) * #sizeof(u32), materialHeight or anchors ? heightBytes : 0, anchors ? heightBytes : 0}
+                cast(u64, indexCount) * #sizeof(u32), heightBytes}
     }
 
-    mtd const bytes(includeIndices: bool)->u64 => 2 * .vertices + .colors + .heights + .anchorBytes + (includeIndices ? .indices : 0)
+    mtd const bytes(includeIndices: bool)->u64 => 2 * .vertices + .colors + 2 * .heights + (includeIndices ? .indices : 0)
 
     mtd const fits(limit, budget, used: u64, includeIndices: bool)->bool
     {
@@ -132,7 +129,7 @@ private impl TerrainPatch
                                      base: {vertices: gpu.vertices, extras: gpu.extras, indices: gpu.indices},
                                      baseCount: gpu.indexCount, baseBox: gpu.drawBounds, baseOccluder: gpu.occluder,
                                      topology: topology, vertexCount: layout.vertexCount, indexCount: layout.indexCount, bytes: layout.bytes(false),
-                                     anchorBytes: layout.anchorBytes, materialHeight: materialHeight}
+                                     anchorBytes: layout.heights, materialHeight: materialHeight}
         defer #fail result.release(device)
 
         let vertices = layout.vertices
@@ -147,17 +144,9 @@ private impl TerrainPatch
 
         result.colors   = try device.createBuffer({size: colors, usage: .Vertex | .Storage}, [])
         result.weights  = try device.createBufferDescriptor(result.colors, 0, colors)
-        if layout.heights
-        {
-            let usage = layout.anchorBytes ? BufferUsage.Storage | .CopySource : BufferUsage.Storage
-            result.heights     = try device.createBuffer({size: layout.heights, usage: usage}, [])
-            result.heightEntry = try device.createBufferDescriptor(result.heights, 0, layout.heights)
-        }
-
-        if layout.anchorBytes
-        {
-            result.anchorReadback = try device.createBuffer({size: layout.anchorBytes, usage: .CopyDest, memory: .Readback}, [])
-        }
+        result.heights  = try device.createBuffer({size: layout.heights, usage: .Storage | .CopySource}, [])
+        result.heightEntry = try device.createBufferDescriptor(result.heights, 0, layout.heights)
+        result.anchorReadback = try device.createBuffer({size: layout.heights, usage: .CopyDest, memory: .Readback}, [])
 
         return result
     }
@@ -210,17 +199,10 @@ private impl TerrainPatch
             commands.setPipeline(detailPipeline)
             commands.setPushConstants(push)
             commands.dispatch((side * side + 63) / 64)
-            .anchorsQueued = .anchorReadback.isValid()
-            if .anchorsQueued
-            {
-                commands.barrier(Barrier.ofBuffer(.heights, .ShaderWrite, .CopySource))
-                commands.copyBuffer(.heights, 0, .anchorReadback, 0, .anchorBytes)
-                commands.barrier(Barrier.ofBuffer(.heights, .CopySource, .AnyRead))
-            }
-            else
-            {
-                commands.barrier(Barrier.ofBuffer(.heights, .ShaderWrite, .AnyRead))
-            }
+            commands.barrier(Barrier.ofBuffer(.heights, .ShaderWrite, .CopySource))
+            commands.copyBuffer(.heights, 0, .anchorReadback, 0, .anchorBytes)
+            commands.barrier(Barrier.ofBuffer(.heights, .CopySource, .AnyRead))
+            .anchorsQueued = true
         }
 
         commands.setPipeline(pipeline)
@@ -336,12 +318,8 @@ internal impl TerrainRefinement
         let pipeline = try device.createComputePipeline({shaders: TerrainTessellationShaders,
                                                          pushConstantBytes: #sizeof(Shading.TerrainTessellationPush)})
         defer #fail device.destroyPipeline(pipeline)
-        var detail: PipelineHandle
-        if options.materialHeight or options.scatterAnchors
-        {
-            detail = try device.createComputePipeline({shaders: TerrainDetailShaders,
+        let detail = try device.createComputePipeline({shaders: TerrainDetailShaders,
                                                        pushConstantBytes: #sizeof(Shading.TerrainTessellationPush)})
-        }
 
         return {pipeline: pipeline, detailPipeline: detail,
                 adaptive: options.subdivisions == 2 and options.reliefPixelThreshold > 0}
@@ -605,7 +583,7 @@ internal impl TerrainRefinement
         return true
     }
 
-    mtd update(cells: *WorldStreaming, options: TerrainTessellationOptions, elapsed: f32, coarseAnchors = false) fail
+    mtd update(cells: *WorldStreaming, options: TerrainTessellationOptions, elapsed: f32) fail
     {
         if .ticket.isValid() or (.wanted.isEmpty() and .patches.isEmpty())
         {
@@ -647,8 +625,7 @@ internal impl TerrainRefinement
 
             let primitive = ref renderer.primitives[request.primitive]
             let materialHeight = options.materialHeight and renderer.materialTable[primitive.material].terrainLayers[0] != 0
-            let anchors = options.scatterAnchors and (coarseAnchors or request.width == cells.cellSize)
-            var layout = TerrainPatchLayout.of(request.quads, request.factor, materialHeight, anchors)
+            var layout = TerrainPatchLayout.of(request.quads, request.factor)
             var topology = .topologyAt(request.quads, request.factor)
             var buildTopology = topology == Swag.U64.Max
             if active
@@ -677,7 +654,7 @@ internal impl TerrainRefinement
             if .adaptive and request.factor == 4 and not layout.fits(limit, budget, used, buildTopology)
             {
                 request.factor = 2
-                layout = TerrainPatchLayout.of(request.quads, request.factor, materialHeight, anchors)
+                layout = TerrainPatchLayout.of(request.quads, request.factor)
                 topology = .topologyAt(request.quads, request.factor)
                 buildTopology = topology == Swag.U64.Max
             }
@@ -744,7 +721,7 @@ internal impl TerrainRefinement
 
             // Fade to the original surface before replacing the detail samples. The next
             // blend starts on that same surface, even if several mip levels arrived together.
-            let bakeHeight = patch.heights.isValid() and (not patch.visible or (changedHeight and patch.blend == 0))
+            let bakeHeight = not patch.visible or (changedHeight and patch.blend == 0)
             if bakeHeight and patch.materialHeight and not terrainHeightTableReady(renderer, material)
             {
                 pendingHeightChange = true

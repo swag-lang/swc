@@ -419,6 +419,25 @@ using Core, Core.Math
     Swag.require(omitted <= LightGrid.ExposedCutoff)
 }
 
+// Wide lights share the slices that the compact lamp cannot reach. Only the mixed slices need
+// separate tile lists, and the original light order still applies where the two sets overlap.
+#test
+{
+    const Count = 1000_u32
+    var world: RenderWorld
+    let {view: view, small: small} = wideAndCompactLights(ref world, Count)
+    var grid: LightGrid
+    grid.build(ref world, view)
+    let middle = grid.sliceOf(4)
+    let lit    = grid.clusterLights(LightGrid.TilesX / 2, LightGrid.TilesY / 2, middle)
+    let side   = grid.clusterLights(0, 0, middle)
+    let far    = grid.clusterLights(0, 0, LightGrid.Slices - 1)
+    Swag.require(lit.count == Count + 1 and lit[Count / 2] == grid.lightIndex(small.slot))
+    Swag.require(side.count == Count and side == far)
+    Swag.require(grid.indices.count < Count * LightGrid.TilesX * LightGrid.TilesY * LightGrid.Slices / 10,
+                 "unmixed depth slices replicate a full list per tile")
+}
+
 // A world of `count` sized lights of every local kind scattered in front of the camera.
 func scatteredAreaLights(count: u32)->RenderWorld
 {

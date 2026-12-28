@@ -4,14 +4,14 @@
 #test
 {
     var device: RecordingDevice
-    let standard = expect Renderer.create(ref device, {cook: {enabled: false}})
+    let standard = expect Renderer.create(ref device, {})
     Swag.require(standard.settings.solarSky.enabled and
                  standard.settings.shadows.enabled and
                  standard.settings.screenSpace.enabled and
                  standard.settings.headlight == 0)
     Swag.require(standard.cooking.textures and standard.cooking.meshes)
 
-    let thumbnail = expect Renderer.create(ref device, {cook: {enabled: false, vulkanBc7: true}, mode: .Thumbnail})
+    let thumbnail = expect Renderer.create(ref device, {cook: {vulkanBc7: true}, mode: .Thumbnail})
     Swag.require(thumbnail.settings.samples == 1 and
                  not thumbnail.settings.solarSky.enabled and
                  not thumbnail.settings.shadows.enabled and

@@ -23,10 +23,22 @@ using Viewers.Model
                  recent[4] == "/skies/sky2.hdr")
 }
 
+// Do not synthesize a source over scene lighting or an imported environment.
+#test
+{
+    var model: ModelView
+    Swag.require(model.usesPanoramaSun())
+    model.hasSceneLights = true
+    Swag.require(not model.usesPanoramaSun())
+    model.hasSceneLights = false
+    model.sceneSky = Pixel.Image.create(16, 8, .RGBF32)
+    Swag.require(not model.usesPanoramaSun())
+}
+
 // Sky suffixes are recognized without depending on their filename casing.
 #test
 {
-    let source = expect Path.absolute(Path.combine(testSourceRoot(), "..", "datas", "overcast-sky.hdr"))
+    let source = expect Path.absolute(Path.combine(testSourceRoot(), "..", "datas", "kiara-dawn.hdr"))
     let target = Gui.Testing.tempFilePath("scope-uppercase-sky-", ".HDR")
     defer discard catch File.delete(target)
 
@@ -39,7 +51,7 @@ using Viewers.Model
 // The packed panorama preserves the source radiance and metadata.
 #test
 {
-    let source   = expect Path.absolute(Path.combine(testSourceRoot(), "..", "datas", "overcast-sky.hdr"))
+    let source   = expect Path.absolute(Path.combine(testSourceRoot(), "..", "datas", "kiara-dawn.hdr"))
     let expected = expect readSky(source)
     let actual   = expect builtInSky()
 

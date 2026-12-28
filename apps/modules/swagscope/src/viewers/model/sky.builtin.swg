@@ -3,7 +3,7 @@
 
 using Core, Pixel
 
-private const OvercastSky  = #include("../../../datas/overcast-sky.hdr")
+private const DawnSky      = #include("../../../datas/kiara-dawn.hdr")
 private const RowsPerBlock = 16
 
 private const ExponentScale = #run
@@ -51,7 +51,7 @@ private func radianceExponent(red: f32)->u8
 // Pack RGBE planes in Pixel storage order, with an independent block for each group of rows.
 private const PackedSky = #run
 {
-    let image = expect Image.decode(OvercastSky)
+    let image = expect Image.decode(DawnSky)
     Swag.require(image.pixelFormat == .RGBF32 and image.rowStride == image.width * 12)
     let width  = cast(u64, image.width)
     let height = cast(u64, image.height)
@@ -85,13 +85,13 @@ private const PackedSky = #run
     }
 
     // Keep the header for metadata without embedding the original scanlines.
-    let source      = cast(string, OvercastSky)
+    let source      = cast(string, DawnSky)
     let headerBreak = Utf8.indexOf(source, "\n\n")
-    Swag.require(headerBreak < OvercastSky.count)
+    Swag.require(headerBreak < DawnSky.count)
     let headerEnd = Utf8.indexOf(source, "\n", startByteIndex: headerBreak + 2)
-    Swag.require(headerEnd < OvercastSky.count)
+    Swag.require(headerEnd < DawnSky.count)
 
-    var frozen: [OvercastSky.count] u8
+    var frozen: [DawnSky.count] u8
     var offset, firstRow: u64
     while firstRow < height
     {
@@ -105,7 +105,7 @@ private const PackedSky = #run
         firstRow = end
     }
 
-    return PackedSkyPanorama{width: image.width, height: image.height, header: OvercastSky[until headerEnd + 1], rows: frozen[until offset]}
+    return PackedSkyPanorama{width: image.width, height: image.height, header: DawnSky[until headerEnd + 1], rows: frozen[until offset]}
 }
 
 func builtInSky()->Image fail

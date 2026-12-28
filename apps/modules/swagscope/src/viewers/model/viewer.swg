@@ -747,6 +747,7 @@ struct ModelView
     skyLoad:                    Viewer.BackgroundLoad!{Pixel.Image}
     skyLoadDiscard:             bool
     skyPath:                    String
+    openingSky:                 Pixel.Image     // Wait for the import to say whether the scene has its own lights.
     sceneSky:                   Pixel.Image     // Environment the model brings, in place of the built-in sky; empty without one.
     skyNotice:                  maybe *Toast
     skyRestoring:               bool     // The sky loading is the one `g_ModelMemory` kept.
@@ -854,7 +855,6 @@ impl ModelView
         defer #fail Prism.View.close(view)
         view.recordOpening(.Requested, opening)
         var sky = try builtInSky()
-        view.setEnvironment(#move sky)
         let grid = Memory.new!{Prism.DebugDraw.Grid}()
         defer #fail Memory.delete(grid)
         with let result = Wnd.create!{ModelView}(host.contentParent(), "scope.model")
@@ -862,6 +862,7 @@ impl ModelView
             .backgroundStyle = .View
             .focusPolicy     = .Tab
             .wndFlags        |= WndFlags.NoFocusRing
+            .openingSky      = #move sky
             .view            = view
             .borrowedView    = backend != null
             .grid            = grid
@@ -1076,9 +1077,10 @@ impl ModelView
         .sceneSky = #move model.scene.environment
         if .sceneSky.isValid() and .skyPath.isEmpty()
         {
-            var sky = .sceneSky
-            view.setEnvironment(#move sky)
+            .openingSky = .sceneSky
         }
+
+        view.setEnvironment(#move .openingSky, extractSun: .usesPanoramaSun())
 
         .applyOverlays()
         .applyArrangement()
@@ -1131,6 +1133,11 @@ impl ModelView
                 result.exposure = .unrealFixedExposure.compensated(.settings.exposureStops)
                 result.autoExposure.enabled = false
             }
+        }
+
+        if .usesPanoramaSun() and result.shadows.enabled and not result.solarSky.enabled and result.environmentIntensity > 0
+        {
+            result.contactShadows.enabled = true
         }
 
         if .automationLighting == "direct"
@@ -2958,8 +2965,8 @@ impl ModelView
     }
 }
 
-// The orbit used for scenes without an authored perspective camera.
-func defaultCamera()->Prism.OrbitCamera => {yaw: Angle.fromDegrees(30), pitch: Angle.fromDegrees(20)}
+// Keep the horizon in the upper third of the 45-degree view when the model has no camera.
+func defaultCamera()->Prism.OrbitCamera => {yaw: Angle.fromDegrees(30), pitch: Angle.fromDegrees(8)}
 
 // Imports a scene and prepares its inspection drawings and view summary on the worker.
 private func loadModel(fileName: string)->LoadedModel fail

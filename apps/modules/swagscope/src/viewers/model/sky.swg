@@ -146,6 +146,20 @@ impl ModelView
         g_ModelMemory.sky.clear()
     }
 
+    // Leave authored lighting intact, including a panorama embedded in a scene.
+    mtd const usesPanoramaSun()->bool => not .hasSceneLights and not .sceneSky.isValid()
+
+    mtd applySky(image: #move Image)
+    {
+        if .load.isPending()
+        {
+            .openingSky = #move image
+            return
+        }
+
+        .view!.setEnvironment(#move image, extractSun: .usesPanoramaSun())
+    }
+
     mtd finishSkyLoad()
     {
         var image: Image
@@ -170,7 +184,7 @@ impl ModelView
         }
 
         .skyPath = .skyLoad.fileName
-        .view.setEnvironment(#move image)
+        .applySky(#move image)
         if restoring
         {
             .gridChanged()
@@ -194,7 +208,7 @@ impl ModelView
         if not .skyPath.isEmpty()
         {
             var sky = .sceneSky.isValid() ? .sceneSky : try builtInSky()
-            .view!.setEnvironment(#move sky)
+            .applySky(#move sky)
             .skyPath.clear()
         }
 

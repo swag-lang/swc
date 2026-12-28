@@ -286,6 +286,7 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
     expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
     let rays = ref renderer.rayScene
     let buffer = rays.tlasNodeArray.buffer
+    let records = rays.instanceArray.buffer
     let buildCost = rays.placementBuildCost
     Swag.require(buffer.isValid() and buildCost > 0)
     for x in [-1.0_f32, -2, 0]
@@ -296,5 +297,9 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
         let size = rays.tlasNodes.count * #sizeof(Gpu.BvhNode)
         let uploaded = readFloats(gpu, buffer, 0, size / #sizeof(f32))
         Swag.require(Memory.compare(uploaded.toSlice().buffer, rays.tlasNodes.toSlice().buffer, size) == 0)
+        Swag.require(rays.instanceArray.buffer.id == records.id)
+        let recordBytes = rays.ordered.count * #sizeof(TracedInstance)
+        let uploadedRecords = readFloats(gpu, records, 0, recordBytes / #sizeof(f32))
+        Swag.require(Memory.compare(uploadedRecords.toSlice().buffer, rays.ordered.toSlice().buffer, recordBytes) == 0)
     }
 }

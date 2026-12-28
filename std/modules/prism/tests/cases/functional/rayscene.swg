@@ -375,14 +375,18 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
     expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
     Swag.require(rays.instanceRevision != revision and Memory.bytesEqual(ref root, ref rays.tlasNodes[0]))
     Swag.require(rays.tlasNodeArray.buffer.id == nodeBuffer.id)
-    var uploadedInstance = false
+    var uploadedInstanceBytes = 0_u64
     for write in device.bufferWrites[before until device.bufferWrites.count]
     {
         Swag.require(write.buffer != nodeBuffer.id)
-        uploadedInstance = uploadedInstance or write.buffer == instanceBuffer.id
+        if write.buffer == instanceBuffer.id
+        {
+            uploadedInstanceBytes += write.size
+            Swag.require(write.offset == rays.orderedLocations[0] * #sizeof(TracedInstance))
+        }
     }
 
-    Swag.require(uploadedInstance)
+    Swag.require(uploadedInstanceBytes == #sizeof(TracedInstance))
     for index, leaf in rays.instanceOrder where index == 0
     {
         Swag.require(rays.ordered[leaf].toWorld[0].x == -1)
@@ -410,9 +414,11 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
     var world: RenderWorld
     world.extract(ref scene)
     let moved = world.instanceOf(0)
+    var placements: Array!{InstanceHandle}
+    placements.add(moved)
     for i in 1 until 128
     {
-        discard world.add(0, Matrix4x4.createTranslation({cast(f32, i % 16) * 2, cast(f32, i / 16) * 2, 0}))
+        placements.add(world.add(0, Matrix4x4.createTranslation({cast(f32, i % 16) * 2, cast(f32, i / 16) * 2, 0})))
     }
 
     var camera: OrbitCamera
@@ -425,6 +431,7 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
     let initialCost = rays.placementBuildCost
     let order = rays.instanceOrder
     let nodeBuffer = rays.tlasNodeArray.buffer
+    let instanceBuffer = rays.instanceArray.buffer
     let beforeRefit = device.bufferWrites.count
     Swag.require(initialCost > 0)
 
@@ -434,17 +441,59 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
     Swag.require(Slice.equals(order.toSlice(), rays.instanceOrder.toSlice()))
     requireHierarchyCoverage(rays.instanceBoxes.toSlice(), rays.tlasNodes.toSlice(), rays.instanceOrder.toSlice(), 0, 0)
     Swag.require(rays.tlasNodeArray.buffer.id == nodeBuffer.id)
-    var refitBytes = 0_u64
-    for write in device.bufferWrites[beforeRefit until device.bufferWrites.count] where write.buffer == nodeBuffer.id
+    var refitBytes, instanceBytes: u64
+    for write in device.bufferWrites[beforeRefit until device.bufferWrites.count]
     {
-        refitBytes += write.size
+        if write.buffer == nodeBuffer.id
+        {
+            refitBytes += write.size
+        }
+        else if write.buffer == instanceBuffer.id
+        {
+            instanceBytes += write.size
+        }
     }
+
+    Swag.require(instanceBytes == #sizeof(TracedInstance))
 
     let bytes = rays.tlasNodes.count * #sizeof(Gpu.BvhNode)
     let refitted = device.contents[nodeBuffer.id - 1].toSlice()
     Swag.require(refitBytes > 0 and refitBytes < bytes)
     Swag.require(refitted.count >= bytes and Memory.compare(refitted.buffer, rays.tlasNodes.toSlice().buffer, bytes) == 0)
 
+    // Baked irradiance changes have their own upload, without copying the instances or hierarchy.
+    let beforeIrradiance = device.bufferWrites.count
+    Swag.require(world.updateBakedIrradiance(moved.slot, 3))
+    world.notePlacementChange()
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.orderedIrradiance[rays.orderedLocations[0]] == 3 and rays.irradianceArray.buffer.isValid())
+    for write in device.bufferWrites[beforeIrradiance until device.bufferWrites.count]
+    {
+        Swag.require(write.buffer != nodeBuffer.id and write.buffer != instanceBuffer.id)
+    }
+
+    // A dense edit to orientations keeps the order but repacks and copies the whole table.
+    let beforeDense = device.bufferWrites.count
+    for i in 16 until 40
+    {
+        let transform = Matrix4x4.createScale({-1, 1, -1}).multiplied(Matrix4x4.createTranslation({cast(f32, i % 16) * 2, cast(f32, i / 16) * 2, 0}))
+        world.setTransform(placements[i], transform)
+    }
+
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    let tableBytes = rays.ordered.count * #sizeof(TracedInstance)
+    var repackedBytes = 0_u64
+    for write in device.bufferWrites[beforeDense until device.bufferWrites.count]
+    {
+        Swag.require(write.buffer != nodeBuffer.id)
+        if write.buffer == instanceBuffer.id
+        {
+            repackedBytes += write.size
+        }
+    }
+
+    let repacked = device.contents[instanceBuffer.id - 1].toSlice()
+    Swag.require(repackedBytes == tableBytes and Memory.compare(repacked.buffer, rays.ordered.toSlice().buffer, tableBytes) == 0)
     world.setTransform(moved, Matrix4x4.createTranslation({-100000, 0, 0}))
     expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
     Swag.require(rays.placementBuildCost > initialCost and rays.tlasNodes[0].lo.x == -100000.5)

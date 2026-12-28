@@ -1315,6 +1315,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   Compare one prototype with 64 interleaved prototypes at equal visible counts. Vary
   materials, mirrored transforms, wind, LOD and fade phase independently. Compare the
   current sort with compatible groups inside coarse front-to-back depth bins.
+  Compare one long compatible run with that run split at command-list boundaries.
+  Count lost instance merges, pipeline and index rebinds, and indirect records skipped
+  with and without indirectCount. Repeat with skinned and morphed characters using
+  the [Fox controls](../bench/render-benchmark/reports/intel-arc-scale.md#instanced-skinned-and-morphed-draws).
+  Separate lower recording cost from any change in frame period and p95.
 - Evidence: Adjacent draws must agree on primitive, pipeline and per-pass state to merge.
   Better grouping can increase shaded fragments when it changes depth order.
 - Done when: Report run length distribution, pipeline changes, empty indirect commands,

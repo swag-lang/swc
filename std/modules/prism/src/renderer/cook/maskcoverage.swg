@@ -108,7 +108,7 @@ impl MaskCoverage
         {
             let wanted = target.fraction * cast(f64, passing[0])
             // Walk successive coverage plateaus once for the whole set of thresholds.
-            while true
+            for
             {
                 while last < 256 and passing[last + 1] == passing[first]
                 {

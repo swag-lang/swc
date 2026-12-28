@@ -1698,6 +1698,46 @@ internal func __parallelTransform(kernel: *const ShaderCode, values: [..] u32, s
     try provider(kernel, write, read, cast(u32, begin), scalar)
 }
 
+private alias ParallelBinaryTransformProvider = func(*const ShaderCode, [..] u32, [..] const u32, [..] const u32, u32) fail
+private var g_ParallelBinaryTransformProvider: maybe ParallelBinaryTransformProvider
+
+// Registers the optional synchronous provider for a kernel with two read-only inputs.
+#[Swag.NoDoc]
+public func registerParallelBinaryTransformProvider(provider: ParallelBinaryTransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelBinaryTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelBinaryTransform(kernel: *const ShaderCode, values: [..] u32, left, right: [..] const u32,
+                                        begin, end: u64, inclusive: bool) fail
+{
+    let count = Swag.min(values.count, Swag.min(left.count, right.count))
+    let past = try parallelComputeEnd(count, begin, end, inclusive)
+    if past == begin
+    {
+        return
+    }
+
+    let first = left[begin until past]
+    let second = right[begin until past]
+    let write = values[begin until past]
+    try checkParallelTransform(first, write)
+    try checkParallelTransform(second, write)
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelBinaryTransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, write, first, second, cast(u32, begin))
+}
+
 private alias ParallelFloatTransformProvider = func(*const ShaderCode, [..] f32, [..] const f32, u32, f32) fail
 private var g_ParallelFloatTransformProvider: maybe ParallelFloatTransformProvider
 

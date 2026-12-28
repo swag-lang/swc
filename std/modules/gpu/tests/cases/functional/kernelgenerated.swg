@@ -343,3 +343,54 @@ private func runFloatWithoutDenorm(shader: *const Swag.Shader.Code, values: [..]
     }
     Swag.require(rejected and output[0] == 90 and output[1] == 91 and output[2] == 92)
 }
+
+private func runBinaryTransform(shader: *const Swag.Shader.Code, values: [..] u32,
+                                left, right: [..] const u32, first: u32) fail
+{
+    let cpu = try CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(cpu)
+    try parallelBinaryTransformOn(cpu, shader, values, left, right, first)
+}
+
+#test
+{
+    Swag.registerParallelBinaryTransformProvider(ref runBinaryTransform)
+    defer Swag.registerParallelBinaryTransformProvider(ref parallelBinaryTransformHardware)
+    expect verifyBinaryTransform()
+}
+
+internal func verifyBinaryTransform() fail
+{
+    var left, right: [79] u32
+    var output: [83] u32
+    for i in left.count
+    {
+        left[i]  = cast(u32, i) * 123 + 45
+        right[i] = (cast(u32, i) * 37) ^ 31
+    }
+
+    try parallel for #gpu |ref output, const left, const right| i in 5 until 74
+    {
+        output[i] = (left[i] & 255) + (right[i] & 15) + cast(u32, i)
+    }
+    for value, i in output
+    {
+        let index    = cast(u32, i)
+        let expected = (((index * 123 + 45) & 255) + (((index * 37) ^ 31) & 15)) + index
+        Swag.require(value == (i >= 5 and i < 74 ? expected : 0))
+    }
+
+    try parallel for #gpu |const lhs = left, const rhs = left, ref output| i in 5 until 74
+    {
+        output[i] = (lhs[i] ^ rhs[i]) | 0x80_u32
+    }
+    for value, i in output
+    {
+        Swag.require(value == (i >= 5 and i < 74 ? 128 : 0))
+    }
+    for value, i in left
+    {
+        Swag.require(value == cast(u32, i) * 123 + 45)
+        Swag.require(right[i] == ((cast(u32, i) * 37) ^ 31))
+    }
+}

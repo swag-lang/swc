@@ -353,3 +353,21 @@ private func runValidatedFloatTransform(shader: *const Swag.Shader.Code, values:
     }
     Swag.require(device.stats().validationMessages == 0)
 }
+
+private func runValidatedBinaryTransform(shader: *const Swag.Shader.Code, values: [..] u32,
+                                         left, right: [..] const u32, first: u32) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true, validation: true})
+    defer VulkanDevice.close(device)
+    try parallelBinaryTransformOn(device, shader, values, left, right, first)
+    Swag.require(device.stats().validationMessages == 0)
+}
+
+#[Swag.TestTag("integration.compute.parallel.hardware")]
+#test
+{
+    Swag.registerParallelBinaryTransformProvider(ref runValidatedBinaryTransform)
+    defer Swag.registerParallelBinaryTransformProvider(ref parallelBinaryTransformHardware)
+
+    expect verifyBinaryTransform()
+}

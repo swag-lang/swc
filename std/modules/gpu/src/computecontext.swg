@@ -8,6 +8,21 @@ private struct ComputePipelineEntry
     pipeline: PipelineHandle
 }
 
+private struct ComputeInputBinding
+{
+    buffer:     BufferHandle
+    descriptor: Descriptor
+}
+
+private impl ComputeInputBinding
+{
+    mtd const release(device: IDevice)
+    {
+        device.destroyDescriptor(.descriptor)
+        device.destroyBuffer(.buffer)
+    }
+}
+
 // Counts work managed by one [[Gpu.ComputeContext]].
 struct ComputeContextStats
 {
@@ -260,10 +275,68 @@ impl ComputeContext
     {
         try .runTransform(shader, source, result, bind, width, height, depth)
     }
+
+    // Runs a named compute function over the elements of its only output slice.
+    //
+    // The device sees separate read-only snapshots, including when the input slices overlap.
+    // The shader must skip any trailing workgroup invocations.
+    #[Swag.Macro]
+    mtd transformBuffer!{L, R, T, P}(entry: #code, left: [..] const L, right: [..] const R, result: [..] T,
+                                    bind: func||(Canvas.ConstElements!{L}, Canvas.ConstElements!{R}, Canvas.Elements!{T})->P) fail
+    {
+        try .dispatchTransform(Swag.Shader.of!{P}(entry), left, right, result, bind, try computeOutputWidth(result.count))
+    }
+
+    // Runs a compute shader with two read-only inputs and a zeroed output buffer.
+    //
+    // Readback updates the output only on success. Use a named [[Gpu.ComputeContext.transformBuffer]]
+    // when the compiler can check the push constant type and infer the extent.
+    mtd dispatchTransform!{L, R, T, P}(shader: *const Swag.Shader.Code, left: [..] const L, right: [..] const R,
+                                      result: [..] T, bind: func||(Canvas.ConstElements!{L}, Canvas.ConstElements!{R}, Canvas.Elements!{T})->P,
+                                      width: u32, height: u32 = 1, depth: u32 = 1) fail
+        where .pipelines keeps shader
+        where waits
+    {
+        let start = .trace ? .beginTrace(shader.name, [width, height, depth]) : ComputeTraceStart{}
+        defer if let trace = .trace { .finishTrace(trace, start) }
+        if result.count == 0 or width == 0 or height == 0 or depth == 0
+        {
+            .traceStage(.Empty)
+            return
+        }
+
+        let device   = try .openedDevice()
+        let features = device.features()
+        let groups   = try checkComputeDispatch(features, shader, #sizeof(P), [width, height, depth])
+        discard try computeStorageSize(features, left.count, #sizeof(L))
+        discard try computeStorageSize(features, right.count, #sizeof(R))
+        discard try computeStorageSize(features, result.count, #sizeof(T))
+        .tracePipeline(groups)
+        let pipeline = try .pipelineOf(shader)
+        .traceStage(.Allocation)
+
+        let leftInput = try .prepareInput(device, Slice.asBytes(left))
+        defer leftInput.release(device)
+        let rightInput = try .prepareInput(device, Slice.asBytes(right))
+        defer rightInput.release(device)
+        let lhs = try Canvas.ConstElements!{L}.fromDescriptor(leftInput.descriptor)
+        let rhs = try Canvas.ConstElements!{R}.fromDescriptor(rightInput.descriptor)
+        let bindOutput = func|ref bind, lhs, rhs|(output: Canvas.Elements!{T})->P => bind(lhs, rhs, output)
+        try .dispatchOutput(device, pipeline, Slice.asMutableBytes(result), bindOutput, groups, preserve: false)
+    }
 }
 
 private impl ComputeContext
 {
+    mtd prepareInput(device: IDevice, bytes: [..] const u8)->ComputeInputBinding fail
+    {
+        let buffer = try device.createBuffer({size: bytes.count, usage: .Storage}, bytes)
+        defer #fail device.destroyBuffer(buffer)
+        .counters.uploadBytes += bytes.count
+        let descriptor = try device.createBufferDescriptor(buffer, 0, bytes.count)
+        return {buffer, descriptor}
+    }
+
     mtd runBufferBytes!{T, P}(shader: *const Swag.Shader.Code, bytes: [..] u8,
                               bind: func||(Canvas.Elements!{T})->P,
                               width, height, depth: u32, preserve: bool) fail
@@ -329,18 +402,15 @@ private impl ComputeContext
         let device   = try .openedDevice()
         let features = device.features()
         let groups   = try checkComputeDispatch(features, shader, #sizeof(P), [width, height, depth])
-        let size     = try computeStorageSize(features, source.count, #sizeof(Source))
+        discard try computeStorageSize(features, source.count, #sizeof(Source))
         discard try computeStorageSize(features, result.count, #sizeof(Output))
         .tracePipeline(groups)
         let pipeline = try .pipelineOf(shader)
         .traceStage(.Allocation)
 
-        let buffer = try device.createBuffer({size: size, usage: .Storage}, Slice.asBytes(source))
-        defer device.destroyBuffer(buffer)
-        .counters.uploadBytes += size
-        let entry = try device.createBufferDescriptor(buffer, 0, size)
-        defer device.destroyDescriptor(entry)
-        let input = try Canvas.ConstElements!{S}.fromDescriptor(entry)
+        let sourceInput = try .prepareInput(device, Slice.asBytes(source))
+        defer sourceInput.release(device)
+        let input = try Canvas.ConstElements!{S}.fromDescriptor(sourceInput.descriptor)
         let bindOutput = func|ref bind, input|(output: Canvas.Elements!{T})->P => bind(input, output)
         try .dispatchOutput(device, pipeline, Slice.asMutableBytes(result), bindOutput, groups, preserve: false)
     }

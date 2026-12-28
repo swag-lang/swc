@@ -328,3 +328,71 @@ func writePastTheResult(push: TransformPush)
     }
     Swag.require(input[0] == 55 and output[0] == 71)
 }
+
+private struct BinaryPush
+{
+    left:   Canvas.ConstElements!{u32}
+    right:  Canvas.ConstElements!{u32}
+    output: Canvas.Elements!{u32}
+    count:  u32
+}
+
+#[Swag.Shader.Compute(4)]
+private func combineInputs(push: BinaryPush)
+{
+    let index = Swag.Shader.globalInvocationId().x
+    if index < push.count
+    {
+        push.output[index] = push.left[index] + 2 * push.right[index]
+    }
+}
+
+#[Swag.Shader.Compute]
+private func combinePastOutput(push: BinaryPush)
+{
+    push.output[0] = push.left[0] + push.right[0]
+    push.output[32] = 1
+}
+
+#test
+{
+    let device = expect CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(device)
+    let gpu: IDevice = device
+    var context: ComputeContext
+    expect context.open(gpu)
+    defer context.close()
+
+    let input: [6] u32 = [1, 2, 3, 4, 5, 6]
+    var output: [5] u32 = [90, 91, 92, 93, 94]
+    let bind = func||(left, right: Canvas.ConstElements!{u32}, target: Canvas.Elements!{u32})->BinaryPush => {left, right, target, 5}
+    let before = gpu.memoryStatus().heaps[0].usage
+    let table = cast(u32, DescriptorKind.Buffer)
+    let capacity = device.tableSizes[table]
+    device.tableSizes[table] = 3
+    requireError(try context.transformBuffer(combineInputs, input[until 5], input[1 to], output, bind), Swag.SystemError)
+    Swag.require(context.stats().submissions == 0 and gpu.memoryStatus().heaps[0].usage == before)
+    Swag.require(device.tableFree[table].count == 2)
+
+    device.tableSizes[table] = capacity
+    requireError(try context.transformBuffer(combinePastOutput, input[until 5], input[1 to], output, bind), ShaderFaultError)
+    for value, index in output
+    {
+        Swag.require(value == 90 + cast(u32, index))
+    }
+    Swag.require(context.stats().readbackBytes == 0 and gpu.memoryStatus().heaps[0].usage == before)
+
+    expect context.transformBuffer(combineInputs, input[until 5], input[1 to], output, bind)
+    for value, index in output
+    {
+        Swag.require(value == 5 + 3 * cast(u32, index))
+    }
+    for value, index in input
+    {
+        Swag.require(value == 1 + cast(u32, index))
+    }
+    let stats = context.stats()
+    Swag.require(stats.readbackBytes == 20 and stats.submissions == 1 and stats.waits == 1)
+    Swag.require(stats.pipelinesCreated == 2 and stats.pipelineReuses == 1)
+    Swag.require(gpu.memoryStatus().heaps[0].usage == before)
+}

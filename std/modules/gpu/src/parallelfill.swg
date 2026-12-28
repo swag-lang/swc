@@ -149,6 +149,39 @@ func parallelFloatTransformHardware(kernel: *const Swag.Shader.Code, values: [..
     try parallelFloatTransformOn(device, kernel, values, source, first, scalar)
 }
 
+private struct ParallelBinaryTransformPush
+{
+    values: Canvas.Elements!{u32}
+    count:  u32
+    first:  u32
+    left:   Canvas.ConstElements!{u32}
+    right:  Canvas.ConstElements!{u32}
+}
+
+func parallelBinaryTransformOn(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] u32,
+                               left, right: [..] const u32, first: u32) fail
+    where waits
+{
+    let count = cast(u32, values.count)
+    let bind = func|count, first|(left, right: Canvas.ConstElements!{u32}, target: Canvas.Elements!{u32})->ParallelBinaryTransformPush
+    {
+        return {target, count, first, left, right}
+    }
+
+    var compute: ComputeContext
+    try compute.open(device)
+    defer compute.close()
+    try compute.dispatchTransform(kernel, left, right, values, bind, count)
+}
+
+func parallelBinaryTransformHardware(kernel: *const Swag.Shader.Code, values: [..] u32,
+                                     left, right: [..] const u32, first: u32) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    try parallelBinaryTransformOn(device, kernel, values, left, right, first)
+}
+
 private struct ParallelGridPush
 {
     values: Canvas.Elements!{u32}
@@ -350,6 +383,7 @@ func parallelSumHardware(source: [..] const u32)->u64 fail
     Swag.registerParallelAutoFillProvider(ref parallelAutoFill, ref parallelAutoFillState)
     Swag.registerParallelKernelProvider(ref parallelKernelHardware)
     Swag.registerParallelTransformProvider(ref parallelTransformHardware)
+    Swag.registerParallelBinaryTransformProvider(ref parallelBinaryTransformHardware)
     Swag.registerParallelFloatTransformProvider(ref parallelFloatTransformHardware)
     Swag.registerParallelGridProvider(ref parallelGridHardware)
     Swag.registerParallelVolumeProvider(ref parallelVolumeHardware)

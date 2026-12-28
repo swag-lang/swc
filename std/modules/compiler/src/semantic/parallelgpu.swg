@@ -11,7 +11,7 @@ private struct RangeCapture
     name:  NameId
 }
 
-private func matchRangeCaptures(body: *Body, lambda: NodeId, captured: [..] const Operand, target, source, scalar: *RangeCapture, element = Native.U32)->bool
+private func matchRangeCaptures(body: *Body, lambda: NodeId, captured: [..] const Operand, target, source, second, scalar: *RangeCapture, element = Native.U32)->bool
 {
     let tree     = body.tree()
     let captures = tree.childList(lambda, Slot.ClosureExpr.Captures)
@@ -51,6 +51,7 @@ private func matchRangeCaptures(body: *Body, lambda: NodeId, captured: [..] cons
         {
         case NodeFlag.CaptureAddress where target.name == 0 and aliasToken == NoToken: deref target = {value, node, name}
         case NodeFlag.CaptureConst where source.name == 0: deref source = {value, node, name}
+        case NodeFlag.CaptureConst where second.name == 0: deref second = {value, node, name}
         default: return false
         }
     }
@@ -62,8 +63,8 @@ private func matchRangeCaptures(body: *Body, lambda: NodeId, captured: [..] cons
 // runtime keeps the ordinary range without a device diagnostic or any extra reads.
 func tryAutoFill(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand)->IrValue
 {
-    var target, source, scalar: RangeCapture
-    if captured.count != 1 or not matchRangeCaptures(body, lambda, captured, ref target, ref source, ref scalar)
+    var target, source, second, scalar: RangeCapture
+    if captured.count != 1 or not matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar)
     {
         return NoValue
     }
@@ -114,7 +115,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
 {
     let program   = body.program
     let tree      = body.tree()
-    var target, source, scalar: RangeCapture
+    var target, source, second, scalar: RangeCapture
     let grid      = width != NoValue
     var reduction = ReductionOp.Invalid
     let captures  = tree.childList(lambda, Slot.ClosureExpr.Captures)
@@ -141,8 +142,8 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
                    (captured[0].type == Native.F32 or
                     (body.typeOf(captured[0].type).kind == .Array and body.typeOf(captured[0].type).element == Native.F32))
     let element = floating ? Native.F32 : Native.U32
-    let valid   = reduction != .Invalid or matchRangeCaptures(body, lambda, captured, ref target, ref source, ref scalar, element)
-    if floating and (not valid or source.name == 0)
+    let valid   = reduction != .Invalid or matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar, element)
+    if floating and (not valid or source.name == 0 or second.name != 0)
     {
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' f32 array, one 'const' f32 input and optionally one f32 value"})
         return
@@ -155,7 +156,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         return
     }
 
-    if grid and not valid
+    if grid and (not valid or second.name != 0)
     {
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' u32 grid destination, optionally a 'const' u32 input and one u32 value with that input"})
         return
@@ -163,7 +164,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
 
     if not valid
     {
-        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' u32 array, optionally a 'const' u32 input and one u32 value with that input"})
+        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' u32 array, optionally one or two 'const' u32 inputs or one input and one u32 value"})
         return
     }
 
@@ -211,11 +212,12 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 
     discard loadContext(program)
-    let transform  = source.name != 0
-    let rangeEntry = floating ? "__parallelFloatTransform" : affine ? "__parallelFill" : transform ? "__parallelTransform" : "__parallelKernel"
-    let gridEntry  = transform ? "__parallelGridTransform" : "__parallelGridKernel"
-    let entry      = volume ? "__parallelVolumeKernel" : grid ? gridEntry : rangeEntry
-    let symbol     = program.find(runtimeScope(program), program.names.intern(entry))
+    let transform      = source.name != 0
+    let transformEntry = second.name != 0 ? "__parallelBinaryTransform" : floating ? "__parallelFloatTransform" : "__parallelTransform"
+    let rangeEntry     = affine ? "__parallelFill" : transform ? transformEntry : "__parallelKernel"
+    let gridEntry      = transform ? "__parallelGridTransform" : "__parallelGridKernel"
+    let entry          = volume ? "__parallelVolumeKernel" : grid ? gridEntry : rangeEntry
+    let symbol         = program.find(runtimeScope(program), program.names.intern(entry))
     if symbol == 0
     {
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "a runtime with device range support"})
@@ -233,7 +235,10 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
 
     let expression = tree.child(statements[statements.count - 1], Slot.AssignStmt.Right)
     let bindings   = statements[until statements.count - 1]
-    let shader     = rangeKernel(body, expression, bindings, target.name, iteration, body.typeOf(target.value.type).count, source.name, scalar.name, grid, volume, floating)
+    let count      = body.typeOf(target.value.type).count
+    var inputs     = KernelInputs{index: iteration, source: source.name, second: second.name, scalar: scalar.name, floating: floating}
+    inputs.last = Math.min(count == 0 ? 0_u64 : count - 1, cast(u64, Swag.U32.Max))
+    let shader = rangeKernel(body, expression, bindings, target.name, ref inputs, grid, volume)
     if shader.isError()
     {
         return
@@ -244,6 +249,17 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         let input = convert(body, source.value, program.types.sliceOf(element, .Const), source.node)
         if input.isError()
         {
+            return
+        }
+
+        if second.name != 0
+        {
+            let other = convert(body, second.value, program.types.sliceOf(element, .Const), second.node)
+            if not other.isError()
+            {
+                discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, low, high, inclusive], Native.Void, {}, node, errorState(body))
+            }
+
             return
         }
 
@@ -456,16 +472,21 @@ private func coefficient(body: *Body, node: NodeId, value: *Operand)->bool
 
 // Generate a real shader entry point over the runtime's sliced output view. The extra lanes
 // of the final workgroup never compute an address or run the user's arithmetic.
-private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId, target, index: NameId, count: u64, source, scalar: NameId, grid, volume, floating: bool)->Operand
+private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId, target: NameId, inputs: *KernelInputs, grid, volume: bool)->Operand
 {
     var module = IrModule{arch: .SpirV}
     let device = ref module.device
     device.layouts.add(IrLayout{kind: .Scalar, type: .I32, size: 4})
-    let words     = scalar != 0 ? 5_u32 : (source != 0 or volume) ? 4_u32 : 3_u32
+    let source    = inputs.source
+    let scalar    = inputs.scalar
+    let floating  = inputs.floating
+    let binary    = inputs.second != 0
+    let words     = (scalar != 0 or binary) ? 5_u32 : (source != 0 or volume) ? 4_u32 : 3_u32
     let rangePush = scalar != 0 ? "ParallelTransformScalarPush" : source != 0 ? "ParallelTransformPush" : "ParallelKernelPush"
     let floatPush = scalar != 0 ? "ParallelFloatTransformScalarPush" : "ParallelFloatTransformPush"
     let gridPush  = scalar != 0 ? "ParallelGridTransformScalarPush" : source != 0 ? "ParallelGridTransformPush" : "ParallelGridPush"
-    device.layouts.add(IrLayout{kind: .Structure, size: words * 4, count: words, name: floating ? floatPush : volume ? "ParallelVolumePush" : grid ? gridPush : rangePush})
+    let name      = binary ? "ParallelBinaryTransformPush" : floating ? floatPush : volume ? "ParallelVolumePush" : grid ? gridPush : rangePush
+    device.layouts.add(IrLayout{kind: .Structure, size: words * 4, count: words, name: name})
 
     // Descriptor indices and range bounds remain integer words in both layouts.
     let element = floating ? IrType.F32 : IrType.I32
@@ -486,7 +507,13 @@ private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId,
 
     if source != 0
     {
-        device.members.add(IrLayoutMember{"source", 12, 0})
+        device.members.add(IrLayoutMember{binary ? "left" : "source", 12, 0})
+        device.resources.add(IrResource{kind: .ReadBuffer, set: 0, binding: 2, layout: layout})
+    }
+
+    if binary
+    {
+        device.members.add(IrLayoutMember{"right", 16, 0})
         device.resources.add(IrResource{kind: .ReadBuffer, set: 0, binding: 2, layout: layout})
     }
 
@@ -523,9 +550,6 @@ private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId,
     builder.branch(builder.compare(.LtU, .I32, x, width), run, done)
     builder.begin(run)
 
-    let last   = Math.min(count == 0 ? 0_u64 : count - 1, cast(u64, Swag.U32.Max))
-    var inputs = KernelInputs{index, NoValue, last, source}
-    inputs.floating = floating
     let upper = builder.load(.I32, push, 8)
     if grid
     {
@@ -566,24 +590,34 @@ private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId,
         inputs.value = builder.load(element, address)
     }
 
+    if binary
+    {
+        let address = elementAddress(ref builder, push, offset, 2, 16)
+        inputs.otherValue = builder.load(element, address)
+    }
+
     if scalar != 0
     {
-        inputs.scalar    = scalar
         inputs.parameter = builder.load(element, push, 16)
     }
 
     for binding in bindings
     {
-        if not kernelBinding(body, ref builder, binding, ref inputs, target)
+        if not kernelBinding(body, ref builder, binding, inputs, target)
         {
             return Operand.error()
         }
     }
 
-    let computed = kernelValue(body, ref builder, node, ref inputs, 0)
+    let computed = kernelValue(body, ref builder, node, inputs, 0)
     if computed.value == NoValue
     {
         return Operand.error()
+    }
+
+    if binary and (not inputs.used or not inputs.otherUsed)
+    {
+        return body.reject(.SemaErrParallelGpu, node, {"what", "an access to each captured input at the loop index"})
     }
 
     if source != 0 and not inputs.used
@@ -600,7 +634,7 @@ private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId,
     return kernelRecord(body, node, ref module)
 }
 
-// Both runtime views begin at the same absolute index. Each invocation uses a local byte offset.
+// All runtime views begin at the same absolute index. Each invocation uses a local byte offset.
 private func elementAddress(builder: *FunctionBuilder, push, offset: IrValue, resource: u32, field: u64)->IrValue
 {
     let table   = builder.load(.I32, push, field)
@@ -611,19 +645,22 @@ private func elementAddress(builder: *FunctionBuilder, push, offset: IrValue, re
 
 private struct KernelInputs
 {
-    index:     NameId
-    id:        IrValue
-    last:      u64
-    source:    NameId
-    value:     IrValue = NoValue
-    used:      bool
-    scalar:    NameId
-    parameter: IrValue = NoValue
-    x:         IrValue = NoValue
-    y:         IrValue = NoValue
-    z:         IrValue = NoValue
-    floating:  bool
-    locals:    HashTable!{NameId, KernelValue}
+    index:      NameId
+    id:         IrValue
+    last:       u64
+    source:     NameId
+    value:      IrValue = NoValue
+    used:       bool
+    second:     NameId
+    otherValue: IrValue = NoValue
+    otherUsed:  bool
+    scalar:     NameId
+    parameter:  IrValue = NoValue
+    x:          IrValue = NoValue
+    y:          IrValue = NoValue
+    z:          IrValue = NoValue
+    floating:   bool
+    locals:     HashTable!{NameId, KernelValue}
 }
 
 // A typed scalar computation. For u32, limit bounds the value over all legal iterations.
@@ -662,6 +699,7 @@ private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId,
        name == inputs.index or
        name == inputs.scalar or
        name == inputs.source or
+       name == inputs.second or
        inputs.locals.contains(name)
     {
         discard refuseKernel(body, node, "a local name distinct from the captures, the loop index and earlier bindings")
@@ -774,10 +812,18 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
 
     if tree.kindOf(node) == .IndexExpr and inputs.source != 0
     {
-        if not named(body, tree.child(node, Slot.IndexExpr.Value), inputs.source) or
+        let array  = tree.child(node, Slot.IndexExpr.Value)
+        let second = inputs.second != 0 and named(body, array, inputs.second)
+        if (not second and not named(body, array, inputs.source)) or
            not flatIndex(body, tree.child(node, Slot.IndexExpr.Index), inputs.index, inputs.y != NoValue)
         {
             return refuseKernel(body, node, inputs.y != NoValue ? "an access to the captured input at cell.index" : "an access to the captured input at the loop index")
+        }
+
+        if second
+        {
+            inputs.otherUsed = true
+            return {inputs.otherValue, Swag.U32.Max}
         }
 
         inputs.used = true

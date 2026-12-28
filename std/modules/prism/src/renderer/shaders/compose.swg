@@ -11,23 +11,23 @@ struct ComposePush
 // A corner of the destination rectangle.
 struct ComposeVertex
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
     uv:       F32x2
 }
 
 // Covers the destination rectangle with two triangles.
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placeView(push: ComposePush)->ComposeVertex
 {
-    let uv    = squareCorner(Swag.Gpu.vertexIndex())
+    let uv    = squareCorner(Swag.Shader.vertexIndex())
     let place = push.region.xy + uv * push.region.zw
     return {position: [place.x, place.y, 0, 1], uv: uv}
 }
 
 // Copies the output of a view into its rectangle.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func composeView(vertex: ComposeVertex, push: ComposePush)->F32x4
 {
-    return Swag.Gpu.sample(textureAt(push.source), samplerAt(push.sampler), vertex.uv)
+    return Swag.Shader.sample(textureAt(push.source), samplerAt(push.sampler), vertex.uv)
 }

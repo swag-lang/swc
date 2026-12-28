@@ -14,14 +14,14 @@ private groupshared var DepthRanges: [64] F32x2
 private func widened(range, other: F32x2)->F32x2 => [Swag.min(range.x, other.x), Swag.max(range.y, other.y)]
 
 // Writes the nearest and the farthest depth of each tile of a frame.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func reduceStreamingDepth(push: StreamingDepthPush)
 {
     let level   = Swag.max(cast(s32, push.tables.w) - 1, 0)
     let written = writableAt!{F32x2}(push.tables.z)
     if push.size.z == 1
     {
-        let tile = Swag.Gpu.globalInvocationId().xy
+        let tile = Swag.Shader.globalInvocationId().xy
         if Swag.vecAll(tile < push.size.xy)
         {
             written[tile.y * push.size.w + tile.x] = fetchTexel(push.tables.x, cast(S32x2, tile), level).xy
@@ -30,11 +30,11 @@ func reduceStreamingDepth(push: StreamingDepthPush)
         return
     }
 
-    let group        = Swag.Gpu.workgroupId().xy
-    let local        = Swag.Gpu.localInvocationId().xy
+    let group        = Swag.Shader.workgroupId().xy
+    let local        = Swag.Shader.localInvocationId().xy
     let first        = group * push.size.z
     let end          = Swag.min(first + push.size.z, push.size.xy)
-    let lane         = Swag.Gpu.localInvocationIndex()
+    let lane         = Swag.Shader.localInvocationIndex()
     var range: F32x2 = [1, 0]
     var y            = first.y + local.y
     while y < end.y
@@ -54,7 +54,7 @@ func reduceStreamingDepth(push: StreamingDepthPush)
     var stride = 32_u32
     while stride > 0
     {
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
         if lane < stride
         {
             range = widened(range, DepthRanges[lane + stride])

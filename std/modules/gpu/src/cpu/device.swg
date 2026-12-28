@@ -455,6 +455,15 @@ internal impl CpuDevice
             .name                              = "SoftGpu CPU"
             .identity                          = me.identity
             .compute                           = true
+            .float32Rte                        = hostFloatAdd(0x3F800000, 0x33800000) == 0x3F800000 and
+                                                 hostFloatAdd(0x3F800001, 0x33800000) == 0x3F800002
+            .float32DenormPreserve             = hostFloatAdd(1, 1) == 2 and hostFloatMultiply(0x00800000, 0x3F000000) == 0x00400000
+            .float32SignedZeroInfNanPreserve   = hostFloatAdd(0x80000000, 0x80000000) == 0x80000000 and
+                                                 hostFloatAdd(0x7F800000, 0x3F800000) == 0x7F800000 and
+                                                 (hostFloatAdd(0x7FC00000, 0x3F800000) & 0x7FFFFFFF) > 0x7F800000
+            .shaderInt64                       = true
+            .bufferInt64Atomics                = true
+            .sharedInt64Atomics                = true
             .fragmentInt64Atomics              = true
             .fragmentStores                    = true
             .primitiveIds                      = true
@@ -609,4 +618,18 @@ impl CpuDevice
 {
     // Opens the software device using shader code compiled with the program.
     func open(options: CpuDeviceOptions = {})->*CpuDevice fail => try open(options, null)
+}
+
+
+// Probe the runtime arithmetic used by the SPIR-V interpreter with actual operands.
+#[Swag.NoInline]
+private func hostFloatAdd(left, right: u32)->u32
+{
+    return cast #bit(u32, cast #bit(f32, left) + cast #bit(f32, right))
+}
+
+#[Swag.NoInline]
+private func hostFloatMultiply(left, right: u32)->u32
+{
+    return cast #bit(u32, cast #bit(f32, left) * cast #bit(f32, right))
 }

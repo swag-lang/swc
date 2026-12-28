@@ -30,11 +30,11 @@ func productColumn(first: [3] F32x4, second: F32x4)->F32x4
 // Each pose, the transform of a joint to the space of its instance, becomes the joint matrix by taking the inverse bind
 // matrix of the joint before it, in place. A workgroup completes the joints of one instance. The renderer does the same with
 // [[productColumn]] on a device without compute.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func completeJoints(push: JointPalettePush)
 {
     const RowLength = 65535_u32
-    let group = Swag.Gpu.workgroupId()
+    let group = Swag.Shader.workgroupId()
     let index = group.y * RowLength + group.x
     if index >= push.tables.w
     {
@@ -45,7 +45,7 @@ func completeJoints(push: JointPalettePush)
     let record = bufferAt!{JointPalette}(push.tables.z)[index]
     let poses  = writableAt!{F32x4}(push.tables.x)
     let binds  = bufferAt!{F32x4}(push.tables.y)
-    var joint  = Swag.Gpu.localInvocationIndex()
+    var joint  = Swag.Shader.localInvocationIndex()
     while joint < record.count
     {
         // Elements hold the first three columns of row-vector matrices; the last is (0, 0, 0, 1).

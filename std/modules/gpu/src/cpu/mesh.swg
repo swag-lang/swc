@@ -57,8 +57,11 @@ impl CpuDevice
         }
 
         let mesh      = try .loadStage(stageRequest(try requiredStage(desc.shaders.mesh), .Mesh, "mesh"), name)
+        try checkShaderFloat32Controls(mesh.toSlice(), .caps)
+        try checkShaderFloat32Controls(task.toSlice(), .caps)
         let meshStage = try Vulkan.Shader.Reflection.parse(mesh.toSlice())
         var fragment  = try .loadFragment(desc)
+        try checkShaderFloat32Controls(fragment.toSlice(), .caps)
         var stages: Array!{Vulkan.Shader.Reflection}
         if not task.isEmpty()
         {

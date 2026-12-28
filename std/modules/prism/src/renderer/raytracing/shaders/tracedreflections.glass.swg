@@ -369,10 +369,10 @@ private func traceGlass!{Mode: TraceMode}(push: *const GlassTracePush, cell: U32
 // Traces what the first transmitting surface of each texel reflects.
 //
 // The grid that every glass shares bounds the number of rays, whatever the size and the overlap of the draws.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func traceGlassReflections!{Mode: TraceMode}(push: GlassTracePush)
 {
-    let local       = Swag.Gpu.globalInvocationId().xy
+    let local       = Swag.Shader.globalInvocationId().xy
     let low:  U32x2 = [push.low & 0xFFFF, push.low >> 16]
     let high: U32x2 = [push.high & 0xFFFF, push.high >> 16]
     let cell        = (low & ~7_u32) + local
@@ -387,9 +387,9 @@ func traceGlassReflections!{Mode: TraceMode}(push: GlassTracePush)
         result = traceGlass!{Mode}(ref push, cell)
     }
 
-    Swag.Gpu.store(push.destination.image(), cast(S32x2, local), result.light)
+    Swag.Shader.store(push.destination.image(), cast(S32x2, local), result.light)
     if push.motion.exists()
     {
-        Swag.Gpu.store(push.motion.image(), cast(S32x2, local), result.motion)
+        Swag.Shader.store(push.motion.image(), cast(S32x2, local), result.motion)
     }
 }

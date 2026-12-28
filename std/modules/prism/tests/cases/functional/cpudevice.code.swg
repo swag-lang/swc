@@ -43,7 +43,7 @@ func requireMessage(error: Swag.Error, text: string)
     requireTinted(gpu, desc)
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func paintPushed(push: TintPush)->Shading.F32x4 => push.color
 
 // A function for another stage, too few push constants, and a record without its words are refused with the name

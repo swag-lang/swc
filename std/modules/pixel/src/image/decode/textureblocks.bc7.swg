@@ -72,7 +72,6 @@ internal const BlockPartitions: [2, 64] u64 = [
         0x8021_AAAA_1414_u64, 0x8401_A050_50A0_u64, 0x8101_A0A5_A5A0_u64, 0xA001_9600_0000_u64,
         0x8009_4080_4080_u64, 0x9001_A9A8_A9A8_u64, 0x8009_AAAA_AA44_u64, 0x0109_2A4A_5254_u64]]
 
-private const Bc7Weights2:    [4] u8  = [0, 21, 43, 64]
 internal const BlockWeights3: [8] u8  = [0, 9, 18, 27, 37, 46, 55, 64]
 internal const BlockWeights4: [16] u8 = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64]
 
@@ -83,6 +82,10 @@ internal struct BlockBits
 
 internal impl BlockBits
 {
+    // At most 63 index bits remain in the BC6H and BC7 streams.
+    #[Swag.Inline]
+    mtd const indexStream()->BlockBits => {.low, 0}
+
     #[Swag.Inline]
     mtd read(count: u32)->u32
     {
@@ -112,15 +115,73 @@ private func interpolateBc7!{T}(first, second, weight: T)->T
     return ((redBlue >> 6) & Channels) | (((greenAlpha >> 6) & Channels) << 8)
 }
 
-private func bc7Weights(bits: u32)->[..] const u8
+struct BlockPartition
 {
-    if bits == 2
+    subsets, anchors: u32
+}
+
+// SPIR-V constant tables store numeric words. Keep the CPU mode description and
+// the shared partition source in their original forms.
+#[Swag.ConstExpr]
+private func packBc7Modes()->[8, 7] u32
+{
+    var packed: #returntype
+    for mode, index in Bc7Modes
     {
-        return Bc7Weights2
+        packed[index, 0] = mode.subsets
+        packed[index, 1] = mode.partitionBits
+        packed[index, 2] = mode.colorBits
+        packed[index, 3] = mode.alphaBits
+        packed[index, 4] = cast(u32, mode.hasPBits)
+        packed[index, 5] = mode.primaryBits
+        packed[index, 6] = mode.secondaryBits
     }
 
-    return bits == 3 ? BlockWeights3[to] : BlockWeights4[to]
+    return packed
 }
+
+#[Swag.ConstExpr]
+private func packBlockPartitions()->[2, 64, 2] u32
+{
+    var packed: #returntype
+    for family in 2
+    {
+        for index in 64
+        {
+            let shape = BlockPartitions[family, index]
+            packed[family, index, 0] = cast #wrap(u32, shape)
+            packed[family, index, 1] = cast(u32, shape >> 32)
+        }
+    }
+
+    return packed
+}
+
+#[Swag.ConstExpr]
+private func makeBlockInterpolationWeights()->[3, 16] u32
+{
+    var weights: #returntype
+    for bits in 2_u32 until 5
+    {
+        let maxCode = (1_u32 << bits) - 1
+        for index in maxCode + 1
+        {
+            weights[bits - 2, index] = (index * 64 + maxCode / 2) / maxCode
+        }
+    }
+
+    return weights
+}
+
+private const Bc7ModeWords = packBc7Modes()
+private const BlockPartitionWords = packBlockPartitions()
+private const BlockInterpolationWeights = makeBlockInterpolationWeights()
+
+#[Swag.Inline]
+func blockInterpolationWeight(bits, code: u32)->u32 => BlockInterpolationWeights[bits - 2, code]
+
+func blockPartition(family, partition: u32)->BlockPartition =>
+    {BlockPartitionWords[family, partition, 0], BlockPartitionWords[family, partition, 1]}
 
 private func decodeBc7Mode6(low, high: u64, output: [..] u32)
 {
@@ -159,8 +220,7 @@ func decodeBc7Block(source: [..] const u8, pixels: *[16] u32)
     let mask = cast #wrap(u8, bits.low)
     if not mask
     {
-        // The reserved all-zero mode decodes to transparent black.
-        Slice.clear((deref pixels)[to])
+        clearBc7Block(pixels)
         return
     }
 
@@ -170,14 +230,30 @@ func decodeBc7Block(source: [..] const u8, pixels: *[16] u32)
         return
     }
 
-    let modeIndex = Math.trailingZeros(cast(u32, mask))
+    decodeBc7Colors!{BlockBits}(ref bits, Math.trailingZeros(cast(u32, mask)), pixels)
+}
+
+func clearBc7Block(pixels: *[16] u32)
+{
+    // A block without a valid mode prefix decodes to transparent black.
+    for index in 16_u32
+    {
+        (deref pixels)[index] = 0
+    }
+}
+
+func decodeBc7Colors!{Reader}(bits: *Reader, modeIndex: u32, pixels: *[16] u32)
+{
     discard bits.read(modeIndex + 1)
-    let mode  = ref Bc7Modes[modeIndex]
-    var shape = 1_u64 << 32
+    let mode = Bc7Mode{Bc7ModeWords[modeIndex, 0], Bc7ModeWords[modeIndex, 1],
+                       Bc7ModeWords[modeIndex, 2], Bc7ModeWords[modeIndex, 3],
+                       Bc7ModeWords[modeIndex, 4] != 0, Bc7ModeWords[modeIndex, 5],
+                       Bc7ModeWords[modeIndex, 6]}
+    var shape = BlockPartition{0, 1}
     if mode.partitionBits
     {
         let partition = bits.read(mode.partitionBits)
-        shape = BlockPartitions[mode.subsets - 2, partition]
+        shape = blockPartition(mode.subsets - 2, partition)
     }
 
     let rotation    = mode.secondaryBits ? bits.read(2) : 0
@@ -224,20 +300,18 @@ func decodeBc7Block(source: [..] const u8, pixels: *[16] u32)
         colors[endpoint] = red | (green << 8) | (blue << 16) | (alpha << 24)
     }
 
-    let primary = bc7Weights(mode.primaryBits)
     if mode.secondaryBits
     {
-        let secondary     = bc7Weights(mode.secondaryBits)
-        var primaryCode   = bits.read(31)
-        var secondaryCode = bits.low
+        // Modes 4 and 5 store the complete primary stream before the secondary one.
+        var primaryCode = bits.read(31)
+        var secondary = bits.indexStream()
         for pixel in 16
         {
-            let firstBits = 2 - cast(u32, pixel == 0)
-            let first     = cast(u32, primary[primaryCode & ((1 << firstBits) - 1)])
+            let short = cast(u32, pixel == 0)
+            let firstBits = mode.primaryBits - short
+            let first = blockInterpolationWeight(mode.primaryBits, primaryCode & ((1_u32 << firstBits) - 1))
             primaryCode >>= firstBits
-            let secondaryWidth = mode.secondaryBits - cast(u32, pixel == 0)
-            let other = cast(u32, secondary[secondaryCode & ((1_u64 << secondaryWidth) - 1)])
-            secondaryCode >>= secondaryWidth
+            let other = blockInterpolationWeight(mode.secondaryBits, secondary.read(mode.secondaryBits - short))
             let weight      = swapIndices ? other : first
             let alphaWeight = swapIndices ? first : other
             let alpha       = (((colors[0] >> 24) * (64 - alphaWeight) + (colors[1] >> 24) * alphaWeight + 32) >> 6) << 24
@@ -256,16 +330,16 @@ func decodeBc7Block(source: [..] const u8, pixels: *[16] u32)
         return
     }
 
-    var codes   = bits.low
-    var anchors = cast(u32, shape >> 32)
-    var subsets = cast #wrap(u32, shape)
+    var codes = bits.indexStream()
+    var anchors = shape.anchors
+    var subsets = shape.subsets
     for pixel in 16
     {
         let width = mode.primaryBits - (anchors & 1)
-        let code  = codes & ((1_u64 << width) - 1)
-        codes >>= width
+        let code = codes.read(width)
         let set = (subsets & 3) * 2
-        (deref pixels)[pixel] = interpolateBc7(colors[set], colors[set + 1], primary[code])
+        let weight = blockInterpolationWeight(mode.primaryBits, code)
+        (deref pixels)[pixel] = interpolateBc7(colors[set], colors[set + 1], weight)
         anchors >>= 1
         subsets >>= 2
     }

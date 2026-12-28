@@ -73,10 +73,10 @@ func rotate(m: Matrix, v: F32x3)->F32x3    => m[2].xyz * v.z + m[1].xyz * v.y + 
 // ------------------------------------------------------------------------------------------------
 // The tables of Prism
 
-func fetchTexel(texture: u32, at: S32x2)->F32x4             => Gpu.fetch(Gpu.texture2D(0, 0, texture), at)
-func textureExtent(texture: u32)->S32x2                     => Gpu.extent(Gpu.texture2D(0, 0, texture))
-func sampleTexture(texture, sampler: u32, uv: F32x2)->F32x4 => Gpu.sampleLevel(Gpu.texture2D(0, 0, texture), Gpu.sampler(0, 1, sampler), uv, 0)
-func gatherTexture(texture, sampler: u32, uv: F32x2)->F32x4 => Gpu.gather(Gpu.texture2D(0, 0, texture), Gpu.sampler(0, 1, sampler), uv)
+func fetchTexel(texture: u32, at: S32x2)->F32x4             => Shader.fetch(Shader.texture2D(0, 0, texture), at)
+func textureExtent(texture: u32)->S32x2                     => Shader.extent(Shader.texture2D(0, 0, texture))
+func sampleTexture(texture, sampler: u32, uv: F32x2)->F32x4 => Shader.sampleLevel(Shader.texture2D(0, 0, texture), Shader.sampler(0, 1, sampler), uv, 0)
+func gatherTexture(texture, sampler: u32, uv: F32x2)->F32x4 => Shader.gather(Shader.texture2D(0, 0, texture), Shader.sampler(0, 1, sampler), uv)
 
 // ------------------------------------------------------------------------------------------------
 // screenspace.glsl
@@ -218,19 +218,19 @@ func visibleSupport(view: ScreenView, depthTexture: u32, uv, motion: F32x2, expe
 
 func compressLuma(l: f32)->f32 => l / (1 + l)
 
-#[Swag.Shader(.Compute), Swag.Workgroup(8, y: 8)]
+#[Swag.Shader.Compute(8, y: 8)]
 func taa(push: TaaPush)
 {
-    let p    = cast(S32x2, Gpu.globalInvocationId().xy)
-    let view = Gpu.readBuffer!{ScreenView}(0, 2, push.view)[0]
+    let p    = cast(S32x2, Shader.globalInvocationId().xy)
+    let view = Shader.readBuffer!{ScreenView}(0, 2, push.view)[0]
     let size = view.viewport.xy
     if Swag.vecAny(p >= cast(S32x2, size))
     {
         return
     }
 
-    let destination = Gpu.image2D(0, 3, push.destination, .Rgba16F)
-    let samplesOut  = Gpu.image2D(0, 3, push.samplesOut, .Rgba16F)
+    let destination = Shader.image2D(0, 3, push.destination, .Rgba16F)
+    let samplesOut  = Shader.image2D(0, 3, push.samplesOut, .Rgba16F)
     let last        = cast(S32x2, size) - 1
     let uv          = texelCenter(p, size)
     var current: F32x4
@@ -242,8 +242,8 @@ func taa(push: TaaPush)
         current = sampleTexture(push.color, view.samplers.y, uv + view.jitter.xy * 0.5)
         if not masked
         {
-            Gpu.store(destination, p, current)
-            Gpu.store(samplesOut, p, [1, 0, 0, 0])
+            Shader.store(destination, p, current)
+            Shader.store(samplesOut, p, [1, 0, 0, 0])
             return
         }
     }
@@ -334,7 +334,7 @@ func taa(push: TaaPush)
     let reactive = clamp(change * push.response, 0.0_f32, 1.0_f32)
     if masked
     {
-        Gpu.store(Gpu.image2D(0, 3, push.reactiveOut, .R32F), p, splat(reactive))
+        Shader.store(Shader.image2D(0, 3, push.reactiveOut, .R32F), p, splat(reactive))
     }
 
     let previous        = uv - motion
@@ -436,6 +436,6 @@ func taa(push: TaaPush)
         result = mix(current, history, historyWeight / (currentWeight + historyWeight))
     }
 
-    Gpu.store(destination, p, result)
-    Gpu.store(samplesOut, p, [samples, lifetime, lockedAt, stillGap and lifetime > 0 ? 1.0_f32 : 0])
+    Shader.store(destination, p, result)
+    Shader.store(samplesOut, p, [samples, lifetime, lockedAt, stillGap and lifetime > 0 ? 1.0_f32 : 0])
 }

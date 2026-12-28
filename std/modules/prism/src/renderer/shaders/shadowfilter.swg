@@ -80,7 +80,7 @@ private func sheetFilter(reader: *const MaterialReader)->LampFilter
 
 // Stores what a surface absorbs of the light of a lamp, and its depth, reversed and weighted by the absorption. A clear texel then
 // contributes zero to both, so a bilinear filter keeps the depth of a sheet at its silhouette.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func filterLamp!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
 {
     let push         = ref given
@@ -88,8 +88,8 @@ func filterLamp!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, gi
     let frame        = frameAt(push.frame)
     let reader       = materialReader!{Key, Options}(ref input, push, frame)
     let material     = reader.material
-    let at           = Swag.Gpu.fragmentPosition()
-    let reverseDepth = Swag.max(1 - at.z - Swag.Gpu.fwidth(at.z) - 2e-6, 0)
+    let at           = Swag.Shader.fragmentPosition()
+    let reverseDepth = Swag.max(1 - at.z - Swag.Shader.fwidth(at.z) - 2e-6, 0)
     let normal       = key.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
     var isKept       = true
     var filter: LampFilter
@@ -106,7 +106,7 @@ func filterLamp!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, gi
         if key.alphaMode() == .Mask and reader.baseColor().w < reader.alphaCutoff()
         {
             // The levels of the maps below still need this fragment.
-            Swag.Gpu.demoteFragment()
+            Swag.Shader.demoteFragment()
         }
 
         if key.has(SurfaceKey.Transmission)
@@ -143,7 +143,7 @@ func filterLamp!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, gi
 
     if not isKept
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     return withAlpha(filter.absorption, weight * reverseDepth)

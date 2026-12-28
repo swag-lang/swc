@@ -650,10 +650,8 @@ impl IDevice for VulkanDevice
     mtd impl createBufferDescriptor(buffer: BufferHandle, offset, size: u64)->Descriptor fail
     {
         let owned = try .buffer(buffer)
-        if offset + size > owned.size or offset >= owned.size
-        {
-            fail Errors.BadParameterError{"a buffer descriptor reaches past its buffer"}
-        }
+        let limit = Math.min(.caps.maxStorageBufferBytes, cast(u64, .limits.maxStorageBufferRange))
+        let range = try storageDescriptorRange(owned.size, offset, size, limit)
 
         if offset % Math.max(.limits.minStorageBufferOffsetAlignment, 1)
         {
@@ -661,7 +659,7 @@ impl IDevice for VulkanDevice
         }
 
         let index = try .takeIndex(.Buffer)
-        .writeBuffer(index, owned.buffer, offset, size ? size : VK_WHOLE_SIZE)
+        .writeBuffer(index, owned.buffer, offset, range)
         return {.Buffer, index}
     }
 
@@ -1185,37 +1183,106 @@ internal impl VulkanDevice
         let device: IDevice = me
         defer #fail device.destroyBuffer({id})
 
-        if data.count and .captureTransfers
+        if let mapped = allocation.mapped
         {
-            try .captureStreamBuffer(ref .buffers[id - 1], 0, data)
-            return {id}
-        }
-
-        if data.count
-        {
-            // A new buffer is not in use: mapped memory takes the data directly.
-            if let mapped = allocation.mapped
+            if data.count < desc.size
             {
-                Memory.copy(mapped, data.buffer, data.count)
-                try .memory.flush(allocation, 0, data.count)
+                Memory.clear(mapped + data.count, desc.size - data.count)
+            }
+
+            // Preserve the stream ticket for an initial transfer requested during capture.
+            if .captureTransfers and data.count
+            {
+                if data.count < desc.size
+                {
+                    try .memory.flush(allocation, data.count, desc.size - data.count)
+                }
+
+                try .captureStreamBuffer(ref .buffers[id - 1], 0, data)
             }
             else
             {
-                try .stageBuffer(buffer, 0, data)
-                with var copied: VkMemoryBarrier2
+                if data.count
                 {
-                    .srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT
-                    .srcAccessMask = .VK_ACCESS_2_TRANSFER_WRITE_BIT
-                    .dstStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
-                    .dstAccessMask = .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT
+                    Memory.copy(mapped, data.buffer, data.count)
                 }
 
-                var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref copied}
-                .vkd.vkCmdPipelineBarrier2(try .uploadCommands(), ref dependency)
+                try .memory.flush(allocation, 0, desc.size)
             }
+
+            return {id}
+        }
+
+        let stored = ref .buffers[id - 1]
+        if data.count
+        {
+            try .stageBufferInitialization(stored, 0, data)
+        }
+
+        try .clearBufferTail(stored, data.count, desc.size)
+        if not .captureTransfers
+        {
+            with var copied: VkMemoryBarrier2
+            {
+                .srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT
+                .srcAccessMask = .VK_ACCESS_2_TRANSFER_WRITE_BIT
+                .dstStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                .dstAccessMask = .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT
+            }
+
+            var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref copied}
+            .vkd.vkCmdPipelineBarrier2(try .uploadCommands(), ref dependency)
         }
 
         return {id}
+    }
+
+    mtd stageBufferInitialization(buffer: *VulkanBuffer, offset: u64, data: [..] const u8) fail
+    {
+        if .captureTransfers
+        {
+            try .captureStreamBuffer(buffer, offset, data)
+        }
+        else
+        {
+            try .stageBuffer(buffer.buffer, offset, data)
+        }
+    }
+
+    // Fill the aligned middle on the device. At most three bytes at either edge use staging.
+    mtd clearBufferTail(buffer: *VulkanBuffer, offset, end: u64) fail
+    {
+        if offset == end
+        {
+            return
+        }
+
+        const Zeros: [4] u8 = [0, 0, 0, 0]
+        let leading = Math.min(end - offset, (4 - offset % 4) % 4)
+        if leading
+        {
+            try .stageBufferInitialization(buffer, offset, Zeros[until leading])
+        }
+
+        let first = offset + leading
+        let size  = (end - first) & ~3_u64
+        if size
+        {
+            if .captureTransfers
+            {
+                try .captureStreamBufferClear(buffer, first, size)
+            }
+            else
+            {
+                .vkd.vkCmdFillBuffer(try .uploadCommands(), buffer.buffer, first, size, 0)
+            }
+        }
+
+        let last = first + size
+        if last < end
+        {
+            try .stageBufferInitialization(buffer, last, Zeros[until end - last])
+        }
     }
 
     // Material textures reach both the G-buffer and ray queries through the bindless table.
@@ -1702,10 +1769,10 @@ internal impl VulkanDevice
         // Pipelines whose shaders cooked take the place of their fallback before any list reads them.
         .publishCompletedPipelines()
 
-        // The parts of a split pass run as one pass: a suspended list is followed by the list that
-        // resumes it, within the submission.
+        // Check before changing any resource states or encoding commands.
         for list, index in desc.lists
         {
+            try checkDispatchGroupCounts(list.dispatchGroups, .limits.maxComputeWorkGroupCount)
             let resumable = index + 1 < desc.lists.count and desc.lists[index + 1].isResumed()
             if list.isSuspended() != resumable
             {

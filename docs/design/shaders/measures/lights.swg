@@ -71,18 +71,18 @@ func shade(light: Light, surface: Surface, view: F32x3)->F32x3
     return (specular + diffuse) * light.color * (nl * fall)
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func lights(push: LightPush)
 {
-    let index   = Gpu.globalInvocationId().x
-    let surface = Gpu.readBuffer!{Surface}(0, 2, push.surfaces)[index]
+    let index   = Shader.globalInvocationId().x
+    let surface = Shader.readBuffer!{Surface}(0, 2, push.surfaces)[index]
     let view    = Swag.vecNormalized(push.eye.xyz - surface.position)
-    let lights  = Gpu.readBuffer!{Light}(0, 2, push.lights)
+    let lights  = Shader.readBuffer!{Light}(0, 2, push.lights)
     var sum: F32x3
     for i in push.count
     {
         sum += shade(lights[i], surface, view)
     }
 
-    Gpu.buffer!{F32x4}(0, 2, push.destination)[index] = [sum * surface.occlusion, 1]
+    Shader.buffer!{F32x4}(0, 2, push.destination)[index] = [sum * surface.occlusion, 1]
 }

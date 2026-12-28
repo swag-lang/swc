@@ -49,14 +49,14 @@ func meteredExposure(push: *const ExposurePush, bins: [64] u32, before, average:
 }
 
 // Turns the exposure histogram into the exposure of the frame, then clears the histogram for the next frame.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func resolveExposure(push: ExposurePush)
 {
-    let index     = Swag.Gpu.localInvocationIndex()
+    let index     = Swag.Shader.localInvocationIndex()
     let histogram = writableAt!{u32}(push.tables.x)
     Bins[index]      = histogram[index]
     histogram[index] = 0
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if index != 0
     {
         return

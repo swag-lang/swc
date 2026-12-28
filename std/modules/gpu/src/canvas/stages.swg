@@ -44,17 +44,17 @@ struct Point
 {
     public
     {
-        #[Swag.ShaderField(.Position)]
-        position: F32x4     // Position in clip space, for the rasterizer; a fragment shader reads [[Swag.Gpu.fragmentPosition]].
+        #[Swag.Shader.Position]
+        position: F32x4     // Position in clip space, for the rasterizer; a fragment shader reads [[Swag.Shader.fragmentPosition]].
         uv:       F32x2     // Place in the image from `0` to `1`, from the bottom left.
     }
 }
 
 // Covers the target with one triangle. It is the vertex stage of a draw that names none.
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func cover()->Point
 {
-    let index = Swag.Gpu.vertexIndex()
+    let index = Swag.Shader.vertexIndex()
     let u     = index == 1 ? 2.0_f32 : 0
     let v     = index == 2 ? 2.0_f32 : 0
     return {position: [2 * u - 1, 2 * v - 1, 0, 1], uv: [u, v]}

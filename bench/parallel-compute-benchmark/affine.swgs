@@ -1,0 +1,178 @@
+#import("gpu", location: "swag@std")
+
+using Core
+
+enum Mode
+{
+    Serial
+    Pool
+    Gpu
+    Auto
+    Startup
+}
+
+func parseMode(name: string)->Mode fail
+{
+    switch name
+    {
+    case "serial":  return .Serial
+    case "pool":    return .Pool
+    case "gpu":     return .Gpu
+    case "auto":    return .Auto
+    case "startup": return .Startup
+    default:        fail Errors.BadParameterError{"Use serial, pool, gpu, auto or startup"}
+    }
+}
+
+func parseProfile(text: string)->Swag.ComputeProfile fail
+{
+    let fields = Tokenize.split(text, ','_u8)
+    if fields.count != 8
+    {
+        fail Errors.BadParameterError{"The affine profile needs eight comma-separated integers"}
+    }
+
+    return {nativeUnitsPerMs: try StrConv.toU64(fields[0]),
+            gpuUnitsPerMs: try StrConv.toU64(fields[1]),
+            downloadBytesPerMs: try StrConv.toU64(fields[2]),
+            startupUs: try StrConv.toU64(fields[3]),
+            pipelineUs: try StrConv.toU64(fields[4]),
+            submitWaitUs: try StrConv.toU64(fields[5]),
+            smallHostUnits: try StrConv.toU64(fields[6]),
+            deviceBudgetBytes: try StrConv.toU64(fields[7])}
+}
+
+// Static storage keeps even the largest run off the process stack.
+var values: [1048576] u32
+
+func fill(mode: Mode, count: u32) fail
+{
+    switch mode
+    {
+    case .Serial:
+        for index in count
+        {
+            values[index] = 100 + 3 * cast(u32, index)
+        }
+    case .Gpu:
+        try parallel for #gpu |ref values| index in count
+        {
+            values[index] = 100 + 3 * cast(u32, index)
+        }
+    default:
+        parallel for |ref values| index in count
+        {
+            values[index] = 100 + 3 * cast(u32, index)
+        }
+    }
+}
+
+func deviceStartup() fail
+{
+    let started = Time.monotonicTicks()
+    let device = try Gpu.VulkanDevice.open({requireHardwareCompute: true})
+    let elapsed = Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks() - started)
+    defer Gpu.VulkanDevice.close(device)
+    let gpu: Gpu.IDevice = device
+    let features = gpu.features()
+    Console.printf("mode=Startup device=\"%\" identity=\"%\" startup_ns=%\n", features.name, features.identity, elapsed)
+}
+
+func measure(mode: Mode, count: u32, profileEnabled: bool) fail
+{
+    const Samples = 20_u32
+    var samples: [Samples] u64
+    var first, readback: u64
+    var firstGpu: bool
+    var warmGpu: u32
+    var current: Gpu.ParallelAutoComputeStats
+    for sample in Samples + 1
+    {
+        for ref value in values[until count]
+        {
+            deref value = Swag.U32.Max
+        }
+        if count < values.count
+        {
+            values[count] = 0xC0FFEE_u32
+        }
+
+        let started = Time.monotonicTicks()
+        try fill(mode, count)
+        let elapsed = Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks() - started)
+
+        var usedGpu = mode == .Gpu
+        if mode == .Auto
+        {
+            let previous = current.compute.readbackBytes
+            current = Gpu.parallelAutoComputeStats()
+            usedGpu = current.compute.readbackBytes != previous
+        }
+        if usedGpu
+        {
+            readback += cast(u64, count) * #sizeof(u32)
+        }
+
+        if sample == 0
+        {
+            first    = elapsed
+            firstGpu = usedGpu
+        }
+        else
+        {
+            samples[sample - 1] = elapsed
+            warmGpu += usedGpu ? 1 : 0
+        }
+
+        for value, index in values[until count]
+        {
+            Swag.require(value == 100 + 3 * cast(u32, index))
+        }
+        if count < values.count
+        {
+            Swag.require(values[count] == 0xC0FFEE_u32)
+        }
+    }
+
+    Slice.sort(samples)
+    if mode == .Auto
+    {
+        Swag.require(readback == current.compute.readbackBytes and current.compute.uploadBytes == 0)
+    }
+    Console.printf("mode=% profile=% elements=% first_actual=% first_ns=% warm_p50_ns=% warm_p95_ns=% warm_cpu=% warm_gpu=% readback_bytes=% startup_ns=% scope=% device=\"%\"\n",
+                   mode, profileEnabled, count, firstGpu ? "Gpu" : "Cpu", first, samples[9], samples[18], Samples - warmGpu, warmGpu,
+                   readback, current.startupNs, current.state, current.deviceName)
+}
+
+#main
+{
+    let mode = try parseMode(Env.argument(1) orelse "pool")
+    if mode == .Startup
+    {
+        try deviceStartup()
+        return
+    }
+
+    let count = try StrConv.toU32(Env.argument(2) orelse "16384")
+    let argument = Env.argument(3)
+    if count == 0 or count > values.count or Env.arguments().count > 4 or (argument and mode != .Auto)
+    {
+        fail Errors.BadParameterError{"Use 1 to 1048576 elements and supply a profile only for Auto"}
+    }
+
+    if let text = argument
+    {
+        let profile = try parseProfile(text)
+        Swag.setParallelFillProfile(ref profile)
+    }
+
+    if mode == .Auto
+    {
+        let operation = func|count, profiled = argument != null|() fail { try measure(.Auto, count, profiled) }
+        try Gpu.withParallelAutoCompute(operation, timing: true)
+    }
+    else
+    {
+        try measure(mode, count, false)
+    }
+}

@@ -1341,16 +1341,15 @@ You are the coordinator. Spawn three implementation agents when capacity permits
 workers and take the remaining work yourself if necessary. Assign disjoint files before each
 round. Start these three jobs together.
 
-1. Compiler agent. Own std/modules/compiler and runtime shader declarations. Begin with
-   std.compiler.131 and name-resolution fixtures. Then preserve typed bindings and effects in
-   std.compiler.132. Keep F32x3 and the other Core.Math.Simd aliases. Group attributes and
-   intrinsics in Swag.Shader, separate from Gpu and Gpu.Canvas. Plan the migration of the old
-   Swag.Shader attribute with every consumer before changing its meaning.
-2. GPU agent. Own std/modules/gpu and the Fluid fixtures. Start with design.gpu.013. Check one
-   writer per valid cell, especially 480 by 270 with groups of 8 by 8. Measure actual barriers,
-   copies and waits. Extract the windowless dispatch service in design.gpu.014, then implement
-   resource tracking in design.gpu.015.
-3. Pixel agent. Own std/modules/pixel. Start with std.pixel.059. Build a testable matrix of public
+1. Compiler agent. Own std/modules/compiler and runtime shader declarations. Extend the typed
+   bindings and effects in std.compiler.132. Keep F32x3 and the other Core.Math.Simd aliases.
+   Keep shader attributes, types and intrinsics in Swag.Shader, and the execution services in
+   Gpu and Gpu.Canvas.
+2. GPU agent. Own std/modules/gpu and the Fluid fixtures. Preserve the one-writer regression
+   and the physical pressure baseline documented under bench/parallel-compute-benchmark.
+   Extend the windowless dispatch service in design.gpu.014 and resource tracking in
+   design.gpu.015. Measure actual barriers, copies and waits.
+3. Pixel agent. Own std/modules/pixel. Use tests/image-processing-coverage.md to track public
    operations, formats, alpha modes, regions and destination variants with CPU oracles. Exercise
    Image.invert first. Cover filters, color, transforms, stats, effects, tiled chains and codec
    pixel stages through std.pixel.060 to 064, std.pixel.012, std.pixel.019 and std.pixel.image.104.

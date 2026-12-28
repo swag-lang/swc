@@ -396,8 +396,8 @@ private struct ProbeRay
     hasEmitters:  bool     // The probe samples the emitters itself, beside its fixed rays.
 }
 
-private func packedNormal(normal: F32x3)->u32 => Swag.Gpu.packSnorm2x16(probeEncode(normal))
-private func unpackedNormal(word: u32)->F32x3 => probeDecode(Swag.Gpu.unpackSnorm2x16(word))
+private func packedNormal(normal: F32x3)->u32 => Swag.Shader.packSnorm2x16(probeEncode(normal))
+private func unpackedNormal(word: u32)->F32x3 => probeDecode(Swag.Shader.unpackSnorm2x16(word))
 
 impl ProbeTracer
 {
@@ -425,16 +425,16 @@ impl ProbeTracer
         let key    = sheetKey(cast(S32x2, Swag.floor(place.at)), place.plane)
         let slot   = .field.sheetBase(SheetAdded) + (key % SheetCells) * 2
         let texels = writableAt!{ProbeTexel}(.push.data)
-        let old    = Swag.Gpu.atomicCompareExchange(ref texels[slot].x, 0, key)
-        if old != 0 and old != key or Swag.Gpu.atomicAdd(ref texels[slot].y, 1) >= 4096
+        let old    = Swag.Shader.atomicCompareExchange(ref texels[slot].x, 0, key)
+        if old != 0 and old != key or Swag.Shader.atomicAdd(ref texels[slot].y, 1) >= 4096
         {
             return
         }
 
-        let value = cast(U32x3, Swag.Gpu.roundEven(clamp(light, splat3(0), splat3(1023)) * 1024))
-        discard Swag.Gpu.atomicAdd(ref texels[slot + 1].x, value.x)
-        discard Swag.Gpu.atomicAdd(ref texels[slot + 1].y, value.y)
-        discard Swag.Gpu.atomicAdd(ref texels[slot + 1].z, value.z)
+        let value = cast(U32x3, Swag.Shader.roundEven(clamp(light, splat3(0), splat3(1023)) * 1024))
+        discard Swag.Shader.atomicAdd(ref texels[slot + 1].x, value.x)
+        discard Swag.Shader.atomicAdd(ref texels[slot + 1].y, value.y)
+        discard Swag.Shader.atomicAdd(ref texels[slot + 1].z, value.z)
     }
 
     // Leaves a hit to the second pass.
@@ -444,10 +444,10 @@ impl ProbeTracer
     private mtd const leave(request: *const BounceRequest, base, state: u32)
     {
         let hits = writableAt!{ProbeTexel}(.push.hits)
-        let slot = Swag.Gpu.atomicAdd(ref hits[0].w, 1)
+        let slot = Swag.Shader.atomicAdd(ref hits[0].w, 1)
         if slot % 32 == 0
         {
-            discard Swag.Gpu.atomicAdd(ref hits[0].x, 1)
+            discard Swag.Shader.atomicAdd(ref hits[0].x, 1)
         }
 
         let at    = slot * 3 + 1
@@ -457,9 +457,9 @@ impl ProbeTracer
         hits[at].fill([place.x, place.y, place.z, base])
         hits[at + 1].fill([packedNormal(request.geometric), packedNormal(request.normal), request.sheet.x, request.sheet.y])
         hits[at + 2].fill([
-            Swag.Gpu.packHalf2x16(front.xy),
-            Swag.Gpu.packHalf2x16([front.z, back.x]),
-            Swag.Gpu.packHalf2x16(back.yz),
+            Swag.Shader.packHalf2x16(front.xy),
+            Swag.Shader.packHalf2x16([front.z, back.x]),
+            Swag.Shader.packHalf2x16(back.yz),
             (state & ~31_u32) | request.wanted])
     }
 
@@ -776,7 +776,7 @@ impl ProbeTracer
     }
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(32)]
+#[Swag.Shader.Compute(32)]
 func traceProbes!{Mode: TraceMode}(push: ProbeTracePush)
 {
     const IsRich = (Mode & .Plain) == .None
@@ -784,7 +784,7 @@ func traceProbes!{Mode: TraceMode}(push: ProbeTracePush)
     let passes = ProbePasses{tracer.field, push.rays}
     let rays   = tracer.field.constants().rays
     let listed = passes.listed()
-    let at     = Swag.Gpu.globalInvocationId()
+    let at     = Swag.Shader.globalInvocationId()
     let isPart = push.isFixed != 0
     let slot   = at.y + (isPart ? listed.x : 0)
     if at.x >= (isPart ? rays.y : rays.x) or slot >= listed.x + listed.y
@@ -821,10 +821,10 @@ func traceProbes!{Mode: TraceMode}(push: ProbeTracePush)
 }
 
 // Lights the hits that the trace has left, and adds what they send to the probes to their rays.
-#[Swag.Shader(.Compute), Swag.Workgroup(32)]
+#[Swag.Shader.Compute(32)]
 func lightProbeHits!{Mode: TraceMode}(push: ProbeTracePush)
 {
-    let slot = Swag.Gpu.globalInvocationId().x
+    let slot = Swag.Shader.globalInvocationId().x
     let hits = bufferAt!{U32x4}(push.hits)
     if slot >= hits[0].w
     {
@@ -834,9 +834,9 @@ func lightProbeHits!{Mode: TraceMode}(push: ProbeTracePush)
     let place   = hits[slot * 3 + 1]
     let facing  = hits[slot * 3 + 2]
     let scatter = hits[slot * 3 + 3]
-    let first   = Swag.Gpu.unpackHalf2x16(scatter.x)
-    let middle  = Swag.Gpu.unpackHalf2x16(scatter.y)
-    let last    = Swag.Gpu.unpackHalf2x16(scatter.z)
+    let first   = Swag.Shader.unpackHalf2x16(scatter.x)
+    let middle  = Swag.Shader.unpackHalf2x16(scatter.y)
+    let last    = Swag.Shader.unpackHalf2x16(scatter.z)
     let request = BounceRequest{
         position: cast #bit (F32x3, place.xyz),
         geometric: unpackedNormal(facing.x),

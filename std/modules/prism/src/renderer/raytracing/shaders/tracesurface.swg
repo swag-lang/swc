@@ -125,7 +125,7 @@ impl TraceScene
         var level = 0_f32
         if area > 0
         {
-            let size = cast(F32x2, Swag.Gpu.extent(textureAt(texture)))
+            let size = cast(F32x2, Swag.Shader.extent(textureAt(texture)))
             level = 0.5 * Swag.log2(Swag.max(1, area * size.x * size.y))
         }
 

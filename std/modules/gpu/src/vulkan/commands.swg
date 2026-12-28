@@ -734,6 +734,7 @@ impl VulkanEncoder
             .pushConstants()
             if command.kind == .Dispatch
             {
+                try checkDispatchGroupCounts(command.groups, device.limits.maxComputeWorkGroupCount)
                 vkd.vkCmdDispatch(.commands, command.groups[0], command.groups[1], command.groups[2])
             }
             else

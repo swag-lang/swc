@@ -13,8 +13,8 @@ struct BakedLightVolumeData
 
 private func sampleBakedBrick(texture, sampler: u32, uv: F32x3)->F32x4
 {
-    let bricks = Swag.Gpu.texture3D(TableSet, TextureTable, texture)
-    return Swag.Gpu.sampleLevel(bricks, samplerAt(sampler), uv, 0)
+    let bricks = Swag.Shader.texture3D(TableSet, TextureTable, texture)
+    return Swag.Shader.sampleLevel(bricks, samplerAt(sampler), uv, 0)
 }
 
 // Returns cosine-weighted irradiance of the authored field, with validity in W.
@@ -33,17 +33,17 @@ func bakedVolumeIrradiance(table: u32, place, normal: F32x3)->F32x4
         return splat4(0)
     }
 
-    let grid  = Swag.Gpu.texture3D(TableSet, TextureTable, volume.sources.x)
-    let cell  = Swag.min(uvw, splat3(0.99)) * cast(F32x3, Swag.Gpu.extent(grid, 0))
-    let brick = Swag.floor(Swag.Gpu.fetch(grid, cast(S32x3, cell)) * 255 + 0.5)
+    let grid  = Swag.Shader.texture3D(TableSet, TextureTable, volume.sources.x)
+    let cell  = Swag.min(uvw, splat3(0.99)) * cast(F32x3, Swag.Shader.extent(grid, 0))
+    let brick = Swag.floor(Swag.Shader.fetch(grid, cast(S32x3, cell)) * 255 + 0.5)
     if brick.w == 0
     {
         return splat4(0)
     }
 
     let size   = volume.origin.w
-    let atlas  = Swag.Gpu.texture3D(TableSet, TextureTable, volume.sources.y)
-    let extent = cast(F32x3, Swag.Gpu.extent(atlas, 0))
+    let atlas  = Swag.Shader.texture3D(TableSet, TextureTable, volume.sources.y)
+    let extent = cast(F32x3, Swag.Shader.extent(atlas, 0))
     if Swag.vecAny((brick.xyz + 1) * (size + 1) > extent)
     {
         return splat4(0)
@@ -51,7 +51,7 @@ func bakedVolumeIrradiance(table: u32, place, normal: F32x3)->F32x4
 
     let voxel = brick.xyz * (size + 1) + fraction(cell / brick.w) * size + 0.5
     let uv    = voxel / extent
-    let dc    = Swag.min(Swag.Gpu.sampleLevel(atlas, samplerAt(volume.sources.z), uv, 0).xyz, splat3(65504))
+    let dc    = Swag.min(Swag.Shader.sampleLevel(atlas, samplerAt(volume.sources.z), uv, 0).xyz, splat3(65504))
     if Swag.vecAll(dc == 0)
     {
         return [0, 0, 0, 1]

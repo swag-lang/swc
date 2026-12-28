@@ -26,24 +26,24 @@ enum VirtualCopySlots: u32
 
 struct VirtualCopyVertex
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
 
-    #[Swag.ShaderField(.Flat)]
+    #[Swag.Shader.Flat]
     offset: S32x2     // From a texel of the target to the one to read.
 }
 
 struct VirtualCopyDepth
 {
-    #[Swag.ShaderField(.Depth)]
+    #[Swag.Shader.Depth]
     depth: f32
 }
 
 // Places a corner of the tile of a slot, of `Texels` texels across.
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placeCopy!{Texels: u32}(push: VirtualCopyPush)->VirtualCopyVertex
 {
-    let vertex   = Swag.Gpu.vertexIndex()
+    let vertex   = Swag.Shader.vertexIndex()
     let slot     = vertex / 6
     let corner   = vertex % 6
     let drawn    = bufferAt!{VirtualState}(push.state)[0].slots[slot]
@@ -70,11 +70,11 @@ func placeCopy!{Texels: u32}(push: VirtualCopyPush)->VirtualCopyVertex
 
 private func readCopy(push: VirtualCopyPush, vertex: VirtualCopyVertex)->F32x4
 {
-    return fetchTexel(push.source, cast(S32x2, Swag.Gpu.fragmentPosition().xy) + vertex.offset)
+    return fetchTexel(push.source, cast(S32x2, Swag.Shader.fragmentPosition().xy) + vertex.offset)
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func copyPageDepth(vertex: VirtualCopyVertex, push: VirtualCopyPush)->VirtualCopyDepth => {readCopy(push, vertex).x}
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func copyPageTint(vertex: VirtualCopyVertex, push: VirtualCopyPush)->F32x4 => readCopy(push, vertex)

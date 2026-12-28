@@ -8,7 +8,7 @@ const CoverVertex = #run testStage("coverDepth", """
         depth: f32
     }
 
-    #[Swag.Shader(.Vertex)]
+    #[Swag.Shader.Vertex]
     func coverDepth(push: DepthPush)->ScreenVertex
     {
         let position = coverScreen().position
@@ -17,7 +17,7 @@ const CoverVertex = #run testStage("coverDepth", """
     """)
 
 const EmptyFragment = #run testStage("keepDepth", """
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func keepDepth() {}
     """)
 
@@ -37,11 +37,11 @@ const CompareFragment = #run testStage("compareDepth", """
         sampler:   u32
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func compareDepth(push: ComparePush)->F32x4
     {
-        let at = Swag.Gpu.fragmentPosition().xy / 4
-        return [Swag.Gpu.sampleCompare(textureAt(push.shadowMap), samplerAt(push.sampler), at, at.x), 0, 0, 1]
+        let at = Swag.Shader.fragmentPosition().xy / 4
+        return [Swag.Shader.sampleCompare(textureAt(push.shadowMap), samplerAt(push.sampler), at, at.x), 0, 0, 1]
     }
     """)
 

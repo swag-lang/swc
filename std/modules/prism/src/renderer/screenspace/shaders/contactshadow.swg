@@ -22,10 +22,10 @@ struct ContactShadowPush
 // Walks short screen-space depth rays, which approximate the near-field shadow that a shadow map can miss.
 //
 // It writes the visibility, and the positive receiver depth, used for the bilateral upsampling.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func traceContactShadow!{Refined: bool}(push: ContactShadowPush)
 {
-    let id = Swag.Gpu.globalInvocationId().xy
+    let id = Swag.Shader.globalInvocationId().xy
     if Swag.vecAny(id >= push.size)
     {
         return
@@ -39,7 +39,7 @@ func traceContactShadow!{Refined: bool}(push: ContactShadowPush)
     let stored   = push.depth.fetch(p).x
     if stored >= 1
     {
-        Swag.Gpu.store(mask, cell, [1, 0, 0, 1])
+        Swag.Shader.store(mask, cell, [1, 0, 0, 1])
         return
     }
 
@@ -186,5 +186,5 @@ func traceContactShadow!{Refined: bool}(push: ContactShadowPush)
         }
     }
 
-    Swag.Gpu.store(mask, cell, [visibility, encodeGuideDepth(receiverDepth), 0, 1])
+    Swag.Shader.store(mask, cell, [visibility, encodeGuideDepth(receiverDepth), 0, 1])
 }

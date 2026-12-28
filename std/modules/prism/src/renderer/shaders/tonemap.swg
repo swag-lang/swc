@@ -168,9 +168,9 @@ private func toneMap(push: *const TonemapPush, linear: F32x3)->F32x3
     var color = linear
     if push.exposure != 0
     {
-        let r = Swag.Gpu.unpackHalf2x16(push.grade[0])
-        let g = Swag.Gpu.unpackHalf2x16(push.grade[1])
-        let b = Swag.Gpu.unpackHalf2x16(push.grade[2])
+        let r = Swag.Shader.unpackHalf2x16(push.grade[0])
+        let g = Swag.Shader.unpackHalf2x16(push.grade[1])
+        let b = Swag.Shader.unpackHalf2x16(push.grade[2])
         let powers: F32x3 = [r.y, g.y, b.y]
         if Swag.vecAny(powers != splat3(1))
         {
@@ -180,9 +180,9 @@ private func toneMap(push: *const TonemapPush, linear: F32x3)->F32x3
         color *= cast(F32x3, [r.x, g.x, b.x])
         if push.shadowRange > 0
         {
-            let dr      = Swag.Gpu.unpackHalf2x16(push.grade[3])
-            let dg      = Swag.Gpu.unpackHalf2x16(push.grade[4])
-            let db      = Swag.Gpu.unpackHalf2x16(push.grade[5])
+            let dr      = Swag.Shader.unpackHalf2x16(push.grade[3])
+            let dg      = Swag.Shader.unpackHalf2x16(push.grade[4])
+            let db      = Swag.Shader.unpackHalf2x16(push.grade[5])
             let shadows = Swag.pow(linear, cast(F32x3, [dr.y, dg.y, db.y])) * cast(F32x3, [dr.x, dg.x, db.x])
             color = mix(shadows, color, smoothstep(0, push.shadowRange, Swag.vecDot(linear, Luminance)))
         }
@@ -192,10 +192,10 @@ private func toneMap(push: *const TonemapPush, linear: F32x3)->F32x3
             color = Swag.max(splat3(0), color + (color - Swag.vecDot(color, Luminance)) * push.post.w)
         }
 
-        let film = Swag.Gpu.unpackHalf2x16(push.grade[6])
+        let film = Swag.Shader.unpackHalf2x16(push.grade[6])
         if mapper == 0 and film.x > 0
         {
-            return filmResponse(color, film.x, film.y, Swag.Gpu.unpackHalf2x16(push.grade[7]).x)
+            return filmResponse(color, film.x, film.y, Swag.Shader.unpackHalf2x16(push.grade[7]).x)
         }
     }
 
@@ -229,19 +229,19 @@ private func triangularNoise(p: U32x2, phase: u32)->f32
 }
 
 // Turns the resolved scene color into what the display shows: exposure, bloom, grading, tone curve, sRGB encoding and dither.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func presentScene(given: TonemapPush)->F32x4
 {
     let push         = ref given
-    let place        = Swag.Gpu.fragmentPosition().xy
-    let outputSize   = cast(F32x2, Swag.Gpu.extent(textureAt(push.source)))
+    let place        = Swag.Shader.fragmentPosition().xy
+    let outputSize   = cast(F32x2, Swag.Shader.extent(textureAt(push.source)))
     let scene        = fetchTexel(push.source, cast(S32x2, place))
     let covered      = clamp(scene.w, 0.0_f32, 1.0_f32)
     var transmission = 1.0_f32
     if push.effects > 0xFFFF and (covered > 0 or push.bloom != 0)
     {
         // cos^4 falloff of an ideal lens. Measure radius in sensor pixels for any aspect ratio.
-        let vignette      = Swag.Gpu.unpackHalf2x16(push.effects).y
+        let vignette      = Swag.Shader.unpackHalf2x16(push.effects).y
         let p             = place * 2 - outputSize
         let radiusSquared = Swag.vecDot(p, p) / Swag.vecDot(outputSize, outputSize)
         let cosSquared    = 1 / (1 + vignette * radiusSquared)
@@ -274,8 +274,8 @@ func presentScene(given: TonemapPush)->F32x4
     {
         let pixelLog = Swag.log2(Swag.max(Swag.vecDot(color, Luminance), 1e-6))
         let localLog = localLuminance(push, place, outputSize, pixelLog)
-        let amounts  = Swag.Gpu.unpackHalf2x16(push.contrast)
-        let detail   = Swag.Gpu.unpackHalf2x16(push.grade[7]).y
+        let amounts  = Swag.Shader.unpackHalf2x16(push.contrast)
+        let detail   = Swag.Shader.unpackHalf2x16(push.grade[7]).y
         if detail > 0
         {
             // The camera may have reached its EV limit. Center the local correction on exposed middle gray even when the histogram
@@ -299,8 +299,8 @@ func presentScene(given: TonemapPush)->F32x4
         let sampler = samplerAt(push.sampler)
         // Opposite magnification changes about the optical center give the red and blue positions.
         let shift = (uv * 2 - 1) * (cast(f32, dispersion) * (1.0 / 256.0) / Swag.sqrt(Swag.vecDot(outputSize, outputSize)))
-        let red   = Swag.Gpu.sampleLevel(texture, sampler, uv - shift, 0)
-        let blue  = Swag.Gpu.sampleLevel(texture, sampler, uv + shift, 0)
+        let red   = Swag.Shader.sampleLevel(texture, sampler, uv - shift, 0)
+        let blue  = Swag.Shader.sampleLevel(texture, sampler, uv + shift, 0)
         // A shifted sample can see through the scene. Fill its uncovered portion with the native channel.
         color.x = Swag.max(0, red.x + color.x * (1 - clamp(red.w, 0.0_f32, 1.0_f32)))
         color.z = Swag.max(0, blue.z + color.z * (1 - clamp(blue.w, 0.0_f32, 1.0_f32)))
@@ -316,12 +316,12 @@ func presentScene(given: TonemapPush)->F32x4
     var display     = encodeSrgb(saturate(toneMap(push, color * scale * localScale * transmission)))
     if push.lutTexture != 0
     {
-        let cube   = Swag.Gpu.texture3D(TableSet, TextureTable, push.lutTexture)
+        let cube   = Swag.Shader.texture3D(TableSet, TextureTable, push.lutTexture)
         let texel  = 1.0_f32 / cast(f32, push.lutControls >> 24)
         let weight = cast(f32, push.lutControls & 0xFFFFFF) * (1.0_f32 / 16777215.0)
         // The unit interval addresses the first and last texel centers.
         let uvw = display * (1 - texel) + texel * 0.5
-        let look = Swag.Gpu.sampleLevel(cube, samplerAt(push.sampler), uvw, 0).xyz
+        let look = Swag.Shader.sampleLevel(cube, samplerAt(push.sampler), uvw, 0).xyz
         display = mix(display, saturate(look), weight)
     }
 

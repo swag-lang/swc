@@ -234,6 +234,9 @@ enum SpvCapability: u32
     SampleRateShading                    = 35
     StorageImageExtendedFormats          = 49
     ImageQuery                           = 50
+    DenormPreserve                       = 4464
+    SignedZeroInfNanPreserve             = 4466
+    RoundingModeRTE                      = 4467
     RayQuery                             = 4472
     MeshShading                          = 5283
     ShaderNonUniform                     = 5301
@@ -303,6 +306,9 @@ enum SpvMode: u32
     DepthReplacing     = 12
     LocalSize          = 17
     OutputVertices     = 26
+    DenormPreserve     = 4459
+    SignedZeroInfNanPreserve = 4461
+    RoundingModeRTE    = 4462
     OutputPrimitives   = 5270
     OutputTriangles    = 5298
 }

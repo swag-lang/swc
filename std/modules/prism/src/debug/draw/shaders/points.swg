@@ -4,32 +4,32 @@
 // A corner of the square that draws a point.
 struct DebugPointVertex
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
     local:    F32x2     // Position from the center of the point, in pixels.
 
-    #[Swag.ShaderField(.Flat)]
+    #[Swag.Shader.Flat]
     color: F32x4
 
-    #[Swag.ShaderField(.Flat)]
+    #[Swag.Shader.Flat]
     world: F32x3
 
-    #[Swag.ShaderField(.Flat)]
+    #[Swag.Shader.Flat]
     size: f32
 
-    #[Swag.ShaderField(.Flat)]
+    #[Swag.Shader.Flat]
     shape: u32
 
-    #[Swag.ShaderField(.Flat)]
+    #[Swag.Shader.Flat]
     fade: f32
 }
 
 // Expands each point record into a square that faces the screen, as many pixels across as the record says.
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placePoint(given: DebugPush)->DebugPointVertex
 {
     let push     = ref given
-    let vertex   = Swag.Gpu.vertexIndex()
+    let vertex   = Swag.Shader.vertexIndex()
     let index    = vertex / DebugRecordVertices
     let corner   = vertex - index * DebugRecordVertices
     let record   = debugRecord(push, index)
@@ -38,7 +38,7 @@ func placePoint(given: DebugPush)->DebugPointVertex
     let world    = placeRecord(push, positionOf(record.place), isScreen)
     let size     = Swag.max(cast #bit (f32, record.rest.w), 1)
     var result   = DebugPointVertex{position: DebugCulled,
-                                    color: Swag.Gpu.unpackUnorm4x8(record.place.w),
+                                    color: Swag.Shader.unpackUnorm4x8(record.place.w),
                                     world: world,
                                     size: size,
                                     shape: cast(u32, cast #bit (f32, record.rest.x)),
@@ -57,7 +57,7 @@ func placePoint(given: DebugPush)->DebugPointVertex
 }
 
 // Covers the shape of a point, with an antialiased edge.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func paintPoint(vertex: DebugPointVertex, given: DebugPush)->F32x4
 {
     // Signed distance to the edge of the shape, in pixels, negative inside.

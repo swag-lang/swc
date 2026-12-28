@@ -27,7 +27,7 @@ const MeshSource = """
 
     struct ColorVertex
     {
-        #[Swag.ShaderField(.Position)]
+        #[Swag.Shader.Position]
         position: F32x4
         color:    F32x4
     }
@@ -36,10 +36,10 @@ const MeshSource = """
     func coverCorner(index: u32)->F32x4 => [index == 1 ? 3.0_f32 : -1, index == 2 ? 3.0_f32 : -1, 0, 1]
 
     // One triangle whose clip corners a storage buffer holds, in the pushed color.
-    #[Swag.Shader(.Mesh), Swag.Workgroup(1)]
+    #[Swag.Shader.Mesh(1)]
     func buildTriangle(push: MeshPush, vertices: *[3] ColorVertex, triangles: *[1] U32x3)
     {
-        Swag.Gpu.setMeshOutputs(3, 1)
+        Swag.Shader.setMeshOutputs(3, 1)
         for corner in 3_u32
         {
             (deref vertices)[corner] = {bufferAt!{F32x4}(push.entry)[corner], push.color}
@@ -56,30 +56,30 @@ const MeshSource = """
     }
 
     // Launches one mesh workgroup for each of the pushed count of bands, from each task workgroup.
-    #[Swag.Shader(.Task), Swag.Workgroup(1)]
+    #[Swag.Shader.Task(1)]
     func launchBands(push: MeshPush, payload: *Bands)
     {
         payload.count = push.count
-        payload.row   = Swag.Gpu.workgroupId().x
-        payload.rows  = Swag.Gpu.workgroupCount().x
-        Swag.Gpu.emitMeshTasks([push.count, 1, 1])
+        payload.row   = Swag.Shader.workgroupId().x
+        payload.rows  = Swag.Shader.workgroupCount().x
+        Swag.Shader.emitMeshTasks([push.count, 1, 1])
     }
 
-    #[Swag.Shader(.Task), Swag.Workgroup(43, 3)]
+    #[Swag.Shader.Task(43, 3)]
     func launchWideBands(push: MeshPush, payload: *Bands)
     {
         payload.count = push.count
-        Swag.Gpu.emitMeshTasks([push.count, 1, 1])
+        Swag.Shader.emitMeshTasks([push.count, 1, 1])
     }
 
     // Covers a cell of the view, its column the mesh workgroup and its row the task workgroup, with two
     // triangles. The red channel tells the column and the green one the row.
-    #[Swag.Shader(.Mesh), Swag.Workgroup(4)]
+    #[Swag.Shader.Mesh(4)]
     func buildBands(_: MeshPush, payload: *const Bands, vertices: *[4] ColorVertex, triangles: *[2] U32x3)
     {
-        Swag.Gpu.setMeshOutputs(4, 2)
-        let corner = Swag.Gpu.localInvocationIndex()
-        let column = Swag.Gpu.workgroupId().x
+        Swag.Shader.setMeshOutputs(4, 2)
+        let corner = Swag.Shader.localInvocationIndex()
+        let column = Swag.Shader.workgroupId().x
         let x      = cast(f32, column + (corner & 1)) / cast(f32, payload.count)
         let y      = cast(f32, payload.row + (corner >> 1)) / cast(f32, payload.rows)
         (deref vertices)[corner] = {[x * 2 - 1, y * 2 - 1, 0, 1], [cast(f32, column + 1) / 255, cast(f32, payload.row + 1) / 255, 0, 1]}
@@ -90,29 +90,29 @@ const MeshSource = """
         }
     }
 
-    #[Swag.Shader(.Fragment)]
-    func paintColor(#[Swag.StageInput] point: ColorVertex)->F32x4 => point.color
+    #[Swag.Shader.Fragment]
+    func paintColor(#[Swag.Shader.StageInput] point: ColorVertex)->F32x4 => point.color
 
     struct TintVertex
     {
-        #[Swag.ShaderField(.Position)]
+        #[Swag.Shader.Position]
         position: F32x4
-        #[Swag.ShaderField(.Smooth, 0)]
+        #[Swag.Shader.Smooth(0)]
         place:    F32x2
     }
 
     struct TintSide
     {
-        #[Swag.ShaderField(.PerPrimitive, 1)]
+        #[Swag.Shader.PerPrimitive(1)]
         tint: F32x4
     }
 
     // Four cells side by side whose eight triangles share ten vertices, each triangle with a color of its own.
-    #[Swag.Shader(.Mesh), Swag.Workgroup(10)]
+    #[Swag.Shader.Mesh(10)]
     func buildTints(_: MeshPush, vertices: *[10] TintVertex, triangles: *[8] U32x3, sides: *[8] TintSide)
     {
-        Swag.Gpu.setMeshOutputs(10, 8)
-        let lane = Swag.Gpu.localInvocationIndex()
+        Swag.Shader.setMeshOutputs(10, 8)
+        let lane = Swag.Shader.localInvocationIndex()
         let place: F32x2 = [cast(f32, lane >> 1) / 4, cast(f32, lane & 1)]
         (deref vertices)[lane] = {[place.x * 2 - 1, place.y * 2 - 1, 0, 1], place}
         if lane < 8
@@ -124,43 +124,43 @@ const MeshSource = """
 
     struct TintPoint
     {
-        #[Swag.ShaderField(.Smooth, 0)]
+        #[Swag.Shader.Smooth(0)]
         place: F32x2
-        #[Swag.ShaderField(.PerPrimitive, 1)]
+        #[Swag.Shader.PerPrimitive(1)]
         tint:  F32x4
     }
 
-    #[Swag.Shader(.Fragment)]
-    func paintTints(#[Swag.StageInput] point: TintPoint)->F32x4 => [point.tint.x, point.tint.y, Swag.floor(point.place.x * 16) / 255, 1]
+    #[Swag.Shader.Fragment]
+    func paintTints(#[Swag.Shader.StageInput] point: TintPoint)->F32x4 => [point.tint.x, point.tint.y, Swag.floor(point.place.x * 16) / 255, 1]
 
     struct SmoothPoint
     {
-        #[Swag.ShaderField(.Smooth, 0)]
+        #[Swag.Shader.Smooth(0)]
         place: F32x2
-        #[Swag.ShaderField(.Smooth, 1)]
+        #[Swag.Shader.Smooth(1)]
         tint:  F32x4
     }
 
-    #[Swag.Shader(.Fragment)]
-    func paintSmoothTints(#[Swag.StageInput] point: SmoothPoint)->F32x4 => [point.tint.x, point.tint.y, point.place.x, 1]
+    #[Swag.Shader.Fragment]
+    func paintSmoothTints(#[Swag.Shader.StageInput] point: SmoothPoint)->F32x4 => [point.tint.x, point.tint.y, point.place.x, 1]
 
     struct PlainPoint
     {
-        #[Swag.ShaderField(.Position)]
+        #[Swag.Shader.Position]
         position: F32x4
     }
 
     struct NumberSide
     {
-        #[Swag.ShaderField(.PrimitiveIndex)]
+        #[Swag.Shader.PrimitiveIndex]
         number: s32
     }
 
     // Two triangles that share their first vertex and halve the view, each with its number.
-    #[Swag.Shader(.Mesh), Swag.Workgroup(1)]
+    #[Swag.Shader.Mesh(1)]
     func buildNumbers(_: MeshPush, vertices: *[4] PlainPoint, triangles: *[2] U32x3, sides: *[2] NumberSide)
     {
-        Swag.Gpu.setMeshOutputs(4, 2)
+        Swag.Shader.setMeshOutputs(4, 2)
         for i in 4_u32
         {
             (deref vertices)[i].position = [i == 1 or i == 2 ? 1.0_f32 : -1, i >= 2 ? 1.0_f32 : -1, 0, 1]
@@ -173,15 +173,15 @@ const MeshSource = """
         }
     }
 
-    #[Swag.Shader(.Fragment)]
-    func paintNumber()->F32x4 => [cast(f32, Swag.Gpu.primitiveIndex()) / 255, 0, 0, 1]
+    #[Swag.Shader.Fragment]
+    func paintNumber()->F32x4 => [cast(f32, Swag.Shader.primitiveIndex()) / 255, 0, 0, 1]
 
     // Leaves the color of its last vertex without a value.
-    #[Swag.Shader(.Mesh), Swag.Workgroup(3)]
+    #[Swag.Shader.Mesh(3)]
     func buildUnset(_: MeshPush, vertices: *[3] ColorVertex, triangles: *[1] U32x3)
     {
-        Swag.Gpu.setMeshOutputs(3, 1)
-        let lane = Swag.Gpu.localInvocationIndex()
+        Swag.Shader.setMeshOutputs(3, 1)
+        let lane = Swag.Shader.localInvocationIndex()
         (deref vertices)[lane].position = coverCorner(lane)
         if lane < 2
         {
@@ -191,8 +191,8 @@ const MeshSource = """
         (deref triangles)[0] = [0, 1, 2]
     }
 
-    #[Swag.Shader(.Vertex)]
-    func placePlain()->ColorVertex => {coverCorner(Swag.Gpu.vertexIndex()), splat4(1)}
+    #[Swag.Shader.Vertex]
+    func placePlain()->ColorVertex => {coverCorner(Swag.Shader.vertexIndex()), splat4(1)}
 
     """
 

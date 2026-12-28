@@ -88,7 +88,7 @@ func toneMapAgx(given: F32x3, punchy: bool)->F32x3
     return power(Swag.max(Out0 * curve.x + Out1 * curve.y + Out2 * curve.z, splat(0)), 2.2)
 }
 
-func sceneExtent(push: OutputPush)->F32x2 => cast(F32x2, Gpu.extent(Gpu.texture2D(0, 0, push.sceneTexture)))
+func sceneExtent(push: OutputPush)->F32x2 => cast(F32x2, Shader.extent(Shader.texture2D(0, 0, push.sceneTexture)))
 
 func bloomAt(push: OutputPush, fragment: F32x2)->F32x3
 {
@@ -96,7 +96,7 @@ func bloomAt(push: OutputPush, fragment: F32x2)->F32x3
     let p    = fragment * cast(F32x2, size) / sceneExtent(push) - 0.5
     let base = cast(S32x2, Swag.floor(p))
     let f    = p - cast(F32x2, base)
-    let from = Gpu.buffer!{F32x4}(0, 2, push.resources.x)
+    let from = Shader.buffer!{F32x4}(0, 2, push.resources.x)
     var texels: [4] F32x3
     for i in 4_s32
     {
@@ -125,10 +125,10 @@ func localCell(push: OutputPush, at: S32x2)->F32x4
 {
     let size = push.options.zw
     let cell = within(at, size)
-    return Gpu.buffer!{F32x4}(0, 2, push.resources.w)[cast(u32, cell.y * size.x + cell.x)]
+    return Shader.buffer!{F32x4}(0, 2, push.resources.w)[cast(u32, cell.y * size.x + cell.x)]
 }
 
-func exposureState(push: OutputPush)->F32x4 => Gpu.buffer!{F32x4}(0, 2, push.resources.z)[0]
+func exposureState(push: OutputPush)->F32x4 => Shader.buffer!{F32x4}(0, 2, push.resources.z)[0]
 
 func localLuminance(push: OutputPush, fragment: F32x2, pixelLog: f32)->f32
 {
@@ -186,11 +186,11 @@ func displayDither(x, y: u32)->f32
 
 func withAlpha(color: F32x3, alpha: f32)->F32x4 => [color.x, color.y, color.z, alpha]
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func tonemap(push: OutputPush)->F32x4
 {
-    let at      = Gpu.fragmentPosition()
-    let scene   = Gpu.fetch(Gpu.texture2D(0, 0, push.sceneTexture), cast(S32x2, at.xy))
+    let at      = Shader.fragmentPosition()
+    let scene   = Shader.fetch(Shader.texture2D(0, 0, push.sceneTexture), cast(S32x2, at.xy))
     let covered = clamp(scene.w, 0.0_f32, 1.0_f32)
     let scale   = push.resources.z != 0 ? exposureState(push).y : 1.0_f32
     var glow    = splat(0)

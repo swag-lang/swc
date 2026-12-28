@@ -40,8 +40,8 @@ private func yuvRgb(planes: YuvSampling, luma: f32, chroma: F32x2)->F32x3
 
 private func sampleYuv(push: YuvPush, uv: F32x2)->F32x4
 {
-    let lumaSize       = Swag.Gpu.extent(textureAt(push.brush.texture))
-    let chromaSize     = Swag.Gpu.extent(textureAt(push.planes.chromaB))
+    let lumaSize       = Swag.Shader.extent(textureAt(push.brush.texture))
+    let chromaSize     = Swag.Shader.extent(textureAt(push.planes.chromaB))
     let covered: F32x2 = [
         cast(f32, chromaSize.x < lumaSize.x ? 2 * chromaSize.x : lumaSize.x),
         cast(f32, chromaSize.y < lumaSize.y ? 2 * chromaSize.y : lumaSize.y)]
@@ -61,29 +61,29 @@ private func sampleYuv(push: YuvPush, uv: F32x2)->F32x4
     return [rgb, alpha]
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func yuvFragment(input: RgbaVaryings, push: YuvPush)->F32x4
 {
     return finishPaint(push.brush, input.color * sampleYuv(push, input.uv))
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func yuvCoverageFragment(input: CoverageVaryings, push: YuvPush)->F32x4
 {
     return finishCoverage(input.coverage, push.brush, input.color * sampleYuv(push, input.uv))
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func unpackYuvFragment(push: UnpackYuvPush)->F32x4
 {
-    let at     = cast(S32x2, Swag.Gpu.fragmentPosition().xy)
-    let luma   = Swag.Gpu.fetch(textureAt(push.luma), at).r
+    let at     = cast(S32x2, Swag.Shader.fragmentPosition().xy)
+    let luma   = Swag.Shader.fetch(textureAt(push.luma), at).r
     let chroma = chromaAt(textureAt(push.planes.chromaB), textureAt(push.planes.chromaR), at, push.halfAxes)
     let rgb    = yuvRgb(push.planes, Swag.floor(luma * 255 + 0.5), Swag.floor(chroma * 255 + 0.5))
     var alpha  = 1_f32
     if push.planes.opacity != NoOpacityPlane
     {
-        alpha = Swag.Gpu.fetch(textureAt(push.planes.opacity), at).r
+        alpha = Swag.Shader.fetch(textureAt(push.planes.opacity), at).r
     }
 
     return [saturateColor(Swag.floor(rgb / 256) / 255), alpha]

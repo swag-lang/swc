@@ -1,0 +1,421 @@
+#import("gpu", location: "swag@std")
+
+using Core, Gpu
+
+const WarmSamples = 20_u32
+const Increment = 7_u32
+
+enum Mode
+{
+    Cpu
+    SoftGpu
+    Vulkan
+    Gpu
+}
+
+struct Options
+{
+    mode:    Mode
+    count:   u32
+    passes:  u32
+    timing:  bool
+    sync:    bool
+    samples: bool
+    check:   bool
+}
+
+func parseOptions()->Options fail
+{
+    var mode: Mode
+    switch Env.argument(1) orelse "cpu"
+    {
+    case "cpu":     mode = .Cpu
+    case "softgpu": mode = .SoftGpu
+    case "vulkan":  mode = .Vulkan
+    case "gpu":     mode = .Gpu
+    default:       fail Errors.BadParameterError{"Use cpu, softgpu, vulkan or gpu"}
+    }
+    let count = try StrConv.toU32(Env.argument(2) orelse "16384")
+    let passes = try StrConv.toU32(Env.argument(3) orelse "8")
+    if count == 0 or count > 1048576 or passes == 0 or passes > 64
+    {
+        fail Errors.BadParameterError{"Use 1 to 1048576 elements and 1 to 64 passes"}
+    }
+
+    var result: Options = {mode, count, passes}
+    for argument in Env.arguments()[Math.min(4, Env.arguments().count) to]
+    {
+        switch argument
+        {
+        case "timing" where not result.timing:     result.timing = true
+        case "sync" where not result.sync:         result.sync = true
+        case "samples" where not result.samples:   result.samples = true
+        case "check" where not result.check:       result.check = true
+        default: fail Errors.BadParameterError{"Invalid or repeated option. Use timing, sync, samples or check"}
+        }
+    }
+    if result.sync and mode == .Cpu
+    {
+        fail Errors.BadParameterError{"The sync path requires a compute device"}
+    }
+    if result.check
+    {
+        result.timing = false
+    }
+    return result
+}
+
+struct SyncTransformPush
+{
+    input:  Canvas.ConstElements!{u32}
+    output: Canvas.Elements!{u32}
+    inputCount, outputCount: u32
+}
+
+#[Swag.Shader.Compute(64)]
+func shiftAndAdd(args: ResidentTransform!{u32, u32})
+{
+    shiftStencil(args)
+}
+
+#[Swag.Shader.Compute(64)]
+func shiftAndAddSync(args: SyncTransformPush)
+{
+    shiftStencil(args)
+}
+
+func shiftStencil!{P}(args: P)
+{
+    let at = Swag.Shader.globalInvocationId().x
+    if at < args.outputCount
+    {
+        let next = at + 1 == args.inputCount ? 0_u32 : at + 1
+        var output = args.output
+        output[at] = args.input[next] + Increment
+    }
+}
+
+func shiftAndAddCpu(source: [..] const u32, target: [..] u32)
+{
+    let count = source.count
+    parallel for #cpu |const source, ref target, count| at in count
+    {
+        let next = at + 1 == count ? 0_u64 : at + 1
+        target[at] = source[next] + Increment
+    }
+}
+
+func verify(source, actual: [..] const u32, passes: u32)
+{
+    Swag.require(actual.count == source.count)
+    for value, at in actual
+    {
+        let expected = source[(at + passes) % source.count] + Increment * passes
+        Swag.require(value == expected, Format.toString("Resident result at % was %, expected % after % passes", at, value, expected, passes))
+    }
+}
+
+func elapsed(start: u64)->u64 => monotonicTicksToNanoseconds(Time.monotonicTicks() - start)
+
+func percentile(sorted: [..] const u64, percent: u64)->u64
+{
+    return sorted[(percent * sorted.count + 99) / 100 - 1]
+}
+
+struct SampleTiming
+{
+    state: ComputeTimingState
+    elapsedNs: u64
+    timestampWrites: u32
+}
+
+impl SampleTiming
+{
+    mtd add(timing: ComputeTiming)
+    {
+        if .state == .Measured
+        {
+            .state = timing.state
+        }
+        if timing.state == .Measured
+        {
+            .elapsedNs += timing.elapsedNs
+        }
+        .timestampWrites += timing.timestampWrites
+    }
+}
+
+struct SampleSeries
+{
+    warm: [WarmSamples] u64
+    warmQueues: Array!{u64}
+    first: u64
+    firstTiming, lastTiming: SampleTiming
+    rawTiming: [WarmSamples + 1] SampleTiming
+}
+
+impl SampleSeries
+{
+    mtd record(options: Options, index: u32, duration: u64, timing: SampleTiming = {})
+    {
+        if index == 0
+        {
+            .first = duration
+            .firstTiming = timing
+        }
+        else
+        {
+            .warm[index - 1] = duration
+            if timing.state == .Measured
+            {
+                .warmQueues.add(timing.elapsedNs)
+            }
+        }
+        .lastTiming = timing
+        if options.samples
+        {
+            .rawTiming[index] = timing
+        }
+    }
+
+    mtd report(options: Options, backend, path: string, startup, setup: u64)
+    {
+        if options.check
+        {
+            Console.printf("check=pass actual=% path=% elements=% passes=%\n", backend, path, options.count, options.passes)
+            return
+        }
+
+        if options.samples
+        {
+            for timing, index in .rawTiming
+            {
+                let duration = index == 0 ? .first : .warm[index - 1]
+                Console.printf("sample=% host_ns=% queue_state=% queue_ns=% timestamp_writes=%\n",
+                               index, duration, timing.state, timing.state == .Measured ? timing.elapsedNs : 0_u64,
+                               timing.timestampWrites)
+            }
+        }
+        Slice.sort(.warm)
+        Console.printf("request=% actual=% elements=% passes=% startup_ns=% setup_ns=% first_ns=% cold_total_ns=% warm_p50_ns=% warm_p95_ns=% warm_samples=% path=%\n",
+                       options.mode, backend, options.count, options.passes, startup, setup, .first, startup + setup + .first,
+                       percentile(.warm, 50), percentile(.warm, 95), .warm.count, path)
+        if path != "pool"
+        {
+            reportQueueTiming(.firstTiming, .lastTiming, .warmQueues.toSlice())
+        }
+    }
+}
+
+func sampleCount(options: Options)->u32 => options.check ? 1_u32 : WarmSamples + 1
+
+func measureCpu(options: Options, source: [..] const u32)
+{
+    let prepare = Time.monotonicTicks()
+    var a, b: Array!{u32}
+    a.resize(source.count)
+    b.resize(source.count)
+    let setup = elapsed(prepare)
+
+    var series: SampleSeries
+    for sample in sampleCount(options)
+    {
+        Slice.fill(options.passes % 2 == 0 ? b.toSlice() : a.toSlice(), Swag.U32.Max)
+        var current = source
+        let start = Time.monotonicTicks()
+        for pass in options.passes
+        {
+            let output = pass % 2 == 0 ? a.toSlice() : b.toSlice()
+            shiftAndAddCpu(current, output)
+            current = output
+        }
+        let duration = elapsed(start)
+        verify(source, current, options.passes)
+        series.record(options, sample, duration)
+    }
+
+    series.report(options, "native-cpu", "pool", 0, setup)
+    Console.println("source_upload_bytes=0 final_copy_bytes=0 copy_bytes=0 dispatches=0 barriers=0 copies=0 submissions=0 waits=0")
+}
+
+func reportQueueTiming(first, last: SampleTiming, warm: [..] u64)
+{
+    Slice.sort(warm)
+    let firstNs = first.state == .Measured ? Format.toString("%", first.elapsedNs) : String.from("n/a")
+    let p50 = warm.count != 0 ? Format.toString("%", percentile(warm, 50)) : String.from("n/a")
+    let p95 = warm.count != 0 ? Format.toString("%", percentile(warm, 95)) : String.from("n/a")
+    Console.printf("first_queue_state=% first_queue_ns=% last_queue_state=% warm_queue_p50_ns=% warm_queue_p95_ns=% warm_queue_samples=% last_timestamp_writes=%\n",
+                   first.state, firstNs, last.state, p50, p95, warm.count, last.timestampWrites)
+}
+
+func measureResident(options: Options, device: IDevice, backend: string, startup: u64, source: [..] const u32) fail
+{
+    let prepare = Time.monotonicTicks()
+    var output: Array!{u32}
+    output.resize(source.count)
+    var trace: ComputeCommandTrace
+    var batch: ResidentCompute
+    try batch.open(device, trace: ref trace, measureGpu: options.timing)
+    defer expect batch.close()
+    let input = try batch.upload(source)
+    let a = try batch.createBuffer!{u32}(source.count)
+    let b = try batch.createBuffer!{u32}(source.count)
+    let setup = elapsed(prepare)
+
+    var series: SampleSeries
+    let bytes = source.count * #sizeof(u32)
+    for sample in sampleCount(options)
+    {
+        Slice.fill(output.toSlice(), Swag.U32.Max)
+        var current = input
+        let start = Time.monotonicTicks()
+        for pass in options.passes
+        {
+            let next = pass % 2 == 0 ? a : b
+            try batch.transform(shiftAndAdd, current, next)
+            current = next
+        }
+        try batch.observe(current, output.toSlice())
+        let duration = elapsed(start)
+
+        verify(source, output.toSlice(), options.passes)
+        Swag.require(trace.stage == .Complete and trace.dispatches == options.passes)
+        Swag.require(trace.copies == 1 and trace.bufferCopies.count == 1 and trace.omittedCopies == 0)
+        Swag.require(trace.submissions == 1 and trace.waits == 1)
+        let copy = trace.bufferCopies[0]
+        Swag.require(copy.source.isValid() and copy.destination.isValid() and copy.source != copy.destination)
+        Swag.require(copy.sourceOffset == 0 and copy.destinationOffset == 0 and copy.bytes == bytes)
+        Swag.require(copy.commandIndex > trace.kernels[trace.kernels.count - 1].commandIndex)
+        let timing = trace.timing
+        series.record(options, sample, duration, {timing.state, timing.elapsedNs, timing.timestampWrites})
+    }
+
+    series.report(options, backend, "resident", startup, setup)
+    Console.printf("device=\"%\" identity=\"%\" source_upload_bytes=% storage_bytes=% final_copy_bytes=% copy_bytes=% dispatches=% barriers=% copies=% submissions=% waits=%\n",
+                   trace.device, trace.deviceIdentity, bytes, 3 * bytes, trace.bufferCopies[0].bytes, trace.bufferCopies[0].bytes,
+                   trace.dispatches, trace.barriers, trace.copies, trace.submissions, trace.waits)
+    let copy = trace.bufferCopies[0]
+    Console.printf("copy_command=% source_handle=% source_range=[%,%) destination_handle=% destination_range=[%,%)\n",
+                   copy.commandIndex, copy.source.id, copy.sourceOffset, copy.sourceOffset + copy.bytes,
+                   copy.destination.id, copy.destinationOffset, copy.destinationOffset + copy.bytes)
+}
+
+// The synchronous baseline runs the same shader, with a round trip through host memory between passes.
+func measureSynchronous(options: Options, device: IDevice, backend: string, startup: u64, source: [..] const u32) fail
+{
+    let prepare = Time.monotonicTicks()
+    var a, b: Array!{u32}
+    a.resize(source.count)
+    b.resize(source.count)
+    var trace: ComputeDispatchTrace
+    var compute: ComputeContext
+    try compute.open(device, ref trace, measureGpu: options.timing)
+    defer compute.close()
+    let setup = elapsed(prepare)
+    let bytes = source.count * #sizeof(u32)
+    let count = cast(u32, source.count)
+    let bind = func|count|(input: Canvas.ConstElements!{u32}, output: Canvas.Elements!{u32})->SyncTransformPush =>
+        {input, output, count, count}
+
+    var series: SampleSeries
+    var barriers, copies, copyBytes: u64
+    var prior: ComputeContextStats
+    for sample in sampleCount(options)
+    {
+        Slice.fill(options.passes % 2 == 0 ? b.toSlice() : a.toSlice(), Swag.U32.Max)
+        var current = source
+        var timing = SampleTiming{state: options.timing ? .Measured : .Disabled}
+        barriers = 0
+        copies = 0
+        copyBytes = 0
+        let start = Time.monotonicTicks()
+        for pass in options.passes
+        {
+            let output = pass % 2 == 0 ? a.toSlice() : b.toSlice()
+            try compute.transformBuffer(shiftAndAddSync, current, output, bind)
+            current = output
+            timing.add(trace.commands.timing)
+            barriers += trace.commands.barriers
+            copies += trace.copies
+            Swag.require(trace.stage == .Complete and trace.commands.bufferCopies.count == 1 and trace.commands.omittedCopies == 0)
+            let copy = trace.commands.bufferCopies[0]
+            Swag.require(copy.source != copy.destination and copy.source.isValid() and copy.destination.isValid())
+            Swag.require(copy.sourceOffset == 0 and copy.destinationOffset == 0 and copy.bytes == bytes)
+            copyBytes += copy.bytes
+        }
+        let duration = elapsed(start)
+        let done = compute.stats()
+        Swag.require(done.recordedDispatches - prior.recordedDispatches == options.passes)
+        Swag.require(done.submissions - prior.submissions == options.passes and done.waits - prior.waits == options.passes)
+        Swag.require(done.uploadBytes - prior.uploadBytes == options.passes * bytes and done.readbackBytes - prior.readbackBytes == copyBytes)
+        Swag.require(copies == options.passes and copyBytes == options.passes * bytes)
+        prior = done
+        verify(source, current, options.passes)
+        series.record(options, sample, duration, timing)
+    }
+
+    series.report(options, backend, "sync", startup, setup)
+    Console.printf("device=\"%\" identity=\"%\" source_upload_bytes=% storage_bytes=% final_copy_bytes=% copy_bytes=% dispatches=% barriers=% copies=% submissions=% waits=%\n",
+                   trace.device, trace.commands.deviceIdentity, options.passes * bytes, 2 * bytes, bytes, copyBytes,
+                   options.passes, barriers, copies, options.passes, options.passes)
+}
+
+func measureDevice(options: Options, device: IDevice, backend: string, startup: u64, source: [..] const u32) fail
+{
+    let caps = device.features()
+    Console.printf("device_caps compute=% timestamps=% storage_buffer_bytes=% max_dispatch_x=% fp32_rte=% fp32_denorm=% fp32_special=%\n",
+                   caps.compute, caps.timestamps, caps.maxStorageBufferBytes, caps.maxDispatchGroups[0],
+                   caps.float32Rte, caps.float32DenormPreserve, caps.float32SignedZeroInfNanPreserve)
+    if options.sync
+    {
+        try measureSynchronous(options, device, backend, startup, source)
+        return
+    }
+    try measureResident(options, device, backend, startup, source)
+}
+
+#main
+{
+    let options = try parseOptions()
+    var source: Array!{u32}
+    source.resize(options.count)
+    for index in source.count
+    {
+        source[index] = (cast(u32, index) * 251 + 19) & 0xFFFF
+    }
+
+    if options.mode == .Cpu
+    {
+        measureCpu(options, source.toSlice())
+        return
+    }
+
+    let start = Time.monotonicTicks()
+    if options.mode == .SoftGpu
+    {
+        let device = try CpuDevice.open({checkShaders: true})
+        let startup = elapsed(start)
+        defer CpuDevice.close(device)
+        try measureDevice(options, device, "softgpu-spirv", startup, source.toSlice())
+        return
+    }
+
+    let validation = Env.variable("SWAG_GPU_VALIDATION") == "1"
+    let device = try VulkanDevice.open({requireHardwareCompute: options.mode == .Gpu, validation: validation})
+    let startup = elapsed(start)
+    defer VulkanDevice.close(device)
+    var backend = "vulkan-other"
+    if device.hasHardwareCompute()
+    {
+        backend = "vulkan-hardware"
+    }
+    else if device.usesSoftwareAdapter()
+    {
+        backend = "vulkan-software"
+    }
+    try measureDevice(options, device, backend, startup, source.toSlice())
+    let stats = device.stats()
+    Console.printf("peak_driver_bytes=% validation=% validation_messages=% state_mismatches=%\n",
+                   stats.peakAllocatedBytes, validation, stats.validationMessages, stats.stateMismatches)
+    Swag.require(stats.validationMessages == 0 and stats.stateMismatches == 0)
+}

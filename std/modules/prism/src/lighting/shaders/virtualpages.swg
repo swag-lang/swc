@@ -119,10 +119,10 @@ private func isInWindow(local: S32x2)->bool
 }
 
 // Clears words of the state or of the marks.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func clearPages(push: VirtualPagesPush)
 {
-    let word = Swag.Gpu.globalInvocationId().x
+    let word = Swag.Shader.globalInvocationId().x
     if word < push.wordCount
     {
         writableAt!{u32}(push.state)[push.firstWord + word] = 0
@@ -135,12 +135,12 @@ func clearPages(push: VirtualPagesPush)
 // A drawn page that an invalidated rectangle holds is to draw again, with its static depths, but it serves the frames until a slot
 // draws it, so that its pixels never fall to a coarser level and back. When only the moving casters invalidated it, it keeps its static
 // depths, and its next drawing starts from them.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func updatePages(push: VirtualPagesPush)
 {
     let state    = push.pages()
     let input    = push.input()
-    let physical = Swag.Gpu.globalInvocationId().x
+    let physical = Swag.Shader.globalInvocationId().x
     if physical >= input.pages
     {
         return
@@ -178,7 +178,7 @@ func updatePages(push: VirtualPagesPush)
         deref entry = held & ~(PageDrawn | PageStatic | PageRedraw)
         if held & PageDrawn != 0
         {
-            discard Swag.Gpu.atomicAdd(ref state.counters.invalidated, 1)
+            discard Swag.Shader.atomicAdd(ref state.counters.invalidated, 1)
         }
 
         return
@@ -205,7 +205,7 @@ func updatePages(push: VirtualPagesPush)
     deref entry = next
     if held & (PageDrawn | PageRedraw) == PageDrawn
     {
-        discard Swag.Gpu.atomicAdd(ref state.counters.invalidated, 1)
+        discard Swag.Shader.atomicAdd(ref state.counters.invalidated, 1)
     }
 }
 
@@ -214,10 +214,10 @@ func updatePages(push: VirtualPagesPush)
 // A drawn page is cached. A page with room and not drawn, or to draw again, goes to the requests of its level, and any other one to its
 // misses. Each page asked for is used by the frame, so no miss takes its room. A late mark asks for its page only where the window of
 // the frame before held it, the light kept its pages, and the state did not start over.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func requestPages(push: VirtualPagesPush)
 {
-    let word = Swag.Gpu.globalInvocationId().x
+    let word = Swag.Shader.globalInvocationId().x
     if word >= VirtualLights * VirtualLightMarks
     {
         return
@@ -259,7 +259,7 @@ func requestPages(push: VirtualPagesPush)
     let casters  = light.groups[level].casters
     let counters = ref state.counters.groups[group]
     var cached, outside, stale, missing: u32
-    discard Swag.Gpu.atomicAdd(ref state.counters.requested, Swag.countOnes(bits))
+    discard Swag.Shader.atomicAdd(ref state.counters.requested, Swag.countOnes(bits))
     while bits != 0
     {
         let local = base + Swag.trailingZeros(bits)
@@ -274,7 +274,7 @@ func requestPages(push: VirtualPagesPush)
                 continue
             }
 
-            let at = Swag.Gpu.atomicAdd(ref counters.misses, 1)
+            let at = Swag.Shader.atomicAdd(ref counters.misses, 1)
             if at < VirtualPool
             {
                 state.misses[group][at] = local
@@ -293,7 +293,7 @@ func requestPages(push: VirtualPagesPush)
 
         // A stale depth that still serves counts, even when the list of the group is full.
         stale += entry & PageDrawn != 0 ? 1_u32 : 0
-        let at = Swag.Gpu.atomicAdd(ref counters.requests, 1)
+        let at = Swag.Shader.atomicAdd(ref counters.requests, 1)
         if at < VirtualPool
         {
             state.requests[group][at] = physical
@@ -308,23 +308,23 @@ func requestPages(push: VirtualPagesPush)
 
     if outside != 0
     {
-        discard Swag.Gpu.atomicOr(ref state.counters.outside, 1_u32 << group)
-        discard Swag.Gpu.atomicAdd(ref counters.waiting, outside)
+        discard Swag.Shader.atomicOr(ref state.counters.outside, 1_u32 << group)
+        discard Swag.Shader.atomicAdd(ref counters.waiting, outside)
     }
 
     if cached != 0
     {
-        discard Swag.Gpu.atomicAdd(ref state.counters.cached, cached)
+        discard Swag.Shader.atomicAdd(ref state.counters.cached, cached)
     }
 
     if stale != 0
     {
-        discard Swag.Gpu.atomicAdd(ref state.counters.stale, stale)
+        discard Swag.Shader.atomicAdd(ref state.counters.stale, stale)
     }
 
     if missing != 0
     {
-        discard Swag.Gpu.atomicAdd(ref counters.filled, missing)
+        discard Swag.Shader.atomicAdd(ref counters.filled, missing)
     }
 }
 
@@ -343,16 +343,16 @@ private func groupAt(order: u32)->u32 => (order & 1) * VirtualLevels + (VirtualL
 // Returns the inclusive sum of a value over the invocations up to this one.
 private func sumUpTo(value: u32)->u32
 {
-    let thread = Swag.Gpu.localInvocationId().x
+    let thread = Swag.Shader.localInvocationId().x
     Sums[thread] = value
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     var offset = 1_u32
     while offset < AllocationGroup
     {
         let add = thread >= offset ? Sums[thread - offset] : 0
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
         Sums[thread] += add
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
         offset <<= 1
     }
 
@@ -403,7 +403,7 @@ private impl VirtualState
     // Lists the victims, bucket by bucket, those of a bucket in the order of the pages, until `misses` of them, and returns their number.
     mtd listVictims(pages, serial, misses: u32)->u32
     {
-        let thread = Swag.Gpu.localInvocationId().x
+        let thread = Swag.Shader.localInvocationId().x
         let share  = (pages + AllocationGroup - 1) / AllocationGroup
         let begin  = Swag.min(thread * share, pages)
         let end    = Swag.min(begin + share, pages)
@@ -412,7 +412,7 @@ private impl VirtualState
             AgeBuckets = 0
         }
 
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
 
         // The buckets of the pages of this invocation, which it reads once.
         var mine: u32
@@ -424,10 +424,10 @@ private impl VirtualState
                 mine |= bucket < 32 ? 1_u32 << bucket : 0
             }
 
-            discard Swag.Gpu.atomicOr(ref AgeBuckets, mine)
+            discard Swag.Shader.atomicOr(ref AgeBuckets, mine)
         }
 
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
         var available: u32
         var left = AgeBuckets
         while left != 0 and available < misses
@@ -457,7 +457,7 @@ private impl VirtualState
             }
 
             available += Sums[AllocationGroup - 1]
-            Swag.Gpu.workgroupBarrier()
+            Swag.Shader.workgroupBarrier()
         }
 
         return available
@@ -467,7 +467,7 @@ private impl VirtualState
     mtd placeMisses(input: *const VirtualFrame, available, misses: u32)
     {
         var order = 0_u32
-        var index = Swag.Gpu.localInvocationId().x
+        var index = Swag.Shader.localInvocationId().x
         while index < misses
         {
             while FirstMiss[order + 1] <= index
@@ -481,8 +481,8 @@ private impl VirtualState
             let counters = ref .counters.groups[group]
             if index >= available
             {
-                discard Swag.Gpu.atomicAdd(ref .counters.unplaced, 1)
-                discard Swag.Gpu.atomicAdd(ref counters.waiting, 1)
+                discard Swag.Shader.atomicAdd(ref .counters.unplaced, 1)
+                discard Swag.Shader.atomicAdd(ref counters.waiting, 1)
                 index += AllocationGroup
                 continue
             }
@@ -496,7 +496,7 @@ private impl VirtualState
                 let entry = .entryOf((owner - 1) >> 4, (owner - 1) & 15, placeOf(page.place))
                 if deref entry & PageDrawn != 0
                 {
-                    discard Swag.Gpu.atomicAdd(ref .counters.evicted, 1)
+                    discard Swag.Shader.atomicAdd(ref .counters.evicted, 1)
                 }
 
                 deref entry = 0
@@ -504,8 +504,8 @@ private impl VirtualState
 
             deref page = {1 + light * VirtualLevels + level, [place.x, place.y], input.serial}
             deref .entryOf(light, level, place) = physical + 1
-            discard Swag.Gpu.atomicAdd(ref counters.misses, MinusOne)
-            let request = Swag.Gpu.atomicAdd(ref counters.requests, 1)
+            discard Swag.Shader.atomicAdd(ref counters.misses, MinusOne)
+            let request = Swag.Shader.atomicAdd(ref counters.requests, 1)
             if request < VirtualPool
             {
                 .requests[group][request] = physical
@@ -532,8 +532,8 @@ private impl VirtualState
 
         if not range.casters.holds(place)
         {
-            discard Swag.Gpu.atomicOr(ref .counters.outside, 1_u32 << group)
-            discard Swag.Gpu.atomicAdd(ref counters.waiting, 1)
+            discard Swag.Shader.atomicOr(ref .counters.outside, 1_u32 << group)
+            discard Swag.Shader.atomicAdd(ref counters.waiting, 1)
             return
         }
 
@@ -543,8 +543,8 @@ private impl VirtualState
         var kind      = 0_u32
         if isKept
         {
-            discard Swag.Gpu.atomicAdd(ref counters.held, 1)
-            let moving = Swag.Gpu.atomicAdd(ref counters.moving, 1)
+            discard Swag.Shader.atomicAdd(ref counters.held, 1)
+            let moving = Swag.Shader.atomicAdd(ref counters.moving, 1)
             if moving < range.moving
             {
                 slot = range.firstMoving + moving
@@ -554,7 +554,7 @@ private impl VirtualState
 
         if slot == NoDraw
         {
-            let rank = Swag.Gpu.atomicAdd(ref counters.filled, 1)
+            let rank = Swag.Shader.atomicAdd(ref counters.filled, 1)
             if rank < range.count
             {
                 slot = range.first + rank
@@ -565,11 +565,11 @@ private impl VirtualState
         {
             if isKept
             {
-                discard Swag.Gpu.atomicAdd(ref counters.movingWaiting, 1)
+                discard Swag.Shader.atomicAdd(ref counters.movingWaiting, 1)
             }
             else
             {
-                discard Swag.Gpu.atomicAdd(ref counters.waiting, 1)
+                discard Swag.Shader.atomicAdd(ref counters.waiting, 1)
             }
 
             return
@@ -578,7 +578,7 @@ private impl VirtualState
         .slots[slot] = {physical + 1, group | kind | (redraws ? RedrawnSlot : 0), [place.x, place.y]}
         if held & PageDrawn != 0
         {
-            discard Swag.Gpu.atomicAdd(ref .counters.stale, MinusOne)
+            discard Swag.Shader.atomicAdd(ref .counters.stale, MinusOne)
         }
 
         var next = (held | PageDrawn) & ~PageRedraw
@@ -588,10 +588,10 @@ private impl VirtualState
         }
 
         deref entry = next
-        discard Swag.Gpu.atomicAdd(ref .counters.drawn, 1)
+        discard Swag.Shader.atomicAdd(ref .counters.drawn, 1)
         if redraws
         {
-            discard Swag.Gpu.atomicAdd(ref .counters.redrawn, 1)
+            discard Swag.Shader.atomicAdd(ref .counters.redrawn, 1)
         }
     }
 }
@@ -602,20 +602,20 @@ private impl VirtualState
 // frame reads. A request past the slots of its level, or out of the rectangle of its casters, waits for a later frame. While the pages
 // keep their still casters apart, a page whose static depths are in the static pool takes a moving slot of its level, or else a full
 // one, and a page drawn in a full slot gets its static depths.
-#[Swag.Shader(.Compute), Swag.Workgroup(256)]
+#[Swag.Shader.Compute(256)]
 func allocatePages(push: VirtualPagesPush)
 {
     let state  = push.pages()
     let input  = push.input()
-    let thread = Swag.Gpu.localInvocationId().x
+    let thread = Swag.Shader.localInvocationId().x
     state.slots[thread] = {}
     if thread == 0
     {
         state.admitMisses(input)
     }
 
-    Swag.Gpu.memoryBarrier(.Buffer | .Workgroup)
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.memoryBarrier(.Buffer | .Workgroup)
+    Swag.Shader.workgroupBarrier()
 
     // A frame that can draw no new page lists no victim.
     let misses    = FirstMiss[VirtualGroups]
@@ -625,11 +625,11 @@ func allocatePages(push: VirtualPagesPush)
         state.counters.available = available
     }
 
-    Swag.Gpu.memoryBarrier(.Buffer | .Workgroup)
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.memoryBarrier(.Buffer | .Workgroup)
+    Swag.Shader.workgroupBarrier()
     state.placeMisses(input, available, misses)
-    Swag.Gpu.memoryBarrier(.Buffer | .Workgroup)
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.memoryBarrier(.Buffer | .Workgroup)
+    Swag.Shader.workgroupBarrier()
 
     // The holes come before the stale depths. Both phases give each request to the same invocation. A page that the first one draws is no
     // longer to draw again, so it cannot take two slots.
@@ -646,8 +646,8 @@ func allocatePages(push: VirtualPagesPush)
             }
         }
 
-        Swag.Gpu.memoryBarrier(.Buffer | .Workgroup)
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.memoryBarrier(.Buffer | .Workgroup)
+        Swag.Shader.workgroupBarrier()
     }
 
     var resident: u32
@@ -666,7 +666,7 @@ func allocatePages(push: VirtualPagesPush)
 
     if resident != 0
     {
-        discard Swag.Gpu.atomicAdd(ref state.counters.resident, resident)
+        discard Swag.Shader.atomicAdd(ref state.counters.resident, resident)
     }
 }
 
@@ -674,14 +674,14 @@ func allocatePages(push: VirtualPagesPush)
 // inverse of this transform, or with one that leaves every caster out.
 //
 // With two templates, it also writes the record of the slot for the second filter pool, `VirtualSlots` records further.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func fillSlots(push: VirtualPagesPush)
 {
     let input     = push.input()
     let words     = bufferAt!{u32}(push.frame)
     let records   = writableAt!{u32}(push.output)
-    let slot      = Swag.Gpu.workgroupId().x
-    let thread    = Swag.Gpu.localInvocationId().x
+    let slot      = Swag.Shader.workgroupId().x
+    let thread    = Swag.Shader.localInvocationId().x
     let templates = Swag.max(input.templates, 1)
     for i in templates
     {
@@ -901,7 +901,7 @@ private impl VirtualCullPush
     {
         if count != 0
         {
-            discard Swag.Gpu.atomicAdd(ref .pages().counters.casterDraws, count)
+            discard Swag.Shader.atomicAdd(ref .pages().counters.casterDraws, count)
         }
     }
 
@@ -909,7 +909,7 @@ private impl VirtualCullPush
     {
         if count != 0
         {
-            discard Swag.Gpu.atomicAdd(ref .pages().counters.viewDraws, count)
+            discard Swag.Shader.atomicAdd(ref .pages().counters.viewDraws, count)
         }
     }
 
@@ -918,7 +918,7 @@ private impl VirtualCullPush
     {
         let words = bufferAt!{u32}(.table)
         let base  = .header().templates
-        var index = Swag.Gpu.localInvocationId().x
+        var index = Swag.Shader.localInvocationId().x
         var kept: u32
         if index == 0
         {
@@ -957,7 +957,7 @@ private impl VirtualCullPush
         let culled  = bufferAt!{u32}(.culled)
         let draws   = writableAt!{u32}(.draws)
         let written = casters.output + (casters.keyCount + casters.filterCount) * 5
-        var bucket  = Swag.Gpu.localInvocationId().x
+        var bucket  = Swag.Shader.localInvocationId().x
         while bucket < table.buckets
         {
             let target = recordTo!{IndexedDraw}(draws, written + bucket * 5)
@@ -983,10 +983,10 @@ private impl VirtualCullPush
                 }
             }
 
-            let first = kept != 0 ? Swag.Gpu.atomicAdd(ref .pages().counters.poolUsed, kept) : 0
+            let first = kept != 0 ? Swag.Shader.atomicAdd(ref .pages().counters.poolUsed, kept) : 0
             if first > table.poolSize or kept > table.poolSize - first
             {
-                discard Swag.Gpu.atomicOr(ref IsShort, 1)
+                discard Swag.Shader.atomicOr(ref IsShort, 1)
                 kept = 0
             }
 
@@ -1086,7 +1086,7 @@ private impl VirtualCullPush
         let output  = .castersOf(first).output
         let stride  = span > 1 ? .castersOf(first + 1).output - output : 0
         let before  = casters.keyCount + casters.filterCount + table.buckets
-        var index   = Swag.Gpu.localInvocationId().x + (slot - first) * CullGroup
+        var index   = Swag.Shader.localInvocationId().x + (slot - first) * CullGroup
         var seen, kept: u32
         while index < casters.runCount
         {
@@ -1193,7 +1193,7 @@ private impl VirtualCullPush
         let cut    = bufferAt!{u32}(.cut)
         let draws  = writableAt!{u32}(.draws)
         let state  = .pages()
-        let thread = Swag.Gpu.localInvocationId().x
+        let thread = Swag.Shader.localInvocationId().x
         let job    = deref recordAt!{BinJob}(words, .header().jobs + index * cast(u32, #sizeof(BinJob) / 4))
         let count  = Swag.min(cut[job.count], job.capacity)
         var i      = thread
@@ -1207,7 +1207,7 @@ private impl VirtualCullPush
             i         += CullGroup
         }
 
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
         var filled: u32
         while filled < job.slotCount and Pages[filled] == 0
         {
@@ -1229,7 +1229,7 @@ private impl VirtualCullPush
                     }
 
                     // The vertex stage still finds the instance and the offset of the caster by the first instance of the draw.
-                    let rank = Swag.Gpu.atomicAdd(ref Kept[slot], 1)
+                    let rank = Swag.Shader.atomicAdd(ref Kept[slot], 1)
                     let list = Bins[slot] + 4
                     if job.chunk == NoDraw
                     {
@@ -1245,7 +1245,7 @@ private impl VirtualCullPush
             }
         }
 
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
         i = thread
         while i < job.slotCount
         {
@@ -1268,10 +1268,10 @@ private impl VirtualCullPush
 // An empty slot draws nothing. The slots of a level share the casters of a view, and the moving casters of a slot are drawn over the
 // static depths of its page. When the pool is too small for the instances of a slot, its page stays undrawn, so that a later frame draws
 // it with a larger pool.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func cullSlots(push: VirtualCullPush)
 {
-    let slot  = Swag.Gpu.workgroupId().x
+    let slot  = Swag.Shader.workgroupId().x
     let table = push.header()
     if slot >= table.slots
     {
@@ -1280,7 +1280,7 @@ func cullSlots(push: VirtualCullPush)
     }
 
     let state    = push.pages()
-    let isFirst  = Swag.Gpu.localInvocationId().x == 0
+    let isFirst  = Swag.Shader.localInvocationId().x == 0
     let casters  = push.castersOf(slot)
     let isFilled = push.hasPage(slot)
     let axes     = push.axesOf(slot)
@@ -1292,13 +1292,13 @@ func cullSlots(push: VirtualCullPush)
         IsShort = 0
         if isFilled
         {
-            discard Swag.Gpu.atomicAdd(ref state.counters.drawingSlots, 1)
+            discard Swag.Shader.atomicAdd(ref state.counters.drawingSlots, 1)
         }
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     push.cullBuckets(casters, ref axes, isFilled)
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     push.shareRuns(slot, casters)
     if IsShort != 0 and isFirst
     {
@@ -1306,13 +1306,13 @@ func cullSlots(push: VirtualCullPush)
         let group = drawn.group & ~(MovingSlot | RedrawnSlot)
         let entry = state.entryOf(group / VirtualLevels, group % VirtualLevels, placeOf(drawn.place))
         deref entry = deref entry & ~(PageDrawn | PageStatic | PageRedraw)
-        discard Swag.Gpu.atomicAdd(ref state.counters.drawn, MinusOne)
+        discard Swag.Shader.atomicAdd(ref state.counters.drawn, MinusOne)
         if drawn.group & RedrawnSlot != 0
         {
-            discard Swag.Gpu.atomicAdd(ref state.counters.redrawn, MinusOne)
+            discard Swag.Shader.atomicAdd(ref state.counters.redrawn, MinusOne)
         }
 
-        discard Swag.Gpu.atomicAdd(ref state.counters.short, 1)
+        discard Swag.Shader.atomicAdd(ref state.counters.short, 1)
     }
 }
 
@@ -1320,11 +1320,11 @@ func cullSlots(push: VirtualCullPush)
 //
 // The table of a level has 16 bits for each page of its window: the physical page plus one when it is drawn, or zero. Each invocation
 // writes a texel of eight entries.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func writePageTables(push: VirtualPagesPush)
 {
     const Texels = VirtualLevelPages / 8
-    let index  = Swag.Gpu.globalInvocationId().x
+    let index  = Swag.Shader.globalInvocationId().x
     let texel  = index % Texels
     let level  = index / Texels % VirtualLevels
     let light  = index / (Texels * VirtualLevels)

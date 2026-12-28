@@ -349,7 +349,7 @@ impl ProbeField
         let p     = (position - origin) / pitch
         let id    = cast #bit (U32x3, origin)
         let mixed = (id.x * #wrap 1664525) ^ (id.y * #wrap 1013904223) ^ (id.z * #wrap 2246822519)
-        let bin   = cast #bit (u32, cast(s32, Swag.Gpu.roundEven(Swag.vecDot(p, normal) * 32)))
+        let bin   = cast #bit (u32, cast(s32, Swag.Shader.roundEven(Swag.vecDot(p, normal) * 32)))
         let plane = bin * #wrap 7 + #wrap axis * 2 + #wrap (side < 0 ? 1_u32 : 0_u32)
         let at    = axis == 0 ? p.yz : axis == 1 ? p.xz : p.xy
         return {at * 2, plane ^ cast #bit (u32, pitch) ^ mixed}
@@ -452,8 +452,8 @@ impl ProbeField
     {
         func pair(a, b: u32)->F32x4
         {
-            let low  = Swag.Gpu.unpackHalf2x16(a)
-            let high = Swag.Gpu.unpackHalf2x16(b)
+            let low  = Swag.Shader.unpackHalf2x16(a)
+            let high = Swag.Shader.unpackHalf2x16(b)
             return [low.x, low.y, high.x, high.y]
         }
 

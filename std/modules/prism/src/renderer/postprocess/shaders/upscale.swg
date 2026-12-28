@@ -75,10 +75,10 @@ private func spatialWeights(place: f32)->F32x4
 }
 
 // Brings one frame to the size of the output.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func upscaleFrame(push: UpscalePush)
 {
-    let id = Swag.Gpu.globalInvocationId().xy
+    let id = Swag.Shader.globalInvocationId().xy
     let size: U32x2 = [push.width, push.height]
     if Swag.vecAny(id >= size)
     {
@@ -103,7 +103,7 @@ func upscaleFrame(push: UpscalePush)
     if Swag.vecAll(low == high)
     {
         // The other taps cannot change a texel whose bounds meet.
-        Swag.Gpu.store(output, p, low)
+        Swag.Shader.store(output, p, low)
         return
     }
 
@@ -114,7 +114,7 @@ func upscaleFrame(push: UpscalePush)
     sum += (color.fetch([x.x, y.y]) * wx.x + a * wx.y + b * wx.z + color.fetch([x.w, y.y]) * wx.w) * wy.y
     sum += (color.fetch([x.x, y.z]) * wx.x + c * wx.y + d * wx.z + color.fetch([x.w, y.z]) * wx.w) * wy.z
     sum += (color.fetch([x.x, y.w]) * wx.x + color.fetch([x.y, y.w]) * wx.y + color.fetch([x.z, y.w]) * wx.z + color.fetch([x.w, y.w]) * wx.w) * wy.w
-    Swag.Gpu.store(output, p, clamp(sum, low, high))
+    Swag.Shader.store(output, p, clamp(sum, low, high))
 }
 
 private func splat4s(x: s32)->S32x4 => [x, x, x, x]
@@ -262,7 +262,7 @@ impl UpscalePush
     // frame can miss, keep their history. Only the texels beside a nearer surface search their neighborhood.
     private mtd const isUncovered(view: *const ScreenView, center: S32x2, depth: f32, uv: F32x2, expected: f32)->bool
     {
-        let stored = Swag.Gpu.gather(.previousDepth.texture(), view.nearest().sampler(), uv)
+        let stored = Swag.Shader.gather(.previousDepth.texture(), view.nearest().sampler(), uv)
         if Swag.vecAll(stored >= expected * (1 - .depthTolerance))
         {
             return false
@@ -340,7 +340,7 @@ impl UpscalePush
         {
             let half      = 0.5 / cast(F32x2, .previousDepth.extent())
             let raster    = clamp(m.previous + 0.5 * view.jitter.zw, half, 1 - half)
-            let depths    = Swag.Gpu.gather(.previousDepth.texture(), view.nearest().sampler(), raster)
+            let depths    = Swag.Shader.gather(.previousDepth.texture(), view.nearest().sampler(), raster)
             let tolerance = depth >= 1 ? 1e-6_f32 : .depthTolerance
             return Swag.vecAny(depths >= m.depth * (1 - tolerance)) ? 1.0_f32 : 0.0_f32
         }
@@ -360,10 +360,10 @@ impl UpscalePush
 }
 
 // Brings a frame to the size of the output with the samples of the frames before.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func upscaleTemporal(push: UpscalePush)
 {
-    let id = Swag.Gpu.globalInvocationId().xy
+    let id = Swag.Shader.globalInvocationId().xy
     let wide: U32x2 = [push.width, push.height]
     if Swag.vecAny(id >= wide)
     {
@@ -620,6 +620,6 @@ func upscaleTemporal(push: UpscalePush)
 
     // Leave four stops above, and keep the interpolation linear, by the lifetime.
     let packed = lifetime > 0 ? Swag.min(lifetime * (lockedAt / 16), 65504) : 0.0_f32
-    Swag.Gpu.store(push.destination.image(), p, Swag.min(result, 65504))
-    Swag.Gpu.store(push.weightDestination.image(), p, [weight, lifetime, packed, reactive])
+    Swag.Shader.store(push.destination.image(), p, Swag.min(result, 65504))
+    Swag.Shader.store(push.weightDestination.image(), p, [weight, lifetime, packed, reactive])
 }

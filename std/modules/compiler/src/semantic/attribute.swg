@@ -242,12 +242,6 @@ const KnownAttributes: [?] KnownAttribute =
         {"StrictSafety", .File, .Flag, .StrictSafety},
         {"NeverLocks", .File, .Flag, .NeverLocks},
         {"EndsGroup", .Function, .None},
-        {"Shader", .Function, .None},
-        {"Workgroup", .Function, .None},
-        {"ShaderField", .Field, .None},
-        {"StageInput", .Parameter, .None},
-        {"Specialize", .Parameter, .None},
-        {"EarlyDepthTest", .Function, .None},
         {"Trusted", .Function | .Block, .Text},
         {"NeedsTrust", .Function, .Text},
         {"PrintMicro", .Function | .Struct | .File, .Text},
@@ -415,6 +409,19 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
 
     if known == null
     {
+        if isBuiltin and (text == "Shader" or text == "ShaderField" or text == "Workgroup" or text == "StageInput" or text == "EarlyDepthTest" or text == "Specialize")
+        {
+            var member = text
+            if text == "Shader" or text == "ShaderField"
+            {
+                member = list.count != 0 ? program.tokenText(unit, lastToken(program, unit, list[0])) : text == "Shader" ? "Compute" : "Smooth"
+            }
+
+            let replacement = text == "Workgroup" ? String.from("the group dimensions on the stage, as in Swag.Shader.Compute(8, 8)") : Format.toString("Swag.Shader.%", member)
+            program.report(unit, .SemaErrShaderAttributeMoved, name, {"sym", full}, {"what", replacement})
+            return
+        }
+
         if isBuiltin
         {
             program.report(unit, .SemaErrUnknownSymbol, name, {"what", "namespace"}, {"type", "Swag"}, {"sym", text})
@@ -722,7 +729,7 @@ func nameOfTarget(target: AttributeTarget)->string
 }
 
 // Returns the last token of a name such as `Swag.SafetyWhat.Overflow`.
-private func lastToken(program: *const Program, unit: u32, node: NodeId)->TokenId
+func lastToken(program: *const Program, unit: u32, node: NodeId)->TokenId
 {
     let tree = program.treeOf(unit)
     switch tree.kindOf(node)

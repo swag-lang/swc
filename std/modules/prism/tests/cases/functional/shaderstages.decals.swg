@@ -7,11 +7,11 @@ struct DecalCandidatesPush
     decals, points, output: u32
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(16)]
+#[Swag.Shader.Compute(16)]
 func countDecalCandidates(push: DecalCandidatesPush)
 {
     using Shading
-    let index = Swag.Gpu.globalInvocationId().x
+    let index = Swag.Shader.globalInvocationId().x
     let place = bufferAt!{F32x4}(push.points)[index].xyz
     let range = decalCandidates(bufferAt!{F32x4}(push.decals), place)
     writableAt!{u32}(push.output)[index] = range.y - range.x
@@ -73,7 +73,7 @@ func countDecalCandidates(push: DecalCandidatesPush)
         trial.add(device.contents[renderer.decalGrid.buffer.id - 1].toSlice())
         trial.add(points)
         trial.addEmpty(samples.count * #sizeof(u32))
-        trial.run!{DecalCandidatesPush}({compute: Swag.shaderOf(countDecalCandidates)}, {}, func(push: *DecalCandidatesPush, tables: [..] const u32)
+        trial.run!{DecalCandidatesPush}({compute: Swag.Shader.of!{DecalCandidatesPush, .Compute}(countDecalCandidates)}, {}, func(push: *DecalCandidatesPush, tables: [..] const u32)
         {
             push.decals = tables[0]
             push.points = tables[1]

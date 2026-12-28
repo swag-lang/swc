@@ -22,10 +22,10 @@ struct TracedOcclusionPush
 // Unlike the horizon search it sees occluders hidden behind the visible surfaces and outside the screen. An occluder fades out
 // over the last part of the radius, as those of the horizon search do. The image is the same: the first moment of the open
 // directions, in world space, then the visibility, for the temporal filter.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func traceOcclusion!{Mode: TraceMode}(push: TracedOcclusionPush)
 {
-    let cell = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    let cell = cast(S32x2, Swag.Shader.globalInvocationId().xy)
     if Swag.vecAny(cast(U32x2, cell) >= cast(U32x2, [push.size & 0xFFFF, push.size >> 16]))
     {
         return
@@ -40,7 +40,7 @@ func traceOcclusion!{Mode: TraceMode}(push: TracedOcclusionPush)
     let destination = push.destination.image()
     if depth >= 1
     {
-        Swag.Gpu.store(destination, cell, [0, 0, 0, 1])
+        Swag.Shader.store(destination, cell, [0, 0, 0, 1])
         return
     }
 
@@ -62,5 +62,5 @@ func traceOcclusion!{Mode: TraceMode}(push: TracedOcclusionPush)
     }
 
     let share = 1 / cast(f32, rays)
-    Swag.Gpu.store(destination, cell, [bent.x * share, bent.y * share, bent.z * share, visibility * share])
+    Swag.Shader.store(destination, cell, [bent.x * share, bent.y * share, bent.z * share, visibility * share])
 }

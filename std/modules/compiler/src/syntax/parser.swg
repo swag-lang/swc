@@ -2438,7 +2438,7 @@ private impl SyntaxParser
 
         switch intrinsic
         {
-        case .KindOf, .MakeAny, .MakeSlice, .MakeString, .MakeInterface, .TableOf, .ShaderOf:
+        case .KindOf, .MakeAny, .MakeSlice, .MakeString, .MakeInterface, .TableOf, .ShaderOf, .ShaderLink:
             return .add(.IntrinsicCall, name, cast(u32, intrinsic), list)
 
         case .Init:
@@ -2522,12 +2522,20 @@ private impl SyntaxParser
 
     // Returns whether the current `|` closes a capture list rather than being an operator.
     //
-    // A parameter list follows it, and then what only a function can have.
+    // A parallel loop can name its index here. A closure has a parameter list instead.
     mtd const isCaptureEnd()->bool
     {
-        if (.context & .Capture) == .Zero or
-           not .sameDepth(ref .captureStop) or
-           not .nextIs(.SymLeftParen)
+        if (.context & .Capture) == .Zero or not .sameDepth(ref .captureStop)
+        {
+            return false
+        }
+
+        if (.nextIs(.Identifier) or .nextIs(.KwdUnnamed)) and .index + 2 <= .last and .kindAt(.index + 2) == .KwdIn
+        {
+            return true
+        }
+
+        if not .nextIs(.SymLeftParen)
         {
             return false
         }
@@ -5234,6 +5242,8 @@ private impl SyntaxParser
     {
         let token    = .consume()
         let forToken = .expectToken(.KwdFor, .ParserErrExpectedTokenBefore)
+        let forceCpu = .accept(.CompilerCpu)
+        let forceGpu = not forceCpu and .accept(.CompilerGpu)
         var captures = 0_u32
         if .kind == .SymPipe
         {
@@ -5262,6 +5272,15 @@ private impl SyntaxParser
         let body = .parseControlBlock()
 
         var flags = fallible ? NodeFlag.ParallelFallible : 0_u8
+        if forceCpu
+        {
+            flags |= NodeFlag.ParallelCpu
+        }
+        else if forceGpu
+        {
+            flags |= NodeFlag.ParallelGpu
+        }
+
         var low: NodeId
         var high  = range
         if range != 0 and .tree.nodes[range].kind == .RangeExpr

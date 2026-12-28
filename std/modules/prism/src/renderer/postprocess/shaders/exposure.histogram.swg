@@ -47,7 +47,7 @@ private func countTexel(push: *const HistogramPush, texel: S32x2, partition: u32
     }
 
     let sample = exposureSample(push, texel, Swag.vecDot(fetchTexel(push.tables.y, texel).xyz, Luminance))
-    discard Swag.Gpu.atomicAdd(ref Counts[sample.bin * PartitionCount + partition], sample.weight)
+    discard Swag.Shader.atomicAdd(ref Counts[sample.bin * PartitionCount + partition], sample.weight)
 }
 
 // Counts the texels of the half-resolution post source by log2 luminance into the 64 bins of the exposure histogram: bin
@@ -55,25 +55,25 @@ private func countTexel(push: *const HistogramPush, texel: S32x2, partition: u32
 //
 // Center and highlight weights use fixed-point counts. Each workgroup counts in shared memory first, then adds its counts
 // to the buffer. Each invocation visits one texel in each quadrant of a 16 by 16 tile.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func countExposure(push: HistogramPush)
 {
-    let local     = Swag.Gpu.localInvocationIndex()
+    let local     = Swag.Shader.localInvocationIndex()
     let partition = local % PartitionCount
     for i in PartitionCount
     {
         Counts[local + i * BinCount] = 0
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
 
-    let texel = cast(S32x2, Swag.Gpu.workgroupId().xy) * 16 + cast(S32x2, Swag.Gpu.localInvocationId().xy)
+    let texel = cast(S32x2, Swag.Shader.workgroupId().xy) * 16 + cast(S32x2, Swag.Shader.localInvocationId().xy)
     countTexel(ref push, texel, partition)
     countTexel(ref push, texel + cast(S32x2, [8, 0]), partition)
     countTexel(ref push, texel + cast(S32x2, [0, 8]), partition)
     countTexel(ref push, texel + cast(S32x2, [8, 8]), partition)
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
 
     var count = 0_u32
     for i in PartitionCount
@@ -83,6 +83,6 @@ func countExposure(push: HistogramPush)
 
     if count != 0
     {
-        discard Swag.Gpu.atomicAdd(ref writableAt!{u32}(push.tables.x)[local], count)
+        discard Swag.Shader.atomicAdd(ref writableAt!{u32}(push.tables.x)[local], count)
     }
 }

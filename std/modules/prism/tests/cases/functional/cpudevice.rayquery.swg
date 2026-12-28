@@ -13,20 +13,20 @@ const TraceSource = """
         slot:    u32
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+    #[Swag.Shader.Compute(4)]
     func traceCells(push: TracePush)
     {
-        let index = Swag.Gpu.globalInvocationId().x
-        var query: Swag.Gpu.RayQuery
-        Swag.Gpu.startRay(ref query, push.address, .None, 0xFF, [cast(f32, index) + 0.25, 0.25, -1], 0, [0, 0, 1], 100)
-        while Swag.Gpu.nextCandidate(ref query)
+        let index = Swag.Shader.globalInvocationId().x
+        var query: Swag.Shader.RayQuery
+        Swag.Shader.startRay(ref query, push.address, .None, 0xFF, [cast(f32, index) + 0.25, 0.25, -1], 0, [0, 0, 1], 100)
+        while Swag.Shader.nextCandidate(ref query)
         {
         }
 
         var hit: F32x2 = [-1, -1]
-        if Swag.Gpu.hitKind(ref query, .Committed) != .None
+        if Swag.Shader.hitKind(ref query, .Committed) != .None
         {
-            hit = [Swag.Gpu.hitDistance(ref query, .Committed), cast(f32, Swag.Gpu.hitCustomIndex(ref query, .Committed))]
+            hit = [Swag.Shader.hitDistance(ref query, .Committed), cast(f32, Swag.Shader.hitCustomIndex(ref query, .Committed))]
         }
 
         writableAt!{F32x2}(push.slot)[index] = hit

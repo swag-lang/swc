@@ -7,7 +7,7 @@ alias F32x4 = #simd [4] f32
 
 struct ScreenVertex
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
 }
 
@@ -16,14 +16,14 @@ struct IdCorner
     position: F32x2
 }
 
-#[Swag.Shader(.Vertex)]
-func placeId(#[Swag.StageInput] corner: IdCorner)->ScreenVertex
+#[Swag.Shader.Vertex]
+func placeId(#[Swag.Shader.StageInput] corner: IdCorner)->ScreenVertex
 {
-    return {[corner.position.x + cast(f32, Swag.Gpu.instanceIndex()), corner.position.y, 0, 1]}
+    return {[corner.position.x + cast(f32, Swag.Shader.instanceIndex()), corner.position.y, 0, 1]}
 }
 
-#[Swag.Shader(.Fragment)]
-func paintId()->F32x4 => [cast(f32, Swag.Gpu.primitiveIndex() + 1) / 255, 0, 0, 1]
+#[Swag.Shader.Fragment]
+func paintId()->F32x4 => [cast(f32, Swag.Shader.primitiveIndex() + 1) / 255, 0, 0, 1]
 
 // On the CPU device, the triangles of every instance of a draw count from zero, whether its rows are shaded by one
 // thread or by several.

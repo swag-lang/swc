@@ -105,7 +105,7 @@ func contactVisibility(frame: *const FrameConstants, light: *const LightRecord, 
         return 1
     }
 
-    let size      = Swag.Gpu.extent(textureAt(traced.x), 0)
+    let size      = Swag.Shader.extent(textureAt(traced.x), 0)
     let pixel     = cast(S32x2, at.xy)
     let tolerance = Swag.max(0.02, depth * 0.02)
     if Swag.vecAll(size == cast(S32x2, frame.viewport.xy))
@@ -142,7 +142,7 @@ func tracedVisibility(map: u32, at: F32x4, depth: f32)->f32
     var error  = Swag.abs(decodeGuideDepth(traced.x) - depth)
     if error >= Swag.max(0.02, depth * 0.02)
     {
-        let last = Swag.Gpu.extent(textureAt(map), 0) - 1
+        let last = Swag.Shader.extent(textureAt(map), 0) - 1
         for y in -1_s32 to 1
         {
             for x in -1_s32 to 1
@@ -175,7 +175,7 @@ func opaqueLight(frame: *const FrameConstants, at: F32x4, place, color: F32x3)->
 }
 
 // Shades an opaque surface, over the depth of the passes before it.
-#[Swag.Shader(.Fragment), Swag.EarlyDepthTest]
+#[Swag.Shader.Fragment, Swag.Shader.EarlyDepthTest]
 func shadeOpaque!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
 {
     let push = ref given
@@ -185,6 +185,6 @@ func shadeOpaque!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, g
     }
 
     let frame = frameAt(push.frame)
-    let at    = Swag.Gpu.fragmentPosition()
+    let at    = Swag.Shader.fragmentPosition()
     return opaqueLight(frame, at, input.place, shadeSurface!{Key, Options}(ref input, push, frame, at).xyz)
 }

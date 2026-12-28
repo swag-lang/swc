@@ -26,7 +26,7 @@ private func atlasUv(data: AtlasData, place: F32x2)->F32x2
 
 func sampleAtlasRect(texture, sampler, buffer, index: u32, mapping: F32x2)->F32x4
 {
-    let rects = Swag.Gpu.readBuffer!{AtlasData}(DescriptorSet, BufferBinding, buffer)
+    let rects = Swag.Shader.readBuffer!{AtlasData}(DescriptorSet, BufferBinding, buffer)
     let data  = rects[index]
     let low   = data.bounds.xy
     let high  = data.bounds.zw
@@ -53,7 +53,7 @@ func sampleAtlasRect(texture, sampler, buffer, index: u32, mapping: F32x2)->F32x
     const DerivativeFloor: F32x2 = [0.0001, 0.0001]
     let first  = Swag.min(Swag.max(Swag.floor(point), low), high)
     let last   = Swag.min(Swag.max(first + 1, low), high)
-    let width  = Swag.min(Swag.max(Swag.Gpu.fwidth(point), DerivativeFloor), One)
+    let width  = Swag.min(Swag.max(Swag.Shader.fwidth(point), DerivativeFloor), One)
     let weight = Swag.min(Swag.max((point - first - 0.5) / width + 0.5, Zero), One)
     let a      = sampleTexture(texture, sampler, atlasUv(data, first))
     let b      = sampleTexture(texture, sampler, atlasUv(data, [last.x, first.y]))

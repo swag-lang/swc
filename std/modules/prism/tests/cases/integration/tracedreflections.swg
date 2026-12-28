@@ -23,12 +23,12 @@ using Core, Core.Math
             params: U32x4
         }
 
-        #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+        #[Swag.Shader.Compute(4)]
         func readRows(push: RowPush)
         {
             const Rows: [2] [4] u32 = [[0, 3, 7, 14], [15, 16, 31, 34]]
-            let lane = Swag.Gpu.localInvocationId().x
-            Swag.Gpu.store(imageAt!{.Rgba32F}(push.tables.x), [cast(s32, lane), 0], push.scene.vertexRow(Rows[push.tables.y][lane]))
+            let lane = Swag.Shader.localInvocationId().x
+            Swag.Shader.store(imageAt!{.Rgba32F}(push.tables.x), [cast(s32, lane), 0], push.scene.vertexRow(Rows[push.tables.y][lane]))
         }
 
         """, files: [SwagScreenSpace, RayScene.SwagRays])

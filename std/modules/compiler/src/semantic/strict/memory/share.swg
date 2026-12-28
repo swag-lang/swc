@@ -18,8 +18,9 @@ impl MemoryChecker
     private mtd addLaterEnds()
     {
         .laterObjects.clear()
-        let program = unwrap .program
-        let enders  = .signatures!.viewEnders()
+        let program    = unwrap .program
+        let signatures = unwrap .signatures
+        let enders     = signatures.viewEnders()
         if enders.count == 0
         {
             return
@@ -57,7 +58,7 @@ impl MemoryChecker
                 }
 
                 let info = ref program.functions[ender]
-                for ref clause in .signatures.of(ender).clauses where clause.kind == .Ends
+                for ref clause in signatures.of(ender).clauses where clause.kind == .Ends
                 {
                     for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
                     {

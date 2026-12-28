@@ -568,17 +568,17 @@ func fold(flat: bool)->Prism.Scene
             params: U32x4
         }
 
-        #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+        #[Swag.Shader.Compute(4)]
         func traceNormals(push: NormalPush)
         {
-            let lane = Swag.Gpu.localInvocationId().x
+            let lane = Swag.Shader.localInvocationId().x
             let origin:    F32x3 = [(lane & 1) == 0 ? -0.5_f32 : 0.5, 0.2, 1]
             let direction: F32x3 = [0, 0, -1]
             var frame    = Tracer!{TraceMode.Top}{scene: push.scene}
             var software = Tracer!{TraceMode.None}{scene: push.scene}
             let hit      = lane < 2 ? frame.closest(origin, direction, 2) : software.closest(origin, direction, 2)
             let value    = hit.isFound() ? withAlpha(push.scene.surface!{.None}(hit, direction).normal, 1) : splat4(0)
-            Swag.Gpu.store(imageAt!{.Rgba32F}(push.tables.x), [cast(s32, lane), 0], value)
+            Swag.Shader.store(imageAt!{.Rgba32F}(push.tables.x), [cast(s32, lane), 0], value)
         }
 
         """)
@@ -651,10 +651,10 @@ func fold(flat: bool)->Prism.Scene
     let restir = #run swagFile("restir.swg", #include("../../../src/renderer/raytracing/shaders/restir.swg"))
     let stage  = #run stageOver("compareLobes", [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights, restir], """
         // The first pass keeps the lobes of the hit and stores its surface, whose lobes the second one reads.
-        #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+        #[Swag.Shader.Compute(4)]
         func compareLobes(push: EmissivePush)
         {
-            let lane = Swag.Gpu.localInvocationId().x
+            let lane = Swag.Shader.localInvocationId().x
             let ray: F32x3 = [0, 0, -1]
             var surface: TraceSurface
             if push.params.x == 0

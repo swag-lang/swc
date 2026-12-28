@@ -385,8 +385,13 @@ enum DiagnosticId: u16
     SemaNoteOverloadCandidateFailed
     SemaNoteParameterDeclaredHere
     SemaErrNotSupported
+    SemaErrParallelGpu
     SemaErrShaderRefused
     SemaErrShaderNotNamed
+    SemaErrShaderAttributeMoved
+    SemaErrShaderPushType
+    SemaErrShaderStage
+    SemaErrShaderLink
     SemaErrFunctionNotCalled
     SemaErrDefiniteInitFieldUse
     SemaErrDefiniteInitUse
@@ -1116,8 +1121,13 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteOverloadCandidateFailed,             "sema_note_overload_candidate_failed",               .Note,    "candidate '{sym}' stops here: {what}"},
     {.SemaNoteParameterDeclaredHere,               "sema_note_parameter_declared_here",                 .Note,    "parameter '{param}' of '{sym}' is declared here"},
     {.SemaErrNotSupported,                         "sema_err_not_supported",                            .Error,   "{what} is not supported yet by this compiler"},
+    {.SemaErrParallelGpu,                          "sema_err_parallel_gpu",                             .Error,   "'parallel for #gpu' needs {what}"},
     {.SemaErrShaderRefused,                        "sema_err_shader_refused",                           .Error,   "a shader cannot have {what}"},
-    {.SemaErrShaderNotNamed,                       "sema_err_shader_not_named",                         .Error,   "'Swag.shaderOf' needs the name of a function that has the attribute 'Swag.Shader'"},
+    {.SemaErrShaderAttributeMoved,                 "sema_err_shader_attribute_moved",                   .Error,   "'{sym}' is no longer an attribute; [help] write '{what}' instead"},
+    {.SemaErrShaderNotNamed,                       "sema_err_shader_not_named",                         .Error,   "'Swag.shaderOf' needs the name of a function that has a shader stage attribute"},
+    {.SemaErrShaderStage,                          "sema_err_shader_stage",                             .Error,   "the binding needs a '{expected}' shader, but the entry point has stage '{what}'"},
+    {.SemaErrShaderLink,                           "sema_err_shader_link",                              .Error,   "cannot link fragment input at location {value}: {what}"},
+    {.SemaErrShaderPushType,                       "sema_err_shader_push_type",                        .Error,   "the binding gives push constants of type '{type}', but the shader needs '{requested-type}'"},
     {.SemaErrFunctionNotCalled,                    "sema_err_function_not_called",                      .Error,   "'{sym}' is a function, and only a call gives its value; [help] call it, as in '{sym}()'"},
     {.SemaErrDefiniteInitFieldUse,                 "sema_err_definite_init_field_use",                  .Error,   "field '{value}' of '{sym}' may be observed before it is definitely initialized; [help] assign it on every path before this use"},
     {.SemaErrDefiniteInitUse,                      "sema_err_definite_init_use",                        .Error,   "'{sym}' may be observed before it is definitely initialized; [help] assign it on every path before this use"},
@@ -1241,7 +1251,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrClosureCaptureTooLarge,               "sema_err_closure_capture_too_large",                .Error,   "closure capture of type '{type}' exceeds the fixed capture buffer size of {value} bytes"},
     {.SemaErrClosureCaptureVarByRef,               "sema_err_closure_capture_var_by_ref",               .Error,   "capture '{sym}' is already writable because 'ref' captures the source variable itself; [help] remove 'var', or remove 'ref' to give the closure a writable copy"},
     {.SemaErrClosureCaptureVarByRef,               "sema_err_closure_capture_var_by_ref",               .Error,   "a capture taken by reference is already writable; [help] remove 'var', or remove 'ref' to give the closure a writable copy"},
-    {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "'{tok}' cannot join the parts of a reduction; [help] use '+', '&', '|' or '^'"},
+    {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "the '{operation}' reduction needs a u32 variable"},
+    {.SemaErrReductionRead,                        "sema_err_reduction_read",                           .Error,   "this can only be '{sym} = Swag.{operation}({sym}, value)' in the loop; [help] read '{sym}' after the loop"},
+    {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "'{tok}' cannot join the parts of a reduction; [help] use '+', '&', '|', '^', 'min' or 'max'"},
     {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "'{sym}' of type '{type}' cannot be reduced, since its result could change with the order of the parts; [help] reduce an integer, or keep one part for each index and join them after the loop"},
     {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "only a 'parallel for' has parts to reduce; [help] capture the variable by reference with 'ref'"},
     {.SemaErrReductionRead,                        "sema_err_reduction_read",                           .Error,   "this can only be '{sym} {tok}= value' in the loop, since '{sym}' only has the part of some indices; [help] read '{sym}' after the loop"},

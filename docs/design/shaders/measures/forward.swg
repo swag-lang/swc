@@ -43,16 +43,16 @@ struct ForwardInput
 
 struct ForwardVertex
 {
-    #[Swag.ShaderField(.StrictPosition)]
+    #[Swag.Shader.StrictPosition]
     position:      F32x4
     worldPosition: F32x3
     worldNormal:   F32x3
     worldTangent:  F32x4
     texCoord:      F32x2
-    #[Swag.ShaderField(.Smooth, 8)]
+    #[Swag.Shader.Smooth(8)]
     currentClip:  F32x4
     previousClip: F32x4
-    #[Swag.ShaderField(.Flat, 14)]
+    #[Swag.Shader.Flat(14)]
     visibilityDraw: u32
     drawInstance:   u32
 }
@@ -94,17 +94,17 @@ func drawNormal(draw: DrawRecord, normal: F32x3)->F32x3
     return transformed
 }
 
-#[Swag.Shader(.Vertex)]
-func forwardVertex(#[Swag.StageInput] input: ForwardInput, push: ForwardPush)->ForwardVertex
+#[Swag.Shader.Vertex]
+func forwardVertex(#[Swag.Shader.StageInput] input: ForwardInput, push: ForwardPush)->ForwardVertex
 {
     var instance = push.drawIndex
     if push.drawSlots != 0
     {
-        instance = Gpu.buffer!{u32}(0, 2, push.drawSlots)[push.drawIndex + Gpu.instanceIndex()]
+        instance = Shader.buffer!{u32}(0, 2, push.drawSlots)[push.drawIndex + Shader.instanceIndex()]
     }
 
-    let frame = Gpu.buffer!{FrameRecord}(0, 2, push.frameRecord)
-    let draw  = Gpu.buffer!{DrawRecord}(0, 2, push.drawTable)[instance]
+    let frame = Shader.buffer!{FrameRecord}(0, 2, push.frameRecord)
+    let draw  = Shader.buffer!{DrawRecord}(0, 2, push.drawTable)[instance]
 
     // The depth passes compute the position with the same code.
     var world, clip: F32x4
@@ -122,11 +122,11 @@ func forwardVertex(#[Swag.StageInput] input: ForwardInput, push: ForwardPush)->F
     result.worldTangent   = [tangent.x, tangent.y, tangent.z, handedness]
     result.texCoord       = input.texCoord
     result.position       = clip
-    result.visibilityDraw = push.visibilityDraw + Gpu.instanceIndex()
+    result.visibilityDraw = push.visibilityDraw + Shader.instanceIndex()
     result.drawInstance   = instance
     result.currentClip    = transform(frame.unjitteredViewProjection, world)
 
-    let previous = Gpu.buffer!{Matrix}(0, 2, frame.previousTransforms.x)
+    let previous = Shader.buffer!{Matrix}(0, 2, frame.previousTransforms.x)
     result.previousClip = transform(frame.previousViewProjection, place(previous[instance], input.position))
     return result
 }

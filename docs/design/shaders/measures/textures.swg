@@ -55,24 +55,24 @@ func fogViewRay(view: *const ScreenView, uv: F32x2)->F32x3
 
 func fogSliceDepth(s, slices, near, far: f32)->f32 => near * Swag.exp(s / slices * Swag.log(far / near))
 
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func integrateFog(push: FogPush)
 {
-    let column = Gpu.globalInvocationId().xy
+    let column = Shader.globalInvocationId().xy
     if Swag.vecAny(column >= push.size)
     {
         return
     }
 
-    let view         = Gpu.readBuffer!{ScreenView}(0, 2, push.view)[0]
+    let view         = Shader.readBuffer!{ScreenView}(0, 2, push.view)[0]
     let near         = Swag.max(linearDepth(ref view, 0), push.far * 1e-2)
     let slices       = cast(f32, push.slices)
     let place        = cast(S32x2, column)
-    let visible      = Gpu.fetch(Gpu.texture2D(0, 0, push.reach), place).x
+    let visible      = Shader.fetch(Shader.texture2D(0, 0, push.reach), place).x
     let ray          = fogViewRay(ref view, (cast(F32x2, column) + 0.5) / cast(F32x2, push.size))
     let rayLength    = Swag.sqrt(Swag.vecDot(ray, ray))
-    let source       = Gpu.texture3D(0, 0, push.source)
-    let destination  = Gpu.image3D(0, 3, push.destination, .Rgba16F)
+    let source       = Shader.texture3D(0, 0, push.source)
+    let destination  = Shader.image3D(0, 3, push.destination, .Rgba16F)
     var light: F32x3 = [0, 0, 0]
     var transmitted  = 1.0_f32
     var start        = near
@@ -80,7 +80,7 @@ func integrateFog(push: FogPush)
     while z < push.slices and start <= visible
     {
         let at: S32x3  = [place.x, place.y, cast(s32, z)]
-        let cell       = Gpu.fetch(source, at)
+        let cell       = Shader.fetch(source, at)
         let end        = fogSliceDepth(cast(f32, z + 1), slices, near, push.far)
         let extinction = Swag.max(cell.w, 1e-7)
         let length     = (end - start) * rayLength
@@ -90,13 +90,13 @@ func integrateFog(push: FogPush)
         light       += transmitted * cell.xyz * integral
         transmitted *= segment
         start       = end
-        Gpu.store(destination, at, fogTexel(light, transmitted))
+        Shader.store(destination, at, fogTexel(light, transmitted))
         z += 1
     }
 
     while z < push.slices
     {
-        Gpu.store(destination, [place.x, place.y, cast(s32, z)], fogTexel(light, transmitted))
+        Shader.store(destination, [place.x, place.y, cast(s32, z)], fogTexel(light, transmitted))
         z += 1
     }
 }
@@ -129,10 +129,10 @@ func pixelDepths(push: *const PyramidPush, texel: S32x2)->F32x2
 {
     if push.samples <= 1
     {
-        var depth = Gpu.fetch(Gpu.texture2D(0, 0, push.depth), texel).x
+        var depth = Shader.fetch(Shader.texture2D(0, 0, push.depth), texel).x
         if push.linear != 0
         {
-            let texels = Gpu.buffer!{U32x2}(0, 2, push.linear)
+            let texels = Shader.buffer!{U32x2}(0, 2, push.linear)
             let bits   = texels[cast(u32, texel.y) * push.sourceSize.x + cast(u32, texel.x)].y
             if bits != 0xFFFF_FFFF
             {
@@ -146,17 +146,17 @@ func pixelDepths(push: *const PyramidPush, texel: S32x2)->F32x2
     var result: F32x2 = [1, 0]
     for i in cast(s32, push.samples)
     {
-        let depth = Gpu.fetch(Gpu.texture2DMultisampled(0, 0, push.depth), texel, i).x
+        let depth = Shader.fetch(Shader.texture2DMultisampled(0, 0, push.depth), texel, i).x
         result = [Swag.min(result.x, depth), Swag.max(result.y, depth)]
     }
 
     return result
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func buildPyramid(push: PyramidPush)
 {
-    let cell           = cast(S32x2, Gpu.globalInvocationId().xy)
+    let cell           = cast(S32x2, Shader.globalInvocationId().xy)
     let isInside       = Swag.vecAll(cast(U32x2, cell) < push.size)
     let last           = cast(S32x2, push.sourceSize) - 1
     var reduced: F32x2 = [1, 0]
@@ -173,7 +173,7 @@ func buildPyramid(push: PyramidPush)
         for i in 4_s32
         {
             let texel = Swag.min(cell * 2 + corner(i), last)
-            let below = Gpu.load(Gpu.image2D(0, 3, push.source, .Rg32F), texel).xy
+            let below = Shader.load(Shader.image2D(0, 3, push.source, .Rg32F), texel).xy
             reduced = [Swag.min(reduced.x, below.x), Swag.max(reduced.y, below.y)]
         }
     }
@@ -185,14 +185,14 @@ func buildPyramid(push: PyramidPush)
 
     if isInside
     {
-        Gpu.store(Gpu.image2D(0, 3, push.destination[0], .Rg32F), cell, [reduced.x, reduced.y, 0, 0])
+        Shader.store(Shader.image2D(0, 3, push.destination[0], .Rg32F), cell, [reduced.x, reduced.y, 0, 0])
     }
 
-    let local = Gpu.localInvocationId().xy
+    let local = Shader.localInvocationId().xy
     Tile[local.y, local.x] = reduced
     for level in 1_u32 until push.levels
     {
-        Gpu.workgroupBarrier()
+        Shader.workgroupBarrier()
         let half = 1_u32 << (level - 1)
         let mask = 2 * half - 1
         if isInside and (local.x | local.y) & mask == 0
@@ -202,7 +202,7 @@ func buildPyramid(push: PyramidPush)
             let d = Tile[local.y + half, local.x + half]
             reduced = [Swag.min(Swag.min(reduced.x, b.x), Swag.min(c.x, d.x)), Swag.max(Swag.max(reduced.y, b.y), Swag.max(c.y, d.y))]
             Tile[local.y, local.x] = reduced
-            Gpu.store(Gpu.image2D(0, 3, push.destination[level], .Rg32F), cell >> cast(s32, level), [reduced.x, reduced.y, 0, 0])
+            Shader.store(Shader.image2D(0, 3, push.destination[level], .Rg32F), cell >> cast(s32, level), [reduced.x, reduced.y, 0, 0])
         }
     }
 }
@@ -252,7 +252,7 @@ func distributionGgx(nh, alpha: f32)->f32
 
 func ggxSample(index, count: s32, frame: [3] F32x3, roughness: f32)->F32x4
 {
-    let xi: F32x2 = [cast(f32, index) / cast(f32, count), cast(f32, Gpu.reverseBits(cast(u32, index))) * 2.3283064365386963e-10]
+    let xi: F32x2 = [cast(f32, index) / cast(f32, count), cast(f32, Shader.reverseBits(cast(u32, index))) * 2.3283064365386963e-10]
     let alpha     = roughness * roughness
     let cosTheta  = clamp(Swag.sqrt((1 - xi.y) / (1 + (alpha * alpha - 1) * xi.y)), 0, 1)
     let sinTheta  = Swag.sqrt(1 - cosTheta * cosTheta)
@@ -261,17 +261,17 @@ func ggxSample(index, count: s32, frame: [3] F32x3, roughness: f32)->F32x4
     return [h.x, h.y, h.z, distributionGgx(cosTheta, alpha) / 4]
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func filterSpecular(push: FilterPush)->F32x4
 {
-    let source     = Gpu.textureCube(0, 0, push.source.x)
-    let sampler    = Gpu.sampler(0, 1, push.source.y)
+    let source     = Shader.textureCube(0, 0, push.source.x)
+    let sampler    = Shader.sampler(0, 1, push.source.y)
     let sourceSize = cast(f32, push.sourceSize)
     let roughness  = push.params.x
-    let n          = normalize(cubeDirection(push.face, Gpu.fragmentPosition().xy / push.params.z * 2 - 1))
+    let n          = normalize(cubeDirection(push.face, Shader.fragmentPosition().xy / push.params.z * 2 - 1))
     if roughness == 0
     {
-        let color = Gpu.sampleLevel(source, sampler, n, push.params.y)
+        let color = Shader.sampleLevel(source, sampler, n, push.params.y)
         return [color.x, color.y, color.z, 1]
     }
 
@@ -294,7 +294,7 @@ func filterSpecular(push: FilterPush)->F32x4
         if nl > 0
         {
             let lod = 0.5 * Swag.log2(6 * sourceSize * sourceSize / (cast(f32, push.samples) * h.w)) - 1
-            color  += Gpu.sampleLevel(source, sampler, l, lod).xyz * nl
+            color  += Shader.sampleLevel(source, sampler, l, lod).xyz * nl
             weight += nl
         }
     }
@@ -311,18 +311,18 @@ struct ResolvePush
     samples: u32
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func resolveSamples(push: ResolvePush)->F32x4
 {
     const Luminance: F32x3 = [0.2126, 0.7152, 0.0722]
-    let source          = Gpu.texture2DMultisampled(0, 0, push.samples)
-    let texel           = cast(S32x2, Gpu.fragmentPosition().xy)
-    let count           = cast(s32, Gpu.sampleCount(source))
+    let source          = Shader.texture2DMultisampled(0, 0, push.samples)
+    let texel           = cast(S32x2, Shader.fragmentPosition().xy)
+    let count           = cast(s32, Shader.sampleCount(source))
     var weighted: F32x4 = [0, 0, 0, 0]
     var coverage        = 0.0_f32
     for i in count
     {
-        let value       = Swag.min(Gpu.fetch(source, texel, i), 65504)
+        let value       = Swag.min(Shader.fetch(source, texel, i), 65504)
         let alpha       = clamp(value.w, 0, 1)
         let luma        = Swag.max(Swag.vecDot(value.xyz, Luminance), 0)
         let weight      = alpha > 0 ? alpha / (alpha + luma) : 0
@@ -369,17 +369,17 @@ const ShadowDisk: [16] F32x2 = [
 
 func compareShadow(push: *const ShadowPush, uv: F32x2, receiver: F32x3)->f32
 {
-    let atlas = Gpu.texture2D(0, 0, push.atlas)
+    let atlas = Shader.texture2D(0, 0, push.atlas)
     let slope = push.slope
     if Swag.vecAll(slope == [0.0_f32, 0.0])
     {
-        return Gpu.sampleCompare(atlas, Gpu.sampler(0, 1, push.comparer), uv, receiver.z)
+        return Shader.sampleCompare(atlas, Shader.sampler(0, 1, push.comparer), uv, receiver.z)
     }
 
     let position       = uv * push.size - 0.5
     let base           = Swag.floor(position)
     let f              = position - base
-    let depth          = Gpu.gather(atlas, Gpu.sampler(0, 1, push.clamped), (base + 1) / push.size)
+    let depth          = Shader.gather(atlas, Shader.sampler(0, 1, push.clamped), (base + 1) / push.size)
     let first          = receiver.z + dot2(slope, (uv - receiver.xy) * push.size - f)
     let rises:   F32x4 = [slope.y, slope.x + slope.y, slope.x, 0]
     let weights: F32x4 = [(1 - f.x) * f.y, f.x * f.y, f.x * (1 - f.y), (1 - f.x) * (1 - f.y)]
@@ -387,8 +387,8 @@ func compareShadow(push: *const ShadowPush, uv: F32x2, receiver: F32x3)->f32
     return Swag.vecDot(Swag.vecSelect(depth < rises + first, one * 0, one), weights)
 }
 
-#[Swag.Shader(.Fragment)]
-func softShadow(#[Swag.StageInput] input: ShadowVarying, push: ShadowPush)->f32
+#[Swag.Shader.Fragment]
+func softShadow(#[Swag.Shader.StageInput] input: ShadowVarying, push: ShadowPush)->f32
 {
     var sum = 0.0_f32
     for offset in ShadowDisk

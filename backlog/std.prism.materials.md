@@ -1493,7 +1493,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   with reduced double-precision phases. Preserve continuity per frequency and along
   negative world coordinates when shifting the grid origin.
 - Evidence: the public time is f64. The absolute f32 time in WaterPass.of leaves only
-  17 distinct samples after seven days. The inlet sweep also narrows unwrapped phases.
+  17 distinct samples after seven days.
 - Done when: phase increments track the double reference across day and wrap boundaries
   without repeated or skipped motion at 60 Hz. A rebase leaves the same world point at
   the same phase in the geometry, foam, capillary maps and caustics.

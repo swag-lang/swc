@@ -210,7 +210,7 @@ private impl ShallowWater
         return result
     }
 
-    func exterior(boundary: ShallowWaterBoundary, interior: Vector4, bed, along, phase, facing: f32, axis: u32)->Vector4
+    func exterior(boundary: ShallowWaterBoundary, interior: Vector4, bed: f32, along, phase: f64, facing: f32, axis: u32)->Vector4
     {
         if not boundary.open
         {
@@ -232,7 +232,7 @@ private impl ShallowWater
             return interior
         }
 
-        let rise      = boundary.amplitude * Math.sin(phase + boundary.wavenumber * along)
+        let rise      = boundary.amplitude * cast(f32, Math.sin(phase + boundary.wavenumber * along))
         let h         = Math.max(boundary.level + rise - bed, 0)
         let waveSpeed = Math.sqrt(Gravity / Math.max(boundary.level - bed, 0.15))
         let discharge = facing * h * (boundary.inwardSpeed + rise * waveSpeed)
@@ -252,11 +252,11 @@ private impl ShallowWater
         let start       = axis == 0 ? .desc.west : .desc.north
         let stop        = axis == 0 ? .desc.east : .desc.south
         let alongOrigin = axis == 0 ? .desc.origin.y : .desc.origin.x
-        let phase0      = cast(f32, Math.ConstF64.TwoPi * .clock / start.period)
-        let phase1      = cast(f32, Math.ConstF64.TwoPi * .clock / stop.period)
+        let phase0      = Math.ConstF64.TwoPi * Math.wrap(.clock, 0_f64, cast(f64, start.period)) / start.period
+        let phase1      = Math.ConstF64.TwoPi * Math.wrap(.clock, 0_f64, cast(f64, stop.period)) / stop.period
         for along in alongCount
         {
-            let at       = alongOrigin + (cast(f32, along) + 0.5) * .desc.cellSize
+            let at       = alongOrigin + (cast(f64, along) + 0.5) * .desc.cellSize
             var i        = along * alongStride
             let first    = exterior(start, .cells[i], .bed[i], at, phase0, 1, axis)
             let entrance = flux(first, .cells[i], .bed[i], .bed[i], .desc.cellSize, axis)

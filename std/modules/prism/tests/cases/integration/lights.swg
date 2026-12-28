@@ -808,7 +808,8 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
 // its own offset from the line, which grows with its texels: on lavapipe 0.25 m for the farthest
 // against -0.07 m for the nearer ones. Without a blend, the edge would jump by that whole shift
 // between two rows where a cascade hands over to the next; blended, it moves over several rows,
-// and no step from one row to the next carries half of it.
+// and no step from one row to the next carries half of it. Farther away, its umbra fades
+// to the same illumination as the open ground by the configured cascade distance.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -906,8 +907,12 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
 
     // Per row, the crossing of the level halfway between the shadow at X = -1 and the light at
     // X = 1, in meters along X from the line X = 0, and the cascade that holds the line.
-    var meters:  Array!{f32}
-    var windows: Array!{u32}
+    var meters:   Array!{f32}
+    var windows:  Array!{u32}
+    var fadeRows: u32
+    var litRows:  u32
+    let end       = renderer.settings.shadows.cascadeDistance
+    let fadeStart = Math.lerp(end, camera.depthRange().nearPlane, 0.15)
     for row in Size
     {
         let y     = cast(s32, row)
@@ -917,7 +922,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
         if left.y > 0.5 or
            left.x > -1 or
            right.x < 1 or
-           depth > grid.header.splits[0][cascades - 1] * 0.9
+           depth > end * 1.2
         {
             continue
         }
@@ -927,7 +932,25 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
         let column   = func|left, perPixel|(x: f32)->f32 => (x - left.x) / perPixel
         let dark     = linearRed(image, cast(s32, Math.round(column(-1))), y)
         let lit      = linearRed(image, cast(s32, Math.round(column(1))), y)
-        Swag.require(lit > 0.1 and dark < 0.5 * lit, "the roof does not shadow the ground")
+        Swag.require(lit > 0.1)
+        if depth > fadeStart
+        {
+            let t = (depth - fadeStart) / (end - fadeStart)
+            if t >= 1
+            {
+                Swag.require(Math.abs(dark - lit) < 0.1 * lit, "the shadow is still visible beyond its distance")
+                litRows += 1
+            }
+            else if t > 0.3 and t < 0.7
+            {
+                Swag.require(dark > 0.5 * lit and dark < 0.9 * lit, "the shadow does not fade to the open ground")
+                fadeRows += 1
+            }
+
+            continue
+        }
+
+        Swag.require(dark < 0.5 * lit, "the roof does not shadow the ground")
         let half     = (dark + lit) * 0.5
         var crossing = -1.0
         for x in cast(s32, Math.floor(column(-1))) until cast(s32, Math.ceil(column(1)))
@@ -977,6 +1000,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     Console.printf("cascade seam: % rows, % boundaries, shift % m, largest step % m\n", meters.count, boundaries, shift, largest)
     Swag.require(meters.count > 60 and boundaries >= 2 and coarseRows > 10 and fineRows > 10)
     Swag.require(largest < Math.max(0.5 * shift, 0.06), "the shadow edge jumps at a cascade boundary")
+    Swag.require(fadeRows >= 2 and litRows >= 2)
 }
 
 // The raster shadow map should carry the tint of a thin pane onto the lit ground. Sample the

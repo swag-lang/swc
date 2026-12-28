@@ -30,6 +30,17 @@ struct ShadowMap
     limits:   F32x4     // One over the size, the size, the filter radius and the widest soft filter, in texels.
 }
 
+// Brings the classic shadow back to full light as its configured distance runs out.
+func fadeCascadeShadow!{T}(lit: T, depth, start, end: f32)->T
+{
+    if start > 0 and depth > start
+    {
+        return lit + (1 - lit) * smoothstep(start, end, depth)
+    }
+
+    return lit
+}
+
 // A surface that receives a shadow.
 struct ShadowSurface
 {
@@ -418,9 +429,10 @@ impl SceneLights
     // next ones where it ends.
     private mtd const cascadeVisibility!{IsPunctual: bool, HasFilters: bool}(light: *const LightRecord, surface: *const ShadowSurface, radius: f32)->F32x3
     {
-        let splits = .header().splits[light.shadows.y]
+        let header = .header()
         let count  = light.shadowViewCount()
-        if surface.depth > splits[count - 1]
+        let end    = header.splits[light.shadows.y][count - 1]
+        if surface.depth > end
         {
             return splat3(1)
         }
@@ -441,7 +453,7 @@ impl SceneLights
             remaining  *= 1 - coverage
         }
 
-        return visibility + remaining
+        return fadeCascadeShadow(visibility + remaining, surface.depth, header.cascadeFade[light.shadows.y], end)
     }
 
     // Returns the light of a local light that passes its casters. All but a spot have a view for each face of a cube that they light.
@@ -484,7 +496,14 @@ impl SceneLights
         }
 
         let count = directional.z
-        if count == 0 or Swag.vecDot(withAlpha(place, 1), header.viewDepth) > header.splits[slot][count - 1]
+        if count == 0
+        {
+            return 1
+        }
+
+        let depth = Swag.vecDot(withAlpha(place, 1), header.viewDepth)
+        let end   = header.splits[slot][count - 1]
+        if depth > end
         {
             return 1
         }
@@ -506,8 +525,9 @@ impl SceneLights
                 continue
             }
 
-            let uv = clamp(at.xy, view.rect.xy + 0.5 * texel, view.rect.zw - 0.5 * texel)
-            return Swag.Shader.sampleCompare(textureAt(header.textures.x), samplerAt(header.textures.z), uv, at.z)
+            let uv  = clamp(at.xy, view.rect.xy + 0.5 * texel, view.rect.zw - 0.5 * texel)
+            let lit = Swag.Shader.sampleCompare(textureAt(header.textures.x), samplerAt(header.textures.z), uv, at.z)
+            return fadeCascadeShadow(lit, depth, header.cascadeFade[slot], end)
         }
 
         return 1

@@ -28,12 +28,13 @@ struct LightDataHeader
     sections:      U32x4         // First texel of the lights, of the shadow views, of the clusters and of the lights of the clusters.
     directional:   [4] U32x4     // Light, first shadow view, cascades, virtual shadow record, zero for none.
     splits:        [4] F32x4     // Far depths of the cascades of each directional light.
+    cascadeFade:   F32x4         // Start depth of the final fade by directional light, zero for none.
     shadow:        F32x4         // One over the size of the shadow atlas, its size, filter radius and widest soft filter, in texels.
     medium:        F32x4         // Density of the fog at its base height, this height, falloff and reach; a zero density for none.
     textures:      U32x4         // Shadow atlas and table of the cosines, then a sampler that compares and a plain one.
 }
 
-#assert(#sizeof(LightDataHeader) == 15 * 16)
+#assert(#sizeof(LightDataHeader) == 16 * 16)
 
 // One light.
 struct LightRecord

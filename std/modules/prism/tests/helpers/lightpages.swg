@@ -14,6 +14,7 @@ struct LightPages
 
 impl LightPages
 {
+    const HeaderSize  = LightGrid.HeaderTexels
     const Lights      = 2_u32
     const Levels      = [8_u32, 7_u32]
     const PoolAcross  = 4_u32     // Pages in a row of the pool.
@@ -30,14 +31,14 @@ impl LightPages
         result.texels.resize(RecordTexel)
         result.texels.fill(cast(Shading.U32x4, [0, 0, 0, 0]))
         let header = result.header()
-        header.sections      = [15, 0, 0, 0]
+        header.sections      = [HeaderSize, 0, 0, 0]
         header.clusterCounts = [1, 1, 1, Lights]
 
         let suns = [Vector3{-0.5, -1, -0.3}, Vector3{0.4, -0.8, 0.6}]
         for sun, light in suns
         {
             let direction = sun.normalized()
-            let record    = cast(*Shading.LightRecord, cast(*void, ref result.texels[15 + light * 6]))
+            let record    = cast(*Shading.LightRecord, cast(*void, ref result.texels[HeaderSize + light * 6]))
             deref record = {direction: [direction.x, direction.y, direction.z], kind: cast(u32, Shading.LightShape.Directional),
                             intensity: light == 0 ? cast(Shading.F32x3, [3, 2.8, 2.5]) : cast(Shading.F32x3, [0.3, 0.5, 1]), shadow: Shading.NoShadowView}
             let first = cast(u32, result.texels.count)
@@ -58,7 +59,7 @@ impl LightPages
         const Clusters  = 160_u32
         const List      = 170_u32
         let header = .header()
-        header.sections      = [15, FirstView, Clusters, List]
+        header.sections      = [HeaderSize, FirstView, Clusters, List]
         header.clusterCounts = [2, 2, 3, Lights]
         header.clusterScale  = [0, 0, 0.8, 0.1]
         header.splits[1]     = [3, 8, 0, 0]
@@ -129,7 +130,7 @@ impl LightPages
         }
     }
 
-    private mtd light(index: u32)->*Shading.LightRecord => cast(*Shading.LightRecord, cast(*void, ref .texels[15 + index * 6]))
+    private mtd light(index: u32)->*Shading.LightRecord => cast(*Shading.LightRecord, cast(*void, ref .texels[HeaderSize + index * 6]))
 
     // Gives a view the transform of its light, moved to its tile of the atlas: four by four of them.
     private mtd setView(index: u32, toClip: Matrix4x4)

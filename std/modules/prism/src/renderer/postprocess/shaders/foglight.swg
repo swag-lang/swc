@@ -459,15 +459,16 @@ impl FogLightPush
     private mtd const cascadeLight(light: *const LightRecord, index, sampler: u32, point: *const FogPoint)->f32
     {
         let count  = light.shadowViewCount()
-        let splits = bufferAt!{LightDataHeader}(.lights)[0].splits[index]
-        if point.depth <= splits[count - 1]
+        let header = bufferAt!{LightDataHeader}(.lights)
+        let end    = header[0].splits[index][count - 1]
+        if point.depth <= end
         {
             for cascade in count
             {
                 let lit = .viewLight(light.shadow + cascade, sampler, point.place)
                 if lit >= 0
                 {
-                    return lit
+                    return fadeCascadeShadow(lit, point.depth, header[0].cascadeFade[index], end)
                 }
             }
         }

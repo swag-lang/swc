@@ -46,6 +46,10 @@ same signed byte offset as the CPU. [[Pixel.Image.grayscale]] supports full conv
 and fractional blends for those formats with the same byte weights and rounding as the CPU.
 Both operations preserve alpha.
 
+[[Pixel.Image.fill]] and [[Pixel.Image.clear]] also accept placement for all packed image
+formats. Their GPU path uses the original color encoding and writes the new samples without
+uploading the existing image.
+
 The fallible overload of [[Pixel.Image.orient]] also accepts the placement. It can apply any
 EXIF orientation to packed images on the GPU, including the formats that store individual
 pixels in one, two or three bytes. It preserves the encoded samples and updates dimensions

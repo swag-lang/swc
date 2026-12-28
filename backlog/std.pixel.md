@@ -676,9 +676,12 @@ ships; history lives in Git, not here.
 ### std.pixel.060 — Run all local image filters and color conversions on either processor
 
 - Tags: #feature #test #conformance #gpu #simd #image
-- Next: After std.pixel.059, use src/image/filter/invert.swg as the first reusable per-pixel kernel.
-  Cover both packed byte and transformLogicalPixels branches. Extend to colorize, contrast, fade, fills
-  and gradients, gamma, grayscale, keying, lightness, noise, channel and transparency operations.
+- Evidence: all ten packed integer formats use GPU inversion with exact byte parity, and all eight
+  normalized float formats have GPU shaders with explicit rounding and capability checks. Fill and
+  clear cover all packed formats. Straight RGBA8 and BGRA8 also support gamma, contrast, fade,
+  grayscale, lightness and channel writes.
+- Next: cover the remaining depths, alpha associations and domains in local filters, then add
+  colorize, gradients, keying, noise and transparency operations.
 - Cover setAlphaMode, setPixelFormat, packed rows, color transfer, ICC transforms, HDR, display range and
   planar YUV conversion using the existing CPU definitions. Preserve channel order, premultiplication at
   zero alpha, clipping, rounding, out-of-range floats and padded rows. Define seed and coordinate mapping
@@ -695,10 +698,11 @@ ships; history lives in Git, not here.
 ### std.pixel.061 — Run geometric transforms, resampling and spatial kernels on either processor
 
 - Tags: #feature #test #memory #gpu #image
-- Next: Port the separable weighted resize passes in `src/image/transform/resize.swg` to reuse
-  the existing contribution table, retaining the exact nearest implementation. Start with bilinear
-  straight RGBA8 and RGBAF32, compare host/device rounding and test all three resize forms. Apply
-  the same bounds and ownership rules to the remaining transforms and spatial kernels.
+- Evidence: packed crop, EXIF orientation, flip, mirror, rotate, nearest resize and nearest fit/cover
+  all share the windowless pixel-map shader. Weighted resize shares the native separable contribution
+  tables for the current byte and float RGBA variants and handles copy, in-place and output forms.
+- Next: implement weighted covering without intermediate readback, add half-size and margin fill,
+  and extend the format matrix. Keep separate evidence for devices with strict float controls.
 - Use logical grids and immutable neighborhood sources. Stage overlapping results before publishing.
   Respect current edge policies, kernel weights, signed offsets, normalization, alpha and destination
   reuse. Cover canvas copies, region clipping and composition. Combine with the shared graph for blur and
@@ -731,9 +735,11 @@ ships; history lives in Git, not here.
 ### std.pixel.063 — Keep Pixel image chains resident and recover without double mutation
 
 - Tags: #feature #optim #robustness #memory #gpu #api #image
-- Next: Build an optional batch on the graph of std.pixel.012 and resource tracking of design.gpu.015.
-  Exercise crop, resize, invert, convolution and histogram with a branch reusing the resized image. Bind
-  one policy to the batch. Keep single eager calls synchronous.
+- Evidence: reusable ImageBatch keeps crop, nearest resize, byte gamma and histogram resident. Two
+  alternating buffers bound memory for long map chains. Optional Auto profiles use measured costs,
+  recover an unpublished image on device failure and report the chosen placement.
+- Next: implement graph branches, resident weighted resize and convolution, and versioned host and
+  device observations. Keep single eager calls synchronous.
 - Track host and device versions, borrowed textures, row pitch, dirty regions and last use. A host read
   waits only for the required output. A host write invalidates stale device regions. Reuse compatible
   textures across painter and image processing on the same device. Do not require a render target for

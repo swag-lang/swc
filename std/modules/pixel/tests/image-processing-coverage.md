@@ -51,7 +51,8 @@ At `ca2f473c23c053abdb1b118efc3b4a9ba67cc2e8`, both adapters passed 33 Gpu hardw
 all three offscreen shader tests. Both passed the separate Coral trace fixture. RTX 4050 passed
 76 Pixel hardware tests. Iris Xe passed 28 and stopped in the floating-point half-size fixture
 with a typed input-domain error. The exhaustive GrayF16 fixture left nonfinite-code positions
-uninitialized. The corrected fixture needs a new Iris Xe run.
+uninitialized. The corrected test passed on Iris Xe at `50d380100b4d468ec7a7f64573dee624e826537d`
+with Vulkan validation enabled. Full hardware suites for later revisions remain pending.
 
 ```text
 python tools/tool.py swc

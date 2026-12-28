@@ -29,9 +29,10 @@ const LampDirectional = 0_u32
 const LampSpot        = 2_u32
 const LampKindBits   = 8_u32
 const LampKindMask   = (1_u32 << LampKindBits) - 1
+const MinUnboundedLampSet = 64_u32
 
-// A query yields the directional prefix, local lights without a bound and the leaves covering
-// the hit. Without a hierarchy the directional prefix spans the whole table.
+// A query yields the directional prefix, unbounded lights, remaining finite lights outside
+// the hierarchy and its leaves covering the hit. A small exhaustive query uses table order.
 struct TraceLampCursor
 {
     descriptor: u32
@@ -42,10 +43,34 @@ struct TraceLampCursor
     firstWord:  u32
     node:       u32
     nodes:      u32
+    sampleEnd:  u32     // End of the unbounded lights when drawing a subset, otherwise zero.
+    width:      u32     // Size of each group of lamps, with one extra in the first groups.
+    widerEnd:   u32     // First group that has no extra lamp, as an index in the list.
+}
+
+struct TraceLampDraw
+{
+    index:  u32
+    inverseProbability: f32
 }
 
 impl TraceLampCursor
 {
+    // Draws one lamp from each group of unbounded lights. Other candidates are exact.
+    mtd draw(position: F32x3, random: *TraceRandom)->TraceLampDraw
+    {
+        if .direct < .directEnd or .item >= .sampleEnd
+        {
+            return {.next(position), 1}
+        }
+
+        let size = .width + (.item < .widerEnd ? 1_u32 : 0_u32)
+        let at   = .item + Swag.min(cast(u32, random.next() * cast(f32, size)), size - 1)
+        let lamp = bufferAt!{u32}(.descriptor)[.firstWord + at]
+        .item += size
+        return {lamp, cast(f32, size)}
+    }
+
     mtd next(position: F32x3)->u32
     {
         if .direct < .directEnd
@@ -84,7 +109,7 @@ impl TraceLampCursor
 
 impl TraceScene
 {
-    mtd const lampsAt()->TraceLampCursor
+    mtd const lampsAt(unboundedSamples = 0_u32)->TraceLampCursor
     {
         let frame = .frame()
         let descriptor = frame.punctualBounds
@@ -93,8 +118,22 @@ impl TraceScene
             return {directEnd: frame.counts.y}
         }
 
-        let header = bufferAt!{U32x4}(descriptor)[0]
-        return {descriptor: descriptor, directEnd: frame.counts.z, firstWord: header.x, itemEnd: header.y, nodes: header.z}
+        let header  = bufferAt!{U32x4}(descriptor)[0]
+        let samples = header.y >= MinUnboundedLampSet and unboundedSamples > 0 and unboundedSamples < header.y
+        if header.z == 0 and not samples
+        {
+            return {directEnd: frame.counts.y}
+        }
+
+        var cursor = TraceLampCursor{descriptor: descriptor, directEnd: frame.counts.z, firstWord: header.x, itemEnd: header.w, nodes: header.z}
+        if samples
+        {
+            cursor.sampleEnd = header.y
+            cursor.width    = header.y / unboundedSamples
+            cursor.widerEnd = (cursor.width + 1) * (header.y % unboundedSamples)
+        }
+
+        return cursor
     }
 }
 

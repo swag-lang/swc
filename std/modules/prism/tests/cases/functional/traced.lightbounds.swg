@@ -13,6 +13,8 @@
     {
         checkLampQuery(gpu, pipeline, count)
     }
+
+    checkSampledLamps(gpu, pipeline)
 }
 
 // A refused optional hierarchy preserves the exhaustive table, and a later build can recover.

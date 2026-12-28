@@ -3344,7 +3344,12 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 - Tags: #optim #memory #gpu #rendering #3d
 - Evidence: Probes, gather misses and reflection hits query a world-space hierarchy of finite
-  ranges. Directional and unbounded sources still visit the exhaustive list for those classes.
+  ranges. Directional sources always visit their list. Unbounded lights are exhaustive by
+  default. The probe setting `unboundedLightSamples` caps those visits on non-fixed rays.
+  A shader fixture evaluates 7 of 65 separate unbounded lamps per hit, plus the same finite
+  lamp and directional as the exact query. Averaging 512 draws gives an error of -1.59 on a
+  summed radiance of 195. Fixed probes and the gather and reflection passes stay exhaustive
+  for unbounded lamps.
   A Vulkan fixture with 10,002 sources visits at most 17 lamp records at its sampled hits, agrees
   with exhaustive linear radiance, and uses 251,968 bytes for the index. The index is reused
   across camera and radiance changes, so measure rebuilds on range and placement edits.

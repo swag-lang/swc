@@ -38,6 +38,16 @@ the fog. The ambient color appears with the opacity of the medium. The direction
 appears when the ray travels past its start distance and approaches the direction of the
 brightest directional light. Both colors apply to opaque and blended surfaces and to the sky.
 
+## Limit the lights sampled at probe hits
+
+In scenes with at least 64 local lights without an authored range, set
+[[Prism.GlobalIlluminationSettings.unboundedLightSamples]] to cap the number of these lights
+that each non-fixed probe ray evaluates at a hit. For example, a value of 8 draws eight lights
+from an indexed set of hundreds and divides each contribution by its probability of selection.
+Fewer samples lower the number of visibility queries and can increase noise, especially when
+nearby and distant lamps deliver very different amounts of light. Zero keeps exhaustive
+evaluation. Directional lights, authored ranges and fixed probe rays keep their exact queries.
+
 ## Attach an irradiance atlas
 
 Add one [[Prism.BakedIrradiance]] for each mapping from mesh UVs to the atlas. Assign its index to

@@ -54,3 +54,43 @@ using Core
         assertHistogramsMatch(ref result.histogram, ref reference)
     }
 }
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    let source = colorTableInput(.BGRA8)
+    let thresholds = ClippingThresholds{0.25, 0.75}
+    var expected = ImageHistogram.create(source.pixelFormat, thresholds)
+    var actual = ImageHistogram.create(source.pixelFormat, thresholds)
+    for region in [Math.Rectangle{}, {1, 2, 13, 9}, {100, 100, 7, 9}]
+    {
+        Swag.require(expected.add(ref source, region))
+        let next = expect source.byteHistogramGpu({region: region, thresholds: thresholds}, device)
+        expect actual.mergeByteHistogram(ref next)
+    }
+    assertHistogramsMatch(ref actual, ref expected)
+
+    var cpu = ImageHistogram.create(source.pixelFormat, thresholds)
+    let ran = expect cpu.add(ref source, {}, .Auto)
+    Swag.require(ran.completed and ran.placement == .Cpu)
+    let full = source.histogram({thresholds: thresholds})
+    assertHistogramsMatch(ref cpu, ref full)
+}
+
+#test
+{
+    let source = Image.create(1, 1, .RGBA8, [16_u8, 63, 117, 230])
+    var actual = source.histogram()
+    for 63
+    {
+        let previous = actual
+        expect actual.mergeByteHistogram(ref previous)
+    }
+    Swag.require(actual.pixelCount == 0x8000000000000000_u64)
+    let before = actual
+    var failure: Swag.Error
+    catch actual.mergeByteHistogram(ref before) into failure
+    Swag.require(failure.value() is ImageProcessingError)
+    assertHistogramsMatch(ref actual, ref before)
+}

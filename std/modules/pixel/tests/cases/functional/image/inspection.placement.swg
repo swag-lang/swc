@@ -1,0 +1,43 @@
+#global private
+
+using Core
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    let modes = [ImageRendition.Composite, .Opaque, .Red, .Green, .Blue, .Alpha, .Luminance]
+    for format in [PixelFormat.RGBA8, .BGRA8]
+    {
+        let source = colorTableInput(format)
+        for mode in modes
+        {
+            for marks in [false, true] where not marks or mode != .Luminance
+            {
+                for levels in [ClippingThresholds{}, {0.25, 0.75}, {0, 1}, {0.5, 0.5}]
+                {
+                    let settings = ImageInspection{rendition: mode, markClipping: marks, thresholds: levels,
+                                                   shadowColor: Color.fromArgb(17_u8, 63_u8, 101_u8, 202_u8),
+                                                   highlightColor: Color.fromArgb(23_u8, 91_u8, 35_u8, 103_u8)}
+                    let native = source.inspected(settings)
+                    let actual = expect source.inspectedGpu(settings, device)
+                    Swag.require(actual.pixelFormat == .RGBA8 and actual.alphaMode == .Straight)
+                    Swag.require(actual.colorEncoding == native.colorEncoding and actual.metadata.count == native.metadata.count)
+                    Swag.require(Slice.equals(actual.pixels.toSlice(), native.pixels.toSlice()))
+                }
+            }
+        }
+    }
+}
+
+#test
+{
+    let source = colorTableInput(.RGBA8)
+    let settings = ImageInspection{rendition: .Luminance, markClipping: true}
+    let actual = expect source.inspected(settings, .Auto)
+    let reference = source.inspected(settings)
+    Swag.require(actual.placement == .Cpu and Slice.equals(actual.image.pixels.toSlice(), reference.pixels.toSlice()))
+    var failure: Swag.Error
+    discard catch source.inspected(settings, .Gpu) into failure
+    Swag.require(failure.value() is ImageProcessingError)
+}

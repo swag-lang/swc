@@ -12,7 +12,7 @@ private struct HistogramImagePush
 {
     counters:          Gpu.Canvas.Elements!{u32}
     image:             u32
-    ties:              u32
+    ties:              Gpu.Canvas.ConstElements!{u32}
     sourceWidth:       u32
     left, bottom:      u32
     width, height:     u32
@@ -58,6 +58,18 @@ internal func byteLumaTies()->[LumaTieWords] u32
     return result
 }
 
+internal func byteLuminanceLevel(red, green, blue: u32, ties: Gpu.Canvas.ConstElements!{u32})->u32
+{
+    let numerator = byteLumaNumerator(red, green, blue)
+    var luminance = (numerator + 5000) / 10000
+    if numerator % 10000 == 5000
+    {
+        let bit = red * ByteBinCount + green
+        luminance -= (ties[bit / 32] >> (bit % 32)) & 1
+    }
+    return luminance
+}
+
 #[Swag.Shader.Compute(8, 8)]
 private func byteHistogramShader(push: HistogramImagePush)
 {
@@ -76,14 +88,7 @@ private func byteHistogramShader(push: HistogramImagePush)
     let red   = push.blueFirst != 0 ? high : low
     let blue  = push.blueFirst != 0 ? low : high
 
-    let numerator = byteLumaNumerator(red, green, blue)
-    var luminance = (numerator + 5000) / 10000
-    if numerator % 10000 == 5000
-    {
-        let bit = red * ByteBinCount + green
-        let tie = Swag.Shader.readBuffer!{u32}(0, 2, push.ties)[bit / 32]
-        luminance -= (tie >> (bit % 32)) & 1
-    }
+    let luminance = byteLuminanceLevel(red, green, blue, push.ties)
 
     discard Swag.Shader.atomicAdd(ref push.counters[red], 1)
     discard Swag.Shader.atomicAdd(ref push.counters[ByteBinCount + green], 1)
@@ -162,7 +167,7 @@ impl Image
         let tieBinding = try device.createBufferDescriptor(tieBuffer, 0, tieBytes.count)
         defer device.destroyDescriptor(tieBinding)
 
-        let push = byteHistogramPush(imageBinding, tieBinding, .width, .height, .pixelFormat, area, options.thresholds)
+        let push = try byteHistogramPush(imageBinding, tieBinding, .width, .height, .pixelFormat, area, options.thresholds)
 
         // At most 128 MiB of four-byte pixels contributes to a dispatch, so a counter fits u32.
         var counters: [ByteHistogramCounterCount] u32
@@ -188,27 +193,33 @@ impl Image
 }
 
 private func byteHistogramPush(image, ties: Gpu.Descriptor, sourceWidth, sourceHeight: s32, format: PixelFormat,
-                               area: {x, y, width, height: s32}, thresholds: ClippingThresholds)->HistogramImagePush
+                               area: {x, y, width, height: s32}, thresholds: ClippingThresholds)->HistogramImagePush fail
 {
     let width  = cast(u32, area.width)
     let height = cast(u32, area.height)
-    var push = HistogramImagePush{image: image.index, ties: ties.index, sourceWidth: cast(u32, sourceWidth),
-                                  left: cast(u32, area.x), bottom: cast(u32, sourceHeight - area.y - area.height),
-                                  width: width, height: height, blueFirst: format == .BGRA8 ? 1_u32 : 0_u32,
-                                  firstHighlight: ByteBinCount}
+    let levels = byteClippingLevels(thresholds)
+    return {image: image.index, ties: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(ties), sourceWidth: cast(u32, sourceWidth),
+            left: cast(u32, area.x), bottom: cast(u32, sourceHeight - area.y - area.height),
+            width: width, height: height, blueFirst: format == .BGRA8 ? 1_u32 : 0_u32,
+            shadowCount: levels.shadowCount, firstHighlight: levels.firstHighlight}
+}
+
+internal func byteClippingLevels(thresholds: ClippingThresholds)->{shadowCount, firstHighlight: u32}
+{
+    var result: #returntype = {0, ByteBinCount}
     for sample in ByteBinCount
     {
         let value = cast(f32, sample) / 255.0
         if thresholds.isShadow(value)
         {
-            push.shadowCount = sample + 1
+            result.shadowCount = sample + 1
         }
         if thresholds.isHighlight(value)
         {
-            push.firstHighlight = Math.min(push.firstHighlight, sample)
+            result.firstHighlight = Math.min(result.firstHighlight, sample)
         }
     }
-    return push
+    return result
 }
 
 internal func recordByteHistogramGpu(commands: *Gpu.CommandList, compute: *Gpu.ComputeContext,
@@ -222,7 +233,7 @@ internal func recordByteHistogramGpu(commands: *Gpu.CommandList, compute: *Gpu.C
         return 0
     }
 
-    var push = byteHistogramPush(image, ties, shape.width, shape.height, shape.pixelFormat, area, options.thresholds)
+    var push = try byteHistogramPush(image, ties, shape.width, shape.height, shape.pixelFormat, area, options.thresholds)
     push.counters = try Gpu.Canvas.Elements!{u32}.fromDescriptor(counters)
     try compute.dispatch(commands, byteHistogramShader, push, push.width, push.height)
     return cast(u64, push.width) * push.height
@@ -242,6 +253,57 @@ internal impl ImageHistogram
                 channel.bins[bin] = (deref counters)[index * ByteBinCount + bin]
             }
             channel.count = pixelCount
+        }
+        .summarize()
+    }
+}
+
+public impl ImageHistogram
+{
+    // Adds a region with the requested placement and reports completion and the processor used.
+    // Gpu accepts straight RGBA8 and BGRA8 with the format this histogram was created for.
+    // Cancellation or failure before GPU readback leaves the existing counts intact.
+    mtd add(image: *const Image, region: Math.Rectangle, placement: Swag.ComputePlacement,
+            device: maybe *Gpu.VulkanDevice = null)->{completed: bool, placement: Swag.ComputePlacement} fail
+        where lends me
+        where waits
+    {
+        if placement != .Gpu
+        {
+            return {.add(image, region), .Cpu}
+        }
+        if image.pixelFormat != .pixelFormat
+        {
+            fail ImageProcessingError{"The image does not match the histogram"}
+        }
+        let addition = try image.histogram({region: region, thresholds: .thresholds}, .Gpu, device)
+        try .mergeByteHistogram(ref addition.histogram)
+        return {true, .Gpu}
+    }
+}
+
+internal impl ImageHistogram
+{
+    // Both histograms describe the same packed byte format and clipping thresholds.
+    mtd mergeByteHistogram(addition: *const ImageHistogram) fail
+        where lends me
+        where lends addition
+    {
+        if addition.pixelCount > Swag.U64.Max - .pixelCount
+        {
+            fail ImageProcessingError{"The accumulated image histogram exceeds the pixel count range"}
+        }
+        .pixelCount += addition.pixelCount
+        .shadowPixels += addition.shadowPixels
+        .highlightPixels += addition.highlightPixels
+        for ref channel, index in .channels
+        {
+            let added = addition.channels[index].bins.toSlice()
+            for i in added.count
+            {
+                channel.bins[i] += added[i]
+            }
+            channel.count += addition.channels[index].count
         }
         .summarize()
     }

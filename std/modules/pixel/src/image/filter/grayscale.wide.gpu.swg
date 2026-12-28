@@ -88,8 +88,7 @@ private func grayscaleWideShader(push: GrayscaleWidePush)
 
 internal func supportsGrayscaleFloat32(device: Gpu.IDevice)->bool
 {
-    let features = device.features()
-    return features.float32Rte and features.float32DenormPreserve and features.float32SignedZeroInfNanPreserve
+    return device.features().supportsStrictFloat32()
 }
 
 internal impl Image

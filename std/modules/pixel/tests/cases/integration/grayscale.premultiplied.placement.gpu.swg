@@ -10,10 +10,13 @@ private func verifyVulkanPremultipliedGrayscale(device: *Gpu.VulkanDevice, physi
     if supportsGrayscaleFloat32(device)
     {
         let limit = device.features().maxStorageBufferBytes
-        Gpu.Diagnostics.setStorageBufferLimit(device, 2048)
         defer Gpu.Diagnostics.setStorageBufferLimit(device, limit)
         let submitted = device.stats().pipelineBinds
-        try verifyPremultipliedGrayscaleStorageLimit(device, hardware)
+        for format in PremultipliedGrayscaleFormats
+        {
+            Gpu.Diagnostics.setStorageBufferLimit(device, premultipliedGrayscaleStorageLimit(format))
+            try verifyPremultipliedGrayscaleStorageLimit(format, device, hardware)
+        }
         Swag.require(device.stats().pipelineBinds == submitted)
     }
     else

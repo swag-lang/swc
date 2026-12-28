@@ -76,8 +76,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   a Prism acceleration build, a compute reader and a host overwrite on the next frame.
   Repeat with depth and color on different schedules and independent mips.
 - Evidence: The graph takes the first consuming queue as the initial queue for resources
-  that have no declared producer. Returning ownership to the host and importing independent
-  image subresources still need explicit handoffs.
+  that have no declared producer. The overlay handoff covers whole allocations. Independent
+  image subresources need their own import and release contract.
 - Progress: Within one execution, repeated imports of a physical handle share the same state and
   queue dependencies. Conflicting state or lifetime declarations fail before submission. A
   recording-device regression checks that a compute write reaches the graphics reader through
@@ -93,7 +93,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   dependency for the whole texture. The Vulkan overlay samples two independently uploaded mips.
   The recording device verifies a whole-texture acquire, the transition to shader read and
   independent submission before that wait. Repeated imports also agree on tickets issued by
-  portable backends without a device identifier.
+  portable backends without a device identifier. Ownership acquires and subsequent state
+  transitions are separate barrier batches. Buffer and texture imports can request a release
+  to the producer queue even when their reader is pruned. An internal compute reader hands the
+  resource back through graphics, whose ViewSubmission ticket covers the release. Vulkan
+  verifies two host writes and readbacks through the same buffer, and a texture overwrite that
+  changes one mip while the following view still reads the other.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global

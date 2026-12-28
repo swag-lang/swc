@@ -132,7 +132,7 @@
     let source =
         """
             const T = "target"
-            union P { whole: u64; low: u32; pointer: [*] const u8 = T.buffer }
+            union P { whole: u64, low: u32, pointer: [*] const u8 = T.buffer }
             #[Swag.NoInline] func adr()->u64 => cast(u64, T.buffer)
             #main { let p = P{low: 61}
              Swag.print(p.low, p.whole == ((adr() & 0xFFFFFFFF00000000) | 61)) }
@@ -157,7 +157,7 @@
 {
     let source =
         """
-            struct T { value: s64; pad: [4] u64 }
+            struct T { value: s64, pad: [4] u64 }
             var Moves: s32
             impl T { mtd opPostMove() { Moves += 1 }
              mtd opDrop() {} }
@@ -268,7 +268,7 @@
 {
     let source =
         """
-            struct S { using n: union { a: u32 = 7; b: f32 }; c: u8 = 2 }
+            struct S { using n: union { a: u32 = 7, b: f32 }, c: u8 = 2 }
             #main { let s: S; Swag.print(s.a, " ", s.c) }
             """
     expectOutput(source, "7 2")
@@ -279,7 +279,7 @@
 {
     let source =
         """
-            struct Node { value: s32; next: maybe *Node }
+            struct Node { value: s32, next: maybe *Node }
             #main
             {
                 var last = Node{value: 1}

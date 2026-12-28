@@ -752,7 +752,7 @@
 {
     let source =
         #raw """
-            namespace Lib { namespace Tool { func make()->s32 => 1; const K = 5 }; struct T { n: s32 = 2; }; func free(a: s32)->s32 => a * 2; private func hid()->s32 => 9; const C = 7; var G = 4; struct Q { a: s32 = 3 }; impl T { func own()->s32 => free(1) + T.free(3) } }
+            namespace Lib { namespace Tool { func make()->s32 => 1; const K = 5 }; struct T { n: s32 = 2, }; func free(a: s32)->s32 => a * 2; private func hid()->s32 => 9; const C = 7; var G = 4; struct Q { a: s32 = 3 }; impl T { func own()->s32 => free(1) + T.free(3) } }
             using Lib
             func top()->s32 => 11
             #main { Swag.print(T.own(), " ", T.free(4), " ", Lib.T.free(4), "\n") }

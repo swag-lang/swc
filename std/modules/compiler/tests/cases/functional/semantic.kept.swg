@@ -5,7 +5,7 @@
     let source =
         """
             struct M { x: s32 }
-            interface I { mtd answer()->s32; }
+            interface I { mtd answer()->s32, }
             impl I for M { mtd impl answer()->s32 => 42 }
             #[Swag.Strict]
             alias AI = I
@@ -121,7 +121,7 @@
 {
     let source =
         """
-            interface IM { mtd answer()->u32; }
+            interface IM { mtd answer()->u32, }
             struct M { x: u32 }
             impl IM for M { mtd impl answer()->u32 => 42 }
             #[Swag.Strict]

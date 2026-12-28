@@ -149,7 +149,7 @@ private func judge(form, call: string, by: Judge)
 // A field of a generic struct.
 #test
 {
-    judge("struct Desk!{T} { value: T; public run: func(*Box) = func(l: *Box) { % } }", "var desk: Mm.Desk!{u32}; desk.run(ref box)", .User)
+    judge("struct Desk!{T} { value: T, public run: func(*Box) = func(l: *Box) { % } }", "var desk: Mm.Desk!{u32}; desk.run(ref box)", .User)
 }
 
 // A function value of a macro, which only its expansions have.

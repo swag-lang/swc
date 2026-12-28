@@ -85,7 +85,7 @@
 {
     let source =
         """
-            struct E2 { a: string; b: maybe string; c: string }
+            struct E2 { a: string, b: maybe string, c: string }
             var buf: [3] u8
             func f1(s: string) fail { buf = [65, 66, 67]; fail E2{Swag.makeString(ref buf[0], 3), null, s} }
             func f2(s: string) fail { defer #fail { Swag.print("x") }

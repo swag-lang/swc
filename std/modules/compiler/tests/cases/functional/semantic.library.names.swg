@@ -673,7 +673,7 @@
 {
     let source =
         """
-            interface I { mtd get()->s32; }
+            interface I { mtd get()->s32, }
             struct A { a: s32 }
             impl I for A { mtd impl get()->s32 => .a }
             struct B { x: s32

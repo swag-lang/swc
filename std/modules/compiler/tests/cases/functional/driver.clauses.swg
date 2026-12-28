@@ -5,8 +5,8 @@ using Core
 const Lines = """
     using Core
 
-    struct Node { name: String; next: maybe *Node }
-    struct Bag  { items: Array!{Node}; shown: maybe *Node; total: u64 }
+    struct Node { name: String, next: maybe *Node }
+    struct Bag  { items: Array!{Node}, shown: maybe *Node, total: u64 }
 
     interface Shape
     {
@@ -110,7 +110,7 @@ const Expected = [
     const Row = """
         using Core
 
-        struct Row { count: u64; values: [8] u64 }
+        struct Row { count: u64, values: [8] u64 }
 
         func isFull(row: *const Row)->bool => countOf(row) == 8
         func countOf(row: *const Row)->u64 => row.count
@@ -228,9 +228,9 @@ const Expected = [
     const Desk = """
         using Core
 
-        struct Node { name: String; next: maybe *Node; text: string }
+        struct Node { name: String, next: maybe *Node, text: string }
         struct Ref  { node: maybe *Node }
-        struct Bag  { items: Array!{Node}; shown: maybe *Node; label: string }
+        struct Bag  { items: Array!{Node}, shown: maybe *Node, label: string }
 
         impl Bag
         {

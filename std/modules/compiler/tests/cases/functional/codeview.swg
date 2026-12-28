@@ -4,7 +4,7 @@ using Core, Swag
 
 const Source = """
     enum Color: s8 { Red = -1, Green }
-    struct Point { x, y: s32; next: maybe *Point }
+    struct Point { x, y: s32, next: maybe *Point }
     var counter: s64 = 41
 
     #[Swag.NoInline]

@@ -57,7 +57,7 @@ private const NotUtf8 = "source file is not valid UTF-8; [help] save the file us
     const Unclosed = "unclosed block comment; [help] add '*/' to close it before the end of the file"
     requireDiagnostic("a /*", .LexErrUnclosedComment, 2, 2, Unclosed)
     requireDiagnostic("a /*/", .LexErrUnclosedComment, 2, 2, Unclosed)
-    requireDiagnostic("a /* /* */ b", .LexErrUnclosedComment, 2, 2, Unclosed)
+    requireDiagnostic("a /* /* */ b", .LexErrUnclosedNestedComment, 5, 2, "block comment needs another '*/' because this '/*' opens a nested comment; [help] close the outer comment, or separate '/' and '*' if they are comment text")
 }
 
 // The UTF-8 mark is skipped; the marks of other encodings are refused.

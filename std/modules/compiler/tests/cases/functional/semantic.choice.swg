@@ -477,7 +477,7 @@
             struct Str { a: maybe I
              b: [16] u8
              c: u64 }
-            interface I { mtd alloc(r: *R); }
+            interface I { mtd alloc(r: *R), }
             struct R { a: maybe I
              s: [3] maybe I }
             #main { Swag.print(#sizeof(Str), "\\n") }

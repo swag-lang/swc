@@ -338,8 +338,8 @@
 {
     let source =
         """
-            struct Base { first: s64; value: s32 = 7 }
-            struct Derived { using base: Base; value: s32 = 42 }
+            struct Base { first: s64, value: s32 = 7 }
+            struct Derived { using base: Base, value: s32 = 42 }
 
             #main
             {
@@ -433,7 +433,7 @@
         if n > 1 { Swag.compilerError("too big", #curlocation) }
         return n
         }
-        const A = #run f(1), B = #run f(2)
+        const A = #run f(1), const B = #run f(2)
         #main { Swag.print(A, B, f(3)) }
         """,
                    """

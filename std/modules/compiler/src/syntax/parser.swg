@@ -780,8 +780,20 @@ private impl SyntaxParser
     {
         switch kind
         {
-        case .TopLevel, .Statements:
-            .expectEndStatement()
+        case .TopLevel:
+            if not .accept(.SymComma)
+            {
+                .expectEndStatement()
+            }
+
+            return true
+
+        case .Statements:
+            if not .acceptLocalDeclarationComma(.lastStatement)
+            {
+                .expectEndStatement()
+            }
+
             return true
 
         case .Enumeration, .Aggregate, .Interface:
@@ -811,6 +823,32 @@ private impl SyntaxParser
         let other   = section ? TokenKind.KwdDefault : .SymComma
         discard .skipTo(false, .SymComma, close, paren, bracket, curly, word, other)
         return not .atOuterClosing()
+    }
+
+    // A comma can separate local declarations without changing how other statements end.
+    mtd acceptLocalDeclarationComma(node: NodeId)->bool
+    {
+        if .kind != .SymComma
+        {
+            return false
+        }
+
+        let kind = .tree.kindOf(node)
+        if kind != .SingleVarDecl and kind != .MultiVarDecl and kind != .VarDeclDestructuring
+        {
+            return false
+        }
+
+        switch .next()
+        {
+        case .KwdVar, .KwdConst, .KwdLet, .KwdLate, .KwdTls, .KwdGroupShared, .KwdGlobal,
+             .SymRightCurly, .KwdCase, .KwdDefault:
+            discard .consume()
+            return true
+
+        default:
+            return false
+        }
     }
 
     mtd const atOuterClosing()->bool
@@ -5179,7 +5217,9 @@ private impl SyntaxParser
         while .kind != .KwdCase and .kind != .KwdDefault and .kind != .SymRightCurly and not .atEnd()
         {
             let start = .index
-            .pushNode(.parseStatement())
+            let node  = .parseStatement()
+            .pushNode(node)
+            discard .acceptLocalDeclarationComma(node)
             if .index == start
             {
                 discard .consume()

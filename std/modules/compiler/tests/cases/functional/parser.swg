@@ -101,6 +101,7 @@ private func errors(text: string)->String
     Swag.require(expression("a[1,]") == expression("a[1]"))
     Swag.require(expression("a[1, 2,]") == expression("a[1, 2]"))
     Swag.require(expression("cast(s32, a,)") == expression("cast(s32, a)"))
+    Swag.require(shape("const A = 1, const B = true,") == shape("const A = 1\nconst B = true"))
     Swag.require(expression("a?.b.c") == "(OptionalChainExpr (MemberAccessExpr (MemberAccessExpr a b) c))")
     Swag.require(expression("make!{s32}(1)") == "(CallExpr (GenericArgListExpr make s32) 1)")
 }
@@ -190,7 +191,7 @@ private func errors(text: string)->String
 #test
 {
     // Any prefix of a source parses to its end, whatever it cuts.
-    let text = "struct S!{T} where T == s32 { a: [2] T = [1, 2]; b: func(s32)->s32 }\nfunc f(x: s32 = 4) fail { for i in 0 to 3 { catch g(ref x) as e { switch x { case 1, 2: break; default: break } } } }\n"
+    let text = "struct S!{T} where T == s32 { a: [2] T = [1, 2], b: func(s32)->s32 }\nfunc f(x: s32 = 4) fail { for i in 0 to 3 { catch g(ref x) as e { switch x { case 1, 2: break; default: break } } } }\n"
     for length in text.count
     {
         let source = SourceFile.fromText("test.swg", text[0 until length])

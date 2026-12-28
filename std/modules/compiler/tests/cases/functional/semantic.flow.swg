@@ -824,7 +824,7 @@ using Core
     let source =
         """
             struct Item { next: maybe *u64 }
-            struct List { count: u64; items: maybe [*] Item; one: maybe *u64 }
+            struct List { count: u64, items: maybe [*] Item, one: maybe *u64 }
             #[Swag.NoInline] func touch() {}
             func fill(list: *List)
             {
@@ -1114,7 +1114,7 @@ private const LetTypes = """
     let source =
         """
             struct Item { x: s32 }
-            struct Holder { current: maybe *Item; data: [4] u8; total: u32 }
+            struct Holder { current: maybe *Item, data: [4] u8, total: u32 }
             func store(line: [*] u8, value: u8) { line[0] = value }
             impl Holder
             {
@@ -1142,7 +1142,7 @@ private const LetTypes = """
 {
     let source =
         """
-            struct D { x: s32; y: [2] s32 }
+            struct D { x: s32, y: [2] s32 }
             func f(d: D)->s32
             {
                 with d { .y[0] = 5 }

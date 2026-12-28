@@ -821,7 +821,7 @@
             mtd const total()->s32 => .item.value + .count
             mtd set(it: *Item) { .item = it }
             }
-            struct Outer { box: Box; late inner: *Box }
+            struct Outer { box: Box, late inner: *Box }
             var it = Item{value: 4}
             late var g: *Item
             late var gs: string
@@ -939,7 +939,7 @@
     let source =
         """
             struct Q { deep: s16 }
-            struct P { plain: s32; q: Q; free = 2.5 }
+            struct P { plain: s32, q: Q, free = 2.5 }
             alias A = P
             #main
             {
@@ -974,7 +974,7 @@
     let source =
         """
             struct Item { value: s32 }
-            struct Box { late item: *Item; next: *Item; late bad: s32; late soft: maybe *Item; late text: string = "a" }
+            struct Box { late item: *Item, next: *Item, late bad: s32, late soft: maybe *Item, late text: string = "a" }
             struct Slot { late item: *Item }
             late var G: *Item
             func f(late p: *Item) { discard p }

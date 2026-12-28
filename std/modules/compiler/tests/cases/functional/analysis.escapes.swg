@@ -101,7 +101,7 @@ private func expectAfter(start, source: string, ids: [..] const DiagnosticId, ca
 #test
 {
     expectViews("""
-        interface ISize { mtd weight()->u64; }
+        interface ISize { mtd weight()->u64, }
         struct Part { size: u64 }
         impl Part { mtd opDrop() { .size = 0 } }
         impl ISize for Part { mtd impl weight()->u64 => .size }
@@ -367,7 +367,7 @@ private func expectAfter(start, source: string, ids: [..] const DiagnosticId, ca
 
 // Declares a list that owns its nodes, whose links nobody marks.
 private const ListSource = """
-    struct Node { next, prev: maybe *Node; v: s32 }
+    struct Node { next, prev: maybe *Node, v: s32 }
     #[Swag.NoInline]
     func free(n: *Node)
     {
@@ -386,7 +386,7 @@ private const ListSource = """
     deref n = {}
     return n
     }
-    struct List { #[Swag.Owns] head: maybe *Node; tail: maybe *Node }
+    struct List { #[Swag.Owns] head: maybe *Node, tail: maybe *Node }
     impl List
     {
     mtd front()->*Node { let n = make(); if .head { n.next = .head; .head.prev, .head = n } else { .head, .tail = n }; return n }

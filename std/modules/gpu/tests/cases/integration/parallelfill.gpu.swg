@@ -207,3 +207,38 @@ private func runValidatedGridTransform(shader: *const Swag.Shader.Code, values: 
         Swag.require(value == cast(u32, index) * 7211 + 41)
     }
 }
+
+private func runValidatedVolume(shader: *const Swag.Shader.Code, values: [..] u32, width, height, depth: u32) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true, validation: true})
+    defer VulkanDevice.close(device)
+    try parallelVolumeOn(device, shader, values, width, height, depth)
+    Swag.require(device.stats().validationMessages == 0)
+}
+
+#[Swag.TestTag("integration.compute.parallel.hardware")]
+#test
+{
+    Swag.registerParallelVolumeProvider(ref runValidatedVolume)
+    defer Swag.registerParallelVolumeProvider(ref parallelVolumeHardware)
+
+    const Width  = 5_u32
+    const Height = 3_u32
+    const Depth  = 7_u32
+    const Count  = Width * Height * Depth
+    var voxels: [Count + 7] u32
+    expect parallel for #gpu |ref voxels| cell in Swag.grid3(Width, Height, Depth)
+    {
+        voxels[cell.index] = 100 + 3 * cell.x + 123 * cell.y + 1103 * cell.z + cast(u32, cell.index)
+    }
+
+    for value, i in voxels
+    {
+        let index = cast(u32, i)
+        let x     = index % Width
+        let y     = index / Width % Height
+        let z     = index / (Width * Height)
+        let expected = 100 + 3 * x + 123 * y + 1103 * z + index
+        Swag.require(value == (i < Count ? expected : 0))
+    }
+}

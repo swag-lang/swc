@@ -143,6 +143,21 @@ factors two and four against the default fixed factor four on the same route. Co
 `peak_patch_bytes` (including buffers waiting for GPU retirement) and `peak_patch_triangles`
 in the summary.
 
+A 40-frame descent at 160 × 90 on SoftGpu CPU used identical terrain packs and the same camera
+route for both policies. Each run recorded eight splits, twelve merges and identical scatter
+peaks. Both completed the geometry and texture budget checks and released the cut on teardown.
+
+| Policy | Peak patch bytes | Peak patch triangles | Peak geometry bytes |
+| --- | ---: | ---: | ---: |
+| Fixed factor four | 14,048,568 | 198,144 | 27,227,736 |
+| Adaptive, 2 px | 7,107,896 | 99,840 | 20,691,032 |
+
+The packs' SHA-256 values were
+`ea46090b2fe8b818d9ee914497489fea7d5e5df04a50ffe4f25e2a5a9b2da459` and
+`90b95acd63c30c99c7cf875aeb9bf882a8533abcd00c74907b14de9b99ee12c8`.
+This run measures free-streaming residency. Matched silhouette, shadow and GPU timing
+measurements are tracked in [the terrain backlog](../../../backlog/std.prism.geometry.md#stdprismgeometry098--adapt-near-terrain-subdivision-to-projected-relief).
+
 ### Compare visibility rasterizers
 
 The flight selects compute rasterization when supported. To compare it to hardware rasterization,

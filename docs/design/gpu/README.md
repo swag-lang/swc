@@ -48,7 +48,8 @@ Start with the [device contract](../../../std/modules/gpu/help/01-device-contrac
 against a borrowed device. The compiler checks the declared push constants. A standalone overload
 stages one buffer, records the dispatch and copies the result to the host after completion.
 [The typed example](../../../examples/scripts/gpu-compute-typed.swgs) uses SoftGpu by default
-and accepts `hardware` to require a physical adapter.
+and accepts `hardware` to require a physical adapter. The context counts recorded dispatches,
+pipeline creation and reuse, and the host bytes, submissions and waits of synchronous buffer calls.
 
 The [CPU loop](../../../examples/scripts/parallel-compute.swgs) runs without importing Gpu.
 The [explicit GPU loop](../../../examples/scripts/parallel-compute-gpu.swgs) uses the current

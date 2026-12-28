@@ -126,6 +126,11 @@ func add(push: AddPush)
     Swag.require(values[0] == 15 and values[1] == 16 and values[2] == 17)
     expect context.dispatchBufferBytes(shader, bytes, bind, 3)
     Swag.require(values[0] == 25 and values[1] == 26 and values[2] == 27)
+
+    let stats = context.stats()
+    Swag.require(stats.recordedDispatches == 2 and stats.pipelinesCreated == 1 and stats.pipelineReuses == 1)
+    Swag.require(stats.uploadBytes == 24 and stats.readbackBytes == 24)
+    Swag.require(stats.submissions == 2 and stats.waits == 2)
 }
 
 

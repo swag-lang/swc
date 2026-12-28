@@ -8,6 +8,21 @@ private struct ComputePipelineEntry
     pipeline: PipelineHandle
 }
 
+// Counts work managed by one [[Gpu.ComputeContext]].
+struct ComputeContextStats
+{
+    public readonly
+    {
+        recordedDispatches: u64   // Dispatches recorded, including lists the caller submits.
+        pipelinesCreated:   u64   // Pipelines created by the context.
+        pipelineReuses:     u64   // Dispatches that reuse a context pipeline.
+        uploadBytes:        u64   // Host bytes supplied by the synchronous buffer helpers.
+        readbackBytes:      u64   // Bytes made available to the caller by those helpers.
+        submissions:        u64   // Successful submissions by the synchronous buffer helpers.
+        waits:              u64   // Waits attempted by those helpers.
+    }
+}
+
 // Prepares and records compute dispatches on a borrowed [[Gpu.IDevice]] without a render target.
 //
 // Open once and use from one thread. Use [[Gpu.CommandList]] to order resources before and after the
@@ -18,10 +33,17 @@ struct ComputeContext
 {
     device:    maybe IDevice
     pipelines: Array!{ComputePipelineEntry}
+    counters:  ComputeContextStats
 }
 
 impl ComputeContext
 {
+    // Returns a snapshot of the context's counters since it opened.
+    //
+    // Transfer counts describe host data handed to or returned by the helpers. Whether the driver
+    // stages them or uses shared memory depends on the device. Raw caller submissions are separate.
+    mtd const stats()->ComputeContextStats => .counters
+
     // Borrows a device until [[Gpu.ComputeContext.close]].
     mtd open(device: IDevice) fail
         where .device keeps device
@@ -82,6 +104,7 @@ impl ComputeContext
         let groups   = try checkComputeDispatch(device.features(), shader, #sizeof(T), [width, height, depth])
         let pipeline = try .pipelineOf(shader)
         recordComputeDispatch(commands, pipeline, push, groups)
+        .counters.recordedDispatches += 1
     }
 
     // Runs a named compute function with the buffer binding produced by `bind`.
@@ -140,6 +163,7 @@ impl ComputeContext
         let pipeline = try .pipelineOf(shader)
 
         let buffer = try device.createBuffer({size: size, usage: .Storage | .CopySource}, bytes)
+        .counters.uploadBytes += size
         defer device.destroyBuffer(buffer)
         let entry = try device.createBufferDescriptor(buffer, 0, size)
         defer device.destroyDescriptor(entry)
@@ -149,12 +173,17 @@ impl ComputeContext
         var commands: CommandList
         commands.barrier(Barrier.ofBuffer(buffer, .AnyRead, .ShaderWrite))
         recordComputeDispatch(ref commands, pipeline, bind({entry.index}), groups)
+        .counters.recordedDispatches += 1
         commands.barrier(Barrier.ofBuffer(buffer, .ShaderWrite, .CopySource))
         commands.copyBuffer(buffer, 0, readback, 0, size)
-        try device.wait(try device.submit({lists: [ref commands]}))
+        let ticket = try device.submit({lists: [ref commands]})
+        .counters.submissions += 1
+        .counters.waits += 1
+        try device.wait(ticket)
         try device.invalidateBuffer(readback, 0, size)
         let returned = try device.mapBuffer(readback)
         Slice.copy(bytes, returned[until size])
+        .counters.readbackBytes += size
     }
 }
 
@@ -179,12 +208,14 @@ private impl ComputeContext
         {
             if Slice.equals(entry.shader.words, shader.words)
             {
+                .counters.pipelineReuses += 1
                 return entry.pipeline
             }
         }
 
         let pipeline = try device.createComputePipeline({shaders: {compute: shader}})
         .pipelines.add({shader, pipeline})
+        .counters.pipelinesCreated += 1
         return pipeline
     }
 }

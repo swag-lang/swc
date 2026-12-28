@@ -23,9 +23,9 @@ impl Renderer
         return try .advanceStreaming(ref .frameProfiler, viewDemandOnly, onlyPending: true)
     }
 
-    // Reports whether nothing the streaming has started is still on its way: no load, decode,
-    // header, texture preparation, transfer, proxy build or level crossfade, and no residency plan
-    // that would change anything.
+    // Reports whether nothing the streaming started is still on its way. This includes loads,
+    // decodes, headers, pack retirements, texture preparations, transfers, proxy builds, level
+    // crossfades and residency plans with changes to publish.
     //
     // The next frame can still ask for what the last one measured: a still view is settled once
     // this stays true over a few rendered frames. Call on the renderer's thread, between frames;
@@ -68,6 +68,11 @@ impl Renderer
                 }
             }
 
+            if not images.retiredPacks.isEmpty()
+            {
+                return false
+            }
+
             for index in images.active.items
             {
                 let image = ref images.images[index]
@@ -85,6 +90,7 @@ impl Renderer
                meshes.pendingCooks or
                meshes.clusterFeedbackPending or
                not meshes.ready.isEmpty() or
+               meshes.hasPendingPackRetirement() or
                not meshes.retiredUploads.isEmpty() or
                .levelFades.fading
             {
@@ -823,6 +829,12 @@ internal impl Renderer
                 return true
             }
 
+            // A cancelled read can finish after the last live delivery was pumped.
+            if not images.retiredPacks.isEmpty()
+            {
+                return true
+            }
+
             for index in images.active.items where images.images[index].hasMip0Work()
             {
                 return true
@@ -836,6 +848,7 @@ internal impl Renderer
                meshes.pendingCooks or
                meshes.clusterFeedbackPending or
                not meshes.ready.isEmpty() or
+               meshes.hasPendingPackRetirement() or
                not meshes.retiredUploads.isEmpty()
             {
                 return true

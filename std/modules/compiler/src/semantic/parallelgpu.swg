@@ -249,12 +249,15 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
 {
     var target, source, second, scalar: RangeCapture
     let grid = width != NoValue
-    let floating = not grid and captured.count != 0 and
+    let floating = captured.count != 0 and
                    (captured[0].type == Native.F32 or
                     (body.typeOf(captured[0].type).kind == .Array and body.typeOf(captured[0].type).element == Native.F32))
     let element = floating ? Native.F32 : Native.U32
+    // Binary Auto providers exist only for u32 grids and f32 ranges.
+    let supportsPair = grid ? not floating : floating
     if not matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar, element) or
-       (second.name != 0 and not grid and not floating) or (floating and source.name == 0)
+       (second.name != 0 and not supportsPair) or
+       (floating and source.name == 0)
     {
         return NoValue
     }
@@ -297,7 +300,8 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
     }
 
     discard loadContext(program)
-    let service = floating and second.name != 0 ? "__parallelTryAutoFloatBinaryTransform"
+    let service = floating and grid ? "__parallelTryAutoFloatGridTransform"
+                  : floating and second.name != 0 ? "__parallelTryAutoFloatBinaryTransform"
                   : floating ? "__parallelTryAutoFloatTransform"
                   : second.name != 0 ? "__parallelTryAutoBinaryGridTransform"
                   : grid ? "__parallelTryAutoGridTransform" : transform ? "__parallelTryAutoTransform" : "__parallelTryAutoFill"

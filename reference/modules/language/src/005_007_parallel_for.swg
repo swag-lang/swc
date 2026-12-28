@@ -90,7 +90,9 @@ arrays. The output must still be written at its own index.
 A one-dimensional 'f32' map can copy from one input or combine two inputs at
 the same index. For '+', '-' and '*', use '#[Swag.StrictFloat]' on the surrounding
 function. The operands can read the captured arrays, a captured value of type
-'f32', or immutable bindings derived from those reads. GPU floating-point capability
+'f32', or immutable bindings derived from those reads. A 'Swag.grid2' map can use
+one immutable 'f32' array with the same expression rules, reading the current cell
+or an immediate neighbor through clamp, wrap or mirror. GPU floating-point capability
 checks still apply.
 
 The runtime compares costs including setup, input upload and readback.

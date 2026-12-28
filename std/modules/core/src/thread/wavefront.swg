@@ -51,8 +51,7 @@ struct WaveAreas!{T}
 {
     private
     {
-        #[Swag.View]
-        front:         *const Wavefront
+        front:         u64        // Address of the wavefront, which is only compared: the areas do not lead to it
         values:        [..] T
         stride:        u64
         width, height: u32
@@ -147,14 +146,14 @@ impl Wavefront
     // The area of a cell also has the `left` columns and the `above` rows before it, which other cells have too, but never at
     // the same time. Panics when it would reach further than the cells beside it.
     mtd const areasOf!{T}(values: [..] T, stride: u64, width, height, left, above: u32)->WaveAreas!{T}
-        where result from me or values
+        where result from values
     {
         if width == 0 or height == 0 or left > width or above > height or stride == 0
         {
             Swag.panic("an area has a size, and never reaches further than the cells beside it", #curlocation)
         }
 
-        return {front: me, values: values, stride: stride, width: width, height: height, left: left, above: above}
+        return {front: cast(u64, me), values: values, stride: stride, width: width, height: height, left: left, above: above}
     }
 }
 
@@ -190,7 +189,7 @@ impl WaveAreas
     mtd const opIndex(cell: *const WaveCell)->WaveArea!{T}
         where result from me
     {
-        if cell.front != .front
+        if cast(u64, cell.front) != .front
         {
             Swag.panic("the cell belongs to another wavefront", #curlocation)
         }

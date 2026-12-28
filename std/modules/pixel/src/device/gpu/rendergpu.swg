@@ -93,6 +93,7 @@ public impl RenderGpu
 {
     // Borrows the application device. It must remain valid until this renderer is closed.
     func create(device: Gpu.IDevice)->RenderGpu fail
+        where result from device
         where result keeps device
     {
         var result: RenderGpu = {}
@@ -107,6 +108,7 @@ public impl RenderGpu
 
     // Releases the renderer's resources without closing the borrowed device.
     mtd close()
+        where ends me
     {
         if not .device
         {

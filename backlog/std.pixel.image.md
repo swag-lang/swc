@@ -423,3 +423,23 @@ ships; history lives in Git, not here.
   the 16-bit horizontal predictor.
 - Done when: PDF streams decode through Pixel.
 - Evidence: `gui/src/controls/pdf/filters.swg` has a simpler and slower LZW.
+
+### std.pixel.image.104 — Expose the same processor choice for pixel work inside image codecs
+
+- Tags: #feature #test #conformance #security #gpu #image
+- Next: Using the coverage matrix of std.pixel.059, inspect std/modules/pixel/src/image/decode, encode,
+  compressedtexture.swg, imagereader.swg and filecodecs.swg. Identify pixel-producing and pixel-consuming
+  stages including block expansion, predictors, planar reconstruction, subsampling, transfer, color
+  conversion, orientation and compositing. Start with one round trip and a tiled reader.
+- Thread the caller’s Auto, Cpu or Gpu policy through internal image operations. Keep file access,
+  container parsing, metadata and validation on the host. Distinguish those stages from actual pixel
+  processing in traces. Validate dimensions, pitches, offsets, allocation limits and truncated input
+  before issuing work. Share CPU and GPU primitives with Pixel and avoid a second set of color
+  conversions.
+- Cover lossless reference pixels exactly, lossy fixtures within existing codec bounds, malformed input,
+  animation disposal, metadata retention and no-driver use. Report any unsupported forced stage before
+  publishing a partial result. Record unresolved pixel stages individually.
+- Done when: the inventory accounts for all codec pixel stages with native and physical-device tests.
+  Auto decodes and encodes on CPU-only machines, strict requests are observable, and existing
+  malformed-input and resource-bound tests remain effective.
+- Related: std.pixel.image.102, std.pixel.059, std.pixel.060, std.pixel.064

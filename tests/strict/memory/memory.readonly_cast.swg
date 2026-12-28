@@ -11,7 +11,7 @@ func convertsRecord()->KeptHead { let t = {count: 9_u64, items: [1_u8, 2, 3, 4],
 func makes()->KeptHead { let t: KeptSame = {count: 9}; return KeptHead{other: t.other} }
 func convertsToPrivate(s: Pair)->KeptHidden => cast(KeptHidden, s)                  // swc-expected-error {{sema_err_struct_cast_field_access}}
 func convertsToPlace(s: KeptSame)->KeptHead { var h: KeptHead; deref (ref h) = cast(KeptHead, s); return h }     // swc-expected-error {{sema_err_struct_cast_field_access}}
-func convertsSilently(s: KeptSame)->KeptHead { let h: KeptHead = s; return h }      // swc-expected-error {{sema_err_struct_cast_field_access}}
+func convertsSilently(s: KeptSame)->KeptHead { let h: KeptHead = s; return h }      // swc-expected-error {{sema_err_cannot_cast}}
 func convertsInPlace(s: *KeptHidden, x: Pair) { deref s = cast(KeptHidden, x) }     // swc-expected-error {{sema_err_struct_cast_field_access}}
 func convertsArray(s: [2] KeptSame)->[2] KeptHead => cast([2] KeptHead, s)          // swc-expected-error {{sema_err_array_cast_requires_const_folding}}
 func convertsSlice(s: [..] KeptSame)->[..] KeptHead

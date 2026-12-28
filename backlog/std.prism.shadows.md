@@ -74,6 +74,15 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   spreads that 0.32 m shift over about ten rows, whose largest row-to-row step is 0.12 m, the
   texel staircase within the farthest cascade. With the blend removed the edge jumps 0.33 m
   between two rows and the test fails.
+- Evidence: a configured cascade distance fades classic directional visibility over the last
+  15% of the covered depth interval. The surface, fog and water use the same fade. In a
+  moving 960 × 540 pergola scene with a 21 m range, the largest red-channel step across
+  the cutoff on an evenly colored strip went from 108 to 6 levels. The fade took 24 rows
+  with the same atlas views and shadow samples. The Vulkan roof test checks near shadows,
+  the fade against the open ground, and full illumination beyond the configured distance.
+  On lavapipe at 960 × 540, two runs per variant of 24 frames each at 21 m measured
+  median frame times of 71.4 and 74.3 ms, and forward times of 58.4 and 58.7 ms.
+  The uncapped control captures match pixel for pixel.
 - Evidence: on Vulkan the light data is a storage buffer of the bindless table (set 0, binding
   2) reached through the prelude's `PRISM_BUFFER` macros, and the atlas a `D32_SFLOAT` image drawn
   by depth-only passes clipped to its tiles. `tests/cases/integration/lights.swg` checks the depth

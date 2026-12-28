@@ -29,7 +29,7 @@ struct ShadowSettings
         atlasSize:       u32  = 4096               // Side of the depth atlas in texels, a power of two.
         cascadeCount:    u32  = 4                  // Cascades of each directional light, from one to four.
         cascadeSize:     u32  = 1024               // Side of each cascade in texels, a power of two.
-        cascadeDistance: f32                       // View depth the cascades cover; zero covers the whole view.
+        cascadeDistance: f32                       // View depth where cascades finish fading. Zero covers the whole view.
         cascadeSplit:    f32  = 0.94               // Blend of logarithmic, at one, and uniform, at zero, cascade depths.
         localViews:      u32  = 48                 // Most views drawn for point and spot lights in a frame.
         localMaxSize:    u32  = 1024               // Largest tile of a point or spot light view, a power of two.
@@ -1084,6 +1084,8 @@ private impl ShadowMaps
             grid.gpuLights[light].shadows.x |= count
             grid.header.directional[slot].y = first
             grid.header.directional[slot].z = count
+            let end                         = grid.header.splits[slot][count - 1]
+            grid.header.cascadeFade[slot]    = far < grid.view.farPlane ? Math.lerp(end, near, 0.15) : 0
         }
     }
 

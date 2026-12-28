@@ -402,8 +402,9 @@ impl CommandList
         .barrierData.add(barrier)
     }
 
-    // Records every barrier of `barriers`, in order.
-    mtd barriers(barriers: [..] const Barrier)
+    // Records every barrier of `barriers` in one batch. Set `separate` when this batch
+    // must follow the preceding barriers, such as a state change after an ownership acquire.
+    mtd barriers(barriers: [..] const Barrier, separate = false)
         where ends .barrierData
         where ends .commands
     {
@@ -412,7 +413,7 @@ impl CommandList
             return
         }
 
-        .extendBarrierBatch(cast(u32, barriers.count))
+        .extendBarrierBatch(cast(u32, barriers.count), separate)
         .barrierData.add(barriers)
     }
 
@@ -421,13 +422,13 @@ impl CommandList
         where ends .barrierData
         where ends .commands
     {
-        .commands.add(Command{kind: .Barrier, first: cast(u32, .barrierData.count), count: 1})
+        .extendBarrierBatch(1, true)
         .barrierData.add(barrier)
     }
 
-    private mtd extendBarrierBatch(count: u32)
+    private mtd extendBarrierBatch(count: u32, separate = false)
     {
-        if .commands.count and .commands.backPtr().kind == .Barrier
+        if not separate and .commands.count and .commands.backPtr().kind == .Barrier
         {
             .commands.backPtr().count += count
         }

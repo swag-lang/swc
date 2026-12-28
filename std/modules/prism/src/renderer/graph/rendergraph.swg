@@ -1733,7 +1733,7 @@ private impl RenderGraph
                 list.barriers(barriers[0 until entry.acquireCount])
             }
 
-            list.barriers(barriers[entry.acquireCount until barriers.count])
+            list.barriers(barriers[entry.acquireCount until barriers.count], separate: entry.acquireCount != 0)
         }
 
         let begin = .bounds[entry.firstBound + part]

@@ -674,6 +674,9 @@ impl IRenderPass for TextureDrawPass
     let transition = barriers[1]
     Swag.require(transition.buffer.id == buffer.id and not transition.isQueueTransfer())
     Swag.require(transition.before == .AnyRead and transition.after == .ShaderRead)
+    let commands = graph.lists[graph.passes[consumer.id - 1].firstList].commands.toSlice()
+    Swag.require(commands[0].kind == .Barrier and commands[0].count == 1 and commands[1].kind == .Barrier,
+                 "the ownership acquire must complete before the state transition")
 
     // A resource the graph never reads creates no wait, and an unissued ticket
     // on a live import is rejected before recording or submitting the graph.

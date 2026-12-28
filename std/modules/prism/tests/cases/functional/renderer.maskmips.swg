@@ -92,6 +92,7 @@ func coveredAlpha(pixels: [..] const u8, cutoff: u32)->u64
 {
     var image = Pixel.Image.create(10, 8, .RGBA8)
     let pixels = image.pixels.toSlice()
+    Memory.set(pixels.buffer, 0, pixels.count)
     for i in pixels.count / 4
     {
         let x = i % 10

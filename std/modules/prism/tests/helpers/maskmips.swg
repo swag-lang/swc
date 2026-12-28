@@ -1,5 +1,7 @@
 #global internal
 
+using Core
+
 // A repeating chart of 4x4 masks. Five eighths of the chart cover two texels,
 // one eighth covers six, and one quarter is clear. Its base coverage is one eighth.
 func maskMipChart()->Pixel.Image
@@ -27,6 +29,7 @@ func gradedMaskMipChart()->Pixel.Image
 {
     var result = Pixel.Image.create(32, 4, .RGBA8)
     let pixels = result.pixels.toSlice()
+    Memory.set(pixels.buffer, 0, pixels.count)
     let alpha = [0_u8, 0, 72, 0, 160, 128, 224, 240]
     for i in pixels.count / 4
     {

@@ -3700,7 +3700,7 @@ private impl SyntaxParser
     mtd parseConstraints(isFunction = false)->u32
     {
         let mark = .scratch.count
-        while .kind == .CompilerWhen or .kind == .KwdWhere
+        while .kind == .CompilerWhen or .kind == .KwdWhere or (.kind == .Identifier and .textOf(.index) == "when")
         {
             let isClause = .kind == .KwdWhere
             let token    = .consume()

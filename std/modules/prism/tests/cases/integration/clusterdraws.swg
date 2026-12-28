@@ -530,6 +530,77 @@ func cameraDrawsOf(renderer: *const Renderer, primitive: u32)->u64
     Swag.require(culling.cut.visited * 8 < total, "the traversal visits the groups of the hierarchies rather than those the views refine")
 }
 
+// If only the first cut fits in a storage binding, the seeded placements
+// still draw all their visible geometry in that phase.
+#[Swag.TestTag("integration.renderer.vulkan.clusterbudget")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount or not gpu.features().storageTextures or not gpu.features().sampledDepth
+    {
+        reportSkippedCase()
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    for row in 12
+    {
+        for column in 12
+        {
+            let x = cast(f32, column) * 3 - 16.5
+            let z = cast(f32, row) * 3 - 16.5
+            discard world.add(0, Matrix4x4.createTranslation({x, 0, z}))
+        }
+    }
+
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 24, sceneRadius: 40, pitch: Angle.fromDegrees(35)}
+    var renderer = clusterRenderer(gpu, ref scene, directory.toString(), true, 1)
+    renderer.settings.samples      = 1
+    renderer.settings.gpuOcclusion = false
+    drawClustersUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
+    let culling = ref renderer.viewState.gpuCulling
+    culling.cut.cameraGates = false
+    renderer.settings.gpuOcclusion = true
+    for _ in 4
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let expected = expect Prism.readTarget(gpu, target)
+    Swag.require(culling.clusters and culling.seeded and culling.occludes)
+    Swag.require(coveredPixels(expected) > 0)
+    let twoPhase = cast(u64, culling.cut.constants.testBase)
+    let previousLimit = gpu.features().maxStorageBufferBytes
+    let reducedLimit = (twoPhase - 1) * #sizeof(u32)
+    Swag.require(reducedLimit < previousLimit)
+    Gpu.Diagnostics.setStorageBufferLimit(device, reducedLimit)
+    defer Gpu.Diagnostics.setStorageBufferLimit(device, previousLimit)
+
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let single = expect Prism.readTarget(gpu, target)
+    Swag.require(culling.clusters and culling.seeded and not culling.occludes)
+    Swag.require(livePasses(ref renderer, "cluster occlusion") == 0)
+    Swag.require(single.pixels.toSlice() == expected.pixels.toSlice())
+    Console.printf("cluster occlusion budget: % bytes permit one phase, covering % pixels\n", reducedLimit, coveredPixels(single))
+
+    Gpu.Diagnostics.setStorageBufferLimit(device, previousLimit)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let restored = expect Prism.readTarget(gpu, target)
+    Swag.require(culling.occludes and livePasses(ref renderer, "cluster occlusion") == 1)
+    Swag.require(restored.pixels.toSlice() == expected.pixels.toSlice())
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // A box of six dense faces whose back faces are culled, cut on the GPU from its instance's seeds:
 // a narrow field keeps the finest visible cut cheaper than the full flat faces. The normal
 // cones reject the back-facing clusters

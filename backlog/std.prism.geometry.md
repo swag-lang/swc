@@ -920,6 +920,9 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   allocating the frame's buffers. Oversized culling tails and reservations report a
   range error and keep the existing buffers. A tail that fits can still give back space
   reserved for optional late tests, whose uncovered clusters draw in the first phase.
+  When the additional lists or visibility of a second phase do not fit, the cut
+  keeps the first phase and its casters. A native replay at a 3,831,692-byte limit
+  keeps all 3,460 covered pixels and restores the second phase when the limit rises.
 - Next: Keep drawing when the mandatory cut cannot fit. Select a smaller cut, a
   segmented buffer or a classic path before preparing it.
   Inject a 128 MiB limit. With two 32-bit words per late test, 1,024 placements

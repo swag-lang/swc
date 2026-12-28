@@ -903,6 +903,13 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     requireError(try cut.prepare(gpu, ref tables, 0, [], buckets), Errors.OverflowError)
     Swag.require(device.bufferDescs.count == created)
     Swag.require(cut.output() == output and cut.frames[0].used == used)
+
+    var phases: [2] ClusterCutBucket = [{draws: {capacity: 1}}, {draws: {capacity: 1}}]
+    let occlusion = ClusterOcclusion{occludes: true, buckets: 1}
+    let seeding = ClusterSeeding{slots: Swag.U64.Max, slotWords: 2}
+    expect cut.prepare(gpu, ref tables, 0, [], phases, occlusion, seeding)
+    Swag.require(cut.constants.occlusion == 0 and not cut.visibility.isValid())
+    Swag.require(cut.output() == output and device.bufferDescs.count == created)
 }
 
 // A decision between the clusters and the classic level of a draw belongs to its instance, and leaves once nothing asks for it.

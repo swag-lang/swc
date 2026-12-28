@@ -1508,7 +1508,9 @@ impl Renderer
         // the first ones, in the arguments and the first entries. The culled buffer holds, from
         // its base, the arguments, the demand, then the instance lists; the second lists start
         // past the entries of every first list, those of the cut's clusters included.
-        let occludes    = not buckets.isEmpty() and .occludesFor(screenSpace)
+        // Cluster and instance buckets share the second draw pass. If the cut
+        // had room for the first phase alone, keep all the camera draws in it.
+        let occludes    = not buckets.isEmpty() and .occludesFor(screenSpace) and (not culling.clusters or culling.occludes)
         let count       = cast(u64, buckets.count)
         let blocks      = occludes ? count * 2 : count
         let lists       = blocks * GpuCulling.ArgumentWords

@@ -1089,33 +1089,40 @@ impl GpuClusterCut
         let casterPool = pool + seeding.poolWords
         let resolved   = casterPool + seeding.casterPoolWords
         let queue      = resolved + (views.count + seeding.seeds) * ResolvedWords
-        let hides      = occlusion.occludes and seeds and .groupOcclusion
-        let revisits   = hides ? seeding.poolWords / ViewGroupWords : 0
-        let queueSize  = groups + (seeding.poolWords + seeding.casterPoolWords) / ViewGroupWords + revisits
-        let listBase   = queue + queueSize * 2
-        var words      = listBase + pairs * 2
-
-        for bucket in buckets
+        let baseQueue = groups + (seeding.poolWords + seeding.casterPoolWords) / ViewGroupWords
+        let revisits  = seeds and .groupOcclusion ? seeding.poolWords / ViewGroupWords : 0
+        let secondFirst = occlusion.occludes ? cast(u64, occlusion.buckets) : 0
+        let secondEnd   = secondFirst * 2
+        var firstWords  = 0_u64
+        var secondWords = 0_u64
+        for bucket, index in buckets
         {
-            words += cast(u64, bucket.capacity) * (ArgumentWords + 2)
-        }
-
-        // The optional late list comes last and makes room for future instance culling.
-        let testBase = words
-        if occlusion.occludes
-        {
-            tests = fittingLateTests(Math.min(tests, LateTestBudgetWords) + Math.min(seeding.tests, LateTestBudgetWords), testBase, limit)
-            words += tests * LateTestWords
-        }
-        let outputCapacity = try GpuCullBuffer.grownWords(words, limit)
-        if occlusion.occludes
-        {
-            let room = limit - Math.min(seedBits, limit)
-            if seeding.slotWords and seeding.slots > room / seeding.slotWords
+            let entries = cast(u64, bucket.capacity) * (ArgumentWords + 2)
+            if index >= secondFirst and index < secondEnd
             {
-                fail Errors.OverflowError{"the seeded cluster visibility exceeds the storage binding"}
+                secondWords += entries
             }
+            else
+            {
+                firstWords += entries
+            }
+        }
 
+        // The second phase may be omitted without dropping any draw. Keep the
+        // second buckets' table entries so the shadow bucket indices stay valid.
+        let mandatory      = queue + baseQueue * 2 + pairs * 2 + firstWords
+        let extra          = revisits * 2 + secondWords
+        let visibilityFits = seedBits <= limit and (not seeding.slotWords or seeding.slots <= (limit - seedBits) / seeding.slotWords)
+        let occludes       = occlusion.occludes and visibilityFits and extra <= limit - Math.min(mandatory, limit)
+        let hides          = occludes and seeds and .groupOcclusion
+        let queueSize      = baseQueue + (occludes ? revisits : 0)
+        let listBase       = queue + queueSize * 2
+        let testBase       = mandatory + (occludes ? extra : 0)
+        tests = occludes ? fittingLateTests(Math.min(tests, LateTestBudgetWords) + Math.min(seeding.tests, LateTestBudgetWords), testBase, limit) : 0
+        let words = testBase + tests * LateTestWords
+        let outputCapacity = try GpuCullBuffer.grownWords(words, limit)
+        if occludes
+        {
             try .reserveVisibility(device, seedBits + seeding.slots * seeding.slotWords)
             .stamp += occlusion.history ? 1 : 2
         }
@@ -1150,12 +1157,12 @@ impl GpuClusterCut
             }
 
             refine += cast(u64, mesh.groupCount) * ViewGroupWords
-            if occlusion.occludes and (view.flags & Shading.CutView.Draw) and not (view.flags & Shading.CutView.Shadow)
+            if occludes and (view.flags & Shading.CutView.Draw) and not (view.flags & Shading.CutView.Shadow)
             {
                 frame.viewData[tableWords + index] = cast(u32, visibility)
                 visibility += VisibilityHeader + (cast(u64, mesh.clusterCount) + 31) / 32
             }
-            else if occlusion.occludes
+            else if occludes
             {
                 frame.viewData[tableWords + index] = 0
             }
@@ -1165,12 +1172,14 @@ impl GpuClusterCut
         var commands = listBase + pairs * 2
         for ref bucket, index in buckets
         {
-            bucket.count      = cast(u32, counts + index)
-            bucket.meshRecord = cast(u32, meshes + index * MeshTaskWords)
-            bucket.commands   = cast(u32, commands)
-            bucket.slots      = cast(u32, commands + cast(u64, bucket.capacity) * ArgumentWords)
-            commands          += cast(u64, bucket.capacity) * (ArgumentWords + 2)
-            table[index]      = bucket.draws
+            let capacity = not occludes and index >= secondFirst and index < secondEnd ? 0_u64 : bucket.capacity
+            bucket.count          = cast(u32, counts + index)
+            bucket.meshRecord     = cast(u32, meshes + index * MeshTaskWords)
+            bucket.commands       = cast(u32, commands)
+            bucket.slots          = cast(u32, commands + capacity * ArgumentWords)
+            commands              += capacity * (ArgumentWords + 2)
+            table[index]          = bucket.draws
+            table[index].capacity = cast(u32, capacity)
         }
 
         // The camera, then the seeding of each primitive with the demand of its mesh.
@@ -1293,7 +1302,7 @@ impl GpuClusterCut
                                  seedBase: cast(u32, seedBase),
                                  seedTable: cast(u32, seedTable),
                                  seedCapacity: seeds ? cast(u32, seeding.seeds) : 0}
-        if occlusion.occludes
+        if occludes
         {
             let layout = HzbLayout.forCulling(occlusion.width, occlusion.height)
             with ref .constants
@@ -2680,10 +2689,9 @@ impl Renderer
 
         // With occlusion, the second lists of the buckets follow the first ones, of the same
         // capacities.
-        let occludes = .occludesFor(screenSpace)
-        let first    = buckets.count
+        let first = buckets.count
         var occlusion: ClusterOcclusion
-        if occludes
+        if .occludesFor(screenSpace)
         {
             for index in first
             {
@@ -2999,6 +3007,7 @@ impl Renderer
                                        pixels: .lodPixels,
                                        error: streaming.levelError}
         try cut.prepare(.device, ref .clusterTables, slot, culling.clusterViews.toSlice(), buckets.toSlice(), occlusion, seeds, camera)
+        let occludes = cut.constants.occlusion != 0
         swap(ref cut.frames[slot].casters, ref feedback)
         cut.frames[slot].demandActivity = streaming.clusterActivity
         cut.frames[slot].demandView     = culling.demandView

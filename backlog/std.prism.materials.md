@@ -1312,7 +1312,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   at screen exits, depth edges and lens crossings against the reference. Verify continuous
   extinction of submerged foreground objects and record cost with reflections disabled.
 - Related: std.prism.gi.001, std.prism.materials.003, std.prism.materials.020,
-  std.prism.materials.028, std.prism.validation.024
+  std.prism.validation.024
 
 ### std.prism.materials.020 — Measure water quality and frame cost on matched views
 
@@ -1428,20 +1428,6 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   work once its inputs settle.
 - Related: std.prism.geometry.099, std.prism.streaming.001, std.prism.validation.021
 
-### std.prism.materials.028 — Match water normals to the blended shoreline position
-
-- Tags: #bug #test #gpu #rendering #3d
-- Next: join two constant levels 25 cm apart across the 2.2 m shallowWeight band.
-  Disable ripples, swell and breakers. Compare the tangents in waterVertexAt with
-  finite differences of the final displaced position. Include the displacement
-  difference times the blend gradient for all components, including horizontal chop.
-- Evidence: over 30 cm centred in the band, the analytic surface tilts 9.62° while
-  both component slopes are zero. The current weighted slope misses this contribution.
-- Done when: the flat probe agrees within 1° away from corners. Sweep all four edges,
-  corners, reversed currents and ring changes with moving waves and check for finite
-  normals and continuous reflected highlights against the displaced mesh.
-- Related: std.prism.materials.019, std.prism.materials.033
-
 ### std.prism.materials.030 — Reduce numerical damping of shallow waves
 
 - Tags: #optim #test #3d
@@ -1497,7 +1483,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: lower spurious reflection and phase discontinuity against the independent
   baseline, close the volume balance including sources and outlets, and preserve authored
   river flow. Document the range where the depth-averaged approximation is valid.
-- Related: std.prism.materials.028, std.prism.materials.032, std.prism.validation.023
+- Related: std.prism.materials.032, std.prism.validation.023
 
 ### std.prism.materials.034 — Keep water phases continuous over long sessions and rebases
 

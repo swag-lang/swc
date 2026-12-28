@@ -1,5 +1,4 @@
 //! Lowpass coding and reconstruction for grayscale and full-resolution components.
-#global #[Swag.StrictSafety]
 #global namespace Jxr
 
 using Swag, Core, Core.Errors

@@ -531,15 +531,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 
 - Tags: #design #test #robustness #gpu #rendering #api #3d
 - Progress: Batch preflight validates the views and GPU sprite prerequisites before issuing
-  any draw. Optional per-view submission records report the accepted queues and the outcome
-  when a backend error stops a later view.
-- Next: Determine during batch planning whether each view can compose its visible GPU sprites
-  with its transparent surfaces and glass partitions. Share that decision with draw preparation.
-- Evidence: The ordered-alpha requirement is validated from the view settings and internal
-  resolution. Whether the visible glass and blend draws support the needed alpha stages still
-  depends on the draw plan.
-- Done when: In a chain A feeding B feeding C, unsupported glass composition in B submits
-  none of the views. Compare the plan and the draw for visible and culled glass.
+  any draw. The scene check reads each particle view's culled primitives and applies the same
+  pane rule as the draw partition. A Vulkan chain of three sampled views rejects visible blended
+  glass in the middle view with all reports skipped, then submits all three when the glass is
+  outside that camera. Optional submission records still report backend errors after submission.
+- Next: Exercise a cold deferred material pipeline in the same chain, including capture and pane
+  depth variants that become ready between frames. Share the planned requirements with draw
+  preparation without blocking unrelated shader cooks.
 - Related: std.prism.frame.007, std.prism.frame.016, std.prism.particles.001
 
 ### std.prism.frame.040 — Budget secondary views by cadence and output age

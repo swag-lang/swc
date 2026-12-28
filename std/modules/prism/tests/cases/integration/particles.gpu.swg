@@ -309,3 +309,70 @@ func changedParticlePixels(a, b: *const Pixel.Image, left, right: s32)->u32
     Swag.require(empty.available and empty.live == 0 and empty.rejected == 0 and empty.coveragePixels == 0)
 
 }
+
+// A view chain has no submitted outputs when the middle camera sees incompatible glass.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not Prism.GpuParticleSystem.isSupported(gpu)
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect particleRenderer(gpu)
+    var scene: Prism.Scene
+    scene.materials.add({unlit: true, baseColor: {0.5, 0.3, 0.15, 1}})
+    scene.materials.add({baseColor: {0.6, 0.9, 1, 0.5}, alphaMode: .Blend, transmission: 1, ior: 1})
+    addSquare(ref scene, 4, -2, 0)
+    addSquare(ref scene, 0.9, 0, 1)
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+
+    let first  = expect gpu.createTarget({width: 48, height: 48, sampled: true})
+    defer gpu.destroyTarget(first)
+    let middle = expect gpu.createTarget({width: 48, height: 48, sampled: true})
+    defer gpu.destroyTarget(middle)
+    let last   = expect gpu.createTarget({width: 48, height: 48})
+    defer gpu.destroyTarget(last)
+    let a = renderer.createView()
+    defer renderer.destroyView(a)
+    let b = renderer.createView()
+    defer renderer.destroyView(b)
+    let c = renderer.createView()
+    defer renderer.destroyView(c)
+
+    var system = expect Prism.GpuParticleSystem.create(gpu, 8)
+    let spawn = Prism.ParticleSpawn{sprite: {position: {0, 0, 0.5}, radius: 0.2, emission: 2}}
+    expect system.advance(0, {}, 0, {}, [spawn])
+    let sourceA: [1] Prism.ViewTexture = [{material: 0, target: first}]
+    let sourceB: [1] Prism.ViewTexture = [{material: 0, target: middle}]
+    var requests: [3] Prism.RenderView = [
+        {view: a, target: first, camera: frontCamera(), settings: renderer.settings},
+        {view: b, target: middle, camera: frontCamera(), settings: renderer.settings, textures: sourceA, gpuParticles: ref system},
+        {view: c, target: last, camera: frontCamera(), settings: renderer.settings, textures: sourceB}]
+    var reports: [3] Prism.ViewSubmission
+    requireError(try renderer.renderViews(ref world, requests, reports), Errors.BadParameterError)
+    for report in reports
+    {
+        Swag.require(report.status == .Skipped, "an incompatible middle view allowed a batch draw to start")
+        for ticket in report.tickets
+        {
+            Swag.require(not ticket.isValid())
+        }
+    }
+
+    // Only the GPU-particle view moves. Glass remains visible in the producer and final view.
+    requests[1].camera.target.x += 30
+    expect renderer.renderViews(ref world, requests, reports)
+    for report in reports
+    {
+        Swag.require(report.status == .Submitted)
+    }
+
+    Swag.require(device.stats().stateMismatches == 0)
+}

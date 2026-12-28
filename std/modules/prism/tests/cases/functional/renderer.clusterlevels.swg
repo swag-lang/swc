@@ -291,8 +291,8 @@ func levelsSettled(renderer: *Renderer)->bool
     }
 }
 
-// Draw from afar, then move close enough to ask for the original geometry: a shared tier has it, and a local tier without room
-// for the pack keeps what the first load gave.
+// Draw from afar, then move close enough to ask for the original geometry. A shared
+// tier supplies the packed detail. Without a pack, the renderer recovers it from the source.
 func requireDetailUpClose(sharedOnly: bool)
 {
     var files     = documentFiles()
@@ -338,28 +338,22 @@ func requireDetailUpClose(sharedOnly: bool)
         }
         else
         {
-            Swag.require(mesh.limitedCook and mesh.resident > 0)
+            Swag.require(mesh.packless and not mesh.limitedCook)
         }
 
-        let coarse = mesh.resident
+        Swag.require(mesh.resident > 0, "the first frame did not use a coarse level")
+        let cache = unwrap renderer.cookCache
+        let before = cache.stats()
         renderer.setMeshLevelError(0)
-        for _ in sharedOnly ? 1 : 20
-        {
-            drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreamingStats().resident == 1)
-        }
-
-        expect renderer.render(ref world, near, target, {0, 0, 0, 1})
+        drawMeshesUntil(ref renderer, ref world, near, target,
+                        func(r: *Renderer)->bool => r.meshStreaming!.meshes[0].resident == 0)
         let stats = renderer.meshStreamingStats()
-        Swag.require(stats.failed == 0)
-        if sharedOnly
+        Swag.require(stats.failed == 0 and stats.drawnTriangles == 48 * 48 * 2)
+        if not sharedOnly
         {
-            Swag.require(mesh.resident == 0 and stats.drawnTriangles == 48 * 48 * 2)
-        }
-        else
-        {
-            Swag.require(mesh.resident == coarse and
-                         stats.drawnTriangles > 0 and
-                         stats.drawnTriangles < 48 * 48 * 2)
+            let after = cache.stats()
+            Swag.require(after.localCacheFull == before.localCacheFull and after.published == before.published,
+                         "recovering detail in memory attempted to publish a pack")
         }
     }
 
@@ -375,7 +369,7 @@ func requireDetailUpClose(sharedOnly: bool)
     requireDetailUpClose(sharedOnly: true)
 }
 
-// A cache without room for the pack keeps the coarse levels until the next load.
+// A cache without room for the pack can recover close-up detail in memory.
 #test
 {
     requireDetailUpClose(sharedOnly: false)
@@ -654,7 +648,7 @@ private impl Renderer
     }
 }
 
-// A drawable mesh whose pack is evicted keeps its levels without recooking in place.
+// A drawable mesh whose pack is evicted recovers close-up detail in memory.
 // A new activation may rebuild the lost pack and load the original surface again.
 #test
 {
@@ -689,13 +683,14 @@ private impl Renderer
     Swag.require(mesh.pack != null and mesh.resident > 0 and mesh.resident < mesh.levels.count)
     let published = cache.stats().published
     let cooks = ref activity.cooks[cast(u32, ViewCook.Meshes)]
-    let cooked = cooks.cooked
     cache.remove(MeshCook.cooker(), key)
 
     renderer.setMeshLevelError(0)
-    drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreaming!.meshes[0].limitedCook)
-    Swag.require(renderer.meshStreamingStats().drawnTriangles > 0 and not File.exists(pack))
-    Swag.require(cache.stats().published == published and cooks.cooked == cooked and cooks.failed == 1)
+    drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreaming!.meshes[0].resident == 0)
+    Swag.require(mesh.packless and not mesh.limitedCook and not File.exists(pack))
+    Swag.require(renderer.meshStreamingStats().drawnTriangles == 48 * 48 * 2)
+    Swag.require(cache.stats().published == published and cooks.failed == 1)
+    let cooked = cooks.cooked
 
     renderer.setMeshStreamingActive(0, false)
     renderer.setMeshStreamingActive(0, true)

@@ -78,7 +78,7 @@ impl RenderWorld
         if changed
         {
             .noteMotion(instance.slot)
-            .logChange(instance.slot)
+            .logChange(instance.slot, deformed: true)
         }
     }
 
@@ -151,6 +151,7 @@ internal impl RenderWorld
     // and the old one stays unused until the world is cleared.
     mtd reserveDeformation(slot: u32, jointCount, weightCount: u32)
         where ends .deformation
+        where ends .deformationSerials
     {
         .jointCounts[slot]  = jointCount
         .jointSkins[slot]   = NoSkin
@@ -161,6 +162,7 @@ internal impl RenderWorld
             return
         }
 
+        .deformationSerials[slot] = 0
         if needed > .deformCapacity[slot]
         {
             let first = .deformation.count
@@ -204,7 +206,7 @@ internal impl RenderWorld
         if changed
         {
             .noteMotion(slot)
-            .logChange(slot)
+            .logChange(slot, deformed: true)
         }
     }
 
@@ -484,7 +486,7 @@ private impl RenderWorld
                 if changed
                 {
                     .noteMotion(slot)
-                    .logChange(slot)
+                    .logChange(slot, deformed: true)
                 }
             }
 

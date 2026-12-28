@@ -17,6 +17,12 @@ private func resizeAspectDimension(sourceSize, sourceBase, targetBase: s32)->s32
     return cast(s32, scaled)
 }
 
+#[Swag.Inline]
+internal func accumulateResizeRgb(sum, value: Math.Simd.F32x3, weight: f32)->Math.Simd.F32x3
+{
+    return [sum.x + value.x * weight, sum.y + value.y * weight, sum.z + value.z * weight]
+}
+
 public impl Image
 {
     // Resampling filter used when resizing an image.
@@ -541,10 +547,8 @@ namespace ResizeTools
             {
                 let value  = readPixelValue(source[(cast(u64, contribution.left) + i) * size to][until size], format)
                 let factor = cast(f32, weight)
-                sum.r += value.r * factor
-                sum.g += value.g * factor
-                sum.b += value.b * factor
-                sum.a += value.a * factor
+                let rgb = accumulateResizeRgb([sum.r, sum.g, sum.b], [value.r, value.g, value.b], factor)
+                sum = {rgb.x, rgb.y, rgb.z, sum.a + value.a * factor}
             }
 
             writePixelValue(target[x * size to][until size], format, sum)
@@ -598,10 +602,8 @@ namespace ResizeTools
             {
                 let value  = readPixelValue(rowOf(imgSrc, cast(u64, contribution.left) + i)[col * size to][until size], imgSrc.pixelFormat)
                 let factor = cast(f32, weight)
-                sum.r += value.r * factor
-                sum.g += value.g * factor
-                sum.b += value.b * factor
-                sum.a += value.a * factor
+                let rgb = accumulateResizeRgb([sum.r, sum.g, sum.b], [value.r, value.g, value.b], factor)
+                sum = {rgb.x, rgb.y, rgb.z, sum.a + value.a * factor}
             }
 
             writePixelValue(target[y], imgSrc.pixelFormat, sum)

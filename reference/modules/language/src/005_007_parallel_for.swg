@@ -416,7 +416,9 @@ positional 'u32' arguments. The helper returns 'u32' from a single expression
 using literals, parameters and the same checked or wrapped operators as the loop.
 Scalar 'f32' range and rectangular maps can likewise call a helper taking and returning
 'f32'. Apply '#[Swag.StrictFloat]' to the helper when it adds, subtracts or multiplies.
-The arguments are evaluated once in order. A block body can initialize up to eight
+The arguments are evaluated once in order. A helper can call another eligible helper in the
+same file. A kernel accepts up to four active helper bodies and 16 calls in total. Recursion is
+rejected. A block body can initialize up to eight
 immutable scalar 'let' bindings before one return. Each initializer can read the
 parameters and earlier bindings. Initializers and the return expression share a
 32-node expression limit. Each kernel can expand at most 16 calls, and a helper

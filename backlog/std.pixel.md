@@ -747,8 +747,9 @@ ships; history lives in Git, not here.
 - `ImageGraph.mix` owns two batches and records their Copy or straight byte SourceOver join on the
   same device. The branches share the upload, retain the first result until the join, and publish
   only the final image.
-  SoftGpu and software Vulkan cover clipped RGB8, RGBA8 and Gray16 plus aliased branches.
-  The missing-driver Auto fixture verifies whole-graph retry.
+  An optional shared batch runs once before both branches. SoftGpu and software Vulkan cover
+  clipped RGB8, RGBA8 and Gray16, aliased branches and a shared blur with independently shaped
+  consumers. The missing-driver Auto fixture verifies whole-graph retry.
 - `ImageBatch.runTiled` bounds upload, storage, readback and table bytes for straight RGBA8/BGRA8
   gamma, contrast and invert chains. A single convolution uses row stripes with the required
   neighboring rows, observes only each stripe's interior and preserves native edge behavior.

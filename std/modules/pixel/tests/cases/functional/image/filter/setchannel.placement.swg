@@ -36,3 +36,29 @@ using Core
     defer Gpu.CpuDevice.close(device)
     expect verifyPackedChannelWrites(device)
 }
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    expect verifyFloatChannelWrites(device)
+
+    var codes = Image.create(17, 965, .RGBAF16)
+    let bytes = codes.pixels.toSlice()
+    for i in bytes.count / 2
+    {
+        Slice.storeAt(bytes, i * 2, cast #wrap(u16, i * 7))
+    }
+    var expected = codes
+    expected.setChannel(.Green, .Color, 73)
+    expect codes.setChannelGpu(.Green, .Color, 73, device)
+    assertExpandedStorage(ref codes, ref expected)
+
+    let input = floatChannelInput(.RGBAF32)
+    var actual = input
+    var failure: Swag.Error
+    let dispatches = device.stats().dispatches
+    discard catch actual.setChannelGpu(.RGB, .MeanRGB, 0, device) into failure
+    Swag.require(failure.value() is ImageProcessingError and device.stats().dispatches == dispatches)
+    assertExpandedStorage(ref actual, ref input)
+}

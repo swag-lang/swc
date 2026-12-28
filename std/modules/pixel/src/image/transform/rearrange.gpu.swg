@@ -566,11 +566,14 @@ impl Image
     }
 
     internal mtd const executeImagePassPairGpu(first, second: [..] const ImageComputePass, device: Gpu.IDevice,
-                                              trace = false, join: maybe *const ImageGraphJoin = null)->ImageBatchPairReadback fail
+                                              trace = false, join: maybe *const ImageGraphJoin = null,
+                                              shared: [..] const ImageComputePass = [])->ImageBatchPairReadback fail
     {
         try .checkPixelMapCompute()
-        let left  = try planImagePasses(me, first, device, true)
-        let right = try planImagePasses(me, second, device, true)
+        let prefix = try planImagePasses(me, shared, device, false)
+        let branchInput = Image.describe(prefix.width, prefix.height, .pixelFormat, .alphaMode)
+        let left  = try planImagePasses(ref branchInput, first, device, true)
+        let right = try planImagePasses(ref branchInput, second, device, true)
         let inputBytes = (.byteCount + 3) & ~3_u64
         let leftBytes  = (left.outputBytes + 3) & ~3_u64
         let rightBytes = (right.outputBytes + 3) & ~3_u64
@@ -594,15 +597,22 @@ impl Image
         var input: ImageComputeBuffer
         if inputBytes == .byteCount
         {
-            input = try keepImageComputeBuffer(device, ref buffers, inputBytes, .pixels.toSlice())
+            input = try keepImageComputeBuffer(device, ref buffers, prefix.slots.capacity[0], .pixels.toSlice())
         }
         else
         {
             var padded: Array!{u8}
             padded.resize(inputBytes)
             Slice.copy(padded.toSlice()[until .byteCount], .pixels.toSlice())
-            input = try keepImageComputeBuffer(device, ref buffers, inputBytes, padded.toSlice())
+            input = try keepImageComputeBuffer(device, ref buffers, prefix.slots.capacity[0], padded.toSlice())
         }
+        var prefixSlots: [2] ImageComputeBuffer
+        prefixSlots[0] = input
+        if prefix.slots.capacity[1]
+        {
+            prefixSlots[1] = try keepImageComputeBuffer(device, ref buffers, prefix.slots.capacity[1])
+        }
+
         var leftSlots, rightSlots: [2] ImageComputeBuffer
         for slot in 2
         {
@@ -635,7 +645,12 @@ impl Image
         var tracker: Gpu.ComputeResourceTracker
         var commands: Gpu.CommandList
 
-        let firstResult = try recordImagePasses(me, first, ImagePassStorage{input, leftSlots, true},
+        let sharedResult = try recordImagePasses(me, shared, ImagePassStorage{input, prefixSlots, false},
+                                                 device, ref compute, ref tracker, ref commands, ref buffers)
+        // The prefix's output stays immutable until both consumers finish. A
+        // leading color pass may issue a raw copy from that output.
+        tracker.restore(ref commands)
+        let firstResult = try recordImagePasses(ref branchInput, first, ImagePassStorage{sharedResult.buffer, leftSlots, true},
                                                 device, ref compute, ref tracker, ref commands, ref buffers)
         if not mix
         {
@@ -647,7 +662,7 @@ impl Image
             // using a raw buffer barrier before its first compute dispatch.
             tracker.restore(ref commands)
         }
-        let secondResult = try recordImagePasses(me, second, ImagePassStorage{input, rightSlots, true},
+        let secondResult = try recordImagePasses(ref branchInput, second, ImagePassStorage{sharedResult.buffer, rightSlots, true},
                                                  device, ref compute, ref tracker, ref commands, ref buffers)
         if mix
         {
@@ -697,7 +712,7 @@ impl Image
         }
 
         return {first: #move leftImage, second: #move rightImage,
-                uploadedBytes: inputBytes + firstResult.tableBytes + secondResult.tableBytes, downloadedBytes: download,
+                uploadedBytes: inputBytes + sharedResult.tableBytes + firstResult.tableBytes + secondResult.tableBytes, downloadedBytes: download,
                 computeStats: compute.stats(), barriers: observed.barriers, copies: observed.copies,
                 deviceMemoryBytes: observed.memory}
     }

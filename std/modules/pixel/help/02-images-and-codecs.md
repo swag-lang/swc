@@ -30,7 +30,9 @@ the image keeps its input pixels.
 accept GPU placement in every straight packed integer layout. The table maps preserve the
 native rounding and alpha. Fade can use a separate curve for each color channel.
 
-[[Pixel.Image.setAlpha]] and [[Pixel.Image.setChannel]] accept the same placement.
+[[Pixel.Image.setAlpha]] and [[Pixel.Image.setChannel]] accept the same placement. Straight RGBF16,
+RGBAF16, RGBF32 and RGBAF32 support Color and Alpha channel sources on GPU. Binary16 NaNs
+follow the native rounding, and binary32 writes preserve stored sample bits.
 GPU channel edits support straight RGB, BGR, RGBA and BGRA byte layouts and straight
 RGB16 and RGBA16. Straight GrayAlpha8 and GrayAlpha16 support alpha writes. These paths preserve
 unselected samples and use the native rounding for channel means.
@@ -111,7 +113,8 @@ strict float32 controls. A cancelled GPU call returns an error before publishing
 The fallible [[Pixel.Image.resize]], [[Pixel.Image.resized]] and [[Pixel.Image.resizedInto]]
 overloads support forced GPU placement. A zero width or height derives that dimension from
 the source aspect ratio. Nearest preserves all packed source bytes. Weighted modes support
-straight RGBA8 and BGRA8, and RGBAF32 with alpha in [0, 1]. Straight float RGB lies in [-1, 1].
+straight RGBA8 and BGRA8, RGBF32 and RGBAF32. RGBF32 uses the same accumulation as the CPU
+for samples in [-1, 1]. RGBAF32 alpha lies in [0, 1], and straight RGB lies in [-1, 1].
 Premultiplied float RGB may range from -65,504 to 65,504 and is filtered in its stored
 association. The GPU uses the CPU weights and rounding order and requires strict 32-bit
 floating-point controls. Unsupported formats or capabilities give an error. Cpu and Auto retain
@@ -202,7 +205,8 @@ Use `ImageGraph.mix(base, overlay, x, y).run(ref image, .Auto)` to run two batch
 the overlay result onto the base. Set `mode: .SourceOver` to blend straight RGBA8 or BGRA8
 with exact alpha and at most one unit of color error on GPU. The graph owns both recipes.
 Its GPU branches share the input, keep intermediate pixels on device and download only the
-joined image. Auto can run the entire graph on CPU.
+joined image. Supply `shared: prefix` to run a batch once before both branches, for example
+when both paths need the same blurred crop. Auto can run the entire graph on CPU.
 
 The processor overload of `Image.convertColorEncoding` converts straight GrayF16, GrayAlphaF16,
 RGBF16 and RGBAF16 between linear light and sRGB. GPU transfer preserves the native result for

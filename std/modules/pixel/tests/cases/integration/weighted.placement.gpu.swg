@@ -19,7 +19,7 @@ using Core
     }
 
     for input in [weightedResizeInput(.RGBA8), weightedResizeInput(.BGRA8), weightedResizeInput(.RGBAF32),
-                  weightedResizeInput(.RGBAF32, .Premultiplied)]
+                  weightedResizeInput(.RGBAF32, .Premultiplied), weightedResizeInput(.RGBF32)]
     {
         for mode in [Image.ResizeMode.Bilinear, .Bicubic, .Gaussian, .Quadratic, .Hermite, .Hamming, .CatmullRom, .Area]
         {
@@ -53,6 +53,9 @@ using Core
     {
         var rejected: Swag.Error
         discard catch input.weightedResizeGpu(19, 11, .Bilinear, device) into rejected
+        Swag.require(rejected.value() is ImageProcessingError)
+        let rgb = weightedResizeInput(.RGBF32)
+        discard catch rgb.weightedResizeGpu(19, 11, .Bilinear, device) into rejected
         Swag.require(rejected.value() is ImageProcessingError)
         Console.println("Vulkan device lacks weighted-resize float32 controls. Rejection verified.")
         return

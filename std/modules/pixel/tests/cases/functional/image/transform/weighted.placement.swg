@@ -6,7 +6,7 @@ private func expectWeightedMode(mode: Image.ResizeMode)
     defer Gpu.CpuDevice.close(device)
 
     for input in [weightedResizeInput(.RGBA8), weightedResizeInput(.BGRA8), weightedResizeInput(.RGBAF32),
-                  weightedResizeInput(.RGBAF32, .Premultiplied)]
+                  weightedResizeInput(.RGBAF32, .Premultiplied), weightedResizeInput(.RGBF32)]
     {
         for size in NearestTestExtents
         {
@@ -54,6 +54,12 @@ private func expectWeightedMode(mode: Image.ResizeMode)
     Swag.require(error.value() is ImageProcessingError)
     Swag.require(Slice.loadAt!{f32}(input.pixels.toSlice(), 0) == 1.1_f32)
 
+    var rgb = weightedResizeInput(.RGBF32)
+    Slice.storeAt(rgb.pixels.toSlice(), 0, 0x7FC00001_u32)
+    catch rgb.checkWeightedResizeGpu(3, 5) into error
+    Swag.require(error.value() is ImageProcessingError)
+    Swag.require(Slice.loadAt!{u32}(rgb.pixels.toSlice(), 0) == 0x7FC00001_u32)
+
     var premul = Image.create(2, 2, .RGBAF32, alphaMode: .Premultiplied)
     premul.fill(Color.fromRgb(255, 0, 0))
     Slice.storeAt(premul.pixels.toSlice(), 0, 65504.0_f32)
@@ -62,4 +68,16 @@ private func expectWeightedMode(mode: Image.ResizeMode)
     catch premul.checkWeightedResizeGpu(3, 5) into error
     Swag.require(error.value() is ImageProcessingError)
     Swag.require(Slice.loadAt!{f32}(premul.pixels.toSlice(), 0) == 65505.0_f32)
+}
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+
+    let input = weightedResizeInput(.RGBF32)
+    let region = WeightedResizeRegion{left: 3, bottom: 1, width: 7, height: 5}
+    let actual = expect input.weightedResizeGpu(19, 11, .Gaussian, device, region)
+    let expected = input.resized(19, 11, .Gaussian).cropped(3, 5, 7, 5)
+    assertWeightedResize(ref actual, ref expected)
 }

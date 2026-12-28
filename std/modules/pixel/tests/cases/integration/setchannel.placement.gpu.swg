@@ -19,6 +19,7 @@ using Core
         Swag.require(Slice.equals(image.pixels.toSlice(), reference.pixels.toSlice()))
     }
     expect verifyPackedChannelWrites(device, device)
+    expect verifyFloatChannelWrites(device, device)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 
@@ -28,5 +29,6 @@ using Core
     let device = expect Gpu.VulkanDevice.open({validation: not #hastag("Pixel.DisableVulkanValidation")})
     defer Gpu.VulkanDevice.close(device)
     expect verifyPackedChannelWrites(device)
+    expect verifyFloatChannelWrites(device)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }

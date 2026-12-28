@@ -6,8 +6,9 @@ public impl Image
 {
     // Sets alpha using the requested placement and returns the processor that ran the operation.
     //
-    // Gpu accepts straight RGBA8, BGRA8, RGBA16, GrayAlpha8 and GrayAlpha16. On failure the
-    // original pixels and metadata are preserved. A supplied hardware compute device is borrowed.
+    // Gpu accepts straight RGBA8, BGRA8, RGBA16, GrayAlpha8, GrayAlpha16, RGBAF16 and RGBAF32.
+    // On failure the original pixels and metadata are preserved. A supplied hardware compute
+    // device is borrowed.
     mtd setAlpha(value: u8, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
         where waits
@@ -30,7 +31,8 @@ public impl Image
     //
     // Cpu and Auto use the eager implementation. Gpu supports straight RGB8, BGR8, RGBA8,
     // BGRA8, RGB16 and RGBA16, and alpha-only writes on straight GrayAlpha8 and GrayAlpha16.
-    // It uses the format-specific CPU rounding for MeanRGB and preserves unselected samples.
+    // It uses the format-specific CPU rounding for integer MeanRGB. Straight RGBF16, RGBAF16,
+    // RGBF32 and RGBAF32 also support Color and Alpha, including native binary16 NaN rounding.
     mtd setChannel(mode: ChannelMode, value: ChannelValueMode, color: u8, placement: Swag.ComputePlacement,
                    device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -101,6 +103,7 @@ private struct SetPackedChannelsPush
     gray, alpha, mask, color: u32
     value:                    Image.ChannelValueMode
     meanBias:                 u32
+    halfFloats:               u32
 }
 
 private func storedChannelSample(push: SetPackedChannelsPush, index, lanes, mask: u32)->u32
@@ -125,25 +128,40 @@ private func setPackedChannelsShader(push: SetPackedChannelsPush)
         return
     }
 
-    let maxCode = (1_u32 << push.bits) - 1
+    let maxCode = Swag.U32.Max >> (32 - push.bits)
     let original = push.source[index]
     var result = original
     // Each invocation owns one whole word, even if it straddles two pixels.
     for lane in lanes where start + lane < push.samples
     {
         let channel = (start + lane) % push.channels
-        if (push.mask & (1_u32 << channel)) == 0 or (push.alpha == 0 and push.value == .Alpha)
+        let shift = lane * push.bits
+        var sample = (original >> shift) & maxCode
+        if (push.mask & (1_u32 << channel)) != 0 and (push.alpha != 0 or push.value != .Alpha)
         {
-            continue
+            let first = start + lane - channel
+            if push.value == .Color
+            {
+                sample = push.color
+            }
+            else if push.value == .Alpha
+            {
+                sample = storedChannelSample(push, first + push.channels - 1, lanes, maxCode)
+            }
+            else
+            {
+                let red = storedChannelSample(push, first, lanes, maxCode)
+                let green = push.gray != 0 ? red : storedChannelSample(push, first + 1, lanes, maxCode)
+                let blue = push.gray != 0 ? red : storedChannelSample(push, first + 2, lanes, maxCode)
+                sample = channelSample(push.value, push.color, red, green, blue, 0, push.meanBias)
+            }
         }
 
-        let first = start + lane - channel
-        let red = storedChannelSample(push, first, lanes, maxCode)
-        let green = push.gray != 0 ? red : storedChannelSample(push, first + 1, lanes, maxCode)
-        let blue = push.gray != 0 ? red : storedChannelSample(push, first + 2, lanes, maxCode)
-        let alpha = push.alpha != 0 ? storedChannelSample(push, first + push.channels - 1, lanes, maxCode) : maxCode
-        let sample = channelSample(push.value, push.color, red, green, blue, alpha, push.meanBias)
-        let shift = lane * push.bits
+        // The native logical write round-trips every binary16 channel and canonicalizes NaNs.
+        if push.halfFloats != 0 and (sample & 0x7FFF) > 0x7C00
+        {
+            sample = (sample & 0x8000) | 0x7E00
+        }
         result = (result & ~(maxCode << shift)) | (sample << shift)
     }
     push.target[index] = result
@@ -155,7 +173,7 @@ impl Image
         where lends me
         where waits
     {
-        try .checkSetChannelsGpu(mode)
+        try .checkSetChannelsGpu(mode, value)
         if let borrowed = device
         {
             if not borrowed.hasHardwareCompute()
@@ -172,7 +190,7 @@ impl Image
         try .setChannelGpu(mode, value, color, owned)
     }
 
-    private mtd const checkSetChannelsGpu(mode: ChannelMode) fail
+    private mtd const checkSetChannelsGpu(mode: ChannelMode, value: ChannelValueMode) fail
     {
         if .hasFastByteAdjustment()
         {
@@ -181,6 +199,14 @@ impl Image
         }
 
         try .checkPixelMapCompute()
+        if .pixelFormat.isFloat() and not .pixelFormat.isGrayscale() and .alphaMode == .Straight
+        {
+            if value != .Color and value != .Alpha
+            {
+                fail ImageProcessingError{"GPU floating-point channel writes support Color and Alpha"}
+            }
+            return
+        }
         if .alphaMode != .Straight or not .pixelFormat.isNormalizedInteger() or
            (.pixelFormat.isGrayscale() and (mode != .Alpha or not .pixelFormat.hasAlpha()))
         {
@@ -192,7 +218,7 @@ impl Image
         where lends me
         where waits
     {
-        try .checkSetChannelsGpu(mode)
+        try .checkSetChannelsGpu(mode, value)
         if not .hasFastByteAdjustment()
         {
             try .setPackedChannelsGpu(mode, value, color, device)
@@ -239,6 +265,13 @@ impl Image
         where lends me
         where waits
     {
+        let floating = .pixelFormat.isFloat()
+        let alpha = .pixelFormat.hasAlpha()
+        if floating and not alpha and (value == .Alpha or (mode & .RGB) == 0)
+        {
+            return
+        }
+
         let source = .pixels.toSlice()
         let input = try uploadPackedComputeSource(device, source)
         defer releaseImageComputeBuffer(device, input)
@@ -258,12 +291,19 @@ impl Image
         let words = cast(u32, (source.count + 3) / 4)
         let width = Math.min(words, 4096_u32)
         let height = (words + width - 1) / width
+        var sample = cast(u32, color) * (bits == 16 ? 257_u32 : 1_u32)
+        if floating
+        {
+            let normalized = cast(f32, color) / 255.0
+            sample = bits == 16 ? floatToHalfBits(normalized) : cast #bit(u32, normalized)
+        }
         let push = SetPackedChannelsPush{source: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
                                          samples: cast(u32, source.count) / (bits / 8), width: width,
                                          bits: bits, channels: cast(u32, .pixelFormat.channels()),
-                                         gray: gray ? 1 : 0, alpha: .pixelFormat.hasAlpha() ? 1 : 0,
-                                         mask: mask, color: cast(u32, color) * (bits == 16 ? 257_u32 : 1_u32),
-                                         value: value, meanBias: .pixelFormat == .BGR8 ? 0 : 1}
+                                         gray: gray ? 1 : 0, alpha: alpha ? 1 : 0,
+                                         mask: mask, color: sample, value: value,
+                                         meanBias: .pixelFormat == .BGR8 ? 0 : 1,
+                                         halfFloats: floating and bits == 16 ? 1 : 0}
         let bind = func|push|(target: Gpu.Canvas.Elements!{u32})->SetPackedChannelsPush
         {
             var parameters = push

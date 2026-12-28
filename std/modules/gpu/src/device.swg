@@ -1159,7 +1159,8 @@ interface IDevice
     // [[Gpu.DeviceFeatures.rayQuery]], or for a bottom level.
     mtd createAccelerationStructureDescriptor(structure: AccelerationStructureHandle)->Descriptor fail
 
-    // Releases a table entry; its index is reused once no submitted work can read it.
+    // Releases a descriptor issued by this device once. Its index is available for reuse after
+    // submitted work that can read it completes.
     mtd destroyDescriptor(descriptor: Descriptor)
 
     // Creates an acceleration structure, with the memory and scratch of its builds; its content is

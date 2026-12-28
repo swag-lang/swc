@@ -193,14 +193,25 @@ func weightedResizeInput(format: PixelFormat, alphaMode = AlphaMode.Straight)->I
 
     var image = Image.create(17, 9, format, alphaMode: alphaMode)
     image.setColorEncoding(.Linear)
-    for i in image.byteCount / 16
+    let bytes = image.pixels.toSlice()
+    let stride = cast(u64, image.bytesPerPixel)
+    for i in image.byteCount / stride
     {
         let red   = (cast(f32, (37 * i) % 257) - 128.0) / 128.0
         let green = (cast(f32, (101 * i) % 257) - 128.0) / 128.0
         let blue  = (cast(f32, (151 * i) % 257) - 128.0) / 128.0
         let alpha = i < 3 ? cast #bit(f32, cast(u32, i)) : cast(f32, (97 * i) % 257) / 256.0
         let exposure = alphaMode == .Premultiplied ? 32752.0_f32 * alpha : 1.0_f32
-        Slice.storeAt(image.pixels.toSlice(), i * 16, cast(Math.Simd.F32x4, [red * exposure, green * exposure, blue * exposure, alpha]))
+        if format == .RGBF32
+        {
+            Slice.storeAt(bytes, i * stride, red)
+            Slice.storeAt(bytes, i * stride + 4, green)
+            Slice.storeAt(bytes, i * stride + 8, i < 3 ? cast #bit(f32, 0x80000000_u32 + cast(u32, i)) : blue)
+        }
+        else
+        {
+            Slice.storeAt(bytes, i * stride, cast(Math.Simd.F32x4, [red * exposure, green * exposure, blue * exposure, alpha]))
+        }
     }
 
     return image
@@ -227,7 +238,8 @@ func assertWeightedResize(actual, reference: *const Image)
     {
         let a = Slice.loadAt!{f32}(samples, index * 4)
         let b = Slice.loadAt!{f32}(expected, index * 4)
-        let agrees = index % 4 == 3 or reference.alphaMode == .Premultiplied ? cast #bit(u32, a) == cast #bit(u32, b) : Math.abs(a - b) <= 1.0e-6_f32
+        let exact = reference.pixelFormat == .RGBF32 or index % 4 == 3 or reference.alphaMode == .Premultiplied
+        let agrees = exact ? cast #bit(u32, a) == cast #bit(u32, b) : Math.abs(a - b) <= 1.0e-6_f32
         if not agrees
         {
             Console.printf("weighted resize %x% sample % actual % (%) expected % (%)\n", actual.width, actual.height,
@@ -355,6 +367,75 @@ func verifyPackedGrayscaleGpu(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDe
                 Swag.require(actual.pixels.storage() == storage and actual.metadata[0].signature == 7)
                 assertRearrangedImage(ref actual, ref expected)
             }
+        }
+    }
+}
+
+func floatChannelInput(format: PixelFormat)->Image
+{
+    const Singles = [0_u32, 0x80000000, 1, 0x80000001, 0x00800000, 0xBF7FFFFF, 0x3F800000,
+                     0x7F7FFFFF, 0xFF7FFFFF, 0x7F800000, 0xFF800000, 0x7F800001, 0xFFC10003]
+    const Halves = [0_u16, 0x8000, 1, 0x8001, 0x0400, 0xBC01, 0x3C00, 0x7BFF,
+                    0xFBFF, 0x7C00, 0xFC00, 0x7C01, 0xFE03]
+    var image = Image.create(13, 7, format)
+    image.metadata.add({tag: "channel input", value: "kept", signature: 372})
+    let bytes = image.pixels.toSlice()
+    let half = format.bitDepth() == 16
+    let size = half ? 2_u64 : 4_u64
+    for i in bytes.count / size
+    {
+        if half
+        {
+            Slice.storeAt(bytes, i * size, Halves[(i + i / 7) % Halves.count])
+        }
+        else
+        {
+            Slice.storeAt(bytes, i * size, Singles[(i + i / 7) % Singles.count])
+        }
+    }
+    return image
+}
+
+func verifyFloatChannelWrites(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
+{
+    for format in [PixelFormat.RGBF16, .RGBAF16, .RGBF32, .RGBAF32]
+    {
+        let input = floatChannelInput(format)
+        for mask in [Image.ChannelMode.Green, .Alpha, .RGBA]
+        {
+            for mode in [Image.ChannelValueMode.Color, .Alpha]
+            {
+                var expected = input
+                expected.setChannel(mask, mode, 127)
+                var actual = input
+                let pixels = actual.pixels.buffer
+                if let borrowed = hardware
+                {
+                    Swag.require((try actual.setChannel(mask, mode, 127, .Gpu, borrowed)) == .Gpu)
+                }
+                else
+                {
+                    try actual.setChannelGpu(mask, mode, 127, device)
+                }
+                assertExpandedStorage(ref actual, ref expected)
+                Swag.require(actual.pixels.buffer == pixels)
+            }
+        }
+
+        if format.hasAlpha()
+        {
+            var expected = input
+            expected.setAlpha(63)
+            var actual = input
+            if let borrowed = hardware
+            {
+                Swag.require((try actual.setAlpha(63, .Gpu, borrowed)) == .Gpu)
+            }
+            else
+            {
+                try actual.setChannelGpu(.Alpha, .Color, 63, device)
+            }
+            assertExpandedStorage(ref actual, ref expected)
         }
     }
 }

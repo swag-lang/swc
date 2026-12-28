@@ -367,14 +367,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.027 — Separate rigid motion from pose transfer and storage growth
 
 - Tags: #optim #memory #concurrency #3d
-- Next: Move 10,000 entities with unchanged poses of 100 joints and eight weights. Compare
-  independent pose and transform revisions. Alternate small and large rigs in the same slots and
-  track unused deformation ranges.
-- Evidence: WorldChanges.addSlot copies all pose elements of each captured rig. This example
-  carries about 46 MiB of pose data per packet. Larger reservations can append a new range.
-- Done when: Rigid movement avoids redundant pose payload. Compare joint-only and weight-only
-  updates, palette reuse and high-water memory after churn. Reject late writes to reused ranges
-  and verify bounds and motion in both frame slots.
+- Progress: Pose writes carry a separate change-log stamp. Moving 10,000 placements with 100
+  joints and eight weights copies no pose rows across either relay, down from about 46 MiB per
+  packet. Editing one pose carries its 302 records and preserves the other palettes.
+- Next: Alternate small and large rigs across slots and measure unused ranges and high-water
+  memory. Reclaim ranges with safe reuse and verify bounds and motion across both frame slots.
 - Related: std.prism.frame.023, std.prism.frame.029
 
 ### std.prism.frame.028 — Reduce lighting copies when only fog or a few lights change

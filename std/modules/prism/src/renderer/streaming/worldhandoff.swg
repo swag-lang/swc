@@ -18,6 +18,9 @@ private const PacketReady = 1_u32
 // The packet the writer fills.
 private const PacketWriting = 2_u32
 
+// Indicates that a slot record leaves the mirror's deformation data in place.
+private const NoDeformationPayload = Swag.U32.Max
+
 // What one instance slot holds, as a [[Prism.WorldHandoff]] carries it to another world.
 internal struct SlotRecord
 {
@@ -33,7 +36,8 @@ internal struct SlotRecord
     jointCount:     u32
     jointSkin:      u32
     weightCount:    u32
-    deformOffset:   u32     // First element of the slot's deformation in `WorldChanges.deformation`.
+    deformOffset:   u32 = NoDeformationPayload  // First element of the palette in the packet, when present.
+    deformationSerial: u64                      // Change-log position after the palette's last edit.
     cellFade:       f32
     bakedIrradiance: u32   // Atlas binding plus one, or zero to clear the slot.
     mirrored:       bool
@@ -103,8 +107,8 @@ internal impl WorldChanges
         .log.clear()
     }
 
-    // Appends the record of slot `slot` of `source`.
-    mtd addSlot(source: *const RenderWorld, slot: u32)
+    // Appends the slot and includes its palette when it changed since the reader's previous packet.
+    mtd addSlot(source: *const RenderWorld, slot: u32, since: u64)
         where ends .deformation
         where ends .records
     {
@@ -112,13 +116,19 @@ internal impl WorldChanges
                                 localBox: source.localBoxes[slot], slot: slot, mesh: source.meshes[slot], generation: source.generations[slot],
                                 deformFirst: source.deformFirst[slot], deformCapacity: source.deformCapacity[slot],
                                 jointCount: source.jointCounts[slot], jointSkin: source.jointSkins[slot], weightCount: source.weightCounts[slot],
-                                deformOffset: cast(u32, .deformation.count), mirrored: source.mirrored[slot], singular: source.singular[slot],
+                                mirrored: source.mirrored[slot], singular: source.singular[slot],
                                 moving: source.moving[slot], cellFade: source.cellFades[slot],
                                 bakedIrradiance: source.bakedIrradianceOf(slot)}
         let elements = record.jointCount * 3 + (record.weightCount + 3) / 4
-        if elements
+        if record.mesh != NoMesh and elements
         {
-            .deformation.add(source.deformation[record.deformFirst until record.deformFirst + elements])
+            let palette = source.deformationSerials.tryFind(slot)
+            if not palette or palette.value > since
+            {
+                record.deformOffset      = cast(u32, .deformation.count)
+                record.deformationSerial = palette?.value orelse source.changeEnd
+                .deformation.add(source.deformation[record.deformFirst until record.deformFirst + elements])
+            }
         }
 
         .records.add(record)
@@ -215,12 +225,13 @@ internal impl WorldChanges
             target.applySlot(record, .deformation.toSlice())
         }
 
-        if .slotCount < target.slotCount() and not target.irradianceSlots.isEmpty()
+        if .slotCount < target.slotCount() and (not target.irradianceSlots.isEmpty() or not target.deformationSerials.isEmpty())
         {
             // The producer omits slot records for the removed suffix, but its log still names the slots.
             for slot in .log where slot >= .slotCount
             {
                 target.irradianceSlots.remove(slot)
+                target.deformationSerials.remove(slot)
             }
         }
 
@@ -376,10 +387,22 @@ internal impl RenderWorld
         .jointSkins[slot]     = record.jointSkin
         .weightCounts[slot]   = record.weightCount
         .updateBakedIrradiance(slot, record.bakedIrradiance)
-        let elements = record.jointCount * 3 + (record.weightCount + 3) / 4
-        for element in elements
+        if record.deformOffset != NoDeformationPayload
         {
-            .deformation[record.deformFirst + element] = deformation[record.deformOffset + element]
+            let elements = record.jointCount * 3 + (record.weightCount + 3) / 4
+            for element in elements
+            {
+                .deformation[record.deformFirst + element] = deformation[record.deformOffset + element]
+            }
+
+            .deformationSerials[slot] = record.deformationSerial
+        }
+        else if record.mesh == NoMesh or not .isDeformed(slot)
+        {
+            if not .deformationSerials.isEmpty()
+            {
+                .deformationSerials.remove(slot)
+            }
         }
     }
 
@@ -503,7 +526,7 @@ impl WorldHandoff
                 discard .captured.add(slot)
                 if .captured.count != count
                 {
-                    packet.addSlot(source, slot)
+                    packet.addSlot(source, slot, .cursor.serial)
                 }
             }
         }

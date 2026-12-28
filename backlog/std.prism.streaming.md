@@ -1169,18 +1169,17 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.050 — Admit urgent mesh deliveries before draining an older batch
 
 - Tags: #optim #concurrency #3d #streaming
-- Evidence: the loader sorts all ready tickets under its lock
-  before the mesh planner's clock can bound delivery processing.
-  A shared load can finish thousands of tickets together. The
-  planner then waits for that batch to drain before pumping
-  again, delaying a later, more urgent visible base.
-- Next: complete a burst of tickets from one shared load and make
-  a visible base ready during its drain. Measure the initial sort
-  and route deliveries through a bounded merge.
-  Separate loader sorting from the rotating 64-delivery mesh window in
-  streaminguploads.swg. With 4,096 ready entries place the urgent base just outside
-  the first window. Count admission passes and elapsed time until its first draw,
-  including a larger blocked transfer ahead of it and continuous new arrivals.
+- Evidence: a visible base added behind 4,096 prepared uploads
+  took 64 admission passes on Vulkan with Lavapipe. Scanning
+  recently prepared bases alongside the rotating window reduces
+  this to one pass with the preparation window expired. A second
+  pass still publishes an older mesh under the same byte allowance.
+  Upstream, the loader still sorts all ready tickets under its
+  lock. A shared load can finish thousands of tickets together,
+  delaying a visible base that becomes ready during the drain.
+- Next: bound the loader delivery batch used by the mesh planner.
+  Measure the sort and admission separately with a visible base
+  becoming ready while earlier completion notifications are queued.
 - Done when: a later visible base can advance during the drain,
   preparation stays within its budget, and older work progresses.
 - Related: std.prism.streaming.003

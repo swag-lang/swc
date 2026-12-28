@@ -605,6 +605,7 @@ impl RenderGraph
     private mtd importResource(id: u64, resource: GraphResourceEntry)->GraphResource
         where ends .resources
         where ends .imports
+        where ends .hostReturns
     {
         var entry: maybe *HashTableEntry!{u64, u32}
         if id
@@ -634,6 +635,11 @@ impl RenderGraph
 
         .resources.add(resource)
         let result = cast(u32, .resources.count)
+        if resource.returnToProducer
+        {
+            .hostReturns.add({result})
+        }
+
         if entry
         {
             entry.value = result
@@ -659,15 +665,8 @@ impl RenderGraph
         where ends .imports
         where ends .hostReturns
     {
-        let previous = .resources.count
-        let result   = .importResource(buffer.id, {name: name, kind: .Buffer, buffer: buffer, imported: true, written: true,
-                                                  importState: state, producerTicket: ready.isValid() ? ready : SubmitTicket{}, returnToProducer})
-        if returnToProducer and result.id > previous
-        {
-            .hostReturns.add(result)
-        }
-
-        return result
+        return .importResource(buffer.id, {name: name, kind: .Buffer, buffer: buffer, imported: true, written: true,
+                                          importState: state, producerTicket: ready.isValid() ? ready : SubmitTicket{}, returnToProducer})
     }
 
     // Declares the caller's `texture`, whose content outlives the frame, and which enters and leaves
@@ -675,12 +674,13 @@ impl RenderGraph
     //
     // It is how persistent data that passes update in place, such as the irradiance atlas of
     // probes or a cache of radiance, enters the graph: the passes that write it always run.
-    mtd importTexture(name: string, texture: TextureHandle, state: ResourceState, ready: SubmitTicket = {})->GraphResource
+    mtd importTexture(name: string, texture: TextureHandle, state: ResourceState, ready: SubmitTicket = {}, returnToProducer = false)->GraphResource
         where ends .resources
         where ends .imports
+        where ends .hostReturns
     {
         return .importResource(texture.id, {name: name, kind: .Texture, texture: texture, imported: true, written: true,
-                                           importState: state, producerTicket: ready.isValid() ? ready : SubmitTicket{}})
+                                           importState: state, producerTicket: ready.isValid() ? ready : SubmitTicket{}, returnToProducer})
     }
 
     // Declares the caller's acceleration structure, which enters and leaves the frame in `state`.
@@ -1149,7 +1149,7 @@ private impl RenderGraph
             }
         }
 
-        .hostReturnPass = .addPass("return host buffers", .Barriers)
+        .hostReturnPass = .addPass("return host resources", .Barriers)
         for returned in .hostReturns
         {
             .use(.hostReturnPass, returned, .ImportState)

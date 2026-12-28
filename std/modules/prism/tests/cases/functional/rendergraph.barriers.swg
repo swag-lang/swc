@@ -891,8 +891,8 @@ impl IOverlayRecorder for TextureReadOverlay
     var overlayRecorders: Array!{OverlayRecorder}
     var outputDraws, screenDraws: OverlayLatePasses
     var overlay = OverlayGraph{graph: ref graph, recorders: ref overlayRecorders, output: ref outputDraws, screen: ref screenDraws}
-    let input = overlay.importTextureAfter("host texture", texture, ready, .CopyDest)
-    let duplicate = overlay.importTextureAfter("same texture", texture, ready, .CopyDest)
+    let input = overlay.importTextureAfter("host texture", texture, ready, .CopyDest, returnToProducer: true)
+    let duplicate = overlay.importTextureAfter("same texture", texture, ready, .CopyDest, returnToProducer: true)
     Swag.require(input.id.id == duplicate.id.id)
     let result = graph.importTarget("result", target)
     let prefix = graph.addPass("independent prefix")
@@ -925,4 +925,9 @@ impl IOverlayRecorder for TextureReadOverlay
     }
 
     Swag.require(transitioned, "the texture did not transition to shader-readable")
+    let returned = device.submissions.back().barriers.back().barrier
+    Swag.require(returned.resource == .Texture and returned.texture.id == texture.id)
+    Swag.require(returned.fromQueue == .Graphics and returned.toQueue == .Transfer)
+    Swag.require(returned.before == .CopyDest and returned.after == .CopyDest)
+    Swag.require(returned.level == 0 and returned.levelCount == 0 and returned.face == 0 and returned.faceCount == 0)
 }

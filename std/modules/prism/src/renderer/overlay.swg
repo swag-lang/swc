@@ -181,13 +181,18 @@ impl OverlayGraph
     // available on the first consuming queue. A backend without
     // [[Gpu.ISubmissionTicketValidation]] accepts tickets it already reports complete.
     //
+    // With `returnToProducer`, graphics releases every mip and layer to `ready.queue`
+    // in `state`. Use the graphics ticket and the matching whole-texture acquire as
+    // [[Prism.OverlayGraph.importBufferAfter]] describes for buffers.
+    //
     // Keep the texture and its sampled descriptors alive until the frame's last use.
     // Declare each pass's access with [[Prism.OverlayGraph.sample]].
-    mtd importTextureAfter(name: string, texture: TextureHandle, ready: SubmitTicket, state: ResourceState = .ShaderRead)->OverlayTexture
+    mtd importTextureAfter(name: string, texture: TextureHandle, ready: SubmitTicket, state: ResourceState = .ShaderRead, returnToProducer = false)->OverlayTexture
         where ends any RenderGraph.resources
         where ends any RenderGraph.imports
+        where ends any RenderGraph.hostReturns
     {
-        return {.graph.importTexture(name, texture, state, ready)}
+        return {.graph.importTexture(name, texture, state, ready, returnToProducer)}
     }
 
     // Declares a pass that draws into the scene color, tested against its depth, with `recorder`.

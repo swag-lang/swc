@@ -210,9 +210,8 @@ struct VulkanStructure
     structure:         VkAccelerationStructureKHR
     buffer:            VkBuffer
     allocation:        VulkanAllocation
-    scratch:           VkBuffer
-    scratchAllocation: VulkanAllocation
-    scratchAddress:    u64
+    scratch:           VulkanBuildScratch
+    scratchBytes:      u64
     address:           u64
     storageSize:       u64
     level:             AccelerationLevel

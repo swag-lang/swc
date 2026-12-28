@@ -10,6 +10,13 @@ struct VulkanBuildInput
     counts:     Array!{u32}
 }
 
+// A buffer with an aligned address for one or more acceleration builds.
+struct VulkanBuildScratch
+{
+    raw:     VulkanRawBuffer
+    address: u64
+}
+
 public struct VulkanProxyRecording
 {
     work:        Swag.Work
@@ -24,6 +31,7 @@ public struct VulkanProxyRecording
     warmOnly:    bool
     inputs:      Array!{VulkanBuildInput}
     builds:      Array!{VkAccelerationStructureBuildGeometryInfoKHR}
+    scratch:     VulkanBuildScratch
     error:       String
     retired:     Array!{VulkanProxyResources}
 }
@@ -86,8 +94,17 @@ impl VulkanDevice
     // until recording ends, including the build barrier that can invoke the driver compiler.
     public mtd recordProxyBuilds(handles: [..] const AccelerationStructureHandle, sample: ProxyBuildSample, profile: maybe IDeviceProfile, warmOnly = false)->*VulkanProxyRecording fail
     {
+        if not handles.count
+        {
+            fail Errors.BadParameterError{"a proxy build batch needs at least one acceleration structure"}
+        }
+
         let recording = Memory.new!{VulkanProxyRecording}()
-        defer #fail .releaseProxyRecording(recording)
+        defer #fail
+        {
+            recording.profile.finish()
+            .releaseProxyRecording(recording)
+        }
         recording.sample   = sample
         recording.warmOnly = warmOnly
         if not warmOnly
@@ -96,10 +113,18 @@ impl VulkanDevice
         }
 
         recording.inputs.reserve(handles.count)
+        recording.builds.reserve(handles.count)
+        var scratchBytes = 0_u64
         for handle in handles
         {
             let structure = try .structure(handle)
-            var input     = try .buildInput(structure, 0, true)
+            let bytes     = structure.scratchBytes
+            if bytes > Swag.U64.Max - scratchBytes
+            {
+                fail Errors.BadParameterError{"the proxy batch scratch size cannot be represented"}
+            }
+
+            var input = try .buildInput(structure, 0, true)
             if structure.flags.has(.VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR)
             {
                 recording.sample.fastBuilds += 1
@@ -118,11 +143,18 @@ impl VulkanDevice
                 .dstAccelerationStructure  = structure.structure
                 .geometryCount             = cast(u32, input.geometries.count)
                 .pGeometries               = input.geometries.buffer
-                .scratchData.deviceAddress = structure.scratchAddress
+                .scratchData.deviceAddress = scratchBytes
             }
 
             recording.builds.add(build)
             recording.inputs.add(#move input)
+            scratchBytes += bytes
+        }
+
+        recording.scratch = try .createBuildScratch(scratchBytes)
+        for ref build in recording.builds
+        {
+            build.scratchData.deviceAddress += recording.scratch.address
         }
 
         if not .proxyExecutor.isStarted()
@@ -182,7 +214,7 @@ impl VulkanDevice
         var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref before}
         .vkd.vkCmdPipelineBarrier2(commands, ref dependency)
 
-        // Every proxy has its own output and scratch buffer, so the builds can share a command.
+        // The builds share a command and use disjoint scratch ranges.
         var ranges: Array!{maybe *const VkAccelerationStructureBuildRangeInfoKHR}
         for ref input in recording.inputs
         {
@@ -313,6 +345,7 @@ impl VulkanDevice
         .vkd.vkDestroyQueryPool(.device, recording.timestamps, null)
         .vkd.vkDestroyFence(.device, recording.fence, null)
         .vkd.vkDestroyCommandPool(.device, recording.pool, null)
+        .destroyBuildScratch(recording.scratch)
         Memory.delete(recording)
     }
 
@@ -439,6 +472,7 @@ impl VulkanDevice
         for handle, index in [warmup.bottom, warmup.top]
         {
             let structure = try .structure(handle)
+            try .ensureBuildScratch(structure)
             warmup.inputs[index] = try .buildInput(structure, 0, true)
             let input = ref warmup.inputs[index]
             with ref warmup.builds[index]
@@ -449,7 +483,7 @@ impl VulkanDevice
                 .dstAccelerationStructure  = structure.structure
                 .geometryCount             = cast(u32, input.geometries.count)
                 .pGeometries               = input.geometries.buffer
-                .scratchData.deviceAddress = structure.scratchAddress
+                .scratchData.deviceAddress = structure.scratch.address
             }
         }
 
@@ -608,7 +642,7 @@ impl VulkanDevice
         return result
     }
 
-    // Creates an acceleration structure, its buffer and the scratch memory of its builds.
+    // Creates an acceleration structure and its storage. The build obtains scratch when recorded.
     mtd createStructure(desc: AccelerationStructureDesc)->AccelerationStructureHandle fail
     {
         if not .rayQuery
@@ -700,14 +734,14 @@ impl VulkanDevice
         structure.allocation  = storage.allocation
         structure.storageSize = sizes.accelerationStructureSize
 
-        let scratchSize = Math.max(sizes.buildScratchSize, desc.allowUpdate ? sizes.updateScratchSize : 0) + .scratchAlignment
-        let scratch     = try .createRawBuffer(scratchSize, .VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | .VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, .Device)
-        structure.scratch = scratch.buffer
-        structure.scratchAllocation = scratch.allocation
-        var scratchInfo = VkBufferDeviceAddressInfo{buffer: scratch.buffer}
-        let scratchBase = .vkd.vkGetBufferDeviceAddress(.device, ref scratchInfo)
-        structure.scratchAddress = (scratchBase + .scratchAlignment - 1) & ~(.scratchAlignment - 1)
+        let required = Math.max(Math.max(sizes.buildScratchSize, desc.allowUpdate ? sizes.updateScratchSize : 0), 1)
+        let mask     = .scratchAlignment - 1
+        if required > Swag.U64.Max - mask
+        {
+            fail Errors.BadParameterError{"the acceleration build scratch size cannot be represented"}
+        }
 
+        structure.scratchBytes = (required + mask) & ~mask
         var createInfo = VkAccelerationStructureCreateInfoKHR{buffer: storage.buffer, size: sizes.accelerationStructureSize, type: type}
         try check(.vkd.vkCreateAccelerationStructureKHR!(.device, ref createInfo, null, ref structure.structure), "vkCreateAccelerationStructureKHR")
         var addressInfo = VkAccelerationStructureDeviceAddressInfoKHR{accelerationStructure: structure.structure}
@@ -720,6 +754,32 @@ impl VulkanDevice
         return {id}
     }
 
+    // Creates scratch with space to align the base. Each requested range is already aligned.
+    private mtd createBuildScratch(bytes: u64)->VulkanBuildScratch fail
+    {
+        let mask = .scratchAlignment - 1
+        let raw  = try .createRawBuffer(bytes + mask, .VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | .VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, .Device)
+        var info = VkBufferDeviceAddressInfo{buffer: raw.buffer}
+        let base = .vkd.vkGetBufferDeviceAddress(.device, ref info)
+        return {raw, (base + mask) & ~mask}
+    }
+
+    // Ordinary builds retain scratch for subsequent builds and updates. Reserve it on the device
+    // thread before encoding can run in parallel.
+    mtd ensureBuildScratch(structure: *VulkanStructure) fail
+    {
+        if structure.scratch.raw.buffer == cast(VkBuffer, 0)
+        {
+            structure.scratch = try .createBuildScratch(structure.scratchBytes)
+        }
+    }
+
+    private mtd destroyBuildScratch(scratch: VulkanBuildScratch)
+    {
+        .vkd.vkDestroyBuffer(.device, scratch.raw.buffer, null)
+        .memory.free(scratch.raw.allocation)
+    }
+
     // Destroys the objects of a structure that was never handed out.
     mtd destroyStructureNow(structure: *VulkanStructure)
     {
@@ -729,9 +789,8 @@ impl VulkanDevice
         }
 
         .vkd.vkDestroyBuffer(.device, structure.buffer, null)
-        .vkd.vkDestroyBuffer(.device, structure.scratch, null)
         .memory.free(structure.allocation)
-        .memory.free(structure.scratchAllocation)
+        .destroyBuildScratch(structure.scratch)
     }
 
     // Queues the objects of a structure for destruction once the GPU no longer uses them.
@@ -743,9 +802,13 @@ impl VulkanDevice
         }
         var garbage = VulkanGarbage{structure: owned.structure}
         garbage.buffers.add(owned.buffer)
-        garbage.buffers.add(owned.scratch)
         garbage.allocations.add(owned.allocation)
-        garbage.allocations.add(owned.scratchAllocation)
+        if owned.scratch.raw.buffer != cast(VkBuffer, 0)
+        {
+            garbage.buffers.add(owned.scratch.raw.buffer)
+            garbage.allocations.add(owned.scratch.raw.allocation)
+        }
+
         .discardLater(#move garbage)
         deref owned = {}
         .freeStructures.add(resourceSlot(handle.id))
@@ -774,7 +837,7 @@ impl VulkanEncoder
             .pGeometries              = input.geometries.buffer
         }
 
-        info.scratchData.deviceAddress = structure.scratchAddress
+        info.scratchData.deviceAddress = structure.scratch.address
         let ranges: [1] maybe *const VkAccelerationStructureBuildRangeInfoKHR = [input.ranges.buffer]
         device.vkd.vkCmdBuildAccelerationStructuresKHR!(.commands, 1, ref info, ranges.buffer)
     }

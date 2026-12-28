@@ -586,11 +586,15 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
                      "moving an opaque receiver uploaded the unchanged emitter table")
     }
 
+    discard rays.probePlacementHash()
+    let blocks = rays.placementBlockHashes.count
     let beforeLamp = device.bufferWrites.count
     world.setTransform(emitter, Matrix4x4.createTranslation({0, 0, 6}))
     expect rays.preparePlacements(gpu, ref world)
     Swag.require(rays.lights[0].translation == light.translation + Vector3{0, 0, 1})
     Swag.require(rays.lightRevision == lightRevision)
+    Swag.require(blocks != 0 and rays.placementBlockHashes.count == blocks,
+                 "moving one mesh light discarded the unchanged placement blocks")
     var uploaded = false
     for write in device.bufferWrites[beforeLamp until device.bufferWrites.count] where write.buffer == lightBuffer.id
     {
@@ -598,6 +602,21 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
     }
 
     Swag.require(uploaded)
+
+    let scale = Matrix4x4.createScale({-2, 1, 1}).multiplied(Matrix4x4.createTranslation({0, 0, 6}))
+    world.setTransform(emitter, scale)
+    expect rays.preparePlacements(gpu, ref world)
+    Swag.require(rays.lightRevision == lightRevision + 1 and rays.lightKeys.count == 1)
+    let lights = rays.lights
+    let weights = rays.lightWeights
+    let proposals = rays.lightTable.entries
+    rays.preparedPlacement = 0
+    rays.place(ref world)
+    Swag.require(rays.lightRevision == lightRevision + 1)
+    Swag.require(lights.count == rays.lights.count and proposals.count == rays.lightTable.entries.count)
+    Swag.require(Memory.compare(lights.toSlice().buffer, rays.lights.toSlice().buffer, lights.count * #sizeof(EmissiveTriangle)) == 0)
+    Swag.require(Slice.equals(weights.toSlice(), rays.lightWeights.toSlice()))
+    Swag.require(Memory.compare(proposals.toSlice().buffer, rays.lightTable.entries.toSlice().buffer, proposals.count * #sizeof(AliasEntry)) == 0)
 }
 
 // Journal-driven placement produces the same dense records and bounds as a fresh build. A hole,

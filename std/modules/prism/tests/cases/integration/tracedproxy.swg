@@ -282,7 +282,7 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
     Swag.require(world.updateBakedIrradiance(moved.slot, 3))
     world.notePlacementChange()
     let secondary = world.add(0, Matrix4x4.createTranslation({2, 0, 0}))
-    discard world.add(lampMesh, Matrix4x4.createTranslation({0, 0, 5}))
+    let emitter = world.add(lampMesh, Matrix4x4.createTranslation({0, 0, 5}))
     for i in 2 until 128
     {
         discard world.add(0, Matrix4x4.createTranslation({cast(f32, i % 16) * 2, cast(f32, i / 16) * 2, 0}))
@@ -324,4 +324,12 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
         let uploadedIrradiance = readFloats(gpu, irradiance, 0, irradianceBytes / #sizeof(f32))
         Swag.require(Memory.compare(uploadedIrradiance.toSlice().buffer, rays.orderedIrradiance.toSlice().buffer, irradianceBytes) == 0)
     }
+
+    let lightRevision = rays.lightRevision
+    world.setTransform(emitter, Matrix4x4.createTranslation({0, 0, 6}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.lightRevision == lightRevision and rays.lightArray.buffer.id == lights.id)
+    let movedLights = readFloats(gpu, lights, 0, lightBytes / #sizeof(f32))
+    Swag.require(Memory.compare(movedLights.toSlice().buffer, originalLights.toSlice().buffer, lightBytes) != 0)
+    Swag.require(Memory.compare(movedLights.toSlice().buffer, rays.lights.toSlice().buffer, lightBytes) == 0)
 }

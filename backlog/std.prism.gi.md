@@ -3469,8 +3469,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   1,000,000 placements took about 1 µs median in the placement microbenchmark, before shading or
   GPU work. One 32-bit range start per tracked world slot permits the lookup.
 - Progress: An opaque receiver can move without rebuilding static mesh-light proposals.
-  A moved emitter still uses the full builder, and changing the scene bounds recomputes emitter
-  sparsity. With one fixed mesh emitter among 1,000,000 placements, receiver translation took
+  Changing the scene bounds recomputes emitter sparsity. With one fixed mesh emitter among 1,000,000 placements, receiver translation took
   57.6 ms before and 1.04 µs after in the CPU placement benchmark (median of three Release runs).
   Vulkan readback verifies that the light table and the updated hierarchy stay consistent.
 - Progress: A transform with fixed baked bindings uses the journal path. If refitting requires a
@@ -3478,8 +3477,13 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   full rebuild for binding edits. For one translated instance with one baked binding among
   1,000,000 placements, median CPU placement time fell from 57.6 ms to 1.03 µs in three Release
   runs. The Vulkan refit proof also reads back the binding table.
-- Next: Extend direct updates to moving emitters and changing baked bindings. Compare 1%, 10% and
-  100% motion with traversal cost on physical adapters.
+- Progress: A moved emitter updates its existing triangle proposals, rebuilding their weights while
+  retaining proposal identities. The area reference still invalidates reservoirs after scaling.
+  A mesh light translated among 1,000,000 placements took 59.5 ms before and 1.55 µs after in the
+  CPU placement benchmark (median of three Release runs). Vulkan readback verifies the changed
+  light rows.
+- Next: Extend direct updates to changing baked bindings. Compare 1%, 10% and 100% motion with
+  traversal cost on physical adapters.
 - Done when: A single rigid edit on fixed topology avoids a full scan and upload. Compare hits,
   coverage seeds, emitter IDs and irradiance slots after holes, handle reuse and rebuild. Record CPU
   p95/p99, bytes and node visits to set the rebuild threshold.

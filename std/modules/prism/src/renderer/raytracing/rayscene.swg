@@ -1258,7 +1258,7 @@ internal impl RayScene
     }
 
     // Small edits in a nonblended scene need only the changed world slots when the baked
-    // bindings stay fixed and no changed slot emits. Validate the whole batch before writing.
+    // bindings stay fixed. Validate the placement and light ranges before writing.
     private mtd tryPlaceChanges(world: *const RenderWorld, revision: u64)->bool
     {
         if .preparedPlacement == 0 or .preparedWorld != world.lifetime or .preparedInstances != world.instancesRevision or
@@ -1330,9 +1330,13 @@ internal impl RayScene
 
             if not .lightKeys.isEmpty()
             {
-                for instance in .instances.toSlice()[start until start + span] where instance.lightAndPose >> 1 != 0
+                for ref instance in .instances.toSlice()[start until start + span]
                 {
-                    return false
+                    let light = instance.lightAndPose >> 1
+                    if light and cast(u64, light - 1) + .primitives[instance.primitive].triangleCount > .lightWeights.count
+                    {
+                        return false
+                    }
                 }
             }
 
@@ -1343,15 +1347,19 @@ internal impl RayScene
         var moved: [SparseRefitLimit] u32
         var movedCount = 0_u64
         var changed = false
+        var movedLights = false
         for slot in slots.toSlice()[0 until unique]
         {
             let transform = world.transforms[slot]
             let placement = transformOfPlacement(world, slot)
             for index in .placementStarts[slot] until .placementStarts[slot + 1]
             {
-                let primitive = .instances[index].primitive
-                let instance = .instanceOfPlacement(primitive, transform, ref placement)
-                if not Memory.bytesEqual(ref .instances[index], ref instance)
+                let previous  = ref .instances[index]
+                let primitive = previous.primitive
+                let light     = previous.lightAndPose >> 1
+                var instance  = .instanceOfPlacement(primitive, transform, ref placement)
+                instance.lightAndPose |= light << 1
+                if not Memory.bytesEqual(previous, ref instance)
                 {
                     .instances[index] = instance
                     .markPlacementBlock(index)
@@ -1359,6 +1367,12 @@ internal impl RayScene
                     .ordered[location] = instance
                     .instanceDirty.mark(location)
                     changed = true
+
+                    if light
+                    {
+                        .writeLightTriangles(primitive, transform, instance.deforming(), light - 1)
+                        movedLights = true
+                    }
                 }
 
                 let box = world.primitiveBoxes[primitive].transformed(transform).toBounds()
@@ -1381,8 +1395,6 @@ internal impl RayScene
                     .repackOrderedIrradiance()
                 }
             }
-
-            .updateEmitterSparsity()
         }
 
         if changed or movedCount
@@ -1391,9 +1403,23 @@ internal impl RayScene
             .placementHashKnown = false
         }
 
+        if movedLights
+        {
+            discard .refreshAnimatedLightWeights()
+            .finishLightChanges(false)
+        }
+        else
+        {
+            if movedCount
+            {
+                .updateEmitterSparsity()
+            }
+
+            .relight()
+        }
+
         .preparedPlacement = revision
         .placementCursor = cursor
-        .relight()
         return true
     }
 
@@ -1614,23 +1640,36 @@ internal impl RayScene
 
         reassigned = reassigned or emitters != .lightKeys.count
         .lightKeys.resize(emitters)
+        .finishLightChanges(reassigned)
+
+        .preparedWorld     = world.lifetime
+        .preparedInstances = world.instancesRevision
+        .preparedPlacement = revision
+        .preparedOffsets   = .offsets
+        .preparedIrradiance = world.irradianceBindingRevision
+        .placementCursor   = world.changeCursor()
+    }
+
+    // Refreshes the probabilities and the reference areas for temporal light samples.
+    // Rigid transforms can round an area slightly. A fixed reference prevents a gradual
+    // area change from escaping invalidation in many small steps.
+    private mtd finishLightChanges(reassigned: bool)
+    {
         .lightAreas.resize(.lights.count)
         .updateLightDistribution()
+        var invalidate = reassigned
         for ref light, index in .lights
         {
-            // A reservoir is weighted per unit area. Rigid transforms can round
-            // the cross product slightly. Keep a fixed reference so a gradual
-            // scale change cannot slip through by small steps each frame.
             let area = .lightAreas[index]
-            if reassigned or Math.abs(light.area - area) > area * 0.00001
+            if invalidate or Math.abs(light.area - area) > area * 0.00001
             {
                 .lightAreas[index] = light.area
-                reassigned         = true
+                invalidate         = true
             }
         }
 
         .updateEmitterSparsity()
-        if reassigned
+        if invalidate
         {
             .lightRevision += 1
         }
@@ -1641,27 +1680,30 @@ internal impl RayScene
             .lightTable.entries.add(AliasEntry{})
         }
 
-        .unwrittenLights   = true
-        .preparedWorld     = world.lifetime
-        .preparedInstances = world.instancesRevision
-        .preparedPlacement = revision
-        .preparedOffsets   = .offsets
-        .preparedIrradiance = world.irradianceBindingRevision
-        .placementCursor   = world.changeCursor()
+        .unwrittenLights = true
     }
 
     // Weighs the emissive triangles again after an animated emission changed and nothing moved.
     mtd relight()
     {
+        if .refreshAnimatedLightWeights()
+        {
+            .updateLightDistribution()
+            .unwrittenLights = true
+        }
+    }
+
+    private mtd refreshAnimatedLightWeights()->bool
+    {
         if not .relit
         {
-            return
+            return false
         }
 
         .relit = false
         if .lightWeights.isEmpty()
         {
-            return
+            return false
         }
 
         for ref weight, index in .lightWeights
@@ -1669,8 +1711,7 @@ internal impl RayScene
             deref weight = lightWeight(.materials[.lights[index].material].emission, .lightShares[index])
         }
 
-        .updateLightDistribution()
-        .unwrittenLights = true
+        return true
     }
 
     // Estimates how often a diffuse ray can find an emitter within the current world bounds.
@@ -2769,20 +2810,28 @@ private impl RayScene
     // order of its triangles. The probes leave out those of a `deforming` placement.
     mtd addLights(primitive: u32, transform: Matrix4x4, deforming: bool)
     {
+        let first = .lights.count
+        let end   = first + .primitives[primitive].triangleCount
+        .lights.resize(end)
+        .lightWeights.resize(end)
+        if .animatesMaterials
+        {
+            .lightShares.resize(end)
+        }
+
+        .writeLightTriangles(primitive, transform, deforming, first)
+    }
+
+    // Updates the existing proposal rows of one placement, without assigning new light IDs.
+    mtd writeLightTriangles(primitive: u32, transform: Matrix4x4, deforming: bool, first: u64)
+    {
         let record   = .primitives[primitive]
         let material = .materials[record.material]
         let flags    = material.flags | (deforming ? DeformingLightFlag : 0)
         let sides    = material.flags & DoubleSidedFlag ? 2.0_f32 : 1.0_f32
         let emission = .emission[primitive].toSlice()
         let mirrored = transform.determinant() < 0
-        let first    = .lights.count
-        .lights.resize(first + record.triangleCount)
-        .lightWeights.resize(first + record.triangleCount)
         let animates = .animatesMaterials
-        if animates
-        {
-            .lightShares.resize(first + record.triangleCount)
-        }
 
         // Triangle records are in hierarchy order; each knows its index in the primitive.
         for i in record.firstTriangle until record.firstTriangle + record.triangleCount

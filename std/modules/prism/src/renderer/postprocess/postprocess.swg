@@ -31,7 +31,9 @@ struct BloomLevel
 // textures yet; filters read texels and interpolate themselves.
 struct PostProcess
 {
-    sourcePipeline:    PipelineHandle     // Halves the scene color into `source`.
+    sourcePipeline:    PipelineHandle     // General filter and fallback while the odd pipeline cooks.
+    oddSourcePipeline: PipelineHandle
+    frameSource:       PipelineHandle     // Halves the scene color into the post source this frame.
     bloomPipeline:     PipelineHandle
     spreadPipeline:    PipelineHandle
     histogramPipeline: PipelineHandle
@@ -62,7 +64,8 @@ struct PostProcess
 
 impl PostProcess
 {
-    const SourceSwag = #run swagShader("halveScene", "postsource.swg", #include("shaders/postsource.swg"))
+    const SourceSwag    = #run swagShader("halveScene", "postsource.swg", #include("shaders/postsource.swg"))
+    const OddSourceSwag = #run swagShader("halveOddScene", "postsource.swg", #include("shaders/postsource.swg"))
 
     // The compute stages of the optional effects.
     const BloomShaders = ShaderSources{
@@ -114,9 +117,9 @@ impl PostProcess
     }
 
     // Returns the description of the pass that halves the scene color into the source.
-    func sourceDesc()->PipelineDesc
+    func sourceDesc(odd = false)->PipelineDesc
     {
-        return {shaders: {vertex: CoverScreenSwag, fragment: SourceSwag, name: "postsource.frag"},
+        return {shaders: {vertex: CoverScreenSwag, fragment: odd ? OddSourceSwag : SourceSwag, name: odd ? "postsource.odd.frag" : "postsource.frag"},
                 cullMode: .None,
                 depthTest: false,
                 attachments: {color: .Rgba16Float, samples: 1},
@@ -161,9 +164,22 @@ impl PostProcess
             return
         }
 
-        if not .sourcePipeline.isValid()
+        let odd = width > 1 and height > 1 and ((width | height) & 1) != 0
+        if odd and not .oddSourcePipeline.isValid()
         {
-            .sourcePipeline = deferred ? deferred.adoptGraphics(sourceDesc()) : try device.createPipeline(sourceDesc())
+            let desc = sourceDesc(odd: true)
+            .oddSourcePipeline = deferred ? deferred.adoptGraphics(desc) : try device.createPipeline(desc)
+        }
+
+        .frameSource = odd ? .oddSourcePipeline : {}
+        if not .frameSource.isValid()
+        {
+            if not .sourcePipeline.isValid()
+            {
+                .sourcePipeline = deferred ? deferred.adoptGraphics(sourceDesc()) : try device.createPipeline(sourceDesc())
+            }
+
+            .frameSource = .sourcePipeline
         }
 
         if bloom and not .bloomPipeline.isValid()
@@ -200,7 +216,7 @@ impl PostProcess
         }
 
         let meterReady = meter and .histogramPipeline.isValid() and .resolvePipeline.isValid()
-        if not .sourcePipeline.isValid() or (not meterReady and (not bloom or not .bloomPipeline.isValid()))
+        if not .frameSource.isValid() or (not meterReady and (not bloom or not .bloomPipeline.isValid()))
         {
             return
         }
@@ -235,6 +251,7 @@ impl PostProcess
         device.destroyBuffer(.histogram)
         device.destroyBuffer(.exposure)
         device.destroyPipeline(.sourcePipeline)
+        device.destroyPipeline(.oddSourcePipeline)
         device.destroyPipeline(.bloomPipeline)
         device.destroyPipeline(.spreadPipeline)
         device.destroyPipeline(.histogramPipeline)
@@ -247,6 +264,8 @@ impl PostProcess
         .histogram         = {}
         .exposure          = {}
         .sourcePipeline    = {}
+        .oddSourcePipeline = {}
+        .frameSource       = {}
         .bloomPipeline     = {}
         .spreadPipeline    = {}
         .histogramPipeline = {}
@@ -332,7 +351,7 @@ impl PostProcess
         where ends recorders
     {
         let auto        = settings.autoExposure
-        let sourceReady = .sourcePipeline.isValid() and .sampler.isValid()
+        let sourceReady = .frameSource.isValid() and .sampler.isValid()
         let bloom       = sourceReady and .bloomPipeline.isValid() and settings.bloom.intensity > 0 and .levels.count > 1
         let metering    = sourceReady and .exposure.isValid() and auto.enabled
         if metering
@@ -364,7 +383,7 @@ impl PostProcess
         output.constants.post.z = cast(f32, level.height)
         let source = graph.createTexture("post source", {width: level.width, height: level.height,
                                                          format: .Rgba16Float, mipmaps: false, renderable: true})
-        .sourcePass = {pipeline: .sourcePipeline, sceneColor: sceneColor, source: source, sampler: .samplerEntry.index}
+        .sourcePass = {pipeline: .frameSource, sceneColor: sceneColor, source: source, sampler: .samplerEntry.index}
         let halved = graph.addPass("post source")
         graph.read(halved, sceneColor)
         graph.write(halved, source)

@@ -57,17 +57,18 @@ func paintPipeline(gpu: IDevice)->PipelineHandle
                                       pushConstantBytes: cast(u32, #sizeof(PaintConstants))})
 }
 
-// Paints a square scene color, runs the post-processing `settings` asks for and the output
+// Paints the scene color, runs the post-processing `settings` asks for and the output
 // pass with the clamp curve into `display`, as a frame of the renderer does.
-func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display: TargetHandle, paint: PaintPass, settings: RenderSettings, size: u32 = 64, deferred: maybe *VulkanDevice = null)
+func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display: TargetHandle, paint: PaintPass, settings: RenderSettings, size: u32 = 64, deferred: maybe *VulkanDevice = null, height = 0_u32)
 {
-    expect renderer.post.prepareFrame(gpu, size, size, settings, deferred)
+    let rows = height == 0 ? size : height
+    expect renderer.post.prepareFrame(gpu, size, rows, settings, deferred)
 
     var painter = paint
     var output:    ToneMapPass
     var recorders: Array!{IRenderPass}
     graph.begin()
-    let scene = graph.createTarget("scene", {width: size, height: size, format: .Rgba16Float, sampled: true}, descriptors: true)
+    let scene = graph.createTarget("scene", {width: size, height: rows, format: .Rgba16Float, sampled: true}, descriptors: true)
     let shown = graph.importTarget("display", display)
     painter.color = scene
     graph.write(graph.addPass("paint"), scene)
@@ -77,7 +78,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     if settings.resolution.sharpness > 0
     {
         expect renderer.upscaler.prepareSharpen(gpu)
-        lit = renderer.upscaler.declareSharpen(graph, scene, size, size, settings.resolution.sharpness, renderer.clampEntry.index)
+        lit = renderer.upscaler.declareSharpen(graph, scene, size, rows, settings.resolution.sharpness, renderer.clampEntry.index)
         recorders.add(ref renderer.upscaler.sharpen)
     }
 
@@ -105,6 +106,69 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     graph.write(mapped, shown)
     recorders.add(ref output)
     expect graph.execute(gpu, recorders.toSlice())
+}
+
+// A ready general source still filters odd frames while the specialized pipeline cooks.
+// Both stages produce the same texels for the three odd parities and the one-pixel axes.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let pipeline = paintPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    let paint = PaintPass{pipeline, constants: {inside: {4096, 0.125, 3.5, 1}, outside: {0.003, 0.25, 0.5, 1},
+                                               rect: {0, 0, 2, 3}}}
+    var settings: RenderSettings
+    settings.autoExposure = {enabled: true, adaptationSpeed: 0}
+    expect renderer.post.prepareFrame(gpu, 66, 54, settings)
+
+    func sourcePixels(device: *VulkanDevice, gpu: IDevice, renderer: *Renderer, paint: PaintPass, settings: RenderSettings,
+                      width, height: u32)->Array!{u8}
+    {
+        let display = expect gpu.createTarget({width, height})
+        defer gpu.destroyTarget(display)
+        var graph: RenderGraph
+        defer graph.release(gpu)
+        showPainted(gpu, renderer, ref graph, display, paint, settings, width, deferred: device, height: height)
+        var image = expect Prism.readTexture(gpu, {graph.texture(renderer.post.sourcePass.source)})
+        return #move image.pixels
+    }
+
+    const Sizes: [6] [2] u32 = [[66, 54], [67, 54], [66, 55], [67, 55], [1, 55], [67, 1]]
+    var reference: Array!{Array!{u8}}
+    device.waitForShaderCooks()
+    let lanes = device.pipelineConcurrency()
+    scope
+    {
+        device.setPipelineConcurrency(0)
+        defer device.setPipelineConcurrency(lanes)
+        let before = device.stats()
+        for size in Sizes
+        {
+            var pixels = sourcePixels(device, gpu, ref renderer, paint, settings, size[0], size[1])
+            reference.add(#move pixels)
+            Swag.require(renderer.post.sourcePass.pipeline == renderer.post.sourcePipeline)
+            Swag.require(not renderer.post.oddSourcePipeline.isValid())
+        }
+
+        let after = device.stats()
+        Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+    }
+
+    device.waitForShaderCooks()
+    for size, index in Sizes
+    {
+        let pixels = sourcePixels(device, gpu, ref renderer, paint, settings, size[0], size[1])
+        let odd = index > 0 and index < 4
+        let expected = odd ? renderer.post.oddSourcePipeline : renderer.post.sourcePipeline
+        Swag.require(expected.isValid() and renderer.post.sourcePass.pipeline == expected)
+        Swag.require(reference[index].toSlice() == pixels.toSlice())
+    }
+
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 
 // The complete odd-sized chain exceeds the storage range. Splitting the final level

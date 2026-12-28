@@ -673,6 +673,8 @@ internal impl VulkanDevice
             fail VulkanStartupError{"The Vulkan driver found no physical device", reason: .NoDevice}
         }
 
+        let wanted = Env.variable("SWAG_VULKAN_ADAPTER")
+        var matchedName = false
         var best: VkPhysicalDevice
         var bestDiscrete = false
         var matchedAdapter = false
@@ -682,6 +684,12 @@ internal impl VulkanDevice
         {
             var properties: VkPhysicalDeviceProperties
             vki.vkGetPhysicalDeviceProperties(physical, ref properties)
+            if wanted.count and not Utf8.contains(toString(properties.deviceName), wanted.toString())
+            {
+                continue
+            }
+
+            matchedName = true
             if .options.requireHardwareCompute and not isHardwareComputeAdapter(properties.deviceType)
             {
                 continue
@@ -718,6 +726,12 @@ internal impl VulkanDevice
 
         if best == cast(VkPhysicalDevice, 0)
         {
+            if not matchedName
+            {
+                let message = Errors.mkString(Format.toString("Vulkan found no adapter whose name contains '%'", wanted))
+                fail VulkanStartupError{message, reason: .NoNamedAdapter}
+            }
+
             if not matchedAdapter
             {
                 fail VulkanStartupError{"Vulkan found no integrated or discrete GPU", reason: .NoHardwareDevice}

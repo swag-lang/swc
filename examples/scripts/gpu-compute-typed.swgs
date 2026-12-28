@@ -45,7 +45,9 @@ func computeValues(gpu: IDevice) fail
     {
         let device = try VulkanDevice.open({requireHardwareCompute: true})
         defer VulkanDevice.close(device)
-        try computeValues(device)
+        let gpu: IDevice = device
+        Console.println(gpu.features().name)
+        try computeValues(gpu)
         return
     }
 

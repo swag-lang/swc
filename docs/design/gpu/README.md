@@ -70,7 +70,8 @@ python tools/tool.py std test pixel -bc release --test-tag integration.image.com
 
 Set `SWAG_TEST_FLUID_VULKAN=1` for the first command to require a physical adapter and enable
 validation. Set `SWAG_TEST_FLUID_TRACE=1` to print the pressure dispatches, barriers, copies and
-waits. The [image compute benchmark](../../../bench/image-compute-benchmark/README.md) measures
+waits. On a multi-adapter host, set `SWAG_VULKAN_ADAPTER` to a case-sensitive substring of the
+adapter name to run each test on the intended device. The [image compute benchmark](../../../bench/image-compute-benchmark/README.md) measures
 through completion and host visibility.
 
 ## Validation

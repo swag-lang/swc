@@ -42,6 +42,32 @@ struct StreamingDepthSnapshot
     outputProjection: Matrix4x4
 }
 
+// Pose and extent of the logical view that produced a demand sample. The generation
+// also separates views that return to the same pose after a discontinuity.
+struct StreamingDemandView
+{
+    camera:           OrbitCamera
+    outputProjection: Matrix4x4
+    width, height:    u32
+    explicitCamera:   bool
+    generation:       u64
+}
+
+impl StreamingDemandView
+{
+    mtd const matches(previous: *const StreamingDemandView)->bool
+    {
+        if not .width or .width != previous.width or .height != previous.height or
+           .generation != previous.generation or .explicitCamera != previous.explicitCamera
+        {
+            return false
+        }
+
+        return .explicitCamera ? StreamingOcclusion.sameProjection(previous.outputProjection, .outputProjection) :
+                                 not StreamingOcclusion.isCut(previous.camera, .camera)
+    }
+}
+
 struct StreamingDepthSlot
 {
     output, readback: BufferHandle
@@ -213,7 +239,7 @@ impl StreamingOcclusion
     }
 
     // A changed host projection or pose needs fresh depth feedback. Jitter is excluded.
-    private func sameProjection(a, b: Matrix4x4)->bool
+    func sameProjection(a, b: Matrix4x4)->bool
     {
         for row in 4
         {
@@ -228,7 +254,7 @@ impl StreamingOcclusion
 
     // Compare both successive poses and the pose that produced the feedback. A series of
     // individually small steps can still make an older capture unsuitable.
-    private func isCut(previous, current: OrbitCamera)->bool
+    func isCut(previous, current: OrbitCamera)->bool
     {
         const CutAlignment = 0.9659258_f32     // Cosine of a 15 degree turn.
         let step  = Math.min(previous.distance, current.distance) * 0.25

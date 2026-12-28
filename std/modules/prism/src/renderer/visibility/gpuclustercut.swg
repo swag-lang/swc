@@ -516,6 +516,10 @@ struct GpuClusterCut
     pipelines: [3] PipelineHandle         // Those of the tables.
     constants: Shading.ClusterCutPush     // Of the current frame.
 
+    demand:         Array!{MeshClusterDemand}     // Read back for the next streaming batch.
+    demandView:     StreamingDemandView
+    demandRevision: u64
+
     visibility:           BufferHandle     // The visibility of the views of the last frame that occluded.
     visibilityDescriptor: Descriptor
     visibilityCapacity:   u64             // Words.
@@ -620,6 +624,7 @@ struct ClusterCutFrame
     feedbackDemand:   u32                               // Words of the demand of that frame, after them.
     demandActivity:   u64                               // Changes when a streamed hierarchy is deactivated.
     demandRevision:   u64                               // Revision of the tables whose clusters that demand counts.
+    demandView:       StreamingDemandView
     demandBatch:      u32                               // Camera batch that submitted this feedback.
     demandRead:       bool
     demandTicket:     SubmitTicket
@@ -1554,6 +1559,7 @@ impl GpuClusterCut
         }
 
         .frames.clear()
+        .demand.clear()
         .pipelines[0] = {}
         .pipelines[1] = {}
         .pipelines[2] = {}
@@ -1721,8 +1727,8 @@ impl IRenderPass for ClusterCutPass
 //
 // The clusters a view that draws needs to stream come from the GPU too: the cut raises each
 // cluster [[MeshClusterDag.demand]] lists to the value of its group, across the views, and the CPU
-// adds what it reads back to the plan that follows ([[MeshStreaming.cutClusters]]) instead of
-// measuring those draws, a few frames late. Draws the cut only measures, deformed instances and
+// adds what it reads back to the plan that follows while the sample still matches its view,
+// a few frames after the draw. Draws the cut only measures, deformed instances and
 // casters the GPU does not seed are still measured, and cut, on the CPU
 // ([[GpuCulling.cpuClusterDraws]]).
 impl Renderer
@@ -2311,9 +2317,13 @@ impl Renderer
                 culling.gate.endFeedback()
 
                 .readSeedFeedback(last, words[0 until GpuClusterCut.HeaderWords], words[casters until demand])
-                if last.feedbackDemand and not last.demandRead and last.demandRevision == .clusterTables.revision
+                if last.feedbackDemand and not last.demandRead and last.demandRevision == .clusterTables.revision and
+                   culling.demandView.matches(ref last.demandView)
                 {
-                    .readClusterDemand(words[demand until words.count], last.demandActivity)
+                    cut.demand.clear()
+                    .readClusterDemand(ref cut.demand, words[demand until words.count], last.demandActivity)
+                    cut.demandView     = last.demandView
+                    cut.demandRevision = last.demandRevision
                 }
             }
 
@@ -2881,6 +2891,7 @@ impl Renderer
         try cut.prepare(.device, ref .clusterTables, slot, culling.clusterViews.toSlice(), buckets.toSlice(), occlusion, seeds, camera)
         swap(ref cut.frames[slot].casters, ref feedback)
         cut.frames[slot].demandActivity = streaming.clusterActivity
+        cut.frames[slot].demandView     = culling.demandView
         cut.frames[slot].retainsShadows = .shadows.retainsViews()
 
         // The buckets of valid chunks, in order, take the words the preparation gave them, and
@@ -3259,10 +3270,10 @@ impl Renderer
         {
             if .device is VulkanDevice as device
             {
-                var waiting = try .collectClusterDemand(device, streaming, ref .viewState.gpuCulling.cut)
+                var waiting = try .collectClusterDemand(device, streaming, ref .viewState.gpuCulling)
                 for view in .views where view.state
                 {
-                    let pending = try .collectClusterDemand(device, streaming, ref view.state!.gpuCulling.cut)
+                    let pending = try .collectClusterDemand(device, streaming, ref view.state!.gpuCulling)
                     waiting = waiting or pending
                 }
 
@@ -3273,8 +3284,9 @@ impl Renderer
         return false
     }
 
-    private mtd collectClusterDemand(device: *VulkanDevice, streaming: *MeshStreaming, cut: *GpuClusterCut)->bool fail
+    private mtd collectClusterDemand(device: *VulkanDevice, streaming: *MeshStreaming, culling: *GpuCulling)->bool fail
     {
+        let cut = ref culling.cut
         if cut.current >= cut.frames.count
         {
             return false
@@ -3282,7 +3294,8 @@ impl Renderer
 
         let frame = ref cut.frames[cut.current]
         if not frame.feedbackDemand or not frame.demandTicket.isValid() or frame.demandRead or frame.demandBatch != streaming.plans or
-           frame.demandRevision != .clusterTables.revision or frame.demandActivity != streaming.clusterActivity
+           frame.demandRevision != .clusterTables.revision or frame.demandActivity != streaming.clusterActivity or
+           not culling.demandView.matches(ref frame.demandView)
         {
             return false
         }
@@ -3297,12 +3310,12 @@ impl Renderer
         frame.demandRead = true
         if words.count == first + frame.feedbackDemand
         {
-            let previous = streaming.cutClusters.count
-            .readClusterDemand(words[first to], frame.demandActivity)
-            if streaming.cutClusters.count != previous
+            let previous = cut.demand.count
+            .readClusterDemand(ref cut.demand, words[first to], frame.demandActivity)
+            if cut.demand.count != previous
             {
-                streaming.addClusterDemand(streaming.cutClusters.toSlice()[previous to])
-                streaming.cutClusters.resize(previous)
+                streaming.addClusterDemand(cut.demand.toSlice()[previous to])
+                cut.demand.resize(previous)
                 streaming.clusterFeedbackPending = true
             }
         }
@@ -3310,11 +3323,11 @@ impl Renderer
         return false
     }
 
-    // Adds to the demand of the next plan the clusters a frame's cuts needed, `words` holding the
+    // Decodes the clusters a frame's cuts needed, `words` holding the
     // value each needs for every cluster of every mesh of the tables, in order
     // ([[GpuClusterCut.feedback]]), as [[measureMeshClusters]] would for the same views.
-    mtd readClusterDemand(words: [..] const u32, activity: u64)
-        where ends any MeshStreaming.cutClusters
+    private mtd readClusterDemand(demands: *Array!{MeshClusterDemand}, words: [..] const u32, activity: u64)
+        where ends demands
     {
         let streaming = .meshStreaming
         if not streaming or
@@ -3338,7 +3351,7 @@ impl Renderer
             for cluster in mesh.clusterCount where words[base + cluster]
             {
                 let value = cast #bit (f32, words[base + cluster])
-                streaming.cutClusters.add({cast(u32, number), cast(u32, cluster), Math.min(value, MeshClusterDag.RootPriority) * streamed.priority})
+                demands.add({cast(u32, number), cast(u32, cluster), Math.min(value, MeshClusterDag.RootPriority) * streamed.priority})
             }
 
             base += mesh.clusterCount

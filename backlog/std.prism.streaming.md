@@ -1369,25 +1369,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   for different input bytes.
 - Related: std.prism.streaming.064
 
-### std.prism.streaming.087 — Reject stale GPU demand after a view discontinuity
-
-- Tags: #bug #gpu #3d #streaming
-- Evidence: instance demand readbacks check the primitive count
-  and culling revision. Cluster readbacks check the table
-  generation. Neither separates the previous camera from the
-  new one after a cut in the same view. Old coverage can enter
-  the new batch with the view's current weighting and take
-  priority over the newly visible geometry or textures.
-- Next: teleport one of two named GPU-culled cameras from one
-  asset set to another, leaving the other camera fixed. Repeat
-  with a sharp resolution change and preserve the producing
-  view's extent and demand generation in each readback.
-  Deliver snapshots out of order across a 15-degree turn, a resize and slot reuse.
-  Move an animated occluder without moving its root. Compare requested bases with
-  fresh depth and preserve unaffected views when one sample is rejected.
-- Done when: obsolete feedback cannot raise demand after the
-  discontinuity and valid feedback from the fixed view survives.
-
 ### std.prism.streaming.097 — Keep streamed proxies traceable during hardware builds
 
 - Tags: #bug #concurrency #gpu #rendering #3d #streaming

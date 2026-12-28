@@ -3520,9 +3520,16 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.164 — Prevent a delayed proxy from blocking ready ray geometry
 
 - Tags: #optim #gpu #rendering #3d
-- Evidence: The proxy build loop stops at the first incomplete transfer or refused budget sample.
-- Next: Delay one large cell ahead of small independent ready jobs. Compare FIFO with bounded
-  lookahead and age-based priority, preserving per-primitive generation ordering.
+- Evidence: The former FIFO stopped at the first incomplete transfer or the first build
+  that did not fit the rest of the batch.
+- Progress: The scheduler examines at most 16 queue entries from the first blocked build.
+  Fitting ready builds can start while deferred builds keep their order and an oversized
+  oldest ready build can run alone. Queue entries retire only after the backend accepts
+  recording. A functional replay checks the budget, retry and the lookahead bound.
+  On Vulkan, two ready proxies publish ahead of a held upload. Replacing an accepted proxy
+  while it records retires the old build and publishes the replacement on a later batch.
+- Next: Replay mixed cell sizes during camera motion and compare publication delay and GPU
+  time against FIFO, including a long-lived blocked upload.
 - Done when: Ready jobs progress within the configured budget while the head waits. Report oldest
   age, p95 publish delay and GPU time. Cancel, replace and fail submissions without stale or partial
   publication.

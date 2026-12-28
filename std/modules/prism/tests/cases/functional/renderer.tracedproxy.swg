@@ -460,3 +460,77 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
     pace.observe({count: 1, triangles: 100, budgetNs: Budget, elapsedNs: 1_000_000, gpuTimed: true})
     Swag.require(pace.admissionNs(Budget) > restricted and pace.admissionNs(Budget) < Budget)
 }
+
+// A blocked upload and an expensive ready build stay queued while fitting
+// independent builds start. The next batch still gives priority to the oldest ready build.
+#test
+{
+    var scene: RayTracingScene
+    scene.proxyPace = {structureNs: 100, triangleNs: 1}
+    scene.proxyInputs.resize(6)
+    let costs = [10_u32, 100, 100_000, 200, 300, 100]
+    for triangles, index in costs
+    {
+        let handle = AccelerationStructureHandle{index + 1}
+        scene.proxyInputs[index].pending = handle
+        scene.proxyBuilds.add({primitive: cast(u32, index), bottom: handle, triangles: triangles})
+    }
+
+    scene.proxyInputs[0].uploadSequence = 2
+    scene.proxyInputs[5].uploadSequence = 1
+
+    // A withdrawn generation is stale even when its replacement is ready in this batch.
+    scene.proxyInputs[4].pending = {7}
+    scene.proxyBuilds.add({primitive: 4, bottom: {7}, triangles: 300})
+    let budget = StreamingFrameBudget{gpuNs: 2500}
+    let ready  = func(sequence: u64)->bool => sequence <= 1
+
+    // Removing entries is contingent on successful recording, so a failed submission
+    // can release its temporary selection and make the same choice on retry.
+    let first = scene.selectProxyBuilds(budget, ready)
+    Swag.require(first.sample.count == 4 and first.sample.triangles == 700)
+    Swag.require(scene.proxyBuilds.count == 7)
+    scene.proxyBuilding.clear()
+    let retry = scene.selectProxyBuilds(budget, ready)
+    Swag.require(retry.sample.count == first.sample.count and retry.lookaheadMask == first.lookaheadMask)
+    for expected, index in [2_u64, 4, 6, 7]
+    {
+        Swag.require(scene.proxyBuilding[index].bottom.id == expected)
+    }
+
+    scene.consumeProxyBuilds(retry)
+    Swag.require(scene.proxyBuilds.count == 2 and scene.proxyBuilds[0].primitive == 0 and scene.proxyBuilds[1].primitive == 2)
+    let next = scene.selectProxyBuilds(budget, ready)
+    Swag.require(next.sample.count == 1 and scene.proxyBuilding[0].primitive == 2)
+    scene.consumeProxyBuilds(next)
+    Swag.require(scene.proxyBuilds.count == 1 and scene.proxyBuilds[0].primitive == 0)
+    let completed = scene.selectProxyBuilds(budget, func(_: u64)->bool => true)
+    Swag.require(completed.sample.count == 1 and scene.proxyBuilding[0].primitive == 0)
+    scene.consumeProxyBuilds(completed)
+    Swag.require(scene.proxyBuilds.isEmpty())
+}
+
+// A stalled head does not cause a scan of all pending uploads. The first ready
+// job outside the window is considered as soon as the head is removed.
+#test
+{
+    var scene: RayTracingScene
+    const Last = RayTracingScene.ProxyLookahead
+    scene.proxyInputs.resize(Last + 1)
+    for index in Last + 1
+    {
+        let handle = AccelerationStructureHandle{index + 1}
+        scene.proxyInputs[index].pending = handle
+        scene.proxyInputs[index].uploadSequence = index == Last ? 0 : 1
+        scene.proxyBuilds.add({primitive: cast(u32, index), bottom: handle, triangles: 1})
+    }
+
+    let ready = func(sequence: u64)->bool => sequence == 0
+    let blocked = scene.selectProxyBuilds({}, ready)
+    Swag.require(blocked.sample.count == 0 and scene.proxyBuilds.count == Last + 1)
+    scene.proxyBuilds.removeAtOrdered(0)
+    let inRange = scene.selectProxyBuilds({}, ready)
+    Swag.require(inRange.sample.count == 1 and scene.proxyBuilding[0].primitive == Last)
+    scene.consumeProxyBuilds(inRange)
+    Swag.require(scene.proxyBuilds.count == Last - 1 and scene.proxyBuilds.back().primitive == Last - 1)
+}

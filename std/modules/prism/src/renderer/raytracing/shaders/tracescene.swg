@@ -27,6 +27,7 @@ struct TraceFrame
     lens:                   F32x4          // Near plane and depth range of an orthographic view, zero in perspective.
     irradiance:             U32x4          // Irradiance atlas bindings, per-instance indices, local reflection captures and the baked light volume.
     materialTable:          u32            // Raster materials of this frame slot, with the same indices as the traced materials.
+    punctualBounds:         u32            // Spatial index of finite-range lights, zero for exhaustive lookup.
 }
 
 // Flags of `TraceFrame.counts`.

@@ -508,8 +508,12 @@ func terrainPlateau(x: f64, z: f64)->TerrainSample fail
         requireMatrix(world.transform(handle), local, 0)
     }
 
+    let cursor = world.changeCursor()
     expect terrain.setGridOrigin(start, grids)
     Swag.require(world.windRevision == wind + 1 and renderer.viewState.post.meteredFrames == 0)
+    Swag.require(world.depthRevision == depth + 1)
+    var changed: Array!{u32}
+    Swag.require(world.changedSlots(cursor, ref changed) and changed.toSlice() == [tile.slot, detail.slot, proxy.slot])
     for handle in handles
     {
         Swag.require(world.contains(handle))

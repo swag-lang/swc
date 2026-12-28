@@ -49,3 +49,31 @@ selection. Subsequent samples in the scope can reuse that device and pipeline. T
 reports the actual first path, counts of warm CPU and GPU samples, total completed
 readback bytes, measured Auto startup and the scope state. A startup attempt with an
 unavailable driver can be followed by successful CPU results in the same scope.
+
+
+## Fluid pressure
+
+The shader showcase also runs the 480×270 pressure grid offscreen. Each invocation uses a
+fresh Vulkan device and runs one first sample followed by 20 warm samples. Run once with
+each pressure iteration count. The commands require a physical adapter and leave Vulkan
+validation off for the timing run.
+
+```text
+swc run -f examples/scripts/shaders.swgs -e native -bc release --run-arg benchmark-fluid --run-arg 23
+swc run -f examples/scripts/shaders.swgs -e native -bc release --run-arg benchmark-fluid --run-arg 24
+```
+
+The first timed sample starts after the initial textures are ready and includes pipeline
+creation. Warm samples continue from the preceding pressure field. Host times cover
+recording, submission and completion. GPU timestamps include the pressure passes and
+the clear of the 1×1 Canvas target. When timestamp support is absent, the row reports
+`gpu_timestamps=false` and zero GPU timing fields. The final texture is read and checked
+after timing. The row counts barriers and confirms zero copies, one submission and one wait
+per measured frame.
+
+Run the separate permanent correctness fixtures with `SWAG_TEST_FLUID_VULKAN=1` and
+`SWAG_TEST_FLUID_TRACE=1`. Set `SWAG_VULKAN_ADAPTER` consistently for correctness and timing.
+
+```text
+swc test -f examples/scripts/shaders.swgs -e native -bc release
+```

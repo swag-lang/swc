@@ -585,6 +585,124 @@ namespace Fluid
         }
     }
 
+    // Measures the resident pressure stencil through queue completion.
+    func benchmarkPressure(gpu: IDevice, rounds: u32) fail
+    {
+        const Width   = 480_u32
+        const Height  = FlowHeight
+        const Cells   = Width * Height
+        const Samples = 20_u32
+
+        var canvas: Gpu.Canvas.Context
+        try canvas.open(gpu)
+        defer canvas.close()
+        let target = try gpu.createTarget({width: 1, height: 1, format: .Rgba8})
+        defer gpu.destroyTarget(target)
+        try canvas.begin(target, {})
+
+        let gain = try canvas.createImage!{.Rgba16F}(Width, Height)
+        var pressure: DoubleImage
+        pressure.now  = try canvas.createImage!{.Rgba16F}(Width, Height)
+        pressure.next = try canvas.createImage!{.Rgba16F}(Width, Height)
+        var gainTexels: Array!{[4] u16}
+        gainTexels.resize(Cells)
+        for ref texel, index in gainTexels
+        {
+            let divergence = cast(f32, (index * 13 + index / Width) % 7) - 3
+            (deref texel)[0] = cast(u16, Gpu.SoftGpu.Image.floatToHalf(divergence))
+        }
+        try gpu.writeTexture({texture: gain.texture}, Slice.asBytes(gainTexels.toSlice()))
+
+        // Make the initial texels visible before the first timed dispatch.
+        let setup = canvas.finish()
+        try gpu.wait(try gpu.submit({lists: [setup]}))
+
+        let timestamps = gpu.features().timestamps
+        var queries: QueryPoolHandle
+        var firstStamp, lastStamp: CommandList
+        if timestamps
+        {
+            queries = try gpu.createQueryPool(2)
+            firstStamp.resetQueries(queries, 0, 2)
+            firstStamp.writeTimestamp(queries, 0)
+            lastStamp.writeTimestamp(queries, 1)
+        }
+        defer if queries.isValid() { gpu.destroyQueryPool(queries) }
+
+        let push = FlowPush{width: Width, height: Height, other: gain.constTexels}
+        var hostWarm, gpuWarm: [Samples] u64
+        var hostFirst, gpuFirst, barriers: u64
+        for sample in Samples + 1
+        {
+            let started = Time.monotonicTicks()
+            try canvas.begin(target, {})
+            try solvePressure(ref canvas, ref pressure, push, rounds)
+            let list = canvas.finish()
+            if timestamps
+            {
+                try gpu.wait(try gpu.submit({lists: [ref firstStamp, list, ref lastStamp]}))
+            }
+            else
+            {
+                try gpu.wait(try gpu.submit({lists: [list]}))
+            }
+            let hostNs = Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks() - started)
+
+            var gpuNs: u64
+            if timestamps
+            {
+                var elapsed: [2] u64
+                try gpu.readTimestamps(queries, 0, elapsed)
+                gpuNs = elapsed[1] - elapsed[0]
+            }
+
+            var dispatches = 0_u32
+            var copies = 0_u32
+            barriers = 0
+            for command in list.commands
+            {
+                switch command.kind
+                {
+                case .Dispatch: dispatches += 1
+                case .Barrier:  barriers += list.barriersOf(deref command).count
+                case .CopyBuffer, .CopyBufferToTexture: copies += 1
+                default: break
+                }
+            }
+            Swag.require(dispatches == rounds and copies == 0)
+
+            if sample == 0
+            {
+                hostFirst = hostNs
+                gpuFirst  = gpuNs
+            }
+            else
+            {
+                hostWarm[sample - 1] = hostNs
+                gpuWarm[sample - 1]  = gpuNs
+            }
+        }
+
+        // Check the final texture outside the timed interval.
+        let result = try gpu.readTextureTexels({texture: pressure.now.texture})
+        Swag.require(result.bytes.count == cast(u64, Cells) * 8)
+        let stored = unwrap result.bytes.buffer
+        var changed = false
+        for index in Cells
+        {
+            let value = Gpu.readTexel(result.format, stored, index)[0]
+            Swag.require(Math.isFinite(value))
+            changed = changed or value != 0
+        }
+        Swag.require(changed)
+
+        Slice.sort(hostWarm)
+        Slice.sort(gpuWarm)
+        Console.printf("fluid_width=% fluid_height=% rounds=% host_first_ns=% host_p50_ns=% host_p95_ns=% gpu_timestamps=% gpu_first_ns=% gpu_p50_ns=% gpu_p95_ns=% barriers=% copies=0 submissions=1 waits=1 warm_samples=%\n",
+                       Width, Height, rounds, hostFirst, hostWarm[Samples / 2 - 1], hostWarm[95 * Samples / 100 - 1],
+                       timestamps, gpuFirst, gpuWarm[Samples / 2 - 1], gpuWarm[95 * Samples / 100 - 1], barriers, Samples)
+    }
+
     var g_Speed:    DoubleImage
     var g_Pressure: DoubleImage
     var g_Ink:      DoubleImage
@@ -1848,6 +1966,26 @@ func testScenes(gpu: IDevice) fail
 
 #main
 {
+    if Env.hasArgument("benchmark-fluid")
+    {
+        let rounds = try StrConv.toU32(Env.argument(2) orelse "24")
+        if rounds != 23 and rounds != 24
+        {
+            fail Errors.BadParameterError{"The Fluid pressure benchmark runs 23 or 24 rounds"}
+        }
+
+        let started = Time.monotonicTicks()
+        let device = try VulkanDevice.open({requireHardwareCompute: true})
+        let startup = Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks() - started)
+        defer VulkanDevice.close(device)
+        let gpu: IDevice = device
+        let features = gpu.features()
+        Console.printf("device=\"%\" identity=\"%\" validation=false startup_ns=%\n", features.name, features.identity, startup)
+        try Fluid.benchmarkPressure(gpu, rounds)
+        Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+        return
+    }
+
     var app: Gui.Application
     var startup: maybe *Surface
     catch

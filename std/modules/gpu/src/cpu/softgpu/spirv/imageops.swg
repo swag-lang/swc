@@ -254,8 +254,17 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
     let dst      = rec[ImgDst]
     let dstWords = rec[ImgDstWords]
 
-    let imageRes     = ref mod.resources[handle[0] >> 4]
-    let textureMaybe = bindings.texture(imageRes.set, imageRes.binding, handle[1])
+    let imageRes = ref mod.resources[handle[0] >> 4]
+    var view: StorageImageView
+    if image.imageSampled == 2 or op == SpvOp.ImageRead or op == SpvOp.ImageWrite
+    {
+        view = resolveStorageImage(bindings, imageRes.set, imageRes.binding, handle[1])
+    }
+    else
+    {
+        view.texture = bindings.texture(imageRes.set, imageRes.binding, handle[1])
+    }
+    let textureMaybe = view.texture
     switch op
     {
     case SpvOp.ImageSampleImplicitLod, SpvOp.ImageSampleExplicitLod,
@@ -314,12 +323,13 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
     case SpvOp.ImageFetch, SpvOp.ImageRead:
         let coord   = rec[ImgCoord]
         let mask    = rec[ImgMask]
-        let texelAt = texelPosition(image, mem, coord)
+        var texelAt = texelPosition(image, mem, coord)
 
         var level = 0_u32
         if op == SpvOp.ImageRead
         {
-            level = bindings.level(imageRes.set, imageRes.binding, handle[1])
+            level = view.level
+            texelAt.layer = view.arrayLayer(texelAt.layer)
         }
         else if (mask & 0x2) != 0
         {
@@ -365,7 +375,8 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
 
         let texture = textureMaybe
         let coord   = rec[ImgCoord]
-        let texelAt = texelPosition(image, mem, coord)
+        var texelAt = texelPosition(image, mem, coord)
+        texelAt.layer = view.arrayLayer(texelAt.layer)
 
         var sample = 0_u32
         if (rec[ImgMask] & 0x40) != 0
@@ -373,7 +384,7 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
             sample = mem[rec[ImgSample]]
         }
 
-        let level = bindings.level(imageRes.set, imageRes.binding, handle[1])
+        let level = view.level
         let texel = rec[ImgTexel]
         if floating
         {
@@ -423,10 +434,14 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
             }
             else
             {
-                level = bindings.level(imageRes.set, imageRes.binding, handle[1])
+                level = view.level
             }
 
             size = Image.Sampling.size(textureMaybe, level)
+            if arrayed and view.layerCount
+            {
+                size[2] = view.layerCount
+            }
         }
 
         var at = 0_u32

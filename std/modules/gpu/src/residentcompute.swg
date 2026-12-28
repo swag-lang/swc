@@ -14,7 +14,7 @@ struct ResidentBuffer!{T}
     count:      u32
 }
 
-// Names one storage mip on an open [[Gpu.ResidentCompute]] recorder.
+// Names a storage mip or a single layer of a storage mip on an open [[Gpu.ResidentCompute]] recorder.
 // The recorder owns the descriptor. The caller keeps its texture alive through close.
 #[Swag.Opaque]
 struct ResidentMipBinding
@@ -23,6 +23,8 @@ struct ResidentMipBinding
     texture:    TextureHandle
     level:      u32
     descriptor: Descriptor
+    layer:      u32
+    oneLayer:   bool
 }
 
 impl ResidentMipBinding
@@ -30,10 +32,10 @@ impl ResidentMipBinding
     // Descriptor-table index to pass to a storage image shader argument.
     mtd const index()->u32 => .descriptor.index
 
-    // Declares a read of this mip, including every layer, face and depth slice.
+    // Declares a read of this storage image view.
     mtd const read()->ComputeAccess => .access(.ShaderRead)
 
-    // Declares a write of this mip, including every layer, face and depth slice.
+    // Declares a write of this storage image view.
     mtd const write()->ComputeAccess => .access(.ShaderWrite)
 
     private mtd const access(state: ResourceState)->ComputeAccess
@@ -41,6 +43,11 @@ impl ResidentMipBinding
         var change = Barrier.ofTexture(.texture, .ShaderRead, state)
         change.level = .level
         change.levelCount = 1
+        if .oneLayer
+        {
+            change.face = .layer
+            change.faceCount = 1
+        }
         return {change, .descriptor, .generation}
     }
 }
@@ -168,14 +175,34 @@ impl ResidentCompute
     // texture alive until close. Use the existing whole-resource API for other views.
     mtd bindMip(texture: TextureHandle, level: u32)->ResidentMipBinding fail
     {
-        let device = try .recordingDevice()
-        if .mipBindings.count >= 128
-        {
-            fail Errors.BadParameterError{"The resident compute recorder exceeds its mip binding limit"}
-        }
+        let device = try .storageBindingDevice()
         let descriptor = try device.createStorageTextureDescriptor(texture, level)
         .mipBindings.add(descriptor)
         return {.generation, texture, level, descriptor}
+    }
+
+    // Binds exactly one mip and layer of a borrowed storage 2D array as a 2D image.
+    //
+    // Pass the index to `Swag.Shader.image2D` with the texture's format. Shader coordinates
+    // are local to the 2D image. Dependencies from the token cover only that mip and layer
+    // unless another declaration or a pending write requires a containing scope. The same
+    // 128-binding budget, lifetime and shader metadata checks as [[Gpu.ResidentCompute.bindMip]] apply.
+    mtd bindLayer(texture: TextureHandle, level, layer: u32)->ResidentMipBinding fail
+    {
+        let device = try .storageBindingDevice()
+        let descriptor = try device.createStorageTextureDescriptor(texture, level, layer, 1)
+        .mipBindings.add(descriptor)
+        return {.generation, texture, level, descriptor, layer, true}
+    }
+
+    private mtd const storageBindingDevice()->IDevice fail
+    {
+        let device = try .recordingDevice()
+        if .mipBindings.count >= 128
+        {
+            fail Errors.BadParameterError{"The resident compute recorder exceeds its storage image binding limit"}
+        }
+        return device
     }
 
     // Runs one invocation per output element, with automatically ordered input and output buffers.
@@ -274,8 +301,8 @@ impl ResidentCompute
     //
     // A zero dimension adds no pass. A recording limit error preserves recorded passes.
     // A failure preparing the shader discards the pending recording as one unit.
-    // With checked mip declarations, every shader image must use a declared storage mip with
-    // complete resource metadata and a matching access. A mismatch preserves recorded passes.
+    // With checked storage image declarations, every shader image must use a declared binding
+    // with complete resource metadata and a matching access. A mismatch preserves recorded passes.
     #[Swag.Macro]
     mtd dispatch!{P}(entry: #code, push: P, accesses: [..] const ComputeAccess,
                      width: u32, height: u32 = 1, depth: u32 = 1) fail

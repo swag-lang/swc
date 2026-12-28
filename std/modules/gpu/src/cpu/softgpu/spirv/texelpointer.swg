@@ -73,22 +73,22 @@ impl Machine
         let resource = ref mod.resources[variable]
         mem[d]     = SpaceImage
         mem[d + 1] = TexelUnbound
-        let texture = bindings.texture(resource.set, resource.binding, element)
+        let view = resolveStorageImage(bindings, resource.set, resource.binding, element)
+        let texture = view.texture
         if texture == null or texture.format.bytesPerTexel() != 4
         {
             return
         }
 
         let at    = texelPosition(ref mod.types[rec[6]], mem, rec[3])
-        let level = bindings.level(resource.set, resource.binding, element)
-        let slot  = texture.slotOf(level, at.layer)
+        let slot  = texture.slotOf(view.level, view.arrayLayer(at.layer))
         if not texture.contains(slot, at.x, at.y, at.z, mem[rec[5]])
         {
             mem[d + 1] = TexelOutside
             return
         }
 
-        let first  = unwrap texture.slotOf(level, 0)
+        let first  = unwrap texture.slotOf(view.level, view.firstLayer)
         let image  = unwrap slot
         let index  = ((cast(u64, at.z) * image.height + cast(u64, at.y)) * image.width + cast(u64, at.x)) * texture.samples + mem[rec[5]]
         let offset = image.offset - first.offset + index * 4
@@ -97,12 +97,12 @@ impl Machine
             return
         }
 
-        mem[d]     = SpaceImage | (.resolveImage(texture, level, variable, element) << 4)
+        mem[d]     = SpaceImage | (.resolveImage(texture, view, variable, element) << 4)
         mem[d + 1] = cast(u32, offset)
     }
 
     // Returns the slot that holds the bytes of a mip level of the image bound to a descriptor.
-    private mtd resolveImage(texture: *Image.Texture, level, variable, index: u32)->u32
+    private mtd resolveImage(texture: *Image.Texture, view: StorageImageView, variable, index: u32)->u32
     {
         let key  = (cast(u64, variable) << 32) | index | (.cacheGen << 48)
         let hash = cast(u32, ((cast(u64, variable) * 0x9E3779B1) ^ (cast(u64, index) * 0x85EBCA77)) & 255)
@@ -111,8 +111,9 @@ impl Machine
             return .cacheSlot[hash]
         }
 
-        let first = unwrap texture.slotOf(level, 0)
-        let bytes = texture.format.byteCount(first.width, first.height) * first.depth * texture.samples * texture.layers
+        let first = unwrap texture.slotOf(view.level, view.firstLayer)
+        let layers = view.layerCount ? view.layerCount : texture.layers
+        let bytes = texture.format.byteCount(first.width, first.height) * first.depth * texture.samples * layers
         let slot  = cast(u32, .bufs.count)
         .bufs.add({unwrap texture.data.buffer + first.offset, bytes})
         .cacheKey[hash]  = key + 1

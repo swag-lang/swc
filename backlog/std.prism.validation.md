@@ -647,7 +647,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   per-pass p95 and peak bytes. Cover cold pipelines, unsupported atomics and dynamic scale
   oscillation.
 - Related: std.prism.materials.003, std.prism.materials.006, std.prism.materials.012,
-  std.prism.materials.014, std.prism.materials.015, std.prism.materials.042
+  std.prism.materials.014, std.prism.materials.042
 
 ### std.prism.validation.036 — Measure useful texture residency under sustained camera motion
 

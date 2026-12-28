@@ -66,14 +66,14 @@
     let expected =
         """
             5:5 sema_err_fallible_call_requires_handler: call to fallible function 'parallel for #gpu' needs 'try', 'catch', 'expect', or 'assume'; [help] use 'try' to propagate from a 'fail' function, 'catch' to recover locally, or 'expect' to stop on error
-            6:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one mutable u32 array captured by reference
+            6:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' u32 array and at most one 'const' u32 array
             7:45 sema_err_parallel_gpu: 'parallel for #gpu' needs one assignment to the captured array at the loop index
             8:54 sema_err_parallel_gpu: 'parallel for #gpu' needs a u32 literal, the loop index cast to u32 or a supported arithmetic expression
             9:45 sema_err_parallel_gpu: 'parallel for #gpu' needs one assignment to the captured array at the loop index
             10:54 sema_err_parallel_gpu: 'parallel for #gpu' needs arithmetic that fits in u32 over the array, or an explicit '#wrap' on this operator
             11:54 sema_err_parallel_gpu: 'parallel for #gpu' needs arithmetic that fits in u32 over the array, or an explicit '#wrap' on this operator
             12:54 sema_err_parallel_gpu: 'parallel for #gpu' needs a positive literal divisor
-            13:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one mutable u32 array captured by reference
+            13:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' u32 array and at most one 'const' u32 array
             """
     expectMessages(source, expected)
 }
@@ -105,4 +105,63 @@
             }
             """
     expectOutput(source, "unavailable 2 65\n")
+}
+
+// Both orders describe the same input and output. A shorter source and an alias of
+// the destination fail before the provider is called.
+#test
+{
+    let source =
+        #raw """
+            func observe(kernel: *const Swag.ShaderCode, values: [..] u32, source: [..] const u32, first: u32) fail
+            {
+                Swag.require(kernel.constantSize == 16 and kernel.hasResourceInfo and kernel.resources.count == 2)
+                for r in kernel.resources
+                {
+                    Swag.require(r.set == 0 and r.binding == 2)
+                    Swag.require(r.descriptorOffset == 0 ? (r.kind == .Buffer and r.access == .Write) : (r.descriptorOffset == 12 and r.kind == .ReadBuffer and r.access == .Read))
+                }
+                Swag.require(values.count == source.count)
+                Swag.print(first, " ", values.count, " ", source[0], "\n")
+            }
+
+            #main
+            {
+                let top = 8_u32
+                let mask = func|bits = 3 | top|()->u32 => bits
+                Swag.require(mask() == 11)
+                var a: [12] u32
+                var b: [10] u32
+                b[2] = 23
+                Swag.registerParallelTransformProvider(ref observe)
+                expect parallel for #gpu |ref a, const b| i in 2 until 9 { a[i] = b[i] ^ cast(u32, i) }
+                expect parallel for #gpu |const b, ref a| i in 2 to 9 { a[i] = (b[i] & 15) + cast(u32, i) }
+                catch parallel for #gpu |ref a, const input = a| i in 2 to 9 { a[i] = input[i] ^ 7 }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError); Swag.print("overlap\n") }
+                catch parallel for #gpu |ref a, const b| i in 2 to 10 { a[i] = b[i] }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError); Swag.print("bounds\n") }
+            }
+            """
+    expectOutput(source, "2 7 23\n2 8 23\noverlap\nbounds\n")
+}
+
+#test
+{
+    let source =
+        """
+            #main
+            {
+                var a, b: [20] u32
+                expect parallel for #gpu |ref a, const b| i in 1 until 20 { a[i] = b[i - 1] }
+                expect parallel for #gpu |ref a, const b| i in 1 until 20 { a[i] = a[i] ^ b[i] }
+                expect parallel for #gpu |ref a, const b| i in 1 until 20 { a[i] = b[i] + 1 }
+            }
+            """
+    let expected =
+        """
+            4:72 sema_err_parallel_gpu: 'parallel for #gpu' needs an access to the captured input at the loop index
+            5:72 sema_err_parallel_gpu: 'parallel for #gpu' needs an access to the captured input at the loop index
+            6:72 sema_err_parallel_gpu: 'parallel for #gpu' needs arithmetic that fits in u32 over the array, or an explicit '#wrap' on this operator
+            """
+    expectMessages(source, expected)
 }

@@ -81,7 +81,9 @@ The compiler generates SPIR-V for arithmetic on the index and integer
 literals that fit in 'u32'. Combine them with '+', '-', '*', '&', '|'
 or '^'. Division and remainder need a positive literal divisor. A right
 shift needs a literal count below 32. Write a constant as a single literal.
-A call, a read from another element or an extra capture gets a compile error.
+The body may read a second fixed array of 'u32' captured with 'const'.
+Use the loop index for every read. A call, a read from another element or
+a second writable capture gets a compile error.
 
 For addition, subtraction and multiplication the compiler checks the range
 over the whole array. If it cannot prove the result fits in 'u32', it
@@ -117,6 +119,37 @@ the CPU when the provider is absent.
 
     Swag.require(values[1] == 0 and values[2] == 5)
     Swag.require(values[6] == 37 and values[7] == 0)
+}
+
+/**
+# Transforming an Input on the GPU
+
+The two captures can appear in either order. The runtime checks that both
+arrays cover the requested range and that the input and output ranges are
+disjoint. A shorter input or overlapping views raise
+'Swag.ParallelComputeRangeError' before the provider runs. Only the selected
+part of each array is passed to the device.
+*/
+#test
+{
+    var input:  [4] u32 = [12, 24, 36, 48]
+    var output: [6] u32
+
+    catch parallel for #gpu |const input, ref output| i in 1 until 4
+    {
+        output[i] = input[i] ^ 255
+    }
+        as error
+    {
+        Swag.require(error is Swag.ParallelComputeUnavailable)
+        parallel for #cpu |const input, ref output| i in 1 until 4
+        {
+            output[i] = input[i] ^ 255
+        }
+    }
+
+    Swag.require(output[0] == 0 and output[1] == 231)
+    Swag.require(output[3] == 207 and output[4] == 0)
 }
 
 /**

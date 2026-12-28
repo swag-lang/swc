@@ -49,11 +49,11 @@ func lowerParallelFor(body: *Body, node: NodeId)
         }
 
         // Check the ordinary body even though the device runs a specialized kernel.
-        var capture: Operand
-        let closure = evaluateLambda(body, lambda, Native.Invalid, ref capture)
+        var captures: Array!{Operand}
+        let closure = evaluateLambda(body, lambda, Native.Invalid, ref captures)
         if not low.isError() and not high.isError() and not closure.isError()
         {
-            lowerDeviceRange(body, node, lambda, low, high, capture)
+            lowerDeviceRange(body, node, lambda, low, high, captures.toSlice())
         }
 
         return

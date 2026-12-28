@@ -3,22 +3,58 @@
 
 using Core
 
-// The parser wraps the actual iteration in a one-loop range closure. Check that the only
-// write is to the element of this iteration. No expression is evaluated again here.
-func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high, capture: Operand)
+// A direct array capture. Its operand has already been evaluated by the closure.
+private struct RangeArray
 {
-    let program  = body.program
+    value: Operand
+    node:  NodeId
+    name:  NameId
+}
+
+private func matchArrays(body: *Body, lambda: NodeId, captured: [..] const Operand, target, source: *RangeArray)->bool
+{
     let tree     = body.tree()
     let captures = tree.childList(lambda, Slot.ClosureExpr.Captures)
-    if captures.count != 1 or
-       tree.node(captures[0]).flags != NodeFlag.CaptureAddress or
-       tree.child(captures[0], Slot.ClosureArgument.Alias) != NoToken or
-       tree.kindOf(tree.child(captures[0], Slot.ClosureArgument.Value)) != .Identifier or
-       capture.kind != .Place or
-       body.typeOf(capture.type).kind != .Array or
-       body.typeOf(capture.type).element != Native.U32
+    if captures.count != captured.count or captures.count > 2
     {
-        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one mutable u32 array captured by reference"})
+        return false
+    }
+
+    for capture, i in captures
+    {
+        let value      = captured[i]
+        let node       = tree.child(capture, Slot.ClosureArgument.Value)
+        let aliasToken = tree.child(capture, Slot.ClosureArgument.Alias)
+        if tree.kindOf(node) != .Identifier or
+           value.kind != .Place or
+           body.typeOf(value.type).kind != .Array or
+           body.typeOf(value.type).element != Native.U32
+        {
+            return false
+        }
+
+        let name = body.program.nameOf(body.unit, aliasToken != NoToken ? aliasToken : tree.node(node).token)
+        switch tree.node(capture).flags
+        {
+        case NodeFlag.CaptureAddress where target.name == 0 and aliasToken == NoToken: deref target = {value, node, name}
+        case NodeFlag.CaptureConst where source.name == 0: deref source = {value, node, name}
+        default: return false
+        }
+    }
+
+    return target.name != 0
+}
+
+// The parser wraps the actual iteration in a one-loop range closure. Check that the only
+// write is to the element of this iteration. No expression is evaluated again here.
+func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand)
+{
+    let program = body.program
+    let tree    = body.tree()
+    var target, source: RangeArray
+    if not matchArrays(body, lambda, captured, ref target, ref source)
+    {
+        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' u32 array and at most one 'const' u32 array"})
         return
     }
 
@@ -27,11 +63,9 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high, capture: Ope
     let names  = tree.childList(loop, Slot.ForStmt.Names)
     let inner  = tree.child(loop, Slot.ForStmt.Body)
     let stores = tree.childList(inner, Slot.EmbeddedBlock.Children)
-    let target = tree.child(captures[0], Slot.ClosureArgument.Value)
-    let name   = program.nameOf(body.unit, tree.node(target).token)
     if names.count != 1 or
        stores.count != 1 or
-       not writesElement(body, stores[0], name, program.nameOf(body.unit, names[0]))
+       not writesElement(body, stores[0], target.name, program.nameOf(body.unit, names[0]))
     {
         discard body.reject(.SemaErrParallelGpu, inner, {"what", "one assignment to the captured array at the loop index"})
         return
@@ -40,15 +74,16 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high, capture: Ope
     // The shared affine shader can check its result against the actual end at run time.
     var base, factor: Operand
     let iteration = program.nameOf(body.unit, names[0])
-    let affine    = matchFill(body, stores[0], iteration, ref base, ref factor)
-    let values    = convert(body, capture, program.types.sliceOf(Native.U32), target)
+    let affine    = source.name == 0 and matchFill(body, stores[0], iteration, ref base, ref factor)
+    let values    = convert(body, target.value, program.types.sliceOf(Native.U32), target.node)
     if values.isError()
     {
         return
     }
 
     discard loadContext(program)
-    let symbol = program.find(runtimeScope(program), program.names.intern(affine ? "__parallelFill" : "__parallelKernel"))
+    let entry  = affine ? "__parallelFill" : source.name != 0 ? "__parallelTransform" : "__parallelKernel"
+    let symbol = program.find(runtimeScope(program), program.names.intern(entry))
     if symbol == 0
     {
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "a runtime with device range support"})
@@ -65,8 +100,21 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high, capture: Ope
     }
 
     let expression = tree.child(stores[0], Slot.AssignStmt.Right)
-    let shader     = rangeKernel(body, expression, iteration, body.typeOf(capture.type).count)
-    if not shader.isError()
+    let shader     = rangeKernel(body, expression, iteration, body.typeOf(target.value.type).count, source.name)
+    if shader.isError()
+    {
+        return
+    }
+
+    if source.name != 0
+    {
+        let input = convert(body, source.value, program.types.sliceOf(Native.U32, .Const), source.node)
+        if not input.isError()
+        {
+            discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, low, high, inclusive], Native.Void, {}, node, errorState(body))
+        }
+    }
+    else
     {
         discard emitCall(body, .Call, targetOf(program, index), [shader, values, low, high, inclusive], Native.Void, {}, node, errorState(body))
     }
@@ -157,16 +205,23 @@ private func coefficient(body: *Body, node: NodeId, value: *Operand)->bool
 
 // Generate a real shader entry point over the runtime's sliced output view. The extra lanes
 // of the final workgroup never compute an address or run the user's arithmetic.
-private func rangeKernel(body: *Body, node: NodeId, index: NameId, count: u64)->Operand
+private func rangeKernel(body: *Body, node: NodeId, index: NameId, count: u64, source: NameId)->Operand
 {
     var module = IrModule{arch: .SpirV}
     let device = ref module.device
     device.layouts.add(IrLayout{kind: .Scalar, type: .I32, size: 4})
-    device.layouts.add(IrLayout{kind: .Structure, size: 12, count: 3, name: "ParallelKernelPush"})
+    let words = source != 0 ? 4_u32 : 3_u32
+    device.layouts.add(IrLayout{kind: .Structure, size: words * 4, count: words, name: source != 0 ? "ParallelTransformPush" : "ParallelKernelPush"})
     device.members.add(IrLayoutMember{"values", 0, 0})
     device.members.add(IrLayoutMember{"count", 4, 0})
     device.members.add(IrLayoutMember{"first", 8, 0})
     device.resources.add(IrResource{kind: .Buffer, set: 0, binding: 2, layout: 0})
+    if source != 0
+    {
+        device.members.add(IrLayoutMember{"source", 12, 0})
+        device.resources.add(IrResource{kind: .ReadBuffer, set: 0, binding: 2, layout: 0})
+    }
+
     var shader = IrShader{stage: .Compute, workgroup: [64, 1, 1]}
     shader.parameters.add(IrShaderParameter{.Constants, 1, 0})
     device.shaders.add(#move shader)
@@ -185,24 +240,53 @@ private func rangeKernel(body: *Body, node: NodeId, index: NameId, count: u64)->
     builder.begin(run)
 
     // The host checked that first + count - 1 fits in a u32.
-    let id       = builder.compute(.Add, .I32, builder.load(.I32, push, 8), x)
-    let last     = Math.min(count == 0 ? 0_u64 : count - 1, cast(u64, Swag.U32.Max))
-    let computed = kernelValue(body, ref builder, node, index, id, last, 0)
+    let id     = builder.compute(.Add, .I32, builder.load(.I32, push, 8), x)
+    let last   = Math.min(count == 0 ? 0_u64 : count - 1, cast(u64, Swag.U32.Max))
+    let offset = builder.compute(.Mul, .I64, builder.compute(.ExtendU, .I64, x), builder.constant(.I64, 4))
+    var inputs = KernelInputs{index, id, last, source}
+    if source != 0
+    {
+        let address = elementAddress(ref builder, push, offset, 1, 12)
+        inputs.value = builder.load(.I32, address)
+    }
+
+    let computed = kernelValue(body, ref builder, node, ref inputs, 0)
     if computed.value == NoValue
     {
         return Operand.error()
     }
 
-    let table   = builder.load(.I32, push)
-    let address = builder.newValue(.I64)
-    builder.emit({op: .ResourceAddress, type: .I64, dst: address, a: table, b: NoValue})
-    let offset = builder.compute(.Mul, .I64, builder.compute(.ExtendU, .I64, x), builder.constant(.I64, 4))
-    builder.store(.I32, builder.compute(.Add, .I64, address, offset), 0, computed.value)
+    if source != 0 and not inputs.used
+    {
+        return body.reject(.SemaErrParallelGpu, node, {"what", "an access to the captured input at the loop index"})
+    }
+
+    let output = elementAddress(ref builder, push, offset, 0, 0)
+    builder.store(.I32, output, 0, computed.value)
     builder.begin(done)
     builder.leave()
     builder.finish()
     module.functions.add(#move builder.target)
     return kernelRecord(body, node, ref module)
+}
+
+// Both runtime views begin at the same absolute index. Each invocation uses a local byte offset.
+private func elementAddress(builder: *FunctionBuilder, push, offset: IrValue, resource: u32, field: u64)->IrValue
+{
+    let table   = builder.load(.I32, push, field)
+    let address = builder.newValue(.I64)
+    builder.emit({op: .ResourceAddress, type: .I64, dst: address, a: table, b: NoValue, detail: resource})
+    return builder.compute(.Add, .I64, address, offset)
+}
+
+private struct KernelInputs
+{
+    index:  NameId
+    id:     IrValue
+    last:   u64
+    source: NameId
+    value:  IrValue = NoValue
+    used:   bool
 }
 
 // A typed u32 computation, with a conservative upper bound for every legal iteration.
@@ -214,7 +298,7 @@ private struct KernelValue
     literal: bool
 }
 
-private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, index: NameId, id: IrValue, last: u64, depth: u32)->KernelValue
+private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, inputs: *KernelInputs, depth: u32)->KernelValue
 {
     let tree = body.tree()
     if depth >= 64
@@ -230,7 +314,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
 
     if tree.kindOf(node) == .ParenExpr
     {
-        return kernelValue(body, builder, tree.child(node, Slot.ParenExpr.Value), index, id, last, depth + 1)
+        return kernelValue(body, builder, tree.child(node, Slot.ParenExpr.Value), inputs, depth + 1)
     }
 
     if tree.kindOf(node) == .CastExpr and tree.node(node).modifiers == 0
@@ -238,10 +322,22 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         let type = tree.child(node, Slot.CastExpr.Type)
         if tree.kindOf(type) == .BuiltinType and
            body.operatorOf(type) == .TypeU32 and
-           named(body, tree.child(node, Slot.CastExpr.Value), index)
+           named(body, tree.child(node, Slot.CastExpr.Value), inputs.index)
         {
-            return {id, last}
+            return {inputs.id, inputs.last}
         }
+    }
+
+    if tree.kindOf(node) == .IndexExpr and inputs.source != 0
+    {
+        if not named(body, tree.child(node, Slot.IndexExpr.Value), inputs.source) or
+           not named(body, tree.child(node, Slot.IndexExpr.Index), inputs.index)
+        {
+            return refuseKernel(body, node, "an access to the captured input at the loop index")
+        }
+
+        inputs.used = true
+        return {inputs.value, Swag.U32.Max}
     }
 
     let modifiers = tree.node(node).modifiers
@@ -250,13 +346,13 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         return refuseKernel(body, node, "a u32 literal, the loop index cast to u32 or a supported arithmetic expression")
     }
 
-    let a = kernelValue(body, builder, tree.child(node, Slot.BinaryExpr.Left), index, id, last, depth + 1)
+    let a = kernelValue(body, builder, tree.child(node, Slot.BinaryExpr.Left), inputs, depth + 1)
     if a.value == NoValue
     {
         return {}
     }
 
-    let b = kernelValue(body, builder, tree.child(node, Slot.BinaryExpr.Right), index, id, last, depth + 1)
+    let b = kernelValue(body, builder, tree.child(node, Slot.BinaryExpr.Right), inputs, depth + 1)
     if b.value == NoValue
     {
         return {}

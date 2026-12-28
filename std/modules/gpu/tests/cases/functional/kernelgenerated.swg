@@ -39,3 +39,38 @@ private func runKernel(shader: *const Swag.ShaderCode, values: [..] u32, first: 
         Swag.require(value == ((((100 - x) / 3) | (x % 7)) & 15))
     }
 }
+
+private func runTransform(shader: *const Swag.ShaderCode, values: [..] u32, source: [..] const u32, first: u32) fail
+{
+    let cpu = try CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(cpu)
+    try parallelTransformOn(cpu, shader, values, source, first)
+}
+
+#test
+{
+    Swag.registerParallelTransformProvider(ref runTransform)
+    defer Swag.registerParallelTransformProvider(ref parallelTransformHardware)
+    var input:  [76] u32
+    var output: [79] u32
+    for i in input.count
+    {
+        input[i] = cast(u32, i) * 123 + 3
+    }
+
+    expect parallel for #gpu |const input, ref output| i in 7 until 72
+    {
+        output[i] = ((input[i] & 255) + cast(u32, i)) ^ (input[i] >> 2)
+    }
+
+    for value, i in output
+    {
+        let index    = cast(u32, i)
+        let original = index * 123 + 3
+        Swag.require(value == (i >= 7 and i < 72 ? ((original & 255) + index) ^ (original >> 2) : 0))
+        if i < input.count
+        {
+            Swag.require(input[i] == original)
+        }
+    }
+}

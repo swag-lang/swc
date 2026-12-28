@@ -2252,12 +2252,20 @@ private impl SyntaxParser
 
     // Returns whether the current `|` closes a capture list rather than being an operator.
     //
-    // A parameter list follows it, and then what only a function can have.
+    // A parallel loop can name its index here. A closure has a parameter list instead.
     mtd const isCaptureEnd()->bool
     {
-        if (.context & .Capture) == .Zero or
-           not .sameDepth(ref .captureStop) or
-           not .nextIs(.SymLeftParen)
+        if (.context & .Capture) == .Zero or not .sameDepth(ref .captureStop)
+        {
+            return false
+        }
+
+        if (.nextIs(.Identifier) or .nextIs(.KwdUnnamed)) and .index + 2 <= .last and .kindAt(.index + 2) == .KwdIn
+        {
+            return true
+        }
+
+        if not .nextIs(.SymLeftParen)
         {
             return false
         }

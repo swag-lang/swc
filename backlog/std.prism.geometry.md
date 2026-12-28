@@ -1244,8 +1244,13 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: In gpuclustercut.swg replay repeated 16,384-cluster meshes while holding the
   visible cut fixed. Compare bounded batches and a compact queue allocated from reached
   groups. Reserve fallback coverage before discarding any refinement that cannot fit.
-- Evidence: An indirect launch over emitted tests can still reserve two words for every
-  candidate. For 65,536 placements of 512 clusters that term alone reaches 256 MiB.
+- Evidence: Reserving two words for every late test candidate takes 256 MiB for
+  65,536 placements of 512 clusters, even when only a few candidates reach emission.
+- Progress: The late list reserves at most 32 MiB and yields more room to camera
+  instance culling when both use the same binding. Unlisted clusters draw in the
+  first phase. Vulkan verifies zero room, exact fit and one excess cluster with
+  known prior occlusion. The combined lists include all uncovered clusters once.
+  A Vulkan allocation replay caps the 256 MiB candidate list at 32 MiB.
 - Done when: Log reserved, emitted, deferred and peak live entries. Force zero room,
   exact fit and one excess item across simultaneous views. Stay within a declared byte
   cap, preserve complete parent or classic coverage and recover the reference cut after

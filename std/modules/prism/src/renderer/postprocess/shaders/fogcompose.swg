@@ -20,7 +20,7 @@ struct FogComposePush
 
 // Gives the light that the fog scatters in front of the surface of a pixel, and the share of this surface that it hides.
 //
-// Past the volume, the medium goes on as its height profile, to the surface or to the horizon.
+// Past the volume, the medium goes on as its height profile up to the surface or the horizon, whichever is nearer.
 #[Swag.Shader.Fragment]
 func composeFog(push: FogComposePush)->F32x4
 {
@@ -48,7 +48,7 @@ func composeFog(push: FogComposePush)->F32x4
     {
         let ray   = FogRay.through(ref view, uv)
         let start = push.far * ray.stretch
-        let end   = surface < 1 ? depth * ray.stretch : Swag.max(start, push.extra.w)
+        let end   = tail.endOfRay(start, surface < 1 ? depth * ray.stretch : Swag.F32.Max)
         let unit  = ray.toward / ray.stretch
         if mayExtend and end > start
         {

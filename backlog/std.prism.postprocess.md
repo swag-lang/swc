@@ -222,19 +222,6 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   allowance. Repeat with overlapping volumes.
 - Related: std.prism.postprocess.014, std.prism.validation.027
 
-### std.prism.postprocess.009 — Apply fog's horizon to surface rays and the sky
-
-- Tags: #bug #gpu #rendering #3d
-- Next: Use uniform absorption 0.1 per unit, no noise, near 0.1, maxDistance 5 and horizon 10.
-  Compare sky, opaque and blended cards at 10 and 40. Share a world-ray endpoint for
-  fogcompose.swg and blended.swg, including authored in-scattering in fogtail.swg.
-- Evidence: With integration starting at 0.1, the axial sky gives exp(−0.99) ≈ 0.372 while the
-  surface at 40 gives exp(−3.99) ≈ 0.0185. Both surface paths already extend past the grid.
-- Done when: Along a common ray, all three stop accumulating at the same endpoint within 0.01
-  absolute transmission. Check corners, orthographic views, surfaces inside the grid and horizon
-  zero. Define behavior for a horizon shorter than the grid.
-- Related: std.prism.validation.027
-
 ### std.prism.postprocess.014 — Respond to fast light and wind changes without persistent fog trails
 
 - Tags: #feature #gpu #rendering #3d
@@ -343,7 +330,7 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   independent path-length controls. No duplicate attenuation or unattenuated reflection occurs.
   Bound the transition error as shadows and noise end at the grid edge and verify air-only and
   fog-only modes.
-- Related: std.prism.atmosphere.005, std.prism.postprocess.009, std.prism.materials.019,
+- Related: std.prism.atmosphere.005, std.prism.materials.019,
   std.prism.validation.024, std.prism.validation.027
 
 ### std.prism.postprocess.021 — Measure the post-processing critical path per view

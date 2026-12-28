@@ -30,7 +30,7 @@ func computeValues(gpu: IDevice) fail
     const Count = 13_u32
     var values: [Count] u32
     let bind = func||(buffer: Gpu.Canvas.Elements!{u32})->FillPush => {buffer, Count}
-    try compute.dispatchToBuffer(fill, values, bind, Count)
+    try compute.dispatchToBuffer(fill, values, bind)
     for value, index in values
     {
         Swag.require(value == 100 + 3 * cast(u32, index))

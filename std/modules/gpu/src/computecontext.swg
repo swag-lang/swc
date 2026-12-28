@@ -107,6 +107,16 @@ impl ComputeContext
         .counters.recordedDispatches += 1
     }
 
+    // Runs a named compute function over the elements of its only buffer.
+    //
+    // The buffer determines the 1D extent. The shader must skip trailing workgroup invocations.
+    #[Swag.Macro]
+    mtd dispatchToBuffer!{T, P}(entry: #code, values: [..] T,
+                                bind: func||(Canvas.Elements!{T})->P) fail
+    {
+        try .dispatchBuffer(Swag.Shader.of!{P}(entry), values, bind, try computeOutputWidth(values.count))
+    }
+
     // Runs a named compute function with the buffer binding produced by `bind`.
     //
     // See [[Gpu.ComputeContext.dispatchBuffer]] for the transfer and completion contract.
@@ -163,6 +173,18 @@ impl ComputeContext
         let pipeline = try .pipelineOf(shader)
 
         try .dispatchOutput(device, pipeline, bytes, bind, groups, preserve: true)
+    }
+
+    // Runs a named compute function once per element of its output slice.
+    //
+    // The compiler verifies the binding's push constant type. The shader must skip any
+    // trailing workgroup invocations. See [[Gpu.ComputeContext.dispatchTransform]] for the
+    // source snapshot, resource ownership and readback contract.
+    #[Swag.Macro]
+    mtd transformBuffer!{S, T, P}(entry: #code, source: [..] const S, result: [..] T,
+                                 bind: func||(Canvas.ConstElements!{S}, Canvas.Elements!{T})->P) fail
+    {
+        try .dispatchTransform(Swag.Shader.of!{P}(entry), source, result, bind, try computeOutputWidth(result.count))
     }
 
     // Runs a compute shader with a read-only input buffer and a separate output buffer.
@@ -262,6 +284,16 @@ private impl ComputeContext
         .counters.pipelinesCreated += 1
         return pipeline
     }
+}
+
+private func computeOutputWidth(count: u64)->u32 fail
+{
+    if count > Swag.U32.Max
+    {
+        fail Errors.BadParameterError{"The compute output exceeds a 32-bit invocation extent"}
+    }
+
+    return cast(u32, count)
 }
 
 // Checks the dynamic path before a dispatch changes its list.

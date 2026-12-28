@@ -31,6 +31,9 @@ private struct CodeRecord
     inputs:               [..] const SpirvVarying
     outputs:              [..] const SpirvVarying
     hasVaryingInfo:       bool
+    sourceFile:           string
+    sourceLine:           u32
+    sourceColumn:         u32
 }
 
 // Evaluates `Swag.shaderOf(function)`, whose record is filled by [[compileShaders]].
@@ -239,7 +242,8 @@ func compileShaders(program: *Program, sources: [..] const LoweringSource, optio
         }
         else if use.place != NoData
         {
-            writeCode(program, use, code, lowered.module.device.shaders[i])
+            let entry = program.function(use.function)
+            writeCode(program, use, code, lowered.module.device.shaders[i], entry.unit, entry.node)
         }
 
         program.shaderCode.add(#move code)
@@ -321,13 +325,13 @@ func kernelRecord(body: *Body, node: NodeId, module: *IrModule)->Operand
     let type = runtimeType(program, "ShaderCode")
     completeType(program, type)
     let place = program.addData(program.types.sizeOf(type), 8, isVariable: true)
-    writeCode(program, {NoValue, place}, ref code, module.device.shaders[0])
+    writeCode(program, {NoValue, place}, ref code, module.device.shaders[0], body.unit, node)
     program.shaderCode.add(#move code)
     return Operand.data(program.types.pointerTo(type, .Const), place)
 }
 
 // Fills the record of a shader in the module data.
-private func writeCode(program: *Program, use: ShaderUse, code: *const SpirvShader, shader: IrShader)
+private func writeCode(program: *Program, use: ShaderUse, code: *const SpirvShader, shader: IrShader, unit: u32, node: NodeId)
 {
     let place = use.place
     let words = program.addData(code.words.count * 4, 4)
@@ -384,6 +388,22 @@ private func writeCode(program: *Program, use: ShaderUse, code: *const SpirvShad
     program.writeData(place + #offsetof(CodeRecord.hasVaryingInfo), 1, code.hasVaryingInfo ? 1 : 0)
     writeVaryings(program, place + #offsetof(CodeRecord.inputs), code.inputs.toSlice())
     writeVaryings(program, place + #offsetof(CodeRecord.outputs), code.outputs.toSlice())
+
+    // These optional trailing fields do not participate in shader identity or layout checks.
+    if program.types.sizeOf(runtimeType(program, "ShaderCode")) >= #sizeof(CodeRecord)
+    {
+        let file     = program.units[unit].source
+        let offset   = positionOf(program, unit, node) - program.units[unit].base
+        let location = (cast #unconst (*SourceFile, file)).locationOf(offset)
+        let path     = Driver.displayPath(program.sourceRoot, file.path.toString())
+        let source   = Path.isRooted(path) ? Path.fileName(path) orelse "" : path
+        var shown    = String.from(source)
+        Path.normalize(ref shown)
+        program.relocate(place + #offsetof(CodeRecord.sourceFile), program.addText(shown.toString()))
+        program.writeData(place + #offsetof(CodeRecord.sourceFile) + 8, 8, shown.length)
+        program.writeData(place + #offsetof(CodeRecord.sourceLine), 4, location.line)
+        program.writeData(place + #offsetof(CodeRecord.sourceColumn), 4, location.column)
+    }
 }
 
 // Writes the graphics interface reflected by the emitted stage.

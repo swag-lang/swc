@@ -699,6 +699,11 @@ namespace Swag
         inputs:         [..] const Swag.Shader.Varying = []
         outputs:        [..] const Swag.Shader.Varying = []
         hasVaryingInfo: bool = false     // True when the interface lists describe this code.
+
+        // The declared function or generated parallel loop. Empty and zero when no source is known.
+        sourceFile:   string = ""    // Relative to the compilation directory, or just the file name outside it.
+        sourceLine:   u32 = 0        // One-based line.
+        sourceColumn: u32 = 0        // One-based byte column.
     }
 
     // Sets the alignment of a struct or a struct field, in bytes.

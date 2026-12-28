@@ -55,6 +55,7 @@ struct LoweringOptions
     public checksClauses:   bool                                      // Report the public functions of the module that do more than their clauses say
     internal proposal:      maybe *Semantic.ClauseProposal            // Receives the clauses that the signatures of the module lack
     public context:         u64                                       // First argument given to the host functions behind `Swag.print`
+    public sourceRoot:      string = ""                               // Base directory for relative source names in emitted shader records
 }
 
 // Gives one parsed source to [[Compiler.lowerSources]].
@@ -706,6 +707,7 @@ internal impl Lowering
 
         program.hasTests     = options.hasTests
         program.isShaderText = options.isShaderText
+        program.sourceRoot   = options.sourceRoot
         program.testFiles.add(options.testFiles)
         program.testTags.add(options.testTags)
         program.isFile          = options.isFile

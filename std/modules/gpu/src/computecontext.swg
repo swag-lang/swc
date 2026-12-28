@@ -60,6 +60,9 @@ struct ComputeDispatchTrace
     {
         stage:        ComputeDispatchStage
         shader:       String
+        sourceFile:   String            // Shader declaration, or the generated loop's source file.
+        sourceLine:   u32               // One-based; zero when the code has no source record.
+        sourceColumn: u32
         device:       String
         extent:       [3] u32           // Requested logical grid.
         groups:       [3] u32           // Validated dispatch workgroups.
@@ -158,7 +161,7 @@ impl ComputeContext
         where ends commands.commands
         where .pipelines keeps shader
     {
-        let start = .trace ? .beginTrace(shader.name, [width, height, depth]) : ComputeTraceStart{}
+        let start = .trace ? .beginTrace(shader, [width, height, depth]) : ComputeTraceStart{}
         defer if let trace = .trace { .finishTrace(trace, start) }
         if width == 0 or height == 0 or depth == 0
         {
@@ -297,7 +300,7 @@ impl ComputeContext
         where .pipelines keeps shader
         where waits
     {
-        let start = .trace ? .beginTrace(shader.name, [width, height, depth]) : ComputeTraceStart{}
+        let start = .trace ? .beginTrace(shader, [width, height, depth]) : ComputeTraceStart{}
         defer if let trace = .trace { .finishTrace(trace, start) }
         if result.count == 0 or width == 0 or height == 0 or depth == 0
         {
@@ -343,7 +346,7 @@ private impl ComputeContext
         where .pipelines keeps shader
         where waits
     {
-        let start = .trace ? .beginTrace(shader.name, [width, height, depth]) : ComputeTraceStart{}
+        let start = .trace ? .beginTrace(shader, [width, height, depth]) : ComputeTraceStart{}
         defer if let trace = .trace { .finishTrace(trace, start) }
         #assert(#sizeof(T) > 0)
         if bytes.count % #sizeof(T) != 0
@@ -374,7 +377,7 @@ private impl ComputeContext
         where .pipelines keeps shader
         where waits
     {
-        let start = .trace ? .beginTrace(shader.name, [width, height, depth]) : ComputeTraceStart{}
+        let start = .trace ? .beginTrace(shader, [width, height, depth]) : ComputeTraceStart{}
         defer if let trace = .trace { .finishTrace(trace, start) }
         #static if Source != S
         {
@@ -467,11 +470,12 @@ private impl ComputeContext
         .traceStage(.Complete)
     }
 
-    mtd beginTrace(shader: string, extent: [3] u32)->ComputeTraceStart
+    mtd beginTrace(shader: *const Swag.Shader.Code, extent: [3] u32)->ComputeTraceStart
     {
         let start = ComputeTraceStart{.counters, Time.monotonicTicks()}
         let trace = unwrap .trace
-        deref trace = {stage: .Preflight, shader: shader, extent: extent}
+        deref trace = {stage: .Preflight, shader: shader.name, sourceFile: shader.sourceFile,
+                       sourceLine: shader.sourceLine, sourceColumn: shader.sourceColumn, extent: extent}
         if let device = .device
         {
             trace.device = device.features().name

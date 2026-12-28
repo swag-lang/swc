@@ -49,11 +49,18 @@ module, with what the program needs to start it. The words are known when the pr
 and not yet in the code that runs at compile time. An optional type argument names the
 expected push constant type. The compiler checks the type even when another structure has
 the same size.
+
+For diagnostics, 'sourceFile', 'sourceLine' and 'sourceColumn' identify the function name
+or the 'parallel' keyword of a generated kernel. The line and byte column start at one.
+The compiler records a path relative to the compilation directory, falling back to the file
+name outside it. A shader loaded from words alone has an empty name for the source and
+zero coordinates. These fields have no effect on shader layout or compatibility.
 */
 #test
 {
     let code: *const Swag.Shader.Code = Swag.Shader.of!{ScalePush}(scaleValues)
     Swag.require(code == Swag.Shader.of(scaleValues))
+    Swag.require(code.sourceFile.count != 0 and code.sourceLine > 0 and code.sourceColumn > 0)
     Swag.require(code.words[0] == 0x0723_0203)     // Every SPIR-V module starts with this number
     Swag.require(code.stage == Swag.Shader.Stage.Compute)
     Swag.require(code.workgroup[0] == 64 and code.workgroup[1] == 1)

@@ -158,6 +158,7 @@ struct Program
     canStop:         bool                               // Nobody wants the result once the task that makes it is cancelled
     guardsTests:     bool                               // The program only runs its tests when its arguments ask for them
     testGuard:       u32 = NoValue                      // Function that tells it
+    sourceRoot:      string = ""                        // Base directory for shader source names
     isShaderText:    bool                               // The sources are the text of shaders alone
     hasTests:        bool                               // `#test` functions are checked and written
     testFiles:       Array!{String}                     // Texts of which the path of the tests to keep holds one, or nothing for all

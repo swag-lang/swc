@@ -40,6 +40,7 @@ func computeValues(gpu: IDevice) fail
 
     if tracing
     {
+        Console.printf("source=%:%:%\n", trace.sourceFile.toString(), trace.sourceLine, trace.sourceColumn)
         Console.printf("stage=% device=\"%\" shader=% workgroups_x=% pipelines=% reuses=% upload_bytes=% readback_bytes=% barriers=% copies=% submits=% waits=% host_ns=%\n",
                        trace.stage, trace.device, trace.shader, trace.groups[0], trace.stats.pipelinesCreated, trace.stats.pipelineReuses,
                        trace.stats.uploadBytes, trace.stats.readbackBytes, trace.barriers, trace.copies, trace.stats.submissions,

@@ -525,6 +525,7 @@ impl SourceProgram
         return {
             safety: .proposal != null ? {} : .safety(isTest),     // The clauses are the same for all the configurations
             otherSafety: safetyOf(.options.configuration, false),
+            sourceRoot: .options.directory,
             hasTests: isTest,
             testTags: .options.testTags.toSlice(),
             needsStart: .options.command == .Test,

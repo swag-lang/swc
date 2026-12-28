@@ -238,7 +238,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     let count      = body.typeOf(target.value.type).count
     var inputs     = KernelInputs{partition: partition, index: iteration, source: source.name, second: second.name, scalar: scalar.name, floating: floating}
     inputs.last = Math.min(count == 0 ? 0_u64 : count - 1, cast(u64, Swag.U32.Max))
-    let shader = rangeKernel(body, expression, bindings, target.name, ref inputs, grid, volume)
+    let shader = rangeKernel(body, node, expression, bindings, target.name, ref inputs, grid, volume)
     if shader.isError()
     {
         return
@@ -472,7 +472,7 @@ private func coefficient(body: *Body, node: NodeId, value: *Operand)->bool
 
 // Generate a real shader entry point over the runtime's sliced output view. The extra lanes
 // of the final workgroup never compute an address or run the user's arithmetic.
-private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId, target: NameId, inputs: *KernelInputs, grid, volume: bool)->Operand
+private func rangeKernel(body: *Body, loop, node: NodeId, bindings: [..] const NodeId, target: NameId, inputs: *KernelInputs, grid, volume: bool)->Operand
 {
     var module = IrModule{arch: .SpirV}
     let device = ref module.device
@@ -634,7 +634,7 @@ private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId,
     builder.leave()
     builder.finish()
     module.functions.add(#move builder.target)
-    return kernelRecord(body, node, ref module)
+    return kernelRecord(body, loop, ref module)
 }
 
 // All runtime views begin at the same absolute index. Each invocation uses a local byte offset.

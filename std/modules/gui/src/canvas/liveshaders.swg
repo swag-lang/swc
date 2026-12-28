@@ -423,6 +423,10 @@ impl LiveShaders
                 // The new words can access different resources with the same push layout.
                 live.code.resources       = []
                 live.code.hasResourceInfo = false
+                // The replaced entry may have moved. The live description carries no source location.
+                live.code.sourceFile   = ""
+                live.code.sourceLine   = 0
+                live.code.sourceColumn = 0
                 live.inputs                = #move next.inputs
                 live.outputs               = #move next.outputs
                 live.code.inputs           = live.inputs.toSlice()

@@ -390,7 +390,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   missing coverage, and live, reserved and retiring bytes. Flag holes and sustained memory
   growth. Test a provisional 10% limit on settled CPU p95 growth at fixed window across
   pack sizes. Report whole-frame headroom against 16.67 ms at 1080p separately.
-- Related: std.prism.geometry.085, std.prism.streaming.157, std.prism.geometry.095, std.prism.materials.023
+- Related: std.prism.geometry.085, std.prism.streaming.157, std.prism.materials.023
 
 ### std.prism.validation.020 — Benchmark identical terrain cuts on physical GPUs
 

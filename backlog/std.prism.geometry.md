@@ -491,7 +491,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   bytes during overlap. Test light-facing selection for shadows under a low sun.
 - Done when: the horizon of a streamed world shows its distant cells with no visible hole or
   popping as the camera crosses cell boundaries, within a fixed memory and draw budget.
-- Related: std.prism.geometry.001, std.prism.streaming.001, std.prism.geometry.095, std.prism.validation.019
+- Related: std.prism.geometry.001, std.prism.streaming.001, std.prism.validation.019
 
 ### std.prism.geometry.004 — Find the intermittent crash of the parallel culling stress test
 
@@ -1145,18 +1145,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   across patch edges, wind animation and origin shifts. Compare frame times and silhouettes
   with the individual baseline on a smaller identical window.
 - Related: std.prism.streaming.158, std.prism.materials.009, std.prism.validation.019
-
-### std.prism.geometry.095 — Bound forest horizon selection by the active region
-
-- Tags: #optim #3d #streaming
-- Next: count visited nodes, ranked tiles and direction selections in the [forest driver](../bench/render-benchmark/jungle/horizonforest.swg).
-  It scans the tile array for both current and forecast views. Compare direct grid ranges
-  or quadtree descent plus an active set. Cache the displayed capture index per placement
-  and compare it with the new index when the tile crosses the 12-degree refresh threshold.
-- Done when: increasing distant extent at fixed local coverage leaves near-tile visits bounded
-  by the search region and active set. Match the exhaustive selection, tie order, fallback
-  coverage and refresh decisions on turns and teleports. Report planning p95 and cache bytes.
-- Related: std.prism.geometry.003, std.prism.validation.019
 
 ### std.prism.geometry.096 — Prioritize terrain detail in the camera's field of view
 

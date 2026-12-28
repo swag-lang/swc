@@ -13,7 +13,7 @@ func cookHorizonImpostors(sourcePath, directory: string, options: *const Options
 {
     let source = try Scene.load(sourcePath)
     let vulkan = try Prism.openVulkanDevice({shaderFallbacks: false,
-                                        cacheDirectory: options.shaderCache.toString()})
+                                             cacheDirectory: options.shaderCache.toString()})
     defer VulkanDevice.close(vulkan)
     let device: IDevice = vulkan
     let atlas = options.horizonForest != 0
@@ -97,7 +97,7 @@ private func junctionPlacements(pack: *const WorldPack, origin: WorldCell)->Arra
     return result
 }
 
-func requestHorizonTier(stream: *WorldStreaming, tier: HorizonTier, key: u64, origin: WorldCell, placements: [..] const HorizonPlacement, assets: [..] const HorizonAsset, firstMesh: u32, eye: Vector3) fail
+func requestHorizonTier(stream: *WorldStreaming, tier: HorizonTier, key: u64, origin: WorldCell, placements: [..] const HorizonPlacement, assets: [..] const HorizonAsset, firstMesh: u32, eye: Vector3, captures: maybe *Array!{u32} = null) fail
 {
     var instances: Array!{StreamCellPlacement}
     instances.reserve(placements.count)
@@ -106,8 +106,13 @@ func requestHorizonTier(stream: *WorldStreaming, tier: HorizonTier, key: u64, or
         var placement = position.original
         if tier == .Impostors
         {
-            let asset = ref assets[placement.mesh]
-            placement.mesh = asset.first + asset.impostor.selectEye(eye, position.inverse)
+            let asset   = ref assets[placement.mesh]
+            let capture = asset.impostor.selectEye(eye, position.inverse)
+            placement.mesh = asset.first + capture
+            if let indices = captures
+            {
+                indices.add(capture)
+            }
         }
         else
         {

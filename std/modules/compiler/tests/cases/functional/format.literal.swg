@@ -95,7 +95,6 @@
 
     const Style = """
         hex-literal-case = upper
-        hex-literal-prefix-case = lower
         normalize-digit-separators = true
         hex-digit-separator-group-size = 4
 
@@ -111,18 +110,10 @@
     requireFormat(Source, "#assert(0xabcd == 0xdead_beef)\n", "hex-literal-case = lower")
 }
 
-// Hex prefixes take either case.
+// Legacy number spellings are corrected even when spacing is preserved.
 #test
 {
-    const Source = "#assert(0xFF == 0XFF)\n"
-    requireFormat(Source, "#assert(0XFF == 0XFF)\n", "hex-literal-prefix-case = upper")
-    requireFormat(Source, "#assert(0xFF == 0xFF)\n", "hex-literal-prefix-case = lower")
-}
-
-// Exponents take either case.
-#test
-{
-    const Source = "#assert(1.5e10 == 1.5E-3)\n"
-    requireFormat(Source, "#assert(1.5E10 == 1.5E-3)\n", "float-exponent-case = upper")
-    requireFormat(Source, "#assert(1.5e10 == 1.5e-3)\n", "float-exponent-case = lower")
+    const Source = "#assert(010 == 0X0A and 0B10 == 002 and 00.20E+1 == 2.0)\n"
+    const Expected = "#assert(10 == 0x0A and 0b10 == 2 and 0.20e+1 == 2.0)\n"
+    requireFormat(Source, Expected, "")
 }

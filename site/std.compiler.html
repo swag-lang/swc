@@ -5059,8 +5059,6 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </td></tr>
 <tr><td id="Compiler_Formatting_Options_endOfLineStyle" class="code-type">endOfLineStyle</td><td class="code-type"><a href="#Compiler_Formatting_EndOfLineStyle">Compiler.Formatting.EndOfLineStyle</a></td><td><p>Line-ending style written back to the file</p>
 </td></tr>
-<tr><td id="Compiler_Formatting_Options_floatExponentCase" class="code-type">floatExponentCase</td><td class="code-type"><a href="#Compiler_Formatting_LiteralCase">Compiler.Formatting.LiteralCase</a></td><td><p><span class="code-inline">1e10</span> vs <span class="code-inline">1E10</span></p>
-</td></tr>
 <tr><td id="Compiler_Formatting_Options_forceSingleLineArgumentLists" class="code-type">forceSingleLineArgumentLists</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Place editable call argument lists on one line, regardless of the column limit</p>
 </td></tr>
 <tr><td id="Compiler_Formatting_Options_forceSingleLineLiteralLists" class="code-type">forceSingleLineLiteralLists</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Place editable literal item lists on one line, regardless of the column limit</p>
@@ -5076,8 +5074,6 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <tr><td id="Compiler_Formatting_Options_hexDigitSeparatorGroupSize" class="code-type">hexDigitSeparatorGroupSize</td><td class="code-type">u32</td><td><p>Group size for <span class="code-inline">0x</span> / <span class="code-inline">0b</span> literals when normalizing separators</p>
 </td></tr>
 <tr><td id="Compiler_Formatting_Options_hexLiteralCase" class="code-type">hexLiteralCase</td><td class="code-type"><a href="#Compiler_Formatting_LiteralCase">Compiler.Formatting.LiteralCase</a></td><td><p>Case of hex digits (<span class="code-inline">0xABCD</span> vs <span class="code-inline">0xabcd</span>)</p>
-</td></tr>
-<tr><td id="Compiler_Formatting_Options_hexLiteralPrefixCase" class="code-type">hexLiteralPrefixCase</td><td class="code-type"><a href="#Compiler_Formatting_LiteralCase">Compiler.Formatting.LiteralCase</a></td><td><p><span class="code-inline">0x</span> vs <span class="code-inline">0X</span> (also applies to <span class="code-inline">0b</span> / <span class="code-inline">0B</span>)</p>
 </td></tr>
 <tr><td id="Compiler_Formatting_Options_hugTrailingBlockArgument" class="code-type">hugTrailingBlockArgument</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Keep the arguments before a trailing multiline block argument on the call line</p>
 </td></tr>
@@ -11939,7 +11935,6 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "v|Compiler.Formatting.Options.continuationIndentWidth|Compiler_Formatting_Options_continuationIndentWidth|Extra indent for wrapped statements",
 "v|Compiler.Formatting.Options.decimalDigitSeparatorGroupSize|Compiler_Formatting_Options_decimalDigitSeparatorGroupSize|Group size for decimal and float literals when normalizing separators",
 "v|Compiler.Formatting.Options.endOfLineStyle|Compiler_Formatting_Options_endOfLineStyle|Line-ending style written back to the file",
-"v|Compiler.Formatting.Options.floatExponentCase|Compiler_Formatting_Options_floatExponentCase|1e10 vs 1E10",
 "v|Compiler.Formatting.Options.forceSingleLineArgumentLists|Compiler_Formatting_Options_forceSingleLineArgumentLists|Place editable call argument lists on one line, regardless of the column limit",
 "v|Compiler.Formatting.Options.forceSingleLineLiteralLists|Compiler_Formatting_Options_forceSingleLineLiteralLists|Place editable literal item lists on one line, regardless of the column limit",
 "v|Compiler.Formatting.Options.forceSingleLineLogicalExpressions|Compiler_Formatting_Options_forceSingleLineLogicalExpressions|Place editable logical expressions on one line, regardless of the column limit",
@@ -11948,7 +11943,6 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "v|Compiler.Formatting.Options.formatOnComment|Compiler_Formatting_Options_formatOnComment|Comment marker that re-enables formatting after a format-off marker",
 "v|Compiler.Formatting.Options.hexDigitSeparatorGroupSize|Compiler_Formatting_Options_hexDigitSeparatorGroupSize|Group size for 0x / 0b literals when normalizing separators",
 "v|Compiler.Formatting.Options.hexLiteralCase|Compiler_Formatting_Options_hexLiteralCase|Case of hex digits (0xABCD vs 0xabcd)",
-"v|Compiler.Formatting.Options.hexLiteralPrefixCase|Compiler_Formatting_Options_hexLiteralPrefixCase|0x vs 0X (also applies to 0b / 0B)",
 "v|Compiler.Formatting.Options.hugTrailingBlockArgument|Compiler_Formatting_Options_hugTrailingBlockArgument|Keep the arguments before a trailing multiline block argument on the call line",
 "v|Compiler.Formatting.Options.hugTrailingBlockItem|Compiler_Formatting_Options_hugTrailingBlockItem|Keep the items before a trailing multiline block item on the literal's opening line",
 "v|Compiler.Formatting.Options.indentAttributes|Compiler_Formatting_Options_indentAttributes|Attributes follow the declaration's indent",

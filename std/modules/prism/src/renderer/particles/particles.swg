@@ -162,17 +162,25 @@ private struct ParticleMotion
     lastRadius:  f32
 }
 
+private struct ParticleSpriteSpan
+{
+    start, end:   ParticleSprite
+    visibleUntil: f64
+}
+
 // Owns a bounded batch of CPU-simulated sprites and volumes that may be rendered in multiple views.
 #[Swag.Opaque, Swag.NoCopy]
 struct ParticleSystem
 {
     private
     {
-        capacity:     u32
-        liveSprites:  Array!{ParticleSprite}
-        motion:       Array!{ParticleMotion}
-        liveVolumes:  Array!{ParticleVolume}
-        volumeMotion: Array!{ParticleMotion}
+        capacity:      u32
+        liveSprites:   Array!{ParticleSprite}
+        motion:        Array!{ParticleMotion}
+        liveVolumes:   Array!{ParticleVolume}
+        volumeMotion:  Array!{ParticleMotion}
+        spriteSpans:   Array!{ParticleSpriteSpan}
+        hasSpriteStep: bool
     }
 }
 
@@ -245,6 +253,14 @@ impl ParticleSystem
     // `acceleration` is in meters per second squared. Fails for nonfinite inputs, a
     // negative time step, or a negative drag. A zero time step leaves particles unchanged.
     mtd advance(seconds: f32, wind: WindSample, drag: f32, acceleration: Vector3) fail
+        => try .advanceStep!{false}(seconds, wind, drag, acceleration)
+
+    // Advances particles as in [[Prism.ParticleSystem.advance]] and records the last positive
+    // step of sprite motion for [[Prism.ParticleSystem.sampleSprites]]. Volumes advance normally.
+    mtd advanceInterpolated(seconds: f32, wind: WindSample, drag: f32, acceleration: Vector3) fail
+        => try .advanceStep!{true}(seconds, wind, drag, acceleration)
+
+    private mtd advanceStep!{TrackSprites: bool}(seconds: f32, wind: WindSample, drag: f32, acceleration: Vector3) fail
     {
         try validateParticleStep(seconds, drag, acceleration)
 
@@ -253,33 +269,48 @@ impl ParticleSystem
             return
         }
 
-        let dragStep = Math.min(drag * seconds, 1)
-        advanceParticles(ref .liveSprites, ref .motion, seconds, wind, dragStep, acceleration)
-        advanceParticles(ref .liveVolumes, ref .volumeMotion, seconds, wind, dragStep, acceleration)
+        .hasSpriteStep = TrackSprites
+        .spriteSpans.clear()
+        advanceParticles!{TrackSprites, ParticleSprite}(ref .liveSprites, ref .motion, seconds, wind, drag, acceleration, ref .spriteSpans)
+        advanceParticles!{false, ParticleVolume}(ref .liveVolumes, ref .volumeMotion, seconds, wind, drag, acceleration, ref .spriteSpans)
     }
 
-    private func advanceParticles!{T}(values: *Array!{T}, states: *Array!{ParticleMotion}, seconds: f32, wind: WindSample, dragStep: f32, acceleration: Vector3)
+    private func advanceParticles!{Track: bool, T}(values: *Array!{T}, states: *Array!{ParticleMotion}, seconds: f32,
+                                                  wind: WindSample, drag: f32, acceleration: Vector3, spans: *Array!{ParticleSpriteSpan})
     {
         var live = 0_u64
+        let dragStep = Math.min(drag * seconds, 1)
         for current, index in values
         {
             var particle: T = current
             var motion      = states[index]
             let remaining   = motion.lifetime - motion.age
             motion.age += seconds
-            if motion.age >= motion.lifetime
+            let expired = motion.age >= motion.lifetime
+            var duration = seconds
+            var response = dragStep
+            if expired
             {
-                continue
+                #static if Track
+                {
+                    duration   = remaining
+                    response   = Math.min(drag * duration, 1)
+                    motion.age = motion.lifetime
+                }
+                else
+                {
+                    continue
+                }
             }
 
             let fade = (motion.lifetime - motion.age) / remaining
-            motion.velocity += acceleration * seconds
-            if dragStep > 0
+            motion.velocity += acceleration * duration
+            if response > 0
             {
-                motion.velocity += (wind.sample(particle.position) - motion.velocity) * dragStep
+                motion.velocity += (wind.sample(particle.position) - motion.velocity) * response
             }
 
-            particle.position += motion.velocity * seconds
+            particle.position += motion.velocity * duration
             particle.radius   = Math.lerp(motion.firstRadius, motion.lastRadius, motion.age / motion.lifetime)
             #static if T == ParticleSprite
             {
@@ -291,7 +322,20 @@ impl ParticleSystem
                 particle.emission *= fade
             }
 
-            if not particle.isValid()
+            let valid = particle.isValid()
+            #static if Track
+            {
+                let initial: ParticleSprite = current
+                var end = valid ? particle : initial
+                if not valid
+                {
+                    end.color.w = 0
+                }
+
+                spans.add(ParticleSpriteSpan{initial, end, Math.min(cast(f64, duration) / seconds, 1)})
+            }
+
+            if expired or not valid
             {
                 continue
             }
@@ -303,6 +347,36 @@ impl ParticleSystem
 
         values.truncate(live)
         states.truncate(live)
+    }
+
+    // Writes the sprite state at `fraction` of the last recorded step into caller-owned `output`.
+    // Zero is the start, one is the live state. Sprites emitted at the end appear at one.
+    // Expiring sprites remain visible until their lifetime elapses within the step.
+    // With no recorded step, writes the live state. Fails without changing `output` for an
+    // invalid fraction. Sampling never changes the simulation.
+    mtd const sampleSprites(fraction: f64, output: *Array!{ParticleSprite}) fail
+    {
+        if not (fraction >= 0 and fraction <= 1)
+        {
+            fail Errors.BadParameterError{"sprite interpolation needs a fraction from 0 to 1"}
+        }
+
+        output.clear()
+        if not .hasSpriteStep or fraction == 1
+        {
+            output.add(.liveSprites.toSlice())
+            return
+        }
+
+        for ref span in .spriteSpans where fraction < span.visibleUntil
+        {
+            let blend = cast(f32, fraction / span.visibleUntil)
+            var sprite = span.start
+            sprite.position = sprite.position * (1 - blend) + span.end.position * blend
+            sprite.radius   = Math.lerp(sprite.radius, span.end.radius, blend)
+            sprite.color.w  = Math.lerp(sprite.color.w, span.end.color.w, blend)
+            output.add(sprite)
+        }
     }
 
     // Returns the live sprites, borrowed until the next mutation of this system.
@@ -318,6 +392,8 @@ impl ParticleSystem
         .motion.clear()
         .liveVolumes.clear()
         .volumeMotion.clear()
+        .spriteSpans.clear()
+        .hasSpriteStep = false
     }
 }
 

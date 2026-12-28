@@ -1279,6 +1279,14 @@ internal impl RayScene
         .materialsDirty.markAll()
     }
 
+    // Changes the material before a new region streams geometry into a cleared proxy row.
+    mtd rebindStreamedMaterial(primitive, material: u32)
+    {
+        .primitives[primitive].material = material
+        .primitivesChanged = true
+        .noteProbeSurface(material)
+    }
+
     // Stages `geometry`, the proxy level of detail of streamed primitive `primitive` whose surface
     // lies within `error` local units of the primitive's, to enter at the next update in place of
     // what the primitive is traced with. The worker converts a snapshot of the geometry.

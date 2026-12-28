@@ -56,6 +56,40 @@ using Core, Core.Math, Core.Errors
     Swag.require(particles.volumes().count == 0)
 }
 
+// Expiring and newly emitted sprites cannot borrow another sprite's pose after compaction.
+#test
+{
+    var particles = expect ParticleSystem.create(2)
+    Swag.require(expect particles.emit({velocity: {4, 0, 0}, lifetime: 0.5, radiusScale: 2}))
+    Swag.require(expect particles.emit({sprite: {position: {0, 3, 0}}, velocity: {2, 0, 0}, lifetime: 2}))
+    expect particles.advanceInterpolated(1, {}, 0, {})
+    Swag.require(expect particles.emit({sprite: {position: {6, 0, 0}}, lifetime: 2}))
+
+    var displayed: Array!{ParticleSprite}
+    expect particles.sampleSprites(0.25, ref displayed)
+    Swag.require(displayed.count == 2)
+    Swag.require(displayed[0].position == Vector3{1, 0, 0} and displayed[0].color.w == 0.5)
+    Swag.require(Math.abs(displayed[0].radius - 0.15) < 1e-6)
+    Swag.require(displayed[1].position == Vector3{0.5, 3, 0} and displayed[1].color.w == 0.875)
+
+    expect particles.sampleSprites(0.50, ref displayed)
+    Swag.require(displayed.count == 1 and displayed[0].position == Vector3{1, 3, 0})
+    expect particles.advanceInterpolated(0, {}, 0, {})
+    expect particles.sampleSprites(1.0_f64 - 1e-12, ref displayed)
+    Swag.require(displayed.count == 1 and displayed[0].position == Vector3{2, 3, 0})
+    expect particles.sampleSprites(1, ref displayed)
+    Swag.require(displayed.count == 2 and displayed[1].position == Vector3{6, 0, 0})
+    requireError(try particles.sampleSprites(-0.1, ref displayed), BadParameterError)
+    Swag.require(displayed.count == 2)
+
+    expect particles.advance(0.25, {}, 0, {})
+    expect particles.sampleSprites(0, ref displayed)
+    Swag.require(displayed.count == 2 and displayed[0].position == Vector3{2.5, 3, 0})
+    particles.clear()
+    expect particles.sampleSprites(0, ref displayed)
+    Swag.require(displayed.isEmpty())
+}
+
 // The sorted and the captured raster paths compile.
 #test
 {

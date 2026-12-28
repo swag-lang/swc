@@ -1411,6 +1411,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_003_002_number_literals_swg">Number Literals</h3>
 <h3 id="_003_002_number_literals_swg_Number_Representations">Number Representations</h3>
 <p>Integers can be written in multiple formats: <i>decimal</i>, <i>hexadecimal</i>, or <i>binary</i>. These representations allow you to express numbers in the format that best fits your use case or domain requirements.</p>
+<p>Write base prefixes as <span class="code-inline">0x</span> and <span class="code-inline">0b</span>. Start the integer part of a decimal literal with its first nonzero digit, or write one zero when that part is zero.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">const</span> a: <span class="STpe">u32</span> = <span class="SNum">123456</span>         <span class="SCmt">// Decimal format</span>
@@ -1475,7 +1476,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmp">#assert</span>(c == <span class="SKwd">false</span>)
 }</span></div>
 <h3 id="_003_002_number_literals_swg_Floating-Point_Values">Floating-Point Values</h3>
-<p>Floating-point literals use standard C-style notation. This makes them familiar and easy to read for developers coming from C or C++ backgrounds.</p>
+<p>A decimal point in a numeric literal needs a digit immediately after it. Write <span class="code-inline">1.0</span> for a value with a decimal point and use lowercase <span class="code-inline">e</span> for an exponent, as in <span class="code-inline">2.0e3</span>. A dot followed by a name starts member access, as in <span class="code-inline">1.limit(2)</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> a = <span class="SNum">1.5</span>

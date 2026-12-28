@@ -1388,25 +1388,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: reduce amplitude error at matched cost without increasing phase error,
   losing lake-at-rest balance or introducing negative depths. Verify wetting, runup,
   open-boundary fluxes and foam transport on the native suite before switching defaults.
-- Related: std.prism.materials.021, std.prism.materials.031
-
-### std.prism.materials.031 — Decouple the shallow solve from render cadence
-
-- Tags: #design #test #3d
-- Next: interpolate the fitted crest and airborne sprites onto the displayed surface time.
-  Compare the contact line and droplet trajectories around a stalled frame, including
-  particles that enter or leave the active set between the two solved states.
-- Evidence: the [adaptive clock](../bench/render-benchmark/water/README.md#cadence-comparison-on-a-fixture)
-  preserves the same forced channel state across these cadences and a 710 ms hitch. Its
-  standalone shallow-water texture interpolates the last two states and holds the last
-  physical wet mark. At 32 cells per wavelength it retains 19.42% after three periods,
-  versus 19.18% at 24 Hz and 16.98% at 120 Hz with immediate advance.
-  Breaker fitting, foam injection and spray now use completed physics substeps in the
-  benchmark. The impact replay preserves the impulse timestamp, emission order, final
-  droplet positions and foam at 24, 60 and 120 Hz and across a 360 ms hitch.
-- Done when: bound the error between the displayed contact line, wet marks, foam and spray
-  during catch-up and across frames that complete no physics substep.
-- Related: std.prism.materials.018, std.prism.materials.030
+- Related: std.prism.materials.021
 
 ### std.prism.materials.032 — Calibrate ocean spectra and preserve distant wave detail
 

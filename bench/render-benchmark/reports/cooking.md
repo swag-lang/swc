@@ -26,6 +26,28 @@ The incremental writer compresses each chunk as it arrives and holds the payload
 while assembling the index. The final file replaces its target in a single rename. The elapsed
 times are single runs with three runtime workers on a Linux cloud host.
 
+## Scatter preparation and extraction
+
+The seed was 91, with the generated forest GLB and zero frames. Both paths emitted identical
+placement hashes on every case, including a separate conversion to cell records at one million
+placements. Vulkan used Mesa llvmpipe with LLVM 19.1.7. Each row is one matched pair of runs.
+Peak process RSS includes extraction. GPU waits include execution and the device copy.
+
+| Placements | CPU preparation | Vulkan preparation | CPU extraction | Vulkan extraction | CPU / Vulkan peak RSS | Dispatches | Sample readback | Placement hash |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 46.1 ms | 27.9 ms | 332 ms | 55 ms | 67 / 134 MiB | 1 | 1.6 MB | `17319859408760556722` |
+| 1,000,000 | 123 ms | 188 ms | 483 ms | 709 ms | 384 / 456 MiB | 4 | 16 MB | `6358876681821462992` |
+| 10,000,000 | 2.77 s | 2.94 s | 12.91 s | 16.40 s | 3,082 / 3,083 MiB | 39 | 160 MB | `5318597379414943089` |
+
+The ten-million compute run spent 1.60 ms planning, 1.01 ms in device setup, 23.55 ms submitting,
+921.25 ms waiting and 1.71 s building transforms. Mapping completed readbacks took 38 µs. The
+shader accounted for 455.19 ms of the wait and each scale uploaded 36,864 bytes of spans. A run
+at 262,143 placements dispatched once and one at 262,145 dispatched twice. On the fixed 128 m
+square, densities 0.5, 2, 16 and 96 requested 4,529, 18,116, 144,932 and 869,594 placements. The
+last case emitted 200,000 under the cap. A separate million-placement cell conversion hashed
+to `16104059222620586439` on both paths and produced 68 MB of records. The extract stage dominated
+the largest case. Discrete and integrated GPU throughput require their own measurements.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus

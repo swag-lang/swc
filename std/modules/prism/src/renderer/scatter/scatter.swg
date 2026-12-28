@@ -40,7 +40,7 @@ struct Options
     }
 }
 
-// Optional measurement of the compute sampling done by [[Prism.Scatter.place]] or [[Prism.Scatter.cellPlacements]].
+// Optional measurement of preparation by [[Prism.Scatter.place]] or [[Prism.Scatter.cellPlacements]].
 struct Profile
 {
     public
@@ -48,6 +48,17 @@ struct Profile
         dispatches:        u32      // Number of device batches, zero for native sampling.
         sampleNanoseconds: u64      // Sum of the timestamp intervals around the sampling dispatches.
         timed:             bool     // Whether the device provided the timestamp intervals.
+        requested:         f64      // Rounded weighted placement count before the cap.
+        emitted:           u32      // Placement count after the cap.
+        planUs:            u64      // Host microseconds spent validating the palette and planning the weighted spans.
+        prepareDeviceUs:   u64      // Host microseconds spent creating the device resources and pipeline.
+        submitUs:          u64      // Host microseconds spent submitting the compute batches.
+        waitUs:            u64      // Host microseconds spent waiting for batch completion.
+        readbackUs:        u64      // Host microseconds spent making completed samples readable by the host.
+        transformUs:       u64      // Host microseconds spent creating transforms, including sampling on the CPU path.
+        cellUs:            u64      // Host microseconds spent converting placements to cell records.
+        uploadedBytes:     u64      // Bytes of span data uploaded for compute sampling.
+        readbackBytes:     u64      // Bytes of sample data copied back from compute sampling.
     }
 }
 
@@ -98,8 +109,8 @@ func trianglesOf(mesh: *const Mesh, transform: Matrix4x4 = Matrix4x4.createIdent
 // `device` optionally samples the placements in compute. It must support
 // compute and storage buffers and be used from its submission thread. This cooking call waits
 // for the samples before publishing the nodes. An omitted device samples on the CPU. Identical
-// inputs produce the same placements through either path. `profile`, when present, receives the
-// number and optional device timing of the dispatches. Failure leaves both outputs unchanged.
+// inputs produce the same placements through either path. `profile`, when present, receives
+// preparation timings, counts and device transfers. Failure leaves both outputs unchanged.
 func place(scene: *Scene, triangles: [..] const Triangle, prototypes: [..] const Prototype, options: Options = {}, device: maybe IDevice = null, profile: maybe *Profile = null)->u32 fail
 {
     var batch = try buildPlacements(scene, triangles, prototypes, options, device, profile != null)
@@ -139,7 +150,13 @@ func place(scene: *Scene, triangles: [..] const Triangle, prototypes: [..] const
 // streamer. The placement rules, optional device, profiling and errors are as in [[Prism.Scatter.place]].
 func cellPlacements(catalog: *const Scene, triangles: [..] const Triangle, prototypes: [..] const Prototype, options: Options = {}, device: maybe IDevice = null, profile: maybe *Profile = null)->Array!{StreamCellPlacement} fail
 {
-    let batch = try buildPlacements(catalog, triangles, prototypes, options, device, profile != null)
+    var batch = try buildPlacements(catalog, triangles, prototypes, options, device, profile != null)
+    var clock: Time.Stopwatch
+    if profile
+    {
+        clock.restart()
+    }
+
     var result: #returntype
     result.reserve(batch.count)
     for node in batch.nodes
@@ -152,7 +169,8 @@ func cellPlacements(catalog: *const Scene, triangles: [..] const Triangle, proto
 
     if let measured = profile
     {
-        deref measured = batch.profile
+        batch.profile.cellUs = clock.elapsedMicroseconds()
+        deref measured       = batch.profile
     }
 
     return result
@@ -179,16 +197,29 @@ internal func validatePlacementOptions(options: Options) fail
 
 private func buildPlacements(scene: *const Scene, triangles: [..] const Triangle, prototypes: [..] const Prototype, options: Options, device: maybe IDevice, measure: bool)->PlacementBatch fail
 {
+    var clock: Time.Stopwatch
+    if measure
+    {
+        clock.restart()
+    }
+
     try validatePlacementOptions(options)
     let palette = try Palette.create(scene, prototypes)
     var plan    = try Plan.create(triangles, options)
-    if not plan.count
-    {
-        return {}
-    }
-
     var batch: PlacementBatch
     batch.count = plan.count
+    if measure
+    {
+        batch.profile.planUs    = clock.elapsedMicroseconds()
+        batch.profile.requested = plan.requested
+        batch.profile.emitted   = plan.count
+    }
+
+    if not plan.count
+    {
+        return batch
+    }
+
     batch.nodes.resize(prototypes.count)
     for prototype, index in prototypes
     {
@@ -199,11 +230,20 @@ private func buildPlacements(scene: *const Scene, triangles: [..] const Triangle
 
     if let sampler = device
     {
-        batch.profile = try plan.sampleOnDevice(sampler, ref palette, batch.nodes.toSlice(), measure)
+        try plan.sampleOnDevice(sampler, ref palette, batch.nodes.toSlice(), ref batch.profile, measure)
     }
     else
     {
+        if measure
+        {
+            clock.restart()
+        }
+
         plan.appendSamples(ref palette, batch.nodes.toSlice(), plan.count, [])
+        if measure
+        {
+            batch.profile.transformUs = clock.elapsedMicroseconds()
+        }
     }
 
     return batch

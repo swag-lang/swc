@@ -2257,8 +2257,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   fit the target. For a 24 m cell check each decoded position component within 0.5 mm,
   bound crown-tip displacement at maximum scale, and verify tilted normals, pivots, cell
   seams and rebasing. Report disk, decoded and resident bytes plus decode time at 1 M and 10 M.
-- Related: std.prism.validation.018
-
 ### std.prism.streaming.161 — Bound terrain catalogue growth during long journeys
 
 - Tags: #optim #memory #3d #streaming

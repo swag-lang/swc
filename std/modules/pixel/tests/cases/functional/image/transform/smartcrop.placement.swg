@@ -189,8 +189,6 @@ private func verifyEntropyBins(device: Gpu.IDevice, source: *const Image, plan: 
     Swag.require(roundTrim.rect == source.smartCropRect(2.99, .Entropy) and roundTrim.placement == .Cpu)
 
     var failure: Swag.Error
-    discard catch source.smartCropRect(1, .Attention, .Gpu) into failure
-    Swag.require(failure.value() is ImageProcessingError)
     for aspect in [0_f32, -1, Swag.F32.NaN, Swag.F32.Inf]
     {
         discard catch source.smartCropRect(aspect, .Entropy, .Gpu) into failure
@@ -199,4 +197,161 @@ private func verifyEntropyBins(device: Gpu.IDevice, source: *const Image, plan: 
     let invalid = Image{}
     discard catch invalid.smartCropRect(1, .Entropy, .Cpu) into failure
     Swag.require(failure.value() is ImageProcessingError)
+}
+
+
+// The native reference keeps the original map and both loop shapes.
+private func originalAttentionScores(image: *const Image, widthFraction, heightFraction: f32)->[AttentionCells] f32
+{
+    let sample = image.resized(AttentionSide, AttentionSide, .Bilinear)
+    var luminance, chroma: [AttentionSide, AttentionSide] f32
+    for y in AttentionSide
+    {
+        for x in AttentionSide
+        {
+            let color   = sample.pixelColor(x, y)
+            let opacity = cast(f32, color.a) / 255
+            luminance[y, x] = color.relativeLuminance() * opacity
+            chroma[y, x]    = cast(f32,
+                                   Math.max(color.r, color.g, color.b) -
+                                   Math.min(color.r, color.g, color.b)) * opacity / 255
+        }
+    }
+
+    var energy: [AttentionSide, AttentionSide] f32
+    for y in AttentionSide
+    {
+        let above = Math.max(0, y - 1)
+        let below = Math.min(AttentionSide - 1, y + 1)
+        for x in AttentionSide
+        {
+            let left  = Math.max(0, x - 1)
+            let right = Math.min(AttentionSide - 1, x + 1)
+            let edge  = 4 * luminance[y, x] - luminance[y, left] - luminance[y, right] -
+                        luminance[above, x] - luminance[below, x]
+            energy[y, x] = Math.abs(edge) + chroma[y, x] * 0.2
+        }
+    }
+
+    let sigma  = Math.sqrt(widthFraction * widthFraction + heightFraction * heightFraction) * AttentionSide / 10
+    let radius = cast(s32, Math.ceil(3 * sigma))
+    var kernel: [AttentionSide] f32
+    for offset in 0 to radius
+    {
+        kernel[offset] = Math.exp(-cast(f32, offset * offset) / (2 * sigma * sigma))
+    }
+
+    var horizontal: [AttentionSide, AttentionSide] f32
+
+    // Zero padding keeps the blur from repeating scan borders outside the image.
+    for y in AttentionSide
+    {
+        for x in AttentionSide
+        {
+            var value: f32
+            for offset in Math.max(-radius, -x) to Math.min(radius, AttentionSide - 1 - x)
+            {
+                value += energy[y, x + offset] * kernel[Math.abs(offset)]
+            }
+
+            horizontal[y, x] = value
+        }
+    }
+
+    var scores: #returntype
+    for y in AttentionSide
+    {
+        for x in AttentionSide
+        {
+            var value: f32
+            for offset in Math.max(-radius, -y) to Math.min(radius, AttentionSide - 1 - y)
+            {
+                value += horizontal[y + offset, x] * kernel[Math.abs(offset)]
+            }
+            scores[y * AttentionSide + x] = value
+        }
+    }
+    return scores
+}
+
+internal func verifyAttentionSmartCropDevice(device: Gpu.IDevice) fail
+{
+    var flat = Image.create(39, 13, .Gray8)
+    flat.fill(Color.fromRgb(74, 74, 74))
+    let horizontal = patternForEntropy(39, 13, .RGBA8)
+    let vertical = patternForEntropy(17, 35, .BGRA8)
+    let scaled = patternForEntropy(59, 181, .RGBAF32)
+    for source in [flat, horizontal, vertical, scaled]
+    {
+        for aspect in [1.0_f32, 0.625_f32]
+        {
+            let frame = source.smartCropWindow(aspect)
+            let widthFraction = frame.width / frame.sourceWidth
+            let heightFraction = frame.height / frame.sourceHeight
+            let original = originalAttentionScores(source, widthFraction, heightFraction)
+            let input = source.attentionBlurInput(widthFraction, heightFraction)
+            let cpu = attentionBlurCpu(ref input)
+            Swag.require(Slice.equals(Slice.asBytes(cpu), Slice.asBytes(original)))
+
+            var trace: Gpu.ComputeDispatchTrace
+            let gpu = try attentionBlurGpu(ref input, device, ref trace)
+            Swag.require(Slice.equals(Slice.asBytes(gpu), Slice.asBytes(original)))
+            let reference = frame.place(source.attentionCropPeak(original))
+            Swag.require(source.smartCropRect(aspect) == reference)
+            Swag.require(frame.place(source.attentionCropPeak(gpu)) == reference)
+
+            Swag.require(trace.stage == .Complete and trace.groups[0] == 1 and trace.groups[1] == 1 and trace.groups[2] == 1)
+            Swag.require(trace.stats.recordedDispatches == 1 and trace.copies == 1 and trace.stats.submissions == 1 and trace.stats.waits == 1)
+            Swag.require(trace.stats.uploadBytes == #sizeof(f32) * input.values.count and trace.stats.readbackBytes == #sizeof(f32) * gpu.count)
+
+            let automatic = try source.smartCropRect(aspect, .Attention, .Auto, trace: ref trace)
+            Swag.require(automatic.placement == .Cpu and automatic.rect == reference and trace.stage == .None)
+        }
+    }
+}
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    let gpu: Gpu.IDevice = device
+    let before = gpu.memoryStatus().heaps[0].usage
+    expect verifyAttentionSmartCropDevice(device)
+    let stats = device.stats()
+    Swag.require(stats.submissions == 8 and stats.dispatches == 8 and stats.copies == 8)
+    Swag.require(gpu.memoryStatus().heaps[0].usage == before)
+}
+
+#test
+{
+    let image = Image.create(AttentionSide, AttentionSide, .Gray8)
+    var scores: [AttentionCells] f32
+    scores[15 * AttentionSide + 10] = 1.0
+    scores[15 * AttentionSide + 21] = 1.0
+    Swag.require(image.attentionCropPeak(scores) == Math.Point{10.5, 15.5})
+
+    // Accepting the closer, slightly lower score changes the threshold for the following point.
+    scores[15 * AttentionSide + 15] = 1.0 - 0.5 * Math.ConstF32.Epsilon
+    Swag.require(image.attentionCropPeak(scores) == Math.Point{15.5, 15.5})
+    scores[15 * AttentionSide + 21] = 1.0 + 0.75 * Math.ConstF32.Epsilon
+    Swag.require(image.attentionCropPeak(scores) == Math.Point{21.5, 15.5})
+
+    Slice.fill(scores, Math.ConstF32.Epsilon)
+    Swag.require(image.attentionCropPeak(scores) == Math.Point{16, 16})
+
+    for mask in 8
+    {
+        let caps = Gpu.DeviceFeatures{float32Rte: mask & 1 != 0, float32DenormPreserve: mask & 2 != 0,
+                                      float32SignedZeroInfNanPreserve: mask & 4 != 0}
+        var failure: Swag.Error
+        catch checkAttentionFloat(caps) into failure
+        if mask == 7
+        {
+            Swag.require(failure.isEmpty())
+        }
+        else
+        {
+            Swag.require(failure.value() is ImageProcessingError)
+        }
+    }
 }

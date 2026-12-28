@@ -172,9 +172,10 @@ read-only and returns only the completed packed image.
 A GPU with strict float32 controls resamples a grayscale thumbnail, decomposes its bands in one
 submission, and reads only the final coefficients. Cpu and Auto use the native path.
 
-`Image.smartCropRect` accepts a processor choice for Entropy mode. It can count the candidate
-strip histograms on a hardware GPU. The host prepares the thumbnail and applies the same entropy
-and tie rules to select the rectangle. Center and None need no device.
+`Image.smartCropRect` accepts a processor choice for Entropy and Attention. A hardware GPU can
+count the Entropy candidate strip histograms or blur the Attention map, with strict float32
+controls required for the blur. The host prepares the thumbnail and applies the original score and
+tie rules. Center and None use geometric placement without opening a device.
 
 ## Load, transform, save
 

@@ -41,102 +41,23 @@ public impl Image
     }
 }
 
+internal const AttentionSide = 32
+internal const AttentionCells = AttentionSide * AttentionSide
+
+internal struct AttentionBlurInput
+{
+    values: [AttentionCells + AttentionSide] f32
+    radius: s32
+}
+
 private impl Image
 {
-    const AttentionSide = 32
-
-    // As in libvips attention cropping, smooth an edge and color map at the scale of the
-    // crop and center the window on the peak. Compute salience before choosing the placement.
+    // Smooths an edge and color map at the crop scale, then centers the crop on the peak.
     mtd const attentionCropCenter(widthFraction, heightFraction: f32)->Math.Point
     {
-        let sample = .resized(AttentionSide, AttentionSide, .Bilinear)
-        var luminance, chroma: [AttentionSide, AttentionSide] f32
-        for y in AttentionSide
-        {
-            for x in AttentionSide
-            {
-                let color   = sample.pixelColor(x, y)
-                let opacity = cast(f32, color.a) / 255
-                luminance[y, x] = color.relativeLuminance() * opacity
-                chroma[y, x]    = cast(f32,
-                                       Math.max(color.r, color.g, color.b) -
-                                       Math.min(color.r, color.g, color.b)) * opacity / 255
-            }
-        }
-
-        var energy: [AttentionSide, AttentionSide] f32
-        for y in AttentionSide
-        {
-            let above = Math.max(0, y - 1)
-            let below = Math.min(AttentionSide - 1, y + 1)
-            for x in AttentionSide
-            {
-                let left  = Math.max(0, x - 1)
-                let right = Math.min(AttentionSide - 1, x + 1)
-                let edge  = 4 * luminance[y, x] - luminance[y, left] - luminance[y, right] -
-                            luminance[above, x] - luminance[below, x]
-                energy[y, x] = Math.abs(edge) + chroma[y, x] * 0.2
-            }
-        }
-
-        let sigma  = Math.sqrt(widthFraction * widthFraction + heightFraction * heightFraction) * AttentionSide / 10
-        let radius = cast(s32, Math.ceil(3 * sigma))
-        var kernel: [AttentionSide] f32
-        for offset in 0 to radius
-        {
-            kernel[offset] = Math.exp(-cast(f32, offset * offset) / (2 * sigma * sigma))
-        }
-
-        var horizontal: [AttentionSide, AttentionSide] f32
-
-        // Zero padding keeps the blur from repeating scan borders outside the image.
-        for y in AttentionSide
-        {
-            for x in AttentionSide
-            {
-                var value: f32
-                for offset in Math.max(-radius, -x) to Math.min(radius, AttentionSide - 1 - x)
-                {
-                    value += energy[y, x + offset] * kernel[Math.abs(offset)]
-                }
-
-                horizontal[y, x] = value
-            }
-        }
-
-        let middle       = cast(f32, AttentionSide - 1) * 0.5
-        var score: f32
-        var bestDistance = Swag.F32.Max
-        var best         = Math.Point{middle, middle}
-        for y in AttentionSide
-        {
-            for x in AttentionSide
-            {
-                var value: f32
-                for offset in Math.max(-radius, -y) to Math.min(radius, AttentionSide - 1 - y)
-                {
-                    value += horizontal[y + offset, x] * kernel[Math.abs(offset)]
-                }
-
-                let dx       = x - middle
-                let dy       = y - middle
-                let distance = dx * dx + dy * dy
-                let tied     = Math.abs(value - score) <= Math.ConstF32.Epsilon
-                if value > score + Math.ConstF32.Epsilon or (tied and distance < bestDistance)
-                {
-                    score        = value
-                    bestDistance = distance
-                    best         = {x, y}
-                }
-            }
-        }
-
-        if score <= Math.ConstF32.Epsilon
-        {
-            best = {x: middle, y: middle}
-        }
-
-        return {(best.x + 0.5) * .width / AttentionSide, (best.y + 0.5) * .height / AttentionSide}
+        let input = .attentionBlurInput(widthFraction, heightFraction)
+        let values = attentionBlurCpu(ref input)
+        return .attentionCropPeak(values)
     }
 
     mtd const entropyCropCenter(window: SmartCropWindow)->Math.Point
@@ -164,6 +85,114 @@ private impl Image
             return entropyHistogramScore(bins, strip * plan.breadth)
         }
         return window.entropyCenter(plan.across, entropyCropPosition(plan, score))
+    }
+}
+
+// Keep the products and additions in the original order and round each separately.
+#[Swag.StrictFloat]
+private func attentionBlurPass(source, weights: [..] const f32, radius: s32, vertical: bool)->[AttentionCells] f32
+{
+    var result: #returntype
+    let stride = vertical ? AttentionSide : 1
+    for y in AttentionSide
+    {
+        for x in AttentionSide
+        {
+            let axis  = vertical ? y : x
+            let index = y * AttentionSide + x
+            var value: f32
+            // Skip out-of-bounds terms to preserve the original zero padding.
+            for offset in Math.max(-radius, -axis) to Math.min(radius, AttentionSide - 1 - axis)
+            {
+                value += source[index + offset * stride] * weights[Math.abs(offset)]
+            }
+            result[index] = value
+        }
+    }
+    return result
+}
+
+internal func attentionBlurCpu(input: *const AttentionBlurInput)->[AttentionCells] f32
+{
+    let weights = input.values[AttentionCells to]
+    let horizontal = attentionBlurPass(input.values[until AttentionCells], weights, input.radius, false)
+    return attentionBlurPass(horizontal, weights, input.radius, true)
+}
+
+internal impl Image
+{
+    // Color conversion and Gaussian weights use the same host arithmetic for both placements.
+    mtd const attentionBlurInput(widthFraction, heightFraction: f32)->AttentionBlurInput
+    {
+        let sample = .resized(AttentionSide, AttentionSide, .Bilinear)
+        var luminance, chroma: [AttentionSide, AttentionSide] f32
+        for y in AttentionSide
+        {
+            for x in AttentionSide
+            {
+                let color   = sample.pixelColor(x, y)
+                let opacity = cast(f32, color.a) / 255
+                luminance[y, x] = color.relativeLuminance() * opacity
+                chroma[y, x]    = cast(f32,
+                                       Math.max(color.r, color.g, color.b) -
+                                       Math.min(color.r, color.g, color.b)) * opacity / 255
+            }
+        }
+
+        var input: AttentionBlurInput
+        for y in AttentionSide
+        {
+            let above = Math.max(0, y - 1)
+            let below = Math.min(AttentionSide - 1, y + 1)
+            for x in AttentionSide
+            {
+                let left  = Math.max(0, x - 1)
+                let right = Math.min(AttentionSide - 1, x + 1)
+                let edge  = 4 * luminance[y, x] - luminance[y, left] - luminance[y, right] -
+                            luminance[above, x] - luminance[below, x]
+                input.values[y * AttentionSide + x] = Math.abs(edge) + chroma[y, x] * 0.2
+            }
+        }
+
+        let sigma  = Math.sqrt(widthFraction * widthFraction + heightFraction * heightFraction) * AttentionSide / 10
+        input.radius = cast(s32, Math.ceil(3 * sigma))
+        for offset in 0 to input.radius
+        {
+            input.values[AttentionCells + offset] = Math.exp(-cast(f32, offset * offset) / (2 * sigma * sigma))
+        }
+        return input
+    }
+
+    mtd const attentionCropPeak(scores: [..] const f32)->Math.Point
+    {
+        let middle       = cast(f32, AttentionSide - 1) * 0.5
+        var score: f32
+        var bestDistance = Swag.F32.Max
+        var best         = Math.Point{middle, middle}
+        for y in AttentionSide
+        {
+            for x in AttentionSide
+            {
+                let value    = scores[y * AttentionSide + x]
+                let dx       = x - middle
+                let dy       = y - middle
+                let distance = dx * dx + dy * dy
+                let tied     = Math.abs(value - score) <= Math.ConstF32.Epsilon
+                if value > score + Math.ConstF32.Epsilon or (tied and distance < bestDistance)
+                {
+                    score        = value
+                    bestDistance = distance
+                    best         = {x, y}
+                }
+            }
+        }
+
+        if score <= Math.ConstF32.Epsilon
+        {
+            best = {x: middle, y: middle}
+        }
+
+        return {(best.x + 0.5) * .width / AttentionSide, (best.y + 0.5) * .height / AttentionSide}
     }
 }
 

@@ -57,13 +57,21 @@ using Core
 #test
 {
     let input = Image.create(2, 1, .RGB8, [15_u8, 201, 49, 255, 0, 144])
+    var unsupported = Image.create(2, 1, .Gray16, [15_u8, 201, 49, 255])
+    let original = unsupported
+    requireError(try unsupported.grayscale(0.5, .Gpu), ImageProcessingError)
+    Swag.require(Slice.equals(unsupported.pixels.toSlice(), original.pixels.toSlice()))
+
     var image = input
-    var error: Swag.Error
-    discard catch image.grayscale(0.5, .Gpu) into error
-    Swag.require(error.value() is ImageProcessingError)
-    Swag.require(Slice.equals(image.pixels.toSlice(), input.pixels.toSlice()))
     Swag.require((expect image.grayscale(0.5, .Auto)) == .Cpu)
     var reference = input
     reference.grayscale(0.5)
     Swag.require(Slice.equals(image.pixels.toSlice(), reference.pixels.toSlice()))
+}
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    expect verifyPackedGrayscaleGpu(device)
 }

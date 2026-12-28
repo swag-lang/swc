@@ -21,5 +21,15 @@ using Core
             Swag.require(Slice.equals(image.pixels.toSlice(), reference.pixels.toSlice()))
         }
     }
-    Swag.require(device.stats().validationMessages == 0)
+    expect verifyPackedGrayscaleGpu(device, device)
+    Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect Gpu.VulkanDevice.open({validation: not #hastag("Pixel.DisableVulkanValidation")})
+    defer Gpu.VulkanDevice.close(device)
+    expect verifyPackedGrayscaleGpu(device)
+    Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
 }

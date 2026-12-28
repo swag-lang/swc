@@ -330,3 +330,31 @@ func verifyPackedChannelWrites(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanD
         }
     }
 }
+
+func verifyPackedGrayscaleGpu(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
+{
+    for format in [PixelFormat.RGB8, .BGR8]
+    {
+        for width in [1, 2, 3, 7, 17, 257]
+        {
+            let input = byteKernelTestImage(format, width, 3)
+            for blend in [-1_f32, 0, 0.002, 0.37, 0.5, 0.998, 1, 1.2]
+            {
+                var expected = input
+                expected.grayscale(blend)
+                var actual = input
+                let storage = actual.pixels.storage()
+                if let adapter = hardware
+                {
+                    Swag.require((try actual.grayscale(blend, .Gpu, adapter)) == .Gpu)
+                }
+                else
+                {
+                    try actual.grayscaleGpu(device, blend)
+                }
+                Swag.require(actual.pixels.storage() == storage and actual.metadata[0].signature == 7)
+                assertRearrangedImage(ref actual, ref expected)
+            }
+        }
+    }
+}

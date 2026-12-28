@@ -18,15 +18,7 @@ private func readByteKernelPixel!{Rgb: bool}(source: Gpu.Canvas.ConstElements!{u
 {
     #static if Rgb
     {
-        let address = pixel * 3
-        let word = address / 4
-        let shift = (address % 4) * 8
-        var color = source[word] >> shift
-        if shift > 8
-        {
-            color |= source[word + 1] << (32 - shift)
-        }
-        return color & 0x00FF_FFFF_u32
+        return readPackedRgb24(source, pixel)
     }
     else
     {
@@ -132,16 +124,7 @@ private func convolvePackedRgb(push: ByteKernelPush)
         let index = first + lane
         colors[lane] = convolvedBytePixel!{true}(push, cast(s32, index % width), cast(s32, index / width))
     }
-    let word = group * 3
-    push.target[word] = colors[0] | (colors[1] << 24)
-    if first + 1 < pixels
-    {
-        push.target[word + 1] = (colors[1] >> 8) | (colors[2] << 16)
-    }
-    if first + 2 < pixels
-    {
-        push.target[word + 2] = (colors[2] >> 16) | (colors[3] << 8)
-    }
+    writePackedRgbGroup(push.target, group, pixels - first, colors)
 }
 
 private func byteKernelArgs(kernel: Image.Kernel, width, height: s32)->ByteKernelPush fail

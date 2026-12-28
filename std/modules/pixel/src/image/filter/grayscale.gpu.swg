@@ -6,9 +6,9 @@ public impl Image
 {
     // Converts an image to grayscale with the requested placement and returns the processor used.
     //
-    // Auto and Cpu keep all modes of the eager operation. Gpu supports straight RGBA8 and
-    // BGRA8 with the same byte weights and unchanged alpha. A fractional blend uses a table
-    // evaluated with the CPU's rounding. Failure leaves the image unchanged.
+    // Cpu and Auto use the eager operation. Gpu supports straight RGB8, BGR8, RGBA8 and BGRA8
+    // with the same byte weights and unchanged alpha. Fractional blends use the native rounding.
+    // Failure leaves the image unchanged.
     mtd grayscale(factor: f32, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
         where waits
@@ -19,7 +19,7 @@ public impl Image
             return .Cpu
         }
 
-        try .checkStraightColorCompute()
+        try .checkGrayscaleCompute()
         if let borrowed = device
         {
             if not borrowed.hasHardwareCompute()
@@ -45,28 +45,19 @@ private struct GrayscalePush
     height:  u32
     weight0: u32
     weight2: u32
-    table:   u32
+    mapped:  u32
+    table:   Gpu.Canvas.ConstElements!{u32}
 }
 
-#[Swag.Shader.Compute(8, 8)]
-private func grayscaleShader(push: GrayscalePush)
+private func grayscaleByteColor(word, weight0, weight2, mapped: u32, table: Gpu.Canvas.ConstElements!{u32})->u32
 {
-    let cell = Swag.Shader.globalInvocationId()
-    if cell.x >= push.width or cell.y >= push.height
-    {
-        return
-    }
-
-    let index = cell.y * push.width + cell.x
-    let word  = push.pixels[index]
     let low   = word & 255
     let mid   = (word >> 8) & 255
     let high  = (word >> 16) & 255
-    let gray  = (low * push.weight0 + mid * GrayGreenWeight + high * push.weight2) >> 8
+    let gray  = (low * weight0 + mid * GrayGreenWeight + high * weight2) >> 8
     var result = gray * 0x0001_0101_u32
-    if push.table != 0
+    if mapped != 0
     {
-        let table = Swag.Shader.readBuffer!{u32}(0, 2, push.table)
         let first = gray * 256
         let a = first + low
         let b = first + mid
@@ -77,37 +68,76 @@ private func grayscaleShader(push: GrayscalePush)
         result = mappedLow | (mappedMid << 8) | (mappedHigh << 16)
     }
 
-    push.pixels[index] = (word & 0xFF00_0000_u32) | result
+    return (word & 0xFF00_0000_u32) | result
+}
+
+#[Swag.Shader.Compute(8, 8)]
+private func grayscaleShader(push: GrayscalePush)
+{
+    let cell = Swag.Shader.globalInvocationId()
+    if cell.x < push.width and cell.y < push.height
+    {
+        let index = cell.y * push.width + cell.x
+        push.pixels[index] = grayscaleByteColor(push.pixels[index], push.weight0, push.weight2, push.mapped, push.table)
+    }
+}
+
+private struct GrayscaleRgbPush
+{
+    source:                  Gpu.Canvas.ConstElements!{u32}
+    target:                  Gpu.Canvas.Elements!{u32}
+    pixels, width:           u32
+    weight0, weight2, mapped: u32
+    table:                   Gpu.Canvas.ConstElements!{u32}
+}
+
+#[Swag.Shader.Compute(8, 8)]
+private func grayscaleRgbShader(push: GrayscaleRgbPush)
+{
+    let cell = Swag.Shader.globalInvocationId()
+    let group = cell.y * push.width + cell.x
+    let first = group * 4
+    if cell.x >= push.width or first >= push.pixels
+    {
+        return
+    }
+
+    var colors: [4] u32
+    for lane in 4_u32 where first + lane < push.pixels
+    {
+        let pixel = readPackedRgb24(push.source, first + lane)
+        colors[lane] = grayscaleByteColor(pixel, push.weight0, push.weight2, push.mapped, push.table)
+    }
+    writePackedRgbGroup(push.target, group, push.pixels - first, colors)
 }
 
 internal impl Image
 {
+    private mtd const checkGrayscaleCompute() fail
+    {
+        try .checkPixelMapCompute()
+        if not .hasStraightByteColors() or .width > 8 * 65535 or .height > 8 * 65535
+        {
+            fail ImageProcessingError{"GPU grayscale requires straight packed byte colors within the compute extent"}
+        }
+    }
+
     mtd grayscaleGpu(device: Gpu.IDevice, factor: f32 = 1) fail
         where lends me
         where waits
     {
+        try .checkGrayscaleCompute()
         let amount = Math.saturate(factor)
         if amount == 0
         {
             return
         }
 
-        let blue = .pixelFormat == .BGRA8
+        let blue = .pixelFormat == .BGR8 or .pixelFormat == .BGRA8
         var push = GrayscalePush{width: cast(u32, .width), height: cast(u32, .height),
                                  weight0: blue ? GrayBlueWeight : GrayRedWeight, weight2: blue ? GrayRedWeight : GrayBlueWeight}
-        var tableBuffer: Gpu.BufferHandle
-        var tableDescriptor: Gpu.Descriptor
-        defer
-        {
-            if tableDescriptor.isValid()
-            {
-                device.destroyDescriptor(tableDescriptor)
-            }
-            if tableBuffer.isValid()
-            {
-                device.destroyBuffer(tableBuffer)
-            }
-        }
+        var table: ImageComputeBuffer
+        defer if table.handle.id { releaseImageComputeBuffer(device, table) }
 
         if amount != 1
         {
@@ -121,9 +151,15 @@ internal impl Image
                 }
             }
 
-            tableBuffer = try device.createBuffer({size: data.count, usage: .Storage}, data.toSlice())
-            tableDescriptor = try device.createBufferDescriptor(tableBuffer, 0, data.count)
-            push.table = tableDescriptor.index
+            table = try createImageComputeBuffer(device, data.count, data.toSlice(), .Storage)
+            push.table = try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(table.descriptor)
+            push.mapped = 1
+        }
+
+        if not .pixelFormat.hasAlpha()
+        {
+            try .grayscaleRgbGpu(device, push)
+            return
         }
 
         let bind = func|push|(target: Gpu.Canvas.Elements!{u32})->GrayscalePush
@@ -137,5 +173,27 @@ internal impl Image
         try compute.open(device)
         defer compute.close()
         try compute.dispatchBufferBytes(Swag.Shader.of!{GrayscalePush}(grayscaleShader), .pixels.toSlice(), bind, push.width, push.height)
+    }
+
+    private mtd grayscaleRgbGpu(device: Gpu.IDevice, color: GrayscalePush) fail
+        where lends me
+        where waits
+    {
+        let input = try uploadPackedComputeSource(device, .pixels.toSlice())
+        defer releaseImageComputeBuffer(device, input)
+        let pixels = color.width * color.height
+        let groups = (pixels + 3) / 4
+        let width = Math.min(groups, 4096_u32)
+        let height = (groups + width - 1) / width
+        let push = GrayscaleRgbPush{source: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
+                                     pixels: pixels, width: width, weight0: color.weight0, weight2: color.weight2,
+                                    mapped: color.mapped, table: color.table}
+        let bind = func|push|(target: Gpu.Canvas.Elements!{u32})->GrayscaleRgbPush
+        {
+            var parameters = push
+            parameters.target = target
+            return parameters
+        }
+        try .writePackedCompute(Swag.Shader.of!{GrayscaleRgbPush, .Compute}(grayscaleRgbShader), bind, width, height, device)
     }
 }

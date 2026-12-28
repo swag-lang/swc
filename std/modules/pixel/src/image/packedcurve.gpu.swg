@@ -17,6 +17,37 @@ internal func uploadPackedComputeSource(device: Gpu.IDevice, source: [..] const 
     return input
 }
 
+// Read one color from a tightly packed three-byte image, including a pixel
+// shared by two source words. The upload pads only the final storage word.
+internal func readPackedRgb24(source: Gpu.Canvas.ConstElements!{u32}, pixel: u32)->u32
+{
+    let address = pixel * 3
+    let word = address / 4
+    let shift = (address % 4) * 8
+    var color = source[word] >> shift
+    if shift > 8
+    {
+        color |= source[word + 1] << (32 - shift)
+    }
+    return color & 0x00FF_FFFF_u32
+}
+
+// Four RGB pixels share three words. The caller owns all the words in its group.
+internal func writePackedRgbGroup(target: Gpu.Canvas.Elements!{u32}, group, remaining: u32, colors: [4] u32)
+{
+    var output = target
+    let word = group * 3
+    output[word] = colors[0] | (colors[1] << 24)
+    if remaining >= 2
+    {
+        output[word + 1] = (colors[1] >> 8) | (colors[2] << 16)
+    }
+    if remaining >= 3
+    {
+        output[word + 2] = (colors[2] >> 16) | (colors[3] << 8)
+    }
+}
+
 private struct PackedCurvePush
 {
     source:                 Gpu.Canvas.ConstElements!{u32}

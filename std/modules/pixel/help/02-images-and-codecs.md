@@ -81,8 +81,8 @@ convert to 8- or 16-bit gray or RGB. These paths preserve alpha insertion and ex
 rounding. Straight RGB to gray involving a 16-bit layout needs strict binary32 controls.
 Premultiplied RGB reduction to gray uses CPU placement.
 
-[[Pixel.Image.grayscale]] supports full conversion and fractional blends on straight RGBA8 and
-BGRA8 with native byte weights and rounding. Alpha is preserved. [[Pixel.Image.convertAlphaTo]]
+[[Pixel.Image.grayscale]] supports full conversion and fractional blends on straight RGB8, BGR8,
+RGBA8 and BGRA8 with native byte weights and rounding. Alpha is preserved. [[Pixel.Image.convertAlphaTo]]
 and [[Pixel.Image.convertedAlphaTo]] change alpha association on RGBA8, BGRA8 and GrayAlpha8
 with the native byte rounding.
 

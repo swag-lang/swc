@@ -1375,3 +1375,64 @@ private func releaseIndices(allocator: IAllocator, items: [*] u64, count: u64)
     request.size    = count * #sizeof(u64)
     allocator.free(ref request)
 }
+
+// A forced parallel compute operation needs a hardware provider that the program did not link.
+public struct ParallelComputeUnavailable
+{
+    public using base: BaseError
+}
+
+// The portable fill cannot address the requested range or represent its arithmetic on the device.
+public struct ParallelComputeRangeError
+{
+    public using base: BaseError
+}
+
+private alias ParallelFillProvider = func([..] u32, u32, u32, u32) fail
+private var g_ParallelFillProvider: maybe ParallelFillProvider
+private var g_ParallelFillLock:     Mutex
+
+// Registers the optional synchronous provider. The named function stays valid until process exit.
+#[Swag.NoDoc]
+public func registerParallelFillProvider(provider: ParallelFillProvider)
+{
+    g_ParallelFillLock.lock()
+    defer g_ParallelFillLock.unlock()
+    g_ParallelFillProvider = provider
+}
+
+// Runs the compiler-recognized affine fill with the absolute index of each element.
+#[Swag.NoDoc]
+internal func __parallelFill(values: [..] u32, begin, end: u64, base, factor: u32, inclusive = false) fail
+{
+    if begin > end or (begin == end and not inclusive)
+    {
+        return
+    }
+
+    if inclusive and end == U64.Max
+    {
+        fail ParallelComputeRangeError{"The last index of the parallel fill exceeds the device index width"}
+    }
+
+    let past = end + (inclusive ? 1_u64 : 0_u64)
+    if past > values.count or past - 1 > U32.Max or past - begin > U32.Max
+    {
+        fail ParallelComputeRangeError{"The parallel fill range exceeds the destination or the device index width"}
+    }
+
+    if cast(u64, factor) * (past - 1) + cast(u64, base) > U32.Max
+    {
+        fail ParallelComputeRangeError{"The parallel fill result exceeds u32"}
+    }
+
+    g_ParallelFillLock.lock()
+    let provider = g_ParallelFillProvider
+    g_ParallelFillLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(values[begin until past], cast(u32, begin), base, factor)
+}

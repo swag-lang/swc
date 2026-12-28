@@ -2,6 +2,7 @@
 //! Supported: One to eight channels, variable-block frames, constant, verbatim, and fixed subframes of orders one through four.
 //! Role: This file writes bounded PCM blocks and keeps every flushed file prefix playable. `writer.wide.swg` codes 24-bit blocks.
 //
+#global #[Swag.StrictSafety]
 #global namespace Flac
 #global export
 
@@ -127,9 +128,9 @@ impl Writer
         }
 
         var header: [WriterPrologueBytes] u8
-        try source.readExact(Swag.makeSlice(ref header[0], header.count))
-        let prologue = Swag.makeSlice(ref header[0], header.count)
-        if Memory.compare(prologue.buffer, "fLaC".buffer, 4) != 0 or
+        try source.readExact(header)
+        let prologue = header[to]
+        if cast(string, prologue[until 4]) != "fLaC" or
            prologue[4] != 0 or
            prologue[5] != 0 or
            prologue[6] != 0 or
@@ -138,7 +139,7 @@ impl Writer
            prologue[43] != 0 or
            prologue[44] != 0 or
            prologue[45] != 12 or
-           Memory.compare(prologue.buffer + 46, "SWAG".buffer, 4) != 0
+           cast(string, prologue[46 until 50]) != "SWAG"
         {
             fail InvalidFormatError{"FLAC resume needs this writer's metadata checkpoint"}
         }
@@ -162,7 +163,7 @@ impl Writer
         // The difference of two channels has one more bit than a channel.
         let frameLimit = cast(u64, WriterBlockFrames) * channelCount * sampleBytes + WriterBlockFrames / 8 + 64
         var expectedDigest: [16] u8
-        Memory.copy(ref expectedDigest[0], prologue.buffer + 26, 16)
+        Slice.copy(expectedDigest, prologue[26 until 42])
         try source.seek(50)
         let committedEnd = try source.readBigEndian!{u64}()
         if committedEnd < WriterPrologueBytes or
@@ -212,7 +213,7 @@ impl Writer
                 fail InvalidFormatError{"FLAC resume frame count exceeds the writer's limit"}
             }
 
-            let decoded = try decoder.decodePacket(pcm.storage(), pcm.count, packet)
+            let decoded = try decoder.decodePacket(pcm.toSlice(), packet)
             if decoded != cast(u64, block) * channelCount * outputBytes
             {
                 fail InvalidFormatError{"FLAC resume frame decoded an unexpected sample count"}
@@ -220,15 +221,14 @@ impl Writer
 
             if isWide
             {
-                addWideChecksum(ref checksum, Swag.makeSlice(cast([*] const f32, pcm.storage()), decoded / outputBytes))
+                addWideChecksum(ref checksum, samplesOf!{f32}(pcm[until decoded]))
             }
             else if Core.BIG_ENDIAN
             {
-                let samples = cast([*] const s16, pcm.storage())
-                for index in decoded / 2
+                for sample in samplesOf!{s16}(pcm[until decoded])
                 {
-                    var little = Math.nativeToLittleEndian(samples[index])
-                    checksum.update(Swag.makeSlice(cast([*] const u8, ref little), 2))
+                    var little = Math.nativeToLittleEndian(sample)
+                    checksum.update(Slice.asBytes(Slice.ofValue(ref little)))
                 }
             }
             else
@@ -268,7 +268,7 @@ impl Writer
 
         var finalHash    = checksum
         let actualDigest = finalHash.finalize()
-        if frames and Memory.compare(ref actualDigest[0], ref expectedDigest[0], 16) != 0
+        if frames and not Slice.equals(actualDigest, expectedDigest)
         {
             fail InvalidFormatError{"FLAC resume PCM checksum differs from STREAMINFO"}
         }
@@ -316,7 +316,12 @@ impl Writer
     mtd addFrames(samples: [..] const s16) fail
         where ends .pending
         where ends .widePending
-        where ends any ConcatBuffer.firstBucket
+        where ends any ConcatBuffer
+        where ends .sink
+        where ends .frame
+        where ends .planeScratch
+        where ends .residuals
+        where ends .widePlanes
     {
         try .checkFrames(samples.count)
         if .sampleBytes == 3
@@ -340,7 +345,12 @@ impl Writer
     mtd addFloat32Frames(samples: [..] const f32) fail
         where ends .pending
         where ends .widePending
-        where ends any ConcatBuffer.firstBucket
+        where ends any ConcatBuffer
+        where ends .sink
+        where ends .frame
+        where ends .planeScratch
+        where ends .residuals
+        where ends .widePlanes
     {
         try .checkFrames(samples.count)
         if .sampleBytes == 3
@@ -372,7 +382,14 @@ impl Writer
     // The current sample count and PCM checksum are written into STREAMINFO. A subsequent
     // `addFrames` starts a new independent frame and can therefore resume after this prefix.
     mtd flush() fail
-        where ends any ConcatBuffer.firstBucket
+        where ends any ConcatBuffer
+        where ends .sink
+        where ends .frame
+        where ends .pending
+        where ends .planeScratch
+        where ends .residuals
+        where ends .widePlanes
+        where ends .widePending
     {
         if .isEnded
         {
@@ -386,7 +403,14 @@ impl Writer
 
     // Finishes the file and closes its sink; repeated calls do nothing.
     mtd end() fail
-        where ends any ConcatBuffer.firstBucket
+        where ends any ConcatBuffer
+        where ends .sink
+        where ends .frame
+        where ends .pending
+        where ends .planeScratch
+        where ends .residuals
+        where ends .widePlanes
+        where ends .widePending
     {
         if .isEnded
         {
@@ -427,12 +451,12 @@ private impl Writer
             for sample in samples
             {
                 var little = Math.nativeToLittleEndian(sample)
-                .checksum.update(Swag.makeSlice(cast([*] const u8, ref little), 2))
+                .checksum.update(Slice.asBytes(Slice.ofValue(ref little)))
             }
         }
         else
         {
-            .checksum.update(Swag.makeSlice(cast([*] const u8, samples.buffer), samples.count * 2))
+            .checksum.update(Slice.asBytes(samples))
         }
 
         let blockSamples = cast(u64, WriterBlockFrames) * .channels
@@ -449,6 +473,18 @@ private impl Writer
         }
     }
 
+    // Writes the buffered samples as one frame, for the file that codes 24-bit blocks.
+    mtd writeBlock() fail
+        where ends .frame
+        where ends .pending
+        where ends .widePending
+        where ends .planeScratch
+        where ends .residuals
+        where ends .widePlanes
+        where ends .sink
+        where ends any ConcatBuffer
+            => try .writePending()
+
     // Writes the buffered samples as one frame.
     mtd writePending() fail
     {
@@ -459,7 +495,9 @@ private impl Writer
         }
         else if .widePending.count
         {
-            try .writeWideFrame()
+            let count = cast(u32, .widePending.count / .channels)
+            .encodeWideFrame(count)
+            try .endFrame(count)
             .widePending.clear()
         }
     }
@@ -581,16 +619,17 @@ private impl Writer
         var description = Math.nativeToBigEndian((cast(u64, .sampleRate) << 44) |
                                                  (cast(u64, .channels - 1) << 41) |
                                                  (cast(u64, .sampleBytes * 8 - 1) << 36) | .writtenFrames)
-        try .sink.patch(18, Swag.makeSlice(cast([*] const u8, ref description), 8))
+        try .sink.patch(18, Slice.asBytes(Slice.ofValue(ref description)))
         var hash   = .checksum
         let digest = hash.finalize()
         try .sink.patch(26, digest)
         var checkpoint = Math.nativeToBigEndian(.sink.position())
-        try .sink.patch(50, Swag.makeSlice(cast([*] const u8, ref checkpoint), 8))
+        try .sink.patch(50, Slice.asBytes(Slice.ofValue(ref checkpoint)))
     }
 
     // Starts a frame of `count` sample frames whose channels have the given FLAC assignment.
     mtd beginFrame(count: u32, assignment: u16)
+        where ends .frame
     {
         Swag.assert(count and count <= WriterBlockFrames)
         .frame.clear()
@@ -627,7 +666,7 @@ private impl Writer
     mtd writeFrame() fail
     {
         let count      = cast(u32, .pending.count / .channels)
-        let stereo     = .channels == 2 ? stereoMode(.pending.storage(), count) : WriterStereoMode.Independent
+        let stereo     = .channels == 2 ? stereoMode(.pending.toSlice(), count) : WriterStereoMode.Independent
         let assignment = stereo == .Duplicated ? 10_u16 : .channels - 1
         .beginFrame(count, assignment)
         switch stereo
@@ -635,7 +674,7 @@ private impl Writer
         case .Duplicated:
 
             // Equal channels have the original signal as their mid channel and a zero side.
-            .writeChannel(cast([*] const s16, .pending.storage()), 0, cast(u64, .channels), count)
+            .writeChannel(.pending.toSlice(), 0, cast(u64, .channels), count)
             .writeBits(0, 8)
             .writeBits(0, 17)
 
@@ -648,15 +687,15 @@ private impl Writer
             }
 
         default:
-            let samples = cast([*] const s16, .pending.storage())
+            let samples = .pending.toSlice()
             if .channels == 6 and not Core.BIG_ENDIAN
             {
                 .planeScratch.resize(cast(u64, count) * 6)
-                let planes = .planeScratch.storage()
+                let planes = .planeScratch.toSlice()
                 deinterleaveSix(samples, planes, count)
                 for channel in 6
                 {
-                    .writeChannel(planes + channel * count, 0, 1, count)
+                    .writeChannel(planes[channel * count to], 0, 1, count)
                 }
             }
             else
@@ -672,7 +711,7 @@ private impl Writer
     }
 
     // Stereo frames with two copies of a varying signal need to code that signal once.
-    func stereoMode(samples: [*] const s16, count: u32)->WriterStereoMode
+    func stereoMode(samples: [..] const s16, count: u32)->WriterStereoMode
     {
         let firstSample = samples[0]
         let finalPair   = (count - 1) * 2
@@ -684,12 +723,11 @@ private impl Writer
         let bits      = cast(u32, cast #bit(u16, firstSample))
         let reference = Math.Simd.splat(bits * 0x1_0001)
         let low       = Math.Simd.splat(0xFFFF_u32)
-        let pairs     = cast([*] const u32, samples)
         var variation = Math.Simd.splat(0_u32)
         var index     = 0_u32
         while count - index >= 4
         {
-            let stereo = Math.Simd.load(pairs + index)
+            let stereo = cast #bit(Math.Simd.U32x4, Slice.loadAt!{Math.Simd.S16x8}(samples, cast(u64, index) * 2))
             if Math.Simd.bitmask((stereo & low) == (stereo >> 16)) != 0b1111
             {
                 return .Independent
@@ -715,7 +753,7 @@ private impl Writer
     }
 
     // Deinterleave four 5.1 frames at a time into six contiguous channel planes.
-    func deinterleaveSix(source: [*] const s16, planes: [*] s16, count: u32)
+    func deinterleaveSix(source: [..] const s16, planes: [..] s16, count: u32)
     {
         const FirstLeft = cast(Math.Simd.U32x4, [0_u32, 3, 6, 1])
         const FirstNext = cast(Math.Simd.U32x4, [0_u32, 1, 2, 5])
@@ -726,16 +764,15 @@ private impl Writer
         var index = 0_u32
         while count - index >= 4
         {
-            let input  = cast([*] const u32, source + index * 6)
-            let first  = Math.Simd.load(input)
-            let second = Math.Simd.load(input + 4)
-            let third  = Math.Simd.load(input + 8)
+            let first  = cast #bit(Math.Simd.U32x4, Slice.loadAt!{Math.Simd.S16x8}(source, index * 6))
+            let second = cast #bit(Math.Simd.U32x4, Slice.loadAt!{Math.Simd.S16x8}(source, index * 6 + 8))
+            let third  = cast #bit(Math.Simd.U32x4, Slice.loadAt!{Math.Simd.S16x8}(source, index * 6 + 16))
             let row01  = Math.Simd.permute2(Math.Simd.permute2(first, second, FirstLeft), third, FirstNext)
             let row23  = Math.Simd.permute2(Math.Simd.permute2(first, second, MidLeft), third, MidNext)
             let row45  = Math.Simd.permute2(Math.Simd.permute2(first, second, LastLeft), third, LastNext)
-            fillPackedPlanes(planes + index, count, row01)
-            fillPackedPlanes(planes + 2 * count + index, count, row23)
-            fillPackedPlanes(planes + 4 * count + index, count, row45)
+            fillPackedPlanes(planes[index to], count, row01)
+            fillPackedPlanes(planes[2 * count + index to], count, row23)
+            fillPackedPlanes(planes[4 * count + index to], count, row45)
             index += 4
         }
 
@@ -749,15 +786,15 @@ private impl Writer
     }
 
     #[Swag.Inline]
-    func fillPackedPlanes(output: [*] s16, stride: u32, pairs: Math.Simd.U32x4)
+    func fillPackedPlanes(output: [..] s16, stride: u32, pairs: Math.Simd.U32x4)
     {
         const Even = cast(Math.Simd.U8x16, [0_u8, 1, 4, 5, 8, 9, 12, 13, 0, 0, 0, 0, 0, 0, 0, 0])
         const Odd  = cast(Math.Simd.U8x16, [2_u8, 3, 6, 7, 10, 11, 14, 15, 0, 0, 0, 0, 0, 0, 0, 0])
         let bytes = cast #bit(Math.Simd.U8x16, pairs)
         let even  = cast #bit(Math.Simd.U64x2, Math.Simd.permute(bytes, Even))
         let odd   = cast #bit(Math.Simd.U64x2, Math.Simd.permute(bytes, Odd))
-        cast([*] u64, output)[0] = even[0]
-        cast([*] u64, output + stride)[0] = odd[0]
+        Slice.storeAt(output, 0, even[0])
+        Slice.storeAt(output, stride, odd[0])
     }
 
     mtd writeSampleNumber(number: u64)
@@ -807,9 +844,9 @@ private impl Writer
         }
     }
 
-    mtd writeChannel(input: [*] const s16, channel, stride: u64, count: u32)
+    mtd writeChannel(input: [..] const s16, channel, stride: u64, count: u32)
     {
-        let samples = input + channel
+        let samples = input[channel to]
         let first   = cast(s32, samples[0])
         var changed = 1_u32
         while changed < count and samples[cast(u64, changed) * stride] == first
@@ -830,12 +867,12 @@ private impl Writer
                    cast #bit(u16, samples[cast(u64, count - 1) * stride])
         if not (used & 1)
         {
-            let last = samples + cast(u64, count - 1) * stride
-            var next = samples + cast(u64, changed) * stride
+            let last = cast(u64, count - 1) * stride
+            var next = cast(u64, changed) * stride
             while next < last
             {
                 next += stride
-                used |= cast #bit(u16, next[0])
+                used |= cast #bit(u16, samples[next])
                 if used & 1
                 {
                     break
@@ -854,17 +891,15 @@ private impl Writer
     }
 
     #[Swag.NoInline]
-    mtd writeTrimmedChannel(samples: [*] const s16, stride: u64, count, wasted: u32)
+    mtd writeTrimmedChannel(samples: [..] const s16, stride: u64, count, wasted: u32)
     {
         var plane: [WriterBlockFrames] s16
-        var cursor = samples
         for frame in count
         {
-            plane[frame] = cursor[0] >> wasted
-            cursor       += stride
+            plane[frame] = samples[frame * stride] >> wasted
         }
 
-        .writePredictedChannel!{true}(cast([*] const s16, ref plane[0]), 0, 1, count, wasted)
+        .writePredictedChannel!{true}(plane, 0, 1, count, wasted)
     }
 
     #[Swag.Inline]
@@ -882,21 +917,21 @@ private impl Writer
         }
     }
 
-    mtd writePredictedChannel!{Trimmed: bool}(input: [*] const s16, channel, stride: u64, count, wasted: u32)
+    mtd writePredictedChannel!{Trimmed: bool}(input: [..] const s16, channel, stride: u64, count, wasted: u32)
     {
-        let samples = input + channel
+        let samples = input[channel to]
         let depth   = Trimmed ? 16 - wasted : 16_u32
         let header  = Trimmed ? 14_u64 + wasted : 14_u64
         .residuals.growResize(3 * count)
-        let residual1      = .residuals.storage()
-        let residual2      = residual1 + count
+        let residual1      = .residuals.toSlice()[until count]
+        let residual2      = .residuals.toSlice()[count until 2 * count]
         let depthBudget    = count >= 64 ? 31 - cast(u32, Swag.leadingZeros(count >> 3)) : 0
         let availableOrder = count >= 64 ? Math.min(WriterMaxPartitionOrder, depthBudget, cast(u32, Swag.trailingZeros(count))) : 0
         var sums           = fillFixedPairs(input, channel, stride, count, availableOrder, residual1, residual2)
 
         let verbatimBits    = cast(u64, count) * depth + 8 + wasted
-        let firstResiduals  = Swag.makeSlice(residual1, count - 1)
-        let secondResiduals = Swag.makeSlice(residual2, count - 2)
+        let firstResiduals  = residual1[until count - 1]
+        let secondResiduals = residual2[until count - 2]
         var order           = 1_u32
         var chosen          = firstResiduals
         var bestBits        = verbatimBits
@@ -904,8 +939,8 @@ private impl Writer
         var plannedOrder    = 0_u32
         var partitionPlan: WriterRicePlan
         let estimateNeeded  = availableOrder or count >= 256
-        let firstEstimate   = estimateNeeded ? estimatePartitions(ref sums.partitionSums[0, 0], count, 1, availableOrder, header + depth) : verbatimBits
-        let secondEstimate  = estimateNeeded ? estimatePartitions(ref sums.partitionSums[1, 0], count, 2, availableOrder, header + 2 * depth) : verbatimBits
+        let firstEstimate   = estimateNeeded ? estimatePartitions(sums.partitionSums[0], count, 1, availableOrder, header + depth) : verbatimBits
+        let secondEstimate  = estimateNeeded ? estimatePartitions(sums.partitionSums[1], count, 2, availableOrder, header + 2 * depth) : verbatimBits
         let estimatedBase   = Math.min(firstEstimate, secondEstimate)
         let pilotDepth      = Math.min(availableOrder, 3_u32)
         if estimatedBase < verbatimBits and (count >> pilotDepth) >= 256
@@ -913,13 +948,13 @@ private impl Writer
             let predictor = chooseHigherOrder(secondResiduals, count, pilotDepth, estimatedBase, header, depth)
             if predictor
             {
-                let destination = residual2 + count
-                let higher      = Swag.makeSlice(destination, count - predictor)
+                let destination = .residuals.toSlice()[2 * count until 3 * count]
+                let higher      = destination[until count - predictor]
                 let parts       = predictor == 3 ? fillHigherOrder!{3}(secondResiduals, count, availableOrder, destination) :
                                   fillHigherOrder!{4}(secondResiduals, count, availableOrder, destination)
                 if availableOrder
                 {
-                    let plan = planRicePartitions(higher, ref parts[0], count, predictor, availableOrder, bestBits, header + depth * predictor)
+                    let plan = planRicePartitions(higher, parts, count, predictor, availableOrder, bestBits, header + depth * predictor)
                     if plan.bits < bestBits
                     {
                         bestBits      = plan.bits
@@ -956,7 +991,7 @@ private impl Writer
         {
             let predictor = firstEstimate <= secondEstimate ? 1_u32 : 2
             let residuals = predictor == 1 ? firstResiduals : secondResiduals
-            let sumByPart = ref sums.partitionSums[predictor - 1, 0]
+            let sumByPart = sums.partitionSums[predictor - 1][to]
             if bestBits == verbatimBits or minimumPartitionCost(sumByPart, count, predictor, availableOrder, header + depth * predictor) < bestBits
             {
                 let plan = planRicePartitions(residuals, sumByPart, count, predictor, availableOrder, bestBits, header + depth * predictor)
@@ -1010,11 +1045,17 @@ private impl Writer
                 if not (.bufferedBits & 7)
                 {
                     .alignByte()
-                    let output = cast([*] u16, .frame.emplaceAddress(count * 2))
+                    let start = .frame.count
+                    #[Swag.Trusted("The loop below writes a pair of bytes for each sample, which are all the bytes")]
+                    {
+                        discard .frame.emplaceSlice(count * 2)
+                    }
+
+                    let output = .frame.toSlice()[start until]
                     for index in count
                     {
                         let sample = cast #bit(u16, samples[cast(u64, index) * stride])
-                        output[index] = Math.nativeToBigEndian(sample)
+                        Slice.storeAt(output, index * 2, Math.nativeToBigEndian(sample))
                     }
                 }
                 else
@@ -1057,28 +1098,25 @@ private impl Writer
 
     // Fold both fixed predictors together. Mono and stereo use contiguous loads.
     // Other layouts copy one channel into a bounded sample plane first.
-    func fillFixedPairs(input: [*] const s16, channel, stride: u64, count, partitionOrder: u32, first, second: [*] u32)->WriterFixedStats
+    func fillFixedPairs(input: [..] const s16, channel, stride: u64, count, partitionOrder: u32, first, second: [..] u32)->WriterFixedStats
     {
-        var plane: [WriterBlockFrames] s16
-        var inputBase    = input
+        var plane:     [WriterBlockFrames] s16
+        var inputBase: [..] const s16 = input
         var inputStride  = stride
         var inputChannel = channel
         if stride > 2
         {
-            var cursor  = input + channel
-            let compact = cast([*] s16, ref plane[0])
             for frame in count
             {
-                compact[frame] = cursor[0]
-                cursor         += stride
+                plane[frame] = input[channel + frame * stride]
             }
 
-            inputBase    = cast([*] const s16, compact)
+            inputBase    = plane
             inputStride  = 1
             inputChannel = 0
         }
 
-        let source = inputBase + inputChannel
+        let source = inputBase[inputChannel to]
 
         // The second predictor starts after the same first difference as the first.
         let initial = cast(s32, source[inputStride]) - cast(s32, source[0])
@@ -1095,12 +1133,12 @@ private impl Writer
             var totals2 = Math.Simd.splat(0_u32)
             while end - frame >= 8
             {
-                let samples = inputBase + cast(u64, frame) * inputStride
-                var current = Math.Simd.load(samples)
+                let at      = cast(u64, frame) * inputStride
+                var current = Slice.loadAt!{Math.Simd.S16x8}(inputBase, at)
                 if inputStride == 2
                 {
                     let lower  = cast #bit(Math.Simd.U16x8, current)
-                    let upper  = cast #bit(Math.Simd.U16x8, Math.Simd.load(samples + 8))
+                    let upper  = cast #bit(Math.Simd.U16x8, Slice.loadAt!{Math.Simd.S16x8}(inputBase, at + 8))
                     let column = inputChannel ? Math.Simd.deinterleaveOdd(lower, upper) : Math.Simd.deinterleaveEven(lower, upper)
                     current = cast #bit(Math.Simd.S16x8, column)
                 }
@@ -1114,10 +1152,10 @@ private impl Writer
                 let foldedHigh1 = foldDeltaVector(high1)
                 let foldedLow2  = foldDeltaVector(low2)
                 let foldedHigh2 = foldDeltaVector(high2)
-                Math.Simd.store(first + frame - 1, foldedLow1)
-                Math.Simd.store(first + frame + 3, foldedHigh1)
-                Math.Simd.store(second + frame - 2, foldedLow2)
-                Math.Simd.store(second + frame + 2, foldedHigh2)
+                Slice.storeAt(first, frame - 1, foldedLow1)
+                Slice.storeAt(first, frame + 3, foldedHigh1)
+                Slice.storeAt(second, frame - 2, foldedLow2)
+                Slice.storeAt(second, frame + 2, foldedHigh2)
                 totals1 += foldedLow1 + foldedHigh1
                 totals2 += foldedLow2 + foldedHigh2
                 last    = current
@@ -1189,11 +1227,10 @@ private impl Writer
         var sums1 = Math.Simd.splat(0_u32)
         var sums2 = Math.Simd.splat(0_u32)
         let bound = count & ~3_u32
-        let data  = residuals.buffer
         var index = 0_u32
         while index < bound
         {
-            let quotient = Math.Simd.load(data + index) >> first
+            let quotient = Slice.loadAt!{Math.Simd.U32x4}(residuals, index) >> first
             sums0 += quotient
             sums1 += quotient >> 1
             sums2 += quotient >> 2
@@ -1252,7 +1289,7 @@ private impl Writer
     }
 
     // A lower bound allows a measured higher-order plan to skip the standard partition scan.
-    func minimumPartitionCost(sums: [*] const u32, count, order, partitionOrder: u32, overhead: u64)->u64
+    func minimumPartitionCost(sums: [..] const u32, count, order, partitionOrder: u32, overhead: u64)->u64
     {
         let size = count >> partitionOrder
         var bits = overhead
@@ -1265,7 +1302,7 @@ private impl Writer
     }
 
     // The estimated size only decides which partitioned predictor to measure.
-    func estimatePartitions(sums: [*] const u32, count, order, partitionOrder: u32, overhead: u64)->u64
+    func estimatePartitions(sums: [..] const u32, count, order, partitionOrder: u32, overhead: u64)->u64
     {
         let size = count >> partitionOrder
         var bits = overhead
@@ -1281,7 +1318,7 @@ private impl Writer
         return bits
     }
 
-    func planRicePartitions(residuals: [..] const u32, sums: [*] const u32, count, order, partitionOrder: u32, limit, overhead: u64)->WriterRicePlan
+    func planRicePartitions(residuals: [..] const u32, sums: [..] const u32, count, order, partitionOrder: u32, limit, overhead: u64)->WriterRicePlan
     {
         var plan: WriterRicePlan
         plan.bits = overhead
@@ -1362,10 +1399,9 @@ private impl Writer
     }
 
     // Third and fourth differences are the first and second differences of order two.
-    func fillHigherOrder!{Order: u32}(second: [..] const u32, count, partitionOrder: u32, target: [*] u32)->[WriterMaxPartitions] u32
+    func fillHigherOrder!{Order: u32}(second: [..] const u32, count, partitionOrder: u32, target: [..] u32)->[WriterMaxPartitions] u32
     {
         let size  = count >> partitionOrder
-        let input = second.buffer
         var sums: [WriterMaxPartitions] u32
         var start = 0_u32
         for part in 1_u32 << partitionOrder
@@ -1378,7 +1414,7 @@ private impl Writer
             var history    = cast(Math.Simd.S32x4, [olderValue, olderValue, olderValue, newerValue])
             while end - start >= 4
             {
-                let current    = unfoldDeltaVector(Math.Simd.load(input + start + EarlierSamples))
+                let current    = unfoldDeltaVector(Slice.loadAt!{Math.Simd.U32x4}(second, start + EarlierSamples))
                 let previous   = Swag.vecAlign(history, current, 12)
                 var difference = current - previous
                 #static if Order == 4
@@ -1388,7 +1424,7 @@ private impl Writer
 
                 history = current
                 let folded = foldDeltaVector(difference)
-                Math.Simd.store(target + start, folded)
+                Slice.storeAt(target, start, folded)
                 totals += folded
                 start  += 4
             }
@@ -1418,10 +1454,17 @@ private impl Writer
 
     // The exact Rice cost lets us allocate all complete output words once.
     mtd writeRiceRun(residuals: [..] const u32, parameter: u32, encodedBits: u64)
+        where ends .frame
     {
         let wordCount = (encodedBits + .bufferedBits) >> 5
-        let output    = cast([*] u32, .frame.emplaceAddress(cast(u32, (wordCount + 1) * 4)))
-        output[wordCount] = 0
+        let start     = .frame.count
+        #[Swag.Trusted("The words are written in their order, and 'truncate' cuts the one after them")]
+        {
+            discard .frame.emplaceSlice((wordCount + 1) * 4)
+        }
+
+        let output = .frame.toSlice()[start until]
+        Slice.storeAt(output, wordCount * 4, 0_u32)
         let marker     = 1_u64 << parameter
         let mask       = marker - 1
         let suffixBits = 1 + parameter
@@ -1453,13 +1496,13 @@ private impl Writer
                 let room = 32 - buffered
                 if zeros >= room
                 {
-                    output[cursor] = Math.nativeToBigEndian(cast #wrap(u32, queued << room))
-                    cursor         += 1
+                    Slice.storeAt(output, cursor * 4, Math.nativeToBigEndian(cast #wrap(u32, queued << room)))
+                    cursor += 1
                     let remaining = zeros - room
                     let clear     = remaining >> 5
                     if clear
                     {
-                        Memory.clear(output + cursor, cast(u64, clear) * 4)
+                        Slice.clear(output[cursor * 4 until (cursor + clear) * 4])
                         cursor += clear
                     }
 
@@ -1480,8 +1523,8 @@ private impl Writer
             buffered = used & 31
 
             // An incomplete word may be overwritten until it can be counted.
-            output[cursor] = Math.nativeToBigEndian(cast #wrap(u32, queued >> buffered))
-            cursor         += used >> 5
+            Slice.storeAt(output, cursor * 4, Math.nativeToBigEndian(cast #wrap(u32, queued >> buffered)))
+            cursor += used >> 5
         }
 
         Swag.assert(cursor == wordCount)
@@ -1497,7 +1540,7 @@ private impl Writer
     }
 
     // Write pairs of narrow samples with one word reservation for the whole subframe.
-    mtd writeNarrowVerbatim(samples: [*] const s16, count, depth: u32)
+    mtd writeNarrowVerbatim(samples: [..] const s16, count, depth: u32)
     {
         var index = .writeAlignedVerbatim(samples, count, depth)
         if index == count
@@ -1505,9 +1548,15 @@ private impl Writer
             return
         }
 
-        let wordCount  = (.bufferedBits + (count - index) * depth) >> 5
-        let wordOutput = cast([*] u32, .frame.emplaceAddress((wordCount + 1) * 4))
-        wordOutput[wordCount] = 0
+        let wordCount = (.bufferedBits + (count - index) * depth) >> 5
+        let start     = .frame.count
+        #[Swag.Trusted("The words are written in their order, and 'truncate' cuts the one after them")]
+        {
+            discard .frame.emplaceSlice((wordCount + 1) * 4)
+        }
+
+        let wordOutput = .frame.toSlice()[start until]
+        Slice.storeAt(wordOutput, wordCount * 4, 0_u32)
         let width    = depth * 2
         let mask     = (1_u64 << depth) - 1
         var queued   = .bitBuffer
@@ -1520,9 +1569,9 @@ private impl Writer
             queued = (queued << width) | (first << depth) | last
             let used = buffered + width
             buffered = used & 31
-            wordOutput[cursor] = Math.nativeToBigEndian(cast #wrap(u32, queued >> buffered))
-            cursor   += used >> 5
-            index    += 2
+            Slice.storeAt(wordOutput, cursor * 4, Math.nativeToBigEndian(cast #wrap(u32, queued >> buffered)))
+            cursor += used >> 5
+            index  += 2
         }
 
         if index < count
@@ -1531,8 +1580,8 @@ private impl Writer
             queued = (queued << depth) | bits
             let used = buffered + depth
             buffered = used & 31
-            wordOutput[cursor] = Math.nativeToBigEndian(cast #wrap(u32, queued >> buffered))
-            cursor   += used >> 5
+            Slice.storeAt(wordOutput, cursor * 4, Math.nativeToBigEndian(cast #wrap(u32, queued >> buffered)))
+            cursor += used >> 5
         }
 
         Swag.assert(cursor == wordCount)
@@ -1541,7 +1590,7 @@ private impl Writer
         .bufferedBits = buffered
     }
 
-    mtd writeAlignedVerbatim(samples: [*] const s16, count, depth: u32)->u32
+    mtd writeAlignedVerbatim(samples: [..] const s16, count, depth: u32)->u32
     {
         var index = 0_u32
         #static if not Core.BIG_ENDIAN
@@ -1552,11 +1601,18 @@ private impl Writer
                 if groups
                 {
                     .alignByte()
-                    let byteOutput = cast([*] s8, .frame.emplaceAddress(groups * 16))
+                    let start = .frame.count
+                    #[Swag.Trusted("The loop below writes 16 bytes for each group, which are all the bytes")]
+                    {
+                        discard .frame.emplaceSlice(groups * 16)
+                    }
+
+                    let byteOutput = .frame.toSlice()[start until]
                     for group in groups
                     {
-                        let input = samples + group * 16
-                        Math.Simd.store(byteOutput + group * 16, Math.Simd.packSigned(Math.Simd.load(input), Math.Simd.load(input + 8)))
+                        let low  = Slice.loadAt!{Math.Simd.S16x8}(samples, group * 16)
+                        let high = Slice.loadAt!{Math.Simd.S16x8}(samples, group * 16 + 8)
+                        Slice.storeAt(byteOutput, group * 16, Math.Simd.packSigned(low, high))
                     }
 
                     index = groups * 16
@@ -1574,7 +1630,7 @@ private impl Writer
                 if groups and not (.bufferedBits & 7)
                 {
                     .alignByte()
-                    index += .writeVerbatim12Vectors(samples + index, groups)
+                    index += .writeVerbatim12Vectors(samples[index to], groups)
                 }
             }
         }
@@ -1583,20 +1639,26 @@ private impl Writer
     }
 
     // A pair of 12-bit samples occupies three bytes in the bitstream.
-    mtd writeVerbatim12Vectors(samples: [*] const s16, groups: u32)->u32
+    mtd writeVerbatim12Vectors(samples: [..] const s16, groups: u32)->u32
     {
         const FirstWords  = cast(Math.Simd.U16x8, [0xFFFF_u16, 0, 0xFFFF, 0, 0xFFFF, 0, 0xFFFF, 0])
         const LastWords   = cast(Math.Simd.U16x8, [0_u16, 0x0FFF, 0, 0x0FFF, 0, 0x0FFF, 0, 0x0FFF])
         const MainBytes   = cast(Math.Simd.U8x16, [1_u8, 0, 2, 5, 4, 6, 9, 8, 10, 13, 12, 14, 0x80, 0x80, 0x80, 0x80])
         const LastNibbles = cast(Math.Simd.U8x16, [0x80_u8, 3, 0x80, 0x80, 7, 0x80, 0x80, 11, 0x80, 0x80, 15, 0x80, 0x80, 0x80, 0x80, 0x80])
-        let output = .frame.emplaceAddress(groups * 12 + 4)
+        let start = .frame.count
+        #[Swag.Trusted("Each group writes 12 bytes, and 'truncate' cuts the four after them")]
+        {
+            discard .frame.emplaceSlice(groups * 12 + 4)
+        }
+
+        let output = .frame.toSlice()[start until]
         for group in groups
         {
-            let samples16 = cast #bit(Math.Simd.U16x8, Math.Simd.load(samples + group * 8))
+            let samples16 = cast #bit(Math.Simd.U16x8, Slice.loadAt!{Math.Simd.S16x8}(samples, group * 8))
             let words     = ((samples16 & FirstWords) << 4) | (samples16 & LastWords)
             let bytes     = cast #bit(Math.Simd.U8x16, words)
             let packed    = Math.Simd.shuffle(bytes, MainBytes) | Math.Simd.shuffle(bytes, LastNibbles)
-            Math.Simd.store(output + group * 12, packed)
+            Slice.storeAt(output, group * 12, packed)
         }
 
         // The last vector writes four byte slots past its data.
@@ -1606,6 +1668,7 @@ private impl Writer
 
     #[Swag.Inline]
     mtd writeBits(value: u32, count: u32)
+        where ends .frame
     {
         let bits   = cast(u64, value) & ((1_u64 << count) - 1)
         let queued = (.bitBuffer << count) | bits
@@ -1613,9 +1676,11 @@ private impl Writer
         if used >= 32
         {
             used -= 32
-            let word   = Math.nativeToBigEndian(cast #wrap(u32, queued >> used))
-            let output = cast([*] u32, .frame.emplaceAddress(4))
-            output[0] = word
+            let word = Math.nativeToBigEndian(cast #wrap(u32, queued >> used))
+            #[Swag.Trusted("The word covers all the new bytes")]
+            {
+                Slice.storeAt(.frame.emplaceSlice(4), 0, word)
+            }
         }
 
         .bitBuffer    = queued
@@ -1627,7 +1692,13 @@ private impl Writer
         let padding = (8 - (.bufferedBits & 7)) & 7
         let padded  = .bitBuffer << padding
         let bytes   = (.bufferedBits + padding) >> 3
-        let output  = .frame.emplaceAddress(bytes)
+        let start   = .frame.count
+        #[Swag.Trusted("The loop below writes all the new bytes")]
+        {
+            discard .frame.emplaceSlice(bytes)
+        }
+
+        let output = .frame.toSlice()[start until]
         for index in bytes
         {
             output[index] = cast #wrap(u8, padded >> ((bytes - index - 1) * 8))

@@ -393,7 +393,7 @@ private func hasValidChecksum(header: [..] const u8)->bool fail
     var actual: u64
     for block in blocks
     {
-        actual += Math.Simd.sumWide(Math.Simd.loadWide(header.buffer + block * VectorSize))
+        actual += Math.Simd.sumWide(Slice.loadAt!{Math.Simd.U8x32}(header, block * VectorSize))
     }
 
     for byte in header[blocks * VectorSize to]

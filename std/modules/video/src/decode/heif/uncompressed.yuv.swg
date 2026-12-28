@@ -21,7 +21,7 @@ func decodeUncompressedYuv444(input: [..] const u8, raster: *const Layout, tilin
     let layout = ref raster.uncompressed
     let width  = cast(u64, raster.width)
     let source = input.buffer
-    var planes = YuvPlanarView{luma: source, chromaB: source, chromaR: source,
+    var planes = YuvPlanarView{luma: input, chromaB: input, chromaR: input,
                                width: raster.width, height: raster.height, chromaShift: 0,
                                matrix: raster.matrix, studioRange: raster.hasColor and not raster.fullRange}
     let hasAlpha = layout.channels == 4
@@ -31,9 +31,9 @@ func decodeUncompressedYuv444(input: [..] const u8, raster: *const Layout, tilin
     if tiling.planar and layout.columns == 1 and layout.rows == 1
     {
         // A single tile already presents the original three top-down planes, including padding.
-        planes.luma    = source + layout.order[0] * tiling.componentStride
-        planes.chromaB = source + layout.order[1] * tiling.componentStride
-        planes.chromaR = source + layout.order[2] * tiling.componentStride
+        planes.luma    = input[layout.order[0] * tiling.componentStride to]
+        planes.chromaB = input[layout.order[1] * tiling.componentStride to]
+        planes.chromaR = input[layout.order[2] * tiling.componentStride to]
         planes.lumaStride, planes.chromaStride = tiling.lineStride
         if hasAlpha
         {
@@ -60,9 +60,9 @@ func decodeUncompressedYuv444(input: [..] const u8, raster: *const Layout, tilin
             alphaStride = width
         }
 
-        planes.luma    = luma
-        planes.chromaB = cb
-        planes.chromaR = cr
+        planes.luma    = storage[0].toSlice()
+        planes.chromaB = storage[1].toSlice()
+        planes.chromaR = storage[2].toSlice()
         planes.lumaStride, planes.chromaStride = width
         for tileY in cast(u64, layout.rows)
         {

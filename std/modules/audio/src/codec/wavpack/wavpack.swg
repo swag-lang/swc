@@ -3,6 +3,7 @@
 //! Not supported: DSD sound, and the correction file of a hybrid file, without which its sound is the lossy one.
 //! Role: This file owns the decoder state of a block, its prediction, and the PCM16 or Float32 output.
 //
+#global #[Swag.StrictSafety]
 #global namespace WavPack
 #global internal
 
@@ -34,10 +35,9 @@ private struct Codec
     // What the chunks of the block being decoded state.
     flags:        u32
     isMono:       bool
-    words:        WordReader
+    isHybridOld:  bool     // A hybrid block of the first version, which also states its last errors.
     terms:        [16] Term
     termCount:    u32
-    extension:    BitReader     // Bits a sample has beyond those the predictor sees.
     extensionCrc: u32
     hasExtension: bool
     floatFlags:   u32
@@ -97,7 +97,7 @@ private impl Codec
         {
             // The last term comes first.
             let term = ref .terms[.termCount - 1 - index]
-            Memory.clear(term, #sizeof(Term))
+            deref term = {}
             term.lag   = cast(s32, value & 0x1F) - 5
             term.delta = cast(s32, value >> 5)
             if not term.lag or
@@ -130,7 +130,7 @@ private impl Codec
     {
         let channels = .isMono ? 1_u64 : 2
         var offset   = 0_u64
-        if .words.isHybridOld
+        if .isHybridOld
         {
             offset = channels
         }
@@ -164,22 +164,26 @@ private impl Codec
         }
     }
 
-    mtd readChunks(block: *const Block) fail
+    // Reads what the chunks of a block state. `words` then reads its samples, and `extension` the bits that
+    // a sample has beyond those the predictor sees.
+    mtd readChunks(block: *const Block, words: *WordReader, extension: *BitReader) fail
+        where words keeps block
+        where extension keeps block
     {
-        .flags             = block.header.flags
-        .isMono            = block.header.codesOneChannel()
-        .termCount         = 0
-        .hasExtension      = false
-        .floatFlags        = 0
-        .floatShift        = 0
-        .floatMaxExp       = 0
-        .floatNormExp      = 127
-        .lostBits          = 0
-        .lostZeros         = 0
-        .lostOnes          = 0
-        .lostRepeats       = 0
-        .words             = WordReader{flags: .flags, isMono: .isMono}
-        .words.isHybridOld = block.header.version == 0x402 and (.flags & FlagHybrid) != 0
+        .flags        = block.header.flags
+        .isMono       = block.header.codesOneChannel()
+        .termCount    = 0
+        .hasExtension = false
+        .floatFlags   = 0
+        .floatShift   = 0
+        .floatMaxExp  = 0
+        .floatNormExp = 127
+        .lostBits     = 0
+        .lostZeros    = 0
+        .lostOnes     = 0
+        .lostRepeats  = 0
+        .isHybridOld  = block.header.version == 0x402 and (.flags & FlagHybrid) != 0
+        deref words   = WordReader{flags: .flags, isMono: .isMono, isHybridOld: .isHybridOld}
 
         var rest = block.chunks
         var hasBits: bool
@@ -199,10 +203,10 @@ private impl Codec
                 try .readHistory(data)
 
             case ChunkEntropy:
-                try .words.readMedians(data)
+                try words.readMedians(data)
 
             case ChunkHybridProfile:
-                try .words.readProfile(data)
+                try words.readProfile(data)
 
             case ChunkFloatInfo:
                 if data.count != 4
@@ -227,8 +231,8 @@ private impl Codec
                 .lostRepeats = data[3]
 
             case ChunkBitstream:
-                .words.bits = BitReader.open(data)
-                hasBits     = true
+                words.bits = BitReader.open(data)
+                hasBits    = true
 
             case ChunkExtension:
                 if data.count < 4
@@ -236,9 +240,9 @@ private impl Codec
                     fail InvalidFormatError{"WavPack extension bits are truncated"}
                 }
 
-                .extensionCrc = Math.make32(data[3], data[2], data[1], data[0])
-                .extension    = BitReader.open(data[4 until data.count])
-                .hasExtension = true
+                .extensionCrc   = Math.make32(data[3], data[2], data[1], data[0])
+                .hasExtension   = true
+                deref extension = BitReader.open(data[4 until data.count])
             }
         }
 
@@ -254,7 +258,7 @@ private impl Codec
     }
 
     #[Swag.Safety(.Overflow, false)]
-    mtd predictMono(term: *Term, values: [*] s32, count: u64)
+    mtd predictMono(term: *Term, values: [..] s32, count: u64)
     {
         let delta  = term.delta
         var weight = term.weights[0]
@@ -275,7 +279,7 @@ private impl Codec
             return
         }
 
-        let history = cast([*] s32, ref term.history[0, 0])
+        let history = term.history[0][to]
         let lag     = cast(u64, term.lag)
         for index in count
         {
@@ -289,17 +293,17 @@ private impl Codec
     }
 
     #[Swag.Safety(.Overflow, false)]
-    mtd predictStereo(term: *Term, values: [*] s32, count: u64)
+    mtd predictStereo(term: *Term, values: [..] s32, count: u64)
     {
         let delta   = term.delta
         let lag     = term.lag
-        let left    = cast([*] s32, ref term.history[0, 0])
-        let right   = cast([*] s32, ref term.history[1, 0])
+        let left    = term.history[0][to]
+        let right   = term.history[1][to]
         var weightA = term.weights[0]
         var weightB = term.weights[1]
         for index in count
         {
-            let pair      = values + index * 2
+            let pair      = values[index * 2 to]
             let residualA = pair[0]
             let residualB = pair[1]
             if lag > MaxLag
@@ -366,10 +370,9 @@ private impl Codec
 
     // Restores the bits of 32-bit samples that are stored apart. PCM16 has no room for them.
     #[Swag.Safety(.Overflow, false)]
-    mtd restoreLostBits(values: [*] s32, count: u64) fail
+    mtd restoreLostBits(values: [..] s32, count: u64, extension: *BitReader) fail
     {
-        let extension = ref .extension
-        var crc       = 0xFFFF_FFFF_u32
+        var crc = 0xFFFF_FFFF_u32
         for index in count
         {
             var value = (values[index] << .lostBits) | cast #bit(s32, extension.get(.lostBits))
@@ -399,13 +402,13 @@ private impl Codec
 
     // Restores the bits of 32-bit samples that the predictor did not see, and shifts all samples back.
     #[Swag.Safety(.Overflow, false)]
-    mtd finishIntegers(values: [*] s32, count: u64) fail
+    mtd finishIntegers(values: [..] s32, count: u64, extension: *BitReader) fail
     {
         let bits  = 8 * ((.flags & FlagBytesStored) + 1)
         var shift = (.flags >> ShiftPosition) & 31
         if (.flags & FlagInt32) != 0 and .hasExtension and .base.writesFloat32()
         {
-            try .restoreLostBits(values, count)
+            try .restoreLostBits(values, count, extension)
         }
         else if (.flags & FlagInt32) != 0
         {
@@ -442,11 +445,10 @@ private impl Codec
 
     // Turns the samples of a floating-point block into the bits of single-precision numbers.
     #[Swag.Safety(.Overflow, false)]
-    mtd finishFloats(values: [*] s32, count: u64) fail
+    mtd finishFloats(values: [..] s32, count: u64, extension: *BitReader) fail
     {
-        let extension = ref .extension
-        let isWhole   = .hasExtension
-        var crc       = 0xFFFF_FFFF_u32
+        let isWhole = .hasExtension
+        var crc     = 0xFFFF_FFFF_u32
         for index in count
         {
             let stored = values[index] << .floatShift
@@ -535,17 +537,19 @@ private impl Codec
     #[Swag.Safety(.Overflow, false)]
     mtd decodeBlock(block: *const Block, frames: u32) fail
     {
-        try .readChunks(block)
+        var words:     WordReader
+        var extension: BitReader
+        try .readChunks(block, ref words, ref extension)
         let channels = .isMono ? 1_u32 : 2
         let count    = cast(u64, frames) * channels
         .samples.resize(count)
-        let values = .samples.storage()
+        let values = .samples.toSlice()
         for index in count
         {
-            values[index] = .words.next(channels == 2 ? cast(u32, index & 1) : 0)
+            values[index] = words.next(channels == 2 ? cast(u32, index & 1) : 0)
         }
 
-        if .words.isBroken or .words.bits.overrun()
+        if words.isBroken or words.bits.overrun()
         {
             fail InvalidFormatError{"WavPack block ends inside its samples"}
         }
@@ -576,7 +580,7 @@ private impl Codec
             let isJoint = (.flags & FlagJointStereo) != 0
             for index in frames
             {
-                let pair = values + cast(u64, index) * 2
+                let pair = values[cast(u64, index) * 2 to]
                 if isJoint
                 {
                     pair[1] -= pair[0] >> 1
@@ -594,11 +598,11 @@ private impl Codec
 
         if (.flags & FlagFloat) != 0
         {
-            try .finishFloats(values, count)
+            try .finishFloats(values, count, ref extension)
         }
         else
         {
-            try .finishIntegers(values, count)
+            try .finishIntegers(values, count, ref extension)
         }
     }
 
@@ -640,11 +644,13 @@ private impl IPacketCodec for Codec
         .version  = configVersion(config)
     }
 
-    mtd impl reset() {}
+    mtd impl reset()
+        where ends me {}
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
+        where ends .samples
     {
-        let output = cast([*] s16, destination)
+        let output = samplesOf!{s16}(destination)
         let total  = .channels
         var rest   = packet
         var filled: u32
@@ -660,7 +666,7 @@ private impl IPacketCodec for Codec
             if not filled
             {
                 frames = block.header.frames
-                if destinationSize < cast(u64, frames) * total * .base.sampleBytes()
+                if destination.count < cast(u64, frames) * total * .base.sampleBytes()
                 {
                     fail BadParameterError{"WavPack destination buffer is too small"}
                 }
@@ -678,17 +684,17 @@ private impl IPacketCodec for Codec
 
             try .decodeBlock(ref block, frames)
             let coded  = .isMono ? 1_u32 : 2
-            let values = .samples.storage()
+            let values = .samples.toSlice()
 
             // Floating-point files state the exponent of full scale.
             let isScaled   = .floatNormExp != 127 and .floatNormExp > 0 and .floatNormExp < 254
             let normalizer = isScaled ? cast #bit(f32, cast(u32, 254 - .floatNormExp) << 23) : 1.0_f32
             for channel in channels
             {
-                let source = values + (channel < coded ? channel : 0)
+                let source = values[channel < coded ? channel : 0 to]
                 if .base.writesFloat32()
                 {
-                    let precise = cast([*] f32, destination) + filled + channel
+                    let precise = samplesOf!{f32}(destination)[filled + channel to]
                     for frame in cast(u64, frames)
                     {
                         precise[frame * total] = .toFloat32(source[frame * coded], normalizer)
@@ -697,7 +703,7 @@ private impl IPacketCodec for Codec
                     continue
                 }
 
-                let target = output + filled + channel
+                let target = output[filled + channel to]
                 for frame in cast(u64, frames)
                 {
                     target[frame * total] = .toPcm16(source[frame * coded], normalizer)

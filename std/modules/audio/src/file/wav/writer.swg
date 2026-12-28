@@ -3,6 +3,7 @@
 //! Not supported: More than two channels, and compressed samples.
 //! Role: This file writes a sound-only recording without retaining its samples in memory.
 //
+#global #[Swag.StrictSafety]
 #global namespace Wav
 #global export
 
@@ -185,8 +186,8 @@ impl Writer
             if header.riffSize != riffSize
             {
                 var committedSize = Math.nativeToLittleEndian(riffSize)
-                let bytes         = Swag.makeSlice(cast([*] const u8, ref committedSize), header.isLong ? 8 : 4)
-                try file.writeAllAt(header.isLong ? LongSizesOffset : 4, bytes)
+                let bytes         = Slice.asBytes(Slice.ofValue(ref committedSize))
+                try file.writeAllAt(header.isLong ? LongSizesOffset : 4, bytes[until header.isLong ? 8 : 4])
                 try file.flush()
             }
 
@@ -219,7 +220,8 @@ impl Writer
     // continues can lack the room for 64-bit sizes, when another writer made it. Samples past the
     // 4 GiB of its 32-bit sizes are then refused before any is appended.
     mtd addFrames(samples: [..] const s16) fail
-        where ends any ConcatBuffer.firstBucket
+        where ends .sink
+        where ends any ConcatBuffer
     {
         try .validateSamples(samples.count)
         if .sampleBytes == 3
@@ -235,7 +237,7 @@ impl Writer
         }
         else
         {
-            try .sink.write(Swag.makeSlice(cast([*] const u8, samples.buffer), samples.count * #sizeof(s16)))
+            try .sink.write(Slice.asBytes(samples))
         }
 
         .frameCount += samples.count / .channels
@@ -248,7 +250,8 @@ impl Writer
     // a number is silence. A 16-bit file has the nearest value that it can store.
     // The other rules are those of [[Audio.Wav.Writer.addFrames]].
     mtd addFloat32Frames(samples: [..] const f32) fail
-        where ends any ConcatBuffer.firstBucket
+        where ends .sink
+        where ends any ConcatBuffer
     {
         try .validateSamples(samples.count)
         try .writeConverted(samples)
@@ -260,7 +263,8 @@ impl Writer
     // This fills a gap without allocating memory proportional to its duration. A request that
     // exceeds what the sizes of the header can state fails before writing any silence.
     mtd addSilence(count: u64) fail
-        where ends any ConcatBuffer.firstBucket
+        where ends .sink
+        where ends any ConcatBuffer
     {
         if .isEnded
         {
@@ -272,14 +276,13 @@ impl Writer
         let windowFrames  = Math.min(count, ByteSink.WindowSize / bytesPerFrame)
         let windowBytes   = windowFrames * bytesPerFrame
         var zeros: Array!{u8}
-        zeros.reserve(windowBytes)
-        Memory.clear(zeros.storage(), windowBytes)
+        zeros.resize(windowBytes)
 
         var remaining = count
         while remaining
         {
             let frames = Math.min(remaining, windowFrames)
-            try .sink.write(Swag.makeSlice(zeros.storage(), frames * bytesPerFrame))
+            try .sink.write(zeros[until frames * bytesPerFrame])
             .frameCount += frames
             remaining   -= frames
         }
@@ -290,7 +293,8 @@ impl Writer
     // The samples are written before the header that counts them, so an interruption keeps the
     // prefix of the flush before.
     mtd flush() fail
-        where ends any ConcatBuffer.firstBucket
+        where ends .sink
+        where ends any ConcatBuffer
     {
         if .isEnded
         {
@@ -302,7 +306,8 @@ impl Writer
 
     // Finalizes the lengths and closes the file; repeated calls do nothing.
     mtd end() fail
-        where ends any ConcatBuffer.firstBucket
+        where ends .sink
+        where ends any ConcatBuffer
     {
         if .isEnded
         {
@@ -397,8 +402,8 @@ private impl Writer
         {
             // The marker comes last. Until then, the file is a classic one whose sound runs to its end.
             var marker: [16] u8
-            Memory.copy(ref marker[0], "RF64----WAVEds64".buffer, marker.count)
-            Memory.set(ref marker[4], 0xFF, 4)
+            Slice.copy(marker, cast([..] const u8, "RF64----WAVEds64"))
+            Slice.fill(marker[4 until 8], 0xFF_u8)
             try .patchSize(.headerSize - 4, UnknownSize)
             try .sink.patch(0, marker)
             .isLong = true
@@ -409,7 +414,7 @@ private impl Writer
     mtd patchSize!{T}(offset: u64, value: T) fail
     {
         var stored = Math.nativeToLittleEndian(value)
-        try .sink.patch(offset, Swag.makeSlice(cast([*] const u8, ref stored), #sizeof(T)))
+        try .sink.patch(offset, Slice.asBytes(Slice.ofValue(ref stored)))
     }
 
     mtd validateAdditionalFrames(count: u64) fail

@@ -107,7 +107,7 @@ func readFloats!{T}(reader: *Reader, output: [..] T, width, height: u64) fail
     }
 
     var plane: Array!{u8}
-    plane.resizeUninitialized(count)
+    plane.resize(count)
     let bytes = plane.toSlice()
     let words = Slice.asMutableBytes(output)
     var seen  = 0_u32

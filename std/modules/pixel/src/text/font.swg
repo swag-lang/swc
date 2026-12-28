@@ -152,13 +152,13 @@ public struct GlyphCache
 {
     internal
     {
-        late typeFace: *TypeFace          // Typeface borrowed for rasterization and metrics.
-        renderMode:    FontRenderMode     // Concrete atlas representation; never `Auto`.
-        refSize:       u32                // Reference em size in pixels.
-        spread:        u32                // Distance-field range in pixels, or zero for bitmap atlases.
-        forceBold:     bool               // Whether glyph rasterization synthesizes bold weight.
-        forceItalic:   bool               // Whether glyph rasterization synthesizes italic slant.
-        hasKerning:    bool               // Whether the typeface advertises kerning information.
+        late typeFace: *const TypeFace     // Typeface borrowed for rasterization and metrics.
+        renderMode:    FontRenderMode      // Concrete atlas representation; never `Auto`.
+        refSize:       u32                 // Reference em size in pixels.
+        spread:        u32                 // Distance-field range in pixels, or zero for bitmap atlases.
+        forceBold:     bool                // Whether glyph rasterization synthesizes bold weight.
+        forceItalic:   bool                // Whether glyph rasterization synthesizes italic slant.
+        hasKerning:    bool                // Whether the typeface advertises kerning information.
 
         ascent:        f32     // Distance from the baseline to the highest recommended extent.
         descent:       f32     // Signed distance from the baseline to the lowest recommended extent.
@@ -236,7 +236,7 @@ public struct FontCache
         #[Swag.Owns]
         glyphCaches:       Array!{maybe *GlyphCache}     // Glyph storage, one per typeface / reference size / style.
         fonts:             ArrayPtr!{Font}     // Views handed out by this cache.
-        fallbackTypeFaces: Array!{*TypeFace}
+        fallbackTypeFaces: Array!{*const TypeFace}
         useSystemFallback: bool = true
     }
 }
@@ -291,7 +291,7 @@ public impl FontCache
     // let symbols = try Pixel.TypeFace.load("symbols.ttf")
     // cache.setFallbackTypeFaces([symbols], false)
     // ```
-    mtd setFallbackTypeFaces(faces: [..] const (*TypeFace), useSystemFonts = true)
+    mtd setFallbackTypeFaces(faces: [..] const (*const TypeFace), useSystemFonts = true)
         where .fallbackTypeFaces keeps faces
         where ends .fallbackTypeFaces
     {
@@ -328,7 +328,7 @@ public impl FontCache
     }
 
     // Returns the glyph storage for one typeface, style, mode, reference size, and spread, creating it on first use.
-    private mtd acquireGlyphCache(typeFace: *TypeFace, refSize, spread: u32, renderMode: FontRenderMode, forceBold, forceItalic: bool)->*GlyphCache
+    private mtd acquireGlyphCache(typeFace: *const TypeFace, refSize, spread: u32, renderMode: FontRenderMode, forceBold, forceItalic: bool)->*GlyphCache
     {
         for it in .glyphCaches
         {
@@ -354,9 +354,7 @@ public impl FontCache
         cache.forceItalic = forceItalic
         cache.hasKerning  = typeFace.face.hasKerning()
 
-        Sync.scopedLock(ref typeFace.glyphMutex)
-        expect typeFace.face.setPixelSize(0, refSize)
-        let metrics = ref typeFace.face.size.metrics
+        let metrics = expect typeFace.metricsAt(refSize)
         cache.ascent        = metrics.ascender / 64.0
         cache.descent       = metrics.descender / 64.0
         cache.height        = cache.ascent - cache.descent
@@ -382,7 +380,7 @@ public impl FontCache
     // font and may be 'Auto'. Both take part in the identity, so an automatic font and an explicit
     // MSDF font of the same size are two distinct views.
     #[Swag.Trusted("Only the tables of the cache grow, and nothing shows them")]
-    private mtd createView(typeFace: *TypeFace, size, refSize, spread: u32, atlasMode, intent: FontRenderMode, forceBold, forceItalic: bool)->*Font
+    private mtd createView(typeFace: *const TypeFace, size, refSize, spread: u32, atlasMode, intent: FontRenderMode, forceBold, forceItalic: bool)->*Font
     {
         Swag.assert(typeFace != null)
         Swag.assert(size > 0)
@@ -427,7 +425,7 @@ public impl FontCache
     //
     // `mode` selects the rendering technique. `Auto`, the default, adapts between bitmap and MSDF
     // rendering at draw time. The returned view is owned by this cache; never delete it.
-    mtd createFont(typeFace: *TypeFace, size: u32, mode = FontRenderMode.Auto, forceBold = false, forceItalic = false)->*Font
+    mtd createFont(typeFace: *const TypeFace, size: u32, mode = FontRenderMode.Auto, forceBold = false, forceItalic = false)->*Font
     {
         switch mode
         {
@@ -518,7 +516,7 @@ public impl Font
             return found.value
         }
 
-        var face: maybe *TypeFace
+        var face: maybe *const TypeFace
         for candidate in .owner.fallbackTypeFaces
         {
             if candidate.face.hasChar(c)
@@ -543,7 +541,7 @@ public impl Font
         return resolved
     }
 
-    internal mtd withTypeFace(face: *TypeFace)->*Font
+    internal mtd withTypeFace(face: *const TypeFace)->*Font
     {
         let bold   = .cache.typeFace.isBold() or .cache.typeFace.forceBold or .forceBold
         let italic = .cache.typeFace.isItalic() or .cache.typeFace.forceItalic or .forceItalic
@@ -573,11 +571,8 @@ public impl Font
             return cast(*const GlyphDesc, entry.value).advanceX
         }
 
-        let typeFace = cache.typeFace
-        Sync.scopedLock(ref typeFace.glyphMutex)
-        try typeFace.face.setPixelSize(0, cache.refSize)
-        try typeFace.face.loadGlyph(glyphIndex)
-        return typeFace.face.glyph.advance.x / 64.0
+        let advance = try cache.typeFace.measureAdvance(glyphIndex, cache.refSize)
+        return advance.x / 64.0
     }
 
     // Returns a rune's glyph index in this typeface alone, or zero when absent.
@@ -591,19 +586,18 @@ public impl Font
     //
     // A CFF or Type 1 program keys its outlines by name, which is how a document format
     // addresses them; a TrueType face names none and always answers zero.
-    mtd glyphIndexByName(name: string)->u32 => .cache.typeFace.face.glyphIndexByName(name)
+    mtd glyphIndexByName(name: string)->u32 => .cache.typeFace.glyphIndexByName(name)
 
     // Returns the glyph index the typeface's own built-in encoding places at one code.
     //
     // This is the encoding the font program declares, not a Unicode map. Zero is returned
     // for a typeface that declares none, and for an unused code.
-    mtd glyphIndexByCode(code: u32)->u32 => .cache.typeFace.face.glyphIndexByCode(code)
+    mtd glyphIndexByCode(code: u32)->u32 => .cache.typeFace.glyphIndexByCode(code)
 
     // Returns the glyph index a character identifier selects in a CID-keyed typeface.
     //
     // Zero is returned for any typeface that is not CID-keyed.
-    mtd glyphIndexByCid(cid: u32)->u32
-        where ends any Face.size => .cache.typeFace.face.glyphIndexByCid(cid)
+    mtd glyphIndexByCid(cid: u32)->u32 => .cache.typeFace.glyphIndexByCid(cid)
 
     // Returns the horizontal kerning between two glyph indices, in pixels at the drawing size.
     //
@@ -681,10 +675,7 @@ impl GlyphCache
         }
 
         // 'kern' is scaled to the current pixel size, so query it at the reference size.
-        Sync.scopedLock(ref .typeFace.glyphMutex)
-        expect .typeFace.face.setPixelSize(0, .refSize)
-        let kv = .typeFace.face.getKerning(leftIndex, rightIndex)
-        let px = kv.x / 64.0
+        let px = (expect .typeFace.kerningAt(leftIndex, rightIndex, .refSize)) / 64.0
         .kernRef.add(key, px)
         return px
     }
@@ -692,31 +683,26 @@ impl GlyphCache
     // Returns the descriptor of a rune, rendered at the reference size on first use.
     mtd getGlyphDesc(c: rune)->*const GlyphDesc => .getGlyphDescByIndex(.typeFace.face.glyphIndex(c))
 
-    // Rasterizes a typeface glyph into the face bitmap using this cache's mode.
+    // Renders a glyph of the typeface in the mode of this cache.
     //
     // A bitmap glyph is rasterized with its pen `subpixel` / `SubpixelPositions` of a pixel
     // right of the origin; an MSDF glyph is size independent and ignores it.
     //
-    // This is a low-level cache operation; [[Pixel.GlyphCache.getGlyphDescByIndex]]
-    // normally invokes it automatically when a descriptor is first requested.
-    mtd renderGlyphBitmap(glyphIndex: u32, subpixel: u32 = 0) fail
+    // A glyph that cannot be rendered has no ink, and keeps its advance.
+    private mtd const renderInk(glyphIndex, subpixel: u32)->GlyphInk
+        where waits
     {
-        Sync.scopedLock(ref .typeFace.glyphMutex)
-        try .renderGlyphBitmapLocked(glyphIndex, subpixel)
-    }
-
-    private mtd renderGlyphBitmapLocked(glyphIndex, subpixel: u32) fail
-    {
-        switch .renderMode
+        if .renderMode.isDistanceField()
         {
-        case .Msdf:
-            discard try .typeFace.renderGlyphMsdfByIndexLocked(glyphIndex, .refSize, .spread, .forceBold, .forceItalic)
-
-        default:
-            let penOffsetX = cast(f32, subpixel % SubpixelPositions) / cast(f32, SubpixelPositions)
-            discard try .typeFace.renderGlyphByIndexLocked(glyphIndex, .refSize, .forceBold, .forceItalic, penOffsetX)
+            return catch .typeFace.takeField(glyphIndex, .refSize, .spread, .forceBold, .forceItalic) orelse {advance: .advanceOf(glyphIndex)}
         }
+
+        let penOffsetX = cast(f32, subpixel % SubpixelPositions) / cast(f32, SubpixelPositions)
+        return catch .typeFace.takeInk(glyphIndex, .refSize, .forceBold, .forceItalic, penOffsetX) orelse {advance: .advanceOf(glyphIndex)}
     }
+
+    // Returns the movement of the pen after a glyph, which is nothing when its outline cannot be read.
+    private mtd const advanceOf(glyphIndex: u32)->TrueType.Vector => catch .typeFace.measureAdvance(glyphIndex, .refSize) orelse {}
 
     // Returns the descriptor of a glyph index, rendered at the reference size on first use.
     //
@@ -744,9 +730,8 @@ impl GlyphCache
         let entry = .glyphRef.tryFind(desc.glyphIndex)
         if entry
         {
-            Sync.scopedLock(ref .typeFace.glyphMutex)
-            discard catch .renderGlyphBitmapLocked(desc.glyphIndex, 0)
-            .storeBitmapLocked(entry.value)
+            let ink = .renderInk(desc.glyphIndex, 0)
+            .storeBitmap(entry.value, ref ink.bitmap)
         }
     }
 
@@ -765,57 +750,55 @@ impl GlyphCache
             return cast(*const GlyphDesc, entry.value)
         }
 
-        // Separate renderer caches share one mutable face. Keep its slot stable through
-        // rasterization, the atlas copy and the metrics read; a render-only lock is too short.
-        Sync.scopedLock(ref .typeFace.glyphMutex)
-        let glyph = ref .typeFace.face.glyph
-        let refr  = Memory.new!{GlyphDesc}()
+        let refr = Memory.new!{GlyphDesc}()
         .glyphRef.add(key, refr)
         refr.cache      = me
         refr.glyphIndex = glyphIndex
+        var advance: TrueType.Vector
         if .renderMode.isDistanceField()
         {
-            let field = catch .typeFace.measureGlyphMsdfByIndexLocked(glyphIndex, .refSize, .spread, .forceBold, .forceItalic) orelse {0, 0, 0, 0}
+            let field = catch .typeFace.measureField(glyphIndex, .refSize, .spread, .forceBold, .forceItalic) orelse {0, 0, 0, 0, .advanceOf(glyphIndex)}
             refr.width  = field.width
             refr.height = field.rows
             refr.shiftX = field.left
             refr.shiftY = field.top
+            advance     = field.advance
         }
         else
         {
-            discard catch .renderGlyphBitmapLocked(glyphIndex, position)
-            refr.width  = glyph.bitmap.width
-            refr.height = glyph.bitmap.rows
-            refr.shiftX = glyph.bitmapLeft
-            refr.shiftY = glyph.bitmapTop
-            .storeBitmapLocked(refr)
+            let ink = .renderInk(glyphIndex, position)
+            refr.width  = ink.bitmap.width
+            refr.height = ink.bitmap.rows
+            refr.shiftX = ink.left
+            refr.shiftY = ink.top
+            advance     = ink.advance
+            .storeBitmap(refr, ref ink.bitmap)
         }
 
-        refr.advanceX = glyph.advance.x / 64.0
-        refr.advanceY = glyph.advance.y / 64.0
+        refr.advanceX = advance.x / 64.0
+        refr.advanceY = advance.y / 64.0
         return refr
     }
 
-    // Copies the bitmap the typeface has just rendered into the atlas, and tells `refr` where it is.
-    private mtd storeBitmapLocked(refr: *GlyphDesc)
+    // Copies the bitmap of a glyph into the atlas, and tells `refr` where it is.
+    private mtd storeBitmap(refr: *GlyphDesc, bitmap: *const Bitmap)
     {
-        let bpp    = .renderMode.bytesPerPixel()
-        let bmpRef = ref .typeFace.face.glyph.bitmap
-        if bmpRef.width == 0 or bmpRef.rows == 0
+        let bpp = .renderMode.bytesPerPixel()
+        if bitmap.width == 0 or bitmap.rows == 0
         {
             return
         }
 
         // Glyph width in bytes (atlas columns are measured in bytes, rows in pixels)
-        let rowBytes = bmpRef.width * bpp
+        let rowBytes = bitmap.width * bpp
 
         // A distance-field atlas is mipmapped, and each level of its chain averages blocks of
         // texels. A glyph that starts on a block boundary and fills whole blocks reads the same
         // whatever was packed beside it, so a text renders alike whichever texts came first. The
         // cell is the spread every glyph keeps as its margin, and the chain stops at that size.
         let cell      = .renderMode.isDistanceField() ? RefEmSpread : 1_u32
-        let cellBytes = ((bmpRef.width + cell - 1) / cell) * cell * bpp
-        let cellRows  = cast(s32, ((bmpRef.rows + cell - 1) / cell) * cell)
+        let cellBytes = ((bitmap.width + cell - 1) / cell) * cell * bpp
+        let cellRows  = cast(s32, ((bitmap.rows + cell - 1) / cell) * cell)
 
         // A sample at the border of a glyph also reads the texels beyond it. The channels of a
         // distance field disagree far from the ink, and blending those of two glyphs raises the
@@ -850,7 +833,7 @@ impl GlyphCache
         {
             var newAtlas: GlyphAtlas
             newAtlas.bytesPerPixel = bpp
-            let atlasSide = Math.roundUpToPowerOf2(Math.max(.refSize * 4, Math.max(bmpRef.width, bmpRef.rows) * 2))
+            let atlasSide = Math.roundUpToPowerOf2(Math.max(.refSize * 4, Math.max(bitmap.width, bitmap.rows) * 2))
             newAtlas.width  = atlasSide * newAtlas.bytesPerPixel
             newAtlas.height = atlasSide
             newAtlas.data.resize(cast(u64, newAtlas.width) * newAtlas.height)
@@ -868,11 +851,11 @@ impl GlyphCache
 
         // Copy the rendered glyph to the atlas datas
         let pixels = ca.data.toSlice()
-        for row in cast(u64, bmpRef.rows)
+        for row in cast(u64, bitmap.rows)
         {
-            let source = row * cast(u64, bmpRef.pitch)
+            let source = row * cast(u64, bitmap.pitch)
             let target = (ca.height - 1 - cast(u64, y) - row) * ca.width + cast(u64, x)
-            Slice.copy(pixels[target until target + rowBytes], bmpRef.buffer[source until source + rowBytes])
+            Slice.copy(pixels[target until target + rowBytes], bitmap.buffer[source until source + rowBytes])
         }
 
         // 'x' and the atlas width are measured in bytes; both numerator and
@@ -886,7 +869,7 @@ impl GlyphCache
 
         refr.atlasIndex = cast(u32, (.atlases.count - 1))
 
-        ca.markDirty(cast(u32, x) / bpp, ca.height - cast(u32, y) - bmpRef.rows, bmpRef.width, bmpRef.rows)
+        ca.markDirty(cast(u32, x) / bpp, ca.height - cast(u32, y) - bitmap.rows, bitmap.width, bitmap.rows)
         .dirty = .dirty or ca.dirty
     }
 }

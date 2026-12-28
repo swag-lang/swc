@@ -47,17 +47,14 @@ impl Decoder
         let chromaB      = planes.cb.toSlice()[0 until chromaRows]
         let chromaR      = planes.cr.toSlice()[0 until chromaRows]
         Swag.require(lumaStride >= cast(u64, width) and chromaStride >= (cast(u64, width) + 1) / 2)
-        #[Swag.Trusted("The slices hold every row of the height, and each stride has room for the width")]
-        {
-            return {
-                luma: luma.buffer,
-                chromaB: chromaB.buffer,
-                chromaR: chromaR.buffer,
-                lumaStride,
-                chromaStride,
-                width,
-                height}
-        }
+        return {
+            luma,
+            chromaB,
+            chromaR,
+            lumaStride,
+            chromaStride,
+            width,
+            height}
     }
 
     // Decodes one VP8 packet in order and updates the decoder's references.

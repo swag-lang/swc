@@ -1,18 +1,20 @@
 using Swag, Core
 
-private func setCompositeTestGlyphs(faceData: *FaceImpl, first, second: [..] const u8)
+private func setCompositeTestGlyphs(face: *Face, first, second: [..] const u8)
 {
-    faceData.face.setGlyphCount(2)
-    faceData.fontData.add(first)
-    faceData.fontData.add(second)
-    let glyfLength = cast(u32, faceData.fontData.count)
-    faceData.tables.add({tag: TAG_GLYF, offset: 0, length: glyfLength})
-    faceData.fontData.resize(cast(u64, glyfLength) + 12)
-    writeBigU32(ref faceData.fontData, cast(u64, glyfLength) + 4, cast(u32, first.count))
-    writeBigU32(ref faceData.fontData, cast(u64, glyfLength) + 8, glyfLength)
-    faceData.tables.add({tag: TAG_LOCA, offset: glyfLength, length: 12})
-    faceData.indexToLocFormat = 1
-    expect buildGlyphLocations(faceData)
+    face.setGlyphCount(2)
+    var bytes: Array!{u8}
+    bytes.add(first)
+    bytes.add(second)
+    let glyfLength = cast(u32, bytes.count)
+    face.tables.add({tag: TAG_GLYF, offset: 0, length: glyfLength})
+    bytes.resize(cast(u64, glyfLength) + 12)
+    writeBigU32(ref bytes, cast(u64, glyfLength) + 4, cast(u32, first.count))
+    writeBigU32(ref bytes, cast(u64, glyfLength) + 8, glyfLength)
+    giveTestBytes(face, bytes.toSlice())
+    face.tables.add({tag: TAG_LOCA, offset: glyfLength, length: 12})
+    face.indexToLocFormat = 1
+    expect buildGlyphLocations(face)
 }
 
 #test
@@ -35,14 +37,14 @@ private func setCompositeTestGlyphs(faceData: *FaceImpl, first, second: [..] con
         0x00, 0x23, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00,
         0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00])
 
-    var faceData: FaceImpl
-    faceData.unitsPerEm = 1000
-    faceData.outlinePoints.add(Vector{x: 6400, y: 0})
-    setCompositeTestGlyphs(ref faceData, firstGlyph.toSlice(), secondGlyph.toSlice())
+    var face: Face
+    face.setHeader(1000, 0, 0, 0, 0)
+    face.work.points.add(Vector{x: 6400, y: 0})
+    setCompositeTestGlyphs(ref face, firstGlyph.toSlice(), secondGlyph.toSlice())
 
-    expect appendCompositeGlyph(ref faceData, nestedComposite.toSlice(), 1000, 1000, 0)
-    Swag.require(faceData.outlinePoints.count == 3)
-    Swag.require(faceData.outlinePoints[2].x == faceData.outlinePoints[1].x)
+    expect appendCompositeGlyph(ref face, nestedComposite.toSlice(), 1000, 1000, 0)
+    Swag.require(face.work.points.count == 3)
+    Swag.require(face.work.points[2].x == face.work.points[1].x)
 }
 
 #test
@@ -63,19 +65,19 @@ private func setCompositeTestGlyphs(faceData: *FaceImpl, first, second: [..] con
         0x00, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00])
 
-    var faceData: FaceImpl
-    faceData.unitsPerEm = 1000
-    setCompositeTestGlyphs(ref faceData, parentGlyph.toSlice(), childGlyph.toSlice())
+    var face: Face
+    face.setHeader(1000, 0, 0, 0, 0)
+    setCompositeTestGlyphs(ref face, parentGlyph.toSlice(), childGlyph.toSlice())
 
     // The second component's parent point index is outside the assembled outline.
-    requireError(try appendCompositeGlyph(ref faceData, compositeGlyph.toSlice(), 16, 16, 0))
+    requireError(try appendCompositeGlyph(ref face, compositeGlyph.toSlice(), 16, 16, 0))
 
     // A valid parent index still fails when the child point index is outside its outline.
-    faceData.outlinePoints.clear()
-    faceData.outlineContours.clear()
+    face.work.points.clear()
+    face.work.contours.clear()
     writeBigU16(ref compositeGlyph, 22, 0)
     writeBigU16(ref compositeGlyph, 24, 1)
-    requireError(try appendCompositeGlyph(ref faceData, compositeGlyph.toSlice(), 16, 16, 0))
+    requireError(try appendCompositeGlyph(ref face, compositeGlyph.toSlice(), 16, 16, 0))
 }
 
 #test
@@ -98,14 +100,14 @@ private func setCompositeTestGlyphs(faceData: *FaceImpl, first, second: [..] con
         0x00, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00])
 
-    var faceData: FaceImpl
-    faceData.unitsPerEm = 1000
-    setCompositeTestGlyphs(ref faceData, parentGlyph.toSlice(), childGlyph.toSlice())
+    var face: Face
+    face.setHeader(1000, 0, 0, 0, 0)
+    setCompositeTestGlyphs(ref face, parentGlyph.toSlice(), childGlyph.toSlice())
 
-    expect appendCompositeGlyph(ref faceData, compositeGlyph.toSlice(), 1000, 1000, 0)
-    Swag.require(faceData.outlinePoints.count == 130)
-    Swag.require(faceData.outlinePoints[129].x == 6400)
-    Swag.require(faceData.outlinePoints[129].y == 0)
+    expect appendCompositeGlyph(ref face, compositeGlyph.toSlice(), 1000, 1000, 0)
+    Swag.require(face.work.points.count == 130)
+    Swag.require(face.work.points[129].x == 6400)
+    Swag.require(face.work.points[129].y == 0)
 
     // The byte form carries the same unsigned point number in one byte.
     var byteComposite: Array!{u8}
@@ -113,12 +115,12 @@ private func setCompositeTestGlyphs(faceData: *FaceImpl, first, second: [..] con
         0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x22, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x01, 0x80, 0x00])
-    faceData.outlinePoints.clear()
+    face.work.points.clear()
 
-    expect appendCompositeGlyph(ref faceData, byteComposite.toSlice(), 1000, 1000, 0)
-    Swag.require(faceData.outlinePoints.count == 130)
-    Swag.require(faceData.outlinePoints[129].x == 6400)
-    Swag.require(faceData.outlinePoints[129].y == 0)
+    expect appendCompositeGlyph(ref face, byteComposite.toSlice(), 1000, 1000, 0)
+    Swag.require(face.work.points.count == 130)
+    Swag.require(face.work.points[129].x == 6400)
+    Swag.require(face.work.points[129].y == 0)
 }
 
 #test
@@ -130,9 +132,8 @@ private func setCompositeTestGlyphs(faceData: *FaceImpl, first, second: [..] con
     let glyphIndex = face.glyphIndex(0x00E9)
     Swag.require(glyphIndex > 0)
 
-    let faceData     = getFaceData(face)
-    let glyf         = expect getTableSlice(faceData, TAG_GLYF, .InvalidReference)
-    let range        = faceData.glyphByteRange(glyphIndex)
+    let glyf         = expect getTableSlice(face, TAG_GLYF, .InvalidReference)
+    let range        = face.glyphByteRange(glyphIndex)
     let glyphData    = expect getSlice(glyf, range.start, range.stop - range.start)
     let contourCount = expect readS16(glyphData, 0)
     Swag.require(contourCount < 0)
@@ -156,12 +157,12 @@ private func setCompositeTestGlyphs(faceData: *FaceImpl, first, second: [..] con
     const Composite: [18] u8 = [
         0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x03, 0x00, 0x00, 0xFF, 0xFC, 0x00, 0x05]
-    var faceData: FaceImpl
-    faceData.unitsPerEm = 1000
-    setCompositeTestGlyphs(ref faceData, Simple, [])
-    expect appendCompositeGlyph(ref faceData, Composite, 1000, 500, 0)
-    Swag.require(faceData.outlinePoints.count == 3)
-    Swag.require(faceData.outlinePoints[0].x == -192 and faceData.outlinePoints[0].y == 224)
-    Swag.require(faceData.outlinePoints[1].x == -320 and faceData.outlinePoints[1].y == 352)
-    Swag.require(faceData.outlinePoints[2].x == -128 and faceData.outlinePoints[2].y == 256)
+    var face: Face
+    face.setHeader(1000, 0, 0, 0, 0)
+    setCompositeTestGlyphs(ref face, Simple, [])
+    expect appendCompositeGlyph(ref face, Composite, 1000, 500, 0)
+    Swag.require(face.work.points.count == 3)
+    Swag.require(face.work.points[0].x == -192 and face.work.points[0].y == 224)
+    Swag.require(face.work.points[1].x == -320 and face.work.points[1].y == 352)
+    Swag.require(face.work.points[2].x == -128 and face.work.points[2].y == 256)
 }

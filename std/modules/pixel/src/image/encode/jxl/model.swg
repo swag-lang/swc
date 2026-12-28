@@ -101,8 +101,8 @@ func sampleRuns!{T}(image: *const Image, channels: u32, statistics: *[4] SampleR
     let blue    = 2 - red
     let step    = Math.clamp(height / 32, 1_u32, 16_u32)
     var rows: [2] Array!{T}
-    rows[0].resizeUninitialized(cast(u64, width) * channels)
-    rows[1].resizeUninitialized(cast(u64, width) * channels)
+    rows[0].resize(cast(u64, width) * channels)
+    rows[1].resize(cast(u64, width) * channels)
     var y: u32
     while y < height
     {

@@ -1,3 +1,6 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+#global #[Swag.LevelOrder("FontSource", "FontPart")]
+
 using Core, Swag
 
 // One directory record from the original bytes of a TrueType or OpenType SFNT face.
@@ -14,70 +17,38 @@ public struct SfntTableRecord
 
 private struct CMapCacheEntry
 {
-    bytes:      [..] const u8
+    range:      FontRange
     glyphCount: u32
     selection:  CMapSelection
 }
 
-private struct PostNamesCacheEntry
-{
-    late table: [..] const u8
-    glyphCount: u32
-    late names: *GlyphNames
-}
-
 private struct GlyphLocationCacheEntry
 {
-    late bytes: [..] const u8
+    range:      FontRange
     longFormat: bool
     end:        u64
 }
 
-private func sameBytes(a, b: [..] const u8)->bool => a.buffer == b.buffer and a.count == b.count
-
 private struct FontSourceStorage
 {
-    late allocator:  IAllocator
-    bytes:           Array!{u8}
-    woffSfnt:        Array!{u8}
-    type1Program:    maybe *Type1Font
-    cffPrograms:     Array!{*CffFont}
-    programTables:   maybe *ProgramTables
-    cmapSelections:  Array!{CMapCacheEntry}
-    verticalMetrics: Array!{*VerticalMetricTable}
-    postNames:       Array!{PostNamesCacheEntry}
-    glyphLocations:  Array!{GlyphLocationCacheEntry}
-    parseMutex:      Swag.Mutex
-}
+    late allocator: IAllocator
+    bytes: SharedBytes
 
-impl FontSourceStorage
-{
-    mtd opDrop()
+    #[Swag.Level("FontSource")]
+    lock: Swag.Mutex
+
+    // What the faces share, made when the first one asks for it.
+
+    #[Swag.GuardedBy("lock")]
     {
-        if let program = .type1Program
-        {
-            Memory.delete(program, .allocator)
-        }
-
-        for program in .cffPrograms
-        {
-            Memory.delete(program, .allocator)
-        }
-
-        if let tables = .programTables
-        {
-            Memory.delete(tables, .allocator)
-        }
-
-        for table in .verticalMetrics
-        {
-            Memory.delete(table, .allocator)
-        }
-
-        for entry in .postNames
-        {
-            Memory.delete(entry.names, .allocator)
-        }
+        woffSfnt:        SharedBytes
+        type1Program:    Shared!{Type1Font}
+        cffPrograms:     Array!{Shared!{CffFont}}
+        programTables:   Shared!{ProgramTables}
+        cmapSelections:  Array!{CMapCacheEntry}
+        verticalMetrics: Array!{Shared!{VerticalMetricTable}}
+        postNames:       Array!{Shared!{GlyphNames}}
+        glyphLocations:  Array!{GlyphLocationCacheEntry}
     }
 }
 
@@ -95,23 +66,31 @@ public struct FontSource
 
 impl FontSource
 {
-    // Face views use the reconstructed sfnt once prepareBytes has published it.
-    mtd const faceBytes()->[..] const u8
+    private mtd const shared()->*FontSourceStorage
+        where result from me => unwrap .storage.getMutable()
+
+    // Face tables use the reconstructed sfnt once prepareBytes has published it.
+    mtd const faceBytes()->SharedBytes
+        where locks FontSource
     {
-        if let storage = .storage.getMutable()
+        let storage = .storage.getMutable()
+        if not storage
         {
-            return storage.woffSfnt.count ? storage.woffSfnt.toSlice() : storage.bytes.toSlice()
+            return {}
         }
 
-        return ""
+        Sync.scopedLock(ref storage.lock)
+        return storage.woffSfnt.toSlice().count ? storage.woffSfnt : storage.bytes
     }
 
-    private mtd const prepareBytes(faceIndex: u32)->[..] const u8 fail
+    private mtd prepareBytes(faceIndex: u32)->SharedBytes fail
+        where waits
     {
         let input = .bytes()
         if peekU32(input, 0) != TAG_WOFF
         {
-            return input
+            let storage = .storage.get()
+            return storage ? storage.bytes : {}
         }
 
         if faceIndex
@@ -119,215 +98,185 @@ impl FontSource
             try fault(.FaceIndex)
         }
 
-        let storage = unwrap .storage.getMutable()
-        Sync.scopedLock(ref storage.parseMutex)
-        if not storage.woffSfnt.count
+        scope
         {
-            Memory.withAllocator(storage.allocator)
+            let ready = .faceBytes()
+            if ready.toSlice().buffer != input.buffer
             {
-                storage.woffSfnt = try inflateWoff(input)
+                return ready
             }
         }
 
-        return storage.woffSfnt.toSlice()
-    }
-
-    mtd const cachedType1(bytes: [..] const u8)->maybe *const Type1Font fail
-    {
-        let storage = .storage.getMutable()
-        if not storage
-        {
-            return null
-        }
-
-        Sync.scopedLock(ref storage.parseMutex)
-        if let program = storage.type1Program
-        {
-            return program
-        }
-
+        // Two faces that open together can both do it, and the first one that ends gives its bytes to all.
+        let storage = .shared()
+        var sfnt: Array!{u8}
         Memory.withAllocator(storage.allocator)
         {
-            var parsed  = try parseType1Font(bytes)
-            let program = Memory.new!{Type1Font}(storage.allocator)
-            deref program        = #move parsed
-            storage.type1Program = program
+            sfnt = try inflateWoff(input)
+        }
+
+        Sync.scopedLock(ref storage.lock)
+        if not storage.woffSfnt.toSlice().count
+        {
+            storage.woffSfnt = SharedBytes.create(#move sfnt)
+        }
+
+        return storage.woffSfnt
+    }
+
+    mtd cachedType1(bytes: [..] const u8)->Shared!{Type1Font} fail
+        where locks FontSource
+        where ends .storage
+    {
+        let storage = .shared()
+        Sync.scopedLock(ref storage.lock)
+        if not storage.type1Program.hasValue()
+        {
+            Memory.withAllocator(storage.allocator)
+            {
+                var parsed = try parseType1Font(bytes)
+                storage.type1Program = Shared!{Type1Font}.create(#move parsed)
+            }
         }
 
         return storage.type1Program
     }
 
     // Different faces of a collection can reference the same CFF byte range.
-    mtd const cachedCff(bytes: [..] const u8, cff2: bool)->maybe *CffFont fail
+    mtd cachedCff(table: FontTable, cff2: bool)->Shared!{CffFont} fail
+        where locks FontSource
+        where ends .storage
     {
-        let storage = .storage.getMutable()
-        if not storage
+        let storage = .shared()
+        Sync.scopedLock(ref storage.lock)
+        for ref program in storage.cffPrograms
         {
-            return null
-        }
-
-        Sync.scopedLock(ref storage.parseMutex)
-        for program in storage.cffPrograms
-        {
-            if sameBytes(program.block, bytes) and program.isCff2 == cff2
+            let font = unwrap program.get()
+            if font.table.range == table.range and font.isCff2 == cff2
             {
-                return program
+                return deref program
             }
         }
 
-        let allocator = storage.allocator
-        let program   = Memory.new!{CffFont}(allocator)
-        defer #fail Memory.delete(program, allocator)
-        Memory.withAllocator(allocator)
+        var result: #returntype
+        Memory.withAllocator(storage.allocator)
         {
-            deref program = try parseCffProgram(bytes, cff2)
+            var parsed = try parseCffProgram(table, cff2)
+            result = Shared!{CffFont}.create(#move parsed)
         }
 
-        storage.cffPrograms.add(program)
-        return program
+        storage.cffPrograms.add(result)
+        return result
     }
 
     // Only a bare program uses these tables. It occupies the entire source.
-    mtd const cachedProgramTables(face: *FaceImpl)->maybe *const ProgramTables fail
+    mtd cachedProgramTables(face: *Face)->Shared!{ProgramTables} fail
+        where locks FontSource
+        where ends .storage
     {
-        let storage = .storage.getMutable()
-        if not storage
+        let storage = .shared()
+        Sync.scopedLock(ref storage.lock)
+        if not storage.programTables.hasValue()
         {
-            return null
+            Memory.withAllocator(storage.allocator)
+            {
+                var tables = ProgramTables{advances: try buildCharstringMetrics(face), cmap: buildSyntheticCMap(face)}
+                storage.programTables = Shared!{ProgramTables}.create(#move tables)
+            }
         }
 
-        Sync.scopedLock(ref storage.parseMutex)
-        if let tables = storage.programTables
-        {
-            return tables
-        }
-
-        let allocator = storage.allocator
-        let tables    = Memory.new!{ProgramTables}(allocator)
-        defer #fail Memory.delete(tables, allocator)
-        tables.advances.setAllocator(allocator)
-        Memory.withAllocator(allocator)
-        {
-            try buildCharstringMetrics(face, ref tables.advances)
-            buildSyntheticCMap(face, ref tables.cmap)
-        }
-
-        storage.programTables = tables
-        return tables
+        return storage.programTables
     }
 
     // A shared table can occur on faces with different glyph bounds.
-    mtd const cachedCMap(bytes: [..] const u8, glyphCount: u32)->CMapSelection fail
-        where result from me or bytes
+    mtd cachedCMap(bytes: [..] const u8, range: FontRange, glyphCount: u32)->CMapSelection fail
+        where locks FontSource
+        where ends .storage
     {
-        let storage = .storage.getMutable()
-        if not storage
+        let storage = .shared()
+        Sync.scopedLock(ref storage.lock)
+        for entry in storage.cmapSelections where entry.range == range and entry.glyphCount == glyphCount
         {
-            return try selectCMap(bytes, glyphCount)
+            return entry.selection
         }
 
-        Sync.scopedLock(ref storage.parseMutex)
-        for entry in storage.cmapSelections
-        {
-            if sameBytes(entry.bytes, bytes) and entry.glyphCount == glyphCount
-            {
-                return entry.selection
-            }
-        }
-
-        let selection = try selectCMap(bytes, glyphCount)
-        storage.cmapSelections.add({bytes: bytes, glyphCount: glyphCount, selection: selection})
+        let selection = try selectCMap(range.of(bytes), glyphCount)
+        storage.cmapSelections.add({range: range, glyphCount: glyphCount, selection: selection})
         return selection
     }
 
-    mtd const cachedVerticalMetrics(bytes: [..] const u8, glyphCount, longMetricCount: u32)->maybe *VerticalMetricTable
+    mtd cachedVerticalMetrics(table: FontTable, glyphCount, longMetricCount: u32)->Shared!{VerticalMetricTable}
+        where locks FontSource
+        where ends .storage
     {
-        let storage = .storage.getMutable()
-        if not storage
+        let storage = .shared()
+        Sync.scopedLock(ref storage.lock)
+        for ref entry in storage.verticalMetrics
         {
-            return null
-        }
-
-        Sync.scopedLock(ref storage.parseMutex)
-        for entry in storage.verticalMetrics
-        {
-            if sameBytes(entry.bytes, bytes) and
-               entry.glyphCount == glyphCount and
-               entry.longCount == longMetricCount
+            let metrics = unwrap entry.get()
+            if metrics.table.range == table.range and
+               metrics.glyphCount == glyphCount and
+               metrics.longCount == longMetricCount
             {
-                return entry
+                return deref entry
             }
         }
 
-        let table = VerticalMetricTable.create(bytes, glyphCount, longMetricCount, storage.allocator)
-        storage.verticalMetrics.add(table)
-        return table
+        var metrics = VerticalMetricTable.create(table, glyphCount, longMetricCount)
+        let result  = Shared!{VerticalMetricTable}.create(#move metrics, storage.allocator)
+        storage.verticalMetrics.add(result)
+        return result
     }
 
-    mtd const cachedPostNames(table: [..] const u8, glyphCount, format: u32)->maybe *GlyphNames fail
+    mtd cachedPostNames(table: FontTable, glyphCount, format: u32)->Shared!{GlyphNames} fail
+        where locks FontSource
+        where ends .storage
     {
-        let storage = .storage.getMutable()
-        if not storage
+        let storage = .shared()
+        Sync.scopedLock(ref storage.lock)
+        for ref entry in storage.postNames
         {
-            return null
-        }
-
-        Sync.scopedLock(ref storage.parseMutex)
-        for entry in storage.postNames
-        {
-            if sameBytes(entry.table, table) and entry.glyphCount == glyphCount
+            let names = unwrap entry.get()
+            if names.table.range == table.range and names.glyphCount == glyphCount
             {
-                return entry.names
+                return deref entry
             }
         }
 
-        let allocator = storage.allocator
-        let names     = Memory.new!{GlyphNames}(allocator)
-        defer #fail Memory.delete(names, allocator)
-        names.entries.setAllocator(allocator)
-        Memory.withAllocator(allocator)
+        var result: #returntype
+        Memory.withAllocator(storage.allocator)
         {
-            try parsePostGlyphNames(names, glyphCount, table, format)
+            var names = try parsePostGlyphNames(table, glyphCount, format)
+            result = Shared!{GlyphNames}.create(#move names)
         }
 
-        storage.postNames.add({table, glyphCount, names})
-        return names
+        storage.postNames.add(result)
+        return result
     }
 
-    mtd const validatedGlyphEnd(bytes: [..] const u8, glyphCount: u32, longFormat: bool)->u64 fail
+    mtd validatedGlyphEnd(bytes: [..] const u8, range: FontRange, glyphCount: u32, longFormat: bool)->u64 fail
+        where locks FontSource
+        where ends .storage
     {
-        let storage = .storage.getMutable()
-        if not storage
+        let storage = .shared()
+        Sync.scopedLock(ref storage.lock)
+
+        // The bounded range and the format identify the glyph count.
+        for entry in storage.glyphLocations where entry.range == range and entry.longFormat == longFormat
         {
-            return try validateGlyphEnd(bytes, glyphCount, longFormat)
+            return entry.end
         }
 
-        Sync.scopedLock(ref storage.parseMutex)
-
-        // The bounded slice size and format identify the glyph count.
-        for entry in storage.glyphLocations
-        {
-            if sameBytes(entry.bytes, bytes) and entry.longFormat == longFormat
-            {
-                return entry.end
-            }
-        }
-
-        let end = try validateGlyphEnd(bytes, glyphCount, longFormat)
-        storage.glyphLocations.add({bytes, longFormat, end})
+        let end = try validateGlyphEnd(range.of(bytes), glyphCount, longFormat)
+        storage.glyphLocations.add({range, longFormat, end})
         return end
     }
 
-    private func takeBytes(bytes: #move Array!{u8}, allocator: IAllocator)->FontSource
+    func takeBytes(bytes: #move Array!{u8}, allocator: IAllocator)->FontSource
     {
         var storage: FontSourceStorage
         storage.allocator = allocator
-        storage.bytes     = #move bytes
-        storage.cffPrograms.setAllocator(allocator)
-        storage.cmapSelections.setAllocator(allocator)
-        storage.verticalMetrics.setAllocator(allocator)
-        storage.postNames.setAllocator(allocator)
-        storage.glyphLocations.setAllocator(allocator)
+        storage.bytes     = SharedBytes.create(#move bytes)
         return {Shared!{FontSourceStorage}.create(#move storage, allocator)}
     }
 }
@@ -340,9 +289,10 @@ public impl FontSource
     // of the file do not affect the snapshot. The supplied allocator, or the allocator active
     // at the start of the call, must remain alive until all source copies and faces are gone.
     func loadFile(fileName: string, allocator: maybe IAllocator = null)->FontSource fail
+        where waits
     {
         let resolvedAllocator = unwrap (allocator orelse Swag.getContext().allocator)
-        var bytes = Array!{u8}{allocator: resolvedAllocator}
+        var bytes: Array!{u8}
         Memory.withAllocator(resolvedAllocator)
         {
             bytes = try readFontSnapshot(fileName)
@@ -358,8 +308,12 @@ public impl FontSource
     func copy(bytes: [..] const u8, allocator: maybe IAllocator = null)->FontSource
     {
         let resolvedAllocator = unwrap (allocator orelse Swag.getContext().allocator)
-        var owned = Array!{u8}{allocator: resolvedAllocator}
-        owned.add(bytes)
+        var owned: Array!{u8}
+        Memory.withAllocator(resolvedAllocator)
+        {
+            owned.add(bytes)
+        }
+
         return takeBytes(#move owned, resolvedAllocator)
     }
 
@@ -368,6 +322,7 @@ public impl FontSource
     // The slice stays valid while this source is alive and retains the same snapshot.
     // A default source answers an empty slice.
     mtd const bytes()->[..] const u8
+        where result from me
     {
         let storage = .storage.get()
         return storage ? storage.bytes.toSlice() : ""
@@ -377,14 +332,26 @@ public impl FontSource
     //
     // The result owns its strings. Index and format checks follow [[TrueType.Face.metadataAt]].
     // For WOFF1, metadata and face loading share one reconstructed sfnt.
-    mtd const metadataAt(faceIndex: u32 = 0)->FaceMetadata fail =>
-        try Face.metadataAt(try .prepareBytes(faceIndex), faceIndex)
+    mtd const metadataAt(faceIndex: u32 = 0)->FaceMetadata fail
+        where waits
+    {
+        // A copy shares the same storage, and can keep what it makes there.
+        var source = deref me
+        let bytes  = try source.prepareBytes(faceIndex)
+        return try Face.metadataAt(bytes.toSlice(), faceIndex)
+    }
 
     // Reads optional identity records for a zero-based face in this snapshot.
     //
     // The result owns its strings. Record selection follows [[TrueType.Face.identityAt]].
-    mtd const identityAt(faceIndex: u32 = 0)->FaceIdentity fail =>
-        try Face.identityAt(try .prepareBytes(faceIndex), faceIndex)
+    mtd const identityAt(faceIndex: u32 = 0)->FaceIdentity fail
+        where waits
+    {
+        // A copy shares the same storage, and can keep what it makes there.
+        var source = deref me
+        let bytes  = try source.prepareBytes(faceIndex)
+        return try Face.identityAt(bytes.toSlice(), faceIndex)
+    }
 
     // Reads the original table directory of a zero-based SFNT or TTC face in source order.
     //
@@ -420,6 +387,13 @@ public impl FontSource
     // reconstruction.
     // A default source or invalid input fails.
     // Destroy the face with [[TrueType.Face.destroy]]. It can outlive this source value.
-    mtd const loadFace(faceIndex: u32 = 0, allocator: maybe IAllocator = null)->*Face fail =>
-        try loadFaceBytes(try .prepareBytes(faceIndex), faceIndex, "", allocator, source: me)
+    mtd const loadFace(faceIndex: u32 = 0, allocator: maybe IAllocator = null)->*Face fail
+        where result from nothing
+        where waits
+    {
+        // A copy shares the same storage, and can keep what it makes there.
+        var source = deref me
+        discard try source.prepareBytes(faceIndex)
+        return try loadFaceBytes("", faceIndex, "", allocator, source: ref source)
+    }
 }

@@ -169,3 +169,27 @@ func gather(values: [..] const u32, indices: Math.Simd.U32x4)->Math.Simd.U32x4
         return cast #bit(Math.Simd.U32x4, Swag.vecGather(cast([*] const s32, used), indices))
     }
 }
+
+// Returns the eight elements of `values` whose indexes are the lanes of `indices`, all of them in range.
+#[Swag.Inline]
+func gather(values: [..] const s32, indices: Math.Simd.U32x8)->Math.Simd.S32x8
+    where never writes
+{
+    let used = values[0 to Swag.vecReduceMax(indices)].buffer
+    #[Swag.Trusted("The slice above ends with the largest index")]
+    {
+        return Swag.vecGather(used, indices)
+    }
+}
+
+// Returns the eight elements of `values` whose indexes are the lanes of `indices`, all of them in range.
+#[Swag.Inline]
+func gather(values: [..] const f32, indices: Math.Simd.U32x8)->Math.Simd.F32x8
+    where never writes
+{
+    let used = values[0 to Swag.vecReduceMax(indices)].buffer
+    #[Swag.Trusted("The slice above ends with the largest index, and any bits make a valid number")]
+    {
+        return cast #bit(Math.Simd.F32x8, Swag.vecGather(cast([*] const s32, used), indices))
+    }
+}

@@ -10,7 +10,7 @@ func decodeDvdPcm(description: u8, packet: [..] const u8)->Array!{s16} fail
     try itf.initialize([description], format.sampleRate, format.channels)
     var result: Array!{s16}
     result.resize(16)
-    let size = try itf.decodePacket(result.storage(), result.count * #sizeof(s16), packet)
+    let size = try itf.decodePacket(Slice.asMutableBytes(result.toSlice()), packet)
     result.resize(size / #sizeof(s16))
     return result
 }

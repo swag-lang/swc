@@ -1,4 +1,6 @@
-using Core.Math
+#global #[Swag.StrictSafety]
+
+using Core, Core.Math
 
 // Advances the polynomial x^0 by a fixed number of bits in GF(2).
 private func checksumPower(bits, degree, polynomial: u32)->u64
@@ -28,18 +30,17 @@ func foldMsbChecksum!{Degree: u32, Polynomial: u32, OggHeader: bool = false}(byt
     const NextGroup    = cast(Simd.U64x2, [#run checksumPower(512, Degree, Polynomial), #run checksumPower(576, Degree, Polynomial)])
 
     #[Swag.Inline]
-    func loadBlock(source: [*] const u8)->Simd.U64x2
-        => cast #bit (Simd.U64x2, Simd.shuffle(Simd.load(source), ReverseBytes))
+    func loadBlock(source: [..] const u8, offset: u64)->Simd.U64x2
+        => cast #bit (Simd.U64x2, Simd.shuffle(Slice.loadAt!{Simd.U8x16}(source, offset), ReverseBytes))
 
     // The high half is 64 degrees above the low half. Each lane's power includes that offset.
     #[Swag.Inline]
     func fold(value, powers, next: Simd.U64x2)->Simd.U64x2
         => Simd.clmulLowLow(value, powers) ^ Simd.clmulHighHigh(value, powers) ^ next
 
-    let source = unwrap bytes.buffer
     let seed   = [0_u64, cast(u64, initial) << (64 - Degree)]
-    var first  = loadBlock(source) ^ Simd.load(cast([*] const u64, ref seed[0]))
-    var second = loadBlock(source + 16)
+    var first  = loadBlock(bytes, 0) ^ cast(Simd.U64x2, seed)
+    var second = loadBlock(bytes, 16)
     #static if OggHeader
     {
         // Ogg's four checksum bytes are at positions six through nine in this block.
@@ -47,17 +48,17 @@ func foldMsbChecksum!{Degree: u32, Polynomial: u32, OggHeader: bool = false}(byt
         second &= cast #bit(Simd.U64x2, ChecksumMask)
     }
 
-    var third  = loadBlock(source + 32)
-    var fourth = loadBlock(source + 48)
+    var third  = loadBlock(bytes, 32)
+    var fourth = loadBlock(bytes, 48)
 
     // Advance four independent accumulators to overlap carry-less multiplication latency.
     var offset = 64_u64
     while offset + 64 <= bytes.count
     {
-        first  = fold(first, NextGroup, loadBlock(source + offset))
-        second = fold(second, NextGroup, loadBlock(source + offset + 16))
-        third  = fold(third, NextGroup, loadBlock(source + offset + 32))
-        fourth = fold(fourth, NextGroup, loadBlock(source + offset + 48))
+        first  = fold(first, NextGroup, loadBlock(bytes, offset))
+        second = fold(second, NextGroup, loadBlock(bytes, offset + 16))
+        third  = fold(third, NextGroup, loadBlock(bytes, offset + 32))
+        fourth = fold(fourth, NextGroup, loadBlock(bytes, offset + 48))
         offset += 64
     }
 
@@ -67,11 +68,11 @@ func foldMsbChecksum!{Degree: u32, Polynomial: u32, OggHeader: bool = false}(byt
     first = fold(first, NextBlock, fourth)
     while offset < bytes.count
     {
-        first  = fold(first, NextBlock, loadBlock(source + offset))
+        first  = fold(first, NextBlock, loadBlock(bytes, offset))
         offset += 16
     }
 
     var block: #returntype
-    Simd.store(cast([*] u8, ref block[0]), Simd.shuffle(cast #bit (Simd.U8x16, first), ReverseBytes))
+    Slice.storeAt(block, 0, Simd.shuffle(cast #bit (Simd.U8x16, first), ReverseBytes))
     return block
 }

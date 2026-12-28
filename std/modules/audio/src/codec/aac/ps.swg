@@ -3,6 +3,7 @@
 //! Not supported: The baseline decoder without phases and 30-column access units.
 //! Role: This file owns the parameter syntax, the hybrid filterbank, the decorrelator and the stereo mix of ISO/IEC 14496-3 clause 8.6.4.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aac
 #global internal
 
@@ -53,7 +54,7 @@ private struct PsLayout
 private var g_PsLayouts: [2] PsLayout
 private var g_PsTrees:   [10] HuffTree
 
-func initializePsTables()
+#init
 {
     g_PsTrees[0].build(PsIidFrequency)
     g_PsTrees[1].build(PsIidTime)
@@ -76,7 +77,7 @@ func initializePsTables()
         .longDelayEnd  = 42
         .firstMirrored = 0
         .endMirrored   = 2
-        Memory.copy(ref .map[0], ref PsBandMap20[0], PsBandMap20.count)
+        Slice.copy(.map[until PsBandMap20.count], PsBandMap20)
 
         // The outer parts of the first band are added in pairs.
         const Targets: [8] u8 = [2, 3, 4, 5, 5, 4, 0, 1]
@@ -102,7 +103,7 @@ func initializePsTables()
         .longDelayEnd  = 62
         .firstMirrored = 9
         .endMirrored   = 12
-        Memory.copy(ref .map[0], ref PsBandMap34[0], PsBandMap34.count)
+        Slice.copy(.map[until PsBandMap34.count], PsBandMap34)
 
         const Parts: [5] u8 = [12, 8, 4, 4, 4]
         var target = 0_u64
@@ -301,20 +302,20 @@ impl PsDecoder
         // The last values hold until the end of the access unit, also under a new header.
         if not iidBands
         {
-            Memory.clear(ref .intensity, #sizeof(.intensity))
-            Memory.clear(ref frame.intensities, #sizeof(frame.intensities))
+            Slice.clear(Slice.asMutableBytes(.intensity))
+            Slice.clear(Slice.asMutableBytes(frame.intensities))
         }
 
         if not iccBands
         {
-            Memory.clear(ref .coherence, #sizeof(.coherence))
-            Memory.clear(ref frame.coherences, #sizeof(frame.coherences))
+            Slice.clear(Slice.asMutableBytes(.coherence))
+            Slice.clear(Slice.asMutableBytes(frame.coherences))
         }
 
         if not frame.hasPhases
         {
-            Memory.clear(ref .phase, #sizeof(.phase))
-            Memory.clear(ref .offset, #sizeof(.offset))
+            Slice.clear(Slice.asMutableBytes(.phase))
+            Slice.clear(Slice.asMutableBytes(.offset))
         }
 
         let last = frame.envelopes
@@ -411,7 +412,7 @@ impl PsDecoder
     {
         if not .hasConfig
         {
-            Memory.copy(right, left, #sizeof(QmfGrid))
+            deref right = deref left
             return
         }
 
@@ -427,8 +428,8 @@ impl PsDecoder
         .split(tables, left, ref signal, slots)
         .decorrelate(tables, ref signal, ref copy, slots, bandEnd)
         .mix(tables, ref signal, ref copy, cast(s32, slots))
-        join(tables, ref signal.re[LongDelay, 0], ref signal.im[LongDelay, 0], left, slots)
-        join(tables, ref copy.re[0, 0], ref copy.im[0, 0], right, slots)
+        join(tables, signal.re[LongDelay to], signal.im[LongDelay to], left, slots)
+        join(tables, copy.re, copy.im, right, slots)
     }
 
     private mtd switchLayout(layout: u64)
@@ -457,15 +458,15 @@ impl PsDecoder
         }
 
         .layout = layout
-        Memory.clear(ref .phases, #sizeof(.phases))
-        Memory.clear(ref .offsets, #sizeof(.offsets))
-        Memory.clear(ref .delayRe, #sizeof(.delayRe))
-        Memory.clear(ref .delayIm, #sizeof(.delayIm))
-        Memory.clear(ref .allpassRe, #sizeof(.allpassRe))
-        Memory.clear(ref .allpassIm, #sizeof(.allpassIm))
-        Memory.clear(ref .peaks, #sizeof(.peaks))
-        Memory.clear(ref .energies, #sizeof(.energies))
-        Memory.clear(ref .excesses, #sizeof(.excesses))
+        Slice.clear(Slice.asMutableBytes(.phases))
+        Slice.clear(Slice.asMutableBytes(.offsets))
+        Slice.clear(Slice.asMutableBytes(.delayRe))
+        Slice.clear(Slice.asMutableBytes(.delayIm))
+        Slice.clear(Slice.asMutableBytes(.allpassRe))
+        Slice.clear(Slice.asMutableBytes(.allpassIm))
+        Slice.clear(Slice.asMutableBytes(.peaks))
+        Slice.clear(Slice.asMutableBytes(.energies))
+        Slice.clear(Slice.asMutableBytes(.excesses))
     }
 
     // Splits the lowest bands further, clause 8.6.4.3.
@@ -474,16 +475,16 @@ impl PsDecoder
         var lineRe, lineIm: [PsSplitBands, 2 * FilterReach + QmfSlots] f32
         for band in PsSplitBands
         {
-            Memory.copy(ref lineRe[band, 0], ref .tailRe[band, 0], FilterReach * #sizeof(f32))
-            Memory.copy(ref lineIm[band, 0], ref .tailIm[band, 0], FilterReach * #sizeof(f32))
+            Slice.copy(lineRe[band][until FilterReach], .tailRe[band][until FilterReach])
+            Slice.copy(lineIm[band][until FilterReach], .tailIm[band][until FilterReach])
             for slot in slots + FilterReach
             {
                 lineRe[band, FilterReach + slot] = input.re[slot, band]
                 lineIm[band, FilterReach + slot] = input.im[slot, band]
             }
 
-            Memory.copy(ref .tailRe[band, 0], ref lineRe[band, slots], FilterReach * #sizeof(f32))
-            Memory.copy(ref .tailIm[band, 0], ref lineIm[band, slots], FilterReach * #sizeof(f32))
+            Slice.copy(.tailRe[band][until FilterReach], lineRe[band][slots until slots + FilterReach])
+            Slice.copy(.tailIm[band][until FilterReach], lineIm[band][slots until slots + FilterReach])
         }
 
         for target in tables.subbands
@@ -495,8 +496,8 @@ impl PsDecoder
                 for tap in FilterTaps
                 {
                     let at       = 4 * group + cast(u64, FilterTaps - 1 - tap)
-                    let inRe     = Simd.load(ref lineRe[source, at])
-                    let inIm     = Simd.load(ref lineIm[source, at])
+                    let inRe     = Slice.loadAt!{Simd.F32x4}(lineRe[source], at)
+                    let inIm     = Slice.loadAt!{Simd.F32x4}(lineIm[source], at)
                     let filterRe = Simd.splat(tables.filterRe[target, tap])
                     let filterIm = Simd.splat(tables.filterIm[target, tap])
                     re += filterRe * inRe - filterIm * inIm
@@ -511,11 +512,12 @@ impl PsDecoder
             }
         }
 
-        let rest = (64 - tables.splitBands) * #sizeof(f32)
+        let first = tables.subbands
+        let end   = first + 64 - tables.splitBands
         for slot in slots
         {
-            Memory.copy(ref output.re[LongDelay + slot, tables.subbands], ref input.re[slot, tables.splitBands], rest)
-            Memory.copy(ref output.im[LongDelay + slot, tables.subbands], ref input.im[slot, tables.splitBands], rest)
+            Slice.copy(output.re[LongDelay + slot][first until end], input.re[slot][tables.splitBands until 64])
+            Slice.copy(output.im[LongDelay + slot][first until end], input.im[slot][tables.splitBands until 64])
         }
     }
 
@@ -545,16 +547,16 @@ impl PsDecoder
             }
         }
 
-        Memory.copy(ref signal.re[0, 0], ref .delayRe[0, 0], #sizeof(.delayRe))
-        Memory.copy(ref signal.im[0, 0], ref .delayIm[0, 0], #sizeof(.delayIm))
-        Memory.copy(ref .delayRe[0, 0], ref signal.re[slots, 0], #sizeof(.delayRe))
-        Memory.copy(ref .delayIm[0, 0], ref signal.im[slots, 0], #sizeof(.delayIm))
+        Slice.copy(signal.re[until LongDelay], .delayRe)
+        Slice.copy(signal.im[until LongDelay], .delayIm)
+        Slice.copy(.delayRe, signal.re[slots until slots + LongDelay])
+        Slice.copy(.delayIm, signal.im[slots until slots + LongDelay])
 
         var lineRe, lineIm: [AllpassStages, MaxAllpassLag + QmfSlots, AllpassWidth] f32
         for stage in AllpassStages
         {
-            Memory.copy(ref lineRe[stage, 0, 0], ref .allpassRe[stage, 0, 0], #sizeof(.allpassRe) / AllpassStages)
-            Memory.copy(ref lineIm[stage, 0, 0], ref .allpassIm[stage, 0, 0], #sizeof(.allpassIm) / AllpassStages)
+            Slice.copy(lineRe[stage][until MaxAllpassLag], .allpassRe[stage])
+            Slice.copy(lineIm[stage][until MaxAllpassLag], .allpassIm[stage])
         }
 
         let allpassGroups = (tables.allpassBands + 3) / 4
@@ -584,32 +586,32 @@ impl PsDecoder
             for group in allpassGroups
             {
                 let at      = 4 * group
-                let inRe    = Simd.load(ref signal.re[row - 2, at])
-                let inIm    = Simd.load(ref signal.im[row - 2, at])
-                let phaseRe = Simd.load(ref tables.phaseRe[at])
-                let phaseIm = Simd.load(ref tables.phaseIm[at])
+                let inRe    = Slice.loadAt!{Simd.F32x4}(signal.re[row - 2], at)
+                let inIm    = Slice.loadAt!{Simd.F32x4}(signal.im[row - 2], at)
+                let phaseRe = Slice.loadAt!{Simd.F32x4}(tables.phaseRe, at)
+                let phaseIm = Slice.loadAt!{Simd.F32x4}(tables.phaseIm, at)
                 var re      = inRe * phaseRe - inIm * phaseIm
                 var im      = inRe * phaseIm + inIm * phaseRe
                 for stage in AllpassStages
                 {
                     let past    = MaxAllpassLag + slot - AllpassLags[stage]
-                    let pastRe  = Simd.load(ref lineRe[stage, past, at])
-                    let pastIm  = Simd.load(ref lineIm[stage, past, at])
-                    let stageRe = Simd.load(ref tables.stageRe[stage, at])
-                    let stageIm = Simd.load(ref tables.stageIm[stage, at])
-                    let gain    = Simd.load(ref tables.stageGain[stage, at])
+                    let pastRe  = Slice.loadAt!{Simd.F32x4}(lineRe[stage, past], at)
+                    let pastIm  = Slice.loadAt!{Simd.F32x4}(lineIm[stage, past], at)
+                    let stageRe = Slice.loadAt!{Simd.F32x4}(tables.stageRe[stage], at)
+                    let stageIm = Slice.loadAt!{Simd.F32x4}(tables.stageIm[stage], at)
+                    let gain    = Slice.loadAt!{Simd.F32x4}(tables.stageGain[stage], at)
                     let turnRe  = pastRe * stageRe - pastIm * stageIm
                     let turnIm  = pastRe * stageIm + pastIm * stageRe
                     let nextRe  = re + gain * turnRe
                     let nextIm  = im + gain * turnIm
-                    Simd.store(ref lineRe[stage, MaxAllpassLag + slot, at], nextRe)
-                    Simd.store(ref lineIm[stage, MaxAllpassLag + slot, at], nextIm)
+                    Slice.storeAt(lineRe[stage, MaxAllpassLag + slot], at, nextRe)
+                    Slice.storeAt(lineIm[stage, MaxAllpassLag + slot], at, nextIm)
                     re = turnRe - gain * nextRe
                     im = turnIm - gain * nextIm
                 }
 
-                Simd.store(ref copy.re[slot, at], re)
-                Simd.store(ref copy.im[slot, at], im)
+                Slice.storeAt(copy.re[slot], at, re)
+                Slice.storeAt(copy.im[slot], at, im)
             }
 
             for band in tables.allpassBands until tables.hybridBands
@@ -628,8 +630,8 @@ impl PsDecoder
 
         for stage in AllpassStages
         {
-            Memory.copy(ref .allpassRe[stage, 0, 0], ref lineRe[stage, slots, 0], #sizeof(.allpassRe) / AllpassStages)
-            Memory.copy(ref .allpassIm[stage, 0, 0], ref lineIm[stage, slots, 0], #sizeof(.allpassIm) / AllpassStages)
+            Slice.copy(.allpassRe[stage], lineRe[stage][slots until slots + MaxAllpassLag])
+            Slice.copy(.allpassIm[stage], lineIm[stage][slots until slots + MaxAllpassLag])
         }
     }
 
@@ -669,20 +671,20 @@ impl PsDecoder
                     var gainRe, gainIm: [4] Simd.F32x4
                     for part in 4
                     {
-                        gainRe[part] = Simd.load(ref re[part, at]) + Simd.load(ref stepRe[part, at])
-                        gainIm[part] = Simd.load(ref im[part, at]) + Simd.load(ref stepIm[part, at])
-                        Simd.store(ref re[part, at], gainRe[part])
-                        Simd.store(ref im[part, at], gainIm[part])
+                        gainRe[part] = Slice.loadAt!{Simd.F32x4}(re[part], at) + Slice.loadAt!{Simd.F32x4}(stepRe[part], at)
+                        gainIm[part] = Slice.loadAt!{Simd.F32x4}(im[part], at) + Slice.loadAt!{Simd.F32x4}(stepIm[part], at)
+                        Slice.storeAt(re[part], at, gainRe[part])
+                        Slice.storeAt(im[part], at, gainIm[part])
                     }
 
-                    let signalRe = Simd.load(ref signal.re[row, at])
-                    let signalIm = Simd.load(ref signal.im[row, at])
-                    let copyRe   = Simd.load(ref copy.re[slot, at])
-                    let copyIm   = Simd.load(ref copy.im[slot, at])
-                    Simd.store(ref signal.re[row, at], gainRe[0] * signalRe - gainIm[0] * signalIm + gainRe[2] * copyRe - gainIm[2] * copyIm)
-                    Simd.store(ref signal.im[row, at], gainRe[0] * signalIm + gainIm[0] * signalRe + gainRe[2] * copyIm + gainIm[2] * copyRe)
-                    Simd.store(ref copy.re[slot, at], gainRe[1] * signalRe - gainIm[1] * signalIm + gainRe[3] * copyRe - gainIm[3] * copyIm)
-                    Simd.store(ref copy.im[slot, at], gainRe[1] * signalIm + gainIm[1] * signalRe + gainRe[3] * copyIm + gainIm[3] * copyRe)
+                    let signalRe = Slice.loadAt!{Simd.F32x4}(signal.re[row], at)
+                    let signalIm = Slice.loadAt!{Simd.F32x4}(signal.im[row], at)
+                    let copyRe   = Slice.loadAt!{Simd.F32x4}(copy.re[slot], at)
+                    let copyIm   = Slice.loadAt!{Simd.F32x4}(copy.im[slot], at)
+                    Slice.storeAt(signal.re[row], at, gainRe[0] * signalRe - gainIm[0] * signalIm + gainRe[2] * copyRe - gainIm[2] * copyIm)
+                    Slice.storeAt(signal.im[row], at, gainRe[0] * signalIm + gainIm[0] * signalRe + gainRe[2] * copyIm + gainIm[2] * copyRe)
+                    Slice.storeAt(copy.re[slot], at, gainRe[1] * signalRe - gainIm[1] * signalIm + gainRe[3] * copyRe - gainIm[3] * copyIm)
+                    Slice.storeAt(copy.im[slot], at, gainRe[1] * signalIm + gainIm[1] * signalRe + gainRe[3] * copyIm + gainIm[3] * copyRe)
                 }
             }
         }
@@ -827,13 +829,14 @@ impl PsDecoder
     }
 
     // Adds the split bands back together.
-    private func join(tables: *const PsLayout, re, im: [*] const f32, output: *QmfGrid, slots: u64)
+    private func join(tables: *const PsLayout, re, im: [..] const ([HybridWidth] f32), output: *QmfGrid, slots: u64)
     {
-        let rest = (64 - tables.splitBands) * #sizeof(f32)
+        let first = tables.subbands
+        let end   = first + 64 - tables.splitBands
         for slot in slots
         {
-            let rowRe = re + slot * HybridWidth
-            let rowIm = im + slot * HybridWidth
+            let rowRe = re[slot][to]
+            let rowIm = im[slot][to]
             for band in tables.splitBands
             {
                 output.re[slot, band] = 0
@@ -846,8 +849,8 @@ impl PsDecoder
                 output.im[slot, tables.sources[band]] += rowIm[band]
             }
 
-            Memory.copy(ref output.re[slot, tables.splitBands], rowRe + tables.subbands, rest)
-            Memory.copy(ref output.im[slot, tables.splitBands], rowIm + tables.subbands, rest)
+            Slice.copy(output.re[slot][tables.splitBands until 64], rowRe[first until end])
+            Slice.copy(output.im[slot][tables.splitBands until 64], rowIm[first until end])
         }
     }
 }

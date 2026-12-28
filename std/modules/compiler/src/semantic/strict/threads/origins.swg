@@ -65,6 +65,7 @@ struct ThreadOrigins
         function: maybe *const IrFunction
         info:     maybe *const FunctionInfo
         fields:   [..] const FieldMark = []
+        isNumber: Array!{bool}     // For each value, whether it is a number that the code reads in the memory, which leads nowhere
         first:    Array!{u32}     // For each value, the last instruction that gives it plus one, or zero
         next:     Array!{u32}     // For each instruction, another one that gives the same value plus one, or zero
         writes:   Array!{SlotWrite}
@@ -100,6 +101,7 @@ impl ThreadOrigins
         .next.resize(code.code.count)
         .seen.clear()
         .seen.resize(code.values.count)
+        .isNumber.clear()
         .question = 0
         .depth    = 0
         .lately   = 0
@@ -153,6 +155,18 @@ impl ThreadOrigins
         .insides.start(program, facts)
         .info   = info
         .fields = fields
+    }
+
+    // Reads which values are numbers for the program, so that a number that comes from a value leads nowhere, even beside an address.
+    mtd readNumbers(numbers: [..] const IrValue)
+    {
+        let code = unwrap .function
+        .isNumber.resize(code.values.count)
+        for value in numbers where value < code.values.count and .first[value] != 0
+        {
+            let at = .first[value] - 1
+            .isNumber[value] = code.code[at].op == .Load and .next[at] == 0
+        }
     }
 
     // Leaves the function, which belongs to who calls.
@@ -481,7 +495,7 @@ private impl ThreadOrigins
 
     mtd follow(program: *const Program, signatures: *const StrictSignatures, value: IrValue, result: *Array!{ThreadOrigin})
     {
-        if value >= .first.count or .seen[.depth * .first.count + value] == .question
+        if value >= .first.count or .seen[.depth * .first.count + value] == .question or value < .isNumber.count and .isNumber[value]
         {
             return
         }

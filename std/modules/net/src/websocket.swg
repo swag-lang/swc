@@ -94,7 +94,7 @@ internal func webSocketAccept(key: string)->String fail
     var bytes: [20] u8
     for word, i in words
     {
-        Math.writeBigEndian(ref bytes[i * 4], word)
+        Math.writeBigEndian(bytes, i * 4, word)
     }
 
     return Base64.encode(bytes)
@@ -170,7 +170,7 @@ internal func webSocketValidClosePayload(payload: [..] const u8)->bool
     }
 
     // Codes 1004 to 1006 and 1015 are reserved and must not travel in a frame.
-    let code  = Math.readBigEndian!{u16}(payload.buffer)
+    let code  = Math.readBigEndian!{u16}(payload, 0)
     let valid = (code >= 1000 and code <= 1003) or
                 (code >= 1007 and code <= 1014) or
                 (code >= 3000 and code <= 4999)
@@ -243,7 +243,7 @@ impl WebSocket
     {
         var bytes: [#sizeof(T)] u8
         try .readExact(bytes)
-        return Math.readBigEndian!{T}(ref bytes[0])
+        return Math.readBigEndian!{T}(bytes, 0)
     }
 
     private mtd readUpgradeLine()->String fail
@@ -345,13 +345,13 @@ impl WebSocket
         else if payloadBytes <= Swag.U16.Max
         {
             header[1] = Length16
-            Math.writeBigEndian(ref header[2], cast(u16, payloadBytes))
+            Math.writeBigEndian(header, 2, cast(u16, payloadBytes))
             count += #sizeof(u16)
         }
         else
         {
             header[1] = Length64
-            Math.writeBigEndian(ref header[2], payloadBytes)
+            Math.writeBigEndian(header, 2, payloadBytes)
             count += #sizeof(u64)
         }
 

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Windows
 #global public
 
@@ -16,8 +17,9 @@ struct CaptureMicrophone
 {
     private
     {
-        native:               WasapiCapture
-        feeder:               CaptureResampledFeeder
+        native: WasapiCapture
+        feeder: CaptureResampledFeeder
+        #[Swag.View]
         late queue:           *CaptureQueue
         format:               WasapiCaptureFormat
         source:               WasapiCaptureSource
@@ -110,16 +112,14 @@ impl CaptureMicrophone
             {
                 if .format.sampleFormat == .Pcm16
                 {
-                    let pcm = cast([*] const s16, unwrap packet.data)
-                    try .feeder.pushPcm16(Swag.makeSlice(pcm, cast(u64, packet.frames) * .format.channels),
+                    try .feeder.pushPcm16(packetSamples!{s16}(ref packet, .format.channels),
                                           packet.timestamp100ns,
                                           packet.devicePosition,
                                           discontinuity)
                 }
                 else
                 {
-                    let pcm = cast([*] const f32, unwrap packet.data)
-                    try .feeder.pushFloat32(Swag.makeSlice(pcm, cast(u64, packet.frames) * .format.channels),
+                    try .feeder.pushFloat32(packetSamples!{f32}(ref packet, .format.channels),
                                             packet.timestamp100ns,
                                             packet.devicePosition,
                                             discontinuity)
@@ -171,5 +171,15 @@ private impl CaptureMicrophone
 
         try .feeder.suspendForIdle()
         discard try .queue.markSilentUntil(now - SafeLag100ns)
+    }
+}
+
+// Returns the samples of a packet of the device, which it holds until `releasePacket`.
+private func packetSamples!{T}(packet: *const WasapiCapturePacket, channels: u16)->[..] const T
+    where result from packet
+{
+    #[Swag.Trusted("The device gives 'frames' frames of this format, and keeps them until the packet is released")]
+    {
+        return Swag.makeSlice(cast([*] const T, unwrap packet.data), cast(u64, packet.frames) * channels)
     }
 }

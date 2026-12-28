@@ -3,6 +3,8 @@
 //! Not supported: High-frequency VQ and extension-substream codebooks.
 //! Role: This file owns the 4,096 four-tap predictor vectors carried by 12-bit stream addresses.
 //
+#global #[Swag.StrictSafety]
+
 // @LICENCE: LGPL-2.1-or-later
 // @ORIGIN: FFmpeg dcadata.c, commit 9f35e220ffbba21c88356eb2bbfa3679ede93793, https://github.com/FFmpeg/FFmpeg
 // @MODIFIED: The numeric Q13 predictor vectors were transcribed into a typed Swag array; no decoder code is reproduced.

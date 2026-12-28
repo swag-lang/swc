@@ -112,7 +112,7 @@ impl DeepFrame
     //
     // Hand it to [[Pixel.IRenderer.addImage]] or [[Pixel.IRenderer.updateTexture]]. A graphics processor
     // then converts the picture, which costs a processor more than decoding it at high resolutions. The
-    // colors are those [[Video.PlanarFrame]] gives for such a film. The pointers borrow this frame's
+    // colors are those [[Video.PlanarFrame]] gives for such a film. The planes borrow this frame's
     // storage; keep the frame alive and unchanged while the view is in use.
     //
     // Fails with [[Core.Errors.UnsupportedFormatError]] when the picture has another transfer curve, or
@@ -135,9 +135,9 @@ internal impl DeepFrame
     {
         let hasAlpha = not .alpha.isEmpty()
         return {
-            luma: .luma.storage(),
-            chromaB: .chromaB.storage(),
-            chromaR: .chromaR.storage(),
+            luma: .luma.toSlice(),
+            chromaB: .chromaB.toSlice(),
+            chromaR: .chromaR.toSlice(),
             lumaStride: cast(u64, .strideLuma),
             chromaStride: cast(u64, .strideChroma),
             width: .width,
@@ -150,7 +150,7 @@ internal impl DeepFrame
             studioRange: .studioRange,
             transfer: .color.transfer == PqTransfer ? .Pq : .Hlg,
             primaries: primaries,
-            alpha: hasAlpha ? .alpha.storage() : null,
+            alpha: hasAlpha ? .alpha.toSlice() : null,
             alphaStride: hasAlpha ? cast(u64, .strideLuma) : 0,
             alphaBitDepth: hasAlpha ? .alphaBitDepth : 16}
     }

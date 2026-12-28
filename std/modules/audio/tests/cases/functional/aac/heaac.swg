@@ -146,7 +146,7 @@ func requireFormat(config: [..] const u8, expected: AacFormat)
 
 func requireBorders(bits: u8, timeSlots: s32, expected: [..] const s32)
 {
-    var reader = Aac.BitReader.create(ref bits, 1)
+    var reader = Aac.BitReader.create(Slice.ofValue(ref bits))
     let grid   = expect Aac.SbrGrid.read(ref reader, timeSlots)
     Swag.require(cast(u64, grid.envelopes + 1) == expected.count)
     Swag.require(Slice.equals(grid.borders[until expected.count], expected))

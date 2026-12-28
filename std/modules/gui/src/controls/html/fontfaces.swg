@@ -18,13 +18,13 @@ struct HtmlFontFace
     media = HtmlNoNode
     disabled:      bool
     loadAttempted: bool
-    typeFace:      maybe *TypeFace
+    typeFace:      maybe *const TypeFace
 }
 
 // The author face that answers one style, and what the painter must synthesize over it.
 struct HtmlFontChoice
 {
-    typeFace: maybe *TypeFace
+    typeFace: maybe *const TypeFace
     bold:     bool
     italic:   bool
 }
@@ -145,7 +145,7 @@ impl HtmlFontFaces
     }
 
     // Loads the first source of a face that parses, once.
-    private mtd typeFaceOf(index: u64)->maybe *TypeFace
+    private mtd typeFaceOf(index: u64)->maybe *const TypeFace
     {
         let face = ref .faces[index]
         if not face.loadAttempted
@@ -188,7 +188,7 @@ impl HtmlFontFaces
         return face.typeFace
     }
 
-    private mtd load(source: string)->maybe *TypeFace
+    private mtd load(source: string)->maybe *const TypeFace
     {
         const AttemptLimit = 128_u64
         const FileBytes    = 32 * 1024 * 1024_u64
@@ -231,7 +231,7 @@ impl HtmlFontFaces
         return .create(bytes.toSlice())
     }
 
-    private mtd create(bytes: [..] const u8)->maybe *TypeFace
+    private mtd create(bytes: [..] const u8)->maybe *const TypeFace
     {
         .bytes += bytes.count
 

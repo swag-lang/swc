@@ -1,4 +1,5 @@
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 const NAME_ID_COPYRIGHT          = 0_u16
@@ -85,7 +86,7 @@ func decodeNameRecord(nameTable: [..] const u8, stringOffset, recordOffset: u64)
 
         var chars: Array!{u16}
         let count = cast(u32, raw.count / 2)
-        let words = chars.emplaceSlice(count)
+        let words = chars.emplaceInitSlice(count)
         for ref word, index in words
         {
             deref word = Math.readBigEndian!{u16}(raw, cast(u64, index) * 2)
@@ -146,9 +147,14 @@ func decodeBestName(nameTable: [..] const u8, nameID: u16)->String fail
 
 private func nameOr(name: String, fallback: string)->String => name.isEmpty() ? String.from(fallback) : name
 
-func parseNames(faceData: *FaceImpl, fallbackFamilyName: string) fail
+func parseNames(face: *Face, fallbackFamilyName: string) fail
+    where ends face.copyright
+    where ends face.familyName
+    where ends face.designer
+    where ends face.styleName
+    where ends face.version
 {
-    let nameTable = try findTableBytes(faceData, TAG_NAME)
+    let nameTable = try findTableBytes(face, TAG_NAME)
     if not nameTable
     {
         if not fallbackFamilyName.count
@@ -156,20 +162,20 @@ func parseNames(faceData: *FaceImpl, fallbackFamilyName: string) fail
             try fault(.MissingName)
         }
 
-        faceData.face.setNames(String.from(fallbackFamilyName), DEFAULT_STYLE_NAME)
+        face.setNames(String.from(fallbackFamilyName), DEFAULT_STYLE_NAME)
         return
     }
 
     let familyName = catch decodeBestName(nameTable, NAME_ID_FAMILY) orelse {}
     let styleName  = catch decodeBestName(nameTable, NAME_ID_STYLE) orelse {}
-    faceData.face.setNames(nameOr(familyName, fallbackFamilyName.count ? fallbackFamilyName : DEFAULT_FAMILY_NAME),
-                           nameOr(styleName, DEFAULT_STYLE_NAME))
+    face.setNames(nameOr(familyName, fallbackFamilyName.count ? fallbackFamilyName : DEFAULT_FAMILY_NAME),
+                  nameOr(styleName, DEFAULT_STYLE_NAME))
 
     // The descriptive names only inform a reader, so a record that does not decode leaves its
     // name empty rather than refusing a face that renders perfectly well.
-    faceData.face.setDescription(catch decodeBestName(nameTable, NAME_ID_VERSION) orelse {},
-                                 catch decodeBestName(nameTable, NAME_ID_DESIGNER) orelse {},
-                                 catch decodeBestName(nameTable, NAME_ID_COPYRIGHT) orelse {})
+    face.setDescription(catch decodeBestName(nameTable, NAME_ID_VERSION) orelse {},
+                        catch decodeBestName(nameTable, NAME_ID_DESIGNER) orelse {},
+                        catch decodeBestName(nameTable, NAME_ID_COPYRIGHT) orelse {})
 }
 
 // Returns the family name one face of a font file declares.
@@ -178,6 +184,7 @@ func parseNames(faceData: *FaceImpl, fallbackFamilyName: string) fail
 // collection be searched for a family without loading each of its faces in turn.
 #[Swag.Propagate]
 func familyNameIn(data: [..] const u8, faceIndex: u32)->String fail
+    where waits
 {
     var expanded: Array!{u8}
     let sfnt      = sfntBytes(data, ref expanded)
@@ -230,6 +237,7 @@ private func localizedFamilyNamesIn(nameTable: [..] const u8, familyName, typogr
 // Catalog readers need names and style tables, not a glyph workspace or a copy of the file.
 #[Swag.Propagate]
 func metadataIn(data: [..] const u8, faceIndex: u32)->FaceMetadata fail
+    where waits
 {
     var expanded: Array!{u8}
     let sfnt       = sfntBytes(data, ref expanded)
@@ -291,6 +299,7 @@ func metadataIn(data: [..] const u8, faceIndex: u32)->FaceMetadata fail
 // Reads optional identity text separately from the names needed by the system font catalog.
 #[Swag.Propagate]
 func identityIn(data: [..] const u8, faceIndex: u32)->FaceIdentity fail
+    where waits
 {
     var expanded: Array!{u8}
     let sfnt       = sfntBytes(data, ref expanded)

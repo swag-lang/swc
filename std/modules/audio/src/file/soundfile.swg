@@ -3,6 +3,7 @@
 //! Not supported: This file does not parse or write a concrete sound container.
 //! Role: This file owns the shared sound-file metadata and storage contracts used by container subfolders.
 //
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Errors, Swag
@@ -296,23 +297,25 @@ internal impl SoundPacket
     // Decodes `payload`, which takes `bytesPerFrame` for each output frame, and writes the
     // contributed frames. `whole` holds the whole packet when some frames are left out.
     //
-    // Returns the number of bytes written. As for the decoder itself, a packet read without its
+    // `destination` has room for these frames at least. Returns the number of bytes written. As for the decoder itself, a packet read without its
     // history can give fewer than expected, and the missing ones are the first.
     mtd const decode(codec: IPacketCodec,
                      payload: [..] const u8,
                      bytesPerFrame: u64,
                      whole: *Array!{u8},
-                     destination: [*] u8)->u64 fail
+                     destination: [..] u8)->u64 fail
+        where ends codec
+        where ends whole
     {
         let keptBytes = .sampleFrameCount * bytesPerFrame
         if not .isTrimmed()
         {
-            return try codec.decodePacket(destination, keptBytes, payload)
+            return try codec.decodePacket(destination[until keptBytes], payload)
         }
 
         let wholeBytes = .decodedFrames() * bytesPerFrame
         whole.resize(wholeBytes)
-        let produced = try codec.decodePacket(whole.storage(), wholeBytes, payload)
+        let produced = try codec.decodePacket(whole.toSlice(), payload)
         if produced > wholeBytes
         {
             fail InvalidFormatError{"compressed sound packet decoded to an unexpected size"}
@@ -327,7 +330,7 @@ internal impl SoundPacket
             return 0
         }
 
-        Memory.copy(destination, whole.storage() + (begin - missing), end - begin)
+        Slice.copy(destination[until end - begin], whole.toSlice()[begin - missing until end - missing])
         return end - begin
     }
 }
@@ -783,7 +786,12 @@ impl SoundFile
 
         let wanted = Math.min(count, .dataSize - offset)
         result.reserve(wanted)
-        let target = result.emplaceSlice(wanted)
+        #[Swag.Trusted("The reads below write the bytes in their order, and 'truncate' cuts the rest. After a failure nothing gives them")]
+        {
+            discard result.emplaceSlice(wanted)
+        }
+
+        let target = result.toSlice()
         if not .packets.isEmpty()
         {
             var source        = try .openSource(.ReadWrite)
@@ -1013,7 +1021,7 @@ impl SoundFile
                           packets: [..] const SoundPacket,
                           decoderConfig: [..] const u8,
                           options: PacketStreamOptions = {})->SoundFile fail
-        where result from nothing
+        where result from options.layout
     {
         return try openPacketStreamWith(path, encoding, sampleRateHz, channels, frameCount, packets, decoderConfig, options, ref findPacketCodec)
     }
@@ -1029,7 +1037,7 @@ impl SoundFile
                           packets: [..] const SoundPacket,
                           decoderConfig: [..] const u8,
                           options: PacketStreamOptions = {})->SoundFile fail
-        where result from nothing
+        where result from options.layout
     {
         if not decoder.resolve
         {
@@ -1039,12 +1047,11 @@ impl SoundFile
         return try openPacketStreamWith(path, decoder.encoding, sampleRateHz, channels, frameCount, packets, decoderConfig, options, decoder.resolve)
     }
 
+    // Returns the mapping of the payload offsets onto the file, or null when they are the same.
+    internal mtd const sourceLayout()->maybe const IByteLayout => .reordered.count ? .reordered : .restored.count ? .restored : .layout
+
     // Opens the stream that the payload offsets of this sound address.
-    internal mtd const openSource(share: File.FileShare)->ByteSource fail
-    {
-        let layout: maybe const IByteLayout = .reordered.count ? .reordered : .restored.count ? .restored : .layout
-        return try ByteSource.openFile(.path.toString(), share, layout)
-    }
+    internal mtd const openSource(share: File.FileShare)->ByteSource fail => try ByteSource.openFile(.path.toString(), share, .sourceLayout())
 
     internal mtd const resolvePacketCodec()->PacketCodecDesc fail
     {
@@ -1070,9 +1077,8 @@ impl SoundFile
                                       options: PacketStreamOptions,
                                       resolve: PacketCodecResolver)->SoundFile fail
     {
-        var sampleRateHz = statedRate
-        var channels     = statedChannels
-        var frameCount   = statedFrames
+        let sampleRateHz = statedRate
+        let channels     = statedChannels
         if not isPacketEncoding(encoding)
         {
             fail UnsupportedFormatError{"unsupported packetized sound encoding"}
@@ -1101,32 +1107,52 @@ impl SoundFile
         try checkSpeakerMask(options.speakerMask, channels)
         try checkTimelineStart(options.timelineStartSeconds)
 
-        // Nothing past this point sees the stored form of the packets.
-        var restored:        RestoredPackets
-        var restoredPackets: Array!{SoundPacket}
-        var source  = try ByteSource.openFile(path, .ReadWrite, options.layout)
-        var packets = storedPackets
-        if options.packetPrefix.count or options.inflatedSizes.count
+        var stored     = try ByteSource.openFile(path, .ReadWrite, options.layout)
+        let isRestored = options.packetPrefix.count or options.inflatedSizes.count
+        if options.channelOrder.count and (encoding != .AdpcmImaQt or options.layout or isRestored)
         {
-            restoredPackets = try restored.index(storedPackets, options, source.size())
-            packets         = restoredPackets.toSlice()
-            source          = try source.openLayout(restored, .ReadWrite)
+            fail BadParameterError{"channel order applies to uncompressed sound that its container does not transform"}
         }
 
-        var reordered: ReorderedFrames
+        var packets: Array!{SoundPacket}
+        if isRestored
+        {
+            let restored = try RestoredPackets.create(storedPackets, options, stored.size(), ref packets)
+            var source   = try stored.openLayout(restored, .ReadWrite)
+            var result   = try indexPacketStream(#move source, path, encoding, sampleRateHz, channels, statedFrames, packets.toSlice(), decoderConfig, options, resolve)
+            result.restored = #move restored
+            return result
+        }
+
         if options.channelOrder.count
         {
-            if encoding != .AdpcmImaQt or options.layout or restoredPackets.count
-            {
-                fail BadParameterError{"channel order applies to uncompressed sound that its container does not transform"}
-            }
-
-            restoredPackets = try reordered.index(storedPackets, options.channelOrder, cast(u32, Adpcm.ImaQtBlockBytes), channels, source.size())
-            packets         = restoredPackets.toSlice()
-            source          = try source.openLayout(reordered, .ReadWrite)
+            let reordered = try ReorderedFrames.create(storedPackets, options.channelOrder, cast(u32, Adpcm.ImaQtBlockBytes), channels, stored.size(), ref packets)
+            var source    = try stored.openLayout(reordered, .ReadWrite)
+            var result    = try indexPacketStream(#move source, path, encoding, sampleRateHz, channels, statedFrames, packets.toSlice(), decoderConfig, options, resolve)
+            result.reordered = #move reordered
+            return result
         }
 
-        let sourceSize = source.size()
+        return try indexPacketStream(#move stored, path, encoding, sampleRateHz, channels, statedFrames, storedPackets, decoderConfig, options, resolve)
+    }
+
+    // Opens the packets of a stream that `source` presents in the form that their decoder reads.
+    private func indexPacketStream(source: #move ByteSource,
+                                   path: string,
+                                   encoding: SoundFileEncoding,
+                                   statedRate,
+                                   statedChannels: u32,
+                                   statedFrames: u64,
+                                   packets: [..] const SoundPacket,
+                                   decoderConfig: [..] const u8,
+                                   options: PacketStreamOptions,
+                                   resolve: PacketCodecResolver)->SoundFile fail
+        where result from options.layout
+    {
+        var sampleRateHz = statedRate
+        var channels     = statedChannels
+        var frameCount   = statedFrames
+        let sourceSize   = source.size()
 
         var speakerMask       = options.speakerMask
         var hasUnmappedLayout = options.hasUnmappedLayout
@@ -1252,14 +1278,16 @@ impl SoundFile
             }
         }
 
-        result.restored       = #move restored
-        result.reordered      = #move reordered
         result.unmappedLayout = hasUnmappedLayout
         result.leadingTrim    = Math.min(options.leadingTrimFrames, frameCount) * frameScale
         result.trailingTrim   = Math.min(options.trailingTrimFrames, frameCount) * frameScale
         result.packets.reserve(packets.count)
         result.packetStarts.reserve(packets.count)
-        result.decoderConfig.add(layeredConfig.isEmpty() ? decoderConfig : layeredConfig.toSlice())
+        result.decoderConfig = #move layeredConfig
+        if result.decoderConfig.isEmpty()
+        {
+            result.decoderConfig.add(decoderConfig)
+        }
 
         var decodedFrames = 0_u64
         var payloadBytes  = 0_u64
@@ -1352,7 +1380,7 @@ impl SoundFile
                              channels: u32,
                              packets: [..] const SoundPacket,
                              options: PacketStreamOptions = {})->SoundFile fail
-        where result from options
+        where result from options.layout
     {
         let bitsPerSample = pcmSampleBits(encoding)
         if not bitsPerSample
@@ -1378,25 +1406,37 @@ impl SoundFile
         try checkSpeakerMask(options.speakerMask, channels)
         try checkTimelineStart(options.timelineStartSeconds)
 
-        let bytesPerFrame = cast(u64, channels) * cast(u64, (bitsPerSample / 8))
-        var source        = try ByteSource.openFile(path, .ReadWrite, options.layout)
-        var reordered:    ReorderedFrames
-        var movedPackets: Array!{SoundPacket}
-        var presented     = packets
-        if options.channelOrder.count
+        if options.channelOrder.count and options.layout
         {
-            if options.layout
-            {
-                fail BadParameterError{"channel order applies to uncompressed sound that its container does not transform"}
-            }
-
-            movedPackets = try reordered.index(packets, options.channelOrder, bitsPerSample / 8, channels, source.size())
-            presented    = movedPackets.toSlice()
-            source       = try source.openLayout(reordered, .ReadWrite)
+            fail BadParameterError{"channel order applies to uncompressed sound that its container does not transform"}
         }
 
-        let sourceSize = source.size()
+        var stored = try ByteSource.openFile(path, .ReadWrite, options.layout)
+        if not options.channelOrder.count
+        {
+            return try indexPcmChunks(stored.size(), path, encoding, sampleRateHz, channels, packets, options)
+        }
 
+        var presented: Array!{SoundPacket}
+        let reordered = try ReorderedFrames.create(packets, options.channelOrder, bitsPerSample / 8, channels, stored.size(), ref presented)
+        let source    = try stored.openLayout(reordered, .ReadWrite)
+        var result    = try indexPcmChunks(source.size(), path, encoding, sampleRateHz, channels, presented.toSlice(), options)
+        result.reordered = #move reordered
+        return result
+    }
+
+    // Opens the chunks of a PCM sound, which address a stream of `sourceSize` bytes.
+    private func indexPcmChunks(sourceSize: u64,
+                                path: string,
+                                encoding: SoundFileEncoding,
+                                sampleRateHz,
+                                channels: u32,
+                                packets: [..] const SoundPacket,
+                                options: PacketStreamOptions)->SoundFile fail
+        where result from options.layout
+    {
+        let bitsPerSample = pcmSampleBits(encoding)
+        let bytesPerFrame = cast(u64, channels) * cast(u64, (bitsPerSample / 8))
         with var result: #returntype
         {
             .unmappedLayout     = options.hasUnmappedLayout
@@ -1416,7 +1456,7 @@ impl SoundFile
         result.packets.reserve(packets.count)
         result.packetStarts.reserve(packets.count)
 
-        for packet in presented
+        for packet in packets
         {
             if not packet.sampleFrameCount or packet.isTrimmed()
             {
@@ -1446,7 +1486,6 @@ impl SoundFile
             result.dataSize   += storedBytes
         }
 
-        result.reordered       = #move reordered
         result.durationSeconds = frameSeconds(result.frameCount, sampleRateHz)
         result.availableFields = .Format |
                                  .SampleRate |

@@ -79,12 +79,12 @@ func audioPcmPacketSound()->SoundFile fail
     voice.requestedEncoding = .Pcm16
 
     var decoded: [6] u8
-    let size = expect voice.decodeData(ref decoded[0], decoded.count)
+    let size = expect voice.decodeData(decoded, decoded.count)
     Swag.require(size == decoded.count)
     Swag.require(voice.streamCurSeek == file.dataSize)
     audioAssertSamples(decoded, [-32768_s16, 0_s16, 32512_s16])
 
-    let empty = expect voice.decodeData(ref decoded[0], decoded.count)
+    let empty = expect voice.decodeData(decoded, decoded.count)
     Swag.require(empty == 0)
 }
 
@@ -96,17 +96,17 @@ func audioPcmPacketSound()->SoundFile fail
     voice.requestedEncoding = .Pcm16
 
     var buffer: [4] u8
-    let size0 = expect voice.decodeData(ref buffer[0], buffer.count)
+    let size0 = expect voice.decodeData(buffer, buffer.count)
     Swag.require(size0 == 4)
     Swag.require(Slice.equals(buffer, [0x00, 0x80, 0xFF, 0xFF]))
     Swag.require(voice.streamCurSeek == 4)
 
-    let size1 = expect voice.decodeData(ref buffer[0], buffer.count)
+    let size1 = expect voice.decodeData(buffer, buffer.count)
     Swag.require(size1 == 4)
     Swag.require(Slice.equals(buffer, [0x00, 0x00, 0xFF, 0x7F]))
     Swag.require(voice.streamCurSeek == 8)
 
-    let size2 = expect voice.decodeData(ref buffer[0], buffer.count)
+    let size2 = expect voice.decodeData(buffer, buffer.count)
     Swag.require(size2 == 0)
 
     voice.closeBuffer()

@@ -3,6 +3,7 @@
 //! Not supported: Encrypted sound, and MPEG frames that a QuickTime table cuts into samples of one frame each.
 //! Role: This file maps a track to a sound, and turns its samples into a packet index.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mp4
 #global public
 
@@ -92,9 +93,14 @@ impl ITrackReader for Track
         where ends source.window
     {
         // Only sound is played, and the tables of the other tracks can be long.
-        if box.kind != MediaInfoId or .handler == AudioHandlerId
+        if box.kind == MediaInfoId and .handler != AudioHandlerId
         {
-            try .readBox(source, parent, box, me)
+            return
+        }
+
+        if try .readBox(source, parent, box)
+        {
+            try readTrackBoxes(source, box.kind, box.end, me)
         }
     }
 }
@@ -577,6 +583,11 @@ impl Track
     // Adds the packets of one E-AC-3 sample. It lasts six blocks, which short frames divide, and each packet
     // is a frame of the first programme with the dependent ones after it.
     private mtd addEnhancedPackets(source: *ByteSource, sample: FrameEntry, index: u32, result: *SoundPackets) fail
+        where ends source.window
+        where ends result.packets
+        where ends result.places
+        where result.packets apart from source
+        where result.places apart from source
     {
         var offset       = 0_u64
         var framesBefore = 0_u32
@@ -699,11 +710,11 @@ impl Track
 
     // Opens the sound of this track, which starts `movieOrigin` seconds after the timeline of the reader.
     //
-    // Returns false when all of the sound comes before that timeline. `result` is then unchanged.
+    // `isOpen` is false when all of the sound comes before that timeline, and there is no sound then.
     //
     // `gapless` is the priming that a tag states. It applies to a track without an edit list.
-    mtd tryOpenSound(source: *ByteSource, movieTimescale: u32, movieOrigin: f64, result: *SoundFile, gapless: GaplessTag = {})->bool fail
-        where ends result
+    mtd openSound(source: *ByteSource, movieTimescale: u32, movieOrigin: f64, gapless: GaplessTag = {})->{ isOpen: bool, sound: SoundFile } fail
+        where result from nothing
         where ends source.window
     {
         var packets = try .describeSound(source)
@@ -717,7 +728,7 @@ impl Track
                                           hasUnmappedLayout: .isUnmapped}
         if not try .placeSound(source, movieTimescale, movieOrigin, ref packets, ref options)
         {
-            return false
+            return {false, {}}
         }
 
         if not .editList.kind
@@ -725,17 +736,18 @@ impl Track
             gapless.trim(ref packets, ref options)
         }
 
+        var sound: SoundFile
         if .packetBytes and pcmSampleBits(.encoding)
         {
-            deref result = try .openChunkedPcm(source.path(), ref packets, ref options)
+            sound = try .openChunkedPcm(source.path(), ref packets, ref options)
         }
         else
         {
-            deref result = try SoundFile.openPacketStream(source.path(), .encoding, .sampleRate, .channelCount, packets.frameCount, packets.packets.toSlice(), .soundConfig.toSlice(), options)
+            sound = try SoundFile.openPacketStream(source.path(), .encoding, .sampleRate, .channelCount, packets.frameCount, packets.packets.toSlice(), .soundConfig.toSlice(), options)
         }
 
-        result.incomplete = .isCut
-        return true
+        sound.incomplete = .isCut
+        return {true, #move sound}
     }
 }
 

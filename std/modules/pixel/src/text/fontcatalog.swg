@@ -21,7 +21,9 @@ public impl FontFileFace
     //
     // The returned pointer remains valid until module shutdown and must not be deleted.
     // Reports file or font errors when the face has not already been cached.
-    mtd const load()->*TypeFace fail => try TypeFace.loadAt(.path.toString(), .faceIndex)
+    mtd const load()->*const TypeFace fail
+        where result from g_TypeFaces
+        where waits => try TypeFace.loadAt(.path.toString(), .faceIndex)
 }
 
 // An owned snapshot of font-file metadata, independent of native font enumeration.
@@ -156,6 +158,7 @@ public impl FontCatalog
     // leave it intact. Adding a file invalidates previously borrowed face pointers and slices.
     mtd addFile(path: string)->u32 fail
         where ends .entries
+        where waits
     {
         let count = try .appendFileFaces(path)
         if count
@@ -180,6 +183,7 @@ public impl FontCatalog
     // Appends the faces of an absolute path the catalog does not hold yet, without sorting.
     internal mtd appendNewFile(path: string)->u32 fail
         where ends .entries
+        where waits
     {
         let faces = try Face.readFileMetadata(path)
         for ref metadata, index in faces
@@ -205,6 +209,7 @@ public impl FontCatalog
     // enumeration failure leaves this catalog unchanged. Repeated paths add no duplicate faces.
     mtd addDirectory(path: string)->u64 fail
         where ends .entries
+        where waits
     {
         var added = 0_u64
         for ref file in try fontFilesIn(path)

@@ -298,7 +298,7 @@ internal impl IImageDecoder for Decoder
         let width          = cast(u64, raster.width)
         let rowBytes       = cast(u64, image.rowStride)
         var row:    Array!{u8}
-        let planar         = row.emplaceSlice(rowBytes)
+        let planar         = row.emplaceInitSlice(rowBytes)
         var cursor: Cursor = {buffer, raster.rowsOffset}
         for y in raster.height
         {

@@ -40,7 +40,7 @@ private const SubstituteSans:  [4] string = ["Arial", "Segoe UI", "DejaVu Sans",
 private const SubstituteMono:  [4] string = ["Courier New", "Consolas", "DejaVu Sans Mono", "Liberation Mono"]
 
 // Returns the face standing in for a font whose program cannot be drawn.
-internal func substituteTypeface(fallbackFontFile: string, resource: maybe *const FontResource)->*TypeFace fail
+internal func substituteTypeface(fallbackFontFile: string, resource: maybe *const FontResource)->*const TypeFace fail
     where result from nothing
 {
     if fallbackFontFile.count
@@ -162,10 +162,10 @@ impl TextPaintBounds
 #[Swag.Opaque]
 internal struct RenderFontCache
 {
-    embedded:              Array!{maybe *TypeFace}     // Per page font index, once resolution was attempted.
+    embedded:              Array!{maybe *const TypeFace}     // Per page font index, once resolution was attempted.
     embeddedResolved:      Array!{bool}
     simpleGlyphs:          Array!{Array!{u32}}         // Per-font glyph indices for single-byte codes.
-    substitute:            Array!{maybe *TypeFace}     // Page fonts, followed by the standard faces for authored text.
+    substitute:            Array!{maybe *const TypeFace}     // Page fonts, followed by the standard faces for authored text.
     substituteResolved:    Array!{bool}
     rasterizeAtDeviceSize: bool
     scanText:              bool
@@ -208,7 +208,7 @@ internal impl RenderFontCache
     }
 
     // Returns the face built from an embedded font program, or nothing when it cannot be read.
-    mtd embeddedFace(index: u32, resource: *const FontResource)->maybe *TypeFace
+    mtd embeddedFace(index: u32, resource: *const FontResource)->maybe *const TypeFace
     {
         if index >= .embedded.count
         {
@@ -259,7 +259,7 @@ internal impl RenderFontCache
     }
 
     // Returns the face standing in for a font whose program cannot be drawn.
-    mtd substituteFace(fallbackFontFile: string, index: u32, resource: *const FontResource)->*TypeFace fail
+    mtd substituteFace(fallbackFontFile: string, index: u32, resource: *const FontResource)->*const TypeFace fail
     {
         if not .substituteResolved[index]
         {
@@ -388,7 +388,7 @@ private func drawEmbeddedRun!{Vertical: bool}(painter: *Painter, fonts: *RenderF
 
 private const OutlineReferenceSize = 64
 
-private func cacheGlyphOutline(fonts: *RenderFontCache, key: u64, face: *TypeFace, glyph: u32)->bool
+private func cacheGlyphOutline(fonts: *RenderFontCache, key: u64, face: *const TypeFace, glyph: u32)->bool
 {
     const MaxOutlines = 4096
     if fonts.glyphOutlines.tryFind(key)
@@ -454,7 +454,7 @@ private func paintTextOutline(painter: *Painter, item: *const Item, outline: *Li
     }
 }
 
-private func drawSubstituteOutlines(painter: *Painter, fonts: *RenderFontCache, item: *const Item, face: *TypeFace, font: *Font, index: u32, shaped: *const ShapedRun, info: TextDrawInfo, transform: Transform2, devicePerPoint: f32)->bool
+private func drawSubstituteOutlines(painter: *Painter, fonts: *RenderFontCache, item: *const Item, face: *const TypeFace, font: *Font, index: u32, shaped: *const ShapedRun, info: TextDrawInfo, transform: Transform2, devicePerPoint: f32)->bool
 {
     let prefix = 0x8000_0000_0000_0000_u64 | (cast(u64, index) << 32)
     for glyph in shaped.glyphs
@@ -525,7 +525,7 @@ private func drawVerticalSubstitute(painter: *Painter, item: *const Item, resour
 // advance the PDF declared for it instead: one character usually, several when the code
 // stands for a ligature the substitute spells out, and their widths are scaled to fill
 // exactly that advance.
-private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item: *const Item, placement: TextPlacement, resource: *const FontResource, face: *TypeFace, font: *Font, fontSlot: u32, preferOutline: bool, devicePerPoint: f32)
+private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item: *const Item, placement: TextPlacement, resource: *const FontResource, face: *const TypeFace, font: *Font, fontSlot: u32, preferOutline: bool, devicePerPoint: f32)
 {
     let info = Painter.computeTextDrawInfo(font, 1, placement.deviceScale)
 
@@ -686,7 +686,7 @@ private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item
 }
 
 // Scan converted outlines preserve the PDF baseline, code mapping, and per-glyph advances.
-private func drawEmbeddedOutlines(painter: *Painter, fonts: *RenderFontCache, item: *const Item, resource: *const FontResource, face: *TypeFace, font: *Font, base: Transform2, devicePerPoint: f32)->bool
+private func drawEmbeddedOutlines(painter: *Painter, fonts: *RenderFontCache, item: *const Item, resource: *const FontResource, face: *const TypeFace, font: *Font, base: Transform2, devicePerPoint: f32)->bool
 {
     let prefix = cast(u64, item.fontIndex) << 32
     fonts.outlineOrder.clear()

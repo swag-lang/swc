@@ -3,6 +3,7 @@
 //! Not supported: Coupling and program-configuration elements. Sample widths above sixteen bits are reduced to PCM16.
 //! Role: This file owns the ALAC configuration, packet syntax, residual decoding, prediction, and PCM output.
 //
+#global #[Swag.StrictSafety]
 #global namespace Alac
 
 using Core, Core.Errors, Core.Math, Swag
@@ -120,7 +121,7 @@ internal func readConfig(config: [..] const u8)->StreamConfig fail
 // states another length.
 internal func packetFrameCount(config: StreamConfig, packet: [..] const u8)->u32 fail
 {
-    var reader  = Aac.BitReader.create(packet.buffer, packet.count)
+    var reader  = Aac.BitReader.create(packet)
     let element = reader.get(3)
     var result  = config.frameSamples
     if element == ElementSingle or element == ElementPair or element == ElementLowFrequency
@@ -211,7 +212,7 @@ private struct Codec
 private impl Codec
 {
     #[Swag.Safety(.Overflow, false)]
-    mtd readResiduals(reader: *Aac.BitReader, output: [*] s32, count, bits, scale: u32) fail
+    mtd readResiduals(reader: *Aac.BitReader, output: [..] s32, count, bits, scale: u32) fail
     {
         var history = .config.initialHistory
         let limit   = .config.parameterLimit
@@ -238,7 +239,7 @@ private impl Codec
                 fail InvalidFormatError{"ALAC zero run exceeds its packet"}
             }
 
-            Memory.clear(output + index, cast(u64, zeros) * #sizeof(s32))
+            Slice.clear(output[index until index + cast(u64, zeros)])
             index   += zeros
             notZero = zeros <= 0xFFFF ? 1 : 0
             history = 0
@@ -253,12 +254,12 @@ private impl Codec
     // Rebuilds the samples of one channel from its residuals, adapting the coefficients to the sign
     // of every residual. Sums wrap to 32 bits, then to the width of the channel.
     #[Swag.Safety(.Overflow, false)]
-    mtd predict(input, output: [*] s32, count, bits: u32, predictor: *Predictor, order: u32)
+    mtd predict(input, output: [..] s32, count, bits: u32, predictor: *Predictor, order: u32)
     {
         output[0] = input[0]
         if not order
         {
-            Memory.copy(output, input, cast(u64, count) * #sizeof(s32))
+            Slice.copy(output[until cast(u64, count)], input[until cast(u64, count)])
             return
         }
 
@@ -268,12 +269,12 @@ private impl Codec
             output[index] = wrapSample(output[index - 1] + input[index], bits)
         }
 
-        let coefficients = cast([*] s32, ref predictor.coefficients[0])
+        let coefficients = predictor.coefficients[to]
         let shift        = predictor.shift
         let half         = 1_s32 << (shift - 1)
         for index in warmup until count
         {
-            let past = output + (index - order)
+            let past = output[index - order to]
             let base = output[index - order - 1]
             var sum  = half
             for lag in order
@@ -384,8 +385,8 @@ private impl Codec
         for channel in channels
         {
             let predictor = ref predictors[channel]
-            let residuals = .residuals[channel].storage()
-            let samples   = .samples[channel].storage()
+            let residuals = .residuals[channel].toSlice()
+            let samples   = .samples[channel].toSlice()
             try .readResiduals(reader, residuals, count, bits, predictor.scale * .config.historyScale / 4)
 
             // The long mode integrates the residuals once more before the adaptive predictor.
@@ -403,8 +404,8 @@ private impl Codec
 
         if channels == 2 and mixWeight
         {
-            let first  = .samples[0].storage()
-            let second = .samples[1].storage()
+            let first  = .samples[0].toSlice()
+            let second = .samples[1].toSlice()
             for frame in count
             {
                 let right = first[frame] - ((second[frame] * mixWeight) >> mixShift)
@@ -417,7 +418,7 @@ private impl Codec
         {
             for channel in channels
             {
-                let samples = .samples[channel].storage()
+                let samples = .samples[channel].toSlice()
                 for frame in count
                 {
                     samples[frame] = (samples[frame] << lowWidth) | .lowBits[channel][frame]
@@ -434,6 +435,7 @@ impl IPacketCodec for Codec
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .Alac
 
     mtd impl initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
+        where ends me
     {
         .config = try readConfig(config)
         if .config.sampleRate != sampleRateHz or .config.channels != channels
@@ -449,16 +451,17 @@ impl IPacketCodec for Codec
         }
     }
 
-    mtd impl reset() {}
+    mtd impl reset()
+        where ends me {}
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
     {
-        let output  = cast([*] s16, destination)
-        let precise = cast([*] f32, destination)
+        let output  = samplesOf!{s16}(destination)
+        let precise = samplesOf!{f32}(destination)
         let step    = sampleStep(.config.sampleBits)
         let total   = .config.channels
         let toPcm16 = .config.sampleBits - 16
-        var reader  = Aac.BitReader.create(packet.buffer, packet.count)
+        var reader  = Aac.BitReader.create(packet)
         var frames  = 0_u32
         var decoded = 0_u32
         for
@@ -490,18 +493,18 @@ impl IPacketCodec for Codec
                 }
 
                 frames = count
-                if destinationSize < cast(u64, frames) * total * .base.sampleBytes()
+                if destination.count < cast(u64, frames) * total * .base.sampleBytes()
                 {
                     fail BadParameterError{"ALAC destination buffer is too small"}
                 }
 
                 for channel in channels
                 {
-                    let samples = .samples[channel].storage()
+                    let samples = .samples[channel].toSlice()
                     let slot    = ChannelSlots[total, decoded + channel]
                     if .base.writesFloat32()
                     {
-                        let target = precise + slot
+                        let target = precise[slot to]
                         for frame in count
                         {
                             target[frame * total] = cast(f32, samples[frame]) * step
@@ -510,7 +513,7 @@ impl IPacketCodec for Codec
                         continue
                     }
 
-                    let target = output + slot
+                    let target = output[slot to]
                     for frame in count
                     {
                         target[frame * total] = cast #wrap(s16, samples[frame] >> toPcm16)

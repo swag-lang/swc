@@ -28,9 +28,9 @@ private func checkCff2Outlines(face: *Face, references: [..] const Cff2GlyphRefe
         }
 
         var checksum: Hash.Crc32
-        checksum.update(Slice.asBytes(coordinatesOf(outline.points)))
-        checksum.update(outline.tags)
-        checksum.update(Slice.asBytes(outline.contours))
+        checksum.update(Slice.asBytes(coordinatesOf(outline.points.toSlice())))
+        checksum.update(outline.tags.toSlice())
+        checksum.update(Slice.asBytes(outline.contours.toSlice()))
         Swag.require(checksum.value() == reference.checksum)
     }
 }
@@ -101,7 +101,7 @@ private func checkCff2Outlines(face: *Face, references: [..] const Cff2GlyphRefe
     bytes[bytes.count - 1] = 0xAA
     let index = expect readCffIndexWithCount!{4}(bytes.toSlice(), 0)
     Swag.require(index.count() == Count)
-    Swag.require(index.item(0).count == 0 and index.item(Count - 1)[0] == 0xAA)
+    Swag.require(index.item(bytes.toSlice(), 0).count == 0 and index.item(bytes.toSlice(), Count - 1)[0] == 0xAA)
 
     requireError(try readCffIndexWithCount!{4}(bytes.toSlice()[until bytes.count - 1], 0))
 }
@@ -121,13 +121,13 @@ private func checkCff2Outlines(face: *Face, references: [..] const Cff2GlyphRefe
         0, 0, 0, 0, 0, 1, 0, 1])                         // Only region 1
     let variations = expect readCff2VariationStore(bytes.toSlice(), 0)
     Swag.require(not variations.data[0].hasDefaultDeltas)
-    Swag.require(variations.data[1].indices.buffer == variations.data[2].indices.buffer)
+    Swag.require(variations.data[1].indices == variations.data[2].indices)
     var values = [777.0_f64, 10.0, -10.0, 5.0, 2.0, 3.0, 7.0, -2.0, -3.0, 2.0]
-    let count  = expect blendCff2Operands(ref variations, 2, values)
+    let count  = expect blendCff2Operands(bytes.toSlice(), ref variations, 2, values)
     Swag.require(count == 3 and values[0] == 777.0 and values[1] == 15.0 and values[2] == -15.0)
 
     values[9] = -1.0
-    requireError(try blendCff2Operands(ref variations, 2, values))
+    requireError(try blendCff2Operands(bytes.toSlice(), ref variations, 2, values))
 
     // A region reference must name an existing row.
     bytes[bytes.count - 1] = 3
@@ -147,7 +147,7 @@ private func checkCff2Outlines(face: *Face, references: [..] const Cff2GlyphRefe
         0, 0, 0, 5, 0, 1,     // GID 5 through 9 use FD 1
         0, 0, 0, 10])         // Sentinel
     var font: CffFont
-    font.block  = bytes.toSlice()
+    font.table  = FontTable.copy(bytes.toSlice())
     font.isCff2 = true
     font.charStrings.itemCount = 10
     font.fdPrivate.resize(257)
@@ -155,7 +155,8 @@ private func checkCff2Outlines(face: *Face, references: [..] const Cff2GlyphRefe
     Swag.require(font.dictionaryIndex(0) == 256 and font.dictionaryIndex(4) == 256)
     Swag.require(font.dictionaryIndex(5) == 1 and font.dictionaryIndex(9) == 1)
 
-    bytes[10] = 1
+    bytes[10]  = 1
+    font.table = FontTable.copy(bytes.toSlice())
     requireError(try readCffFdSelect(ref font, 0))
 }
 
@@ -175,11 +176,12 @@ private func checkCff2Outlines(face: *Face, references: [..] const Cff2GlyphRefe
         bytes.add([0_u8, 0, 0, 1, 1, 1, cast(u8, code.count + 1)])
         bytes.add(code)
 
-        var backing: FaceImpl
-        backing.cff.isCff2      = true
-        backing.cff.charStrings = expect readCffIndexWithCount!{4}(bytes.toSlice(), 0)
-        var builder = OutlineBuilder.create(ref backing, 20, 20, 1000)
-        requireError(try runType2Charstring(ref backing.cff, 0, ref builder))
+        var font: CffFont
+        font.table       = FontTable.copy(bytes.toSlice())
+        font.isCff2      = true
+        font.charStrings = expect readCffIndexWithCount!{4}(bytes.toSlice(), 0)
+        var builder = OutlineBuilder.create(20, 20, 1000)
+        requireError(try runType2Charstring(ref font, 0, ref builder))
     }
 }
 
@@ -200,9 +202,10 @@ private func checkCff2Outlines(face: *Face, references: [..] const Cff2GlyphRefe
         28, 0xE4, 0xA8, 139, 21,     // Move to (-7000, 0)
         28, 0x36, 0xB0, 139, 5,      // Line to (7000, 0)
         140, 7]     // A third point keeps the contour nonempty
-    var backing: FaceImpl
-    backing.cff.isCff2      = true
-    backing.cff.charStrings = expect readCffIndexWithCount!{4}(Bytes, 0)
-    var builder = OutlineBuilder.create(ref backing, 65_535, 65_535, 16)
-    requireError(try runType2Charstring(ref backing.cff, 0, ref builder))
+    var font: CffFont
+    font.table       = FontTable.copy(Bytes)
+    font.isCff2      = true
+    font.charStrings = expect readCffIndexWithCount!{4}(Bytes, 0)
+    var builder = OutlineBuilder.create(65_535, 65_535, 16)
+    requireError(try runType2Charstring(ref font, 0, ref builder))
 }

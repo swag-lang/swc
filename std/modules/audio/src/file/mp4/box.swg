@@ -2,6 +2,7 @@
 //! Supported: Compact, 64-bit, and open-ended sizes, and full boxes.
 //! Role: This file reads the headers that the MP4 readers of this module and of the video module share, so its names are public and left out of the documentation.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mp4
 #global public
 
@@ -118,6 +119,7 @@ func readFullBox(source: *ByteSource)->u8 fail
 // Reads a box header within `parentEnd`.
 #[Swag.NoDoc]
 func readBox(source: *ByteSource, parentEnd: u64)->Box fail
+    where ends source.window
 {
     let start = source.position()
     if start > parentEnd or BoxHeaderSize > parentEnd - start

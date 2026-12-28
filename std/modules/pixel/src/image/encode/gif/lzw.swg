@@ -48,7 +48,7 @@ impl BitWriter
         {
             if .used + 4 > .bytes.count
             {
-                .bytes.resizeUninitialized(Math.max(.bytes.count * 2, 64_u64))
+                .bytes.resize(Math.max(.bytes.count * 2, 64_u64))
             }
 
             Slice.storeAt(.bytes.toSlice(), .used, cast #wrap(u32, .curBits))
@@ -64,7 +64,7 @@ impl BitWriter
         let end = .used + (Math.min(count, 4096_u64) + 4) * 3 / 2 + 4
         if end > .bytes.count
         {
-            .bytes.resizeUninitialized(Math.max(.bytes.count * 2, end))
+            .bytes.resize(Math.max(.bytes.count * 2, end))
         }
     }
 
@@ -97,7 +97,7 @@ impl BitWriter
     mtd flush()
     {
         let count = (.bitCount + 7) >> 3
-        .bytes.resizeUninitialized(.used + count)
+        .bytes.resize(.used + count)
         for i in count
         {
             .bytes[.used + i] = cast #wrap(u8, .curBits >> (i * 8))

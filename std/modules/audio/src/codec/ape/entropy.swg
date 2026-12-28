@@ -3,6 +3,7 @@
 //! Not supported: The Rice codes and the range coder of earlier versions.
 //! Role: This file reads the residual of every sample of a frame.
 //
+#global #[Swag.StrictSafety]
 #global namespace Ape
 #global internal
 

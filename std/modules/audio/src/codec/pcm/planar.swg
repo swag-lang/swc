@@ -3,6 +3,8 @@
 //! Not supported: Channels of different encodings.
 //! Role: This file owns the interleaving of channels that a container stores in tracks of their own.
 //
+#global #[Swag.StrictSafety]
+
 using Core, Core.Errors
 
 #[Swag.ReflectPublic]
@@ -17,13 +19,11 @@ struct PlanarCodec
 }
 
 // Puts the samples of one channel between those of the others.
-private func interleave!{T}(destination: [*] void, apart: [*] const u8, channel, channels, frames: u64)
+private func interleave!{T}(destination: [..] T, samples: [..] const T, channel, channels, frames: u64)
 {
-    let output  = cast([*] T, destination)
-    let samples = cast([*] const T, apart)
     for frame in frames
     {
-        output[frame * channels + channel] = samples[frame]
+        destination[frame * channels + channel] = samples[frame]
     }
 }
 
@@ -52,9 +52,11 @@ impl IPacketCodec for PlanarCodec
     }
 
     // Every packet stands on its own.
-    mtd impl reset() {}
+    mtd impl reset()
+        where ends me {}
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
+        where ends .apart
     {
         let frameBytes = .sampleBytes * .channels
         if packet.count % frameBytes
@@ -65,7 +67,7 @@ impl IPacketCodec for PlanarCodec
         let outputBytes = .base.sampleBytes()
         let frames      = packet.count / frameBytes
         let size        = frames * .channels * outputBytes
-        if destinationSize < size
+        if destination.count < size
         {
             fail BadParameterError{"planar PCM destination is too small"}
         }
@@ -76,15 +78,15 @@ impl IPacketCodec for PlanarCodec
         let converter         = .base.writesFloat32() ? toFloat32 : toPcm16
         for channel in .channels where frames != 0
         {
-            let stored = packet[channel * frames * .sampleBytes to]
-            discard try converter.decode(.apart.storage(), .apart.count, stored.buffer, frames * .sampleBytes)
+            let stored = packet[channel * frames * .sampleBytes until (channel + 1) * frames * .sampleBytes]
+            discard try converter.decode(.apart.toSlice(), stored)
             if .base.writesFloat32()
             {
-                interleave!{f32}(destination, .apart.storage(), channel, .channels, frames)
+                interleave(samplesOf!{f32}(destination), samplesOf!{f32}(.apart.toSlice()), channel, .channels, frames)
             }
             else
             {
-                interleave!{s16}(destination, .apart.storage(), channel, .channels, frames)
+                interleave(samplesOf!{s16}(destination), samplesOf!{s16}(.apart.toSlice()), channel, .channels, frames)
             }
         }
 

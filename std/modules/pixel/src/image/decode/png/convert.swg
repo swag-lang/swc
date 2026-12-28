@@ -232,7 +232,7 @@ impl Decoder
     {
         let rowBytes = .getStrideIn(.header.width)
         var packed: Array!{u8}
-        packed.resizeUninitialized(rowBytes * .header.height)
+        packed.resize(rowBytes * .header.height)
         if not .defilterRows(.dcmpBuf.toSlice(), packed.toSlice(), {0, cast(s64, rowBytes)}, .header.height, rowBytes)
         {
             return false

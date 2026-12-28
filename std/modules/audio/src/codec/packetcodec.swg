@@ -1,15 +1,16 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
-alias PacketCodecResolver      = func(SoundFileEncoding)->PacketCodecDesc
-alias PacketCodecBinder        = func(*Codec, *const Swag.TypeInfoStruct)->IPacketCodec
-alias PacketOfflinePreparation = func(IPacketCodec, [..] const u8) fail
+alias PacketCodecResolver = func(SoundFileEncoding)->PacketCodecDesc
+alias PacketCodecBinder   = func(*Codec, *const Swag.TypeInfoStruct)->IPacketCodec
 
 struct PacketCodecDesc
 {
     type:              maybe *const Swag.TypeInfoStruct
     bind:              maybe PacketCodecBinder
     independentFrames: bool
-    prepareOffline:    maybe PacketOfflinePreparation
+    hasPageBatches:    bool     // The codec decodes the packets of one Ogg page at the same time, once Vorbis.enablePageBatches prepared it.
     canWriteFloat32:   bool     // The codec writes Float32 samples when its destination encoding says so.
 }
 
@@ -17,20 +18,25 @@ impl PacketCodecDesc
 {
     mtd const create(encoding: SoundFileEncoding, allocator: Swag.IAllocator, output = SoundFileEncoding.Pcm16)->IPacketCodec
     {
-        let type    = unwrap .type
-        let storage = Memory.new(type, allocator)
-        let codec   = cast(*Codec, storage)
-        codec.configure(encoding, output, type, allocator)
-        return .bind!(codec, type)
+        let type = unwrap .type
+        return .bind!(newCodec(type, encoding, output, allocator), type)
     }
 }
 
-func describePacketCodec!{T}(independentFrames = false, prepareOffline: maybe PacketOfflinePreparation = null, canWriteFloat32 = false)->PacketCodecDesc
+func describePacketCodec!{T}(independentFrames = false, hasPageBatches = false, canWriteFloat32 = false)->PacketCodecDesc
 {
     #assert(Reflection.hasInterface(#typeof(T), IPacketCodec))
     #assert(startsWithCodecHeader(#typeof(T)))
-    let bind: PacketCodecBinder = func(codec, _) => Swag.makeInterface(codec, #typeof(T), IPacketCodec)
-    return {#typeof(T), bind, independentFrames, prepareOffline, canWriteFloat32}
+    let bind: PacketCodecBinder = func(codec, _)
+    {
+        Swag.assert(codec.type == #typeof(T))
+        #[Swag.Trusted("The test above finds the type of the object that starts with this header")]
+        {
+            return Swag.makeInterface(codec, #typeof(T), IPacketCodec)
+        }
+    }
+
+    return {#typeof(T), bind, independentFrames, hasPageBatches, canWriteFloat32}
 }
 
 // Selects a built-in decoder for indexed audio packets.
@@ -63,7 +69,13 @@ public impl PacketDecoder
 }
 
 private func bindRegisteredPacketCodec(codec: *Codec, type: *const Swag.TypeInfoStruct)->IPacketCodec
-    => unwrap Swag.makeInterface(codec, type, IPacketCodec)
+{
+    Swag.assert(codec.type == type)
+    #[Swag.Trusted("The test above finds the type of the object that starts with this header")]
+    {
+        return unwrap Swag.makeInterface(codec, type, IPacketCodec)
+    }
+}
 
 func findPacketCodec(encoding: SoundFileEncoding)->PacketCodecDesc
 {

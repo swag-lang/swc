@@ -150,7 +150,7 @@ internal func unpackSonyClassic(bytes: [..] const u8, width, height: u32, target
     const GroupColumns = 32_u32
     var stream = SonyClassicBits{bytes: bytes}
     var pad: Array!{u16}
-    let scratch = pad.emplaceSlice(cast(u64, Math.min(GroupColumns, width)) * height)
+    let scratch = pad.emplaceInitSlice(cast(u64, Math.min(GroupColumns, width)) * height)
     var sample: s32
     var end     = width
     while end

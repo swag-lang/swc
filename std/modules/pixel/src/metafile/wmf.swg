@@ -764,6 +764,7 @@ private func playTransfer(device: *Device, function: u16, record: *RecordReader)
 
 // The 32-bit metafile that the comments of a 16-bit one carry in pieces, or nothing when a piece is missing.
 func readEnhancedCopy(bytes: [..] const u8)->Array!{u8}
+    where result from nothing
 {
     const Escape      = 0x0626
     const CommentMark = 0x43464D57

@@ -123,7 +123,7 @@ private func decodeImage(buffer: [..] const u8, layout: *const Layout, options: 
         {
             let rawBytes = layout.samples * cast(u64, layout.planes) * cast(u64, Math.abs(layout.bitpix) / 8)
             var raster: Array!{u8}
-            raster.resizeUninitialized(rawBytes)
+            raster.resize(rawBytes)
             try decodeTiles(raster.toSlice(), table, layout)
             if layout.tile.quantized.mode == .None
             {

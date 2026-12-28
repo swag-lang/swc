@@ -77,7 +77,7 @@ func declaresUsefulAlpha(bytes: [..] const u8)->bool
         return false
     }
 
-    let attributeType = cast(u64, Math.readLittleEndian!{u32}(footer.buffer)) + AttributeTypeOffset
+    let attributeType = cast(u64, Math.readLittleEndian!{u32}(footer, 0)) + AttributeTypeOffset
     return attributeType < bytes.count and bytes[attributeType] >= UsefulAlpha
 }
 

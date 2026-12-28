@@ -3,6 +3,7 @@
 //! Not supported: Enhanced coupling. Mixing metadata and transient pre-noise data are skipped.
 //! Role: This file owns E-AC-3 frame syntax, audio blocks, and coupling.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dolby
 
 using Core, Core.Errors, Core.Math
@@ -73,7 +74,7 @@ internal struct Eac3Decoder
     stereoImdct:     StereoImdct
     surroundImdct:   SurroundImdct
     mantissaGains:   PreparedMantissaGains
-    coefficients:    [MaxChannels, SamplesPerBlock] f64
+    coefficients:    [MaxChannels] Spectrum
     dither:          DitherGenerator
     spectral:        SpectralExtension
     hybrid:          [HybridChannels] HybridSpectra
@@ -488,17 +489,17 @@ internal impl Eac3Decoder
     }
 
     // Decodes one frame. `destination` holds the frames that its header states, in WAVE channel order.
-    mtd decode!{T}(packet: [..] const u8, destination: [*] T) fail
+    mtd decode!{T}(packet: [..] const u8, destination: [..] T) fail
     {
-        var header = BitReader.create(packet.buffer, packet.count)
+        var header = BitReader.create(packet, packet.count)
         let bsi    = try parseEac3Bsi(ref header)
         try .decodeFrame(header, bsi, destination)
     }
 
     mtd resetState()
     {
-        Memory.set(ref .block, 0, #sizeof(.block))
-        Memory.set(ref .coefficients, 0, #sizeof(.coefficients))
+        .block = {}
+        Slice.clear(Slice.asMutableBytes(.coefficients))
         .spectral = {}
         .stereoImdct.active = false
         .surroundImdct.reset()
@@ -676,7 +677,7 @@ internal impl Eac3Decoder
             let couplingSpan = block.couplingEndMantissa - block.couplingStart
             let groupWidth   = 3 * ExponentGroupSize[block.couplingExpStrategy]
             let groups       = cast(u32, couplingSpan / cast(s32, groupWidth))
-            try decodeExponents(reader, block.couplingExpStrategy, groups, reader.read(4) << 1, 0, ref block.couplingExponents)
+            try decodeExponents(reader, block.couplingExpStrategy, groups, reader.read(4) << 1, 0, block.couplingExponents)
         }
 
         for channel in bsi.nfchans where block.channelExpStrategy[channel]
@@ -686,7 +687,7 @@ internal impl Eac3Decoder
                                         37 + 3 * cast(s32, block.channelBandwidth[channel] + 12)
             let groupSize = cast(s32, ExponentGroupSize[block.channelExpStrategy[channel]])
             let groups    = cast(u32, ((block.channelEnd[channel] - 1 + 3 * groupSize - 1) / (3 * groupSize)))
-            try decodeExponents(reader, block.channelExpStrategy[channel], groups, reader.read(4), 1, ref block.channelExponents[channel, 0])
+            try decodeExponents(reader, block.channelExpStrategy[channel], groups, reader.read(4), 1, block.channelExponents[channel])
             discard reader.read(2)
         }
 
@@ -704,7 +705,7 @@ internal impl Eac3Decoder
 
         if bsi.lfeon and block.lfeExpStrategy
         {
-            try decodeExponents(reader, 1, 2, reader.read(4), 1, ref block.lfeExponents)
+            try decodeExponents(reader, 1, 2, reader.read(4), 1, block.lfeExponents)
         }
     }
 
@@ -894,11 +895,11 @@ internal impl Eac3Decoder
         {
             if frame.hybrid[channel]
             {
-                try bitAllocation!{true}(allocationFscod, 0, block.channelEnd[channel], ref block.channelExponents[channel, 0], FAST_GAIN[block.channelFastGain[channel]], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.channelFineSnr[channel])) * 4, 0, 0, ref block.channelDelta[channel], ref block.channelBap[channel, 0], ref .mantissaGains.channel[channel, 0])
+                try bitAllocation!{true}(allocationFscod, 0, block.channelEnd[channel], block.channelExponents[channel], FAST_GAIN[block.channelFastGain[channel]], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.channelFineSnr[channel])) * 4, 0, 0, ref block.channelDelta[channel], block.channelBap[channel], .mantissaGains.channel[channel])
             }
             else
             {
-                try bitAllocation!{false}(allocationFscod, 0, block.channelEnd[channel], ref block.channelExponents[channel, 0], FAST_GAIN[block.channelFastGain[channel]], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.channelFineSnr[channel])) * 4, 0, 0, ref block.channelDelta[channel], ref block.channelBap[channel, 0], ref .mantissaGains.channel[channel, 0])
+                try bitAllocation!{false}(allocationFscod, 0, block.channelEnd[channel], block.channelExponents[channel], FAST_GAIN[block.channelFastGain[channel]], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.channelFineSnr[channel])) * 4, 0, 0, ref block.channelDelta[channel], block.channelBap[channel], .mantissaGains.channel[channel])
             }
         }
 
@@ -906,11 +907,11 @@ internal impl Eac3Decoder
         {
             if frame.hybrid[HybridCoupling]
             {
-                try bitAllocation!{true}(allocationFscod, block.couplingStart, block.couplingEndMantissa, ref block.couplingExponents, FAST_GAIN[block.couplingFastGain], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.couplingFineSnr)) * 4, cast(s32, (block.couplingFastLeak << 8)) + 768, cast(s32, (block.couplingSlowLeak << 8)) + 768, ref block.couplingDelta, ref block.couplingBap, ref .mantissaGains.coupling)
+                try bitAllocation!{true}(allocationFscod, block.couplingStart, block.couplingEndMantissa, block.couplingExponents, FAST_GAIN[block.couplingFastGain], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.couplingFineSnr)) * 4, cast(s32, (block.couplingFastLeak << 8)) + 768, cast(s32, (block.couplingSlowLeak << 8)) + 768, ref block.couplingDelta, block.couplingBap, .mantissaGains.coupling)
             }
             else
             {
-                try bitAllocation!{false}(allocationFscod, block.couplingStart, block.couplingEndMantissa, ref block.couplingExponents, FAST_GAIN[block.couplingFastGain], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.couplingFineSnr)) * 4, cast(s32, (block.couplingFastLeak << 8)) + 768, cast(s32, (block.couplingSlowLeak << 8)) + 768, ref block.couplingDelta, ref block.couplingBap, ref .mantissaGains.coupling)
+                try bitAllocation!{false}(allocationFscod, block.couplingStart, block.couplingEndMantissa, block.couplingExponents, FAST_GAIN[block.couplingFastGain], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.couplingFineSnr)) * 4, cast(s32, (block.couplingFastLeak << 8)) + 768, cast(s32, (block.couplingSlowLeak << 8)) + 768, ref block.couplingDelta, block.couplingBap, .mantissaGains.coupling)
             }
         }
 
@@ -918,11 +919,11 @@ internal impl Eac3Decoder
         {
             if frame.hybrid[HybridLfe]
             {
-                try bitAllocation!{true}(allocationFscod, 0, 7, ref block.lfeExponents, FAST_GAIN[block.lfeFastGain], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.lfeFineSnr)) * 4, 0, 0, null, ref block.lfeBap, ref .mantissaGains.lfe)
+                try bitAllocation!{true}(allocationFscod, 0, 7, block.lfeExponents, FAST_GAIN[block.lfeFastGain], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.lfeFineSnr)) * 4, 0, 0, null, block.lfeBap, .mantissaGains.lfe)
             }
             else
             {
-                try bitAllocation!{false}(allocationFscod, 0, 7, ref block.lfeExponents, FAST_GAIN[block.lfeFastGain], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.lfeFineSnr)) * 4, 0, 0, null, ref block.lfeBap, ref .mantissaGains.lfe)
+                try bitAllocation!{false}(allocationFscod, 0, 7, block.lfeExponents, FAST_GAIN[block.lfeFastGain], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.lfeFineSnr)) * 4, 0, 0, null, block.lfeBap, .mantissaGains.lfe)
             }
         }
     }
@@ -938,9 +939,9 @@ internal impl Eac3Decoder
         var couplingRead = false
         for channel in bsi.nfchans
         {
-            let output = cast([*] f64, ref .coefficients[channel, 0])
-            let codes  = cast([*] const s32, ref block.channelBap[channel, 0])
-            let gains  = cast([*] const f64, ref .mantissaGains.channel[channel, 0])
+            let output = .coefficients[channel][to]
+            let codes  = block.channelBap[channel][to]
+            let gains  = .mantissaGains.channel[channel][to]
             let end    = cast(u64, block.channelEnd[channel])
             if frame.hybrid[channel]
             {
@@ -949,8 +950,8 @@ internal impl Eac3Decoder
                     readHybridSpectra(reader, codes, gains, end, block.dither[channel] ? ref .dither : null, ref .hybrid[channel])
                 }
 
-                Memory.copy(output, ref .hybrid[channel][blockIndex, 0], end * #sizeof(f64))
-                Memory.set(output + end, 0, (SamplesPerBlock - end) * #sizeof(f64))
+                Slice.copy(output[until end], .hybrid[channel][blockIndex][until end])
+                Slice.clear(output[end until])
             }
             else if block.dither[channel]
             {
@@ -972,10 +973,10 @@ internal impl Eac3Decoder
             {
                 if not blockIndex
                 {
-                    readHybridSpectra(reader, ref block.couplingBap, ref .mantissaGains.coupling, span, null, ref .hybrid[HybridCoupling])
+                    readHybridSpectra(reader, block.couplingBap, .mantissaGains.coupling, span, null, ref .hybrid[HybridCoupling])
                 }
 
-                Memory.copy(ref couplingMantissas, ref .hybrid[HybridCoupling][blockIndex, 0], span * #sizeof(f64))
+                Slice.copy(couplingMantissas[until span], .hybrid[HybridCoupling][blockIndex][until span])
             }
             else
             {
@@ -988,16 +989,16 @@ internal impl Eac3Decoder
 
         if bsi.lfeon
         {
-            let output = cast([*] f64, ref .coefficients[bsi.nfchans, 0])
-            Memory.set(output, 0, SamplesPerBlock * #sizeof(f64))
+            let output = .coefficients[bsi.nfchans][to]
+            Slice.clear(output)
             if frame.hybrid[HybridLfe]
             {
                 if not blockIndex
                 {
-                    readHybridSpectra(reader, ref block.lfeBap, ref .mantissaGains.lfe, 7, null, ref .hybrid[HybridLfe])
+                    readHybridSpectra(reader, block.lfeBap, .mantissaGains.lfe, 7, null, ref .hybrid[HybridLfe])
                 }
 
-                Memory.copy(output, ref .hybrid[HybridLfe][blockIndex, 0], 7 * #sizeof(f64))
+                Slice.copy(output[until 7], .hybrid[HybridLfe][blockIndex][until 7])
             }
             else
             {
@@ -1016,7 +1017,7 @@ internal impl Eac3Decoder
         let ditherGain = frame.hybrid[HybridCoupling] ? HybridDitherGain : 1.0
         for channel in bsi.nfchans where block.channelCoupled[channel]
         {
-            let destination = cast([*] f64, ref .coefficients[channel, cast(u32, block.couplingStart)])
+            let destination = .coefficients[channel][cast(u32, block.couplingStart) to]
             for bin in block.couplingSubbands * 12
             {
                 // Each channel has its own noise where the coupling channel has no bits.
@@ -1030,7 +1031,7 @@ internal impl Eac3Decoder
 
     mtd sourceChannel(destination: u32, bsi: *const Eac3Bsi)->u32 => dolbySourceChannel(destination, bsi.acmod, bsi.nfchans, bsi.lfeon)
 
-    mtd decodeFrame!{T}(parsed: BitReader, bsi: Eac3Bsi, destination: [*] T) fail
+    mtd decodeFrame!{T}(parsed: BitReader, bsi: Eac3Bsi, destination: [..] T) fail
     {
         var reader = parsed
 
@@ -1053,11 +1054,11 @@ internal impl Eac3Decoder
 
         // Keep the logical limit on the reader while reserving space for
         // unaligned reads from the mantissa decoder.
-        let buffer = cast([*] u8, ref .packetCopy[0])
-        Memory.copy(buffer, reader.data, reader.size)
+        let buffer = .packetCopy[to]
+        Slice.copy(buffer[until reader.size], reader.data[until reader.size])
         if .packetCopyBytes > reader.size
         {
-            Memory.set(buffer + reader.size, 0, .packetCopyBytes - reader.size)
+            Slice.clear(buffer[reader.size until .packetCopyBytes])
         }
 
         .packetCopyBytes = reader.size
@@ -1148,12 +1149,12 @@ internal impl Eac3Decoder
             }
             else if not reader.overrun
             {
-                readPreparedMantissas!{false, true}(ref reader, ref .block, bsi.nfchans, bsi.lfeon, ref .coefficients[0, 0], ref .mantissaGains, ref .dither)
+                readPreparedMantissas!{false, true}(ref reader, ref .block, bsi.nfchans, bsi.lfeon, .coefficients, ref .mantissaGains, ref .dither)
                 reader.overrun = reader.bitPos > reader.size * 8
             }
             else
             {
-                readPreparedMantissas!{true, true}(ref reader, ref .block, bsi.nfchans, bsi.lfeon, ref .coefficients[0, 0], ref .mantissaGains, ref .dither)
+                readPreparedMantissas!{true, true}(ref reader, ref .block, bsi.nfchans, bsi.lfeon, .coefficients, ref .mantissaGains, ref .dither)
             }
 
             if reader.overrun
@@ -1163,26 +1164,26 @@ internal impl Eac3Decoder
 
             if bsi.acmod == 2
             {
-                applyRematrix(ref .block, ref .coefficients[0, 0])
+                applyRematrix(ref .block, .coefficients)
             }
 
             for channel in bsi.nfchans where .spectral.channels[channel]
             {
-                .spectral.extend(channel, frame.attenuation[channel], ref .coefficients[channel, 0], ref .dither)
+                .spectral.extend(channel, frame.attenuation[channel], .coefficients[channel], ref .dither)
             }
 
-            let target = destination + blockIndex * SamplesPerBlock * .channels
+            let target = destination[blockIndex * SamplesPerBlock * .channels to]
             if .channels == 2 and
                not .block.blockSwitch[0] and
                (bsi.nfchans < 2 or not .block.blockSwitch[1])
             {
-                .stereoImdct.process(ref .imdct, ref .coefficients[0, 0], target)
+                .stereoImdct.process(ref .imdct, .coefficients, target)
                 continue
             }
 
             if .channels == MaxChannels
             {
-                .surroundImdct.process(ref .imdct, ref .coefficients, ref .block.blockSwitch, target)
+                .surroundImdct.process(ref .imdct, .coefficients, ref .block.blockSwitch, target)
                 continue
             }
 
@@ -1190,9 +1191,9 @@ internal impl Eac3Decoder
             {
                 switch .channels
                 {
-                case 3: .surroundImdct.processMapped!{3, T}(ref .imdct, ref .coefficients[0, 0], ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
-                case 4: .surroundImdct.processMapped!{4, T}(ref .imdct, ref .coefficients[0, 0], ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
-                case 5: .surroundImdct.processMapped!{5, T}(ref .imdct, ref .coefficients[0, 0], ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
+                case 3: .surroundImdct.processMapped!{3, T}(ref .imdct, .coefficients, ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
+                case 4: .surroundImdct.processMapped!{4, T}(ref .imdct, .coefficients, ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
+                case 5: .surroundImdct.processMapped!{5, T}(ref .imdct, .coefficients, ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
                 }
 
                 continue
@@ -1203,7 +1204,7 @@ internal impl Eac3Decoder
             {
                 let source     = .sourceChannel(channel, ref bsi)
                 let shortBlock = source < bsi.nfchans and .block.blockSwitch[source]
-                .imdct[source].process(ref .coefficients[source, 0], shortBlock, target + channel, .channels)
+                .imdct[source].process(.coefficients[source], shortBlock, target[channel to], .channels)
             }
         }
     }
@@ -1215,7 +1216,7 @@ internal impl Eac3Decoder
 // is left to the decoder.
 internal func checkEac3Tools(packet: [..] const u8) fail
 {
-    var reader = BitReader.create(packet.buffer, packet.count)
+    var reader = BitReader.create(packet, packet.count)
     let bsi    = catch parseEac3Bsi(ref reader) { return; }
     let frame  = catch parseEac3Frame(ref reader, ref bsi) { return; }
     if not frame.coupling[0]
@@ -1240,7 +1241,7 @@ internal func checkEac3Tools(packet: [..] const u8) fail
 // Returns the channel map of a dependent frame, or zero when it states none.
 internal func eac3ChannelMap(packet: [..] const u8)->u32 fail
 {
-    var reader = BitReader.create(packet.buffer, packet.count)
+    var reader = BitReader.create(packet, packet.count)
     return (try parseEac3Bsi(ref reader)).channelMap
 }
 

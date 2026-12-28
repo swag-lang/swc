@@ -34,7 +34,7 @@ using Core
         storage[index] = cast(u8, ((index * 37 + index / 97) & 255))
     }
 
-    var view = YuvPlanarView{luma: storage.storage(), chromaB: storage.storage() + LumaSize, chromaR: storage.storage() + LumaSize + ChromaSize, lumaStride: LumaStride, chromaStride: ChromaStride, width: Width, height: Height}
+    var view = YuvPlanarView{luma: storage.toSlice(), chromaB: storage[LumaSize to], chromaR: storage[LumaSize + ChromaSize to], lumaStride: LumaStride, chromaStride: ChromaStride, width: Width, height: Height}
     let matrices: [3] YuvMatrix = [.Bt601, .Bt709, .Bt2020]
     var image:    Image
     for matrix in matrices
@@ -83,8 +83,8 @@ using Core
                 storage[index] = cast(u8, ((index * 67 + index / 47) & 255))
             }
 
-            var view = YuvPlanarView{luma: storage.storage(), chromaB: storage.storage() + lumaSize,
-                                     chromaR: storage.storage() + lumaSize + chromaSize, lumaStride: lumaStride,
+            var view = YuvPlanarView{luma: storage.toSlice(), chromaB: storage[lumaSize to],
+                                     chromaR: storage[lumaSize + chromaSize to], lumaStride: lumaStride,
                                      chromaStride: chromaStride, width: width, height: height}
             for matrix in Matrices
             {

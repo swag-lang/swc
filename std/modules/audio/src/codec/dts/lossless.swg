@@ -3,6 +3,7 @@
 //! Not supported: The bands over 48 kHz of sound sampled above 96 kHz, whose filter ETSI TS 102 114 does not print, and channel sets of another rate than the first one.
 //! Role: This file decodes the sample values of a lossless frame. The core and the speakers are joined in `extended.swg`.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dts
 
 using Core, Core.Errors
@@ -77,7 +78,7 @@ struct LosslessFrame
 
 impl LosslessFrame
 {
-    mtd channelSamples(channel: u32)->[*] s32 => .values.storage() + cast(u64, channel) * .samples
+    mtd channelSamples(channel: u32)->[..] s32 => .values.toSlice()[cast(u64, channel) * .samples until cast(u64, channel + 1) * .samples]
 
     // Reads the headers of the frame at the start of `bytes`. Returns the offset of its band data.
     mtd readHeaders(bytes: [..] const u8, isSpeakerFeed: bool, shape: *FrameShape)->u64 fail
@@ -300,7 +301,7 @@ impl LosslessFrame
 
     // Adds the core to a channel that is coded as the difference to it. The core has the level of
     // the downmix, and the lossless channel the one before it.
-    mtd addCore(index: u64, channel: u32, core: [*] const s32, isChosen: [16] bool)
+    mtd addCore(index: u64, channel: u32, core: [..] const s32, isChosen: [16] bool)
     {
         let set   = ref .sets[index]
         let row   = .downmixRow(index, channel)
@@ -436,7 +437,7 @@ impl LosslessFrame
 
         .values.resize(cast(u64, .channels) * .samples)
         .lowValues.resize(.values.count)
-        Memory.clear(.lowValues.storage(), .lowValues.count * #sizeof(s32))
+        Slice.clear(.lowValues.toSlice())
         reader = sizes
         for segment in shape.segments
         {
@@ -484,7 +485,7 @@ impl LosslessFrame
         let first = segment * set.segmentSamples
         for channel in set.channels
         {
-            .readSamples(ref reader, set, channel, segment == 0, .channelSamples(set.first + channel) + first)
+            .readSamples(ref reader, set, channel, segment == 0, .channelSamples(set.first + channel)[first to])
         }
 
         if reader.overrun
@@ -500,10 +501,10 @@ impl LosslessFrame
         reader = {data: bytes[lowStart until]}
         for channel in set.channels where set.lowBits[channel]
         {
-            var output = .lowValues.storage() + cast(u64, set.first + channel) * .samples + first
+            let start = cast(u64, set.first + channel) * .samples + first
             for index in set.segmentSamples
             {
-                output[index] = cast(s32, reader.read(set.lowBits[channel]))
+                .lowValues[start + index] = cast(s32, reader.read(set.lowBits[channel]))
             }
         }
 
@@ -513,7 +514,7 @@ impl LosslessFrame
         }
     }
 
-    private mtd readSamples(reader: *ExtensionReader, set: *const ChannelSet, channel: u32, isFirst: bool, output: [*] s32)
+    private mtd readSamples(reader: *ExtensionReader, set: *const ChannelSet, channel: u32, isFirst: bool, output: [..] s32)
     {
         let code = set.isShared ? 0_u32 : channel
         var lead: u32
@@ -535,7 +536,7 @@ impl LosslessFrame
             lead = Math.min(lead, set.segmentSamples)
         }
 
-        let rest  = output + lead
+        let rest  = output[lead to]
         let count = set.segmentSamples - lead
         if not set.isRice[code]
         {
@@ -570,7 +571,7 @@ impl LosslessFrame
 
         // The highest peaks are listed apart, so that no Rice code gets a long prefix.
         let placeBits = Math.bitWidth(set.segmentSamples) - 1
-        Memory.clear(rest, cast(u64, count) * #sizeof(s32))
+        Slice.clear(rest[until count])
         for reader.read(placeBits)
         {
             let place = reader.read(placeBits)
@@ -637,7 +638,7 @@ impl LosslessFrame
             }
 
             var samples = .channelSamples(set.first + channel)
-            let lows    = .lowValues.storage() + cast(u64, set.first + channel) * .samples
+            let lows    = .lowValues.toSlice()[cast(u64, set.first + channel) * .samples to]
             for index in count
             {
                 samples[index] = (samples[index] << shift) + (lows[index] << dropped)
@@ -660,10 +661,12 @@ impl LosslessFrame
         }
 
         var coded: Array!{s32}
-        coded.add(.channelSamples(set.first)[until cast(u64, set.channels) * .samples])
+        let first = cast(u64, set.first) * .samples
+        coded.add(.values.toSlice()[first until first + cast(u64, set.channels) * .samples])
         for channel in set.channels
         {
-            Memory.copy(.channelSamples(set.first + set.order[channel]), coded.storage() + cast(u64, channel) * .samples, cast(u64, count) * #sizeof(s32))
+            let start = cast(u64, channel) * .samples
+            Slice.copy(.channelSamples(set.first + set.order[channel])[until count], coded.toSlice()[start until start + count])
         }
     }
 }
@@ -834,7 +837,7 @@ private func readCodeWidth(reader: *ExtensionReader, set: *const ChannelSet, cod
 // Adds the prediction from the samples before. The coefficients follow from the reflections of the
 // set, in the integers of clause 8.5.4.
 #[Swag.Safety(.Overflow, false)]
-private func predict(set: *const ChannelSet, channel: u32, samples: [*] s32, count: u32)
+private func predict(set: *const ChannelSet, channel: u32, samples: [..] s32, count: u32)
 {
     let order = set.adaptiveOrder[channel]
     if not order
@@ -860,11 +863,10 @@ private func predict(set: *const ChannelSet, channel: u32, samples: [*] s32, cou
 
     for index in order until count
     {
-        let past = samples + index
-        var sum  = 32_768_s64
+        var sum = 32_768_s64
         for lag in order
         {
-            sum += coefficients[lag] * deref (past - 1 - lag)
+            sum += coefficients[lag] * samples[index - 1 - lag]
         }
 
         samples[index] -= cast(s32, Math.clamp(sum >> 16, -8_388_608, 8_388_607))

@@ -3,6 +3,7 @@
 //! Not supported: Both at once, and encryption.
 //! Role: This file presents the packets a decoder reads as one stream, so that no reader of a sound has to know about their stored form.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Core.Errors
@@ -27,9 +28,9 @@ struct RestoredPackets
 
 impl RestoredPackets
 {
-    // Indexes `packets`, which address the file, and returns the same packets addressing the presented stream.
-    mtd index(packets: [..] const SoundPacket, options: PacketStreamOptions, fileSize: u64)->Array!{SoundPacket} fail
-        where ends .entries
+    // Indexes `packets`, which address the file, and gives the same packets in `presented`, addressing the presented stream.
+    func create(packets: [..] const SoundPacket, options: PacketStreamOptions, fileSize: u64, presented: *Array!{SoundPacket})->RestoredPackets fail
+        where ends presented
     {
         let sizes = options.inflatedSizes
         if options.layout or (sizes.count and (options.packetPrefix.count or sizes.count != packets.count))
@@ -37,17 +38,18 @@ impl RestoredPackets
             fail BadParameterError{"sound packets need one restoration, and a size for each when they are deflated"}
         }
 
-        .prefix.add(options.packetPrefix)
-        .isDeflated = sizes.count != 0
         var result: #returntype
-        result.reserve(packets.count)
-        .entries.reserve(packets.count)
+        result.prefix.add(options.packetPrefix)
+        result.isDeflated = sizes.count != 0
+        result.entries.reserve(packets.count)
+        var moved: Array!{SoundPacket}
+        moved.reserve(packets.count)
         for stored, position in packets
         {
             var packet: SoundPacket = stored
             if not stored.byteSize
             {
-                result.add(packet)
+                moved.add(packet)
                 continue
             }
 
@@ -56,19 +58,20 @@ impl RestoredPackets
                 fail InvalidFormatError{"sound packet runs past the end of its source file"}
             }
 
-            let size = .isDeflated ? cast(u64, sizes[position]) : .prefix.count + stored.byteSize
-            if not size or size > Swag.U32.Max or .count > Swag.U64.Max - size
+            let size = result.isDeflated ? cast(u64, sizes[position]) : result.prefix.count + stored.byteSize
+            if not size or size > Swag.U32.Max or result.count > Swag.U64.Max - size
             {
                 fail InvalidFormatError{"sound packet does not restore to a valid size"}
             }
 
-            packet.sourceOffset = .count
+            packet.sourceOffset = result.count
             packet.byteSize     = cast(u32, size)
-            .entries.add({.count, packet.byteSize, stored.sourceOffset, stored.byteSize})
-            result.add(packet)
-            .count += size
+            result.entries.add({result.count, packet.byteSize, stored.sourceOffset, stored.byteSize})
+            moved.add(packet)
+            result.count += size
         }
 
+        deref presented = #move moved
         return result
     }
 
@@ -108,7 +111,7 @@ impl RestoredPackets
             fail InvalidFormatError{"deflated sound packet changed after it was indexed"}
         }
 
-        Memory.copy(buffer.buffer, content.storage() + skipped, buffer.count)
+        Slice.copy(buffer, content.toSlice()[skipped until skipped + buffer.count])
     }
 }
 
@@ -140,7 +143,7 @@ impl IByteLayout for RestoredPackets
                 let prefixed = Math.min(.prefix.count - Math.min(skipped, .prefix.count), part.count)
                 if prefixed
                 {
-                    Memory.copy(part.buffer, .prefix.storage() + skipped, prefixed)
+                    Slice.copy(part[until prefixed], .prefix.toSlice()[skipped until skipped + prefixed])
                 }
 
                 if prefixed < part.count

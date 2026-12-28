@@ -181,6 +181,7 @@ public impl Image
 
     // Encodes with a selected codec, without consulting the filename registry.
     internal mtd const encodeWith!{T}(options: maybe any)->ConcatBuffer fail
+        where result from nothing
     {
         if not .isValid()
         {
@@ -213,6 +214,7 @@ public impl Image
     }
 
     private mtd const encodeUsing(itf: IImageEncoder, options: maybe any)->ConcatBuffer fail
+        where result from nothing
     {
         var result: #returntype
         if .alphaMode == .Premultiplied

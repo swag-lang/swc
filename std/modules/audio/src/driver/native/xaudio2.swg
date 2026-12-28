@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global if #os == Swag.TargetOs.Windows
 #global #[Swag.CallingConvention(.C)]
@@ -170,7 +171,8 @@ struct XAUDIO2_SEND_DESCRIPTOR
 {
     public
     {
-        flags:        UINT32
+        flags: UINT32
+        #[Swag.View]
         pOutputVoice: maybe *IXAudio2Voice
     }
 }
@@ -181,7 +183,8 @@ struct XAUDIO2_VOICE_SENDS
     public
     {
         sendCount: UINT32
-        pSends:    *XAUDIO2_SEND_DESCRIPTOR
+        #[Swag.View]
+        pSends: *XAUDIO2_SEND_DESCRIPTOR
     }
 }
 
@@ -190,8 +193,9 @@ struct XAUDIO2_BUFFER
 {
     public
     {
-        flags:      UINT32          // Either 0 or XAUDIO2_END_OF_STREAM.
-        audioBytes: UINT32          // Size of the audio data buffer in bytes.
+        flags:      UINT32     // Either 0 or XAUDIO2_END_OF_STREAM.
+        audioBytes: UINT32     // Size of the audio data buffer in bytes.
+        #[Swag.View]
         pAudioData: *const BYTE     // Pointer to the audio data buffer.
         playBegin:  UINT32          // First sample in this buffer to be played.
         playLength: UINT32          // Length of the region to be played in samples, or 0 to play the whole buffer.
@@ -206,6 +210,7 @@ struct XAUDIO2_BUFFER_WMA
 {
     public
     {
+        #[Swag.View]
         pDecodedPacketCumulativeBytes: *const UINT32
         PacketCount: UINT32
     }
@@ -247,36 +252,43 @@ struct XAUDIO2_FILTER_PARAMETERS
 
 struct IXAudio2
 {
+    #[Swag.View]
     public vtbl: *IXAudio2Itf
 }
 
 struct IXAudio2Voice
 {
+    #[Swag.View]
     public vtbl: *IXAudio2VoiceItf
 }
 
 struct IXAudio2MasteringVoice
 {
+    #[Swag.View]
     public vtbl: *IXAudio2MasteringVoiceItf
 }
 
 struct IXAudio2SourceVoice
 {
+    #[Swag.View]
     public vtbl: *IXAudio2SourceVoiceItf
 }
 
 struct IXAudio2EngineCallback
 {
+    #[Swag.View]
     late public vtbl: *IXAudio2EngineCallbackItf
 }
 
 struct IXAudio2VoiceCallback
 {
+    #[Swag.View]
     late public vtbl: *IXAudio2VoiceCallbackItf
 }
 
 struct IXAudio2SubmixVoice
 {
+    #[Swag.View]
     public vtbl: *IXAudio2SubmixVoiceItf
 }
 

@@ -83,7 +83,8 @@ public impl AnimationWriter
         where ends .previous
         where ends .globalTable
         where ends .sink
-        where ends any ConcatBuffer.firstBucket
+        where ends me
+        where ends .sink.buffer
     {
         Swag.assert(not .isEnded)
         if not image.isValid() or image.pixels.count != image.byteCount
@@ -144,7 +145,8 @@ public impl AnimationWriter
         where ends .globalColorMap
         where ends .sink
         where ends .globalTable
-        where ends any ConcatBuffer.firstBucket
+        where ends me
+        where ends .sink.buffer
     {
         if .isEnded
         {

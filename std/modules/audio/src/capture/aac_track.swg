@@ -2,6 +2,7 @@
 //! Supported: mono/stereo PCM16 at 44.1 or 48 kHz, bounded gap filling, and encoder priming.
 //! Role: This file turns capture-queue blocks into mux-ready audio packets without storing a recording.
 //
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Errors
@@ -33,6 +34,7 @@ struct CaptureAacTrack
 {
     private
     {
+        #[Swag.View]
         late queue:         *CaptureQueue
         encoder:            Aac.StreamEncoder
         captured:           Array!{s16}
@@ -145,7 +147,7 @@ private impl CaptureAacTrack
             if .gapFrames
             {
                 let frames   = Math.min(.gapFrames, 1_024_u64)
-                let consumed = try .encoder.push(Swag.makeSlice(ref .zeros[0], frames * .channels), packet)
+                let consumed = try .encoder.push(.zeros[until frames * .channels], packet)
                 .gapFrames         -= consumed
                 .nextInputSample   += consumed
                 .syntheticInPacket += cast(u32, consumed)

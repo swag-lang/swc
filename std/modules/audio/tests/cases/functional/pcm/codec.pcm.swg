@@ -68,10 +68,8 @@ private func audioCheckPcmTails(encoding: SoundFileEncoding, sampleSize: u64) fa
                 destination[index] = Sentinel
             }
 
-            let progress = try decoder.decode(destination.storage(),
-                                              destinationBytes,
-                                              source.storage(),
-                                              sourceSamples * sampleSize)
+            let progress = try decoder.decode(destination.toSlice()[until destinationBytes],
+                                              source.toSlice()[until sourceSamples * sampleSize])
             let expectedCount = Math.min(sourceSamples, destinationBytes / #sizeof(s16))
             Swag.require(progress.bytesWritten == expectedCount * #sizeof(s16))
             Swag.require(progress.bytesRead == expectedCount * sampleSize)

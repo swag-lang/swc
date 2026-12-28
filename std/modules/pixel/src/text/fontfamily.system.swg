@@ -93,7 +93,7 @@ public impl FontFamily
     //     let font = cache.createFont(face, 20)
     // }
     // ```
-    func createTypeFace(fontFamily: string, style: FontFamilyStyle)->maybe *TypeFace fail
+    func createTypeFace(fontFamily: string, style: FontFamilyStyle)->maybe *const TypeFace fail
     {
         if cast(u64, style) >= FontFamilyStyle.count
         {
@@ -228,7 +228,7 @@ impl FontFamily
     // Returns `null` for an empty descriptor. File and font decoding errors fail. Missing bold
     // and italic traits are synthesized without changing other cached styles. Never delete
     // the returned pointer; it remains valid until module shutdown. Invalid style values fail.
-    public func createTypeFace(fontFamily: SystemFontFamilyInfo, style: FontFamilyStyle)->maybe *TypeFace fail
+    public func createTypeFace(fontFamily: SystemFontFamilyInfo, style: FontFamilyStyle)->maybe *const TypeFace fail
     {
         if cast(u64, style) >= FontFamilyStyle.count
         {
@@ -263,7 +263,7 @@ impl FontFamily
         return try TypeFace.loadStyledAt(selected.path.toString(), selected.faceIndex, style)
     }
 
-    internal func systemTypeFaceNative(fontFamily: string, style: FontFamilyStyle)->maybe *TypeFace fail
+    internal func systemTypeFaceNative(fontFamily: string, style: FontFamilyStyle)->maybe *const TypeFace fail
     {
         Sync.scopedLock(ref g_InstalledFontsLock)
         ensureInstalledFonts()
@@ -285,7 +285,7 @@ impl FontFamily
         return g_InstalledFonts.catalog.familyNames()
     }
 
-    internal func findSystemFallback(c: rune, bold, italic: bool)->maybe *TypeFace
+    internal func findSystemFallback(c: rune, bold, italic: bool)->maybe *const TypeFace
     {
         if not isFontFallbackRune(c) or not hasSystemFontAccess()
         {

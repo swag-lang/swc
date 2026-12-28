@@ -3,6 +3,7 @@
 //! Not supported: Positions that WAVE has no name for, sound objects, and coordinates.
 //! Role: This file turns a stated layout into WAVE positions, and into the order that puts the channels in that of WAVE.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core

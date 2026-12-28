@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global internal
 #global namespace FAudio
@@ -58,6 +59,7 @@ struct FAudioBuffer
     {
         Flags:      u32
         AudioBytes: u32
+        #[Swag.View]
         pAudioData: maybe [*] const u8
         PlayBegin:  u32
         PlayLength: u32
@@ -74,8 +76,16 @@ struct FAudioVoiceState { public { pCurrentBufferContext: maybe *void; BuffersQu
 struct FAudioVoiceDetails { public { CreationFlags: u32; ActiveFlags: u32; InputChannels: u32; InputSampleRate: u32 } }
 #[Swag.Pack(1)]
 struct FAudioSendDescriptor { public { Flags: u32; pOutputVoice: maybe *FAudioVoice } }
+
 #[Swag.Pack(1)]
-struct FAudioVoiceSends { public { SendCount: u32; pSends: maybe *FAudioSendDescriptor } }
+struct FAudioVoiceSends
+{
+    public
+    {
+        SendCount: u32; #[Swag.View]
+        pSends:    maybe *FAudioSendDescriptor
+    }
+}
 
 #[Swag.CallingConvention(.C)]
 alias OnBufferEndFunc                = func(*FAudioVoiceCallback, maybe *void)

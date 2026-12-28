@@ -9016,9 +9016,7 @@ impl RenderCpu
         target.chromaR.resize(cast(u64, target.chromaWidth * target.chromaHeight))
         for y in target.height
         {
-            Memory.copy(target.luma.storage() + cast(u64, (y * target.width)),
-                        view.luma + cast(u64, y) * view.lumaStride,
-                        cast(u64, target.width))
+            copyPlaneRow(target.luma.toSlice(), view.luma, view.lumaStride, cast(u64, y), cast(u64, target.width))
         }
 
         target.alpha.resize(view.alpha ? target.luma.count : 0)
@@ -9026,19 +9024,21 @@ impl RenderCpu
         {
             for y in cast(u64, target.height)
             {
-                Memory.copy(target.alpha.storage() + y * cast(u64, target.width), alpha + y * view.alphaStride, cast(u64, target.width))
+                copyPlaneRow(target.alpha.toSlice(), alpha, view.alphaStride, y, cast(u64, target.width))
             }
         }
 
         for y in target.chromaHeight
         {
-            Memory.copy(target.chromaB.storage() + cast(u64, (y * target.chromaWidth)),
-                        view.chromaB + cast(u64, y) * view.chromaStride,
-                        cast(u64, target.chromaWidth))
-            Memory.copy(target.chromaR.storage() + cast(u64, (y * target.chromaWidth)),
-                        view.chromaR + cast(u64, y) * view.chromaStride,
-                        cast(u64, target.chromaWidth))
+            copyPlaneRow(target.chromaB.toSlice(), view.chromaB, view.chromaStride, cast(u64, y), cast(u64, target.chromaWidth))
+            copyPlaneRow(target.chromaR.toSlice(), view.chromaR, view.chromaStride, cast(u64, y), cast(u64, target.chromaWidth))
         }
+    }
+
+    // Copies row `y` of a plane into one whose rows have no padding.
+    private func copyPlaneRow(target: [..] u8, source: [..] const u8, stride, y, width: u64)
+    {
+        Slice.copy(target[y * width until (y + 1) * width], source[y * stride until y * stride + width])
     }
 
     // Converts a high dynamic range picture into a renderer-owned sRGB texture.
@@ -9144,12 +9144,12 @@ impl RenderCpu
             let chromaHeight = texture.pixelFormat.chromaHeight(texture.height)
             let lumaSize     = cast(u64, texture.width) * cast(u64, texture.height)
             let chromaSize   = cast(u64, chromaWidth) * cast(u64, chromaHeight)
-            let source       = cast([*] const u8, pixels)
+            let source       = Swag.makeSlice(cast([*] const u8, pixels), lumaSize + 2 * chromaSize)
             let planar       = ref target.planar
             let view         = YuvPlanarView{
                 luma: source,
-                chromaB: source + lumaSize,
-                chromaR: source + lumaSize + chromaSize,
+                chromaB: source[lumaSize to],
+                chromaR: source[lumaSize + chromaSize to],
                 lumaStride: cast(u64, texture.width),
                 chromaStride: cast(u64, chromaWidth),
                 width: texture.width,

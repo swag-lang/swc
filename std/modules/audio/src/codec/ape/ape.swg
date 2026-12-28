@@ -3,6 +3,7 @@
 //! Not supported: Files of earlier versions, more than two channels, and 32-bit and floating-point samples. 24-bit samples are reduced to PCM16.
 //! Role: This file owns the frame syntax, the state that lasts for one frame, and the PCM output.
 //
+#global #[Swag.StrictSafety]
 #global namespace Ape
 #global internal
 
@@ -130,14 +131,14 @@ private impl FrameDecoder
     // Decodes the next `count` sample frames into interleaved `samples`, or stops where `overflows` is
     // set when `stopsAtOverflow`.
     #[Swag.Safety(.Overflow, false)]
-    mtd decode(samples: [*] s32, count: u64, stopsAtOverflow: bool)->bool fail
+    mtd decode(samples: [..] s32, count: u64, stopsAtOverflow: bool)->bool fail
     {
         let channels = .config.channels
         let isStereo = channels == 2
         let silence  = isStereo ? FrameIsSilent | FrameRightSilent : FrameIsSilent
         if (.flags & silence) == silence
         {
-            Memory.clear(samples, count * channels * #sizeof(s32))
+            Slice.clear(samples[until count * channels])
         }
         else if not isStereo or (.flags & FramePseudoStereo) != 0
         {
@@ -182,7 +183,7 @@ private impl FrameDecoder
         let total = count * channels
         let width = cast(u64, .config.sampleBits / 8)
         .packed.resize(total * width)
-        let bytes = .packed.storage()
+        let bytes = .packed.toSlice()
         for index in total
         {
             var value = cast #bit(u32, samples[index])
@@ -239,7 +240,7 @@ private impl Codec
             // The frame can be the last one, which is shorter.
             let end  = count < .config.lastBlocks ? .config.lastBlocks : .config.frameBlocks
             let part = Math.min(TrialFrames, end - count)
-            discard catch trial.decode(samples.storage(), part, false) { return; }
+            discard catch trial.decode(samples.toSlice(), part, false) { return; }
             count += part
             if count == end and trial.matchesCrc()
             {
@@ -253,7 +254,7 @@ private impl Codec
     mtd decodePiece(count: u64) fail
     {
         .samples.resize(count * .config.channels)
-        if try .frame.decode(.samples.storage(), count, .config.sampleBits > 16 and not .knowsWide)
+        if try .frame.decode(.samples.toSlice(), count, .config.sampleBits > 16 and not .knowsWide)
         {
             return
         }
@@ -264,11 +265,11 @@ private impl Codec
         while left
         {
             let part = Math.min(left, count)
-            discard try .frame.decode(.samples.storage(), part, false)
+            discard try .frame.decode(.samples.toSlice(), part, false)
             left -= part
         }
 
-        discard try .frame.decode(.samples.storage(), count, false)
+        discard try .frame.decode(.samples.toSlice(), count, false)
     }
 }
 
@@ -286,17 +287,23 @@ private impl IPacketCodec for Codec
     }
 
     mtd impl reset()
+        where ends me
     {
+        .frame.coder.bytes = []
         .payload.clear()
         .done = 0
     }
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
+        where ends .payload
+        where ends .frame
+        where ends .samples
     {
         let total = .config.channels
-        let count = destinationSize / (total * .base.sampleBytes())
+        let count = destination.count / (total * .base.sampleBytes())
         if packet.count > LastPieceMarkerBytes
         {
+            .frame.coder.bytes = []
             .payload.clear()
             .payload.add(packet)
             .done = 0
@@ -314,10 +321,10 @@ private impl IPacketCodec for Codec
             fail InvalidFormatError{"Monkey's Audio frame does not match its checksum"}
         }
 
-        let source = .samples.storage()
+        let source = .samples.toSlice()
         if .base.writesFloat32()
         {
-            let precise = cast([*] f32, destination)
+            let precise = samplesOf!{f32}(destination)
             let step    = sampleStep(.config.sampleBits)
             for index in count * total
             {
@@ -327,7 +334,7 @@ private impl IPacketCodec for Codec
             return count * total * #sizeof(f32)
         }
 
-        let output = cast([*] s16, destination)
+        let output = samplesOf!{s16}(destination)
         for index in count * total
         {
             switch .config.sampleBits

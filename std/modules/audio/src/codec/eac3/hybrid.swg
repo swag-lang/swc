@@ -3,6 +3,8 @@
 //! Not supported: Encoding.
 //! Role: This file reads the spectra of a channel whose six blocks a frame codes together.
 //
+#global #[Swag.StrictSafety]
+
 // @LICENCE: MIT
 // @ORIGIN: oxideav-ac3 0.0.13, https://github.com/OxideAV/oxideav-ac3
 // @MODIFIED: Only the values of `Vectors` come from that project, rewritten as one array.
@@ -58,7 +60,7 @@ private const InverseTransform: [BlocksPerAc3Frame, BlocksPerAc3Frame] f64 = #ru
 //
 // `allocation` and `gains` come from the hybrid bit allocation of the `count` coded bins. A bin
 // without bits keeps its dither, or stays zero without `noise`.
-func readHybridSpectra(reader: *BitReader, allocation: [*] const s32, gains: [*] const f64, count: u64, noise: maybe *DitherGenerator, spectra: *HybridSpectra)
+func readHybridSpectra(reader: *BitReader, allocation: [..] const s32, gains: [..] const f64, count: u64, noise: maybe *DitherGenerator, spectra: *HybridSpectra)
 {
     let mode  = reader.read(2)
     let limit = mode < 2 ? 12_s32 : 17_s32

@@ -75,8 +75,10 @@ func matchesFileHeader(bytes: [..] const u8)->bool
 // Adds the blocks of one track to its packet index.
 private struct SoundIndexer
 {
+    #[Swag.View]
     segment: *Segment
-    track:   *Track
+    #[Swag.View]
+    track: *Track
 }
 
 private impl IBlockSink for SoundIndexer
@@ -84,6 +86,10 @@ private impl IBlockSink for SoundIndexer
     mtd impl wantsMore()->bool => true
 
     mtd impl takeBlock(cursor: *Cursor, block: Block) fail
+        where ends .segment.laceSizes
+        where ends .track.audioPackets
+        where ends any Track.durationProbe
+        where ends any Track.inflatedSizes
     {
         var read = block
         try Segment.readBlockHeader(cursor, ref read)

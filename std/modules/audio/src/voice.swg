@@ -82,11 +82,11 @@ public struct Voice
 
     internal
     {
-        late allocationAllocator: IAllocator        // Allocator that owns this voice and its buffers.
-        handle:          maybe *void                // Identity of the voice inside the driver.
+        late allocationAllocator: IAllocator     // Allocator that owns this voice and its buffers.
+        handle: maybe *void     // Identity of the voice inside the driver.
         #[Swag.View]
         file:            maybe *const SoundFile     // Borrowed source, alive for the voice's lifetime.
-        dataMutex:       Swag.Mutex                 // Serializes buffer feeding with transport changes.
+        dataMutex:       Swag.Mutex     // Serializes buffer feeding with transport changes.
         routingBusCount: u32
         routingBuses:    [16] maybe *Bus
 

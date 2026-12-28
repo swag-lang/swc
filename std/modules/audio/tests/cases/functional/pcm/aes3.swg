@@ -27,7 +27,7 @@ func decodeElement(mask: u8, channels: u32, packet: [..] const u8)->Array!{s16} 
     try itf.initialize([mask], 48_000, channels)
     var result: Array!{s16}
     result.resize(32)
-    let size = try itf.decodePacket(result.storage(), result.count * #sizeof(s16), packet)
+    let size = try itf.decodePacket(Slice.asMutableBytes(result.toSlice()), packet)
     result.resize(size / #sizeof(s16))
     return result
 }
@@ -56,7 +56,7 @@ func decodeElement(mask: u8, channels: u32, packet: [..] const u8)->Array!{s16} 
     let itf: IPacketCodec = ref codec
     expect itf.initialize([0x07], 48_000, 3)
     var output: [3] f32
-    Swag.require(expect itf.decodePacket(output.buffer, #sizeof(output), packet.toSlice()) == #sizeof(output))
+    Swag.require(expect itf.decodePacket(Slice.asMutableBytes(output), packet.toSlice()) == #sizeof(output))
     const Scale = 8_388_608.0_f32
     Swag.require(output[0] * Scale == 0x123456 and output[1] * Scale == -1 and output[2] == -1)
 }

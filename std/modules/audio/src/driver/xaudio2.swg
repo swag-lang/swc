@@ -151,7 +151,8 @@ internal impl IBackend for XAudio2Backend
         wfx.format.cbSize         = #sizeof(XAudio2.WAVEFORMATEXTENSIBLE) - #sizeof(XAudio2.WAVEFORMATEX)
         wfx.dwChannelMask         = file.waveSpeakerMask
 
-        Wav.copySubformat(ref wfx.subFormat, encoding == .Float32 ? Wav.SubformatIeeeFloat : Wav.SubformatPcm)
+        let subformat = encoding == .Float32 ? Wav.SubformatIeeeFloat : Wav.SubformatPcm
+        wfx.subFormat = {subformat.data1, subformat.data2, subformat.data3, subformat.data4}
         voice.requestedEncoding = encoding
 
         wfx.format.nBlockAlign          = cast(u16, (wfx.format.nChannels * (wfx.format.wBitsPerSample / 8)))

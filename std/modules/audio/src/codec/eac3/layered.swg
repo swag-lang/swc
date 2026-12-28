@@ -3,6 +3,7 @@
 //! Not supported: Channels without a WAVE position, such as wide and direct surround ones, whose substream is left out.
 //! Role: This file finds the substreams of a packet, which can hold several short frames one after the other, decodes each with its own state, and puts their channels in WAVE order.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dolby
 #global internal
 
@@ -267,6 +268,7 @@ impl AccessUnit
     //
     // Without any, returns the first packet that can be read, whose core plays alone.
     func findLayered(source: *ByteSource, packets: [..] const SoundPacket)->AccessUnit
+        where ends source.window
     {
         var result: #returntype
         const MaxPacketBytes = 64 * 1024_u32
@@ -316,12 +318,40 @@ private struct Eac3PacketCodec
     legacyCore:  Array!{Ac3DecodePipeline}     // Decoder of a core in AC-3, once there is one.
     dependents:  Array!{Eac3Decoder}           // Decoders of the layers, once there are some.
     speakerMask: u32                           // Positions of the output channels when the layers play.
-    scratch:     Array!{f32}                   // Sound of one substream.
+    scratch:     Array!{u8}                    // Sound of one substream, in the output format.
 }
 
 private impl Eac3PacketCodec
 {
-    mtd decodeCore!{T}(unit: *const AccessUnit, packet: [..] const u8, destination: [*] T) fail
+    // Checks that a unit fits the output, and makes the decoders and the buffer that it needs.
+    mtd prepareUnit(unit: *const AccessUnit) fail
+    {
+        if unit.sampleRate != .sampleRate
+        {
+            fail InvalidFormatError{"E-AC-3 packet sample rate differs from its container track"}
+        }
+
+        if .speakerMask
+        {
+            .scratch.resize(cast(u64, unit.frames) * MaxChannels * .base.sampleBytes())
+            if .dependents.count < unit.layerCount
+            {
+                .dependents.resize(unit.layerCount)
+            }
+        }
+        else if unit.core.channels != .channels
+        {
+            fail InvalidFormatError{"E-AC-3 packet channel layout differs from its container track"}
+        }
+
+        if not unit.isEnhanced and .legacyCore.isEmpty()
+        {
+            .legacyCore.resize(1)
+            .legacyCore[0].initialize(.sampleRate, unit.core.channels)
+        }
+    }
+
+    mtd decodeCore!{T}(unit: *const AccessUnit, packet: [..] const u8, destination: [..] T) fail
     {
         let frame = packet[until unit.core.byteSize]
         if unit.isEnhanced
@@ -331,16 +361,16 @@ private impl Eac3PacketCodec
             return
         }
 
-        if .legacyCore.isEmpty()
-        {
-            .legacyCore.emplaceInitAddress().initialize(.sampleRate, unit.core.channels)
-        }
-
         try .legacyCore[0].decode(frame, destination)
     }
 
+    // The scratch buffer, as samples of the output format.
+    mtd scratchSamples!{T}()->[..] T
+        where result from .scratch
+            => samplesOf!{T}(.scratch.toSlice())
+
     // Puts the channels of `substream` from the scratch buffer at their place in the output.
-    mtd place!{T}(substream: Substream, frames: u32, destination: [*] T)
+    mtd place!{T}(substream: Substream, frames: u32, destination: [..] T)
     {
         for channel in substream.channels
         {
@@ -350,13 +380,11 @@ private impl Eac3PacketCodec
                 continue
             }
 
-            var target = destination + Swag.countOnes(.speakerMask & (speaker - 1))
-            var source = cast([*] const T, .scratch.storage()) + channel
-            for frames
+            let target = destination[Swag.countOnes(.speakerMask & (speaker - 1)) to]
+            let source = .scratchSamples!{T}()[channel to]
+            for frame in frames
             {
-                target[0] = source[0]
-                target    += .channels
-                source    += substream.channels
+                target[frame * .channels] = source[frame * substream.channels]
             }
         }
     }
@@ -365,23 +393,17 @@ private impl Eac3PacketCodec
     //
     // The channels that only they carry stay silent when they are missing or damaged, and the core still
     // plays in its own ones.
-    mtd decodeLayers!{T}(unit: *const AccessUnit, packet: [..] const u8, destination: [*] T) fail
+    mtd decodeLayers!{T}(unit: *const AccessUnit, packet: [..] const u8, destination: [..] T) fail
     {
-        .scratch.resize(cast(u64, unit.frames) * MaxChannels)
-        Memory.clear(destination, cast(u64, unit.frames) * .channels * #sizeof(T))
-        try .decodeCore(unit, packet, cast([*] T, .scratch.storage()))
+        Slice.clear(destination[until cast(u64, unit.frames) * .channels])
+        try .decodeCore(unit, packet, .scratchSamples!{T}())
         .place(unit.core, unit.frames, destination)
-        if .dependents.count < unit.layerCount
-        {
-            .dependents.resize(unit.layerCount)
-        }
-
         for index in unit.layerCount
         {
             let layer = unit.layers[index]
             let state = ref .dependents[index]
             state.configure(.sampleRate, layer.channels)
-            catch state.decode(packet[layer.offset until layer.offset + layer.byteSize], cast([*] T, .scratch.storage()))
+            catch state.decode(packet[layer.offset until layer.offset + layer.byteSize], .scratchSamples!{T}())
             {
                 state.resetState()
                 continue
@@ -391,25 +413,16 @@ private impl Eac3PacketCodec
         }
     }
 
-    // Decodes the unit that `bytes` starts with.
-    mtd decodeUnit!{T}(unit: *const AccessUnit, bytes: [..] const u8, output: [*] T) fail
+    // Decodes the unit that `bytes` starts with, once it is prepared.
+    mtd decodeUnit!{T}(unit: *const AccessUnit, bytes: [..] const u8, output: [..] T) fail
     {
-        if unit.sampleRate != .sampleRate
-        {
-            fail InvalidFormatError{"E-AC-3 packet sample rate differs from its container track"}
-        }
-
         if .speakerMask
         {
             try .decodeLayers(unit, bytes, output)
         }
-        else if unit.core.channels == .channels
-        {
-            try .decodeCore(unit, bytes, output)
-        }
         else
         {
-            fail InvalidFormatError{"E-AC-3 packet channel layout differs from its container track"}
+            try .decodeCore(unit, bytes, output)
         }
     }
 }
@@ -419,6 +432,7 @@ impl IPacketCodec for Eac3PacketCodec
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .Eac3
 
     mtd impl initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
+        where ends me
     {
         if not sampleRateHz or not channels or channels > MaxLayeredChannels
         {
@@ -437,32 +451,37 @@ impl IPacketCodec for Eac3PacketCodec
     }
 
     mtd impl reset()
+        where ends me
     {
         .core.resetState()
         .legacyCore.clear()
         .dependents.clear()
     }
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
+        where ends .dependents
+        where ends .legacyCore
+        where ends .scratch
     {
         var unit    = try AccessUnit.read(packet)
         var written = 0_u64
         while true
         {
             let size = cast(u64, unit.frames) * .channels * .base.sampleBytes()
-            if size > destinationSize - written
+            if size > destination.count - written
             {
                 fail BadParameterError{"E-AC-3 destination buffer is too small"}
             }
 
-            let output = cast([*] u8, destination) + written
+            try .prepareUnit(ref unit)
+            let output = destination[written until written + size]
             if .base.writesFloat32()
             {
-                try .decodeUnit(ref unit, packet[unit.offset until], cast([*] f32, output))
+                try .decodeUnit(ref unit, packet[unit.offset until], samplesOf!{f32}(output))
             }
             else
             {
-                try .decodeUnit(ref unit, packet[unit.offset until], cast([*] s16, output))
+                try .decodeUnit(ref unit, packet[unit.offset until], samplesOf!{s16}(output))
             }
 
             written += size

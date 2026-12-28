@@ -71,7 +71,7 @@ func decodePxr24(packed: [..] const u8, expected, firstRow, rows: u64, planes: [
     }
 
     output.clear()
-    let reordered = output.emplaceSlice(expected)
+    let reordered = output.emplaceInitSlice(expected)
     var source    = unpacked.toSlice()
     for row in firstRow until firstRow + rows
     {

@@ -27,7 +27,7 @@ var g_Window:         Env.Window
 var g_WindowRenderer: PixelExample.WindowRenderer
 late var g_Render:    Pixel.IRenderer
 var g_Painter:        Pixel.Painter
-late var g_TypeFace:  *Pixel.TypeFace
+late var g_TypeFace:  *const Pixel.TypeFace
 late var g_TitleFont: *Pixel.Font
 late var g_LabelFont: *Pixel.Font
 late var g_HelpFont:  *Pixel.Font

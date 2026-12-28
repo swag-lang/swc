@@ -906,7 +906,7 @@ func msdfMedian(a, b, c: f64)->f64 => Math.max(Math.min(a, b), Math.min(Math.max
 struct MsdfRowCtx
 {
     #[Swag.View]
-    segs: [..] const MsdfSeg      // The whole outline, which decides inside from outside.
+    segs: [..] const MsdfSeg     // The whole outline, which decides inside from outside.
     #[Swag.View]
     edges: [..] const MsdfSeg     // Its boundary, which distances are measured to.
     width: s32
@@ -1008,9 +1008,9 @@ const MsdfParallelMinSamples: u64 = 2000
 // Frames the field [[renderCurrentOutlineMsdf]] renders, without evaluating any distance.
 //
 // The frame is empty when the rendering would leave the bitmap empty.
-func measureCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32)->PixelFrame fail
+func measureCurrentOutlineMsdf(face: *Face, spread: u32)->PixelFrame fail
 {
-    let frame = try beginOutlineRender(slot, cast(s32, Math.clamp(spread, 1, 64)))
+    let frame = try beginOutlineRender(ref face.glyph, cast(s32, Math.clamp(spread, 1, 64)))
     if frame.isEmpty()
     {
         return {}
@@ -1018,17 +1018,17 @@ func measureCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32)->PixelFrame fail
 
     // An outline can have an extent and still bound nothing, as a contour that retraces itself.
     var segs, edges: Array!{MsdfSeg}
-    buildMsdfSegments(ref slot.outline, ref segs, ref edges)
+    buildMsdfSegments(ref face.glyph.outline, ref segs, ref edges)
     return edges.isEmpty() ? PixelFrame{} : frame
 }
 
 // Render the current glyph outline as a 3-channel (RGB) multi-channel SDF.
 // The output bitmap has 3 bytes per pixel (pitch = width * 3).
-func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
+func renderCurrentOutlineMsdf(face: *Face, spread: u32) fail
 {
-    let faceData   = faceImpl(slot.face)
+    let slot       = ref face.glyph
     let safeSpread = Math.clamp(spread, 1, 64)
-    let frame      = try beginOutlineRender(slot, cast(s32, safeSpread))
+    let frame      = try beginOutlineRender(ref face.glyph, cast(s32, safeSpread))
     if frame.isEmpty()
     {
         return
@@ -1036,7 +1036,7 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
 
     let {left, top, width, rows} = frame
     var segs, edges: Array!{MsdfSeg}
-    buildMsdfSegments(ref slot.outline, ref segs, ref edges)
+    buildMsdfSegments(ref face.glyph.outline, ref segs, ref edges)
     if edges.isEmpty()
     {
         return
@@ -1094,8 +1094,8 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
 
     let flip: f64 = vote < 0 ? -1 : 1
 
-    faceData.bitmapPixels.resize(samples * 4)
-    let dst = faceData.bitmapPixels.toSlice()
+    face.raster.pixels.resize(samples * 4)
+    let dst = face.raster.pixels.toSlice()
     for i in samples
     {
         let src = i * 4
@@ -1128,5 +1128,5 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
         dst[src + 3] = distanceByte(trueSd, scale)
     }
 
-    slot.setBitmap(rows, width, cast(s32, width) * 4, dst, .Rgba, left, top)
+    slot.setBitmap(rows, width, cast(s32, width) * 4, ref face.raster.pixels, .Rgba, left, top)
 }

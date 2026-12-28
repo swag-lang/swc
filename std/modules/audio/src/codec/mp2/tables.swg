@@ -3,6 +3,7 @@
 //! Not supported: Layer I and the multichannel extension.
 //! Role: This file owns the constant tables of the Layer II decoder.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mp2
 #global internal
 

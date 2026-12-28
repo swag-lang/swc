@@ -113,7 +113,7 @@ private const ResFontFsItalicName        = "theme/robotomono-italic.ttf"
 private const CjkFontCandidates: [5] string = ["YuGothR.ttc", "msgothic.ttc", "meiryo.ttc", "NotoSansCJK-Regular.ttc", "NotoSansJP-Regular.otf"]
 
 private var g_DefaultThemeImages:    ThemeImages
-private var g_EmbeddedFontFaces:     HashTable!{string, *TypeFace}
+private var g_EmbeddedFontFaces:     HashTable!{string, *const TypeFace}
 private var g_EmbeddedFontFacesLock: Swag.Mutex
 
 // Registers the embedded theme art and fonts as the fallback providers of `bundle`.
@@ -147,7 +147,7 @@ internal func registerDefaultThemeResources(bundle: *Resources.Bundle)
 // The process-wide typeface cache is keyed by name. Include the override's digest so
 // distinct bundles and edits to the same file cannot reuse an older face. An override
 // that cannot be read or parsed falls back to the embedded face.
-private func themeTypeFace(res: *const Resources.Bundle, name: string)->*TypeFace fail
+private func themeTypeFace(res: *const Resources.Bundle, name: string)->*const TypeFace fail
 {
     if res.isOverridden(name)
     {
@@ -182,7 +182,7 @@ private func themeTypeFace(res: *const Resources.Bundle, name: string)->*TypeFac
     fail Errors.FileNotFoundError{fileName: Errors.mkString(name)}
 }
 
-private func embeddedFontTypeFace(name: string, compressed: [..] const u8, uncompressedSize: u64)->*TypeFace fail
+private func embeddedFontTypeFace(name: string, compressed: [..] const u8, uncompressedSize: u64)->*const TypeFace fail
 {
     Sync.scopedLock(ref g_EmbeddedFontFacesLock)
     if let found = g_EmbeddedFontFaces.tryFind(name)
@@ -211,7 +211,7 @@ private func embeddedFontTypeFace(name: string, compressed: [..] const u8, uncom
 // let face = try Gui.embeddedTypeFace(false, .Bold)
 // let font = cache.createFont(face, 13)
 // ```
-func embeddedTypeFace(fixedPitch: bool, style: FontFamilyStyle)->*TypeFace fail
+func embeddedTypeFace(fixedPitch: bool, style: FontFamilyStyle)->*const TypeFace fail
 {
     let bold   = style == .Bold or style == .BoldItalic or style == .SemiBold
     let italic = style == .Italic or style == .BoldItalic
@@ -253,7 +253,7 @@ func embeddedTypeFace(fixedPitch: bool, style: FontFamilyStyle)->*TypeFace fail
     return try embeddedFontTypeFace(ResFontRegularName, DefaultFontRegular, DefaultFontRegularSize)
 }
 
-private func systemCjkTypeFace()->maybe *TypeFace fail
+private func systemCjkTypeFace()->maybe *const TypeFace fail
 {
     for name in CjkFontCandidates
     {
@@ -373,27 +373,27 @@ struct ThemeResources
 
         late
         {
-            defaultTypeFaceR:       *TypeFace     // Regular face of the interface font.
-            defaultTypeFaceB:       *TypeFace     // Bold face of the interface font.
-            defaultTypeFaceI:       *TypeFace     // Italic face of the interface font.
-            defaultTypeFaceBI:      *TypeFace     // Bold italic face of the interface font.
-            defaultTypeFaceL:       *TypeFace     // Light face of the interface font.
-            defaultTypeFaceSB:      *TypeFace     // Semibold face of the interface font.
-            defaultSerifTypeFaceR:  *TypeFace     // Regular face of the serif document font.
-            defaultSerifTypeFaceB:  *TypeFace     // Bold face of the serif document font.
-            defaultSerifTypeFaceI:  *TypeFace     // Italic face of the serif document font.
-            defaultSerifTypeFaceBI: *TypeFace     // Bold italic face of the serif document font.
-            defaultFsTypeFaceR:     *TypeFace     // Regular face of the fixed-width font.
-            defaultFsTypeFaceB:     *TypeFace     // Bold face of the fixed-width font.
-            defaultFsTypeFaceI:     *TypeFace     // Italic face of the fixed-width font.
-            defaultFsTypeFaceBI:    *TypeFace     // Bold italic face of the fixed-width font.
+            defaultTypeFaceR:       *const TypeFace     // Regular face of the interface font.
+            defaultTypeFaceB:       *const TypeFace     // Bold face of the interface font.
+            defaultTypeFaceI:       *const TypeFace     // Italic face of the interface font.
+            defaultTypeFaceBI:      *const TypeFace     // Bold italic face of the interface font.
+            defaultTypeFaceL:       *const TypeFace     // Light face of the interface font.
+            defaultTypeFaceSB:      *const TypeFace     // Semibold face of the interface font.
+            defaultSerifTypeFaceR:  *const TypeFace     // Regular face of the serif document font.
+            defaultSerifTypeFaceB:  *const TypeFace     // Bold face of the serif document font.
+            defaultSerifTypeFaceI:  *const TypeFace     // Italic face of the serif document font.
+            defaultSerifTypeFaceBI: *const TypeFace     // Bold italic face of the serif document font.
+            defaultFsTypeFaceR:     *const TypeFace     // Regular face of the fixed-width font.
+            defaultFsTypeFaceB:     *const TypeFace     // Bold face of the fixed-width font.
+            defaultFsTypeFaceI:     *const TypeFace     // Italic face of the fixed-width font.
+            defaultFsTypeFaceBI:    *const TypeFace     // Bold italic face of the fixed-width font.
         }
 
         fontDefault:   FontFamily     // Interface font family at the default font size of the metrics.
         fontDefaultFs: FontFamily     // Fixed-width font family at the default fixed font size of the metrics.
     }
 
-    cjkTypeFace:         maybe *TypeFace     // System face covering CJK text, or `null` when none was found.
+    cjkTypeFace:         maybe *const TypeFace     // System face covering CJK text, or `null` when none was found.
     cjkTypeFaceResolved: bool     // Whether the system was already searched for that face.
 }
 
@@ -782,7 +782,7 @@ impl Theme
     // the face of a text drawn on a picture; the theme keeps it with its own fonts.
     //
     // See [[Gui.Theme.createDefaultFont]] for `mode`.
-    mtd createFont(typeFace: *TypeFace, size: u32, mode = FontRenderMode.Auto)->*Font => .fonts.createFont(typeFace, size, mode)
+    mtd createFont(typeFace: *const TypeFace, size: u32, mode = FontRenderMode.Auto)->*Font => .fonts.createFont(typeFace, size, mode)
 
     // Creates the `style` face of the fixed-width font at `size`, rasterized as `mode` asks.
     //

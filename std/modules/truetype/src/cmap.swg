@@ -1,4 +1,4 @@
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag, Core
 
@@ -294,10 +294,10 @@ func lookupNonDefaultVariation(cmap: [..] const u8, listOffset, charCode: u32)->
 // answer for a sequence the face declares to use its default glyph: the caller
 // then resolves 'charCode' alone through the selected map and reaches the same
 // glyph either way.
-func lookupVariationGlyph(faceData: *const FaceImpl, charCode, selector: u32)->u32
+func lookupVariationGlyph(face: *const Face, charCode, selector: u32)->u32
 {
-    let cmap = faceData.variationCMap
-    if not cmap
+    let cmap = face.variationCMap.of(face.fontBytes())
+    if not cmap.count
     {
         return 0
     }
@@ -309,10 +309,10 @@ func lookupVariationGlyph(faceData: *const FaceImpl, charCode, selector: u32)->u
 
 // Returns whether the face declares 'charCode' followed by 'selector' at all, in
 // either the default or the non-default list.
-func hasVariationSequence(faceData: *const FaceImpl, charCode, selector: u32)->bool
+func hasVariationSequence(face: *const Face, charCode, selector: u32)->bool
 {
-    let cmap = faceData.variationCMap
-    if not cmap
+    let cmap = face.variationCMap.of(face.fontBytes())
+    if not cmap.count
     {
         return false
     }
@@ -333,19 +333,19 @@ func hasVariationSequence(faceData: *const FaceImpl, charCode, selector: u32)->b
     return nonDefaultOffset != 0 and lookupNonDefaultVariation(cmap, nonDefaultOffset, charCode) != 0
 }
 
-func lookupGlyphIndex(faceData: *const FaceImpl, charCode: u32)->u32 fail
+func lookupGlyphIndex(face: *const Face, charCode: u32)->u32 fail
 {
     // A bare CFF or Type 1 program declares no character map; the one derived from its
     // built-in encoding answers in its place.
-    if not faceData.hasCMap
+    if not face.hasCMap
     {
-        let glyphIndex = faceData.charstringTables().cmap.getOrDefault(charCode, 0)
-        return glyphIndex < faceData.face.glyphCount ? glyphIndex : 0
+        let glyphIndex = face.charstringTables().cmap.getOrDefault(charCode, 0)
+        return glyphIndex < face.glyphCount ? glyphIndex : 0
     }
 
-    let cmap = faceData.chosenCMap
+    let cmap = face.chosenCMap.of(face.fontBytes())
     var glyphIndex: u32
-    switch faceData.cmapFormat
+    switch face.cmapFormat
     {
     case 0:  glyphIndex = lookupCMap0(cmap, charCode)
     case 4:  glyphIndex = lookupCMap4(cmap, charCode)
@@ -357,7 +357,7 @@ func lookupGlyphIndex(faceData: *const FaceImpl, charCode: u32)->u32 fail
     default: try fault(.CmapFormat)
     }
 
-    return glyphIndex < faceData.face.glyphCount ? glyphIndex : 0
+    return glyphIndex < face.glyphCount ? glyphIndex : 0
 }
 
 // The group ends are ordered and were validated with this face's glyph count.
@@ -471,7 +471,7 @@ private func visitCMap4(cmap: [..] const u8, first, glyphCount: u32, visitor: fu
     return true
 }
 
-func visitMappedCharacters(faceData: *const FaceImpl, first: u32, visitor: func||(rune, u32)->bool)
+func visitMappedCharacters(face: *const Face, first: u32, visitor: func||(rune, u32)->bool)
 {
     const ScalarLimit = 0x110000_u64
     if first >= ScalarLimit
@@ -479,16 +479,16 @@ func visitMappedCharacters(faceData: *const FaceImpl, first: u32, visitor: func|
         return
     }
 
-    if not faceData.hasCMap
+    if not face.hasCMap
     {
-        let cmap = ref faceData.charstringTables().cmap
+        let cmap = ref face.charstringTables().cmap
         var codes: Array!{u32}
         for code, glyph in deref cmap
         {
             if code >= first and
                code < ScalarLimit and
                glyph and
-               glyph < faceData.face.glyphCount and
+               glyph < face.glyphCount and
                Utf8.isValidRune(cast(rune, code))
             {
                 codes.add(code)
@@ -507,10 +507,10 @@ func visitMappedCharacters(faceData: *const FaceImpl, first: u32, visitor: func|
         return
     }
 
-    let cmap  = faceData.chosenCMap
+    let cmap  = face.chosenCMap.of(face.fontBytes())
     var start = cast(u64, first)
     var limit = ScalarLimit
-    switch faceData.cmapFormat
+    switch face.cmapFormat
     {
     case 0:
         limit = 0x100
@@ -518,7 +518,7 @@ func visitMappedCharacters(faceData: *const FaceImpl, first: u32, visitor: func|
     case 4:
 
         // Preserve lookup behavior for older fonts with an unordered segment array.
-        if visitCMap4(cmap, first, faceData.face.glyphCount, visitor)
+        if visitCMap4(cmap, first, face.glyphCount, visitor)
         {
             return
         }
@@ -557,7 +557,7 @@ func visitMappedCharacters(faceData: *const FaceImpl, first: u32, visitor: func|
             continue
         }
 
-        let glyph = catch lookupGlyphIndex(faceData, cast(u32, code)) orelse 0
+        let glyph = catch lookupGlyphIndex(face, cast(u32, code)) orelse 0
         if glyph and not visitor(character, glyph)
         {
             return

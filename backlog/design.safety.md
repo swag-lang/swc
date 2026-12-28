@@ -659,7 +659,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a tile of a splitter that is in an array was not looked at, so a turn could give the same tile as the others (`threads.parts_in_array.swg`).
   Splitters in an array are refused now, also when each index is right: each one needs a name of its own.
 - Open: splitters in the named fields of one structure are refused too since then. The loop would have to know that the fields show places that are
-  apart, which only the function that made the structure knows. The planes of `jxr` (`low.swg` of `pixel`) need it: a trusted block until then.
+  apart, which only the function that made the structure knows, and no trusted block answers for a turn. The planes of `jxr` (`low.swg` of `pixel`)
+  need one buffer with a part for each turn, or a closure that several tasks run, which a trusted block can answer for.
 - Decided: the segments of `jpg` (`sequentialsegments`) copy an encoder to give it another output, and would need to say that a function
   writes nothing behind one of its parameters. There is no word for one loop: it stays refused.
 - Decided: `rendercpu.swg` is cut in what a band reads and one target for each band, and one loop, `TargetPlanes.drawParts`, runs all the

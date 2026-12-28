@@ -549,9 +549,9 @@ private func edgeSpread(image: *Image, row: s32)->s32
     Memory.set(planes.storage() + 100 * 50, 128, 50 * 50 * 2)
 
     let picture = YuvPlanarView{
-        luma: planes.storage(),
-        chromaB: planes.storage() + 100 * 50,
-        chromaR: planes.storage() + 100 * 50 + 50 * 25,
+        luma: planes.toSlice(),
+        chromaB: planes[100 * 50 to],
+        chromaR: planes[100 * 50 + 50 * 25 to],
         lumaStride: 100,
         chromaStride: 50,
         width: 100,
@@ -575,7 +575,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
     var alpha: Array!{u8}
     alpha.resize(100 * 50)
     var clear = picture
-    clear.alpha       = alpha.storage()
+    clear.alpha       = alpha.toSlice()
     clear.alphaStride = 100
     view.updateVideoFrame(ref clear)
     Swag.require(view.uploadedTexture.handle == textureHandle)
@@ -583,7 +583,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
 
     // A stream changing its chroma height needs a fresh texture at the same luma size.
     var fullHeight = picture
-    fullHeight.chromaR = planes.storage() + 100 * 50 + 50 * 50
+    fullHeight.chromaR = planes[100 * 50 + 50 * 50 to]
     fullHeight.fullHeightChroma = true
     view.updateVideoFrame(ref fullHeight)
     Swag.require(view.uploadedTexture.isValid() and view.uploadedTexture.pixelFormat == .Yuv422)
@@ -595,9 +595,9 @@ private func edgeSpread(image: *Image, row: s32)->s32
 
     // A stream that changes size, or a view that is cleared, starts over.
     let smaller = YuvPlanarView{
-        luma: planes.storage(),
-        chromaB: planes.storage() + 100 * 50,
-        chromaR: planes.storage() + 100 * 50 + 50 * 25,
+        luma: planes.toSlice(),
+        chromaB: planes[100 * 50 to],
+        chromaR: planes[100 * 50 + 50 * 25 to],
         lumaStride: 100,
         chromaStride: 50,
         width: 60,

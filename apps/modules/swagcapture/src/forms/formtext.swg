@@ -42,9 +42,9 @@ struct FormText
         gizmo:       GizmoRect
         isDirty:     bool
         isDirtyFont: bool
-        typeFace:    maybe *TypeFace
+        typeFace:    maybe *const TypeFace
 
-        cacheFace:    maybe *TypeFace
+        cacheFace:    maybe *const TypeFace
         cachebSize:   f32
         cachesSize:   f32
         cachefSize:   f32
@@ -87,7 +87,7 @@ impl FormText
 
     // The typeface of the form: the one its font names, loaded once and again when the font
     // changes, or the closest interface face when it names none or cannot be found.
-    mtd resolveFace()->*TypeFace
+    mtd resolveFace()->*const TypeFace
     {
         if not .typeFace or .isDirtyFont
         {
@@ -121,7 +121,7 @@ impl FormText
 
     // Builds the outline of each line of `text`, and of its border when it has one, and measures
     // the height the lines stack to.
-    mtd rebuildOutlines(text: string, face: *TypeFace, bSize, fSize, sSize: f32)
+    mtd rebuildOutlines(text: string, face: *const TypeFace, bSize, fSize, sSize: f32)
     {
         let tokens = Tokenize.split(text, '\n'_rune)
         .cacheFace    = face

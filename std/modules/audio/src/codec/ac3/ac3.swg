@@ -3,6 +3,7 @@
 //! Not supported: Dependent substreams and formats other than AC-3.
 //! Role: This file owns AC-3 frame syntax, audio blocks, coupling, rematrixing, and packet dispatch.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dolby
 
 using Core, Core.Errors, Core.Math
@@ -79,19 +80,25 @@ private const MaxChannelBandwidthCode = 60_u32
 // The lowest sample rate has up to six bytes per kbps in a sync frame.
 private const MaxAc3FrameBytes = 6 * BitRates[BitRates.count - 1]
 
+// The transforms of a decoder, with the overlap that the next block completes.
+private struct Ac3Synthesis
+{
+    imdct:         [MaxChannels] Imdct
+    stereoImdct:   StereoImdct
+    surroundImdct: SurroundImdct
+}
+
 #[Swag.ReflectPublic]
 private struct Ac3Codec
 {
-    using base: Codec
+    using base:      Codec
+    using synthesis: Ac3Synthesis
 
     sampleRate:      u32
     channels:        u32
     block:           Ac3Block
-    imdct:           [MaxChannels] Imdct
-    stereoImdct:     StereoImdct
-    surroundImdct:   SurroundImdct
     mantissaGains:   PreparedMantissaGains
-    coefficients:    [MaxChannels, SamplesPerBlock] f64
+    coefficients:    [MaxChannels] Spectrum
     dither:          DitherGenerator
     packetCopy:      [MaxAc3FrameBytes + MantissaReadPadding] u8
     packetCopyBytes: u64
@@ -256,7 +263,7 @@ private const Ac3ExponentGroups: [32, 128] u16 = #run
     return result
 }
 
-private func decodeExponentGroups!{GroupSize: u32}(reader: *BitReader, groups, absolute, skip: u32, destination: [*] s32) fail
+private func decodeExponentGroups!{GroupSize: u32}(reader: *BitReader, groups, absolute, skip: u32, destination: [..] s32) fail
 {
     var previous = cast(s32, absolute)
     var written  = 0_u32
@@ -300,16 +307,16 @@ private func decodeExponentGroups!{GroupSize: u32}(reader: *BitReader, groups, a
         }
         else
         {
-            Simd.store(destination + written, Simd.splat(first))
-            Simd.store(destination + written + 4, Simd.splat(second))
-            Simd.store(destination + written + 8, Simd.splat(previous))
+            Slice.storeAt(destination, written, Simd.splat(first))
+            Slice.storeAt(destination, written + 4, Simd.splat(second))
+            Slice.storeAt(destination, written + 8, Simd.splat(previous))
         }
 
         written += 3 * GroupSize
     }
 }
 
-internal func decodeExponents(reader: *BitReader, strategy, groups, absolute, skip: u32, destination: [*] s32) fail
+internal func decodeExponents(reader: *BitReader, strategy, groups, absolute, skip: u32, destination: [..] s32) fail
 {
     switch strategy
     {
@@ -335,12 +342,61 @@ private func readDelta(reader: *BitReader, delta: *DeltaAllocation) fail
     }
 }
 
+private impl Ac3Synthesis
+{
+    #[Swag.Inline]
+    mtd synthesizeBlock!{T}(bsi: *const Ac3Bsi, blockSwitch: *const ([MaxFullBandwidthChannels] bool), coefficients: [..] const Spectrum, destination: [..] T, channels: u32)
+    {
+        if channels == 2 and
+           not (deref blockSwitch)[0] and
+           (bsi.nfchans < 2 or not (deref blockSwitch)[1])
+        {
+            if bsi.acmod == 2
+            {
+                .stereoImdct.processFused(ref .imdct, coefficients, destination)
+            }
+            else
+            {
+                .stereoImdct.process(ref .imdct, coefficients, destination)
+            }
+
+            return
+        }
+
+        if channels == MaxChannels
+        {
+            .surroundImdct.process(ref .imdct, coefficients, blockSwitch, destination)
+            return
+        }
+
+        switch channels
+        {
+        case 3: .surroundImdct.processMapped!{3, T}(ref .imdct, coefficients, blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, destination)
+            return
+
+        case 4: .surroundImdct.processMapped!{4, T}(ref .imdct, coefficients, blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, destination)
+            return
+
+        case 5: .surroundImdct.processMapped!{5, T}(ref .imdct, coefficients, blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, destination)
+            return
+        }
+
+        .stereoImdct.restore(ref .imdct)
+        for channel in channels
+        {
+            let source     = dolbySourceChannel(channel, bsi.acmod, bsi.nfchans, bsi.lfeon)
+            let shortBlock = source < bsi.nfchans and (deref blockSwitch)[source]
+            .imdct[source].process(coefficients[source], shortBlock, destination[channel to], channels)
+        }
+    }
+}
+
 private impl Ac3Codec
 {
     mtd resetState()
     {
-        Memory.set(ref .block, 0, #sizeof(.block))
-        Memory.set(ref .coefficients, 0, #sizeof(.coefficients))
+        .block = {}
+        Slice.clear(Slice.asMutableBytes(.coefficients))
         .stereoImdct.active = false
         .surroundImdct.reset()
         for channel in MaxChannels
@@ -493,7 +549,7 @@ private impl Ac3Codec
                 let divisor  = cast(s32, (3 * ExponentGroupSize[block.couplingExpStrategy]))
                 let groups   = cast(u32, ((block.couplingEndMantissa - block.couplingStart) / divisor))
                 let absolute = reader.read(4) << 1
-                try decodeExponents(reader, block.couplingExpStrategy, groups, absolute, 0, ref block.couplingExponents)
+                try decodeExponents(reader, block.couplingExpStrategy, groups, absolute, 0, block.couplingExponents)
             }
         }
 
@@ -503,14 +559,14 @@ private impl Ac3Codec
             let groupSize = cast(s32, ExponentGroupSize[block.channelExpStrategy[channel]])
             let groups    = cast(u32, ((block.channelEnd[channel] - 1 + 3 * groupSize - 1) / (3 * groupSize)))
             let absolute  = reader.read(4)
-            try decodeExponents(reader, block.channelExpStrategy[channel], groups, absolute, 1, ref block.channelExponents[channel, 0])
+            try decodeExponents(reader, block.channelExpStrategy[channel], groups, absolute, 1, block.channelExponents[channel])
             discard reader.read(2)
         }
 
         if bsi.lfeon and block.lfeExpStrategy
         {
             let absolute = reader.read(4)
-            try decodeExponents(reader, 1, 2, absolute, 1, ref block.lfeExponents)
+            try decodeExponents(reader, 1, 2, absolute, 1, block.lfeExponents)
         }
     }
 
@@ -611,17 +667,17 @@ private impl Ac3Codec
         for channel in bsi.nfchans where refreshAll or block.channelExpStrategy[channel]
         {
             let delta = ref block.channelDelta[channel]
-            try bitAllocation!{false}(rateIndex, 0, block.channelEnd[channel], ref block.channelExponents[channel, 0], FAST_GAIN[block.channelFastGain[channel]], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.channelFineSnr[channel])) * 4, 0, 0, delta, ref block.channelBap[channel, 0], ref .mantissaGains.channel[channel, 0])
+            try bitAllocation!{false}(rateIndex, 0, block.channelEnd[channel], block.channelExponents[channel], FAST_GAIN[block.channelFastGain[channel]], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.channelFineSnr[channel])) * 4, 0, 0, delta, block.channelBap[channel], .mantissaGains.channel[channel])
         }
 
         if block.coupling and (refreshAll or refreshCoupling or block.couplingExpStrategy)
         {
-            try bitAllocation!{false}(rateIndex, block.couplingStart, block.couplingEndMantissa, ref block.couplingExponents, FAST_GAIN[block.couplingFastGain], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.couplingFineSnr)) * 4, cast(s32, (block.couplingFastLeak << 8)) + 768, cast(s32, (block.couplingSlowLeak << 8)) + 768, ref block.couplingDelta, ref block.couplingBap, ref .mantissaGains.coupling)
+            try bitAllocation!{false}(rateIndex, block.couplingStart, block.couplingEndMantissa, block.couplingExponents, FAST_GAIN[block.couplingFastGain], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.couplingFineSnr)) * 4, cast(s32, (block.couplingFastLeak << 8)) + 768, cast(s32, (block.couplingSlowLeak << 8)) + 768, ref block.couplingDelta, block.couplingBap, .mantissaGains.coupling)
         }
 
         if bsi.lfeon and (refreshAll or block.lfeExpStrategy)
         {
-            try bitAllocation!{false}(rateIndex, 0, 7, ref block.lfeExponents, FAST_GAIN[block.lfeFastGain], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.lfeFineSnr)) * 4, 0, 0, null, ref block.lfeBap, ref .mantissaGains.lfe)
+            try bitAllocation!{false}(rateIndex, 0, 7, block.lfeExponents, FAST_GAIN[block.lfeFastGain], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.lfeFineSnr)) * 4, 0, 0, null, block.lfeBap, .mantissaGains.lfe)
         }
     }
 
@@ -629,37 +685,36 @@ private impl Ac3Codec
     {
         if not packet.count or packet.count > MaxAc3FrameBytes
         {
-            return BitReader.create(packet.buffer, packet.count)
+            return BitReader.create(packet, packet.count)
         }
 
         // Bytes after the logical packet remain zero even when sync sizes change.
-        let buffer = cast([*] u8, ref .packetCopy[0])
-        Memory.copy(buffer, packet.buffer, packet.count)
+        let buffer = .packetCopy[to]
+        Slice.copy(buffer[until packet.count], packet)
 
         // A frame taken from PCM16 samples comes in little-endian words.
         if packet.count % 2 == 0 and buffer[0] == 0x77 and buffer[1] == 0x0B
         {
-            let words = Swag.makeSlice(cast([*] u16, buffer), packet.count / 2)
-            for ref word in words
+            for word in packet.count / 2
             {
-                deref word = Math.byteSwap(deref word)
+                Math.writeLittleEndian(buffer, 2 * word, Math.readBigEndian!{u16}(buffer, 2 * word))
             }
         }
 
         if .packetCopyBytes > packet.count
         {
-            Memory.set(buffer + packet.count, 0, .packetCopyBytes - packet.count)
+            Slice.clear(buffer[packet.count until .packetCopyBytes])
         }
 
         .packetCopyBytes = packet.count
         return BitReader.create(buffer, packet.count)
     }
 
-    mtd readMantissas(reader: *BitReader, bsi: *const Ac3Bsi, coefficients: [*] f64)
+    mtd readMantissas(reader: *BitReader, bsi: *const Ac3Bsi, coefficients: [..] Spectrum)
     {
-        let block  = ref .block
-        let copied = reader.data == cast([*] const u8, ref .packetCopy[0])
-        if copied and not reader.overrun
+        let block    = ref .block
+        let isPadded = reader.data.count >= reader.size + MantissaReadPadding
+        if isPadded and not reader.overrun
         {
             // Reads stay within the padded allocation. The logical limit is
             // checked once at the end of the block, before any PCM is emitted.
@@ -678,7 +733,7 @@ private impl Ac3Codec
     }
 
     #[Swag.Inline]
-    mtd parseBlock(reader: *BitReader, bsi: *const Ac3Bsi, blockIndex: u32, coefficients: [*] f64) fail
+    mtd parseBlock(reader: *BitReader, bsi: *const Ac3Bsi, blockIndex: u32, coefficients: [..] Spectrum) fail
     {
         let block = ref .block
         for channel in bsi.nfchans
@@ -749,54 +804,6 @@ private impl Ac3Codec
         }
     }
 
-    #[Swag.Inline]
-    mtd synthesizeBlock!{T}(bsi: *const Ac3Bsi, blockSwitch: *const ([MaxFullBandwidthChannels] bool), coefficients: [*] const f64, destination: [*] T, channels: u32)
-    {
-        if channels == 2 and
-           not (deref blockSwitch)[0] and
-           (bsi.nfchans < 2 or not (deref blockSwitch)[1])
-        {
-            if bsi.acmod == 2
-            {
-                .stereoImdct.processFused(ref .imdct, coefficients, destination)
-            }
-            else
-            {
-                .stereoImdct.process(ref .imdct, coefficients, destination)
-            }
-
-            return
-        }
-
-        if channels == MaxChannels
-        {
-            .surroundImdct.process(ref .imdct, cast(*const ([MaxChannels, SamplesPerBlock] f64), coefficients), blockSwitch, destination)
-            return
-        }
-
-        switch channels
-        {
-        case 3: .surroundImdct.processMapped!{3, T}(ref .imdct, coefficients, blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, destination)
-            return
-
-        case 4: .surroundImdct.processMapped!{4, T}(ref .imdct, coefficients, blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, destination)
-            return
-
-        case 5: .surroundImdct.processMapped!{5, T}(ref .imdct, coefficients, blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, destination)
-            return
-        }
-
-        .stereoImdct.restore(ref .imdct)
-        for channel in channels
-        {
-            let source     = .sourceChannel(channel, bsi)
-            let shortBlock = source < bsi.nfchans and (deref blockSwitch)[source]
-            .imdct[source].process(coefficients + source * SamplesPerBlock, shortBlock, destination + channel, channels)
-        }
-    }
-
-    mtd sourceChannel(destination: u32, bsi: *const Ac3Bsi)->u32 => dolbySourceChannel(destination, bsi.acmod, bsi.nfchans, bsi.lfeon)
-
     mtd readFrameHeader(reader: *BitReader, packetSize: u64)->Ac3Bsi fail
     {
         let bsi = try parseAc3Bsi(reader)
@@ -819,14 +826,14 @@ private impl Ac3Codec
         return bsi
     }
 
-    mtd decodeFrame!{T}(packet: [..] const u8, destination: [*] T) fail
+    mtd decodeFrame!{T}(packet: [..] const u8, destination: [..] T) fail
     {
         var reader = .preparePacketBits(packet)
         let bsi    = try .readFrameHeader(ref reader, packet.count)
         for blockIndex in BlocksPerAc3Frame
         {
-            try .parseBlock(ref reader, ref bsi, blockIndex, ref .coefficients[0, 0])
-            .synthesizeBlock(ref bsi, ref .block.blockSwitch, ref .coefficients[0, 0], destination + blockIndex * SamplesPerBlock * .channels, .channels)
+            try .parseBlock(ref reader, ref bsi, blockIndex, .coefficients)
+            .synthesis.synthesizeBlock(ref bsi, ref .block.blockSwitch, .coefficients, destination[blockIndex * SamplesPerBlock * .channels to], .channels)
         }
     }
 }
@@ -847,23 +854,24 @@ impl IPacketCodec for Ac3Codec
         .resetState()
     }
 
-    mtd impl reset() => .resetState()
+    mtd impl reset()
+        where ends me => .resetState()
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
     {
         let required = cast(u64, BlocksPerAc3Frame) * SamplesPerBlock * .channels * .base.sampleBytes()
-        if destinationSize < required
+        if destination.count < required
         {
             fail BadParameterError{"AC-3 destination buffer is too small"}
         }
 
         if .base.writesFloat32()
         {
-            try .decodeFrame(packet, cast([*] f32, destination))
+            try .decodeFrame(packet, samplesOf!{f32}(destination))
         }
         else
         {
-            try .decodeFrame(packet, cast([*] s16, destination))
+            try .decodeFrame(packet, samplesOf!{s16}(destination))
         }
 
         return required
@@ -884,7 +892,7 @@ private const Ac3PipelineCapacity = 16_u64
 internal struct Ac3DecodeBatch!{T}
 {
     private headers:     [Ac3PipelineCapacity] Ac3PreparedFrame
-    private spectra:     Array!{f64}
+    private spectra:     Array!{Spectrum}
     private packetLimit: u64
     pcm:                 Array!{T}
     count:               u64
@@ -893,12 +901,17 @@ internal struct Ac3DecodeBatch!{T}
 internal impl Ac3DecodeBatch
 {
     mtd initialize(channels: u32)
+        where ends .spectra
+        where ends .pcm
     {
         // Keep the maximum batch footprint independent of channel count.
         .packetLimit = Math.min(Ac3PipelineCapacity, 32_u64 / channels)
         let capacity = .packetLimit * Ac3PipelineFrames * channels
-        .spectra.reserve(capacity)
-        .pcm.reserve(capacity)
+        #[Swag.Trusted("'count' starts at 0 and says how many packets are there, and a packet is written before it counts")]
+        {
+            .spectra.resizeUninitialized(capacity / SamplesPerBlock)
+            .pcm.resizeUninitialized(capacity)
+        }
     }
 
     mtd const capacity()->u64 => .packetLimit
@@ -907,6 +920,14 @@ internal impl Ac3DecodeBatch
 internal struct Ac3DecodePipeline
 {
     private codec: Ac3Codec
+}
+
+// The synthesis of the packets that a pipeline has read, apart from the reading of the next ones.
+internal struct Ac3SynthesisLane!{T}
+{
+    private synthesis: Ac3Synthesis
+    private channels:  u32
+    batch: Ac3DecodeBatch!{T}
 }
 
 internal func isNativeAc3Codec(type: *const Swag.TypeInfoStruct)->bool => type == #typeof(Ac3Codec)
@@ -920,7 +941,7 @@ internal impl Ac3DecodePipeline
         .codec.resetState()
     }
 
-    mtd decode!{T}(packet: [..] const u8, output: [*] T) fail
+    mtd decode!{T}(packet: [..] const u8, output: [..] T) fail
     {
         try .codec.decodeFrame(packet, output)
     }
@@ -931,10 +952,10 @@ internal impl Ac3DecodePipeline
         let header = ref batch.headers[batch.count]
         header.bsi = try .codec.readFrameHeader(ref reader, packet.count)
         let channels = FixedChannels ? FixedChannels : .codec.channels
-        let spectra  = batch.spectra.storage() + batch.count * Ac3PipelineFrames * channels
+        let spectra  = batch.spectra.toSlice()[batch.count * BlocksPerAc3Frame * channels to]
         for blockIndex in BlocksPerAc3Frame
         {
-            let destination = spectra + blockIndex * channels * SamplesPerBlock
+            let destination = spectra[blockIndex * channels to]
             try .codec.parseBlock(ref reader, ref header.bsi, blockIndex, destination)
             for channel in header.bsi.nfchans
             {
@@ -957,33 +978,41 @@ internal impl Ac3DecodePipeline
         }
     }
 
-    mtd synthesizeFrames!{T, FixedChannels: u32}(batch: *Ac3DecodeBatch!{T})
+    // Copies the transforms, so that another object goes on from the packets decoded so far.
+    mtd const copySynthesis!{T}(lane: *Ac3SynthesisLane!{T})
     {
-        let channels = FixedChannels ? FixedChannels : .codec.channels
-        let spectra  = batch.spectra.storage()
-        let pcm      = batch.pcm.storage()
-        for packet in batch.count
+        lane.synthesis = .codec.synthesis
+        lane.channels  = .codec.channels
+    }
+}
+
+internal impl Ac3SynthesisLane
+{
+    mtd synthesizeFrames!{FixedChannels: u32}()
+    {
+        let channels = FixedChannels ? FixedChannels : .channels
+        let spectra  = .batch.spectra.toSlice()
+        let pcm      = .batch.pcm.toSlice()
+        for packet in .batch.count
         {
-            let header = ref batch.headers[packet]
+            let header = ref .batch.headers[packet]
             for blockIndex in 0_u64 until BlocksPerAc3Frame
             {
-                let offset       = (packet * Ac3PipelineFrames + blockIndex * SamplesPerBlock) * channels
-                let coefficients = spectra + offset
-                let switches     = cast(*const ([MaxFullBandwidthChannels] bool), ref header.blockSwitch[blockIndex, 0])
-                .codec.synthesizeBlock(ref header.bsi, switches, coefficients, pcm + offset, channels)
+                let first = (packet * BlocksPerAc3Frame + blockIndex) * channels
+                .synthesis.synthesizeBlock(ref header.bsi, ref header.blockSwitch[blockIndex], spectra[first to], pcm[first * SamplesPerBlock to], channels)
             }
         }
     }
 
-    mtd synthesize!{T}(batch: *Ac3DecodeBatch!{T})
+    mtd synthesize()
     {
-        if .codec.channels == 2
+        if .channels == 2
         {
-            .synthesizeFrames!{T, 2}(batch)
+            .synthesizeFrames!{2}()
         }
         else
         {
-            .synthesizeFrames!{T, 0}(batch)
+            .synthesizeFrames!{0}()
         }
     }
 }
@@ -1085,11 +1114,6 @@ public func ac3PacketFrameCount(packet: [..] const u8)->u32 fail
     }
 
     return 1536
-}
-
-#init
-{
-    initializeDolbyCore()
 }
 
 internal func ac3PacketCodec(_: SoundFileEncoding)->PacketCodecDesc => describePacketCodec!{Ac3Codec}(canWriteFloat32: true)

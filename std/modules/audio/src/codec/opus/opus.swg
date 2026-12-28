@@ -3,6 +3,7 @@
 //! Not supported: Packet-loss concealment, so an empty frame plays as silence and a mode switch coded without redundancy joins its neighbours without a concealed crossfade; and ambisonic channel mappings.
 //! Role: This file owns Opus packet syntax, mode dispatch and mixing, and PCM output.
 //
+#global #[Swag.StrictSafety]
 #global namespace Opus
 
 using Core, Core.Errors, Core.Math
@@ -132,7 +133,7 @@ private func frameInfo(toc: u8)->FrameInfo
     return result
 }
 
-private func smoothFade(first, second: [*] const f32, out: [*] f32, channels: u32)
+private func smoothFade(first, second: [..] const f32, out: [..] f32, channels: u32)
 {
     for i in Frame2Ms5
     {
@@ -200,7 +201,7 @@ private func packetLayout(packet: [..] const u8, selfDelimited: bool)->PacketLay
 
     var result: PacketLayout
     result.info = frameInfo(packet[0])
-    let sizes   = cast([*] u32, ref result.sizes[0])
+    let sizes   = result.sizes[to]
     var count   = 1_u32
     var pos     = 1_u64
     var len     = cast(s64, packet.count) - 1
@@ -337,9 +338,13 @@ private func packetLayout(packet: [..] const u8, selfDelimited: bool)->PacketLay
 
 private impl StreamDecoder
 {
-    mtd const pcm16()->[*] s16 => cast([*] s16, .output.storage())
+    // The output in PCM16.
+    mtd pcm16()->[..] s16
+        where result from .output => samplesOf!{s16}(.output.toSlice())
 
-    mtd const float32()->[*] f32 => cast([*] f32, .output.storage())
+    // The output in Float32.
+    mtd float32()->[..] f32
+        where result from .output => samplesOf!{f32}(.output.toSlice())
 
     mtd initialize(channels: u32, gainQ8: s32)
     {
@@ -389,13 +394,13 @@ private impl StreamDecoder
         // A frame of one byte or none is a request for concealment; a file plays it as silence.
         if data.count <= 1
         {
-            Memory.clear(.output.storage() + base * sampleBytes, cast(u64, frameSize) * CC * sampleBytes)
+            Slice.clear(.output.toSlice()[base * sampleBytes until .outputCount * sampleBytes])
 
             .prevMode = mode
             return
         }
 
-        let pcm = .pcm.storage()
+        let pcm = .pcm.toSlice()
         var dec = RangeDecoder.create(data)
         var len = cast(s32, data.count)
 
@@ -421,10 +426,10 @@ private impl StreamDecoder
             }
 
             var decoded = 0_u32
-            let silkOut = .silkPcm.storage()
+            let silkOut = .silkPcm.toSlice()
             while decoded < frameSize
             {
-                let produced = try .silk.decode(ref dec, decoded == 0, payloadMs, internalRate, info.streamChannels, silkOut + decoded * CC)
+                let produced = try .silk.decode(ref dec, decoded == 0, payloadMs, internalRate, info.streamChannels, silkOut[decoded * CC to])
                 if not produced
                 {
                     fail InvalidFormatError{"Opus SILK frame decoded to nothing"}
@@ -465,15 +470,13 @@ private impl StreamDecoder
                 // the packet needs neither a CELT fade nor output gain.
                 if not redundancy and not .gainQ8 and .prevMode != ModeHybrid and not .isPrecise
                 {
-                    Memory.copy(.pcm16() + base,
-                                .silkPcm.storage(),
-                                cast(u64, frameSize) * CC * #sizeof(s16))
+                    Slice.copy(.pcm16()[base until .outputCount], .silkPcm.toSlice()[until frameSize * CC])
                     .prevMode       = mode
                     .prevRedundancy = false
                     return
                 }
 
-                Memory.clear(pcm, cast(u64, frameSize) * CC * #sizeof(f32))
+                Slice.clear(pcm[until cast(u64, frameSize) * CC])
             }
 
             startBand = 17
@@ -491,7 +494,7 @@ private impl StreamDecoder
         .celt.streamChannels = info.streamChannels
         .celt.endBand        = endBand
         let usable    = cast(u64, len)
-        let redundant = .redundant.storage()
+        let redundant = .redundant.toSlice()
         if redundancy and celtToSilk
         {
             .celt.startBand = 0
@@ -511,7 +514,7 @@ private impl StreamDecoder
 
             if mode == ModeCelt and not .gainQ8 and not .isPrecise
             {
-                try .celt.decodeFrame(data[0 until usable], ref dec, celtFrameSize, pcm, .pcm16() + base)
+                try .celt.decodeFrame(data[0 until usable], ref dec, celtFrameSize, pcm, .pcm16()[base to])
                 .prevMode       = mode
                 .prevRedundancy = false
                 return
@@ -529,7 +532,7 @@ private impl StreamDecoder
 
         if mode != ModeCelt
         {
-            let silkOut = .silkPcm.storage()
+            let silkOut = .silkPcm.toSlice()
             for i in frameSize * CC
             {
                 pcm[i] += cast(f32, silkOut[i]) * (1.0 / 32768.0)
@@ -543,8 +546,8 @@ private impl StreamDecoder
             let bytes = data[usable until usable + cast(u64, redundancyBytes)]
             var rdec  = RangeDecoder.create(bytes)
             try .celt.decodeFrame(bytes, ref rdec, Frame5Ms, redundant)
-            let tail = pcm + (frameSize - Frame2Ms5) * CC
-            smoothFade(tail, redundant + Frame2Ms5 * CC, tail, CC)
+            let tail = pcm[(frameSize - Frame2Ms5) * CC to]
+            smoothFade(tail, redundant[Frame2Ms5 * CC to], tail, CC)
         }
 
         if redundancy and celtToSilk and (.prevMode != ModeSilk or .prevRedundancy)
@@ -554,7 +557,7 @@ private impl StreamDecoder
                 pcm[i] = redundant[i]
             }
 
-            smoothFade(redundant + Frame2Ms5 * CC, pcm + Frame2Ms5 * CC, pcm + Frame2Ms5 * CC, CC)
+            smoothFade(redundant[Frame2Ms5 * CC to], pcm[Frame2Ms5 * CC to], pcm[Frame2Ms5 * CC to], CC)
         }
 
         if .gainQ8
@@ -571,7 +574,7 @@ private impl StreamDecoder
 
             if .isPrecise
             {
-                Memory.copy(.float32() + base, pcm, cast(u64, frameSize) * CC * #sizeof(f32))
+                Slice.copy(.float32()[base until .outputCount], pcm[until frameSize * CC])
             }
             else
             {
@@ -588,7 +591,7 @@ private impl StreamDecoder
         .prevRedundancy = redundancy and not celtToSilk
         if .isPrecise
         {
-            Memory.copy(.float32() + base, pcm, cast(u64, frameSize) * CC * #sizeof(f32))
+            Slice.copy(.float32()[base until .outputCount], pcm[until frameSize * CC])
             return
         }
 
@@ -597,7 +600,8 @@ private impl StreamDecoder
 
     mtd writePcm16Even(base: u64, count: u32)
     {
-        let source = .pcm.storage()
+        let source      = .pcm.toSlice()
+        let destination = .pcm16()[base to]
         for i in count
         {
             let bounded  = Math.max(-32768.0_f32, Math.min(32767.0_f32, source[i] * 32768.0_f32))
@@ -608,14 +612,14 @@ private impl StreamDecoder
                 value += bounded > 0.0_f32 ? 1 : -1
             }
 
-            .pcm16()[base + i] = cast(s16, value)
+            destination[i] = cast(s16, value)
         }
     }
 
     // Port of libopus 1.5.2 opus_pcm_soft_clip, which is part of its S16 decode path.
     mtd softClip(frames: u32)
     {
-        let source   = .pcm.storage()
+        let source   = .pcm.toSlice()
         let channels = .channels
         let count    = frames * channels
         for i in count
@@ -717,16 +721,16 @@ private impl StreamDecoder
 
     mtd writePcm16(base: u64, count: u32)
     {
-        let source      = .pcm.storage()
-        let destination = .pcm16() + base
+        let source      = .pcm.toSlice()
+        let destination = .pcm16()[base to]
 
         // Every Opus frame size is a multiple of eight samples.
         for block in count / 8
         {
             let i    = block * 8
-            let low  = roundOpusPcm16(Simd.load(source + i) * 32768.0_f32)
-            let high = roundOpusPcm16(Simd.load(source + i + 4) * 32768.0_f32)
-            Simd.store(destination + i, Simd.packSigned(low, high))
+            let low  = roundOpusPcm16(Slice.loadAt!{Simd.F32x4}(source, i) * 32768.0_f32)
+            let high = roundOpusPcm16(Slice.loadAt!{Simd.F32x4}(source, i + 4) * 32768.0_f32)
+            Slice.storeAt(destination, i, Simd.packSigned(low, high))
         }
     }
 }
@@ -886,7 +890,8 @@ private impl Decoder
     }
 
     // The samples of a sound of one stream are read where the stream wrote them.
-    mtd interleaved()->*Array!{u8} => .direct ? ref .streams[0].output : ref .mixed
+    mtd interleaved()->[..] u8
+        where result from me => .direct ? .streams[0].output.toSlice() : .mixed.toSlice()
 
     // Reads the identification header, from the Ogg header pages or from the bare header a
     // Matroska track carries.
@@ -1080,22 +1085,22 @@ private impl Decoder
         .mixed.growResize(.mixedCount * .base.sampleBytes())
         if .base.writesFloat32()
         {
-            .mix(cast([*] f32, .mixed.storage()) + base, frames)
+            .mix(samplesOf!{f32}(.mixed.toSlice()[base * #sizeof(f32) to]), frames)
         }
         else
         {
-            .mix(cast([*] s16, .mixed.storage()) + base, frames)
+            .mix(samplesOf!{s16}(.mixed.toSlice()[base * #sizeof(s16) to]), frames)
         }
 
         return frames
     }
 
     // Puts the channels that the streams decoded in output order.
-    mtd mix!{T}(output: [*] T, frames: u64)
+    mtd mix!{T}(output: [..] T, frames: u64)
     {
         for channel in .channels
         {
-            let target = output + channel
+            let target = output[channel to]
             let source = .sources[channel]
             if source == SilentChannel
             {
@@ -1110,7 +1115,7 @@ private impl Decoder
             // Stereo pairs come first, two decoded channels each, then the single channels.
             let paired = source < 2 * .coupled
             let stream = ref .streams[paired ? source / 2 : source - .coupled]
-            let input  = cast([*] const T, stream.output.storage()) + (paired ? source & 1 : 0)
+            let input  = samplesOf!{T}(stream.output.toSlice())[paired ? source & 1 : 0 to]
             let stride = paired ? 2_u32 : 1_u32
             for frame in frames
             {
@@ -1214,10 +1219,17 @@ private impl Decoder
 
         if produced < expected
         {
-            let output     = .interleaved()
             let frameBytes = .channels * .base.sampleBytes()
-            output.growResize(expected * frameBytes)
-            Memory.clear(output.storage() + produced * frameBytes, (expected - produced) * frameBytes)
+            if .direct
+            {
+                .streams[0].output.growResize(expected * frameBytes)
+            }
+            else
+            {
+                .mixed.growResize(expected * frameBytes)
+            }
+
+            Slice.clear(.interleaved()[produced * frameBytes until expected * frameBytes])
         }
 
         .granule      = lastGranule
@@ -1231,6 +1243,8 @@ impl IPacketCodec for Decoder
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .Opus
 
     mtd impl initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
+        where ends .streams
+        where ends .packet
     {
         try .readConfig(config)
         if sampleRateHz != OutputRate or .channels != channels
@@ -1247,9 +1261,13 @@ impl IPacketCodec for Decoder
         .resetState()
     }
 
-    mtd impl reset() => .resetState()
+    mtd impl reset()
+        where ends me => .resetState()
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
+        where ends .mixed
+        where ends .packet
+        where ends .streams
     {
         .streams[0].outputCount = 0
         .mixedCount = 0
@@ -1269,10 +1287,10 @@ impl IPacketCodec for Decoder
 
         // A container's index is the authority on what a packet contributes: the discard padding
         // a Matroska block declares shortens the last packet below what its table of contents says.
-        let produced = Math.min(frames * .channels * .base.sampleBytes(), destinationSize)
+        let produced = Math.min(frames * .channels * .base.sampleBytes(), destination.count)
         if produced
         {
-            Memory.copy(destination, .interleaved().storage(), produced)
+            Slice.copy(destination[until produced], .interleaved()[until produced])
         }
 
         return produced

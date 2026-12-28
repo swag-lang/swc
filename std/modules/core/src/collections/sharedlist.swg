@@ -58,7 +58,7 @@ private impl SharedList
         return unwrap .storageOf(block) + offset
     }
 
-    mtd addNoLock(value: T)->*const T
+    mtd addNoLock(value: #fwd T)->*const T
         where holds .lock
         where result from me
     {
@@ -74,7 +74,7 @@ private impl SharedList
         }
 
         let element = unwrap .storageOf(block) + offset
-        element[0] = #nodrop value
+        element[0] = #nodrop #fwd value
 
         // A reader sees the element only after everything above.
         .total.store(index + 1)
@@ -119,20 +119,20 @@ impl SharedList
         return .elementAt(index)
     }
 
-    // Adds a copy of `value` at the end, and returns it.
+    // Adds `value` at the end, and returns it. Give it with `#move` to add it without a copy.
     #[Discardable]
-    mtd add(value: T)->*const T
+    mtd add(value: #fwd T)->*const T
         where result from me
     {
         Sync.scopedLock(ref .lock)
-        return .addNoLock(value)
+        return .addNoLock(#fwd value)
     }
 
-    // Adds a copy of `value`, unless `isSame` returns true for an element of the list. Returns whether it was added.
+    // Adds `value`, unless `isSame` returns true for an element of the list. Returns whether it was added.
     //
     // `isSame` runs under the lock of the list: it must not add to the same list.
     #[Discardable]
-    mtd addOnce(value: T, isSame: func||(item: *const T)->bool)->bool
+    mtd addOnce(value: #fwd T, isSame: func||(item: *const T)->bool)->bool
     {
         Sync.scopedLock(ref .lock)
         for index in .total.load()
@@ -143,7 +143,7 @@ impl SharedList
             }
         }
 
-        discard .addNoLock(value)
+        discard .addNoLock(#fwd value)
         return true
     }
 

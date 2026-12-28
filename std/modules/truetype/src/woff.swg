@@ -1,4 +1,5 @@
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 private const LargeWoffTableBytes = 1024 * 1024
@@ -180,6 +181,7 @@ func readWoffDirectory(block: [..] const u8)->{ header: WoffHeader, tables: Arra
 
 // The validated directory assigns every table its own destination range.
 private func inflateWoffTables(block: [..] const u8, tables: [..] const WoffTableRecord, destination: [..] u8) fail
+    where waits
 {
     var errors: Array!{Swag.Error}
     errors.resize(tables.count)
@@ -231,6 +233,7 @@ private func inflateWoffTables(block: [..] const u8, tables: [..] const WoffTabl
 
 // Rebuilds one WOFF1 font into the sfnt representation shared by the face parser.
 func inflateWoff(block: [..] const u8)->Array!{u8} fail
+    where waits
 {
     let directory = try readWoffDirectory(block)
     let header    = directory.header
@@ -260,7 +263,7 @@ func inflateWoff(block: [..] const u8)->Array!{u8} fail
 
     if directory.largeCompressedTables >= 2 and Swag.workerCount() > 1
     {
-        result.resizeUninitialized(header.totalSfntSize)
+        result.resize(header.totalSfntSize)
         try inflateWoffTables(block, directory.tables.toSlice(), result.toSlice())
         return result
     }

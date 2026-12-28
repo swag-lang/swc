@@ -145,8 +145,8 @@ private func readHPlanes(codec: *HCompressDecoder, bits: *TileBits, target: [..]
     let count   = mapWide * mapHigh
     var ladder: [32] HSize
     let levels  = hLevels(ladder, mapWide, mapHigh)
-    codec.tree.resizeUninitialized(count)
-    codec.expanded.resizeUninitialized(count)
+    codec.tree.resize(count)
+    codec.expanded.resize(count)
     for var level = cast(u32, depth); level > 0; level -= 1
     {
         let plane  = level - 1
@@ -419,7 +419,7 @@ private func invertHTile!{T}(codec: *HCompressDecoder, coefficients: [..] s64, t
     coefficients[0] = roundHCoefficient(coefficients[0], 1_s64 << levels)
     if levels > 2
     {
-        codec.intermediate.resizeUninitialized(ladder[1].width * ladder[1].height)
+        codec.intermediate.resize(ladder[1].width * ladder[1].height)
         let scratch = codec.intermediate.toSlice()
         for var level = levels - 2; level > 0; level -= 1
         {
@@ -473,7 +473,7 @@ internal func decodeHCompress(codec: *HCompressDecoder, target: [..] u8, width, 
     }
 
     let count = width * height
-    codec.coefficients.resizeUninitialized(count)
+    codec.coefficients.resize(count)
     let coefficients = codec.coefficients.toSlice()
     Slice.clear(coefficients)
     var bits      = TileBits{packet[HeaderSize to]}

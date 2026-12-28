@@ -3,6 +3,7 @@
 //! Not supported: E-AC-3, DTS-HD, AAC and MPEG bursts, which play as the PCM that the file states.
 //! Role: This file tells coded frames from sound and indexes them as packets.
 //
+#global #[Swag.StrictSafety]
 #global namespace Wav
 #global internal
 
@@ -171,6 +172,7 @@ private func findFrame(source: *ByteSource, start, limit, end: u64)->u64 fail
 // Returns false for a chunk that holds sound, and leaves `result` alone. A place without a frame is
 // silent when more of them follow, and the sound ends where their shape changes.
 func tryOpenCodedFrames(path: string, dataOffset, dataSize: u64, result: *SoundFile)->bool fail
+    where ends result
 {
     var source = try ByteSource.openFile(path)
     let end    = dataOffset + dataSize

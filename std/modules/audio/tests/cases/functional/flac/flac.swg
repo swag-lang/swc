@@ -23,9 +23,7 @@ private func flacDecodeAll(sound: *const SoundFile)->Array!{u8} fail
     for index in sound.packetCount()
     {
         let packet   = try sound.packet(index)
-        let produced = try itf.decodePacket(block.storage(),
-                                            block.count,
-                                            bytes[packet.sourceOffset until packet.sourceOffset + packet.byteSize])
+        let produced = try itf.decodePacket(block.toSlice(), bytes[packet.sourceOffset until packet.sourceOffset + packet.byteSize])
         result.add(block.toSlice()[0 until produced])
     }
 
@@ -248,7 +246,7 @@ private func flacMonoTestConfig(samples = 2_u8, depth = 16_u64)->Array!{u8}
         let config = flacMonoTestConfig(cast(u8, Frames))
         expect decoder.initialize(config.toSlice(), 48_000, 1)
         var actual: [Frames] s16
-        let written = expect decoder.decodePacket(ref actual[0], #sizeof(actual), frame.toSlice())
+        let written = expect decoder.decodePacket(Slice.asMutableBytes(actual), frame.toSlice())
         Swag.require(written == #sizeof(actual))
         audioAssertSamples(cast([..] u8, actual), expected)
     }
@@ -597,14 +595,14 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         let config = flacMonoTestConfig(cast(u8, Samples.count), depth: wide ? 24 : 16)
         expect decoder.initialize(config.toSlice(), 48_000, 1)
         var decoded: [Samples.count] s16
-        let bytes = expect decoder.decodePacket(cast([*] void, ref decoded[0]), #sizeof(decoded), frame.toSlice())
+        let bytes = expect decoder.decodePacket(Slice.asMutableBytes(decoded), frame.toSlice())
         Swag.require(bytes == #sizeof(decoded))
         for index in Samples.count
         {
             Swag.require(decoded[index] == Samples[index] << outputShift)
         }
 
-        requireError(try decoder.decodePacket(cast([*] void, ref decoded[0]), #sizeof(decoded), frame.toSlice()[until frame.count - 9]), InvalidFormatError)
+        requireError(try decoder.decodePacket(Slice.asMutableBytes(decoded), frame.toSlice()[until frame.count - 9]), InvalidFormatError)
     }
 }
 
@@ -618,7 +616,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 
     var decoded: [2] s16
     let frame = flacWideMidSideFrame()
-    let bytes = expect decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), frame.toSlice())
+    let bytes = expect decoder.decodePacket(Slice.asMutableBytes(decoded)[until 2 * #sizeof(s16)], frame.toSlice())
     Swag.require(bytes == 2 * #sizeof(s16))
     Swag.require(decoded[0] == Swag.S16.Max and decoded[1] == Swag.S16.Min)
 }
@@ -633,7 +631,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 
     var decoded: [12] s16
     let frame = flac24BitStereoTestFrame()
-    let bytes = expect decoder.decodePacket(cast([*] void, ref decoded[0]), 12 * #sizeof(s16), frame.toSlice())
+    let bytes = expect decoder.decodePacket(Slice.asMutableBytes(decoded)[until 12 * #sizeof(s16)], frame.toSlice())
     Swag.require(bytes == 12 * #sizeof(s16))
     audioAssertSamples(cast([..] u8, decoded), [
         32767_s16, -32768_s16,
@@ -654,20 +652,20 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 
     var decoded: [2] s16
     let frame = flacLinearShiftFrame(0b1_1111)     // -1.
-    let bytes = expect decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), frame.toSlice())
+    let bytes = expect decoder.decodePacket(Slice.asMutableBytes(decoded)[until 2 * #sizeof(s16)], frame.toSlice())
     Swag.require(bytes == 2 * #sizeof(s16))
     audioAssertSamples(cast([..] u8, decoded), [1_s16, 2_s16])
 
     let rightShiftFrame = flacLinearShiftFrame(1)
-    discard expect decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), rightShiftFrame.toSlice())
+    discard expect decoder.decodePacket(Slice.asMutableBytes(decoded)[until 2 * #sizeof(s16)], rightShiftFrame.toSlice())
     audioAssertSamples(cast([..] u8, decoded), [1_s16, 0_s16])
 
     let minShiftFrame = flacLinearShiftFrame(0b1_0000)     // -16, the signed field's lower bound.
-    discard expect decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), minShiftFrame.toSlice())
+    discard expect decoder.decodePacket(Slice.asMutableBytes(decoded)[until 2 * #sizeof(s16)], minShiftFrame.toSlice())
     audioAssertSamples(cast([..] u8, decoded), [1_s16, 32767_s16])
 
     let maxShiftFrame = flacLinearShiftFrame(0b0_1111)     // +15, the signed field's upper bound.
-    discard expect decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), maxShiftFrame.toSlice())
+    discard expect decoder.decodePacket(Slice.asMutableBytes(decoded)[until 2 * #sizeof(s16)], maxShiftFrame.toSlice())
     audioAssertSamples(cast([..] u8, decoded), [1_s16, 0_s16])
 }
 
@@ -716,7 +714,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     let config = flacMonoTestConfig(cast(u8, Frames), depth: 24)
     expect decoder.initialize(config.toSlice(), 48_000, 1)
     var decoded: [Frames] s16
-    let written = expect decoder.decodePacket(cast([*] void, ref decoded[0]), #sizeof(decoded), frame.toSlice())
+    let written = expect decoder.decodePacket(Slice.asMutableBytes(decoded), frame.toSlice())
     Swag.require(written == #sizeof(decoded))
     audioAssertSamples(cast([..] u8, decoded), [4687_s16, -2735, 7812, -3907, -6934, 829, -2735, -1355, 3680, 1080, 648, 1651, -907])
 }
@@ -770,7 +768,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     let decoder: IPacketCodec = ref codec
     expect decoder.initialize(config.toSlice(), 48_000, Channels)
     var actual: [Frames * Channels] s16
-    let written = expect decoder.decodePacket(ref actual[0], #sizeof(actual), frame.toSlice())
+    let written = expect decoder.decodePacket(Slice.asMutableBytes(actual), frame.toSlice())
     Swag.require(written == #sizeof(actual))
     audioAssertSamples(cast([..] u8, actual), expected)
 }
@@ -819,7 +817,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         let decoder: IPacketCodec = ref codec
         expect decoder.initialize(config.toSlice(), 48_000, 2)
         var decoded: [Frames * 2] s16
-        let written = expect decoder.decodePacket(ref decoded[0], #sizeof(decoded), frame.toSlice())
+        let written = expect decoder.decodePacket(Slice.asMutableBytes(decoded), frame.toSlice())
         Swag.require(written == #sizeof(decoded))
         for index in Frames
         {
@@ -827,7 +825,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
             Swag.require(decoded[2 * index + 1] == Right[index] >> 16)
         }
 
-        requireError(try decoder.decodePacket(ref decoded[0], #sizeof(decoded), frame.toSlice()[until frame.count - 6]), InvalidFormatError)
+        requireError(try decoder.decodePacket(Slice.asMutableBytes(decoded), frame.toSlice()[until frame.count - 6]), InvalidFormatError)
     }
 }
 
@@ -871,7 +869,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     let itf:   IPacketCodec = ref codec
     expect itf.initialize(config.toSlice(), 48_000, 2)
     var pcm: [22] s16
-    let produced = expect itf.decodePacket(ref pcm[0], #sizeof(pcm), frame.toSlice())
+    let produced = expect itf.decodePacket(Slice.asMutableBytes(pcm), frame.toSlice())
     Swag.require(produced == #sizeof(pcm))
     const Left: [11] s16 = [-16384, -16384, -16384, -16383, -16382, -16381, -16380, 16384, 16384, -16384, -16376]
     for index in Left.count
@@ -891,7 +889,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 
     var decoded: [33] s16
     let frame = flacOverflowingLinearShiftFrame()
-    requireError(try decoder.decodePacket(cast([*] void, ref decoded[0]), 33 * #sizeof(s16), frame.toSlice()), InvalidFormatError)
+    requireError(try decoder.decodePacket(Slice.asMutableBytes(decoded)[until 33 * #sizeof(s16)], frame.toSlice()), InvalidFormatError)
 }
 
 // A representable prediction and residual can still overflow when added together.
@@ -904,7 +902,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 
     var decoded: [6] s16
     let frame = flacOverflowingLinearAdditionFrame()
-    requireError(try decoder.decodePacket(cast([*] void, ref decoded[0]), 6 * #sizeof(s16), frame.toSlice()), InvalidFormatError)
+    requireError(try decoder.decodePacket(Slice.asMutableBytes(decoded)[until 6 * #sizeof(s16)], frame.toSlice()), InvalidFormatError)
 }
 
 // Predicted samples cannot grow until the sum of the next prediction overflows.
@@ -917,7 +915,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 
     var decoded: [6] s16
     let frame = flacGrowingLinearFrame()
-    requireError(try decoder.decodePacket(ref decoded[0], #sizeof(decoded), frame.toSlice()), InvalidFormatError)
+    requireError(try decoder.decodePacket(Slice.asMutableBytes(decoded), frame.toSlice()), InvalidFormatError)
 }
 
 // 0xFE is FLAC's seven-byte number prefix; 0xFF is reserved and rejected.
@@ -930,7 +928,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 
     var decoded: [2] s16
     let frame = flacFrameWithInvalidSampleNumberPrefix()
-    requireError(try decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), frame.toSlice()), InvalidFormatError)
+    requireError(try decoder.decodePacket(Slice.asMutableBytes(decoded)[until 2 * #sizeof(s16)], frame.toSlice()), InvalidFormatError)
 
     // The container index must reject the same invalid prefix before exposing a packet.
     let path = audioTempPath("flac-invalid-number", "flac")
@@ -958,7 +956,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 
     var decoded: [2] s16
     let frame = flacFrameWithInvalidSampleNumberContinuation()
-    requireError(try decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), frame.toSlice()), InvalidFormatError)
+    requireError(try decoder.decodePacket(Slice.asMutableBytes(decoded)[until 2 * #sizeof(s16)], frame.toSlice()), InvalidFormatError)
 
     let path = audioTempPath("flac-invalid-number-continuation", "flac")
     defer discard catch File.delete(path.toString())

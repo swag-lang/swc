@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 #[ConstExpr]
@@ -112,92 +114,43 @@ impl ProgramHeader
     }
 }
 
-// Forward names borrow the owned font data or a static vocabulary. The reverse index
-// is only needed by callers that address glyphs by name.
+// Names that a `post` table gives to the glyphs.
 struct GlyphNames
 {
-    entries: Array!{string}
+    glyphCount: u32
+    standard:   Array!{u16}     // Place in the Macintosh order of each glyph, for a table that only has these names.
 
     // Format 2 maps glyphs to the standard names or to Pascal strings in the font.
     // Only the custom strings need an index because their records have variable length.
-    postIndices:      maybe [..] const u8
-    late postStrings: [..] const u8
-    postOffsets:      Array!{u32}
+    table:   FontTable
+    indices: FontRange
+    offsets: Array!{u32}
 
-    byName: HashTable!{string, u32}
-    ready:  Swag.AtomicFlag
-    lock:   Swag.Mutex
+    #[Swag.Level("FontPart")]
+    index: Swag.Once!{NameIndex}
 }
 
 impl GlyphNames
 {
-    mtd const count()->u64
-    {
-        if let indices = .postIndices
-        {
-            return indices.count / 2
-        }
-
-        return .entries.count
-    }
+    mtd const count()->u32 => .indices.isEmpty() ? cast(u32, .standard.count) : cast(u32, .indices.count / 2)
 
     mtd const nameOf(glyphIndex: u32)->maybe string
+        where result from me
     {
-        if let indices = .postIndices
-        {
-            if glyphIndex >= indices.count / 2
-            {
-                return null
-            }
-
-            return packedPostGlyphName(me, indices, glyphIndex)
-        }
-
-        if glyphIndex >= .entries.count
+        if glyphIndex >= .count()
         {
             return null
         }
 
-        let name = .entries[glyphIndex]
-        return name.count ? name : null
-    }
-
-    mtd buildIndex()
-    {
-        // Allocate the reverse index with the same allocator as the forward names.
-        Memory.withAllocator(.entries.allocator orelse .postOffsets.allocator orelse Swag.getContext().allocator)
-        {
-            let glyphCount = .count()
-            .byName.reserve(glyphCount * 2)
-            for glyphIndex in glyphCount
-            {
-                if let name = .nameOf(cast(u32, glyphIndex))
-                {
-                    .byName.add(name, cast(u32, glyphIndex), updateValue: false)
-                }
-            }
-        }
-
-        .ready.raise()
+        return .indices.isEmpty() ? standardPostGlyphName(.standard[glyphIndex]) : packedPostGlyphName(me, glyphIndex)
     }
 
     mtd glyphIndex(name: string)->u32
+        where locks FontPart
     {
-        if not name.count or not .count()
-        {
-            return 0
-        }
-
-        if not .ready.isRaised()
-        {
-            Sync.scopedLock(ref .lock)
-            if not .ready.isRaised()
-            {
-                .buildIndex()
-            }
-        }
-
-        return .byName.getOrDefault(name, 0)
+        let index = .index.get(func|me|()->NameIndex => NameIndex.build(me.count(), func|me|(glyph: u32)->maybe string => me.nameOf(glyph)))
+        let glyph = index.find(name, func|me|(glyph: u32)->maybe string => me.nameOf(glyph))
+        return glyph == NameIndex.None ? 0 : glyph
     }
 }
 
@@ -207,165 +160,42 @@ struct ProgramTables
     cmap:     HashTable!{u32, u32}
 }
 
-// Internal backing store for a public Face. The public Face is the first field so
-// that a *Face can be reinterpreted as a *FaceImpl and vice versa.
-struct FaceImpl
+public impl Face
 {
-    face: Face
+    // Returns all the bytes of the font, which the ranges of the tables are in.
+    #[Swag.Inline]
+    internal mtd const fontBytes()->[..] const u8
+        where result from .fontData => .fontData.toSlice()
 
-    late allocationAllocator: IAllocator
-
-    fontData:               Array!{u8}
-    fontSource:             FontSource
-    tables:                 Array!{TableRecord}
-    sfntDirectory:          maybe [..] const u8     // Validated directory borrowed from the owned sfnt bytes.
-    verticalMetrics:        maybe *VerticalMetricTable
-    ownsVerticalMetrics:    bool
-    glyphLocations:         maybe [..] const u8
-    late glyphOutlines:     [..] const u8
-    late horizontalMetrics: [..] const u8
-    late chosenCMap:        [..] const u8
-    cmapFormat:             u16
-    unitsPerEm:             u16
-    numLongMetrics:         u16
-    lineGap:                s16
-    macStyle:               u16
-    indexToLocFormat:       s16
-
-    // Format-14 subtable holding the Unicode variation sequences, when the face
-    // declares one. It supplements the selected map instead of replacing it.
-    variationCMap: maybe [..] const u8
-
-    // Blue-zone metrics for vertical hinting, in font design units (0 = unknown).
-    xHeight:   s16
-    capHeight: s16
-
-    // PostScript outlines and the tables that address them. Only the source named by
-    // `outlineSource` is populated.
-    outlineSource: OutlineSource = OutlineSource.Glyf
-    cff:           CffFont
-    sharedCff:     maybe *CffFont
-    type1:         Type1Font
-    sharedType1:   maybe *const Type1Font
-
-    // Unicode map built from the font's own encoding, for a program that ships no `cmap`.
-    // A bare CFF or Type 1 file is addressed by name or by code, and this is what still
-    // lets it answer a character lookup.
-    programTables:       ProgramTables
-    sharedProgramTables: maybe *const ProgramTables
-    hasCMap:             bool
-
-    // The color lookup checks a packed base directory once for each face.
-    colorBaseGlyphsValidated: Swag.AtomicFlag
-
-    // Current point scales are shared by all simple outlines of a composite glyph.
-    pointScaleKey: u64 = Swag.U64.Max
-    pointScaleX:   PointScale
-    pointScaleY:   PointScale
-
-    outlinePoints:     Array!{Vector}
-    outlineTags:       Array!{u8}
-    outlineContours:   Array!{s16}
-    bitmapPixels:      Array!{u8}
-    colorBitmapPixels: Array!{u8}
-
-    // Raster workspaces retain their capacity across glyphs to avoid per-glyph allocations.
-    rasterCommands:       Array!{OutlineCommand}
-    rasterEdges:          Array!{Edge}
-    rasterRowEdgeIndices: Array!{u64}
-    rasterRowOffsets:     Array!{u64}
-    rasterRowCursors:     Array!{u64}
-    rasterCells:          Array!{RasterCell}
-
-    // Mono strikes borrow the font bytes and use the size at which the slot was loaded.
-    embeddedBitmapTables: EmbeddedBitmapTables
-    emptyOutlineSize:     u32
-
-    // A single ordered legacy kerning subtable can stay packed. Unordered or merged
-    // pairs use the hash table with `(leftGlyph << 16) | rightGlyph` as the key.
-    kernData:  maybe [..] const u8
-    kernPairs: HashTable!{u32, s16}
-
-    // Pair-adjustment subtables the GPOS 'kern' feature reaches, as offsets into
-    // 'gposTable'. Class-based subtables describe a glyph-pair matrix far too large
-    // to expand, so kerning is resolved per query rather than precomputed. These
-    // answer before the legacy kerning pairs, which cover the pairs they leave at zero.
-    gposTable:         maybe [..] const u8
-    gposPairSubtables: Array!{u32}
-    gposPairLookups:   Array!{GposPairLookup}
-
-    // Names borrow the owned sfnt bytes or the static Macintosh glyph vocabulary.
-    postNames:       GlyphNames
-    sharedPostNames: maybe *GlyphNames
-}
-
-impl FaceImpl
-{
-    mtd opDrop()
+    // Gives the face its own copy of the bytes of a font.
+    internal mtd setFontBytes(bytes: #move Array!{u8})
+        where locks FontSource
+        where ends .fontData
+        where ends .fontSource
     {
-        if .ownsVerticalMetrics
-        {
-            let metrics   = unwrap .verticalMetrics
-            let allocator = metrics.allocator
-            Memory.delete(metrics, allocator)
-        }
-    }
-
-    mtd const fontBytes()->[..] const u8
-    {
-        if .fontData.count
-        {
-            return .fontData.toSlice()
-        }
-
-        return .fontSource.faceBytes()
-    }
-
-    mtd loadCff(bytes: [..] const u8, cff2 = false) fail
-    {
-        .sharedCff = try .fontSource.cachedCff(bytes, cff2)
-        if not .sharedCff
-        {
-            .cff = try parseCffProgram(bytes, cff2)
-        }
-    }
-
-    // Shows in the slot the outline that the reusable arrays hold.
-    mtd showOutline()
-    {
-        .face.glyph.outline.setView(.outlinePoints.toSlice(), .outlineTags.toSlice(), .outlineContours.toSlice())
+        .fontSource = FontSource.takeBytes(#move bytes, unwrap Swag.getContext().allocator)
+        .fontData   = .fontSource.faceBytes()
     }
 
     #[Swag.Inline]
-    mtd cffFont()->*CffFont => .sharedCff orelse ref .cff
+    internal mtd cffFont()->*CffFont
+        where result from .cff => unwrap .cff.getMutable()
 
     #[Swag.Inline]
-    mtd const cffFont()->*const CffFont => .sharedCff orelse ref .cff
-
-    mtd loadType1(bytes: [..] const u8) fail
-    {
-        .sharedType1 = try .fontSource.cachedType1(bytes)
-        if not .sharedType1
-        {
-            .type1 = try parseType1Font(bytes)
-        }
-    }
+    internal mtd const cffFont()->*const CffFont
+        where result from .cff => unwrap .cff.get()
 
     #[Swag.Inline]
-    mtd const type1Font()->*const Type1Font => .sharedType1 orelse ref .type1
+    internal mtd const type1Font()->*const Type1Font
+        where result from .type1 => unwrap .type1.get()
 
     #[Swag.Inline]
-    mtd postGlyphNames()->*GlyphNames => .sharedPostNames orelse ref .postNames
-
-    #[Swag.Inline]
-    mtd const postGlyphNames()->*const GlyphNames => .sharedPostNames orelse ref .postNames
-
-    #[Swag.Inline]
-    mtd const charstringTables()->*const ProgramTables => .sharedProgramTables orelse ref .programTables
+    internal mtd const charstringTables()->*const ProgramTables
+        where result from me => unwrap .programTables.get()
 
     // The validated hmtx table stores the first advances explicitly. All short metrics reuse
     // the last long advance. Bare PostScript faces supply their own charstring advances.
-    mtd const glyphAdvance(glyphIndex: u32)->u16
+    internal mtd const glyphAdvance(glyphIndex: u32)->u16
     {
         if not .numLongMetrics
         {
@@ -373,19 +203,19 @@ impl FaceImpl
         }
 
         let index = Math.min(glyphIndex, cast(u32, .numLongMetrics - 1))
-        return Math.readBigEndian!{u16}(.horizontalMetrics, cast(u64, index) * 4)
+        return Math.readBigEndian!{u16}(.horizontalMetrics.of(.fontBytes()), cast(u64, index) * 4)
     }
 
     // Reads a validated pair of offsets for a glyph whose index the caller has checked.
     #[Swag.Inline]
-    mtd const glyphByteRange(glyphIndex: u32)->{ start: u32, stop: u32 }
+    internal mtd const glyphByteRange(glyphIndex: u32)->{ start: u32, stop: u32 }
     {
-        let locations = .glyphLocations
-        if not locations
+        if .glyphLocations.isEmpty()
         {
             return {0, 0}
         }
 
+        let locations = .glyphLocations.of(.fontBytes())
         if .indexToLocFormat == 0
         {
             let entry = Slice.loadAt!{[2] u16}(locations, cast(u64, glyphIndex) * 2)
@@ -401,26 +231,42 @@ impl FaceImpl
     // CFF1 and Type 1 names come from their charstring programs. CFF2 and TrueType use
     // the names in `post` formats 1, 2, or 2.5.
     // When a name occurs more than once, the lowest glyph index is returned.
-    mtd glyphIndexByName(name: string)->u32
+    internal mtd findGlyphByName(name: string)->u32
+        where locks FontPart
     {
         switch #complete .outlineSource
         {
         case .Cff:
             let font = .cffFont()
-            return font.isCff2 ? .postGlyphNames().glyphIndex(name) : font.glyphNames.glyphIndex(name)
+            return font.isCff2 ? .findPostName(name) : font.glyphIndexByName(name)
 
         case .Type1:
-            return .type1Font().nameToGid.getOrDefault(name, 0)
+            return .type1Font().glyphIndexByName(name)
 
         case .Glyf:
-            return .postGlyphNames().glyphIndex(name)
+            return .findPostName(name)
         }
     }
 
-    // Returns the glyph name held at an index, or null when unavailable.
-    mtd const glyphName(glyphIndex: u32)->maybe string
+    private mtd findPostName(name: string)->u32
+        where locks FontPart
     {
-        if glyphIndex >= .face.glyphCount
+        let names = .postNames.getMutable()
+        return names ? names.glyphIndex(name) : 0
+    }
+
+    private mtd const postNameOf(glyphIndex: u32)->maybe string
+        where result from me
+    {
+        let names = .postNames.get()
+        return names ? names.nameOf(glyphIndex) : null
+    }
+
+    // Returns the glyph name held at an index, or null when unavailable.
+    internal mtd const nameOfGlyph(glyphIndex: u32)->maybe string
+        where result from me
+    {
+        if glyphIndex >= .glyphCount
         {
             return null
         }
@@ -429,19 +275,19 @@ impl FaceImpl
         {
         case .Cff:
             let font = .cffFont()
-            return font.isCff2 ? .postGlyphNames().nameOf(glyphIndex) : font.glyphNames.nameOf(glyphIndex)
+            return font.isCff2 ? .postNameOf(glyphIndex) : nameUnlessEmpty(font.nameOf(glyphIndex))
 
         case .Type1:
-            let names = ref .type1Font().glyphNames
-            return glyphIndex < names.count and names[glyphIndex].count ? names[glyphIndex] : null
+            return nameUnlessEmpty(.type1Font().nameOf(glyphIndex))
 
         case .Glyf:
-            return .postGlyphNames().nameOf(glyphIndex)
+            return .postNameOf(glyphIndex)
         }
     }
 
     // Returns the glyph the font's own built-in encoding places at one code.
-    mtd glyphIndexByCode(code: u32)->u32
+    internal mtd findGlyphByCode(code: u32)->u32
+        where locks FontPart
     {
         switch #complete .outlineSource
         {
@@ -452,9 +298,8 @@ impl FaceImpl
     }
 
     // Returns the character identifier map of a CID-keyed CFF, or nothing for another font.
-    mtd glyphIndexByCid(cid: u32)->u32
-        where ends .cff.denseCidToGid
-        where ends any CffFont.denseCidToGid
+    internal mtd findGlyphByCid(cid: u32)->u32
+        where locks FontPart
     {
         if .outlineSource != .Cff
         {
@@ -466,31 +311,24 @@ impl FaceImpl
     }
 }
 
-// The public Face is the first field of its backing store.
-#[Swag.Inline]
-func faceImpl(face: *Face)->*FaceImpl => cast(*FaceImpl, cast(*void, face))
+// A font program may give a glyph an empty name, which is no name.
+private func nameUnlessEmpty(name: maybe string)->maybe string
+    where result from name => name and name.count ? name : null
 
-#[Swag.Inline]
-func faceImpl(face: *const Face)->*const FaceImpl => cast(*const FaceImpl, cast(*const void, face))
-
-func findTable(faceData: *const FaceImpl, tag: u32)->TableRecord
+func findTable(face: *const Face, tag: u32)->TableRecord
 {
-    if let directory = faceData.sfntDirectory
+    let directory = face.sfntDirectory.of(face.fontBytes())
+    let target    = Math.nativeToBigEndian(tag)
+    for index in directory.count / 16
     {
-        let target = Math.nativeToBigEndian(tag)
-        for index in directory.count / 16
+        let entry = Slice.loadAt!{[4] u32}(directory, index * 16)
+        if entry[0] == target
         {
-            let entry = Slice.loadAt!{[4] u32}(directory, index * 16)
-            if entry[0] == target
-            {
-                return {tag: tag, offset: Math.bigEndianToNative(entry[2]), length: Math.bigEndianToNative(entry[3])}
-            }
+            return {tag: tag, offset: Math.bigEndianToNative(entry[2]), length: Math.bigEndianToNative(entry[3])}
         }
-
-        return {}
     }
 
-    for ref record in faceData.tables where record.tag == tag
+    for ref record in face.tables where record.tag == tag
     {
         return deref record
     }
@@ -498,20 +336,31 @@ func findTable(faceData: *const FaceImpl, tag: u32)->TableRecord
     return {}
 }
 
-// Returns the bytes of an optional table, or null when the face has none.
-func findTableBytes(faceData: *const FaceImpl, tag: u32)->maybe [..] const u8 fail
+// Returns the place of an optional table, or an empty one when the face has none.
+func findTableRange(face: *const Face, tag: u32)->FontRange fail
 {
-    let record = findTable(faceData, tag)
-    return record.tag ? try getSlice(faceData.fontBytes(), record.offset, record.length) : null
+    let record = findTable(face, tag)
+    return record.tag ? try FontRange.inside(face.fontBytes(), record.offset, record.length) : FontRange{}
 }
 
-func getTableSlice(faceData: *const FaceImpl, tag: u32, missing: FontFault)->[..] const u8 fail
+// Returns the bytes of an optional table, or null when the face has none.
+func findTableBytes(face: *const Face, tag: u32)->maybe [..] const u8 fail
+    where result from face.fontData
 {
-    let table = try findTableBytes(faceData, tag)
-    if not table
+    let record = findTable(face, tag)
+    return record.tag ? try getSlice(face.fontBytes(), record.offset, record.length) : null
+}
+
+func getTableRange(face: *const Face, tag: u32, missing: FontFault)->FontRange fail
+{
+    let record = findTable(face, tag)
+    if not record.tag
     {
         try fault(missing)
     }
 
-    return unwrap table
+    return try FontRange.inside(face.fontBytes(), record.offset, record.length)
 }
+
+func getTableSlice(face: *const Face, tag: u32, missing: FontFault)->[..] const u8 fail
+    where result from face.fontData => (try getTableRange(face, tag, missing)).of(face.fontBytes())

@@ -1,4 +1,5 @@
 //! MPEG Layer III audio ranges with independent, reservoir-seeded decode lanes.
+#global #[Swag.StrictSafety]
 
 #global namespace Mp3
 #global internal
@@ -38,7 +39,7 @@ private struct ChunkEntry
 
 private struct ChunkDecoder!{T}
 {
-    codec:      Codec
+    codec:      FrameDecoder
     entries:    Array!{ChunkEntry}
     mainData:   Array!{u8}
     samples:    Array!{T}
@@ -83,7 +84,7 @@ private impl ChunkDecoder
             .codec.decodeFrame(ref entry.frame, payload)
             if index >= .warmCount
             {
-                writeSamples!{T}(ref .codec.output, .codec.channels, .samples.storage() + at, entry.frames)
+                writeSamples!{T}(.codec.output, .codec.channels, .samples[at to], entry.frames)
                 at += cast(u64, entry.frames) * .codec.channels
             }
         }
@@ -135,7 +136,6 @@ private impl ChunkDecoder
 
 private struct ChunkPlanner
 {
-    source:    ByteSource
     reservoir: Reservoir
     history:   [2] PrerollFrame
     next:      u64
@@ -171,22 +171,32 @@ private impl ChunkPlanner
         chunk.warmCount = count
     }
 
-    mtd read!{T}(packet: SoundPacket, sampleRate, channels: u32, chunk: maybe *ChunkDecoder!{T}) fail
+    // Adds the packet that [[read]] took last to the end of a chunk.
+    mtd const appendLast!{T}(chunk: *ChunkDecoder!{T}, packet: SoundPacket, channels: u32)
     {
         if not packet.byteSize
         {
-            if chunk
-            {
-                var gap: ChunkEntry
-                gap.frames = packet.sampleFrameCount
-                chunk.entries.add(gap)
-            }
-
+            var gap: ChunkEntry
+            gap.frames = packet.sampleFrameCount
+            chunk.entries.add(gap)
             return
         }
 
-        try .source.seek(packet.sourceOffset)
-        let window = try .source.peek(packet.byteSize)
+        let entry = ref .history[(.next + 1) & 1]
+        chunk.append(ref entry.frame, entry.payload[until entry.size])
+        chunk.outputSize += cast(u64, packet.sampleFrameCount) * channels
+    }
+
+    // Reads one packet, and keeps what the decoders that start after it need.
+    mtd read(source: *ByteSource, packet: SoundPacket, sampleRate, channels: u32) fail
+    {
+        if not packet.byteSize
+        {
+            return
+        }
+
+        try source.seek(packet.sourceOffset)
+        let window = try source.peek(packet.byteSize)
         let bytes  = window[until packet.byteSize]
 
         let samples = cast(u64, packet.sampleFrameCount) * channels
@@ -197,20 +207,11 @@ private impl ChunkPlanner
         }
 
         let payload = bytes[frame.payloadOffset until frame.header.frameBytes]
-        if chunk
-        {
-            chunk.append(ref frame, payload)
-            chunk.outputSize += samples
-        }
-
         let history = ref .history[.next]
         history.preceding = .reservoir
         history.frame     = frame
         history.size      = payload.count
-        if payload.count
-        {
-            Memory.copy(ref history.payload[0], payload.buffer, payload.count)
-        }
+        Slice.copy(history.payload[until payload.count], payload)
 
         .next  = (.next + 1) & 1
         .saved = Math.min(.saved + 1, 2)
@@ -238,12 +239,13 @@ private impl ChunkPlanner
         let fromHistory = kept - fromPayload
         if fromHistory
         {
-            Memory.copyOverlapping(ref .reservoir.bytes[0], ref .reservoir.bytes[.reservoir.size - fromHistory], fromHistory)
+            Slice.copyOverlapping(.reservoir.bytes[until fromHistory],
+                                  .reservoir.bytes[.reservoir.size - fromHistory until .reservoir.size])
         }
 
         if fromPayload
         {
-            Memory.copy(ref .reservoir.bytes[fromHistory], payload.buffer + payload.count - fromPayload, fromPayload)
+            Slice.copy(.reservoir.bytes[fromHistory until kept], payload[payload.count - fromPayload to])
         }
 
         .reservoir.size = kept
@@ -290,6 +292,23 @@ func decodeParallel!{T}(sound: *const SoundFile, firstFrame, frameCount: u64, co
     return true
 }
 
+// Decodes each planned chunk in a task of its own, the last one in the caller.
+private func decodeLanes!{T}(chunks: [..] ChunkDecoder!{T})
+    where ends chunks
+    where lends chunks
+{
+    var lanes = Swag.lanesOf(chunks, 1, chunks.count)
+    var group: Swag.TaskGroup
+    for chunks.count - 1
+    {
+        let lane = lanes.take()
+        group.spawn(func|lane|() => lane[0].decode())
+    }
+
+    lanes.take()[0].decode()
+    group.wait()
+}
+
 // Decodes a validated range of bounded packets. Each lane owns all state it mutates.
 func decodeChunks!{T}(sound: *const SoundFile, firstFrame, frameCount, lanes: u64, consumer: func||([..] const T)->bool) fail
 {
@@ -297,12 +316,12 @@ func decodeChunks!{T}(sound: *const SoundFile, firstFrame, frameCount, lanes: u6
     let firstPacket   = sound.packetAtDecodedFrame(decodedTarget)
     let endPacket     = sound.packetAtDecodedFrame(decodedTarget + frameCount - 1) + 1
     var planner: ChunkPlanner
-    planner.source = try sound.openSource(.ReadWrite)
-    let sampleRate = sound.sampleRate
-    let channels   = sound.channelCount
+    var source        = try sound.openSource(.ReadWrite)
+    let sampleRate    = sound.sampleRate
+    let channels      = sound.channelCount
     for index in firstPacket
     {
-        try planner.read!{T}(sound.packets[index], sampleRate, channels, null)
+        try planner.read(ref source, sound.packets[index], sampleRate, channels)
     }
 
     var chunks: [MaxLanes] ChunkDecoder!{T}
@@ -312,7 +331,6 @@ func decodeChunks!{T}(sound: *const SoundFile, firstFrame, frameCount, lanes: u6
     var remaining     = frameCount
     while index < endPacket
     {
-        var group:   Swag.TaskGroup
         var count = 0_u64
         var pending: Swag.Error
         for lane in lanes
@@ -328,12 +346,13 @@ func decodeChunks!{T}(sound: *const SoundFile, firstFrame, frameCount, lanes: u6
             {
                 // Keep a later packet's error until all earlier available PCM has been
                 // delivered. Cancellation can leave that error unobservable, as in serial.
-                catch planner.read!{T}(sound.packets[index], sampleRate, channels, chunk) as e
+                catch planner.read(ref source, sound.packets[index], sampleRate, channels) as e
                 {
                     pending.capture(e)
                     break
                 }
 
+                planner.appendLast!{T}(chunk, sound.packets[index], channels)
                 index += 1
             }
 
@@ -341,18 +360,14 @@ func decodeChunks!{T}(sound: *const SoundFile, firstFrame, frameCount, lanes: u6
             {
                 chunk.samples.resize(chunk.outputSize)
                 count += 1
-                if lane + 1 < lanes and index < endPacket and pending.isEmpty()
-                {
-                    group.spawn(func|chunk|() => chunk.decode())
-                }
-                else
-                {
-                    chunk.decode()
-                }
             }
         }
 
-        group.wait()
+        if count
+        {
+            decodeLanes!{T}(chunks[until count])
+        }
+
         for lane in count
         {
             if not chunks[lane].deliver(ref discardFrames, ref remaining, ref gap, consumer)

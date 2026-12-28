@@ -334,7 +334,7 @@ impl Layout
             else if box.kind == MovieId
             {
                 let tracks: IMovieTracks = me
-                try tracks.parseMovie(source, box.end)
+                try tracks.parseMovie(ref .base, source, box.end)
                 return
             }
 
@@ -377,7 +377,7 @@ impl Layout
 
 impl IMovieTracks for Layout
 {
-    mtd impl parseMovie(source: *ByteSource, end: u64) fail
+    mtd impl parseMovie(movie: *Movie, source: *ByteSource, end: u64) fail
     {
         while source.position() + BoxHeaderSize <= end
         {
@@ -385,7 +385,7 @@ impl IMovieTracks for Layout
             if box.kind == TrackId
             {
                 var candidate: Track
-                candidate.hasSignedOffsets = .isQuickTime
+                candidate.hasSignedOffsets = movie.isQuickTime
                 try candidate.parse(source, box.end)
                 try candidate.completeTables(source.size())
                 if candidate.hasTooManySamples and
@@ -394,7 +394,7 @@ impl IMovieTracks for Layout
                     fail UnsupportedFormatError{"MP4 sample count exceeds the supported range"}
                 }
 
-                .trackIds.add(candidate.id)
+                movie.trackIds.add(candidate.id)
                 .describeTrack(ref candidate)
                 if candidate.handler == VideoHandlerId or candidate.handler == PictureHandlerId
                 {
@@ -431,7 +431,7 @@ impl IMovieTracks for Layout
             }
             else
             {
-                try .parseMovieBox(source, box)
+                try movie.parseMovieBox(source, box)
             }
 
             try source.seek(box.end)
@@ -550,7 +550,7 @@ impl ITrackReader for Track
             if .isTextHandler()
             {
                 // Text accompanies the pictures: one that cannot be indexed is not offered.
-                catch .readBox(source, parent, box, me)
+                catch .readChildren(source, parent, box)
                 {
                     .textKind = .None
                 }
@@ -567,7 +567,7 @@ impl ITrackReader for Track
             }
         }
 
-        try .readBox(source, parent, box, me)
+        try .readChildren(source, parent, box)
         if parent == TrackId and
            box.kind == ParsedEditContainerId and
            .hasSingleEdit and
@@ -580,6 +580,15 @@ impl ITrackReader for Track
 
 impl Track
 {
+    // Reads a box that every kind of track has, and what a container holds.
+    mtd readChildren(source: *ByteSource, parent: u32, box: Box) fail
+    {
+        if try .readBox(source, parent, box)
+        {
+            try readTrackBoxes(source, box.kind, box.end, me)
+        }
+    }
+
     // Reads the media hierarchy of one track.
     mtd parse(source: *ByteSource, end: u64) fail
     {
@@ -1251,9 +1260,8 @@ impl IDecoder for Decoder
                     continue
                 }
 
-                var sound:   SoundFile
                 var refusal: Swag.Error
-                let isOpen = catch audioTrack.tryOpenSound(source, layout.movieTimescale, movieOrigin, ref sound) into refusal orelse false
+                var {isOpen, sound} = catch audioTrack.openSound(source, layout.movieTimescale, movieOrigin) into refusal orelse {false, {}}
                 if not refusal.isEmpty()
                 {
                     // Pictures play without a sound that cannot be indexed. Alone, that sound is all there is.

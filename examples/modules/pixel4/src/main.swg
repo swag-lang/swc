@@ -16,7 +16,7 @@ late var g_Render: Pixel.IRenderer
 var g_Painter:     Pixel.Painter
 var g_Keyboard:    Input.Keyboard
 
-late var g_TypeFace:     *Pixel.TypeFace
+late var g_TypeFace:     *const Pixel.TypeFace
 late var g_TitleFont:    *Pixel.Font
 late var g_OutlineFont:  *Pixel.Font
 late var g_SubTitleFont: *Pixel.Font

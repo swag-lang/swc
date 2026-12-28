@@ -2,6 +2,10 @@
 
 using Core
 
+internal const GrayRedWeight   = 54_u32
+internal const GrayGreenWeight = 183_u32
+internal const GrayBlueWeight  = 19_u32
+
 private const GrayChannel0_32 = [0_u8, 4, 8, 12, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128]
 private const GrayChannel1_32 = [1_u8, 5, 9, 13, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128]
 private const GrayChannel2_32 = [2_u8, 6, 10, 14, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128]
@@ -53,10 +57,10 @@ public impl Image
             {
                 let rowPixels = rows[row]
                 let blueFirst = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
-                let weight0   = blueFirst ? 19_u16 : 54_u16
-                let weight2   = blueFirst ? 54_u16 : 19_u16
+                let weight0   = blueFirst ? cast(u16, GrayBlueWeight) : cast(u16, GrayRedWeight)
+                let weight2   = blueFirst ? cast(u16, GrayRedWeight) : cast(u16, GrayBlueWeight)
                 let weights0  = Math.Simd.splat(weight0)
-                let weights1  = Math.Simd.splat(183_u16)
+                let weights1  = Math.Simd.splat(cast(u16, GrayGreenWeight))
                 let weights2  = Math.Simd.splat(weight2)
                 let zeros     = Math.Simd.splat(0_s16)
                 var x         = 0
@@ -108,9 +112,8 @@ public impl Image
                 while x < image.width
                 {
                     let pixel    = rowPixels[cast(u64, x) * image.bytesPerPixel to][until image.bytesPerPixel]
-                    let weighted = pixel[0] * cast(s32, weight0) +
-                                   pixel[1] * 183_s32 +
-                                   pixel[2] * cast(s32, weight2)
+                    let weighted = cast(s32, pixel[0]) * cast(s32, weight0) + cast(s32, pixel[1]) * cast(s32, GrayGreenWeight) +
+                                   cast(s32, pixel[2]) * cast(s32, weight2)
                     let gray = cast(u8, ((weighted >> 8) & 0xFF))
                     pixel[0] = gray
                     pixel[1] = gray
@@ -127,9 +130,10 @@ public impl Image
         {
             let blueFirst = layout.pixelFormat == .BGR8 or layout.pixelFormat == .BGRA8
             let blend     = deref cast(*const f32, unwrap userData)
-            let weight0   = blueFirst ? 19_s32 : 54_s32
-            let weight2   = blueFirst ? 54_s32 : 19_s32
-            let weighted  = (pix[0] * weight0) + (pix[1] * 183_s32) + (pix[2] * weight2)
+            let weight0   = blueFirst ? cast(s32, GrayBlueWeight) : cast(s32, GrayRedWeight)
+            let weight2   = blueFirst ? cast(s32, GrayRedWeight) : cast(s32, GrayBlueWeight)
+            let weighted  = cast(s32, pix[0]) * weight0 + cast(s32, pix[1]) * cast(s32, GrayGreenWeight) +
+                            cast(s32, pix[2]) * weight2
             let gray      = cast(f32, ((weighted >> 8) & 0xFF))
             pix[0] = cast(u8, Math.lerp(cast(f32, pix[0]), gray, blend))
             pix[1] = cast(u8, Math.lerp(cast(f32, pix[1]), gray, blend))

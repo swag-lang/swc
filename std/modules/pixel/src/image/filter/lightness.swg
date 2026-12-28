@@ -30,7 +30,7 @@ public impl Image
             return
         }
 
-        let level     = cast(s32, (Math.clamp(factor, -1.0, 1.0) * 255.0))
+        let level     = packedLightnessLevel(factor)
         let keepAlpha = .pixelFormat.hasAlpha()
         var context   = {adjustment: cast(u8, Math.abs(level)), keepAlpha: keepAlpha}
         if level >= 0
@@ -84,4 +84,49 @@ public impl Image
             offset += 1
         }
     }
+
+    // Adjusts straight RGBA8 or BGRA8 on a compatible hardware device when requested.
+    //
+    // Auto and Cpu use the eager operation. The packed GPU path shares its signed byte offset.
+    // Returns the placement used. Failure leaves the original pixels unchanged.
+    mtd lightness(factor: f32, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
+        where lends me
+        where waits
+    {
+        if placement != .Gpu
+        {
+            .lightness(factor)
+            return .Cpu
+        }
+
+        let table = lightnessTable(factor)
+        try .applyColorTableOnHardware(ref table, device)
+        return .Gpu
+    }
+}
+
+
+internal impl Image
+{
+    mtd lightnessGpu(factor: f32, device: Gpu.IDevice) fail
+        where lends me
+        where waits
+    {
+        let table = lightnessTable(factor)
+        try .applyColorTableGpu(device, ref table)
+    }
+}
+
+private func packedLightnessLevel(factor: f32)->s32 => cast(s32, Math.clamp(factor, -1.0, 1.0) * 255.0)
+
+private func lightnessTable(factor: f32)->[256] u8
+{
+    let level = packedLightnessLevel(factor)
+    var table: #returntype
+    for value in table.count
+    {
+        table[value] = cast(u8, Math.clamp(cast(s32, value) + level, 0, 255))
+    }
+
+    return table
 }

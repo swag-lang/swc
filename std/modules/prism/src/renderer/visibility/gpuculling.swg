@@ -1441,7 +1441,8 @@ impl Renderer
 
         // Words created anew by the reservation hold no visibility. The words of the nodes of the
         // tree follow the room of the slots, which stays in place while a few slots come and go.
-        let visibilityWords = GpuCulling.nodeVisibility(slots) + table.tree.nodeCount
+        let hierarchy       = culling.treeCulling and table.hasHierarchy()
+        let visibilityWords = GpuCulling.nodeVisibility(slots) + (hierarchy ? table.tree.nodeCount : 0)
         let remembered      = occludes and history and culling.visibilityCapacity >= visibilityWords
         if occludes
         {
@@ -1458,8 +1459,8 @@ impl Renderer
             .readback  = demands and not occludes ? buffer.readback : BufferHandle{}
             .pyramid   = {}
             .groups    = cast(u32, (slots + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
-            .levels    = culling.treeCulling ? table.tree.levels : 0
-            .leaves    = table.tree.leaves
+            .levels    = hierarchy ? table.tree.levels : 0
+            .leaves    = hierarchy ? table.tree.leaves : 0
             .constants = Shading.InstanceCullPush{drawTable: table.buffer.descriptor.index,
                                                   cullTable: table.cullBuffer.descriptor.index,
                                                   boxes: table.primitiveBoxes.descriptor.index,
@@ -1474,7 +1475,7 @@ impl Renderer
                                                   base: cast(u32, base),
                                                   demand: demands ? cast(u32, base + lists) : Shading.NoCullDemand,
                                                   demandWords: cast(u32, demandWords),
-                                                  tree: culling.treeCulling ? table.tree.buffer.descriptor.index : Shading.NoCullTree,
+                                                  tree: hierarchy ? table.tree.buffer.descriptor.index : Shading.NoCullTree,
                                                   scratch: cast(u32, base + outputWords)}
             if seeding
             {

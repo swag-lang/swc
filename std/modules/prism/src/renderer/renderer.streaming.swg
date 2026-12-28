@@ -909,7 +909,7 @@ internal impl Renderer
                 let mesh = ref meshes.meshes[index]
                 state = add(state, cast(u64, index) << 32 | cast(u64, mesh.stage) << 16 | mesh.handoffRefs)
                 state = add(state, cast(u64, mesh.resident) << 32 | mesh.target)
-                state = add(state, cast(u64, mesh.needed) << 32 | mesh.keep)
+                state = add(state, cast(u64, mesh.needed) << 32 | mesh.recentLevels.finest)
                 state = add(state, bits(mesh.priority) << 32 | bits(mesh.scale))
                 state = add(state, bits(mesh.shadow) << 32 | bits(mesh.coverage))
                 state = add(state, cast(u64, mesh.proxy) << 32 | mesh.request.index << 1 | cast(u64, mesh.whole))

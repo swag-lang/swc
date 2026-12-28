@@ -25,7 +25,7 @@ using Core
     let stage = expect Gpu.Vulkan.Shader.Reflection.parse(words.toSlice())
     Swag.require(stage.stage == .Fragment)
 
-    struct Expected { set, binding: u32; kind: Gpu.Vulkan.Shader.ResourceKind; count: u32; name: string }
+    struct Expected { set, binding: u32, kind: Gpu.Vulkan.Shader.ResourceKind, count: u32, name: string }
     let expected: [8] Expected = [
         {0, 0, .CombinedImageSampler, 1, "baseColor"},
         {0, 1, .SampledImage,         4, "layers"},

@@ -20,7 +20,7 @@ struct Panel
 
 interface IText
 {
-    mtd const size()->u64;
+    mtd const size()->u64,
 }
 
 struct Button

@@ -7,7 +7,7 @@ using Core
 interface IWipe
 {
     mtd wipe()
-        where ends me;
+        where ends me,
 }
 
 struct Item

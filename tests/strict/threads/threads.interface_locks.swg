@@ -15,9 +15,9 @@ struct Box
 
 interface IQuiet
 {
-    mtd quiet() where never locks;
-    mtd high() where locks High;
-    mtd anything();
+    mtd quiet() where never locks,
+    mtd high() where locks High,
+    mtd anything(),
 }
 
 struct Good

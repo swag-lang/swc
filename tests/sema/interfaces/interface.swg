@@ -19,7 +19,7 @@ namespace B {}
 
 enum ARC { A, B }
 
-interface I0 { mtd toto(); }
+interface I0 { mtd toto(), }
 struct S0 {}
 
 impl I0 for S0
@@ -34,7 +34,7 @@ func semaTest001()
     a.toto()
 }
 
-interface I1 { mtd toto(); }
+interface I1 { mtd toto(), }
 struct T {}
 
 struct U { t: T }

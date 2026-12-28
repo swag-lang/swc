@@ -4,10 +4,10 @@
 
 interface IGo
 {
-    mtd goes()->u64;
+    mtd goes()->u64,
 
     #[Swag.NeedsTrust("the count is not tested")]
-    mtd stops()->u64;
+    mtd stops()->u64,
 }
 
 struct Bell

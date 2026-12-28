@@ -1,7 +1,7 @@
 #global private
 
 struct ItfBase { x: s32 }
-struct ItfShifted { y: s32; using base: ItfBase }
+struct ItfShifted { y: s32, using base: ItfBase }
 struct ItfByPointer { using base: *ItfBase }
 
 interface IItfShape is ItfBase { mtd area()->s32 }

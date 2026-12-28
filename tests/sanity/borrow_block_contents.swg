@@ -143,7 +143,7 @@ func readLate()->u8
     return deref data
 }
 
-struct Row { data: *u8; size: u64 }
+struct Row { data: *u8, size: u64 }
 
 impl Buffer
 {

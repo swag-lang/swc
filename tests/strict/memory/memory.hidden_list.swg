@@ -27,7 +27,7 @@ struct Shown
 
 interface IRun
 {
-    mtd run();
+    mtd run(),
 }
 
 struct Kept

@@ -19,10 +19,10 @@ namespace B {}
 
 enum ARC { A, B }
 
-interface I0 { mtd toto(); }
+interface I0 { mtd toto(), }
 struct S0 {}
 
-interface I1 { mtd toto(); }
+interface I1 { mtd toto(), }
 struct T {}
 
 struct U { t: T }

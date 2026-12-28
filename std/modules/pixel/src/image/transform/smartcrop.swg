@@ -477,7 +477,8 @@ impl Image
 
     func fitAspect(cw, ch, w, h: s32, aspect, imgAspect: f32)->{ w0: s32, h0: s32 }
     {
-        var w0 = cw, h0 = ch
+        var w0 = cw
+        var h0 = ch
         if imgAspect > aspect
         {
             h0 = Math.min(h, Math.max(4, h0))
@@ -496,7 +497,8 @@ impl Image
     {
         let maxX        = ctx.w - bestW
         let maxY        = ctx.h - bestH
-        var bx          = bestX, by = bestY
+        var bx          = bestX
+        var by          = bestY
         var bScore: f32 = -1.0e30
         var bD2:    f32 = 1.0e30
 
@@ -531,7 +533,10 @@ impl Image
     {
         let scales: [5] f32 = [0.88, 0.94, 1.00, 1.06, 1.12]
 
-        var bx = bestX, by = bestY, bw = bestW, bh = bestH
+        var bx = bestX
+        var by = bestY
+        var bw = bestW
+        var bh = bestH
         var bScore: f32 = -1.0e30
         var bD2:    f32 = 1.0e30
 
@@ -794,7 +799,8 @@ impl Image
 
     mtd const evaluateCropScoreFast(rect: Math.Rectangle, opts: SmartCropSearchOpts)->f32
     {
-        let w = .width, h = .height
+        let w = .width
+        let h = .height
 
         // No edge penalty, light-third blending if requested
         var pack = .buildFeaturePack(w, h, opts, false)
@@ -815,7 +821,8 @@ impl Image
 
     mtd const evaluateCropScoreFull(rect: Math.Rectangle, opts: SmartCropSearchOpts)->f32
     {
-        let w    = .width, h = .height
+        let w    = .width
+        let h    = .height
         var pack = .buildFeaturePack(w, h, opts, true)
         var ctx  = prepareScoreCtx(w, h, ref pack, cast(f32, (w * h)), opts, cast(f32, opts.shrinkPrior))
         let r    = scoreWindow(ref ctx, cast(s32, rect.x), cast(s32, rect.y), cast(s32, rect.width), cast(s32, rect.height))

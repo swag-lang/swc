@@ -1,6 +1,6 @@
 #global private
 
-interface I1 { mtd toto(); }
+interface I1 { mtd toto(), }
 struct T {}
 
 var gInterfaceTitiCalls:     s32

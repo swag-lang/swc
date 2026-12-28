@@ -284,16 +284,17 @@ func run(args: [..] const string) fail
         fail Errors.BadParameterError{"usage: terrainviews OUTPUT [alpine|canyon|both|wide|ground|flight] [width] [flightFrames]"}
     }
 
+    let mode = args.count == 1 ? "both" : args[1]
     let width = args.count >= 3 ? try StrConv.toU32(args[2]) : 720_u32
-    if width < 160 or width > 1920
+    let maxWidth = mode == "flight" ? 3840_u32 : 1920_u32
+    if width < 160 or width > maxWidth
     {
-        fail Errors.BadParameterError{"capture width must be between 160 and 1920 pixels"}
+        fail Errors.BadParameterError{Errors.mkString(Format.toString("capture accepts a width from 160 to % pixels, found %", maxWidth, width))}
     }
 
     let output = try Path.absolute(args[0])
     try Directory.create(output, recurse: true)
     let cache = Path.combine(output, "cache")
-    let mode  = args.count == 1 ? "both" : args[1]
     if mode == "flight" and Env.variable("SWAG_PRISM_TERRAIN_VULKAN") == "1"
     {
         let vulkan = try Prism.openVulkanDevice({cacheDirectory: cache, shaderFallbacks: false,

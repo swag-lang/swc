@@ -166,7 +166,7 @@ func doubleInlineCaller()->SourceCodeLocation
 
 func locCapture(loc = #callerlocation)->SourceCodeLocation => loc
 
-struct LocPair { a: SourceCodeLocation; b: SourceCodeLocation }
+struct LocPair { a: SourceCodeLocation, b: SourceCodeLocation }
 
 func sequenceCaller()->LocPair
 {

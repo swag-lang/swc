@@ -1125,28 +1125,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the new catalog rows and actual slot changes, and later handoffs
   render the new meshes with matching bounds.
 
-### std.prism.streaming.079 — Trim completed Vulkan transfer staging after a burst
-
-- Tags: #optim #memory #gpu #3d #streaming
-- Evidence: Vulkan keeps the upload blocks added by each
-  streaming burst. Fence completion makes them reusable but
-  schedules no trim. With an explicit memory cap a later
-  denial can free a completed block. Without a cap, an idle
-  burst's high watermark can stay allocated and compete for
-  shared memory on an integrated GPU.
-- Next: stream a large temporary asset, retire it and service
-  transfers until its fence completes. Measure retained staging
-  while rendering a small stable set. Trim idle blocks above
-  a bounded cache while continuing to reuse active sizes.
-  Compare capped and uncapped devices with all four transfer batches occupied.
-  After the burst run a small stable scene and then service without draws. Record
-  bytes reusable versus still fenced, host-visible heap pressure, trim latency and
-  reallocation cost on the next burst on both shared and dedicated memory.
-- Done when: staging shrinks after the burst without freeing
-  blocks still referenced by transfers or reallocating on
-  every steady-state upload.
-- Related: std.prism.streaming.027
-
 ### std.prism.streaming.080 — Keep texture residency decodes moving during Vulkan BC7 cooks
 
 - Tags: #bug #optim #concurrency #gpu #image #3d #streaming

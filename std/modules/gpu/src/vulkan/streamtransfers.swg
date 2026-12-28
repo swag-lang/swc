@@ -215,6 +215,8 @@ impl VulkanStreamBatch
 impl VulkanDevice
 {
     public const StreamBatchesInFlight = 4
+    const StreamStagingCacheBytes = StreamBatchesInFlight * VulkanChunkSize
+    const StreamStagingIdleMs = 250_u64
 
     public mtd const canQueueStreamTransfer()->bool => .streamDraft != null or .streamBatches.count < StreamBatchesInFlight
 
@@ -238,6 +240,7 @@ impl VulkanDevice
         batch.device    = me
         batch.sequence  = .streamSequence
         .streamDraft    = batch
+        .streamStagingTrimAt = 0
         return batch
     }
 
@@ -393,7 +396,17 @@ impl VulkanDevice
         var chunk = try .createChunk(Math.clamp(.memory.available(), size, VulkanChunkSize))
         chunk.used = size
         .streamChunks.add({chunk, sequence})
+        .streamStagingBytes += chunk.allocation.size
         return {{chunk.buffer, 0, unwrap chunk.allocation.mapped}, chunk.allocation}
+    }
+
+    private mtd releaseStreamChunk(index: u64)
+    {
+        let block = ref .streamChunks[index]
+        .vkd.vkDestroyBuffer(.device, block.data.buffer, null)
+        .memory.free(block.data.allocation)
+        .streamStagingBytes -= block.data.allocation.size
+        .streamChunks.removeAt(index)
     }
 
     // After a budget denial, release completed staging one allocation at a time.
@@ -401,10 +414,44 @@ impl VulkanDevice
     {
         for block, index in .streamChunks where block.sequence <= .streamRetired
         {
-            .vkd.vkDestroyBuffer(.device, block.data.buffer, null)
-            .memory.free(block.data.allocation)
-            .streamChunks.removeAt(index)
+            .releaseStreamChunk(index)
             return
+        }
+    }
+
+    // Leave enough warm storage for an ordinary chunk per transfer batch. A quiet period
+    // keeps consecutive uploads of a larger asset from repeatedly allocating the same block.
+    private mtd trimIdleStreamStaging()
+    {
+        if .streamStagingBytes <= StreamStagingCacheBytes or .streamDraft or not .streamBatches.isEmpty()
+        {
+            return
+        }
+
+        let now = Time.monotonicMilliseconds()
+        if not .streamStagingTrimAt
+        {
+            .streamStagingTrimAt = now + StreamStagingIdleMs
+            return
+        }
+
+        if now < .streamStagingTrimAt
+        {
+            return
+        }
+
+        var largest = 0_u64
+        var release = .streamChunks.count
+        // Prefer releasing newer equal-sized blocks to leave earlier reusable ranges intact.
+        for block, index in .streamChunks where block.sequence <= .streamRetired and block.data.allocation.size >= largest
+        {
+            largest = block.data.allocation.size
+            release = index
+        }
+
+        if largest
+        {
+            .releaseStreamChunk(release)
         }
     }
 
@@ -588,6 +635,7 @@ impl VulkanDevice
         }
 
         .streamReleased.resize(kept)
+        .trimIdleStreamStaging()
     }
 
     private mtd retireCompletedTransfers(complete: u64, draining = false)

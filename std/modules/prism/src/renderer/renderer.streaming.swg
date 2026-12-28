@@ -806,7 +806,7 @@ internal impl Renderer
 
         if .device is VulkanDevice as vulkan
         {
-            if vulkan.hasTransferWork()
+            if vulkan.hasTransferWork() or vulkan.hasPendingStagingTrim()
             {
                 return true
             }

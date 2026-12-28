@@ -834,6 +834,9 @@ impl RenderWorld
 
 internal impl RenderWorld
 {
+    // Absolute X and Z in meters at the local render origin set by a streamed grid.
+    mtd const renderOriginXZ()->[2] f64 => [.windOriginX, .windOriginZ]
+
     // Publishes one placement revision for the whole cell. The per-slot change log still
     // records each added or removed instance for incremental renderer updates.
     mtd addStreamPlacements(placements: [..] const StreamCellPlacement, offset: Vector3, handles: *Array!{InstanceHandle})

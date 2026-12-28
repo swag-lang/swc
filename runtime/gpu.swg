@@ -244,6 +244,37 @@ enum Access: u8
     Atomic = 4
 }
 
+// The numeric family of a varying that connects graphics shader stages.
+enum VaryingKind: u8
+{
+    Float
+    Integer
+}
+
+// How a fragment stage obtains a value from a graphics primitive.
+enum Interpolation: u8
+{
+    Smooth          // Perspective-correct interpolation.
+    Linear          // Interpolation in screen coordinates.
+    Sample          // Evaluation at each covered sample.
+    Flat            // Value of the provoking vertex.
+    PerPrimitive    // Value supplied for the whole primitive.
+}
+
+// Declares the shape of one user varying at a shader interface location.
+struct Varying
+{
+    public
+    {
+        location:      u32             // First location the value occupies.
+        arrayLength:   u32             // Element count for an array, zero for a scalar or vector.
+        width:         u8              // Bit width of a component.
+        lanes:         u8              // Number of components in one element, one for a scalar.
+        kind:          VaryingKind     // Numeric family of one component.
+        interpolation: Interpolation   // How a fragment receives the value.
+    }
+}
+
 // Describes a table access after shader specialization and inlining.
 //
 // Only use the list for scheduling when [[Swag.ShaderCode.hasResourceInfo]] is true. Read a u32 at

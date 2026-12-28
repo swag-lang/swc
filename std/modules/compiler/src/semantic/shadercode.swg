@@ -28,6 +28,9 @@ private struct CodeRecord
     specializationLayout: u64
     resources:            [..] const SpirvResource
     hasResourceInfo:      bool
+    inputs:               [..] const SpirvVarying
+    outputs:              [..] const SpirvVarying
+    hasVaryingInfo:       bool
 }
 
 // Evaluates `Swag.shaderOf(function)`, whose record is filled by [[compileShaders]].
@@ -351,6 +354,34 @@ private func writeCode(program: *Program, use: ShaderUse, code: *const SpirvShad
         program.relocate(place + #offsetof(CodeRecord.resources), first)
         program.writeData(place + #offsetof(CodeRecord.resources) + 8, 8, code.resources.count)
     }
+
+    program.writeData(place + #offsetof(CodeRecord.hasVaryingInfo), 1, code.hasVaryingInfo ? 1 : 0)
+    writeVaryings(program, place + #offsetof(CodeRecord.inputs), code.inputs.toSlice())
+    writeVaryings(program, place + #offsetof(CodeRecord.outputs), code.outputs.toSlice())
+}
+
+// Writes the graphics interface reflected by the emitted stage.
+private func writeVaryings(program: *Program, place: u64, values: [..] const SpirvVarying)
+{
+    if not values.count
+    {
+        return
+    }
+
+    let first = program.addData(values.count * #sizeof(SpirvVarying), #alignof(SpirvVarying))
+    for value, i in values
+    {
+        let at = first + i * #sizeof(SpirvVarying)
+        program.writeData(at + #offsetof(SpirvVarying.location), 4, value.location)
+        program.writeData(at + #offsetof(SpirvVarying.arrayLength), 4, value.arrayLength)
+        program.writeData(at + #offsetof(SpirvVarying.width), 1, value.width)
+        program.writeData(at + #offsetof(SpirvVarying.lanes), 1, value.lanes)
+        program.writeData(at + #offsetof(SpirvVarying.kind), 1, value.kind)
+        program.writeData(at + #offsetof(SpirvVarying.role), 1, cast(u8, value.role))
+    }
+
+    program.relocate(place, first)
+    program.writeData(place + 8, 8, values.count)
 }
 
 // Writes some numbers in the module data, and a slice of them at `place`.

@@ -648,6 +648,7 @@ internal impl ShaderSources
         let fragment = try .fragment.checkCode(.Fragment, name)
         let task     = try .task.checkCode(.Task, name)
         let mesh     = try .mesh.checkCode(.Mesh, name)
+        try checkGraphicsVaryings(.vertex.code, .fragment.code, name)
         return Math.max(Math.max(vertex, fragment), Math.max(task, mesh))
     }
 }

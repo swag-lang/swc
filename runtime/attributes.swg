@@ -694,6 +694,11 @@ namespace Swag
         // When false, a descriptor may be reached outside this list. Order resources conservatively.
         resources:       [..] const Swag.Shader.Resource = []
         hasResourceInfo: bool = false
+
+        // Graphics interfaces expressed as user locations. Built-in values are omitted.
+        inputs:         [..] const Swag.Shader.Varying = []
+        outputs:        [..] const Swag.Shader.Varying = []
+        hasVaryingInfo: bool = false     // True when the interface lists describe this code.
     }
 
     // Sets the alignment of a struct or a struct field, in bytes.

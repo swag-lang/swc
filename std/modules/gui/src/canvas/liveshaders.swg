@@ -361,6 +361,9 @@ impl LiveShaders
                 // The new words can access different resources with the same push layout.
                 live.code.resources       = []
                 live.code.hasResourceInfo = false
+                live.code.inputs         = []
+                live.code.outputs        = []
+                live.code.hasVaryingInfo  = false
                 made.add(live)
                 break
             }

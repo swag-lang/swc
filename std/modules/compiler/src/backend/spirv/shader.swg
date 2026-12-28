@@ -32,6 +32,17 @@ struct SpirvResource
     public access:           SpirvAccess
 }
 
+// Mirrors Swag.Shader.Varying in a program compiled with this compiler.
+struct SpirvVarying
+{
+    public location:    u32
+    public arrayLength: u32
+    public width:       u8
+    public lanes:       u8
+    public kind:        u8
+    public role:        IrFieldRole
+}
+
 // Holds one compiled entry point.
 struct SpirvShader
 {
@@ -46,7 +57,10 @@ struct SpirvShader
     public specializationLayout: u64               // Fingerprint of the specialization layout, or zero
     public resources:          Array!{SpirvResource}    // Descriptors reached by the emitted code
     public hasResourceInfo:    bool                     // False when some accesses cannot be identified through the push constants
-    public statistics:         SpirvStatistics     // What it costs
+    public inputs:             Array!{SpirvVarying}     // Located inputs of the entry point
+    public outputs:            Array!{SpirvVarying}     // Located outputs of the entry point
+    public hasVaryingInfo:     bool                     // True for stages described by those lists
+    public statistics:        SpirvStatistics         // What it costs
 }
 
 // Compiles entry point `index` of [[Compiler.IrDevice.shaders]] to a module of SPIR-V 1.6 for Vulkan 1.3.
@@ -63,7 +77,46 @@ func compileShader(module: *IrModule, index: u32)->SpirvShader
     result.constantLayout       = fingerprint(module, shader.layoutOf(.Constants))
     result.specializationLayout = fingerprint(module, shader.layoutOf(.Specialization))
     addStructures(ref result, module, index)
+    if shader.stage == .Vertex or shader.stage == .Fragment
+    {
+        for parameter in shader.parameters
+        {
+            switch parameter.memory
+            {
+            case .Inputs:  addVaryings(ref result.inputs, module, deref parameter)
+            case .Outputs: addVaryings(ref result.outputs, module, deref parameter)
+            default:       break
+            }
+        }
+
+        result.hasVaryingInfo = true
+    }
+
     return result
+}
+
+// Records the interface locations from the same layout the writer uses for the stage variables.
+private func addVaryings(result: *Array!{SpirvVarying}, module: *const IrModule, parameter: IrShaderParameter)
+{
+    let layout = module.device.layouts[parameter.layout]
+    let fields = layout.kind == .Structure ? layout.count : 1
+    for i in fields
+    {
+        let field = module.device.fields[parameter.first + i]
+        if not hasLocation(field.role)
+        {
+            continue
+        }
+
+        let part   = layout.kind == .Structure ? module.device.layouts[module.device.members[layout.first + i].layout] : layout
+        let scalar = part.kind == .Array ? module.device.layouts[part.element] : part
+        result.add({location: field.location,
+                    arrayLength: part.kind == .Array ? part.count : 0,
+                    width: cast(u8, sizeOf(scalar.type) * 8),
+                    lanes: scalar.kind == .Vector ? cast(u8, scalar.count) : 1,
+                    kind: scalar.type == .F32 ? 0_u8 : 1_u8,
+                    role: field.role})
+    }
 }
 
 // Describes the structures that the program fills for an entry point: its constants, its specialization, and the elements

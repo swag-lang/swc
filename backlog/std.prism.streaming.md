@@ -1009,21 +1009,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   alone does not reread an already evicted level.
 - Related: std.prism.streaming.001, std.prism.streaming.010
 
-### std.prism.streaming.039 — Retire packs independently of unrelated loader traffic
-
-- Tags: #bug #memory #concurrency #3d #streaming
-- Evidence: the image and mesh pack collectors require the whole
-  loader to be idle. Requests from other packs can indefinitely
-  retain a retired pack whose reads and callbacks are complete.
-  The source's own idle flag currently cannot see reads selected
-  by the loader that have yet to reach it.
-- Next: track outstanding work per source from selection through
-  completion. Stress repeated retirements while another source
-  stays busy, including a pause between selection and submission.
-- Done when: each retired pack is reclaimed after its own work
-  drains and stays alive across delayed submission.
-- Related: std.prism.streaming.003
-
 ### std.prism.streaming.040 — Reserve the staging cost of compressed reads before allocation
 
 - Tags: #bug #memory #3d #streaming

@@ -270,9 +270,8 @@ func whiteFurnace()->Pixel.Image
     }
 }
 
-// A blended surface covers the background in proportion to its alpha. The output pass mixes
-// the scene's coverage over the background color after tone mapping, so half a white surface
-// over black shows at half the display value of a whole one.
+// Half-covered white over opaque black yields 0.5 in linear light. The output
+// encodes that linear value for the display.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -288,7 +287,8 @@ func whiteFurnace()->Pixel.Image
 
     var opaque = square(Prism.Material{unlit: true})
     let whole  = (expect drawn(gpu, ref renderer, ref opaque)).pixelColor(32, 32)
-    Swag.require(whole.r == 255 and channelDistance(half, {r: 128, g: 128, b: 128, a: 255}) <= 2)
+    let expected = Pixel.Color.fromLinear({0.5, 0.5, 0.5, 1})
+    Swag.require(whole.r == 255 and half.a == 255 and channelDistance(half, expected) <= 2)
 }
 
 // A texture transform and a second coordinate set both move where texels land: an offset of

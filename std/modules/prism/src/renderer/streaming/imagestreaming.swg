@@ -460,8 +460,7 @@ internal impl ImageStreaming
 
     mtd collectPacks()
     {
-        // Idle includes reads selected by the loader that have yet to reach a pack.
-        if .retiredPacks.isEmpty() or not .loader.isIdle()
+        if .retiredPacks.isEmpty()
         {
             return
         }

@@ -20,7 +20,7 @@ using Swag, Core, Prism.Streaming
 // stack decompresses in hardware).
 //
 // A source is opened in place, must not move once it has been given a read, and must outlive its
-// reads: dropping it waits for them.
+// reads, including requests queued by a loader.
 #[Swag.NoCopy]
 struct Source
 {
@@ -29,6 +29,7 @@ struct Source
     path:            String
     inner:           maybe ISource
     queue:           CompletionQueue
+    pendingReads:    AtomicValue!{u32}     // Requests held by loaders until their submission returns.
     inFlight:        AtomicValue!{u32}     // Reads given to the inner source and not yet completed.
     localCook:       bool     // Upload-ready local packs can use borrowed device-mapped destinations.
     directLocalRead: bool     // Upload-ready ranges can be read in place without a caller-owned buffer.
@@ -118,15 +119,25 @@ impl Source
         .leasing = false
     }
 
-    // Waits for the reads given to the inner source.
+    // Waits for queued reads, submitted reads and their completion callbacks.
     mtd opDrop()
     {
         let source = me
-        helpUntil(func|source|()->bool => source.inFlight.load() == 0 and source.queue.active.load() == 0)
+        helpUntil(func|source|()->bool => source.isIdle())
     }
 
-    // Returns whether every submitted read and its completion callback have finished.
-    mtd isIdle()->bool => .inFlight.load() == 0 and .queue.active.load() == 0
+    // Reports whether the pack has no queued requests, submitted reads or running callbacks.
+    mtd isIdle()->bool => .pendingReads.load() == 0 and .inFlight.load() == 0 and .queue.active.load() == 0
+
+    internal mtd holdPendingRead()
+    {
+        discard .pendingReads.add(1)
+    }
+
+    internal mtd releasePendingReads(count: u32)
+    {
+        discard .pendingReads.sub(count)
+    }
 
     // Returns the index of the pack.
     mtd const packIndex()->*const Index => .borrowedIndex orelse ref .index

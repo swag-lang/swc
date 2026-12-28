@@ -487,6 +487,7 @@ struct LoadEntry
     read:               Read
     work:               Work
     source:             maybe ISource
+    pendingPack:        maybe *Pack.Source
     decode:             maybe func||(*DecodeContext) fail
     meshBounds:         MeshBoundsInput
     drawBounds:         Array!{WorldBox}
@@ -615,6 +616,7 @@ impl Loader
                 released()
             }
 
+            .releasePendingPack(entry)
             Memory.delete(entry)
         }
 
@@ -1350,6 +1352,15 @@ private impl Loader
 
         if desc.size
         {
+            if let source = desc.source
+            {
+                if source is Pack.Source as pack
+                {
+                    pack.holdPendingRead()
+                    entry.pendingPack = pack
+                }
+            }
+
             .statistics.queued += 1
             .pushHeap(ref .readQueue, entry)
         }
@@ -1564,6 +1575,16 @@ private impl Loader
         }
     }
 
+    // Returns the claim of a read that left the loader without reaching its source.
+    mtd releasePendingPack(entry: *LoadEntry)
+    {
+        if let pack = entry.pendingPack
+        {
+            entry.pendingPack = null
+            pack.releasePendingReads(1)
+        }
+    }
+
     // Frees the memory of an entry and its claims on its dependencies, and recycles it.
     mtd freeEntry(entry: *LoadEntry)
     {
@@ -1605,6 +1626,7 @@ private impl Loader
         entry.failOnRead  = false
         entry.failureKind = .None
         entry.decode      = null
+        .releasePendingPack(entry)
         entry.source      = null
         entry.dependents.clear()
         entry.live       = false
@@ -1764,6 +1786,7 @@ private impl Loader
         }
 
         entry.skipped = null
+        .releasePendingPack(entry)
         .releaseStaged(entry)
         entry.output.free()
         .chargeStaging(entry, 0)
@@ -2144,6 +2167,7 @@ private impl Loader
                     continue
                 }
 
+                entry.pendingPack = null
                 if entry.cancelled.isRaised()
                 {
                     cancelled.add(read)
@@ -2160,6 +2184,12 @@ private impl Loader
             {
                 discard .batchesSent.add(1)
                 source.submit(group.toSlice(), ref .completions)
+            }
+
+            // Completions can be harvested inline. Keep the pack alive until submit returns.
+            if source is Pack.Source as pack
+            {
+                pack.releasePendingReads(cast(u32, group.count + cancelled.count))
             }
 
             remaining = #move others

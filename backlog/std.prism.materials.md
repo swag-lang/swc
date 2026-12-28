@@ -1571,6 +1571,14 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   UV0 displacement into the other charts before the height march and the surface lookups.
   Equivalent affine charts for height and albedo agree in forward and visibility fixtures.
   Linear mip sampling can request up to 16× anisotropy on supporting devices.
+- Evidence: forward shading now keeps the UV footprint from before displacement,
+  matching the visibility resolve. Two refinements tighten steep crossings of the
+  height field. Across 16 moving 960 by 540 views of a patterned wall, mean RGB
+  error on the wall against a 160-step Prism reference fell from 5.105 to 1.415
+  display levels. The difference between the two shading paths fell from 1.695 to
+  0.001 levels. The mapped-chart regression checks both paths. In four alternating
+  lavapipe runs, median GPU frame time with parallax went from 17.68 to 18.15 ms.
+  The lit control with parallax disabled measured 18.60 and 17.94 ms.
 - Done when: Publish a cost and error crossover against a dense reference on integrated and
   discrete GPUs. Preserve authored nearest and base-only filters. Track edge drift and motion
   shimmer as the grazing fade or internal resolution changes.

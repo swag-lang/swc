@@ -1478,6 +1478,18 @@ internal impl MeshStreaming
         return not .retiredPacks.isEmpty() or (.planner?.retireWork.isPending() orelse false)
     }
 
+    // Takes one pack whose loader requests and callbacks have drained.
+    mtd takeIdleRetiredPack(borrowed: maybe *Streaming.Pack.Source = null)->maybe *Streaming.Pack.Source
+    {
+        for pack, index in .retiredPacks where pack != borrowed and pack.isIdle()
+        {
+            .retiredPacks.removeAt(index)
+            return pack
+        }
+
+        return null
+    }
+
     // Releases the source of the old pack after its outstanding reads.
     mtd retireLevelPack(streamed: *StreamedMesh)
         where .retiredPacks keeps streamed
@@ -1485,7 +1497,7 @@ internal impl MeshStreaming
     {
         if let pack = streamed.pack
         {
-            if .planner
+            if .planner or not pack.isIdle()
             {
                 .retiredPacks.add(pack)
             }
@@ -3743,6 +3755,11 @@ internal impl Renderer
         })
 
         .dropMeshLevels(streaming)
+        if let pack = streaming.takeIdleRetiredPack()
+        {
+            Memory.delete(pack)
+        }
+
         return true
     }
 

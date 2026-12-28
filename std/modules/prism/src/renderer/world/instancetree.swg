@@ -15,9 +15,9 @@ using Core, Core.Math
 //
 // When slots move, the boxes of their leaves and of the nodes above are taken again (refit). A
 // slot that becomes live outside the tree, a slot of the tree dropped from the end of the table, or
-// boxes grown past twice the area they had once built, builds the tree again, with a new
-// generation: the visibility the pass keeps per node is read only under the generation that wrote
-// it. Slots the tree does not hold come and go at the end of the table without a new build.
+// a doubling in the area of leaves or the estimated traversal through interior nodes builds the
+// tree again. A new generation keeps visibility from being read for nodes that have moved to
+// other positions in the tree. Slots outside the tree come and go at the end of the table.
 //
 // The pass reads the header, then two elements per node, the center with the first child, the
 // half extents with the number of children, then the slots of each leaf. A leaf's first child is
@@ -36,8 +36,10 @@ struct InstanceTree
     leaves:     u32     // Nodes of the first level, numbered first.
     nodeCount:  u32
     generation: u32
-    builtArea:  f64     // Area of the boxes of the leaves when the tree was built,
-    area:       f64     // and now.
+    builtArea:        f64    // Total leaf area at the last build.
+    area:             f64
+    builtBranchCost:  f64    // Interior area weighted by the number of child tests, excluding the root.
+    branchCost:       f64
 }
 
 // One slot to place in the tree: the center of its box and its slot.
@@ -90,7 +92,7 @@ impl InstanceTree
         }
     }
 
-    // Refits this tree when it covers every live slot and its leaf bounds stay compact.
+    // Refits this tree when it covers every live slot and its bounds stay compact.
     // The caller replaces the tree or uses flat culling if this returns false.
     mtd tryRefit(records: [..] const CullRecord, dirty: *const DirtyRecords)->bool
         where ends .dirty.indices
@@ -107,7 +109,7 @@ impl InstanceTree
         }
 
         .refit(records, dirty.indices.toSlice())
-        return not (.area > .builtArea * 2 + 1e-6)
+        return not (.area > .builtArea * 2 + 1e-6 or .branchCost > .builtBranchCost * 2 + 1e-6)
     }
 
     // Writes what changed to the GPU.
@@ -251,7 +253,8 @@ impl InstanceTree
 
         // The boxes, from the leaves up.
         .dirty.markAll()
-        .area = 0
+        .area       = 0
+        .branchCost = 0
         for node in nodes
         {
             let box = .boxOf(records, node)
@@ -260,9 +263,14 @@ impl InstanceTree
             {
                 .area += areaOf(box)
             }
+            else if node + 1 < nodes
+            {
+                .branchCost += branchCostOf(box)
+            }
         }
 
-        .builtArea = .area
+        .builtArea       = .area
+        .builtBranchCost = .branchCost
     }
 
     // Takes again the boxes of the leaves of the slots `changed` and of the nodes above them.
@@ -318,6 +326,10 @@ impl InstanceTree
                 if not .isNode(node)
                 {
                     .area += areaOf(box) - areaOf(.boxAt(node))
+                }
+                else if node + 1 < .nodeCount
+                {
+                    .branchCost += branchCostOf(box) - branchCostOf(.boxAt(node))
                 }
 
                 .setBox(node, box)
@@ -433,6 +445,9 @@ impl InstanceTree
         let z = cast(f64, box[1].z)
         return 4 * (x * y + y * z + z * x)
     }
+
+    // A branch that survives culling makes the GPU test each of its children.
+    private func branchCostOf(box: [2] Vector4)->f64 => areaOf(box) * cast(f64, cast #bit (u32, box[1].w))
 
     // Partitions the top of a large tree first. The resulting subtrees can be ordered
     // in parallel without changing which slots belong to each leaf.

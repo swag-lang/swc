@@ -549,3 +549,78 @@ func compareTreeCulling(gpu: Prism.IDevice, occlusion: bool)
     compareTreeCulling(device, false)
     compareTreeCulling(device, true)
 }
+
+// Two compact groups straddle an empty view. Swapping their first leaves leaves the
+// slots and their leaf sizes unchanged but stretches both branches across the view.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene = screenCube()
+    scene.roots.clear()
+    var renderer = occlusionRenderer(gpu, ref scene, true, false, false, 1)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    const Leaf = InstanceTree.Fanout
+    const Branch = Leaf * Leaf
+    func place(slot: u64, swapped: bool)->Matrix4x4
+    {
+        let left = (slot < Branch) != swapped
+        let x    = cast(f32, (slot / Leaf) % Leaf) * 0.125
+        let y    = cast(f32, (slot / 8) % 8) * 0.0125 - 0.04375
+        let z    = cast(f32, slot % 8) * 0.0125 - 0.04375
+        return Matrix4x4.createScale({0.1, 0.1, 0.1}).multiplied(Matrix4x4.createTranslation({x + (left ? -500 : 500), y, z}))
+    }
+
+    var handles: Array!{InstanceHandle}
+    handles.reserve(2 * Branch)
+    for slot in 2 * Branch
+    {
+        handles.add(world.add(0, place(slot, false)))
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 64})
+    defer gpu.destroyTarget(target)
+    let camera = OrbitCamera{distance: 6, sceneRadius: 1024, pitch: Angle.fromDegrees(15)}
+    let clear  = Vector4{0, 0, 0, 1}
+    expect renderer.render(ref world, camera, target, clear)
+    let empty = expect Prism.readTarget(gpu, target)
+    let first = culledWord(gpu, ref renderer, renderer.gpuCulling.pass.constants.scratch + 1)
+    Swag.require(first > 0)
+    let generation = renderer.drawTable().tree.generation
+
+    for offset in Leaf
+    {
+        world.setTransform(handles[offset], place(offset, true))
+        world.setTransform(handles[Branch + offset], place(Branch + offset, true))
+    }
+
+    expect renderer.render(ref world, camera, target, clear)
+    let swapped = expect Prism.readTarget(gpu, target)
+    let scratch = renderer.gpuCulling.pass.constants.scratch
+    let nodes   = culledWord(gpu, ref renderer, scratch + 1)
+    let slots   = culledWord(gpu, ref renderer, scratch)
+    Console.printf("instance leaf swap: % nodes before, % nodes and % slots after\n", first, nodes, slots)
+    Swag.require(renderer.drawTable().tree.generation == generation + 1 and nodes == first and slots == 0, "the middle view still traverses the old branches")
+    Swag.require(swapped.pixels.toSlice() == empty.pixels.toSlice())
+
+    var left = camera
+    left.target.x = -496
+    expect renderer.render(ref world, left, target, clear)
+    let clustered = expect Prism.readTarget(gpu, target)
+    let drawn     = readCulled(gpu, ref renderer).drawn
+    renderer.viewState.gpuCulling.treeCulling = false
+    expect renderer.render(ref world, left, target, clear)
+    let flat = expect Prism.readTarget(gpu, target)
+    Swag.require(drawn.count > 0 and drawn.toSlice() == readCulled(gpu, ref renderer).drawn.toSlice())
+    Swag.require(clustered.pixels.toSlice() == flat.pixels.toSlice())
+}

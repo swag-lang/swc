@@ -109,7 +109,7 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     if kind == .ShaderOf
     {
-        return lowerShaderOf(body, list[0])
+        return lowerShaderOf(body, list[0], list.count == 2 ? list[1] : 0)
     }
 
     if isVectorIntrinsic(kind)

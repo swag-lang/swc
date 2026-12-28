@@ -29,7 +29,7 @@ private struct CodeRecord
 }
 
 // Evaluates `Swag.shaderOf(function)`, whose record is filled by [[compileShaders]].
-func lowerShaderOf(body: *Body, argument: NodeId)->Operand
+func lowerShaderOf(body: *Body, argument, pushType: NodeId)->Operand
 {
     let program  = body.program
     let tree     = body.tree()
@@ -47,7 +47,7 @@ func lowerShaderOf(body: *Body, argument: NodeId)->Operand
         {
             if not hasGiven and program.function(index).generic == 0
             {
-                return codeOf(program, index)
+                return checkedShaderCode(body, index, pushType)
             }
 
             let given    = hasGiven ? tree.childList(argument, Slot.GenericArgListExpr.Arguments) : []
@@ -62,11 +62,38 @@ func lowerShaderOf(body: *Body, argument: NodeId)->Operand
                 return body.reject(.SemaErrShaderRefused, argument, {"what", "a generic argument that is not a number, a boolean or a value of an enumeration"})
             }
 
-            return codeOf(program, function)
+            return checkedShaderCode(body, function, pushType)
         }
     }
 
     return body.reject(.SemaErrShaderNotNamed, argument)
+}
+
+// Optional type checking happens before the signature is erased into a ShaderCode pointer.
+private func checkedShaderCode(body: *Body, index: u32, pushType: NodeId)->Operand
+{
+    let program = body.program
+    if pushType != 0
+    {
+        let given = resolveType(body, pushType)
+        if given == Native.Invalid
+        {
+            return Operand.error()
+        }
+
+        let expected = shaderPushType(program, index)
+        if expected == Native.Invalid
+        {
+            return body.reject(.SemaErrShaderRefused, pushType, {"what", "a push constant binding because it declares no push constants"})
+        }
+
+        if given != expected
+        {
+            return body.reject(.SemaErrShaderPushType, pushType, {"type", program.typeName(given)}, {"requested-type", program.typeName(expected)})
+        }
+    }
+
+    return codeOf(program, index)
 }
 
 // Returns the generic arguments of a function, or nothing when it is not made from a generic one.

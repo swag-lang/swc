@@ -215,6 +215,39 @@ private func readShader(program: *Program, index: u32, result: *IrShader)->strin
     return result.stage == .Vertex and info.returnType == Native.Void ? "a vertex entry point that gives no position" : ""
 }
 
+// Returns the host type of the push constants declared by an entry point.
+func shaderPushType(program: *Program, index: u32)->TypeId
+{
+    resolveSignature(program, index)
+    let info = deref program.function(index)
+    if info.signatureState == .Failed
+    {
+        return Native.Invalid
+    }
+
+    for i in info.paramCount
+    {
+        let param = deref ref program.params[info.firstParam + i]
+        if program.types.storageKind(param.type) == .Struct and shaderParameterMemory(program, param) == .Constants
+        {
+            return param.type
+        }
+    }
+
+    return Native.Invalid
+}
+
+private func shaderParameterMemory(program: *Program, param: Parameter)->IrShaderMemory
+{
+    completeType(program, param.type)
+    if hasUse(program, param.uses, "Specialize")
+    {
+        return .Specialization
+    }
+
+    return hasUse(program, param.uses, "StageInput") or hasStageField(program, param.type) ? .Inputs : .Constants
+}
+
 // Describes a parameter of an entry point, and returns what is wrong with it, or nothing.
 private func addParameter(program: *Program, info: FunctionInfo, index: u32, result: *IrShader)->string
 {
@@ -231,10 +264,9 @@ private func addParameter(program: *Program, info: FunctionInfo, index: u32, res
         return "a parameter that is not a structure in its entry point"
     }
 
-    completeType(program, param.type)
-    let isChosen = hasUse(program, param.uses, "Specialize")
-    let isInput  = not isChosen and (hasUse(program, param.uses, "StageInput") or hasStageField(program, param.type))
-    let memory: IrShaderMemory = isChosen ? .Specialization : isInput ? .Inputs : .Constants
+    let memory   = shaderParameterMemory(program, param)
+    let isChosen = memory == .Specialization
+    let isInput  = memory == .Inputs
     if result.layoutOf(memory) != NoValue
     {
         return isChosen

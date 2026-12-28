@@ -230,7 +230,7 @@ private const IntrinsicInfos: [?] IntrinsicInfo = [
     {.RtFlags,                  "runtimeFlags",             0, 0},
     {.SafetyPanic,              "safetyPanic",              2, 2},
     {.SetContext,               "setContext",               1, 1},
-    {.ShaderOf,                 "shaderOf",                 1, 1},
+    {.ShaderOf,                 "shaderOf",                 1, 2},
     {.Sin,                      "sin",                      1, 1},
     {.Sinh,                     "sinh",                     1, 1},
     {.Sqrt,                     "sqrt",                     1, 1},

@@ -48,6 +48,9 @@ Start with the [device contract](../../../std/modules/gpu/help/01-device-contrac
 against a borrowed device. The compiler checks the declared parameter type. Named synchronous
 helpers can automatically use read-only storage when a record exceeds the device's push budget.
 The helpers manage input transfer, run the shader and publish a private output after completion.
+Named `Canvas.Context.dispatch` uses the same storage variant for oversized arguments.
+Its mapped argument buffer survives until `begin` or `close` invalidates the list. The device
+keeps that buffer alive through submissions already accepted on its queue.
 [The typed example](../../../examples/scripts/gpu-compute-typed.swgs) uses SoftGpu by default
 and accepts `hardware` to require a physical adapter. The context counts recorded dispatches,
 pipeline creation and reuse, and the host bytes, submissions and waits of synchronous buffer calls.

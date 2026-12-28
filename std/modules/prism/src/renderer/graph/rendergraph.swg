@@ -118,6 +118,7 @@ struct GraphResourceEntry
     bufferDesc:   BufferDesc             // Description of a transient buffer.
     physical:     TargetHandle           // Target used this frame: the imported one, or one of the pool.
     buffer:       BufferHandle           // Buffer used this frame: the imported one, or one of the pool.
+    producerTicket: SubmitTicket         // Host work that leaves this buffer available to graphics.
     texture:      TextureHandle          // Texture used this frame: the imported one, one of the pool, or an image of a history.
     structure:    AccelerationStructureHandle     // Imported acceleration structure.
     imported:     bool                   // Whether the resource belongs to the caller and outlives the frame.
@@ -173,6 +174,7 @@ struct GraphPassEntry
     live:         bool     // Whether the pass contributes to an imported resource.
     firstBarrier: u32      // First barrier recorded before the pass, in `barriers`.
     barrierCount: u32
+    acquireCount: u32      // Initial barriers that acquire buffers released by the host.
     firstPost:    u32      // One past the first barrier after the pass, zero when absent.
     lastPost:     u32      // One past the last barrier after the pass.
     query:        u32      // One more than the first of the two queries timing the pass, zero when untimed.
@@ -205,11 +207,12 @@ struct GraphPostBarrier
     next:    u32     // One past the next barrier for the same pass, or zero.
 }
 
-// A pass that must wait for a pass of another queue.
+// A pass that needs a submission from another queue.
 struct GraphWait
 {
     pass:     u32
-    producer: u32
+    producer: u32             // Producer pass when `external` is zero.
+    external: SubmitTicket    // Submission issued before this graph.
 }
 
 // Bindless descriptors the graph keeps for one of its textures, buffers or targets.
@@ -471,7 +474,7 @@ struct RenderGraph
     bindings:      Array!{u32}                    // Transients and histories to bind, grouped by pass.
     barriers:      Array!{Barrier}                // Barriers before each pass, pass after pass.
     post:          Array!{GraphPostBarrier}       // Barriers after passes, chained in declaration order per pass.
-    waits:         Array!{GraphWait}              // Cross-queue dependencies between passes.
+    waits:         Array!{GraphWait}              // Cross-queue dependencies in consuming pass order.
     lists:         Array!{CommandList}            // Command lists of the passes, each part of a split pass in its own, kept between frames.
     submitted:     Array!{*const CommandList}     // Lists of one submission.
     waitTickets:   Array!{SubmitTicket}           // Waits of one submission.
@@ -500,6 +503,7 @@ struct RenderGraph
     poolFrame:     u64                      // One age for every view submitted in the same frame.
     badRead:       u32                      // One more than the first resource read before any write.
     badImport:     u32                      // One more than the first import with conflicting declarations.
+    badProducer:   bool                     // Whether the first conflicting import disagrees on the producer.
     profiler:      maybe *FrameProfiler     // Measures the executions, when set.
     queryPool:     QueryPoolHandle          // Pool of the timestamps of the execution, invalid when untimed.
 
@@ -588,6 +592,7 @@ impl RenderGraph
         .waits.clear()
         .badRead       = 0
         .badImport     = 0
+        .badProducer   = false
         .history.frame += 1
     }
 
@@ -602,10 +607,18 @@ impl RenderGraph
             let known = .imports[cast(u32, resource.kind)].findOrAdd(id)
             if known.value
             {
-                let original = ref .resources[known.value - 1]
-                if not .badImport and (original.importState != resource.importState or original.imported != resource.imported)
+                if not .badImport
                 {
-                    .badImport = known.value
+                    let original = ref .resources[known.value - 1]
+                    let current  = original.producerTicket
+                    let incoming = resource.producerTicket
+                    let sameTicket = current.value == incoming.value and
+                                     (not current.isValid() or (current.queue == incoming.queue and current.sameDevice(incoming)))
+                    if original.importState != resource.importState or original.imported != resource.imported or not sameTicket
+                    {
+                        .badImport   = known.value
+                        .badProducer = not sameTicket
+                    }
                 }
 
                 return {known.value}
@@ -636,11 +649,12 @@ impl RenderGraph
     }
 
     // Declares the caller's `buffer`, which enters and leaves the frame in `state`.
-    mtd importBuffer(name: string, buffer: BufferHandle, state: ResourceState = .AnyRead)->GraphResource
+    mtd importBuffer(name: string, buffer: BufferHandle, state: ResourceState = .AnyRead, ready: SubmitTicket = {})->GraphResource
         where ends .resources
         where ends .imports
     {
-        return .importResource(buffer.id, {name: name, kind: .Buffer, buffer: buffer, imported: true, written: true, importState: state})
+        return .importResource(buffer.id, {name: name, kind: .Buffer, buffer: buffer, imported: true, written: true,
+                                          importState: state, producerTicket: ready.isValid() ? ready : SubmitTicket{}})
     }
 
     // Declares the caller's `texture`, whose content outlives the frame, and which enters and leaves
@@ -1011,6 +1025,11 @@ impl RenderGraph
         if .badImport
         {
             let resource = ref .resources[.badImport - 1]
+            if .badProducer
+            {
+                fail Errors.BadParameterError{Errors.mkString(Format.toString("the render graph imports '%' with conflicting producer tickets", resource.name))}
+            }
+
             fail Errors.BadParameterError{Errors.mkString(Format.toString("the render graph imports '%' with conflicting states or lifetimes", resource.name))}
         }
 
@@ -1196,6 +1215,7 @@ private impl RenderGraph
         {
             passEntry.firstBarrier = cast(u32, .barriers.count)
             passEntry.barrierCount = 0
+            passEntry.acquireCount = 0
             if not passEntry.live
             {
                 continue
@@ -1229,7 +1249,7 @@ private impl RenderGraph
                 }
             }
 
-            .passBarriers(cast(u32, passIndex))
+            try .passBarriers(device, cast(u32, passIndex))
             passEntry.barrierCount = cast(u32, .barriers.count) - passEntry.firstBarrier
 
             var released = passEntry.firstRelease
@@ -1305,7 +1325,7 @@ private impl RenderGraph
     }
 
     // Appends the barriers that move every resource of pass `pass` into the states it needs.
-    mtd passBarriers(pass: u32)
+    mtd passBarriers(device: IDevice, pass: u32) fail
     {
         let passEntry = .passes[pass]
         var stages    = ShaderStages.All
@@ -1323,6 +1343,33 @@ private impl RenderGraph
             if resource.lastPass == pass + 1
             {
                 continue     // Every usage of the pass was combined at its first access.
+            }
+
+            if not resource.lastPass and resource.producerTicket.isValid()
+            {
+                if passEntry.queue != .Graphics
+                {
+                    fail Errors.BadParameterError{Errors.mkString(Format.toString("the producer of '%' released it to graphics", resource.name))}
+                }
+
+                let ready = resource.producerTicket
+                var issued: bool
+                if cast(u32, ready.queue) <= cast(u32, QueueKind.Transfer)
+                {
+                    if device is Gpu.ISubmissionTicketValidation as validation
+                    {
+                        issued = validation.ownsSubmissionTicket(ready)
+                    }
+                    else
+                    {
+                        issued = device.isComplete(ready)
+                    }
+                }
+
+                if not issued
+                {
+                    fail Errors.BadParameterError{Errors.mkString(Format.toString("the producer ticket of '%' names no usable submission on this device", resource.name))}
+                }
             }
 
             if not access.next and (access.usage == .Sampled or access.usage == .StorageRead)
@@ -1462,6 +1509,20 @@ private impl RenderGraph
         let usedQueue = previous ? deref lastQueue : queue
         deref lastPass  = pass + 1
         deref lastQueue = queue
+        if not previous and resource.producerTicket.isValid() and resource.producerTicket.queue != queue
+        {
+            // Complete the host's ownership transfer in the released state before the
+            // pass's ordinary barriers change that state on the receiving queue.
+            let producer = resource.producerTicket
+            let entry = ref .passes[pass]
+            var acquire = .barrierOf(resource, aspect, current, current)
+            acquire.fromQueue = producer.queue
+            acquire.toQueue   = queue
+            .barriers.insertAt(entry.firstBarrier + entry.acquireCount, acquire)
+            entry.acquireCount += 1
+            .waits.add({pass: pass, external: producer})
+        }
+
         if current == state and not state.isWrite() and covers(seen, stages) and usedQueue == queue
         {
             return
@@ -1666,7 +1727,13 @@ private impl RenderGraph
 
         if first
         {
-            list.barriers(.barriers.toSlice()[entry.firstBarrier until entry.firstBarrier + entry.barrierCount])
+            let barriers = .barriers.toSlice()[entry.firstBarrier until entry.firstBarrier + entry.barrierCount]
+            if entry.acquireCount
+            {
+                list.barriers(barriers[0 until entry.acquireCount])
+            }
+
+            list.barriers(barriers[entry.acquireCount until barriers.count])
         }
 
         let begin = .bounds[entry.firstBound + part]
@@ -1787,10 +1854,13 @@ private impl RenderGraph
             var latest: [3] u32
             while index < .waits.count and .waits[index].pass == pass
             {
-                let producer = .waits[index].producer
-                let queue    = cast(u32, .passes[producer].queue)
-                latest[queue] = Math.max(latest[queue], producer + 1)
-                index         += 1
+                let wait = .waits[index]
+                index += 1
+                if not wait.external.isValid()
+                {
+                    let queue = cast(u32, .passes[wait.producer].queue)
+                    latest[queue] = Math.max(latest[queue], wait.producer + 1)
+                }
             }
 
             for producer, queue in latest where producer > ordered[consumer, queue]
@@ -1835,7 +1905,8 @@ private impl RenderGraph
                     var needsWait = false
                     while endWait < .waits.count and .waits[endWait].pass == scan
                     {
-                        let ticket   = .passTickets[.waits[endWait].producer]
+                        let wait     = .waits[endWait]
+                        let ticket   = wait.external.isValid() ? wait.external : .passTickets[wait.producer]
                         let producer = cast(u32, ticket.queue)
                         if ticket.value > ordered[consumer, producer] and ticket.value > latest[producer].value
                         {

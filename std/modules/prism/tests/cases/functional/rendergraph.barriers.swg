@@ -626,3 +626,79 @@ impl IRenderPass for TextureDrawPass
     Swag.require(device.batches.count == 2 and device.batches[1].waits.count == 1)
     Swag.require(device.batches[1].waits[0].value == device.batches[0].ticket.value)
 }
+
+// A host transfer is waited on at the overlay's first consumer. The unrelated graphics
+// prefix can start while the producer is still running.
+#test
+{
+    var device: RecordingDevice
+    device.holdQueues = true
+    let gpu: IDevice = ref device
+    let buffer = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    let output = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(output)
+    defer gpu.destroyBuffer(buffer)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+
+    var release = Barrier.ofBuffer(buffer, .AnyRead, .AnyRead)
+    release.fromQueue = .Transfer
+    release.toQueue   = .Graphics
+    var producer: CommandList
+    producer.barrier(release)
+    let lists: [1] *const CommandList = [ref producer]
+    let ready = expect gpu.submit({queue: .Transfer, lists: lists})
+
+    graph.begin()
+    var overlayRecorders: Array!{OverlayRecorder}
+    var outputDraws, screenDraws: OverlayLatePasses
+    var overlay = OverlayGraph{graph: ref graph, recorders: ref overlayRecorders, output: ref outputDraws, screen: ref screenDraws}
+    let input = overlay.importBufferAfter("host data", buffer, ready).id
+    let result = graph.importBuffer("result", output)
+    let prefix = graph.addPass("independent prefix", .Compute)
+    graph.write(prefix, result)
+    let consumer = graph.addPass("overlay reads host data", .Compute)
+    graph.read(consumer, input)
+    graph.write(consumer, result)
+    var recorder: BarrierPass
+    let recorders: [2] IRenderPass = [ref recorder, ref recorder]
+    expect graph.execute(gpu, recorders)
+    Swag.require(device.batches.count == 3 and device.waited == 0)
+    Swag.require(device.batches[1].waits.isEmpty())
+    let waits = device.batches[2].waits.toSlice()
+    Swag.require(waits.count == 1 and waits[0].queue == .Transfer and waits[0].value == ready.value)
+    let barriers = graph.barriersBefore(consumer)
+    let acquire = barriers[0]
+    Swag.require(acquire.buffer.id == buffer.id and acquire.fromQueue == .Transfer and acquire.toQueue == .Graphics)
+    Swag.require(acquire.before == .AnyRead and acquire.after == .AnyRead)
+    let transition = barriers[1]
+    Swag.require(transition.buffer.id == buffer.id and not transition.isQueueTransfer())
+    Swag.require(transition.before == .AnyRead and transition.after == .ShaderRead)
+
+    // A resource the graph never reads creates no wait, and an unissued ticket
+    // on a live import is rejected before recording or submitting the graph.
+    graph.begin()
+    discard overlay.importBufferAfter("host data", buffer, ready)
+    discard overlay.importBuffer("duplicate without producer", buffer)
+    let submitted = device.batches.count
+    requireError(try graph.execute(gpu, []), message: "the render graph imports 'host data' with conflicting producer tickets")
+    Swag.require(device.batches.count == submitted)
+
+    graph.begin()
+    let future = SubmitTicket{.Transfer, ready.value + 1}
+    discard overlay.importBufferAfter("unused upload", buffer, future)
+    let pass = graph.addPass("unrelated graphics", .Compute)
+    graph.write(pass, graph.importBuffer("result", output))
+    let single: [1] IRenderPass = [ref recorder]
+    expect graph.execute(gpu, single)
+    Swag.require(device.batches.back().waits.isEmpty())
+
+    graph.begin()
+    let invalid = overlay.importBufferAfter("future upload", buffer, future).id
+    let reader = graph.addPass("reads unissued upload", .Compute)
+    graph.read(reader, invalid)
+    graph.write(reader, graph.importBuffer("result", output))
+    let beforeInvalid = device.batches.count
+    requireError(try graph.execute(gpu, single), message: "the producer ticket of 'future upload' names no usable submission on this device")
+    Swag.require(device.batches.count == beforeInvalid)
+}

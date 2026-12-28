@@ -41,6 +41,13 @@ impl SubmitTicket
         => .isValid() and other.isValid() and .issuer != 0 and .issuer == other.issuer
 }
 
+// Optional verification of a ticket whose queue may still be running.
+interface ISubmissionTicketValidation
+{
+    // Reports whether `ticket` is zero or names a submission issued by this device, without waiting.
+    mtd ownsSubmissionTicket(ticket: SubmitTicket)->bool
+}
+
 // When the device began and ended translating one command list of a submission into the commands
 // of its graphics API, in ticks of `Time.monotonicTicks`.
 //

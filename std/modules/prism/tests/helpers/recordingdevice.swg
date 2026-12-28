@@ -1520,3 +1520,12 @@ impl Prism.IDevice for RecordingDevice
         return ticket
     }
 }
+
+impl Gpu.ISubmissionTicketValidation for RecordingDevice
+{
+    mtd impl ownsSubmissionTicket(ticket: SubmitTicket)->bool
+    {
+        let queue = cast(u32, ticket.queue)
+        return queue < .queueValues.count and ticket.value <= .queueValues[queue]
+    }
+}

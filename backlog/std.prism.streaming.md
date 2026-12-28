@@ -1185,23 +1185,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   preparation stays within its budget, and older work progresses.
 - Related: std.prism.streaming.003
 
-### std.prism.streaming.058 — Skip Vulkan submissions for copyless streaming drafts
-
-- Tags: #bug #optim #gpu #3d #streaming
-- Evidence: a streamed mesh can retain its source ticket and
-  open a transfer draft before allocating the first GPU buffer.
-  When that allocation is denied, sealing the draft still
-  records barriers and submits it without a copy. The draft
-  occupies one of the four in-flight slots until the GPU
-  releases its ticket.
-- Next: reject the first allocation with no other transfer work,
-  then test a refusal after another delivery recorded a copy.
-  Release copyless drafts without a GPU submission and handle
-  their retirement bookkeeping.
-- Done when: failed empty drafts release their claims promptly
-  and batches with recorded copies still complete in order.
-- Related: std.prism.streaming.003
-
 ### std.prism.streaming.061 — Reuse verified source reads on cold cook misses
 
 - Tags: #optim #3d #streaming

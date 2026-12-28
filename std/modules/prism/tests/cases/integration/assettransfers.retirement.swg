@@ -143,3 +143,58 @@ func finishService(renderer: *Renderer)
         Swag.require(reused.index == entry.index)
     }
 }
+
+// A failed allocation may leave only leases in a transfer draft. Its cleanup can run while
+// older copies are still blocked, without making those older transfers publishable.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var gate = Sync.Event.create()
+    var worker: Swag.Work
+    var released: AtomicValue!{u32}
+    Gpu.Diagnostics.submitTransferWork(device, ref worker, func|ref gate|() { gate.wait() })
+    defer
+    {
+        device.setTransferCapture(false)
+        gate.signal()
+        worker.wait()
+        device.drainStreamTransfers()
+    }
+
+    device.setTransferCapture(true)
+    let buffer = expect gpu.createBuffer({size: 4, usage: .Storage}, "data")
+    defer gpu.destroyBuffer(buffer)
+    let first = device.latestTransferSequence()
+    device.sealStreamBatch()
+    const Drafts = VulkanDevice.StreamBatchesInFlight * 2
+    var last = 0_u64
+    for _ in Drafts
+    {
+        last = expect device.prepareTransferBatch()
+        discard expect device.keepStreamPayload("retained until the draft is discarded")
+        expect device.onStreamRetired(func|ref released|() { discard released.add(1) })
+        device.sealStreamBatch()
+        Swag.require(device.canQueueStreamTransfer(), "empty drafts occupied the slots for real copies")
+    }
+
+    Threading.waitUntil("the empty drafts release their leases before the copy moves", func|device, ref released|()->bool
+    {
+        device.collectStreamTransfers()
+        return released.load() == Drafts
+    })
+    Swag.require(not device.streamDone(first) and not device.streamDone(last))
+
+    expect gpu.writeBuffer(buffer, 0, "next")
+    let next = device.latestTransferSequence()
+    device.sealStreamBatch()
+    let tail = expect device.prepareTransferBatch()
+    device.sealStreamBatch()
+    gate.signal()
+    worker.wait()
+    device.drainStreamTransfers()
+    Swag.require(device.streamDone(first) and device.streamDone(last) and device.streamDone(next) and device.streamDone(tail))
+    Swag.require(device.completedTransferRecordings() == 0)
+}

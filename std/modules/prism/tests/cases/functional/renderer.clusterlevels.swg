@@ -545,7 +545,7 @@ func requireDetailUpClose(sharedOnly: bool)
 
 private impl Renderer
 {
-    mtd publishEarlyPageForTest(streaming: *MeshStreaming, mesh: *StreamedMesh, root: u32) fail
+    mtd publishEarlyPageForTest(streaming: *MeshStreaming, mesh: u32, root: u32) fail
     {
         try .writeMeshCluster(streaming, mesh, root)
     }
@@ -599,7 +599,7 @@ private impl Renderer
         }})
         streaming.loader.waitFor(request)
         mesh.clusters.clusters[root].request = request
-        expect renderer.publishEarlyPageForTest(streaming, mesh, root)
+        expect renderer.publishEarlyPageForTest(streaming, 0, root)
         Swag.require(mesh.clusters.clusters[root].resident == not mismatch and mesh.clustersFailed == mismatch,
                      "the early page must match the deferred vertex layout")
 

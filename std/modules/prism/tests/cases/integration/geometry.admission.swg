@@ -4,14 +4,14 @@ using Core, Core.Math, Gpu.Vulkan
 
 private impl Renderer
 {
-    mtd recordAdmissionPage(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32) fail
+    mtd recordAdmissionPage(streaming: *MeshStreaming, mesh: u32, number: u32) fail
     {
         try .writeMeshCluster(streaming, mesh, number)
     }
 
-    mtd cancelAdmissionPage(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32)
+    mtd cancelAdmissionPage(streaming: *MeshStreaming, mesh: u32, number: u32)
     {
-        .dropMeshCluster(streaming, ref mesh.clusters, number)
+        .dropMeshCluster(streaming, mesh, number)
     }
 }
 
@@ -99,7 +99,7 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
         var cancelled: u64
         if pageFirst
         {
-            expect renderer.recordAdmissionPage(streaming, mesh, root)
+            expect renderer.recordAdmissionPage(streaming, 0, root)
             Swag.require(cluster.uploadSequence != 0 and not cluster.resident)
             device.sealStreamBatch()
             Swag.require(renderer.meshAdmissionBytes() + classicBytes <= budget)
@@ -107,7 +107,7 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
             Swag.require(mesh.uploadSequence == 0, "a classic refinement spent unused bytes inside a committed chunk")
 
             cancelled = cluster.uploadSequence
-            renderer.cancelAdmissionPage(streaming, mesh, root)
+            renderer.cancelAdmissionPage(streaming, 0, root)
             spent = 0
             expect renderer.writeDelivery(streaming, delivery, ref spent, baseOnly: false)
             Swag.require(mesh.uploadSequence == 0, "a cancelled page returned its budget before the transfer finished")
@@ -117,7 +117,7 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
             expect renderer.writeDelivery(streaming, delivery, ref spent, baseOnly: false)
             Swag.require(mesh.uploadSequence != 0 and mesh.resident == 1)
             device.sealStreamBatch()
-            expect renderer.recordAdmissionPage(streaming, mesh, root)
+            expect renderer.recordAdmissionPage(streaming, 0, root)
             Swag.require(cluster.uploadSequence == 0, "a cluster page spent bytes reserved by an unfinished classic upload")
 
             cancelled = mesh.uploadSequence
@@ -126,7 +126,7 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
             expect renderer.writeDelivery(streaming, delivery, ref spent, baseOnly: false)
             Swag.require(mesh.uploadSequence == 0 and mesh.resident == 1)
             renderer.setMeshMemoryBudget(budget)
-            expect renderer.recordAdmissionPage(streaming, mesh, root)
+            expect renderer.recordAdmissionPage(streaming, 0, root)
             Swag.require(cluster.uploadSequence == 0, "a cancelled refinement returned its budget before the transfer finished")
         }
 
@@ -149,7 +149,7 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
         }
         else
         {
-            expect renderer.recordAdmissionPage(streaming, mesh, root)
+            expect renderer.recordAdmissionPage(streaming, 0, root)
             Swag.require(cluster.uploadSequence != 0)
         }
 
@@ -173,7 +173,7 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
         }
         else
         {
-            expect renderer.recordAdmissionPage(streaming, mesh, root)
+            expect renderer.recordAdmissionPage(streaming, 0, root)
             Swag.require(cluster.resident and cluster.uploadSequence == 0)
         }
 
@@ -190,7 +190,7 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
             let gpu: IDevice = device
             let required = (expect gpu.bufferMemory({size: size, usage: .Storage | .Index})).size
             renderer.setMeshMemoryBudget(admitted + required)
-            expect renderer.recordAdmissionPage(streaming, mesh, root)
+            expect renderer.recordAdmissionPage(streaming, 0, root)
             let failed = cluster.uploadSequence
             Swag.require(failed != 0 and not cluster.resident)
 
@@ -433,7 +433,7 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     // A transfer accepted under a permissive plan can finish just before trim starts.
     // Keep its ownership until the trim plan retires it, without publishing its contents.
     planner.work.wait()
-    renderer.dropMeshCluster(meshes, ref mesh.clusters, root)
+    renderer.dropMeshCluster(meshes, 0, root)
     device.setTransferCapture(true)
     defer device.setTransferCapture(false)
     let sequence = queuePage(ref renderer, meshes, planner, scheduler, page, restored)
@@ -538,7 +538,7 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     expect renderer.pumpClusterPlan(meshes, planner, scheduler, Room, ref spent)
     Swag.require(planner.entries.count == ClusterPlanner.CapturePages and planner.entries[0].needsDrop)
 
-    renderer.dropMeshCluster(meshes, ref mesh.clusters, 0)
+    renderer.dropMeshCluster(meshes, 0, 0)
     while planner.captureCount
     {
         expect renderer.pumpClusterPlan(meshes, planner, scheduler, Room, ref spent)
@@ -716,7 +716,7 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     Console.printf("cluster roots: % bytes admits the smaller root; % bytes admits both roots; trimming restores the smaller root\n", cost, 3 * cost)
 
     // Start both roots in a full-size chunk, then lower the budget below that allocation.
-    renderer.dropMeshCluster(meshes, ref meshes.meshes[1].clusters, 0)
+    renderer.dropMeshCluster(meshes, 1, 0)
     let fullCommit = chunkBytes(device, cast(u64, ClusterPagePool.ChunkWords) * 4)
     renderer.setMeshMemoryBudget(base + fullCommit)
     Threading.waitUntil("both roots fill part of a shared full-size chunk",

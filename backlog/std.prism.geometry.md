@@ -880,11 +880,13 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   dirty bit. The next GPU cut walks all hierarchies and their pages,
   rebuilds placement records and propagates group residency even
   though the table upload already knows which meshes changed.
-- Next: profile a large stable catalog while publishing or evicting
-  one page per frame. Mark the changed hierarchies at mutation time
-  and preserve a full refresh for rebuilt tables.
-- Done when: a local page change visits only its affected hierarchy
-  and both page retirement and publication update the GPU words.
+- Progress: Page publication and retirement queue the affected mesh for residency refresh.
+  The renderer deduplicates work for each mesh and uploads only the changed word ranges.
+  A topology rebuild refreshes the whole catalog. Failed writes leave the upload pending.
+- Validation: In a CPU replay with RecordingDevice, updating one page in a catalog of
+  4,096 hierarchies with 128 pages each takes under one microsecond at the timer's median
+  resolution, down from 6.46 ms over 512 alternating samples. A native Vulkan budget replay
+  verifies the small root remains available as the larger root is published and retired.
 - Related: std.prism.geometry.006, std.prism.streaming.116
 
 ### std.prism.geometry.076 — Reuse cluster topology as new mesh headers arrive

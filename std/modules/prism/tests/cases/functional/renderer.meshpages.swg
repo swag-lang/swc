@@ -1473,7 +1473,7 @@ private impl Renderer
     Swag.require(not pages[Pages - 32].holdsResources() and pages[Pages - 33].holdsResources())
 
     // An independent plan can drop one of the pages that the cursor has yet to visit.
-    renderer.dropMeshCluster(streaming, ref mesh.clusters, 100)
+    renderer.dropMeshCluster(streaming, 0, 100)
     Swag.require(streaming.retiringCount == Pages - 33 and not pages[100].holdsResources())
 
     for _ in 24

@@ -946,8 +946,7 @@ private impl Renderer
         for key in plan.order.toSlice()[plan.drop to]
         {
             let load = plan.entries[key & 0xFFFF_FFFF].load
-            let dag = ref streaming.meshes[load.mesh].clusters
-            .dropMeshCluster(streaming, dag, load.cluster)
+            .dropMeshCluster(streaming, load.mesh, load.cluster)
         }
 
         .meshClusterUploads.clear()
@@ -964,8 +963,8 @@ private impl Renderer
         Slice.sort(.meshClusterUploads.toSlice())
         for upload in .meshClusterUploads
         {
-            let mesh = ref streaming.meshes[cast(u32, upload >> 32)]
-            if not mesh.clustersFailed
+            let mesh = cast(u32, upload >> 32)
+            if not streaming.meshes[mesh].clustersFailed
             {
                 try .writeMeshCluster(streaming, mesh, cast(u32, upload & 0xFFFF_FFFF), poolBudget: room)
             }
@@ -1016,7 +1015,7 @@ private impl Renderer
                 continue
             }
 
-            .dropMeshCluster(streaming, dag, load.cluster)
+            .dropMeshCluster(streaming, load.mesh, load.cluster)
             dropped += 1
         }
 
@@ -1040,7 +1039,7 @@ private impl Renderer
 
         for ref cluster, number in dag.clusters
         {
-            .dropMeshCluster(streaming, dag, cast(u32, number))
+            .dropMeshCluster(streaming, index, cast(u32, number))
             cluster.wantedBatch = 0
             cluster.priority    = 0
         }
@@ -1085,9 +1084,9 @@ private impl Renderer
         }
     }
 
-    mtd dropMeshCluster(streaming: *MeshStreaming, dag: *MeshClusterDag, number: u32)
+    mtd dropMeshCluster(streaming: *MeshStreaming, mesh: u32, number: u32)
     {
-        let cluster = ref dag.clusters[number]
+        let cluster = ref streaming.meshes[mesh].clusters.clusters[number]
         if let planner = streaming.planner
         {
             planner.clusters.retireCaptured(cluster)
@@ -1107,12 +1106,12 @@ private impl Renderer
             cluster.uploadSequence = 0
         }
 
-        .releaseMeshCluster(streaming, dag, number)
+        .releaseMeshCluster(streaming, mesh, number)
     }
 
-    mtd releaseMeshCluster(streaming: *MeshStreaming, dag: *MeshClusterDag, number: u32)
+    mtd releaseMeshCluster(streaming: *MeshStreaming, mesh: u32, number: u32)
     {
-        let cluster = ref dag.clusters[number]
+        let cluster = ref streaming.meshes[mesh].clusters.clusters[number]
         if not cluster.resident
         {
             return
@@ -1125,7 +1124,7 @@ private impl Renderer
         cluster.resident          = false
         streaming.residentRegions -= 1
         streaming.releasedRegions += 1
-        .clusterResidencyDirty    = true
+        .clusterTables.markPageResidency(streaming, mesh)
     }
 
     // Requests the resource of a cluster the plan keeps, or, once it is read, lists it in
@@ -1176,7 +1175,7 @@ private impl Renderer
                 streaming.clusterReadFailed(mesh, load.cluster, cluster.request)
             }
 
-            .dropMeshCluster(streaming, dag, load.cluster)
+            .dropMeshCluster(streaming, load.mesh, load.cluster)
 
         case .Ready:
             if cluster.bytes > .meshUploadRoom(deref spent)
@@ -1193,8 +1192,9 @@ private impl Renderer
     }
 
     // Checks the page of a cluster that was read, then writes it to the page pool.
-    mtd writeMeshCluster(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32, poolBudget = Swag.U64.Max) fail
+    mtd writeMeshCluster(streaming: *MeshStreaming, meshIndex: u32, number: u32, poolBudget = Swag.U64.Max) fail
     {
+        let mesh = ref streaming.meshes[meshIndex]
         if mesh.stage == .Dormant
         {
             return
@@ -1209,13 +1209,13 @@ private impl Renderer
             {
                 if not .meshUploadFits(0)
                 {
-                    .dropMeshCluster(streaming, dag, number)
+                    .dropMeshCluster(streaming, meshIndex, number)
                     return
                 }
 
                 streaming.reservedBytes -= cluster.place.bytes
                 cluster.uploadSequence = 0
-                .publishMeshCluster(streaming, mesh, number)
+                .publishMeshCluster(streaming, meshIndex, number)
             }
 
             return
@@ -1230,7 +1230,7 @@ private impl Renderer
         let page = catch ClusterPage.check(data)
         {
             mesh.clustersFailed = true
-            .dropMeshCluster(streaming, dag, number)
+            .dropMeshCluster(streaming, meshIndex, number)
             return
         }
 
@@ -1246,7 +1246,7 @@ private impl Renderer
         if not valid
         {
             mesh.clustersFailed = true
-            .dropMeshCluster(streaming, dag, number)
+            .dropMeshCluster(streaming, meshIndex, number)
             return
         }
 
@@ -1272,12 +1272,13 @@ private impl Renderer
         cluster.place = try .clusterPages.place(.device, data, room)
         if cluster.place.chunk != ClusterPagePool.NoChunk
         {
-            .publishMeshCluster(streaming, mesh, number)
+            .publishMeshCluster(streaming, meshIndex, number)
         }
     }
 
-    mtd publishMeshCluster(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32)
+    mtd publishMeshCluster(streaming: *MeshStreaming, meshIndex: u32, number: u32)
     {
+        let mesh    = ref streaming.meshes[meshIndex]
         let dag     = ref mesh.clusters
         let cluster = ref dag.clusters[number]
         if cluster.slot == NoLevel
@@ -1303,7 +1304,7 @@ private impl Renderer
         dag.residency             += 1
         streaming.residentRegions += 1
         streaming.loadedRegions   += 1
-        .clusterResidencyDirty    = true
+        .clusterTables.markPageResidency(streaming, meshIndex)
         streaming.loader.release(cluster.request)
         cluster.request = {}
     }

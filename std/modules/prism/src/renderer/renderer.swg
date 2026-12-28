@@ -242,7 +242,6 @@ struct Renderer
     meshClusterUploads:                  Array!{u64}                  // Clusters read and admitted by the upload budget, by mesh then number.
     clusterPages:                        ClusterPagePool              // Geometry of the resident clusters of the cluster hierarchies (std.prism.012).
     clusterTables:                       ClusterCutTables             // Their hierarchies and residency, on the GPU.
-    clusterResidencyDirty:               bool                         // A cluster came or went since the residency was last written.
     poolClusterPages:                    bool                         // Whether a frame of the scene cut on the GPU, so that the GPU keeps the residency.
     eagerMeshBytes:                      u64                          // Geometry bytes uploaded directly with the scene.
     meshLevelBytes:                      u64                          // Geometry bytes of streamed levels and resident clusters.

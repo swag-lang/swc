@@ -383,8 +383,7 @@ impl Renderer
 
                 let load = planner.entries[planner.order[planner.drop] & 0xFFFF_FFFF].load
                 planner.drop += 1
-                let mesh = ref streaming.meshes[load.mesh]
-                .dropMeshCluster(streaming, ref mesh.clusters, load.cluster)
+                .dropMeshCluster(streaming, load.mesh, load.cluster)
             }
 
             if planner.drop != planner.order.count
@@ -410,7 +409,7 @@ impl Renderer
 
                 if cluster.uploadSequence
                 {
-                    try .writeMeshCluster(streaming, mesh, load.cluster, poolBudget)
+                    try .writeMeshCluster(streaming, load.mesh, load.cluster, poolBudget)
                     continue
                 }
 
@@ -425,7 +424,7 @@ impl Renderer
                     .pumpMeshCluster(streaming, mesh, load, spent)
                     if not .meshClusterUploads.isEmpty()
                     {
-                        try .writeMeshCluster(streaming, mesh, load.cluster, poolBudget)
+                        try .writeMeshCluster(streaming, load.mesh, load.cluster, poolBudget)
                     }
                 }
             }

@@ -433,7 +433,7 @@ using Core, Core.Math
 // A half-float upload preserves the same small waves after translating the grid in world Y.
 #test
 {
-    const Side      = 40_u32
+    const Side      = 44_u32
     const ProbeSide = 32_u32
     const Padding   = (Side - ProbeSide) / 2
     const Samples   = ProbeSide * ProbeSide
@@ -469,7 +469,9 @@ using Core, Core.Math
         let surface = texture.surface()
         let dryAt   = grid.origin + Vector2{cast(f32, Padding) - 0.5, cast(f32, Padding) + 0.5} * grid.cellSize
         let dry     = surface.elevationRange(dryAt, 0)
-        Swag.require(dry.known and Math.abs(dry.low - level) < 0.001)
+        Swag.require(dry.known and dry.dry and Math.abs(dry.low - level) < 0.001)
+        let blended = surface.elevationRange({grid.origin.x + 1.5, dryAt.y}, 0)
+        Swag.require(not blended.known)
 
         let wetness     = expect gpu.readTextureTexels({surface.wetness.texture})
         var squareError = 0.0_f64
@@ -483,7 +485,7 @@ using Core, Core.Math
             let point = Vector2{cast(f32, index % ProbeSide) + Padding + 0.5,
                                 cast(f32, index / ProbeSide) + Padding + 0.5}
             let range = surface.elevationRange(grid.origin + point * grid.cellSize, 0)
-            Swag.require(range.known and range.low == range.high)
+            Swag.require(range.known and not range.dry and range.low == range.high)
             let height = range.low - level
             let error  = cast(f64, height - wave)
             squareError += error * error

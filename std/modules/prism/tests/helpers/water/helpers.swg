@@ -10,6 +10,71 @@ private func waterOpticalSample(gpu: IDevice, target: TargetHandle, x, y: u32)->
     return Shading.decodeSrgb(cast(Shading.F32x3, [pixel[0], pixel[1], pixel[2]]))
 }
 
+// A dry simulated upper body cannot take ownership away from the water below it.
+func checkWaterDryOverlap(gpu: IDevice)
+{
+    const Size  = 21_u32
+    const Cells = 24_u32
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                brdfTableSize: 16, brdfTableSamples: 16})
+    let target = expect gpu.createTarget({width: Size, height: Size, format: .Rgba16Float})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    var bed: [Cells * Cells] f32
+    for ref level in bed
+    {
+        deref level = 1.5
+    }
+
+    var simulation = expect ShallowWater.create({width: Cells, height: Cells, origin: {-6, -6}, cellSize: 0.5, level: 1}, bed)
+    var texture    = expect ShallowWaterTexture.create(gpu, ref simulation)
+    let lower: [1] WaterSurface = [{halfSize: {6, 6}, waveHeight: 0, rippleStrength: 0, foam: 0,
+                                     absorption: {0.50, 0.10, 0.02}, scattering: {}}]
+    let upper = WaterSurface{halfSize: {6, 6}, elevation: 1, waveHeight: 0, rippleStrength: 0, foam: 0,
+                             absorption: {0.02, 0.10, 0.50}, scattering: {}, simulation: texture.surface()}
+    let ordered = [upper, lower[0]]
+    let reversed = [lower[0], upper]
+    var views: [1] RenderView = [{view: renderer.createView(), target: target, settings: cpuRenderSettings(),
+                                  camera: {target: {0, -2, 0}, distance: 2, pitch: Angle.fromDegrees(15),
+                                           nearClip: 0.08, sceneRadius: 16, verticalFov: Angle.fromDegrees(12)},
+                                  background: {0.56, 0.72, 0.89, 1}}]
+    var baseline: Shading.F32x3
+    for halfHeight, i in [0_f32, 0.15_f32]
+    {
+        views[0].camera.halfHeight = halfHeight
+        views[0].settings.samples  = i == 0 ? 1 : 4
+        views[0].waterBodies       = lower
+        expect renderer.renderViews(ref world, views)
+        let reference = waterOpticalSample(gpu, target, Size / 2, Size / 2)
+        Swag.require(reference.x < 0.1 and reference.z > 0.05)
+        baseline = reference
+
+        for bodies in [ordered, reversed]
+        {
+            views[0].waterBodies = bodies
+            expect renderer.renderViews(ref world, views)
+            let actual = waterOpticalSample(gpu, target, Size / 2, Size / 2)
+            Swag.check(Swag.vecAll(Swag.abs(actual - reference) < Shading.splat3(0.002)),
+                       Format.toString("Dry overlap at % samples: radiance % instead of %",
+                                       views[0].settings.samples, vector3Of(actual), vector3Of(reference)))
+        }
+    }
+
+    // The overlap becomes eligible as the borrowed texture acquires wet cells.
+    for ref level in bed
+    {
+        deref level = -2.0
+    }
+
+    let refilled = expect ShallowWater.create(simulation.desc, bed)
+    expect texture.update(ref refilled)
+    views[0].waterBodies = ordered
+    expect renderer.renderViews(ref world, views)
+    let flooded = waterOpticalSample(gpu, target, Size / 2, Size / 2)
+    Swag.check(flooded.x > baseline.x + 0.03 and flooded.z < baseline.z - 0.03,
+               Format.toString("Refilled overlap: radiance % versus lower body %", vector3Of(flooded), vector3Of(baseline)))
+}
+
 // Compute unpolarized power reflectance using Snell's law and the two polarizations.
 private func dielectricReflectance(incidence: f64, above: bool)->f32
 {

@@ -22,13 +22,13 @@ struct ShallowWaterFrame
 
 internal impl ShallowWaterFrame
 {
-    // Bounds bilinear heights over a small, fully simulated patch. A patch
-    // touching the spectral blend or spanning many cells is left to the GPU.
-    mtd const elevationRange(center: Vector2, radius: f32)->{low, high: f32, known: bool}
+    // Bounds bilinear heights over a small, fully simulated patch and checks whether
+    // every contributing cell is dry. Leave the spectral blend and large patches to the GPU.
+    mtd const elevationRange(center: Vector2, radius: f32)->{low, high: f32, known, dry: bool}
     {
         if not .elevationTexels.count
         {
-            return {0, 0, false}
+            return {0, 0, false, false}
         }
 
         let scale = Vector2{.domain.z / .cells.x, .domain.w / .cells.y}
@@ -37,10 +37,12 @@ internal impl ShallowWaterFrame
         let lower = at - reach
         let upper = at + reach
         let size  = Vector2{Math.round(1 / .cells.x), Math.round(1 / .cells.y)}
-        if lower.x < 2.2 or lower.y < 2.2 or upper.x > size.x - 2.2 or upper.y > size.y - 2.2 or
+        let border = Vector2{Math.max(scale.x * Shading.ShallowBlendWidth, 0.5),
+                             Math.max(scale.y * Shading.ShallowBlendWidth, 0.5)}
+        if lower.x < border.x or lower.y < border.y or upper.x > size.x - border.x or upper.y > size.y - border.y or
            reach.x > 5 or reach.y > 5
         {
-            return {0, 0, false}
+            return {0, 0, false, false}
         }
 
         let x0    = cast(u64, Math.floor(lower.x - 0.5))
@@ -50,17 +52,20 @@ internal impl ShallowWaterFrame
         let width = cast(u64, size.x)
         var low   = Swag.F32.Max
         var high  = -Swag.F32.Max
+        var dry   = true
         for z in z0 to z1
         {
             for x in x0 to x1
             {
-                let height = Gpu.halfToFloat(.elevationTexels[(z * width + x) * 4])
+                let texel  = (z * width + x) * 4
+                let height = Gpu.halfToFloat(.elevationTexels[texel])
+                dry  = dry and .elevationTexels[texel + 1] == 0
                 low  = Math.min(low, height)
                 high = Math.max(high, height)
             }
         }
 
-        return {low + .elevationDatum, high + .elevationDatum, true}
+        return {low + .elevationDatum, high + .elevationDatum, true, dry}
     }
 }
 

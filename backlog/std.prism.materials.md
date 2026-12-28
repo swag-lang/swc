@@ -1491,11 +1491,12 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 - Tags: #design #test #rendering #3d
 - Next: move between adjacent pools, an estuary and vertically overlapping surfaces
-  with contrasting turbidity. Reverse declaration order, include equal nominal levels
-  and place dry simulation cells over a wet body. Compare the selected camera medium,
-  crossing mask and strongest caustic projection with the actual wet intervals.
-- Evidence: the camera pass retains one eligible body by nominal elevation. Caustics
-  choose the largest absolute focus independently.
+  with contrasting turbidity. Reverse declaration order and include equal nominal levels.
+  Compare the selected camera medium, crossing mask and strongest caustic projection
+  with the actual wet intervals, including at the analytic-to-simulated blend.
+- Evidence: a fully simulated dry patch around the lens cannot displace a wet camera medium.
+  Among eligible wet bodies the camera pass still uses nominal elevation. Caustics choose
+  the largest absolute focus independently.
 - Done when: document ownership at ties and intersections. Equivalent scenes give the
   same wet mask, extinction and receiver lighting in either order without double
   attenuation or a dry body hiding the correct medium.

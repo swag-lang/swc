@@ -73,6 +73,7 @@ namespace NodeFlag
     const LoopPartition        = 0x08_u8     // ForStmt: made by a `parallel for`
     const ParallelInclusive    = 0x01_u8     // ParallelForStmt: the high bound is included
     const ParallelFallible     = 0x02_u8     // ParallelForStmt: under `try`, `catch` or their family
+    const ParallelCpu          = 0x04_u8     // ParallelForStmt: explicitly placed on the CPU
     const RangeInclusive       = 0x01_u8     // RangeExpr: `to` rather than `until`
     const PatternDestructuring = 0x01_u8     // AssignList: destructures one value
     const PatternNamed         = 0x02_u8     // AssignList: `{field: name}`

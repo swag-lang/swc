@@ -4729,6 +4729,7 @@ private impl SyntaxParser
     {
         let token    = .consume()
         let forToken = .expectToken(.KwdFor, .ParserErrExpectedTokenBefore)
+        let forceCpu = .accept(.CompilerCpu)
         var captures = 0_u32
         if .kind == .SymPipe
         {
@@ -4757,6 +4758,11 @@ private impl SyntaxParser
         let body = .parseControlBlock()
 
         var flags = fallible ? NodeFlag.ParallelFallible : 0_u8
+        if forceCpu
+        {
+            flags |= NodeFlag.ParallelCpu
+        }
+
         var low: NodeId
         var high  = range
         if range != 0 and .tree.nodes[range].kind == .RangeExpr

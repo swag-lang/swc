@@ -1,5 +1,13 @@
 #global namespace Swag
 
+// Selects where a portable computation may run.
+public enum ComputePlacement
+{
+    Auto    // Selects an available implementation. CPU execution needs no device.
+    Cpu     // Runs natively without probing for a GPU.
+    Gpu     // Requires a compatible hardware GPU.
+}
+
 private struct ParallelProfile
 {
     entry:        AtomicValue!{u64}

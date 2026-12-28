@@ -46,6 +46,27 @@ visible at the loop instead of hidden inside it.
 }
 
 /**
+# Choosing CPU Execution
+
+'parallel for #cpu' explicitly runs on the CPU. It works without a GPU, a
+Vulkan loader or a display. It uses the same worker pool and waits for every
+accepted iteration before returning. Write '#cpu' immediately after 'for'.
+The placement spelling also works with the fallible forms.
+*/
+#test
+{
+    var values: [4] u64
+    expect parallel for #cpu |ref values| index in 2 until 4
+    {
+        values[index] = index + 10
+    }
+
+    Swag.require(values[1] == 0)
+    Swag.require(values[2] == 12)
+    Swag.require(values[3] == 13)
+}
+
+/**
 # Capturing the Surrounding Scope
 
 'ref name' captures the variable itself, so the body reads and writes the

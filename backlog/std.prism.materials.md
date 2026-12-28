@@ -1289,7 +1289,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   at screen exits, depth edges and lens crossings against the reference. Verify continuous
   extinction of submerged foreground objects and record cost with reflections disabled.
 - Related: std.prism.gi.001, std.prism.materials.003, std.prism.materials.020,
-  std.prism.materials.028, std.prism.materials.029, std.prism.validation.024
+  std.prism.materials.028, std.prism.validation.024
 
 ### std.prism.materials.020 — Measure water quality and frame cost on matched views
 
@@ -1416,7 +1416,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   100 m and one at 500 m. Subtracting the datum after sampling loses the wave.
 - Done when: keep RMS height error below 1 mm for this probe, preserve crest-to-trough
   height and match the sea-level crossing sequence, wet marks and shading after translation.
-- Related: std.prism.materials.008, std.prism.materials.020, std.prism.materials.029
+- Related: std.prism.materials.008, std.prism.materials.020, std.prism.validation.024
 
 ### std.prism.materials.028 — Match water normals to the blended shoreline position
 
@@ -1431,21 +1431,6 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   corners, reversed currents and ring changes with moving waves and check for finite
   normals and continuous reflected highlights against the displaced mesh.
 - Related: std.prism.materials.019, std.prism.materials.033
-
-### std.prism.materials.029 — Use parallel optical paths for orthographic immersion
-
-- Tags: #bug #test #gpu #rendering #3d
-- Next: look vertically up from 2 m below a flat surface with a 0.1 m near plane,
-  extinction 0.35 per metre and uniform background. Isolate direct transmission.
-  Compare paintWaterMedium and the underside in paintWater. Use the per-pixel near
-  origin for orthographic rays independently of the perspective crossing mask.
-- Evidence: viewport.z selects orthographic projection and viewport.w marks the mask.
-  The latter alone selects the underside origin. The formula gives 49.66% at centre
-  and 15.19% at a 5 m offset, versus 51.43% along each parallel 1.9 m segment.
-- Done when: transmission stays within one percentage point of the reference across
-  the plane and remains continuous at an opaque foreground edge. Preserve perspective
-  crossings and total internal reflection with and without multisampling.
-- Related: std.prism.materials.019, std.prism.validation.024
 
 ### std.prism.materials.030 — Reduce numerical damping of shallow waves
 
@@ -1528,19 +1513,6 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   reset at ring snaps or rebases. Check calm decay, current reversal, camera cuts and
   independent views. Record history bytes, GPU time and coverage against matched footage.
 - Related: std.prism.materials.018, std.prism.materials.032, std.prism.materials.034
-
-### std.prism.materials.036 — Preserve extinction over long clear-water paths
-
-- Tags: #bug #test #rendering #3d
-- Next: compare waterOptics with Beer–Lambert on known receiver distances below,
-  at and above 80 m. Separate the missing-depth fallback from a measured path.
-  Compare an extinction-based cutoff with direct evaluation for finite paths.
-- Evidence: the 80 m cap gives 44.93% direct transmission over 200 m at 0.01 per
-  metre versus 13.53% analytically. Test clear water alongside the default coefficients.
-- Done when: known finite paths match the per-channel reference to one percentage
-  point, including camera immersion. Define the sky and absent-depth cases explicitly
-  and keep scattering finite at zero extinction.
-- Related: std.prism.validation.024, std.prism.materials.029
 
 ### std.prism.materials.037 — Bound water capture and caustic work by visible bodies
 

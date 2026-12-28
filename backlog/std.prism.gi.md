@@ -1528,6 +1528,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   traversal, driver, barriers and queue usage on both Intel drivers and two other GPU families.
   Keep the software fallback on failed controls. The [older Arc run](../bench/render-benchmark/reports/intel-arc-ray-queries.md#sponza-diffuse-gi) gave GI-off pixels at all three
   ray budgets.
+- Check: Compare raw hits against an independent CPU oracle before denoising. Separate shared edges
+  and ties, set scale-aware tolerances for distance and barycentrics, and require matching
+  visibility and stable IDs elsewhere. Force a failed control and verify the host sees the reason
+  for software fallback.
 - Done when: hardware traversal preserves the room shadows and reflected panels on
   all three fixtures and agrees with software on the first hit of controlled rays.
 
@@ -2887,6 +2891,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Next: inject a small storage range and cross it with repeated
   placements. Bound or page the instance and node tables and
   verify the lookups in both software and hardware tracing.
+- Check: Sweep one below, at and above both the device instance limit and the 24-bit index capacity
+  with injected limits. Include the 1,048,576 to 1,048,577 growth step where the native input
+  allocation can double from 64 to 128 MiB. Track retired buffers and require explicit fallback
+  before any index truncates.
 - Done when: no trace binding exceeds the advertised range,
   and supported placements remain visible through the boundary
   in both traversal modes.
@@ -3414,3 +3422,118 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   precedence across atlas islands. Log texture residency, mip changes, linear radiance jumps
   and fallback duration with a fully resident control.
 - Related: std.prism.gi.156, std.prism.gi.007, std.prism.gi.159
+
+### std.prism.gi.161 — Refit the software ray hierarchy for sparse placement changes
+
+- Tags: #optim #gpu #rendering #3d
+- Evidence: RayScene.place skips stable revisions but scans world slots after a revision. One
+  changed primitive placement can rebuild the entire top-level BVH and reorder every record.
+- Next: Accept generation-checked dirty placements from the host. Separate transforms, masks,
+  materials and topology. Map leaves to stable records, refit dirty ancestors and coalesce writes.
+  Compare against full builds on sparse worlds at 10k, 100k and 1M placements with camera only, one
+  rotation preserving bounds and 1/10/100% motion.
+- Done when: A single rigid edit on fixed topology avoids a full scan and upload. Compare hits,
+  coverage seeds, emitter IDs and irradiance slots after holes, handle reuse and rebuild. Record CPU
+  p95/p99, bytes and node visits to set the rebuild threshold.
+- Related: std.prism.gi.117, std.prism.gi.162
+
+### std.prism.gi.162 — Choose native TLAS updates by total frame cost
+
+- Tags: #optim #gpu #rendering #3d
+- Evidence: RayTracingScene.prepareFrame repacks ordered placements on revision changes.
+  RayTracingScenePass records a build. At 1M placements a full rewrite of both paths with four
+  entries per leaf models 183.1 MiB of logical inputs (112 + 64 bytes each plus 499,999 nodes of 32
+  bytes).
+- Next: Compare Vulkan builds with update-enabled structures on eligible stable layouts. Keep native
+  custom indices coherent with software lookup. Force count, active state, BLAS address and capacity
+  changes and validate rebuild decisions against Vulkan rules.
+- Done when: Replay the motion matrix in std.prism.gi.161. Publish packing, upload, build and
+  traversal times separately and combined, including p99 and peak memory. Require equivalent first
+  hits across switches and zero validation errors.
+- Related: std.prism.gi.015, std.prism.gi.161
+
+### std.prism.gi.163 — Bound acceleration scratch and static BLAS memory
+
+- Tags: #optim #memory #gpu #rendering #3d
+- Evidence: The Vulkan structures retain scratch per allocation. Primitive builds also stage
+  positions and triangle indices.
+- Next: Compare thousands of small BLAS with spatial groups of matching opacity. Measure static
+  compaction separately from scratch pooling. Recycle aligned regions only after GPU completion and
+  keep simultaneous builds disjoint.
+- Done when: Account for input, scratch, compacted and retired bytes through an eviction burst.
+  In-flight TLAS references stay valid after relocation and cancellation. Report build and trace
+  cost under a fixed host memory ceiling.
+- Related: std.prism.gi.162, std.prism.streaming.097
+
+### std.prism.gi.164 — Prevent a delayed proxy from blocking ready ray geometry
+
+- Tags: #optim #gpu #rendering #3d
+- Evidence: The proxy build loop stops at the first incomplete transfer or refused budget sample.
+- Next: Delay one large cell ahead of small independent ready jobs. Compare FIFO with bounded
+  lookahead and age-based priority, preserving per-primitive generation ordering.
+- Done when: Ready jobs progress within the configured budget while the head waits. Report oldest
+  age, p95 publish delay and GPU time. Cancel, replace and fail submissions without stale or partial
+  publication.
+- Related: std.prism.streaming.097, std.prism.streaming.098
+
+### std.prism.gi.165 — Give the host a deadline for acceleration cache restoration
+
+- Tags: #optim #gpu #rendering #3d
+- Evidence: prepareTracedStructures can wait 20 ms for readiness before waiting for recording. The
+  geometry key also includes source transforms.
+- Next: Compare zero-wait, frame deadline and deterministic fixed-step modes at 60 and 120 Hz. Trace
+  cache misses for transform-only edits, reordered primitives, coverage and driver changes. Measure
+  whether separate BLAS reuse pays for address remapping.
+- Done when: No restore join blocks a zero-wait interactive frame. Record time to first software and
+  native image cold and warm. Reject incompatible caches and verify stable hits through handoff and
+  device recreation.
+- Related: std.prism.gi.015, std.prism.gi.162
+
+### std.prism.gi.166 — Select a traced pose per effect for deforming meshes
+
+- Tags: #feature #gpu #rendering #3d
+- Evidence: Rigid rays omit deforming placements while other rays can see their rest pose.
+- Next: Compare exclusion, rest pose and budgeted dynamic BLAS on a skinned character, morph target
+  and wind-driven foliage. Move each off screen past a reflector, blocker and persistent probe.
+  Expose pose age and policy to the host.
+- Done when: Measure silhouette mismatch, missing shadow pixels, ghost duration and update cost
+  against current-pose triangles. Enforce the budget and invalidate affected histories on policy
+  changes.
+- Related: std.prism.gi.133, std.prism.gi.162
+
+### std.prism.gi.167 — Bound ray proxy error at contacts and cell transitions
+
+- Tags: #test #validate #gpu #rendering #3d
+- Evidence: RayScene scales proxy error by placement scale and the tracer guards nearby candidates.
+- Next: Compare full triangles and proxies on thin walls, grazing contacts, mirrored and nonuniform
+  scales, HLOD fades and origin shifts. Vary probe spacing independently of reflection roughness.
+- Done when: Set per-effect error limits from leak pixels, missed contacts and linear radiance
+  discontinuity before and after publication. Verify both traversals with identical rays and log the
+  triangle cost of tighter limits.
+- Related: std.prism.gi.133, std.prism.gi.159
+
+### std.prism.gi.168 — Keep coverage and glass semantics while trace variants compile
+
+- Tags: #optim #gpu #rendering #3d
+- Evidence: TraceVariants.find can return a narrower pipeline after wider candidates fail,
+  temporarily treating panes as solid.
+- Next: Delay compilation when inserting a cutout hedge and then layered glass. Exercise each
+  available pipeline subset per traversal. Compare an always-ready general shader with postponing
+  publication until a compatible pipeline exists.
+- Done when: Cold and warm runs agree on coverage, transmitted light and blocker IDs. Count degraded
+  frames and verify history recovery on compile failure and retry. Record startup and steady-state
+  cost.
+- Related: std.prism.gi.015, std.prism.gi.146
+
+### std.prism.gi.169 — Profile software traversal stacks and ray coherence
+
+- Tags: #optim #gpu #rendering #3d
+- Evidence: The binary builder uses twelve SAH bins on the longest axis. Two 40-entry u32 stacks
+  represent 320 source bytes without establishing actual spill traffic.
+- Next: Capture compiler and GPU counters for coherent shadows, diffuse probes and glossy
+  reflections. Compare compact four-way nodes, direction sorting and specialization independently on
+  Intel, AMD and NVIDIA where available.
+- Done when: Report visits, triangles, alpha rejects, occupancy, spills and end-to-end p50/p95/p99
+  including build and sort. Repeat three warmed runs of 600 frames, isolate cold starts and retain
+  only gains above run variance with matching hits.
+- Related: std.prism.gi.005, std.prism.gi.015, std.prism.gi.161

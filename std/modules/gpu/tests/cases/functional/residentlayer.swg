@@ -230,3 +230,159 @@ internal func verifyResidentLayerDevice(device: IDevice) fail
     defer CpuDevice.close(device)
     expect verifyResidentLayerDevice(device)
 }
+
+struct RangePaint
+{
+    target, first, second: u32
+}
+
+struct RangeRead
+{
+    source, at: u32
+    result:     Canvas.Elements!{u32}
+}
+
+#[Swag.Shader.Compute]
+func paintLayerRange(args: RangePaint)
+{
+    let image = Swag.Shader.image2DArray(0, 3, args.target, .Rgba8)
+    Swag.Shader.store(image, [0, 0, 0], [cast(f32, args.first) / 255.0, 0.0, 0.0, 1.0])
+    Swag.Shader.store(image, [0, 0, 1], [cast(f32, args.second) / 255.0, 0.0, 0.0, 1.0])
+}
+
+#[Swag.Shader.Compute]
+func readLayerRange(args: RangeRead)
+{
+    let image = Swag.Shader.image2DArray(0, 3, args.source, .Rgba8)
+    let first = Swag.Shader.load(image, [0, 0, 0])
+    let second = Swag.Shader.load(image, [0, 0, 1])
+    args.result[args.at] = cast(u32, first.x * 255.0 + 0.5)
+    args.result[args.at + 1] = cast(u32, second.x * 255.0 + 0.5)
+}
+
+func verifyRangeHazards(device: IDevice) fail
+{
+    let texture = try device.createTexture({width: 8, height: 6, format: .Rgba8, levels: 2, storage: true,
+                                            dimension: .Array2D, layers: 5}, [])
+    defer device.destroyTexture(texture)
+    var large: [8 * 6 * 4] u8
+    large[0] = 91
+    large[3] = 255
+    try device.writeTexture({texture, 0, layer: 1}, large)
+    var outside: [4 * 3 * 4] u8
+    outside[0] = 92
+    outside[3] = 255
+    try device.writeTexture({texture, 1, layer: 4}, outside)
+
+    let output = try device.createBuffer({size: 16, usage: .Storage | .CopySource}, [])
+    defer device.destroyBuffer(output)
+    let entry = try device.createBufferDescriptor(output, 0, 16)
+    defer device.destroyDescriptor(entry)
+    let storage = try Canvas.Elements!{u32}.fromDescriptor(entry)
+
+    var trace: ComputeCommandTrace
+    var batch: ResidentCompute
+    try batch.open(device, trace: ref trace)
+    defer expect batch.close()
+    let first = try batch.bindLayerRange(texture, 1, 0, 2)
+    let second = try batch.bindLayerRange(texture, 1, 2, 2)
+    let overlap = try batch.bindLayerRange(texture, 1, 1, 2)
+    let sameRange = try batch.bindLayerRange(texture, 1, 1, 2)
+    Swag.require(overlap.index() != sameRange.index())
+
+    try batch.dispatch(paintLayerRange, RangePaint{first.index(), 11, 22}, [first.write()], 1)
+    try batch.dispatch(paintLayerRange, RangePaint{second.index(), 33, 44}, [second.write()], 1)
+    try batch.dispatch(readLayerRange, RangeRead{overlap.index(), 0, storage}, [overlap.read(), ComputeAccess.write(output)], 1)
+    try batch.dispatch(paintLayerRange, RangePaint{overlap.index(), 55, 66}, [overlap.write()], 1)
+    try batch.dispatch(paintLayerRange, RangePaint{sameRange.index(), 77, 88}, [sameRange.write()], 1)
+    try batch.dispatch(readLayerRange, RangeRead{first.index(), 2, storage}, [first.read(), ComputeAccess.write(output)], 1)
+    var observed: [4] u32
+    try batch.observeBuffer(output, 0, Slice.asMutableBytes(observed))
+    Swag.require(observed == [22, 33, 11, 77])
+    Swag.require(trace.dispatches == 6 and trace.copies == 1 and trace.submissions == 1 and trace.waits == 1)
+
+    let layers = [0_u32, 2, 0, 2, 1, 1, 1]
+    let beforeStates = [ResourceState.ShaderRead, .ShaderRead, .ShaderWrite, .ShaderWrite, .ShaderRead, .ShaderWrite, .ShaderWrite]
+    let afterStates = [ResourceState.ShaderWrite, .ShaderWrite, .ShaderRead, .ShaderRead, .ShaderWrite, .ShaderWrite, .ShaderRead]
+    var count: u32
+    for op in trace.transitions where op.change.resource == .Texture
+    {
+        Swag.require(count < layers.count and op.change.texture == texture and op.change.level == 1 and op.change.levelCount == 1)
+        Swag.require(op.change.face == layers[count] and op.change.faceCount == 2)
+        Swag.require(op.change.before == beforeStates[count] and op.change.after == afterStates[count])
+        count += 1
+    }
+    Swag.require(count == layers.count)
+    try requireLayerTexel(device, {texture, 0, layer: 1}, [91, 0, 0, 255])
+    try requireLayerTexel(device, {texture, 1, layer: 2}, [88, 0, 0, 255])
+    try requireLayerTexel(device, {texture, 1, layer: 3}, [44, 0, 0, 255])
+    try requireLayerTexel(device, {texture, 1, layer: 4}, [92, 0, 0, 255])
+}
+
+func verifyRangePromotion(device: IDevice) fail
+{
+    let texture = try device.createTexture({width: 8, height: 8, format: .Rgba8, levels: 2, storage: true,
+                                            dimension: .Array2D, layers: 5}, [])
+    defer device.destroyTexture(texture)
+    var trace: ComputeCommandTrace
+    var batch: ResidentCompute
+    try batch.open(device, trace: ref trace)
+    defer expect batch.close()
+    let first = try batch.bindLayerRange(texture, 1, 0, 2)
+    let second = try batch.bindLayerRange(texture, 1, 2, 2)
+    let third = try batch.bindLayerRange(texture, 1, 3, 2)
+    try batch.dispatch(paintLayerRange, RangePaint{first.index(), 11, 22}, [first.write()], 1)
+    try batch.dispatch(paintLayerRange, RangePaint{third.index(), 44, 55}, [first.read(), second.read(), third.write()], 1)
+    try batch.dispatch(paintLayerRange, RangePaint{third.index(), 66, 77}, [third.write()], 1)
+    let ticket = try batch.submit()
+    Swag.require(ticket.isValid() and trace.submissions == 1 and trace.waits == 0 and trace.copies == 0)
+    try batch.wait()
+    Swag.require(trace.transitions.count == 5)
+    let transitions = trace.transitions
+    let beforeStates = [ResourceState.ShaderRead, .ShaderWrite, .ShaderRead, .ShaderWrite, .ShaderWrite]
+    let afterStates = [ResourceState.ShaderWrite, .ShaderRead, .ShaderWrite, .ShaderWrite, .ShaderRead]
+    for op, i in transitions
+    {
+        Swag.require(op.change.texture == texture and op.change.level == 1 and op.change.levelCount == 1)
+        Swag.require(op.change.face == 0 and op.change.faceCount == (i < 2 ? 2 : 0))
+        Swag.require(op.change.before == beforeStates[i] and op.change.after == afterStates[i])
+    }
+    Swag.require(transitions[1].commandIndex < transitions[2].commandIndex)
+    try requireLayerTexel(device, {texture, 1, layer: 0}, [11, 0, 0, 255])
+    try requireLayerTexel(device, {texture, 1, layer: 1}, [22, 0, 0, 255])
+    try requireLayerTexel(device, {texture, 1, layer: 3}, [66, 0, 0, 255])
+    try requireLayerTexel(device, {texture, 1, layer: 4}, [77, 0, 0, 255])
+}
+
+internal func verifyResidentLayerRangeDevice(device: IDevice) fail
+{
+    try verifyRangeHazards(device)
+    try verifyRangePromotion(device)
+    let texture = try device.createTexture({width: 4, height: 4, format: .Rgba8, levels: 2, storage: true,
+                                            dimension: .Array2D, layers: 4}, [])
+    defer device.destroyTexture(texture)
+    var batch: ResidentCompute
+    try batch.open(device)
+    defer expect batch.close()
+    requireError(try batch.bindLayerRange(texture, 2, 0, 2), Errors.BadParameterError)
+    requireError(try batch.bindLayerRange(texture, 1, 0, 0), Errors.BadParameterError)
+    requireError(try batch.bindLayerRange(texture, 1, 2, 3), Errors.BadParameterError)
+    requireError(try batch.bindLayerRange(texture, 1, 2, Swag.U32.Max), Errors.BadParameterError)
+    let range = try batch.bindLayerRange(texture, 1, 2, 2)
+    let push = RangePaint{range.index(), 11, 22}
+    requireError(try batch.dispatch(paintLayerRange, push, [range.read()], 1), Errors.BadParameterError)
+    Swag.require(batch.commands.isEmpty())
+    try batch.dispatch(paintLayerRange, push, [range.write()], 1)
+    let ticket = try batch.submit()
+    Swag.require(ticket.isValid())
+    requireError(try batch.bindLayerRange(texture, 1, 0, 2), Errors.BadParameterError)
+    try batch.wait()
+    discard try batch.bindLayerRange(texture, 1, 0, 2)
+}
+
+#test
+{
+    let device = expect CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(device)
+    expect verifyResidentLayerRangeDevice(device)
+}

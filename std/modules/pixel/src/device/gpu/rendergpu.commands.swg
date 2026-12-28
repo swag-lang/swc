@@ -48,6 +48,7 @@ struct GpuPaintRecording
     blend:           BlendingMode
     mask:            Gpu.ColorWriteMask
     passOpen:        bool
+    pendingColorTarget: Gpu.TextureHandle
     simple:          bool
     scissor:         Gpu.PassRegion
     glyph:           GpuGlyphState
@@ -105,7 +106,7 @@ impl GpuPaintRecording
         .switchSurface(image)
         .maskWriting = true
         .setMaskMode(mode)
-        .list.barrier(Gpu.Barrier.ofTexture(image.handle, .ShaderRead, .ColorTarget))
+        .prepareColorTarget()
         .list.beginTexturePass({texture: image.handle}, {})
         .passOpen = true
     }
@@ -188,12 +189,36 @@ impl GpuPaintRecording
             return
         }
 
-        .list.barrier(Gpu.Barrier.ofTexture(.surface.handle, .ShaderRead, .ColorTarget))
+        .prepareColorTarget()
         .list.resumeTexturePass({texture: .surface.handle})
         .passOpen = true
     }
 
-    mtd finishPass()
+    private mtd prepareColorTarget()
+    {
+        let target = .surface.handle
+        if .pendingColorTarget == target
+        {
+            // The previous pass wrote this texture. Keep its layout and order the color writes.
+            .list.barrier(Gpu.Barrier.ofTexture(target, .ColorTarget, .ColorTarget))
+            .pendingColorTarget = {}
+            return
+        }
+
+        .publishColorTarget()
+        .list.barrier(Gpu.Barrier.ofTexture(target, .ShaderRead, .ColorTarget))
+    }
+
+    private mtd publishColorTarget()
+    {
+        if .pendingColorTarget.isValid()
+        {
+            .list.barrier(Gpu.Barrier.ofTexture(.pendingColorTarget, .ColorTarget, .ShaderRead))
+            .pendingColorTarget = {}
+        }
+    }
+
+    private mtd endColorPass()
     {
         if not .passOpen
         {
@@ -201,16 +226,22 @@ impl GpuPaintRecording
         }
 
         .list.endPass()
-        .list.barrier(Gpu.Barrier.ofTexture(.surface.handle, .ColorTarget, .ShaderRead))
-        .passOpen        = false
-        .scissorSet      = false
-        .bound           = {}
-        .zeroStrokeAlpha = {}
+        .pendingColorTarget = .surface.handle
+        .passOpen           = false
+        .scissorSet         = false
+        .bound              = {}
+        .zeroStrokeAlpha    = {}
+    }
+
+    mtd finishPass()
+    {
+        .endColorPass()
+        .publishColorTarget()
     }
 
     mtd switchSurface(surface: GpuTexture)
     {
-        .finishPass()
+        .endColorPass()
         .surface = surface
     }
 
@@ -252,8 +283,8 @@ impl GpuPaintRecording
 
         if .mask == .All and not .clipOn
         {
-            .finishPass()
-            .list.barrier(Gpu.Barrier.ofTexture(.surface.handle, .ShaderRead, .ColorTarget))
+            .endColorPass()
+            .prepareColorTarget()
             .list.beginTexturePass({texture: .surface.handle}, color.toVector4())
             .passOpen = true
             return

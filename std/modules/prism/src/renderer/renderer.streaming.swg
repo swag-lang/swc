@@ -206,7 +206,7 @@ internal impl Renderer
                not request.settings.neutralLighting and
                request.settings.shadows.enabled and
                not request.settings.shadows.virtual.enabled and
-               not request.settings.solarSky.enabled and
+               not renderer.frameSun().live and
                world.lightCount() == 1
             {
                 for ref light in world.lights.records where light.live

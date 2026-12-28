@@ -40,6 +40,7 @@ internal struct RenderLight
     extentY:         f32         // Tube radius, half rectangle height, disk radius, or cosine of the sun's angular radius.
     twoSided:        bool        // Whether a rectangle or disk emits from both faces.
     live:            bool        // Whether the slot holds a light.
+    fromPanorama:    bool        // A separate source, never the replacement of an authored sun.
     scatteringScale: f32 = 1
     indirectScale:   f32 = 1
     bakedShadowKey:  u32

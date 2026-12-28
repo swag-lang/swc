@@ -205,12 +205,17 @@ impl SolarSky
     }
 }
 
-// Replaces the first live directional light in slot order, or appends the sun after all slots.
-// Both raster and traced lighting use this rule and preserve every other authored light.
+// A procedural sun replaces the first live directional light when available.
+// A panorama contributes its own light after all authored slots, in raster and traced lighting.
 func solarLightSlot(lights: [..] const RenderLight, sun: RenderLight)->u64
 {
     if sun.live
     {
+        if sun.fromPanorama
+        {
+            return lights.count
+        }
+
         for light, slot in lights where light.live and light.kind == .Directional
         {
             return slot

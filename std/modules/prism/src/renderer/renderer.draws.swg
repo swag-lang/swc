@@ -215,7 +215,7 @@ internal impl Renderer
         if not pickOnly
         {
             // Coverage and the set of light integrals select the forward pipelines.
-            let hasSun          = .settings.solarSky.enabled and not .settings.neutralLighting and .solarSun.live
+            let hasSun          = .frameSun().live
             var punctualOnly    = .settings.environmentIntensity == 0 and not hasSun
             var pointLightsOnly = .lighting and
                                   not .settings.neutralLighting and

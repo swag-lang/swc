@@ -432,9 +432,12 @@ struct RayScene
     // Placement and emissive tables are reusable across views of the same world.
     preparedPlacement:  u64     // Placement revision the instance and light tables hold; zero to build them again.
     preparedOffsets:    bool
+    preparedWorld:      u64     // Lifetime of the world whose placement order the hierarchy covers.
+    preparedInstances:  u64     // Revision of its live instance set.
+    placementBuildCost: f64     // Surface-area cost of the last full top-level build.
     unwrittenLights:    bool     // Whether the light tables wait to be copied to the GPU.
     unwrittenInstances: bool     // Whether the instance tables wait to be copied to the GPU.
-    unwrittenHierarchy: bool     // Whether the top-level BVH waits to be copied to the GPU.
+    hierarchyDirty:     DirtyRecords     // Top-level BVH nodes the GPU does not hold yet.
     tlasNodes:          Array!{Gpu.BvhNode}
     instances:          Array!{TracedInstance}
     instanceBoxes:      Array!{Bounds}
@@ -601,9 +604,12 @@ impl RayScene
         .tlasNodeArray.release(device)
         .tlasNodes.clear()
         .preparedPlacement  = 0
+        .preparedWorld      = 0
+        .preparedInstances  = 0
+        .placementBuildCost = 0
         .unwrittenLights    = false
         .unwrittenInstances = false
-        .unwrittenHierarchy = false
+        .hierarchyDirty = {}
         .instanceBoxes.clear()
         .instances.clear()
         .placementHashKnown = false
@@ -949,6 +955,68 @@ internal impl RayScene
         return .placementHash
     }
 
+    private const MinRefitPlacements = 64_u64
+    private const RefitCostLimit = 1.4_f64
+
+    // Children follow parents in the BVH. Refit leaves in place, then take the new union at each
+    // parent. Use the surface areas to estimate how much the fixed partition costs to traverse.
+    private mtd refitPlacementHierarchy()->f64
+    {
+        var cost = 0.0_f64
+        for index in reversed(.tlasNodes.count)
+        {
+            let node = ref .tlasNodes[index]
+            var bounds: Bounds
+            if node.count
+            {
+                for item in node.first until node.first + node.count
+                {
+                    bounds.add(.instanceBoxes[.instanceOrder[item]])
+                }
+            }
+            else
+            {
+                let left  = ref .tlasNodes[node.first]
+                let right = ref .tlasNodes[node.first + 1]
+                bounds.add(Bounds{min: left.lo, max: left.hi})
+                bounds.add(Bounds{min: right.lo, max: right.hi})
+            }
+
+            let lo = bounds.isEmpty() ? Vector3{1, 1, 1} : bounds.min
+            let hi = bounds.isEmpty() ? Vector3{-1, -1, -1} : bounds.max
+            if not Memory.bytesEqual(ref node.lo, ref lo) or not Memory.bytesEqual(ref node.hi, ref hi)
+            {
+                node.lo = lo
+                node.hi = hi
+                .hierarchyDirty.mark(index)
+            }
+
+            cost += cast(f64, Gpu.boxArea(bounds)) * Math.max(node.count, 1)
+        }
+
+        return cost
+    }
+
+    private mtd updatePlacementHierarchy(allowRefit: bool)
+    {
+        if allowRefit and .refitPlacementHierarchy() <= .placementBuildCost * RefitCostLimit
+        {
+            return
+        }
+
+        .tlasNodes.clear()
+        discard Gpu.buildBvh(.instanceBoxes.toSlice(), 0, ref .tlasNodes, ref .instanceOrder)
+        .hierarchyDirty.markAll()
+        .placementBuildCost = 0
+        if .instances.count >= MinRefitPlacements
+        {
+            for node in .tlasNodes
+            {
+                .placementBuildCost += cast(f64, Gpu.boxArea({min: node.lo, max: node.hi})) * Math.max(node.count, 1)
+            }
+        }
+    }
+
     // Builds the view-independent ray instances and emissive lights of `world` when their inputs
     // changed since the last build, on the CPU alone; [[RayScene.writePlacements]] copies them to
     // the GPU. A frame builds them while the passes of the frame before record, which read none of
@@ -968,6 +1036,14 @@ internal impl RayScene
             .relight()
             return
         }
+
+        // A sparse edit to the current world can keep the topology. A new world, a change to
+        // its live set or too many changed bounds take the full build path.
+        var allowRefit = .preparedPlacement != 0 and not .tlasNodes.isEmpty() and .offsets == .preparedOffsets and
+                         .preparedWorld == world.lifetime and .preparedInstances == world.instancesRevision and
+                         .instances.count >= MinRefitPlacements and .placementBuildCost > 0 and Math.isFinite(.placementBuildCost)
+        let refitBudget = .instances.count / 16
+        var movedBoxes = 0_u64
 
         // Publish only once all tables are built.
         .preparedPlacement = 0
@@ -1071,6 +1147,7 @@ internal impl RayScene
                     .instances.add(instance)
                     .instanceBoxes.add(box)
                     rebuild = true
+                    allowRefit = false
                 }
                 else
                 {
@@ -1080,10 +1157,15 @@ internal impl RayScene
                         changed = true
                     }
 
-                    if rebuild or not Memory.bytesEqual(ref .instanceBoxes[count], ref box)
+                    if (rebuild and not allowRefit) or not Memory.bytesEqual(ref .instanceBoxes[count], ref box)
                     {
                         .instanceBoxes[count] = box
                         rebuild = true
+                        if allowRefit
+                        {
+                            movedBoxes += 1
+                            allowRefit = movedBoxes <= refitBudget
+                        }
                     }
                 }
 
@@ -1098,9 +1180,7 @@ internal impl RayScene
             {
                 .instances.resize(count)
                 .instanceBoxes.resize(count)
-                .tlasNodes.clear()
-                discard Gpu.buildBvh(.instanceBoxes.toSlice(), 0, ref .tlasNodes, ref .instanceOrder)
-                .unwrittenHierarchy = true
+                .updatePlacementHierarchy(allowRefit and count == .instanceOrder.count)
             }
 
             .ordered.clear()
@@ -1164,6 +1244,8 @@ internal impl RayScene
         }
 
         .unwrittenLights   = true
+        .preparedWorld     = world.lifetime
+        .preparedInstances = world.instancesRevision
         .preparedPlacement = revision
         .preparedOffsets   = .offsets
     }
@@ -1712,13 +1794,10 @@ private impl RayScene
         {
             .preparedPlacement = 0
             .tlasNodes.clear()
+            .hierarchyDirty.markAll()
         }
 
-        if .unwrittenHierarchy
-        {
-            try .tlasNodeArray.write(device, elementsOf(.tlasNodes.toSlice()))
-            .unwrittenHierarchy = false
-        }
+        try .hierarchyDirty.write(device, ref .tlasNodeArray, elementsOf(.tlasNodes.toSlice()), #sizeof(Gpu.BvhNode) / #sizeof(Vector4))
 
         if .unwrittenInstances
         {

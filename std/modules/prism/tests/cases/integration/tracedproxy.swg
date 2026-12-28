@@ -251,3 +251,50 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
     Swag.require(acne > 10, "a coarse proxy without an offset does not darken the ground: the test shows nothing")
     Swag.require(remained * 4 < acne, "the traced rays see the coarse proxy in place of the ground it stands for")
 }
+
+// A refit keeps the device buffer and updates the changed nodes in place. Read every node back
+// to catch incorrect offsets or a missed ancestor when several refits reuse the same storage.
+#[Swag.TestTag("integration.renderer.vulkan.rayrefit")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        reportSkippedCase()
+        return
+    }
+
+    let scene = screenCube()
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let settings = RenderSettings{globalIllumination: {enabled: true}}
+    expect renderer.upload(ref scene, [settings])
+    var world: RenderWorld
+    world.extract(ref scene)
+    let moved = world.instanceOf(0)
+    for i in 1 until 128
+    {
+        discard world.add(0, Matrix4x4.createTranslation({cast(f32, i % 16) * 2, cast(f32, i / 16) * 2, 0}))
+    }
+
+    var camera: OrbitCamera
+    camera.target = {1000, 1000, 1000}
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {})
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    let rays = ref renderer.rayScene
+    let buffer = rays.tlasNodeArray.buffer
+    let buildCost = rays.placementBuildCost
+    Swag.require(buffer.isValid() and buildCost > 0)
+    for x in [-1.0_f32, -2, 0]
+    {
+        world.setTransform(moved, Matrix4x4.createTranslation({x, 0, 0}))
+        expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+        Swag.require(rays.tlasNodeArray.buffer.id == buffer.id and rays.placementBuildCost == buildCost)
+        let size = rays.tlasNodes.count * #sizeof(Gpu.BvhNode)
+        let uploaded = readFloats(gpu, buffer, 0, size / #sizeof(f32))
+        Swag.require(Memory.compare(uploaded.toSlice().buffer, rays.tlasNodes.toSlice().buffer, size) == 0)
+    }
+}

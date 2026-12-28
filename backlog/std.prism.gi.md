@@ -3440,15 +3440,16 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Tags: #optim #gpu #rendering #3d
 - Evidence: RayScene.place skips stable revisions but scans world slots after a revision. One
   changed primitive placement can rebuild the entire top-level BVH and reorder every record.
-- Progress: An instance edit that leaves all placement boxes byte-identical preserves the software
-  hierarchy and leaf order. Instance records still reach the GPU, while an actual bounds or count
-  change rebuilds and uploads the hierarchy. In a Release fixture rotating one symmetric cube among
-  1,000,000 placements, median CPU placement preparation fell from 498 to 89 ms and p95 from
-  614 to 112 ms. The avoided hierarchy upload was 17.5 MiB. The placement scan still runs.
-- Next: Accept generation-checked dirty placements from the host. Separate transforms, masks,
-  materials and topology. Map leaves to stable records, refit dirty ancestors and coalesce writes.
-  Compare against full builds on sparse worlds at 10k, 100k and 1M placements with camera only, one
-  rotation preserving bounds and 1/10/100% motion.
+- Progress: Byte-identical placement bounds preserve the software hierarchy and leaf order.
+  Rotating one symmetric cube among 1,000,000 placements reduced median CPU placement preparation
+  from 498 to 89 ms and p95 from 614 to 112 ms in Release, avoiding 17.5 MiB of hierarchy uploads.
+- Progress: With the same live set, changing at most one sixteenth of the boxes can refit the
+  hierarchy and upload only changed nodes. A refit whose surface-area cost rises more than 40%
+  above its last full build triggers a rebuild. A fixture translating one cube among 1,000,000
+  placements measured 477 to 92 ms median and 623 to 125 ms p95, and at most 640 bytes of node
+  updates. A Vulkan regression compares the complete uploaded hierarchy after several refits.
+- Next: Use generation-checked dirty placements to avoid the full scan, refit only their ancestors
+  and coalesce changed instance rows. Compare 1%, 10% and 100% motion and measure traversal cost.
 - Done when: A single rigid edit on fixed topology avoids a full scan and upload. Compare hits,
   coverage seeds, emitter IDs and irradiance slots after holes, handle reuse and rebuild. Record CPU
   p95/p99, bytes and node visits to set the rebuild threshold.

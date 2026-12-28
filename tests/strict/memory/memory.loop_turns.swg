@@ -97,7 +97,7 @@ func leavesEarly(count: u32)->u32
 func tilesEach(count: u64)->u32
 {
     var result: u32
-    for count
+    for _ in count
     {
         var own: [64] u32
         let inner = Swag.tilesOf(own, 16, 4, 4)

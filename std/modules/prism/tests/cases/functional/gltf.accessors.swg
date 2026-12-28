@@ -42,7 +42,7 @@ func accessorBuffer()->Array!{u8}
         appendF32(ref result, corner.z)
     }
 
-    for 3
+    for _ in 3
     {
         appendF32(ref result, 0)
         appendF32(ref result, 0)

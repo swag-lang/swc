@@ -806,7 +806,7 @@ impl Swag.IAllocator for SelectedAllocator
 {
     // Inline, then on the heap, then a growth from the heap to the heap.
     var value = String.from("0123456789")
-    for 4
+    for _ in 4
     {
         let before   = String.from(value.toString())
         let expected = String.join(before.toString(), before.toString())
@@ -842,7 +842,7 @@ impl Swag.IAllocator for SelectedAllocator
 #test
 {
     var value = String.from("0123456789")
-    for 4
+    for _ in 4
     {
         let before   = String.from(value.toString())
         let expected = String.join(before.toString(), before.toString(), "-", before.toString()[1 until 4])

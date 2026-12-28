@@ -980,7 +980,7 @@ impl HtmlPainter
 
         let count = cast(u64, Math.floor(item.width / step))
         var text: String
-        for count
+        for _ in count
         {
             text += glyph
         }

@@ -995,7 +995,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var rng = 0xADB361CB_u32
-    for 4096
+    for _ in 4096
     {
         var coefficients: [64] s16
         for row in 4

@@ -61,7 +61,7 @@ using Core, Pixel
     let destination = Path.combine(directory, "destination.html")
     expect File.writeAllText(start, "<a href='destination.html#late-target'>Continue</a>")
     var source = String.from("<style>div:target { background-color: #faf3e8; scroll-margin-top: 16px }</style><!--")
-    for 64 * 1024
+    for _ in 64 * 1024
     {
         source += " "
     }

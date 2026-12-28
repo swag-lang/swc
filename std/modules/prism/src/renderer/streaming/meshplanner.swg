@@ -421,7 +421,7 @@ impl Renderer
             let count = meshes.active.items.count
             if count
             {
-                for Math.min(count, 64_u64)
+                for _ in Math.min(count, 64_u64)
                 {
                     if clock.elapsedMicroseconds() >= 1250
                     {

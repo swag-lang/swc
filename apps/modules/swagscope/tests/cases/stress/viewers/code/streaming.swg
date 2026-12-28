@@ -38,7 +38,7 @@ using Core, Pixel, Gui, Viewers
         view.editor.setScrollPosition(Math.Point{0, forward ? end - viewport.height * 8 : start + viewport.height * 8})
         view.pendingSeek = false
         let previousStart = view.residentStart
-        for 20 where not view.pendingSeek
+        for _ in 20 where not view.pendingSeek
         {
             view.editor.setScrollPosition(Math.Point{0, view.editor.scrollPosition().y + viewport.height * (forward ? 0.25 : -0.25)})
         }
@@ -48,7 +48,7 @@ using Core, Pixel, Gui, Viewers
         Swag.require(view.editor.scrollPosition().y + viewport.height <= end - viewport.height * 3)
 
         // Continue without servicing the prefetch timer, through the previous resident edge.
-        for 28
+        for _ in 28
         {
             let residentBefore = view.residentStart
             view.editor.setScrollPosition(Math.Point{0, view.editor.scrollPosition().y + viewport.height * (forward ? 0.25 : -0.25)})

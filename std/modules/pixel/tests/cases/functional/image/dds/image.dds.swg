@@ -15,7 +15,7 @@ func ddsBc1Fixture(height: u32 = 4, hasAlpha = false)->ConcatBuffer
     ddsAddU32(ref result, ((height + 3) / 4) * 8)
     ddsAddU32(ref result, 0)
     ddsAddU32(ref result, 0)
-    for 11
+    for _ in 11
     {
         ddsAddU32(ref result, 0)
     }
@@ -23,13 +23,13 @@ func ddsBc1Fixture(height: u32 = 4, hasAlpha = false)->ConcatBuffer
     ddsAddU32(ref result, 32)
     ddsAddU32(ref result, hasAlpha ? 5_u32 : 4_u32)
     ddsAddU32(ref result, 0x31545844)
-    for 5
+    for _ in 5
     {
         ddsAddU32(ref result, 0)
     }
 
     ddsAddU32(ref result, 0x1000)
-    for 4
+    for _ in 4
     {
         ddsAddU32(ref result, 0)
     }
@@ -59,7 +59,7 @@ func ddsCompressedFixture(fourCc: u32, blocks: [..] const u8, hasAlpha = true)->
     ddsAddU32(ref result, cast(u32, blocks.count))
     ddsAddU32(ref result, 0)
     ddsAddU32(ref result, 0)
-    for 11
+    for _ in 11
     {
         ddsAddU32(ref result, 0)
     }
@@ -67,13 +67,13 @@ func ddsCompressedFixture(fourCc: u32, blocks: [..] const u8, hasAlpha = true)->
     ddsAddU32(ref result, 32)
     ddsAddU32(ref result, hasAlpha ? 5_u32 : 4_u32)
     ddsAddU32(ref result, fourCc)
-    for 5
+    for _ in 5
     {
         ddsAddU32(ref result, 0)
     }
 
     ddsAddU32(ref result, 0x1000)
-    for 4
+    for _ in 4
     {
         ddsAddU32(ref result, 0)
     }
@@ -93,7 +93,7 @@ func ddsDxgiBlockFixture(dxgiFormat: u32, blocks: [..] const u8, width: u32 = 4,
     ddsAddU32(ref result, cast(u32, blocks.count))
     ddsAddU32(ref result, 0)
     ddsAddU32(ref result, 0)
-    for 11
+    for _ in 11
     {
         ddsAddU32(ref result, 0)
     }
@@ -101,13 +101,13 @@ func ddsDxgiBlockFixture(dxgiFormat: u32, blocks: [..] const u8, width: u32 = 4,
     ddsAddU32(ref result, 32)
     ddsAddU32(ref result, 4)
     ddsAddU32(ref result, 0x30315844)     // DX10.
-    for 5
+    for _ in 5
     {
         ddsAddU32(ref result, 0)
     }
 
     ddsAddU32(ref result, 0x1000)
-    for 4
+    for _ in 4
     {
         ddsAddU32(ref result, 0)
     }
@@ -132,7 +132,7 @@ func ddsMaskedRgbaFixture(pixelFlags: u32, alpha: u8)->ConcatBuffer
     ddsAddU32(ref result, 4)     // Pitch.
     ddsAddU32(ref result, 0)     // Depth.
     ddsAddU32(ref result, 0)     // Mip count.
-    for 11
+    for _ in 11
     {
         ddsAddU32(ref result, 0)
     }
@@ -146,7 +146,7 @@ func ddsMaskedRgbaFixture(pixelFlags: u32, alpha: u8)->ConcatBuffer
     ddsAddU32(ref result, 0x00FF0000)
     ddsAddU32(ref result, 0xFF000000)
     ddsAddU32(ref result, 0x1000)     // Texture caps.
-    for 4
+    for _ in 4
     {
         ddsAddU32(ref result, 0)
     }
@@ -592,7 +592,7 @@ func ddsRoundtrip(source: Image)->Image
             encoded.addNative(cast(u8, x + y + 30))
         }
 
-        for Pitch - 3 * Width
+        for _ in Pitch - 3 * Width
         {
             encoded.addNative(173_u8)
         }

@@ -128,7 +128,7 @@ func day6A0()
             for y in y0 to y1
             {
                 var coord = x0 + (y * DAY6_GRID_SIZE32)
-                for writeCount
+                for _ in writeCount
                 {
                     lights.add(coord)
                     coord += 1
@@ -139,7 +139,7 @@ func day6A0()
             for y in y0 to y1
             {
                 var coord = x0 + (y * DAY6_GRID_SIZE32)
-                for writeCount
+                for _ in writeCount
                 {
                     lights.remove(coord)
                     coord += 1
@@ -150,7 +150,7 @@ func day6A0()
             for y in y0 to y1
             {
                 var coord = x0 + (y * DAY6_GRID_SIZE32)
-                for writeCount
+                for _ in writeCount
                 {
                     lights.toggle(coord)
                     coord += 1
@@ -184,7 +184,7 @@ func day6A1()
             for y in y0 to y1
             {
                 var scan = lightsBuf + (y * DAY6_GRID_SIZE) + x0
-                for writeCount
+                for _ in writeCount
                 {
                     scan[0] = true
                     scan    += 1
@@ -195,7 +195,7 @@ func day6A1()
             for y in y0 to y1
             {
                 var scan = lightsBuf + (y * DAY6_GRID_SIZE) + x0
-                for writeCount
+                for _ in writeCount
                 {
                     scan[0] = false
                     scan    += 1
@@ -206,7 +206,7 @@ func day6A1()
             for y in y0 to y1
             {
                 var scan = lightsBuf + (y * DAY6_GRID_SIZE) + x0
-                for writeCount
+                for _ in writeCount
                 {
                     scan[0] = not scan[0]
                     scan    += 1
@@ -245,7 +245,7 @@ func day6A2()
             for y in y0 to y1
             {
                 var coord = x0 + (y * DAY6_GRID_SIZE)
-                for writeCount
+                for _ in writeCount
                 {
                     lights.set(coord, true)
                     coord += 1
@@ -256,7 +256,7 @@ func day6A2()
             for y in y0 to y1
             {
                 var coord = x0 + (y * DAY6_GRID_SIZE)
-                for writeCount
+                for _ in writeCount
                 {
                     lights.set(coord, false)
                     coord += 1
@@ -267,7 +267,7 @@ func day6A2()
             for y in y0 to y1
             {
                 var coord = x0 + (y * DAY6_GRID_SIZE)
-                for writeCount
+                for _ in writeCount
                 {
                     lights.invert(coord)
                     coord += 1

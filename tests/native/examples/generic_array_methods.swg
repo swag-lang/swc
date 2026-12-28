@@ -309,7 +309,7 @@ impl DynArray
     Swag.require(arr.get(99) == 9801)
 
     // Pop half
-    for 50
+    for _ in 50
     {
         discard arr.pop()
     }

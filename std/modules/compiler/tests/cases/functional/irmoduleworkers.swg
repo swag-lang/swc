@@ -49,7 +49,7 @@ func buildLargeModule()->IrModule
         {
             b.begin(block)
             var total = b.op(block == left ? .Add : .Sub, .I64, sum, 1)
-            for 2 where i > 10 and i % 2 != 0
+            for _ in 2 where i > 10 and i % 2 != 0
             {
                 total = b.op(.Add, .I64, total, b.call(.Call, .I64, i - 1 - dice.below(10), [total, b.integer(.I64, 9)]))
             }

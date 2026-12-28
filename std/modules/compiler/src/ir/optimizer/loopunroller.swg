@@ -357,7 +357,7 @@ private impl LoopUnroller
         }
 
         var block = graph.loops[loop].header
-        for MaxDistance
+        for _ in MaxDistance
         {
             if block == 0
             {

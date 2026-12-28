@@ -93,7 +93,7 @@ impl Track
         durations.reserve(frames.count)
         for entry in .times
         {
-            for Math.min(cast(u64, entry.sampleCount), frames.count - durations.count)
+            for _ in Math.min(cast(u64, entry.sampleCount), frames.count - durations.count)
             {
                 durations.add(entry.sampleDelta)
             }

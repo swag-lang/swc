@@ -169,7 +169,7 @@ impl RefCountedRuntime
         var text         = "hello"
         let textRef: *const string = ref text
         var count:   u64 = 0
-        for deref textRef
+        for _ in deref textRef
         {
             count += 1
         }
@@ -198,7 +198,7 @@ impl RefCountedRuntime
         var value:     cstring  = cast(cstring, ref valueData[0])
         let valueRef:  *cstring = ref value
         var count:     u64      = 0
-        for deref valueRef
+        for _ in deref valueRef
         {
             count += 1
         }
@@ -230,7 +230,7 @@ impl RefCountedRuntime
         let slice            = cast([..] u8, flat)
         let sliceRef: *const ([..] u8) = ref slice
         var count:    u64    = 0
-        for deref sliceRef
+        for _ in deref sliceRef
         {
             count += 1
         }
@@ -257,7 +257,7 @@ impl RefCountedRuntime
         var value:    u32  = 7
         let valueRef: *u32 = ref value
         var count:    u32  = 0
-        for deref valueRef
+        for _ in deref valueRef
         {
             count += 1
         }
@@ -285,7 +285,7 @@ impl RefCountedRuntime
         var value:    s32  = 7
         let valueRef: *s32 = ref value
         var count:    s32  = 0
-        for deref valueRef
+        for _ in deref valueRef
         {
             count += 1
         }

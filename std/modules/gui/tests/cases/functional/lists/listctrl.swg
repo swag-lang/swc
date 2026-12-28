@@ -59,7 +59,7 @@ using Swag, Core
     for count in [0, 2, 30, 0]
     {
         list.clear()
-        for count
+        for _ in count
         {
             discard list.createLine("Folder")
         }

@@ -7,7 +7,7 @@ using Core
 {
     var json: String
     json.append("{\"asset\":{\"version\":\"2.0\"},\"nodes\":[{}")
-    for 16384
+    for _ in 16384
     {
         json.append(",{}")
     }

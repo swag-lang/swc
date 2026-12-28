@@ -902,7 +902,7 @@ private impl PartBuilder
 
                 var owner     = corner
                 var candidate = .latest[point]
-                for MaxSharingProbes
+                for _ in MaxSharingProbes
                 {
                     if not candidate
                     {

@@ -308,7 +308,7 @@ func foggySphere(gpu: IDevice, scene: *const Scene, volumes: u32)->f32 fail
     try renderer.upload(scene)
     var world: RenderWorld
     world.extract(scene)
-    for volumes
+    for _ in volumes
     {
         let place = Matrix4x4.createScale({2, 2, 2}).multiplied(Matrix4x4.createTranslation({0, 1.5, 0}))
         let added = world.addFogVolume(FogVolume{shape: .Sphere, density: 0.3, edge: 0.2}, place)

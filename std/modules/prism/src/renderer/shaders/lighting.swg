@@ -382,7 +382,7 @@ impl LitSurface
         var entry:       F32x3
 
         // Trace backwards to the cap, then refine the entry with the bent ray.
-        for 2
+        for _ in 2
         {
             let along = Swag.vecDot(pupil, ray)
             path  = Swag.sqrt(along * along + inside) - along

@@ -6,7 +6,7 @@ using Swag
 
 #test
 {
-    for 4
+    for _ in 4
     {
         var dirty: Array!{u32}
         dirty.resize(33 * 3)

@@ -247,7 +247,7 @@ impl LosslessFrame
 
                 set.downmix     = cast(u32, .downmixCodes.count)
                 set.downmixRows = rows
-                for rows * (columns + 1)
+                for _ in rows * (columns + 1)
                 {
                     if reader.overrun
                     {
@@ -572,7 +572,7 @@ impl LosslessFrame
         // The highest peaks are listed apart, so that no Rice code gets a long prefix.
         let placeBits = Math.bitWidth(set.segmentSamples) - 1
         Slice.clear(rest[until count])
-        for reader.read(placeBits)
+        for _ in reader.read(placeBits)
         {
             let place = reader.read(placeBits)
             if place < count
@@ -595,7 +595,7 @@ impl LosslessFrame
         for channel in set.channels
         {
             let samples = .channelSamples(set.first + channel)
-            for set.fixedOrder[channel]
+            for _ in set.fixedOrder[channel]
             {
                 for index in 1 until count
                 {
@@ -711,7 +711,7 @@ private func skipMapping(reader: *ExtensionReader, channels, maskBits: u32)
     }
 
     let coefficientBits = 6 + 2 * reader.read(3)
-    for reader.read(2) + 1
+    for _ in reader.read(2) + 1
     {
         let active   = Swag.countOnes(reader.read(channels))
         let speakers = reader.read(6) + 1

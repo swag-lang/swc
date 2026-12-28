@@ -85,13 +85,13 @@ func total(at, depth: s32)->s64
 {
     var text:        [16] u8
     var found, size: s64
-    for Words
+    for _ in Words
     {
         size += word(ref text[0])
         add(ref text[0])
     }
 
-    for Words * 8
+    for _ in Words * 8
     {
         discard word(ref text[0])
         found += find(ref text[0])

@@ -54,7 +54,7 @@ using Swag, Core
         var host: Testing.HeadlessHost
         host.setup(640, 240)
         let splitter = SplitterCtrl.create(ref host.root)
-        for 3
+        for _ in 3
         {
             let item = splitter.addPane(Wnd.create!{Wnd}(splitter), 100)
             item.preserveSize = preserve

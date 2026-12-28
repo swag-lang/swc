@@ -92,7 +92,7 @@ impl ChainMatchFinder
         var tail     = word
         var bestDistance: u64
         .indexedTo = at + 1
-        for Probes
+        for _ in Probes
         {
             if not distance or distance > Swag.U16.Max
             {

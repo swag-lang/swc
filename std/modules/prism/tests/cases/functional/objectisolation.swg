@@ -115,7 +115,7 @@ func roomScene()->Scene
 {
     var scene = roomScene()
     var influences: SkinInfluences
-    for 3
+    for _ in 3
     {
         influences.joints.add([0_u16, 1, 0, 0])
         influences.weights.add(Vector4{0.5, 0.5, 0, 0})

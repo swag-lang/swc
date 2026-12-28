@@ -65,7 +65,7 @@ func formatNumber(value: s32, format: u32)->String
     case 3, 4 where value > 0 and value <= 26 * 32:
         var result: String
         let letter = cast(u8, (value - 1) % 26) + (format == 3 ? 'A'_u8 : 'a'_u8)
-        for (value - 1) / 26 + 1
+        for _ in (value - 1) / 26 + 1
         {
             result.append(letter)
         }

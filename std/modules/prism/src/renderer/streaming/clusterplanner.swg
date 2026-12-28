@@ -72,7 +72,7 @@ impl Renderer
                 clock.start()
             }
 
-            for 32
+            for _ in 32
             {
                 if planner.drop == planner.order.count or clock.elapsedMicroseconds() >= 750
                 {

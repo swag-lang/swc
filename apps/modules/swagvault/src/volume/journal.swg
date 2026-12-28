@@ -98,7 +98,7 @@ impl JournalRecord
         }
 
         result.removed.reserve(removedCount)
-        for removedCount
+        for _ in removedCount
         {
             result.removed.add(try reader.readLittleEndian!{u64}())
         }
@@ -110,7 +110,7 @@ impl JournalRecord
         }
 
         result.upserted.reserve(upsertCount)
-        for upsertCount
+        for _ in upsertCount
         {
             let node = try Node.deserialize(ref reader, blockCount)
             result.upserted.add(#move node)
@@ -127,7 +127,7 @@ impl JournalRecord
             }
 
             result.metadata.reserve(metadataCount)
-            for metadataCount
+            for _ in metadataCount
             {
                 with var patch: NodeMetadataPatch
                 {

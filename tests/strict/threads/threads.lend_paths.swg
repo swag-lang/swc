@@ -155,7 +155,7 @@ func innerGroup() fail
 {
     var total = 0_u32
     var outer: Swag.TaskGroup
-    for 2
+    for _ in 2
     {
         var inner: Swag.TaskGroup
         inner.spawn(func|ref total|() { total += 1 })

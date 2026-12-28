@@ -1136,7 +1136,7 @@ impl Prism.IDevice for RecordingDevice
         .queryValues.resize(id)
         let queries = ref .queryValues[id - 1]
         queries.clear()
-        for count
+        for _ in count
         {
             queries.add(QueryReset)
         }

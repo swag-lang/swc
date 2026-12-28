@@ -773,7 +773,7 @@
             func count(value: const any)->u64
             {
             var total = 0_u64
-            for 100_000 { switch value { case First as found: total += found.value
+            for _ in 100_000 { switch value { case First as found: total += found.value
                 default: break } }
             return total
             }

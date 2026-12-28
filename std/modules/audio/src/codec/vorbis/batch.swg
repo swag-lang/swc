@@ -79,7 +79,7 @@ internal func decodeCompletePackets(decoder: *PacketDecoder, workers: [..] PageW
 
     var parts = Swag.lanesOf(used, 1, used.count)
     var jobs: Swag.TaskGroup
-    for used.count
+    for _ in used.count
     {
         let part = parts.take()
         jobs.spawn(func|part, body, packets|() => part[0].run(body, packets))

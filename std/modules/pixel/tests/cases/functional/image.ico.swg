@@ -113,7 +113,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     body.addNative(160_u8)
 
     // AND mask: 2 rows of 4 bytes, fully opaque
-    for 8
+    for _ in 8
     {
         body.addNative(0_u8)
     }
@@ -202,7 +202,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     body.addNative(0_u8)
 
     // XOR row 1 (top)
-    for 8
+    for _ in 8
     {
         body.addNative(0_u8)
     }
@@ -214,7 +214,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     body.addNative(0_u8)
 
     // AND row 1 (top)
-    for 4
+    for _ in 4
     {
         body.addNative(0_u8)
     }
@@ -364,7 +364,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     body.addNative(0_u8)
 
     // AND mask: 2 rows of 4 bytes, opaque
-    for 8
+    for _ in 8
     {
         body.addNative(0_u8)
     }
@@ -402,7 +402,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     body.addNative(0_u8)
 
     // AND mask: 1 row of 4 bytes
-    for 4
+    for _ in 4
     {
         body.addNative(0_u8)
     }
@@ -463,7 +463,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     cb.addNative(2_u8)
     cb.addNative(3_u8)
     cb.addNative(4_u8)     // XOR
-    for 4
+    for _ in 4
     {
         cb.addNative(0_u8)
     }     // AND
@@ -480,11 +480,11 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     cb.addNative(201_u8)
     cb.addNative(202_u8)
     cb.addNative(203_u8)
-    for 12
+    for _ in 12
     {
         cb.addNative(0_u8)
     }     // rest of XOR
-    for 8
+    for _ in 8
     {
         cb.addNative(0_u8)
     }     // AND
@@ -547,7 +547,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
 #test
 {
     var body: ConcatBuffer
-    for 24
+    for _ in 24
     {
         body.addNative(0_u8)
     }     // 16 XOR + 8 AND
@@ -567,7 +567,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
 #test
 {
     var body: ConcatBuffer
-    for 8
+    for _ in 8
     {
         body.addNative(0_u8)
     }     // 1x1 32-bit XOR and AND masks.
@@ -584,7 +584,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
 #test
 {
     var body: ConcatBuffer
-    for 8
+    for _ in 8
     {
         body.addNative(0_u8)
     }     // 1x1 32-bit XOR and AND masks.

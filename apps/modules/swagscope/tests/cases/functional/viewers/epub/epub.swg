@@ -217,7 +217,7 @@ using Core, Gui, Gui.Testing, Viewers
     const Container = """<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"""
     const Package   = """<package><manifest><item id="first" href="first.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="first"/></spine></package>"""
     var source = String.from("<html><body><p>First chapter.</p><!--")
-    for 4_096
+    for _ in 4_096
     {
         source += "Filler keeps the encoded chapter larger than the preview budget and remains invisible."
     }

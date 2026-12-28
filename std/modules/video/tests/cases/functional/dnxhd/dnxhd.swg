@@ -67,7 +67,7 @@ func unpackedFixture(name: string)->Array!{u8}
     {
         var damaged: Array!{u8}
         damaged.add(bytes.toSlice())
-        for 1 + turn % 4
+        for _ in 1 + turn % 4
         {
             // Half of the damage goes to the header and the row table.
             const HeaderSize = 640_u64

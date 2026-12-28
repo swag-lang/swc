@@ -130,7 +130,7 @@ func historyBarrier(barriers: [..] const Barrier, texture: TextureHandle)->Barri
     let larger = temporalFrame(ref graph, gpu, display, resized, false)
     Swag.require(larger.current.id != cut.current.id and larger.current.id != cut.previous.id)
     Swag.require(device.liveCount() == textures + 2)
-    for 3
+    for _ in 3
     {
         discard temporalFrame(ref graph, gpu, display, resized, true)
     }
@@ -138,7 +138,7 @@ func historyBarrier(barriers: [..] const Barrier, texture: TextureHandle)->Barri
     Swag.require(device.liveCount() == textures)
 
     // A history no frame declares is destroyed with its textures.
-    for 3
+    for _ in 3
     {
         graph.begin()
         let shown  = graph.importTarget("display", display)

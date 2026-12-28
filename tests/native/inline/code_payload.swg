@@ -13,7 +13,7 @@ struct Host
 func fill(host: *Host, shift: u64, marker: u8, n: u64)
 {
     var i = 0_u64
-    for n
+    for _ in n
     {
         host.cells[i] = cast(u8, (i + shift))
         i += 1

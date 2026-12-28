@@ -211,7 +211,7 @@ impl PrefixCode
         var next: u32
         for size in 1_u32 to DirectBits
         {
-            for .counts[size]
+            for _ in .counts[size]
             {
                 let entry = cast(u16, (cast(u32, .symbols[next]) << 4) | size)
                 var slot  = Math.reverse(code) >> (32 - size)
@@ -396,7 +396,7 @@ impl PrefixCode
                 fail InvalidFormatError{"Brotli prefix code exceeds its alphabet"}
             }
 
-            for added
+            for _ in added
             {
                 sizes.add(size)
             }
@@ -523,7 +523,7 @@ impl ContextMap
                 fail InvalidFormatError{"Brotli context map run exceeds the map"}
             }
 
-            for zeros
+            for _ in zeros
             {
                 .indexes.add(0)
             }
@@ -671,7 +671,7 @@ impl Decoder
 
     mtd readCodes(codes: *Array!{PrefixCode}, count, alphabet: u32) fail
     {
-        for count
+        for _ in count
         {
             // Codes take a few bits each, which would let a small file ask for many tables at once.
             var code: PrefixCode
@@ -733,7 +733,7 @@ impl Decoder
                 let bytes  = result.toSlice()
                 var last   = at ? cast(u32, bytes[at - 1]) : 0
                 var before = at > 1 ? cast(u32, bytes[at - 2]) : 0
-                for count
+                for _ in count
                 {
                     try literals.advance(input)
                     let context = literalContext(modes[literals.current], last, before)

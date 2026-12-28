@@ -31,7 +31,7 @@ func nestedGroups() fail
 func groupOfEachTurn() fail
 {
     var name = String.from("a")
-    for 3
+    for _ in 3
     {
         var group: Swag.TaskGroup
         group.spawn(func|ref name|() { name.append("b") })

@@ -94,7 +94,7 @@ func passClock()
 func rootOfSources()->String
 {
     var result = String.from(unwrap #curlocation.fileName)
-    for 6
+    for _ in 6
     {
         result = Path.directoryName(result.toString()) orelse ""
     }

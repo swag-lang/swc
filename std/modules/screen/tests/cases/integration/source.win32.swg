@@ -306,7 +306,7 @@ func grabFirst(source: *Source, window: *Env.Window, image: *Image, copyUnchange
                  resetMetrics.copiedPixels == 0 and
                  resetMetrics.mirroredPixels == 0)
     Swag.require(source.lastFrameCaptureMicroseconds() == firstCaptureTime)
-    for 12
+    for _ in 12
     {
         let fresh       = expect source.grabInto(ref image, copyUnchanged: false, updateChangedOnly: true)
         let captureTime = source.lastFrameCaptureMicroseconds()
@@ -408,7 +408,7 @@ func grabFirst(source: *Source, window: *Env.Window, image: *Image, copyUnchange
     Swag.require(image.pixelFormat == .BGRA8)
     if source.sources.count > 1
     {
-        for 12
+        for _ in 12
         {
             discard expect source.grabInto(ref image, copyUnchanged: false, updateChangedOnly: true)
             Swag.require(Memory.compare(image.pixels.storage(), source.composed.pixels.storage(), image.byteCount) == 0,
@@ -442,7 +442,7 @@ func grabFirst(source: *Source, window: *Env.Window, image: *Image, copyUnchange
     let x      = cast(s32, bounds.x)
     let y      = cast(s32, bounds.y)
     var frame  = captureFrameWindow("screen-first-frame", x, y)
-    for 12
+    for _ in 12
     {
         var source = expect Source.open({x, y, width, height, false})
         expect frame.show()

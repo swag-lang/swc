@@ -51,7 +51,7 @@ using Swag, Core
     view.resize(720, 480)
     view.applyLayout()
     view.jumpToEnd = true
-    for 128 where view.hasUnloadedSource()
+    for _ in 128 where view.hasUnloadedSource()
     {
         view.streamStep()
     }
@@ -105,7 +105,7 @@ using Swag, Core
     view.resize(720, 480)
     view.applyLayout()
     view.jumpToEnd = true
-    for 128 where view.hasUnloadedSource()
+    for _ in 128 where view.hasUnloadedSource()
     {
         view.streamStep()
     }

@@ -266,7 +266,7 @@ func validatePackedOffsets!{width: u8}(offsets: [..] const u8, count: u32)->u32 
     var scalarEntry = cast(u64, checked) * width
     var lastOffset  = readPackedOffset(offsets, scalarEntry, width)
     scalarEntry += width
-    for checked until count
+    for _ in checked until count
     {
         let offset = readPackedOffset(offsets, scalarEntry, width)
         if offset < lastOffset

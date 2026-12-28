@@ -100,7 +100,7 @@ func decode(from: [*] const u8, at, end: s64)->Letter
         size = encode(ref g_Text[0], size, kind < 8 ? 32 + c % 95 : kind < 12 ? 0x400 + c % 256 : kind < 15 ? 0x4E00 + c % 20000 : 0x1F600 + c % 80)
     }
 
-    for 1000
+    for _ in 1000
     {
         g_Text[next() % cast(u32, size)] = 0xFF
     }

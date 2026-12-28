@@ -978,7 +978,7 @@ private impl Allocator
         }
 
         var at = .intervals[value].lastDef
-        for MaxDefinitions
+        for _ in MaxDefinitions
         {
             if not at
             {
@@ -1017,7 +1017,7 @@ private impl Allocator
         const MaxRanges = 64
 
         var index = .intervals[value].range
-        for MaxRanges
+        for _ in MaxRanges
         {
             if index == NoValue or .ranges[index].from > position
             {
@@ -1706,7 +1706,7 @@ private impl Allocator
             }
         }
 
-        for count
+        for _ in count
         {
             .slotEnds.add(end)
         }

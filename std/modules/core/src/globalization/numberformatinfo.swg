@@ -106,7 +106,7 @@ public impl NumberFormatInfo
     internal mtd const roundsToZero(value: f64, decimals: u8)->bool
     {
         var scale = 1.0_f64
-        for decimals
+        for _ in decimals
         {
             scale *= 10
         }
@@ -124,7 +124,7 @@ public impl NumberFormatInfo
         Swag.assert(Math.isFinite(value), "cannot format a non-finite number")
 
         var scale = 1_u64
-        for decimals
+        for _ in decimals
         {
             scale *= 10
         }
@@ -148,7 +148,7 @@ public impl NumberFormatInfo
         {
             result.append(.decimalSeparator)
             var divisor = scale / 10
-            for decimals
+            for _ in decimals
             {
                 result.append(cast(u8, ('0'_u8 + (scaled / divisor) % 10)))
                 divisor /= 10

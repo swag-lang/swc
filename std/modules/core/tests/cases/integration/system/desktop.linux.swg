@@ -116,7 +116,7 @@ func returnedDesktopWindow()->Env.Window fail
 #[Swag.TestTag("integration.desktop.missing")]
 #test
 {
-    for 4
+    for _ in 4
     {
         Swag.require(Env.getMonitors().isEmpty())
         Input.showMouseCursor(false)
@@ -144,7 +144,7 @@ func returnedDesktopWindow()->Env.Window fail
     defer
     {
         context.screen.root = root
-        for 2
+        for _ in 2
         {
             if context.cursorBalance < 0
             {
@@ -181,7 +181,7 @@ func returnedDesktopWindow()->Env.Window fail
     Input.showMouseCursor(true)
     Input.showMouseCursor(false)
     Swag.require(context.cursorBalance == 0)
-    for 16
+    for _ in 16
     {
         Input.showMouseCursor(false)
         Input.showMouseCursor(true)

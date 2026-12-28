@@ -140,7 +140,7 @@ func signedDivisors(values: [4] s64)
     checkSignedNarrowDivisor([-9, -7, Swag.S64.Min, Swag.S64.Max])
 
     var bits = 0xA6BF_E452_9584_7356_u64
-    for 1024
+    for _ in 1024
     {
         var unsigned: [4] u64
         var signed:   [4] s64

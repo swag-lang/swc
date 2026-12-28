@@ -10,7 +10,7 @@ func endedByTheTurnBefore()
 {
     var name = String.from("a")
     let text = name.toString()
-    for 2
+    for _ in 2
     {
         discard use(text)     // swc-expected-error {{strict_err_ended_view}}
         name.clear()
@@ -24,7 +24,7 @@ func comesLate()
     var a = ""
     var b = ""
     var c = ""
-    for 4
+    for _ in 4
     {
         discard use(a)     // swc-expected-error {{strict_err_ended_view}}
         a = b     // swc-expected-error {{strict_err_ended_view}}
@@ -65,7 +65,7 @@ func readAfterAnExit(count: u64)
 func takenByEachTurn()
 {
     var name = String.from("a")
-    for 4
+    for _ in 4
     {
         let text = name.toString()
         discard use(text)

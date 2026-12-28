@@ -279,7 +279,7 @@ func buildBinaryType1Fixture(firstCipher: [4] const u8,
 
     var long: Array!{u8}
     long.add([139, 139, CharstringOp.Hsbw, 139, 139, CharstringOp.RMoveTo])
-    for 40_000
+    for _ in 40_000
     {
         long.add([140, 140, CharstringOp.RLineTo])
     }

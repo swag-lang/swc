@@ -11,7 +11,7 @@ func addStored(packed: *Array!{u8}, first: bool, bytes: [..] const u8)
     packed.add(Math.byteAt(header, 3))
     packed.add(Math.byteAt(header, 0))
     packed.add(Math.byteAt(header, 1))
-    for 3
+    for _ in 3
     {
         packed.add([1, 0, 0, 0])
     }

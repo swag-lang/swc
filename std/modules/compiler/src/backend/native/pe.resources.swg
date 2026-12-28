@@ -207,7 +207,7 @@ private func versionBytes(source: *const NativeResources)->Array!{u8}
     let root = writer.open("VS_VERSION_INFO", FixedSize, false)
     writer.bytes.addLittleEndian(Signature)
     writer.bytes.addLittleEndian(0x1_0000_u32)
-    for 2
+    for _ in 2
     {
         // The version of the file, then that of the product.
         writer.bytes.addLittleEndian(major << 16 | minor)

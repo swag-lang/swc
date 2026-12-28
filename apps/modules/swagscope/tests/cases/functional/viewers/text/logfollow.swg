@@ -46,7 +46,7 @@ func observeWatch(watch: *ViewerFileWatch, fileName: string)->ViewerFileWatch.Ch
 
 func pollUntilLogReload(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
-    for 8 where window.pendingFile.isEmpty()
+    for _ in 8 where window.pendingFile.isEmpty()
     {
         pollFileWatch(host, window)
     }
@@ -76,7 +76,7 @@ func pollUntilLogReload(host: *Testing.HeadlessHost, window: *ViewerWindow)
     let file = Testing.tempFilePath("scope-log-follow-", ".log")
     defer discard catch File.delete(file)
     var original: String
-    for 180
+    for _ in 180
     {
         original += "2025-06-02 08:00:00 INFO sample collected\n"
     }
@@ -95,7 +95,7 @@ func pollUntilLogReload(host: *Testing.HeadlessHost, window: *ViewerWindow)
     completeTextReads(ref host, initial)
     discard host.render(ref host.surfaceWnd)
     Swag.require(initial.followsLogTail())
-    for 8 where window.fileWatch.current.prefixSize != original.count
+    for _ in 8 where window.fileWatch.current.prefixSize != original.count
     {
         pollFileWatch(ref host, window)
     }
@@ -113,7 +113,7 @@ func pollUntilLogReload(host: *Testing.HeadlessHost, window: *ViewerWindow)
     discard host.render(ref host.surfaceWnd)
     Swag.require(updated.followLog and not updated.followsLogTail())
     let currentSize = updated.fileSize
-    for 8 where window.fileWatch.current.prefixSize != currentSize
+    for _ in 8 where window.fileWatch.current.prefixSize != currentSize
     {
         pollFileWatch(ref host, window)
     }
@@ -134,7 +134,7 @@ func pollUntilLogReload(host: *Testing.HeadlessHost, window: *ViewerWindow)
     let file = Testing.tempFilePath("scope-log-reload-", ".log")
     defer discard catch File.delete(file)
     var original: String
-    for 4000
+    for _ in 4000
     {
         original += "2025-06-02 08:00:00 INFO sample collected\n"
     }
@@ -153,7 +153,7 @@ func pollUntilLogReload(host: *Testing.HeadlessHost, window: *ViewerWindow)
     completeTextReads(ref host, initial)
     discard host.render(ref host.surfaceWnd)
     Swag.require(initial.residentStart == 0 and initial.editor.scrollPosition().y == 0)
-    for 8 where window.fileWatch.current.prefixSize != original.count
+    for _ in 8 where window.fileWatch.current.prefixSize != original.count
     {
         pollFileWatch(ref host, window)
     }

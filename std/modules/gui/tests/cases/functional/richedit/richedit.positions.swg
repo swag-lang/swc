@@ -10,7 +10,7 @@ using Core, Pixel
     defer host.shutdown()
     let editor = RichEditCtrl.create(ref host.root, {0, 0, 300, 200})
     var source: String
-    for 120
+    for _ in 120
     {
         source += 'a'
     }

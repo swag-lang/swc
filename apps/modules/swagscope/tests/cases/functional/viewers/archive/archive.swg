@@ -332,7 +332,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
     entries[0].method     = 8
     entries[0].creator    = 3
     entries[0].attributes = 0x81ED0000
-    for 25
+    for _ in 25
     {
         entries[0].plain.add("printf 'archive metadata fixture'\n")
     }
@@ -876,7 +876,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
     report[0].plain.add("Field report.")
     report[0].packed = report[0].plain
     var bytes = buildZipEntries(report[0 until report.count])
-    for Archive.PreviewBudget.MemberLimit
+    for _ in Archive.PreviewBudget.MemberLimit
     {
         var entries: [2] ZipFixtureEntry
         entries[0].name   = "inside.zip"

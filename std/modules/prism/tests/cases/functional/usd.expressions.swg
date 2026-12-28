@@ -255,7 +255,7 @@ func evaluate(text: string)->String
 
     variables += "string P = \"`${Q}`\"\nstring Q = \"`${P}`\"\n"
     var deep: String
-    for 100000
+    for _ in 100000
     {
         deep += "not("
     }

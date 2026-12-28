@@ -62,7 +62,7 @@ func mix(into: [*] Pixel, from: [*] const Pixel, count: s64)
         g_Image[i] = Pixel{cast(u8, s >> 24), cast(u8, s >> 16 & 0xFF), cast(u8, i >> 3 & 0xFF), cast(u8, (i / Width) & 0xFF)}
     }
 
-    for 6
+    for _ in 6
     {
         blur(ref g_Other[0], ref g_Image[0], Width, Height, 1, 0)
         blur(ref g_Image[0], ref g_Other[0], Width, Height, 0, 1)

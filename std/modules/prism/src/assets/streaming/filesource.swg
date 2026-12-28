@@ -231,7 +231,7 @@ impl ISource for FileSource
             defer .laneMutex.unlock()
             if not .lanes.count
             {
-                for .options.threads
+                for _ in .options.threads
                 {
                     let lane = Memory.new!{FileLane}()
                     lane.executor.start("Prism File I/O", .Background)

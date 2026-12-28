@@ -104,7 +104,7 @@ func requireRefusal(record: [..] const u8, message: string)
     // The fifth access unit states the program again: here with another tag for its first element.
     var bytes = expect File.readAllBytes(audioGetTestFixturePath("aac-program-7.1-48000.aac"))
     var at    = 0_u64
-    for 4
+    for _ in 4
     {
         at += (expect elementaryFrame(.AacLc, bytes[at until])).byteSize
     }

@@ -78,7 +78,7 @@ private func runStage(trial: *StageTrial, stage: ProbeStage, push: Shading.Probe
         var trial:  StageTrial
         var random: Random.Generator
         var start:  Array!{u16}
-        for cast(u64, size.width) * size.height * lanes
+        for _ in cast(u64, size.width) * size.height * lanes
         {
             start.add(cast(u16, Gpu.SoftGpu.Image.floatToHalf(random.nextF32())))
         }

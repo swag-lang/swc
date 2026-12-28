@@ -81,7 +81,7 @@ internal func resetValueStorage(dst: *void, type: typeinfo)
         let typeArray = assume cast(*const TypeInfoArray, concreteType)
         let valueType = typeArray.pointedType
         var scan      = cast([*] u8, dst)
-        for typeArray.count
+        for _ in typeArray.count
         {
             resetValueStorage(scan, valueType)
             scan += valueType.sizeof
@@ -172,7 +172,7 @@ internal func defaultInit(dst: maybe *void, type: typeinfo)
         let typeArray = assume cast(*const TypeInfoArray, concreteType)
         let valueType = typeArray.pointedType
         var scan      = cast([*] u8, data)
-        for typeArray.count
+        for _ in typeArray.count
         {
             defaultInit(scan, valueType)
             scan += valueType.sizeof

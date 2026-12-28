@@ -617,7 +617,7 @@ private impl GuardProver
             {
                 .mergeNames[merge]       = cast(u32, .names.count)
                 deref append(ref .names) = Name{NoValue, block, .placer.merges[merge].value, function.values[.placer.merges[merge].value], input: cast(u32, .inputs.count)}
-                for sources
+                for _ in sources
                 {
                     .inputs.add(NoValue)
                 }
@@ -987,7 +987,7 @@ private impl GuardProver
             // What is taken away is above the high half.
             let whole = i == 0 ? def.a : def.b
             var top   = whole
-            for 2
+            for _ in 2
             {
                 let step = .definitionOf(top)
                 if not step or step.op != .Sub
@@ -1464,7 +1464,7 @@ private impl GuardProver
         const MaxParts = 4
 
         var it = question
-        for MaxParts
+        for _ in MaxParts
         {
             let bits = .constantOf(it.base)
             if bits.isKnown

@@ -9,7 +9,7 @@ var g_After:  [N] [N] f32
     g_Now[N / 2][N / 2] = 1000
     g_Now[N / 3][N / 4] = 500
     g_Before = g_Now
-    for 300
+    for _ in 300
     {
         for y in 1 until N - 1
         {

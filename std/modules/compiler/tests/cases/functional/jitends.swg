@@ -200,7 +200,7 @@ private func addRepeatedTest(module: *IrModule, kind: u32)
         {
             var left    = Start
             var product = Math.mulU64(left, Factor)
-            for turns
+            for _ in turns
             {
                 left    = left + #wrap product.hi
                 product = Math.mulU64(left, Factor)

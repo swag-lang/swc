@@ -69,7 +69,7 @@ func scopedLockUnlocksAfterBreak()->bool
     var sync       = FakeSync{}
     var seenInside = 0
 
-    for 5
+    for _ in 5
     {
         Sync.scopedLock(ref sync)
         if sync.depth != 1

@@ -268,7 +268,7 @@ func open(document: ConcatBuffer)->ImageReader => expect ImageReader.decode("cha
     const BlockSize = 12 + 6_u32
     record.addBigEndian(4 + MaskSize + 4 + 4 + BlockSize)
     record.addBigEndian(MaskSize)
-    for 4
+    for _ in 4
     {
         record.addBigEndian(0_u32)
     }

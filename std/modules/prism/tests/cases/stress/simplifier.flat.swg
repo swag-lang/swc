@@ -186,7 +186,7 @@ using Core, Core.Math
         points.add(Vector3{3, 4, 5})
         var direct = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
         var shared = MeshSimplifier.create(points.toSlice(), sphere.indices.toSlice())
-        for 2
+        for _ in 2
         {
             let target = direct.triangles().count / 6 * 3
             Swag.require(direct.reduce(target, 0.5))

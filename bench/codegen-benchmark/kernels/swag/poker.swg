@@ -22,7 +22,7 @@ func top(ranks, count: u32)->u32
 {
     var left = ranks
     var kept = 0_u32
-    for count
+    for _ in count
     {
         if left == 0
         {
@@ -100,7 +100,7 @@ func valueOf(cards: [*] const u8)->u32
         g_Deck[i] = cast(u8, i)
     }
 
-    for N
+    for _ in N
     {
         for i in 7_u32
         {

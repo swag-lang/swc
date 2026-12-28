@@ -159,7 +159,7 @@ func instanceOf(block: *const DebugDraw.Block, index: u32)->Shading.DebugShape
 
     frame.reset({maxRecords: DebugDraw.BlockRecords})
     writer = frame.writer()
-    for 200
+    for _ in 200
     {
         writer.shape(DebugDraw.Shape.Plane, Matrix4x4.createIdentity(), {1, 1, 1, 1})
     }
@@ -477,7 +477,7 @@ func floorMesh(side: u32)->struct {positions: Array!{Vector3}, indices: Array!{u
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
     Swag.require(overlay.library.buffer.id != library.id and overlay.library.ranges[small.id].isEmpty())
     Swag.require(overlay.library.vertexCount == overlay.library.ranges[large.id].firstVertex + 2 * 64 * 64 * 2 * 3 + 2 * 2 * 3)
-    for 4
+    for _ in 4
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
     }

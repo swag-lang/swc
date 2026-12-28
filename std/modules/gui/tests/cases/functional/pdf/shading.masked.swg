@@ -111,7 +111,7 @@ private func shadingViewPixel(image: *const Image, view: *PdfView, x, y: f32)->C
                     cast([..] const u8, "0.5 g 0 0 200 100 re f"))
     const Resources = "/Shading << /Red 5 0 R >> /ExtGState << /M << /SMask << /S /Luminosity /G 6 0 R >> >> /Broken << /SMask << /S /Alpha /G 7 0 R >> >> >>"
     var content: String = "q /M gs "
-    for 256
+    for _ in 256
     {
         content += "/Red sh\n"
     }

@@ -49,7 +49,7 @@ using Core, Gui, Pixel
     window.toggleInformation()
     expect library.waitForLibrary(window, "close film information", films)
 
-    for 2
+    for _ in 2
     {
         explorer.setArtworkSource(.Local)
         expect library.waitForLibrary(window, "local video frames", films)

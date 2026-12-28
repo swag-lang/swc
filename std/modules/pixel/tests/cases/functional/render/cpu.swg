@@ -1505,7 +1505,7 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
     short.addGradientStop(0.5, Argb.Blue)
 
     var long = short
-    for 32
+    for _ in 32
     {
         long.addGradientStop(0.5, Argb.Blue)
     }

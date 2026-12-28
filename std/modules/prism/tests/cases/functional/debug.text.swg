@@ -253,7 +253,7 @@ using Core, Core.Math
     for kind in ViewCook
     {
         resetViewCooks(ref activity)
-        for 2
+        for _ in 2
         {
             reportViewCook(ref activity, kind, .Started)
             reportViewCook(ref activity, kind, .Failed)

@@ -274,7 +274,7 @@ private func validateColorBases(records: [..] const u8, count: u16, glyphCount: 
         previousGlyph = previous[7]
     }
 
-    for remaining
+    for _ in remaining
     {
         let glyph = Math.readBigEndian!{u16}(records, entry)
         if glyph <= previousGlyph

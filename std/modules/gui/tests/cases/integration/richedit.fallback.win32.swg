@@ -12,12 +12,12 @@ using Core, Pixel
     defer FontFamily.setSystemFontAccess(false)
 
     var source = String.from("\n")
-    for 32
+    for _ in 32
     {
         source += "\n"
     }
 
-    for 160
+    for _ in 160
     {
         source += "\u2192"
     }

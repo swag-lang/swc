@@ -314,7 +314,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
                     continue
                 }
 
-                for entry.level - 1
+                for _ in entry.level - 1
                 {
                     contents += "  "
                 }
@@ -616,7 +616,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
                     index    += 1
                 }
 
-                for current.indent
+                for _ in current.indent
                 {
                     list += " "
                 }

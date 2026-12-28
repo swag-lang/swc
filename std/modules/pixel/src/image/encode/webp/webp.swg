@@ -451,7 +451,7 @@ private func buildCompactColorCodes(histogram: *const ([256] u32), table: *[256]
     for node in Leaves until Nodes
     {
         var total: u32
-        for 2
+        for _ in 2
         {
             var child: u64
             if leaf < Leaves and (interior == node or weights[leaf] <= weights[interior])
@@ -932,7 +932,7 @@ impl Encoder
         where ends writer.bytes
     {
         writeComplexTreeHeader(writer, true)
-        for WEBP_ENCODE_GREEN_SHORT_SYMBOLS
+        for _ in WEBP_ENCODE_GREEN_SHORT_SYMBOLS
         {
             writer.writeHuffman(0, 1)
         }

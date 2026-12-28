@@ -328,7 +328,7 @@ struct CodeLanguageSample
     Swag.require(view.editor.runeAt({0, 0}).style == Code.GenericLexer.Style.Keyword)
 
     let sheet = InfoSheet.create(ref host.root)
-    for 3
+    for _ in 3
     {
         view.statisticsTask.wait()
         host.pump()
@@ -349,7 +349,7 @@ struct CodeLanguageSample
     let fileName = Gui.Testing.tempFilePath("scope-code-stream-", ".swg")
     defer discard catch File.delete(fileName)
     var source: String
-    for 2_000
+    for _ in 2_000
     {
         source += "func streamedValue()->u32 => 42\n"
     }
@@ -378,7 +378,7 @@ struct CodeLanguageSample
     let fileName = Gui.Testing.tempFilePath("scope-code-large-scroll-", ".swg")
     defer discard catch File.delete(fileName)
     var source: String
-    for 90_000
+    for _ in 90_000
     {
         source += "func streamedValue()->u32 => 42\n"
     }
@@ -411,7 +411,7 @@ struct CodeLanguageSample
 
     let firstVirtualHeight = view.virtualHeight
     Swag.require(firstVirtualHeight > view.editor.paddedClientRect().height)
-    for 8
+    for _ in 8
     {
         view.loadNextChunk()
         Swag.require(view.virtualHeight >= firstVirtualHeight)

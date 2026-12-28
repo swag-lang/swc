@@ -133,7 +133,7 @@ enum ForeachIndexedSlot: u8
         var arr:   [3] s32 = [11, 22, 33]
         var count: u64     = 0
 
-        for arr
+        for _ in arr
         {
             count += 1
         }

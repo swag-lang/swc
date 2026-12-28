@@ -596,7 +596,7 @@ namespace LinuxDrag
         var window = child
 
         // QueryPointer gives one child at a time, including window-manager frames.
-        for 64
+        for _ in 64
         {
             if window == 0
             {
@@ -623,7 +623,7 @@ namespace LinuxDrag
 
         let awareAtom = catch LinuxDesktop.atom(context, "XdndAware") orelse 0
         let proxyAtom = catch LinuxDesktop.atom(context, "XdndProxy") orelse 0
-        for 64
+        for _ in 64
         {
             let aware = property(context, window, awareAtom)
             if aware.valid and

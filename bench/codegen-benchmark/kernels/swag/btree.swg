@@ -190,7 +190,7 @@ func walk(n: *const Node, before: u64)->u64
 
     var found: u64
     var sum:   u64
-    for 1000000
+    for _ in 1000000
     {
         let v = find(ref g_Nodes[root], next() % 2000000)
         if v
@@ -200,7 +200,7 @@ func walk(n: *const Node, before: u64)->u64
         }
     }
 
-    for 10
+    for _ in 10
     {
         sum = walk(ref g_Nodes[root], sum)
     }

@@ -740,7 +740,7 @@ private func aesGcmPrepareTilePowers(hashKey: [16] u8)->[4] u64
     var advance = key
 
     // Squaring recovers the power that advances the running hash by one full tile.
-    for 14
+    for _ in 14
     {
         advance = aesGcmGhashMultiply(advance, advance)
     }

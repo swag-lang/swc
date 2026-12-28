@@ -149,7 +149,7 @@ using Core, Pixel
     discard expect File.writeAllText(fileName, "<div>Readable HTML</div>")
     let view = Markdown.View.createFile(ref host.root, fileName)
     view.setDocumentThemeColors("view_Bk 0xFFFFFFFF\nlabel_Text 0xFF333333")
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimers()
     }

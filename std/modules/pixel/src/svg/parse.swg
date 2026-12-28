@@ -2711,7 +2711,7 @@ private func appendArcElement(path: *LinePath, state: *const GroupState, center,
     var angle    = angles.x
     var sinAngle = Math.sin(angle)
     var cosAngle = Math.cos(angle)
-    for segCount
+    for _ in segCount
     {
         let nextAngle = angle + segAngle
         let sinNext   = Math.sin(nextAngle)
@@ -2852,7 +2852,7 @@ private func appendArc(path: *LinePath, state: *GroupState, x0, y0: f32, rxIn, r
     var angle    = startAngle
     var sinAngle = Math.sin(angle)
     var cosAngle = Math.cos(angle)
-    for segCount
+    for _ in segCount
     {
         let nextAngle = angle + segAngle
         let sinNext   = Math.sin(nextAngle)
@@ -10139,7 +10139,7 @@ private impl Parser
         pattern.base       = pattern.hasContent ? id : ""
 
         var current = ref pattern.attributes
-        for MaxInheritanceDepth
+        for _ in MaxInheritanceDepth
         {
             let href = current.tryFind(.Href) orelse current.tryFind(.XlinkHref)
             let next = href ? .patterns.tryFind(fragmentName(href.value)) : null

@@ -137,7 +137,7 @@ func forEachIndex(count: u64, workers: u32, body: func||(index: u64))
     }
 
     var group: Swag.TaskGroup
-    for threads - 1
+    for _ in threads - 1
     {
         group.spawn(work)
     }

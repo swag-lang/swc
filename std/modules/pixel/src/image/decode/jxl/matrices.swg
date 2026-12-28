@@ -372,7 +372,7 @@ impl BlockMatrices
         }
 
         var image = ModularImage{depth: 8}
-        for 3
+        for _ in 3
         {
             image.addPlane(8 * cast(u32, MatrixRows[kind]), 8 * cast(u32, MatrixColumns[kind]))
         }

@@ -48,12 +48,12 @@ func returnStoredText(text: string)->maybe string fail
     Swag.setContext(context)
 
     let baseline = allocator.stats().countAlloc
-    for 32
+    for _ in 32
     {
         catch failStoredScalar()
     }
     let after32 = allocator.stats().countAlloc
-    for 32
+    for _ in 32
     {
         catch failStoredScalar()
     }
@@ -132,12 +132,12 @@ func returnStoredText(text: string)->maybe string fail
     Swag.setContext(context)
 
     let baseline = allocator.stats().countAlloc
-    for 32
+    for _ in 32
     {
         catch failStoredText("a copied failure message larger than the configured error buffer")
     }
     let after32 = allocator.stats().countAlloc
-    for 32
+    for _ in 32
     {
         catch failStoredText("a copied failure message larger than the configured error buffer")
     }
@@ -281,7 +281,7 @@ func failStoredTextWithCleanup() fail
 
     let baseline = allocator.stats().countAlloc
     var last: maybe string = ""
-    for 16384
+    for _ in 16384
     {
         last = expect returnStoredText("a successful copied message")
     }

@@ -464,7 +464,7 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
     let fileName = Testing.tempFilePath("scope-text-encoding-", ".txt")
     defer discard catch File.delete(fileName)
     var source: String
-    for 40_000
+    for _ in 40_000
     {
         source += "Plain text stays responsive while changing its encoding.\n"
     }

@@ -50,7 +50,7 @@ impl SlotSplitter
         .function = function
         .device   = device
         var changed = false
-        for MaxDepth
+        for _ in MaxDepth
         {
             if function.slots.isEmpty() or not .runOnce(function)
             {

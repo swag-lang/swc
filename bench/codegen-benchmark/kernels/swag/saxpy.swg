@@ -10,7 +10,7 @@ var g_Y: [N] f32
         g_X[i] = cast(f32, i % 4)
     }
 
-    for 2000
+    for _ in 2000
     {
         for i in N
         {

@@ -27,7 +27,7 @@ of times returned by 'opCount'.
     let v = MyStruct{}
     Swag.require(v.count == 4)
     var cpt = 0
-    for v
+    for _ in v
     {
         cpt += 1
     }

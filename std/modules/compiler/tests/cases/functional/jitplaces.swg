@@ -147,7 +147,7 @@ impl PlaceWriter
 
     mtd writeWork(depth: u32)
     {
-        for 1 + .next(5)
+        for _ in 1 + .next(5)
         {
             let value = .read()
             .b.copy(.total, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, .total, .number(31)), value))

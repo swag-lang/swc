@@ -72,7 +72,7 @@ impl HtmlStyleResolver
         const MaxSubstitutionRounds = 8_u32
 
         var current = String.from(value)
-        for MaxSubstitutionRounds
+        for _ in MaxSubstitutionRounds
         {
             let start = Utf8.indexOf(current.toString(), "var(")
             if start == Swag.U64.Max
@@ -701,7 +701,7 @@ impl HtmlStyleResolver
         context.length.viewportHeight = .viewport.y
 
         let pushed = .applyEntries(ref style, ref context, element, null)
-        for pushed
+        for _ in pushed
         {
             .customNames.removeBack()
             .customValues.removeBack()
@@ -816,7 +816,7 @@ impl HtmlStyleResolver
             .resolveElement(child, style)
         }
 
-        for pushed
+        for _ in pushed
         {
             .customNames.removeBack()
             .customValues.removeBack()

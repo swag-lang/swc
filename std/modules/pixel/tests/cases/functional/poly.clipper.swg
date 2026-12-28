@@ -128,7 +128,7 @@ func randomSet(rng: *Random.Generator, shape: Shape)->ClipperPaths
 {
     var result: #returntype
 
-    for rng.nextU32(1, 4)
+    for _ in rng.nextU32(1, 4)
     {
         switch shape
         {
@@ -250,7 +250,7 @@ func assertSolutionsAreSimple(subject, clip: *ClipperPaths, rules: Rules)
     // Just past 0x3FFFFFFF, where `rangeTest` gives up on 64-bit products.
     const Origin = 2_000_000_000_f64
 
-    for 12
+    for _ in 12
     {
         var subject: ClipperPaths
         var clip:    ClipperPaths

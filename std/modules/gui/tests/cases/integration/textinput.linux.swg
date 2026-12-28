@@ -30,7 +30,7 @@ func runTextInputPeer(script, mode, saved: string)
     app.setMotionPreference(.Reduced)
     let surface = expect app.createSurface(60, 50, 320, 240, surfaceId: "linux-native-text-input")
     surface.show()
-    for 4
+    for _ in 4
     {
         app.runFrame()
     }
@@ -94,7 +94,7 @@ func runTextInputPeer(script, mode, saved: string)
             return expect peer.tryWaitForExit(5_ms)
         })
 
-        for 8
+        for _ in 8
         {
             app.runFrame()
         }
@@ -152,7 +152,7 @@ func runTextInputPeer(script, mode, saved: string)
 
     runTextInputPeer(script.toString(), "group-setup", saved.toString())
     defer runTextInputPeer(script.toString(), "group-restore", saved.toString())
-    for 8
+    for _ in 8
     {
         app.runFrame()
     }
@@ -172,7 +172,7 @@ func runTextInputPeer(script, mode, saved: string)
         return expect groupPeer.tryWaitForExit(5_ms)
     })
 
-    for 8
+    for _ in 8
     {
         app.runFrame()
     }

@@ -680,7 +680,7 @@ impl AvcStream
         while offset + lengthSize + 2 <= sample.count
         {
             var size = 0_u64
-            for lengthSize
+            for _ in lengthSize
             {
                 size   = (size << 8) | sample[offset]
                 offset += 1

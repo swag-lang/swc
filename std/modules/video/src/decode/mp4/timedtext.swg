@@ -672,7 +672,7 @@ impl Track
         let format = .textKind == .WebVtt ? Subtitle.Format.WebVtt : .textKind == .Ttml ? .Ttml : .TimedText
 
         var result: #returntype = Subtitle.Track.create(.properties.title.toString(), .properties.language.toString(), format)
-        for placed.text.discarded
+        for _ in placed.text.discarded
         {
             result.noteDiscardedCue()
         }

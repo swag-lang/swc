@@ -94,7 +94,7 @@ from the 'return' statement inside the block.
     const Value = #run
     {
         var result: f32
-        for 10
+        for _ in 10
         {
             result += 1
         }

@@ -13,7 +13,7 @@ func roomySample()->Swag.WorkPressure
 {
     var budget: Swag.BackgroundBudget
     var sample = roomySample()
-    for 12
+    for _ in 12
     {
         budget.update(sample, 22, 0)
         sample.totalTicks += 1000
@@ -32,7 +32,7 @@ func roomySample()->Swag.WorkPressure
     Swag.require(budget.limit == 1)
 
     sample = roomySample()
-    for 12
+    for _ in 12
     {
         budget.update(sample, 22, 0)
         sample.totalTicks += 1000
@@ -44,7 +44,7 @@ func roomySample()->Swag.WorkPressure
     Swag.require(budget.limit == 1)
 
     sample = roomySample()
-    for 12
+    for _ in 12
     {
         budget.update(sample, 22, 0)
         sample.totalTicks += 1000

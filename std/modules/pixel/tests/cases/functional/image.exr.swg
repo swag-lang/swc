@@ -313,7 +313,7 @@ func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBu
         exrAddU32(ref channels, 1)
         exrAddU32(ref channels, 1)
 
-        for width
+        for _ in width
         {
             switch name
             {

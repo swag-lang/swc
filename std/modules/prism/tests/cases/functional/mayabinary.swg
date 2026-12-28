@@ -153,7 +153,7 @@ impl BinaryMayaFixture
         {
             // Modern files can put a normal array before the UV sets.
             value.word(3_u32)
-            for 3
+            for _ in 3
             {
                 value.word(cast #bit(u32, 1e20_f32))
             }

@@ -562,7 +562,7 @@ internal impl SoundTags
 
         let kind = Math.readBigEndian!{u32}(block, 0)
         var at   = 4_u64
-        for 2
+        for _ in 2
         {
             if at + 4 > block.count
             {
@@ -660,7 +660,7 @@ internal impl SoundTags
         let count = Math.readLittleEndian!{u32}(block, offset)
         offset += 4
 
-        for count
+        for _ in count
         {
             if offset + 4 > block.count
             {

@@ -162,7 +162,7 @@ private impl GridLayoutCtrl
     {
         var result: #returntype
         let count = columns ? .numColumns : .numRows
-        for count
+        for _ in count
         {
             result.add(0)
         }
@@ -229,7 +229,7 @@ private impl GridLayoutCtrl
         if forceEqual
         {
             let size = Math.max(available - spacingTotal, 0) / cast(f32, count)
-            for count
+            for _ in count
             {
                 result.add(size)
             }

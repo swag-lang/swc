@@ -26,7 +26,7 @@ func settleMarkdown(host: *HeadlessHost, zoom: *MarkdownText.ZoomButton)
     let second = Path.combine(folder, "second file.md")
 
     var filler: String
-    for 40
+    for _ in 40
     {
         filler += "A paragraph of ordinary prose that gives the section some height on the page.\n\n"
     }
@@ -103,7 +103,7 @@ func settleMarkdown(host: *HeadlessHost, zoom: *MarkdownText.ZoomButton)
     let second = Path.combine(folder, "second.html")
     let notes  = Path.combine(folder, "notes.md")
     var filler: String
-    for 40
+    for _ in 40
     {
         filler += "A paragraph of ordinary prose that gives the section some height on the page.\n\n"
     }

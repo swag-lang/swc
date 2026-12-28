@@ -1665,7 +1665,7 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->maybe *ColorPopover
     }
 
     let rate = editor.source.captureOptions.recordRate
-    for 3
+    for _ in 3
     {
         let expected = editor.source.captureOptions.recordRate.next()
         host.clickWnd(unwrap rateChip)

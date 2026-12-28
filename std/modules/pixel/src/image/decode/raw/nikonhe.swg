@@ -243,7 +243,7 @@ private func frameNikonHeSlices(bytes: [..] const u8, start: u64, layout: *const
         offset += 6
         let first = offset
         let rows  = Math.min(layout.sliceRows, precincts - sliceIndex * layout.sliceRows)
-        for rows
+        for _ in rows
         {
             if bytes.count - offset < NikonHePrecinctHeader
             {

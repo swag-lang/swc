@@ -68,7 +68,7 @@ using Core, Pixel
 #test
 {
     var source: String = "<p>"
-    for 400
+    for _ in 400
     {
         source += "filling words "
     }
@@ -105,7 +105,7 @@ using Core, Pixel
 #test
 {
     var source: String
-    for 20_000
+    for _ in 20_000
     {
         source += "<div><b>"
     }

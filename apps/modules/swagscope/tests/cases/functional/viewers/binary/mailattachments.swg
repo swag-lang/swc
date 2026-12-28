@@ -13,7 +13,7 @@ func extractedBytes(folder, name: string)->Array!{u8}
 {
     var source: String = "Subject: Files\r\nContent-Type: multipart/mixed; boundary=bound\r\n\r\n"
     source += "--bound\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"big.bin\"\r\nContent-Transfer-Encoding: base64\r\n\r\n"
-    for 100000
+    for _ in 100000
     {
         source += "AQID"
     }

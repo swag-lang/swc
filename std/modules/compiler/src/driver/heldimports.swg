@@ -367,7 +367,7 @@ private impl HeldImports
         {
             let count = reader.count()
             list.reserve(count)
-            for count
+            for _ in count
             {
                 list.add(reader.value!{u64}())
             }

@@ -233,7 +233,7 @@ impl BuildRecord
             return false
         }
 
-        for reader.count()
+        for _ in reader.count()
         {
             let path  = reader.text()
             let kind  = reader.value!{WatchedKind}()

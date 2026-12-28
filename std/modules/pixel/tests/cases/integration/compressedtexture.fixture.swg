@@ -23,7 +23,7 @@ internal func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffe
     addCompressedDdsU32(ref result, blockBytes)
     addCompressedDdsU32(ref result, 0)
     addCompressedDdsU32(ref result, 0)
-    for 11
+    for _ in 11
     {
         addCompressedDdsU32(ref result, 0)
     }
@@ -54,13 +54,13 @@ internal func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffe
         unreachable     // DDS has no ASTC or ETC2 block format.
     }
 
-    for 5
+    for _ in 5
     {
         addCompressedDdsU32(ref result, 0)
     }
 
     addCompressedDdsU32(ref result, 0x1000)     // Texture caps.
-    for 4
+    for _ in 4
     {
         addCompressedDdsU32(ref result, 0)
     }

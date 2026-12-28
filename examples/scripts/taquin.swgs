@@ -34,7 +34,7 @@ func shuffle(wnd: *Wnd)
     var previous = -1
 
     // Legal moves preserve solvability. An odd number of moves cannot return to the solved board.
-    for 73
+    for _ in 73
     {
         var neighbors: [4] s32
         var count:     u64

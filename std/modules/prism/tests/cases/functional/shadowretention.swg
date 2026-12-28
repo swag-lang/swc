@@ -17,7 +17,7 @@ func drawnShadowViews(renderer: *const Renderer)->u32
 // Draws frames until `renderer` retains every shadow view, and returns whether it did.
 func retainShadows(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->bool
 {
-    for 2 * ShadowView.SettledDraws
+    for _ in 2 * ShadowView.SettledDraws
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         if not drawnShadowViews(renderer)
@@ -155,7 +155,7 @@ func addSpotOver(world: *RenderWorld, ground: Vector3)
     Swag.require(mesh.levels.count > 1 and resident + 1 < mesh.levels.count, "the shadow views need no finer level: the test shows nothing")
     var redrawn = 0_u32
     const Frames = 4 * MeshStreaming.RetainedPlans
-    for Frames
+    for _ in Frames
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         redrawn += drawnShadowViews(ref renderer)

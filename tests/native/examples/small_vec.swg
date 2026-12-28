@@ -133,7 +133,7 @@ impl SmallVec
     mtd opSet(n: u64)
     {
         .init()
-        for n
+        for _ in n
         {
             .push(0)
         }

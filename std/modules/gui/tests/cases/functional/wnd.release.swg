@@ -150,7 +150,7 @@ func startWorker(host: *Testing.HeadlessHost)->*Worker
     g_Released = 0
     let window = Wnd.create!{PlainWindow}(ref host.root)
     window.destroy()
-    for 3
+    for _ in 3
     {
         host.app.runModalFrame()
         Swag.require(g_Released == 0 and window.isPendingDestroy)

@@ -30,7 +30,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
     b.enter(loop)
     var known: Array!{u32}
     known.add([count, other, b.constant(.I64, dice.below(50)), b.constant(.I64, limit)])
-    for 3 + dice.below(5)
+    for _ in 3 + dice.below(5)
     {
         let a = known[dice.below(known.count)]
         switch dice.below(4)
@@ -45,7 +45,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
             b.copy(other, known[dice.below(known.count)])
         }
 
-        for 2
+        for _ in 2
         {
             let test  = b.compare(Tests[dice.below(4)], .I64, known[dice.below(known.count)], known[dice.below(known.count)])
             let shown = b.binary(.Add, .I64, b.binary(.Mul, .I64, total, b.constant(.I64, 3)), b.unary(.ExtendU, .I64, test))

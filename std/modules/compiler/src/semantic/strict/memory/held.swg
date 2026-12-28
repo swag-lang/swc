@@ -761,7 +761,7 @@ impl MemoryChecker
             .joinNear(region, near.walk.memberAt(i))
         }
 
-        for count
+        for _ in count
         {
             .joinNear(near.walk.takeMember(), region)
         }

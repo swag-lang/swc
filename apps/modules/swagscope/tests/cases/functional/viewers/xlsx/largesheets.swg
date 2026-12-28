@@ -6,7 +6,7 @@ using Core, Gui, Gui.Testing, Viewers
 func largeSheet(rows: u64, attributes: string)->String
 {
     var filler: String
-    for 256
+    for _ in 256
     {
         filler += "x"
     }

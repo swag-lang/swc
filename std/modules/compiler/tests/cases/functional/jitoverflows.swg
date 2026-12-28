@@ -26,7 +26,7 @@ impl OverflowWriter
             b.copy(.values[i], i < 4 ? cast(u32, i) : b.integer(.I64, .dice.pick([1_s64, -1, 100, Swag.S64.Min])))
         }
 
-        for 2 + .dice.below(10)
+        for _ in 2 + .dice.below(10)
         {
             .test()
         }

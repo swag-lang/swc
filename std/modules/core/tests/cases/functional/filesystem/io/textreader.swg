@@ -93,7 +93,7 @@ using Swag
     defer discard catch File.delete(fileName)
 
     var content: String
-    for 40
+    for _ in 40
     {
         content += "2x3x4\n"
     }
@@ -288,7 +288,7 @@ using Swag
     for length in Lengths
     {
         let expected = String.join(Ascii[until length - Tail.count], Tail)
-        for Endings.count
+        for _ in Endings.count
         {
             Swag.require(expect reader.readLine(ref line) and Slice.equals(line.toSlice(), Ascii[until length]))
             requireError(try reader.readLine(ref line), Errors.InvalidFormatError)
@@ -370,7 +370,7 @@ using Swag
     Swag.require(Slice.equals(tail.toSlice(), payload[TailStart to]))
     Swag.require(tail.capacity > tail.length and tail.storage()[tail.length] == 0)
 
-    for 2
+    for _ in 2
     {
         Swag.require(expect reader.readToEnd().isEmpty())
         line = "stale"

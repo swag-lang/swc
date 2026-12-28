@@ -126,7 +126,7 @@ func frameEqualitySettings()->Prism.RenderSettings
 
     // The measures of a frame come back with a later one.
     var threads: [4] u64     // Of the upload, the bake, the extraction and the submission.
-    for 4 where threads[0] == 0
+    for _ in 4 where threads[0] == 0
     {
         for job in view.frameStats().jobs where not job.parent
         {
@@ -287,7 +287,7 @@ func differentPixels(a, b: Pixel.Image)->u32
 
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    for 1000
+    for _ in 1000
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
     }

@@ -15,7 +15,7 @@ internal impl MaxRandomSource
     var generator: Random.Generator
     generator.seedU32(12345)
 
-    for 10_000
+    for _ in 10_000
     {
         let unsigned32 = generator.nextU32(10, 37)
         Swag.require(unsigned32 >= 10 and unsigned32 < 37)
@@ -45,7 +45,7 @@ internal impl MaxRandomSource
     first.seedU64(0x0123_4567_89AB_CDEF_u64)
     second.seedU32(0x89AB_CDEF_u32)
 
-    for 4
+    for _ in 4
     {
         Swag.require(first.nextU64() == second.nextU64())
     }
@@ -144,7 +144,7 @@ internal impl MaxRandomSource
     var generator: Random.Generator
     generator.seedU32(98765)
 
-    for 4096
+    for _ in 4096
     {
         let power32  = generator.nextU32(0, 8)
         let power64  = generator.nextU64(0, 16)

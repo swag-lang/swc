@@ -306,7 +306,7 @@ private impl LogPrefix
         }
 
         const ThreadNames = 2
-        for ThreadNames
+        for _ in ThreadNames
         {
             at = skipMarks(line, at)
             var end = at

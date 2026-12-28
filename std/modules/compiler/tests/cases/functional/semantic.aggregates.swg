@@ -1234,7 +1234,7 @@
 
             #main
             {
-                for 2
+                for _ in 2
                 {
                     var z: Zeros
                     var l: Last

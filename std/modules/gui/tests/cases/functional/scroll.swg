@@ -254,7 +254,7 @@ impl IWnd for ResponsiveScrollView
     {
         host.moveMouse(point)
         host.finishAnimations()
-        for 3
+        for _ in 3
         {
             host.moveMouse(point)
         }

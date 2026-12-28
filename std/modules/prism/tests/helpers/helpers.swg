@@ -310,14 +310,14 @@ func wideAndCompactLights(world: *RenderWorld, count: u32)->struct {view: LightV
 {
     let at = Matrix4x4.createIdentity()
     let wide = Light{kind: .Point, intensity: 1}
-    for count / 2
+    for _ in count / 2
     {
         discard world.addLight(wide, at)
     }
 
     let small = world.addLight({kind: .Point, intensity: 1, range: 0.1},
                                Matrix4x4.createTranslation({0, 0, -4}))
-    for count - count / 2
+    for _ in count - count / 2
     {
         discard world.addLight(wide, at)
     }

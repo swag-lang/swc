@@ -25,7 +25,7 @@ func mul(a: V, s: f32)->V
         g_Pos[i] = V{cast(f32, i % 10), cast(f32, i % 7), cast(f32, i % 3)}
     }
 
-    for 20000
+    for _ in 20000
     {
         for i in N
         {

@@ -103,7 +103,7 @@ private impl ShellLinkReader
         let end = .offset + 2 + .image.u16At(.offset)
         var at  = .offset + 2
         .offset = end
-        for ShellItemLimit
+        for _ in ShellItemLimit
         {
             let size = cast(u64, .image.u16At(at))
             if size < 3 or at + size > end or not .image.has(at, size)
@@ -288,7 +288,7 @@ private impl ShellLinkReader
 
     mtd readBlocks()
     {
-        for BlockLimit
+        for _ in BlockLimit
         {
             let start = .offset
             let size  = cast(u64, .image.u32At(start))

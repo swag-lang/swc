@@ -656,7 +656,7 @@ impl SoundFile
             // The influence of a frame on the ones after it decays, and nothing marks where it ends.
             const PredictionPreroll = 64_u64
             var first = nearest
-            for PredictionPreroll
+            for _ in PredictionPreroll
             {
                 first = .packetBefore(first)
             }
@@ -671,7 +671,7 @@ impl SoundFile
 
         var source = catch .openSource(.ReadWrite) { return nearest }
         var result = nearest
-        for MaxReplicationPreroll
+        for _ in MaxReplicationPreroll
         {
             if Aac.startsReplication(.packetConfig(result), .encoding == .AacLatm, ref source, .packets[result])
             {
@@ -710,7 +710,7 @@ impl SoundFile
 
         // The packets before those only bring the main data they borrow.
         var missing = data.borrowed
-        for MaxReservoirPackets
+        for _ in MaxReservoirPackets
         {
             let previous = .packetBefore(first)
             if not missing or previous == first

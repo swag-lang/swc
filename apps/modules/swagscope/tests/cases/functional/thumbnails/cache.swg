@@ -179,7 +179,7 @@ using Core, Pixel, Gui
     var image = Image.create(24, 18, .RGB8)
     image.fill(Color.fromRgb(0, 0, 255))
     expect ThumbnailCache.write(key, ref image)
-    for 2
+    for _ in 2
     {
         var preview: ExplorerPreview
         preview.path = source

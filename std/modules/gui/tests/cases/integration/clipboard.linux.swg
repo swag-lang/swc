@@ -63,7 +63,7 @@ func readSelectionPeer(mode: string)
     readSelectionPeer("read-text")
 
     var large: String
-    for 262144
+    for _ in 262144
     {
         large += 'x'
     }

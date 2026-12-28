@@ -213,7 +213,7 @@ private func sortLists(bytes: *Array!{u8})
         culled.add([30 + bucket, count, bucket * 100, bucket, 0])
     }
 
-    for Buckets * BucketRoom
+    for _ in Buckets * BucketRoom
     {
         culled.add(random.nextU32() % Instances)
     }
@@ -234,7 +234,7 @@ private func sortLists(bytes: *Array!{u8})
     var cut: Array!{u32}
     cut.add([80_u32, 1, 85, RunRoom + 10])
     let listsAt = cast(u32, cut.count)
-    for Runs * RunRoom
+    for _ in Runs * RunRoom
     {
         cut.add(random.nextU32() % Instances)
     }
@@ -248,7 +248,7 @@ private func sortLists(bytes: *Array!{u8})
 
     // The table.
     var table, templates, runs, jobs: Array!{u32}
-    for Keys + Filters + Movings
+    for _ in Keys + Filters + Movings
     {
         let x = random.nextF32(-6, 6)
         let y = random.nextF32(-6, 6)

@@ -205,7 +205,7 @@ func nestedCatch(value: Thing, destination: *Thing)->u64
 // Repeated nonlocal exits must leave neither stale stack records nor a held registry lock.
 #test
 {
-    for 32
+    for _ in 32
     {
         var value: Thing = Thing{value: 79}
         mustReject(func|ref value|() { discard restoreAfterWrite(value, ref value) })

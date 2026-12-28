@@ -33,7 +33,7 @@ public func x86(data: [..] u8)
         }
         else
         {
-            for offset
+            for _ in offset
             {
                 previousMask &= 0x77
                 previousMask <<= 1

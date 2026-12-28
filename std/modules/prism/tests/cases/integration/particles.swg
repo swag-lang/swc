@@ -99,7 +99,7 @@ internal func particleRenderer(gpu: Prism.IDevice)->Prism.Renderer fail
     let hidden: [2] Prism.ParticleTrailPoint = [{position: {-0.24, 0.05, -2.22}}, {position: {0.24, 0.05, -2.22}}]
     var crowded: Array!{Prism.ParticleTrailStrip}
     crowded.add(strips)
-    for Prism.ParticleDraws.MinPaneSegments
+    for _ in Prism.ParticleDraws.MinPaneSegments
     {
         crowded.add({points: hidden, emission: 1})
     }

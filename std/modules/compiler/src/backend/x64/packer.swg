@@ -1403,7 +1403,7 @@ private impl Packer
         const MaxSteps = 4
 
         var value = address.base
-        for address.kind == .Value ? MaxSteps : 0
+        for _ in address.kind == .Value ? MaxSteps : 0
         {
             // What is added to the address of an object stays in this object.
             let def = .body().onlyDef(value)

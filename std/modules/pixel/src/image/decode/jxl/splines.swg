@@ -228,7 +228,7 @@ impl SplineSet
             y = start[1]
             curve.points.add({cast(f32, x), cast(f32, y)})
             var dx, dy: s64
-            for points
+            for _ in points
             {
                 dx += try reader.signed(.Point)
                 dy += try reader.signed(.Point)

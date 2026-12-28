@@ -56,7 +56,7 @@ func advanceAdaptiveTest(terrain: *TerrainStreaming, camera: OrbitCamera, instan
         return cut.refinedPatches == 1
     })
     let instance = InstanceHandle{slot: 0, generation: world.generations[0]}
-    for 6
+    for _ in 6
     {
         discard advanceAdaptiveTest(ref terrain, far, instance)
     }
@@ -67,7 +67,7 @@ func advanceAdaptiveTest(terrain: *TerrainStreaming, camera: OrbitCamera, instan
     Swag.require(small.refinedTriangles == 160 and small.refinedBytes > 0)
     Swag.require(small.refinementTopologyBuilds == 1 and small.refinementTopologyBytes == 1920)
     renderer.setMeshMemoryBudget(baseBytes + small.refinedBytes)
-    for 8
+    for _ in 8
     {
         let cut = advanceAdaptiveTest(ref terrain, near, instance)
         Swag.require(cut.refinedPatches == 1 and cut.refinedBytes == small.refinedBytes and cut.refinedTriangles == small.refinedTriangles)
@@ -75,7 +75,7 @@ func advanceAdaptiveTest(terrain: *TerrainStreaming, camera: OrbitCamera, instan
     }
 
     renderer.setMeshMemoryBudget(budget)
-    for 12
+    for _ in 12
     {
         discard advanceAdaptiveTest(ref terrain, near, instance)
     }
@@ -83,7 +83,7 @@ func advanceAdaptiveTest(terrain: *TerrainStreaming, camera: OrbitCamera, instan
     let large = terrain.streamingStats()
     Swag.require(large.refinedPatches == 1 and large.refinedTriangles == 544 and large.refinedBytes > small.refinedBytes)
     Swag.require(large.refinementTopologyBuilds == 2 and large.refinementTopologyBytes == 8448)
-    for 8
+    for _ in 8
     {
         let cut = advanceAdaptiveTest(ref terrain, boundary, instance)
         Swag.require(cut.refinedPatches == 1 and cut.refinedBytes == large.refinedBytes)
@@ -93,7 +93,7 @@ func advanceAdaptiveTest(terrain: *TerrainStreaming, camera: OrbitCamera, instan
     let patch = ref terrain.refinement.patches[0]
     let primitive = patch.request.primitive
     let streamed = patch.base.vertices
-    for 4
+    for _ in 4
     {
         discard advanceAdaptiveTest(ref terrain, far, instance)
     }
@@ -106,7 +106,7 @@ func advanceAdaptiveTest(terrain: *TerrainStreaming, camera: OrbitCamera, instan
     let draw = expect gpu.submit({queue: .Compute, lists: lists})
     renderer.frames.track(draw)
     renderer.setMeshMemoryBudget(baseBytes + large.refinedBytes)
-    for 5
+    for _ in 5
     {
         let cut = advanceAdaptiveTest(ref terrain, far, instance)
         Swag.require(cut.refinedPatches == 0 and cut.refinedTriangles == 0 and cut.refinedBytes == large.refinedBytes)
@@ -117,12 +117,12 @@ func advanceAdaptiveTest(terrain: *TerrainStreaming, camera: OrbitCamera, instan
     device.holdQueues = false
     let queue = cast(u32, draw.queue)
     device.queueDone[queue] = draw.value
-    for 8
+    for _ in 8
     {
         discard advanceAdaptiveTest(ref terrain, far, instance)
     }
 
-    for 8
+    for _ in 8
     {
         let cut = advanceAdaptiveTest(ref terrain, boundary, instance)
         Swag.require(cut.refinedPatches == 1 and cut.refinedBytes == small.refinedBytes and cut.refinedTriangles == small.refinedTriangles)

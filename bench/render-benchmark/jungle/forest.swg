@@ -508,7 +508,7 @@ func runForest(vulkan: *VulkanDevice, renderer: *Renderer, world: *RenderWorld, 
     let before = renderer.meshStreamingStats()
     let images = renderer.imageStreamingStats().resident
     travel.stream.clear()
-    for 6
+    for _ in 6
     {
         try renderer.render(world, camera, target, Background)
     }

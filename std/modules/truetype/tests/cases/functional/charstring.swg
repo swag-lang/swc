@@ -118,7 +118,7 @@ using Swag, Core
 #test
 {
     var code: Array!{u8}
-    for MaxCharstringStack + 1
+    for _ in MaxCharstringStack + 1
     {
         code.add(32)
     }
@@ -237,9 +237,9 @@ private func buildLineCharstring(segments: u32, ending: [..] const u8)->Array!{u
 {
     var code: #returntype
     code.add([139, 139, CharstringOp.RMoveTo])
-    for segments
+    for _ in segments
     {
-        for 24
+        for _ in 24
         {
             code.add([140, 140])
         }

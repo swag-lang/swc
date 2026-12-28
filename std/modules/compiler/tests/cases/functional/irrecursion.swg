@@ -157,7 +157,7 @@ impl SearchWriter
     mtd compute(count: u32)
     {
         const Ops: [7] IrOp = [.Add, .Sub, .Xor, .And, .Or, .Mul, .LtU]
-        for count
+        for _ in count
         {
             let op = .dice.pick(Ops)
             if op == .LtU
@@ -196,7 +196,7 @@ impl SearchWriter
             .leaveAtEnd()
         }
 
-        for .dice.below(4)
+        for _ in .dice.below(4)
         {
             .compute(.dice.below(3))
             if .dice.chance(10)
@@ -255,7 +255,7 @@ impl SearchWriter
         }
         else
         {
-            for 1 + .dice.below(3)
+            for _ in 1 + .dice.below(3)
             {
                 .call(less, total)
             }
@@ -471,7 +471,7 @@ func addBitSearch(b: *IrBuilder, dice: *IrDice)
     let memory = b.emit(.SlotAddress, .I64, .I64, b.slot(8), NoValue)
     b.store(.I64, memory, b.constant(.I64, 0x7_0000_0003))
     var total = b.constant(.I64, 0)
-    for 6
+    for _ in 6
     {
         var args: [4] u32
         for i in 3_u32

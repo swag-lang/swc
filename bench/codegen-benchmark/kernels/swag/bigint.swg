@@ -51,7 +51,7 @@ func divide(by: u32)->u32
     while g_Count > 0
     {
         var part = divide(1000000000)
-        for 9 where g_Count > 0 or part != 0
+        for _ in 9 where g_Count > 0 or part != 0
         {
             sum    += part % 10
             part   /= 10

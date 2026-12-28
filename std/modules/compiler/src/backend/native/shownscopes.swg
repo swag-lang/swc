@@ -121,7 +121,7 @@ impl ShownScopes
             result.events.add(ShownEvent{.Variable, i, 0})
         }
 
-        for opened.count
+        for _ in opened.count
         {
             result.events.add(ShownEvent{.Close, 0, 0})
         }

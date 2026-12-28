@@ -83,7 +83,7 @@ func day3A0()
             }
 
             let val = expect StrConv.toS32(v[1 to])
-            for val
+            for _ in val
             {
                 x = x + dx
                 y = y + dy

@@ -499,7 +499,7 @@ impl Encoder
         }
 
         var item = unwrap items
-        for count
+        for _ in count
         {
             try .writeValue(item, elementType)
             item += elementType.sizeof

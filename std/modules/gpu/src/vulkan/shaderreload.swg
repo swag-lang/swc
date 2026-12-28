@@ -431,9 +431,9 @@ impl VulkanShaderReload
     private mtd readSave()
         where ends .watcher
     {
-        for MaxReadings
+        for _ in MaxReadings
         {
-            for MaxReadings
+            for _ in MaxReadings
             {
                 let batch = catch .watcher.next(QuietMs) orelse Directory.WatchBatch{status: .Cancelled}
                 if batch.status != .Changes

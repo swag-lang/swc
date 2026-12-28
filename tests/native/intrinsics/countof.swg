@@ -262,7 +262,7 @@ func countSpecOpRef(value: RefCountedRuntime)->u64
 func loopStringRef(value: string)->u64
 {
     var count: u64 = 0
-    for value
+    for _ in value
     {
         count += 1
     }
@@ -272,7 +272,7 @@ func loopStringRef(value: string)->u64
 func loopCStringRef(value: *cstring)->u64
 {
     var count: u64 = 0
-    for deref value
+    for _ in deref value
     {
         count += 1
     }
@@ -282,7 +282,7 @@ func loopCStringRef(value: *cstring)->u64
 func loopSliceRef(value: [..] u8)->u64
 {
     var count: u64 = 0
-    for value
+    for _ in value
     {
         count += 1
     }
@@ -292,7 +292,7 @@ func loopSliceRef(value: [..] u8)->u64
 func loopUnsignedRef(value: *u32)->u32
 {
     var count: u32 = 0
-    for deref value
+    for _ in deref value
     {
         count += 1
     }
@@ -302,7 +302,7 @@ func loopUnsignedRef(value: *u32)->u32
 func loopSignedRef(value: *s32)->s32
 {
     var count: s32 = 0
-    for deref value
+    for _ in deref value
     {
         count += 1
     }

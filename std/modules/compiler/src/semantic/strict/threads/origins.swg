@@ -466,7 +466,7 @@ private impl ThreadOrigins
     {
         const MaxSteps = 32
         var value = address
-        for MaxSteps
+        for _ in MaxSteps
         {
             let place = .places.placeOf(value)
             if place.root == .Slot
@@ -997,7 +997,7 @@ private impl ThreadOrigins
         // It is a slice, or it starts with one.
         const MaxDepth = 4
         var type = program.functions[program.owners[.function!.code[at].a]].returnType
-        for MaxDepth
+        for _ in MaxDepth
         {
             let record = program.types.get(program.types.plainOf(type))
             if record.kind != .Struct
@@ -1287,7 +1287,7 @@ private impl ThreadOrigins
         }
 
         const MaxSteps = 8
-        for MaxSteps
+        for _ in MaxSteps
         {
             if low == 0
             {

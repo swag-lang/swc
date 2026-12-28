@@ -205,7 +205,7 @@ func expectHttpOverflow(port: u16, path: string, limit: u64)
     expectHttpOverflow(port, "/chunked", 5)
     requireError(try Http.get("localhost", untrusted, "/body"), NetworkError)
     let before = socketCount()
-    for 16
+    for _ in 16
     {
         expectHttpOverflow(port, "/chunked", 5)
         requireError(try Http.get("localhost", untrusted, "/body"), NetworkError)

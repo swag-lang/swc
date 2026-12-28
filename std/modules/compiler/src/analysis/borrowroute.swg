@@ -14,7 +14,7 @@ impl BorrowAnalyzer
         let function = unwrap .function
         var route: Array!{u32}
         var next     = value
-        for MaxSteps
+        for _ in MaxSteps
         {
             var at = NoValue
             for ref inst, i in function.code where inst.dst == next

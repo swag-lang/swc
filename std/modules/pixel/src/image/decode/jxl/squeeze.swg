@@ -23,7 +23,7 @@ internal func readSqueezes(input: *BitInput, width, height, first, count: u32, p
     if steps
     {
         result.reserve(steps)
-        for steps
+        for _ in steps
         {
             let horizontal = try input.read(1) != 0
             let adjacent   = try input.read(1) != 0

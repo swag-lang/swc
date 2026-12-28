@@ -14,7 +14,7 @@ using Core
 
     let file   = Path.combine(pages, "chapter.html")
     var source = String.from("<head><link rel=stylesheet href=styles/page.css><!--")
-    for 64 * 1024
+    for _ in 64 * 1024
     {
         source += " "
     }

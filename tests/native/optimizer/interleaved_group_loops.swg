@@ -114,7 +114,7 @@ var g_Vel: [100] Vec3
 #[Swag.Optimize(true), Swag.NoInline]
 func driftGlobals(rounds: u64)
 {
-    for rounds
+    for _ in rounds
     {
         for i in 100
         {
@@ -199,7 +199,7 @@ const Capacity = 160
         fill(ref posRef[0], Capacity, 1.0)
         fill(ref velRef[0], Capacity, 5.0)
 
-        for 5
+        for _ in 5
         {
             step(ref pos[0], ref vel[0], c)
             stepReference(ref posRef[0], ref velRef[0], c)
@@ -285,7 +285,7 @@ const Capacity = 160
         items[i] = Vec3{cast(f32, i), cast(f32, i + 1), cast(f32, i + 2)}
     }
 
-    for 3
+    for _ in 3
     {
         rotateGroup(ref items[0], Capacity)
     }

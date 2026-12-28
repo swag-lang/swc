@@ -12,7 +12,7 @@ func movesOf(own, other: u64)->u64
         let mask = step == 8 ? other : other & Inner
         var up   = mask & (own << step)
         var down = mask & (own >> step)
-        for 5
+        for _ in 5
         {
             up   |= mask & (up << step)
             down |= mask & (down >> step)
@@ -115,7 +115,7 @@ func search(own, other: u64, depth, low, high: s32, hasPassed: bool)->s32
     var other = 0x0000001008000000_u64
     var seed  = 12345_u32
     var sum   = 0_s64
-    for 24
+    for _ in 24
     {
         var moves = movesOf(own, other)
         if moves == 0
@@ -130,7 +130,7 @@ func search(own, other: u64, depth, low, high: s32, hasPassed: bool)->s32
 
         // Any move, so that the boards differ.
         seed = seed * #wrap 1664525 + #wrap 1013904223
-        for (seed >> 8) % cast(u32, Swag.countOnes(moves))
+        for _ in (seed >> 8) % cast(u32, Swag.countOnes(moves))
         {
             moves &= moves - 1
         }

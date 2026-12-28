@@ -194,7 +194,7 @@ func hiddenTestPath()->String => Path.combine(Env.getSpecialDirectory(.Temp), Fo
     data.resize(16 * BlockSize)
     var offset    = 0_u64
     var collision = false
-    for 32
+    for _ in 32
     {
         discard catch protected.writeNode(ordinary, offset, data.toSlice(), false, false)
         {

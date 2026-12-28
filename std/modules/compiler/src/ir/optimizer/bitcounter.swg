@@ -243,7 +243,7 @@ private impl BitCounter
         let definitions = graph.describeValues(function)
         var from        = loop.block
         var into        = loop.block
-        for 2
+        for _ in 2
         {
             let sources = graph.predecessorsOf(from)
             let isLoop  = from == loop.block

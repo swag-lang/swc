@@ -72,7 +72,7 @@ impl IrCountedWriter
             b.copy(.kept[i], b.integer(.type, i))
         }
 
-        for 1 + .dice.below(2)
+        for _ in 1 + .dice.below(2)
         {
             .writeLoop(1 + .dice.below(3))
         }
@@ -133,7 +133,7 @@ impl IrCountedWriter
         .counters.add(counter)
         let step  = b.integer(.type, 1 + .dice.below(8) / 5)
         let limit = .bound(9)
-        for 1 + .dice.below(3)
+        for _ in 1 + .dice.below(3)
         {
             .writeTurn(done)
         }

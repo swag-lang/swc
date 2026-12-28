@@ -231,7 +231,7 @@ func requireOpenError(bytes: *const Array!{u8}, message: string)
         {
             var damaged: Array!{u8}
             damaged.add(bytes.toSlice())
-            for 1 + turn % 8
+            for _ in 1 + turn % 8
             {
                 damaged[random.nextU64() % damaged.count] = cast(u8, random.nextU64() & 255)
             }

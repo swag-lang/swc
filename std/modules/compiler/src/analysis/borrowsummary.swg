@@ -1038,7 +1038,7 @@ impl CallGroups
             .starts.add(cast(u32, .functions.count))
         }
 
-        for count
+        for _ in count
         {
             .functions.add(.walk.takeMember())
         }

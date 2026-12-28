@@ -735,7 +735,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     let blocks = expect cells.mountHlodStep(ref region, budget)
     Swag.require(blocks.count == 2)
     Swag.require(renderer.meshStreamingStats().active == 0 and world.instanceCount() == 1)
-    for 2
+    for _ in 2
     {
         expect cells.prefetchHlod(0, ref blocks[0])
         Swag.require(not cells.advanceDetail(0, [1], false, 0.125))

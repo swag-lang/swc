@@ -60,7 +60,7 @@ func pack(a, b: f32, tail: u32)->Mixed
     }
 
     // Each result lands in the slot it replaces, one operand of the next call.
-    for 3
+    for _ in 3
     {
         for i in 4
         {

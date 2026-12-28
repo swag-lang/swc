@@ -34,7 +34,7 @@ impl RootWriter
             .floats.add(number)
         }
 
-        for 14 + .dice.below(20)
+        for _ in 14 + .dice.below(20)
         {
             const Ops: [3] IrOp = [.AddF, .SubF, .MulF]
             let kind   = .dice.below(12)

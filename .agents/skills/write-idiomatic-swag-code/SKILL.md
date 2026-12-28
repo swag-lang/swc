@@ -647,7 +647,7 @@ author can group by meaning. Reduce both walls of code and unrelated fragments s
   contains one expression. Keep blocks when reasoning, ownership, or failure deserves more space.
 - Every local, parameter, and capture is used, or the compiler rejects it. A parameter the body
   ignores is spelled `_` (`func(_, index)`, `mtd impl onPaint(_: *PaintEvent) {}`); a loop that
-  does not read its index has no name (`for 3`, `parallel for |c| 8`), and an unread position is
+  does not read its index writes `for _ in 3`. A parallel loop can omit its index (`parallel for |c| 8`). An unread position is
   `_` (`for _, v in`, `#code(_, b)`, `let (_, b) =`). `_` is not a name: it can repeat in one
   declaration and cannot be read. `?` only ever marks a nullable type. Remove an unused local;
   keep a needed initializer as `discard init`. There is no `_name` convention: `_x` is an

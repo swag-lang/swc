@@ -35,7 +35,7 @@ using Core, Core.Math
 {
     var world: RenderWorld
     let point = Light{kind: .Point, intensity: 10, range: 0.125}
-    for 300
+    for _ in 300
     {
         discard world.addLight(point, Matrix4x4.createIdentity())
         discard world.addLight(point, Matrix4x4.createTranslation({2, 0, 0}))
@@ -91,7 +91,7 @@ using Core, Core.Math
         let point = Light{kind: .Point, intensity: 1, range: 1}
         let center = Matrix4x4.createTranslation({0, 0, -50})
         let outside = Matrix4x4.createTranslation({1000, 0, -50})
-        for DenseLights - 1
+        for _ in DenseLights - 1
         {
             discard world.addLight(point, center)
         }
@@ -214,7 +214,7 @@ using Core, Core.Math
     defer grid.release(gpu)
     var crowded, empty: RenderWorld
     let broad = Light{kind: .Point, intensity: 30, range: 100}
-    for Count
+    for _ in Count
     {
         discard crowded.addLight(broad, Matrix4x4.createIdentity())
     }
@@ -278,7 +278,7 @@ using Core, Core.Math
     let viewProjection = view.view.multiplied(view.projection)
     var noise          = TestNoise{777}
     var checked        = 0
-    for 4000
+    for _ in 4000
     {
         let point = Vector3{noise.range(-20, 20), noise.range(-5, 8), noise.range(-40, 9)}
         let clip  = viewProjection.transformVector({point.x, point.y, point.z, 1})
@@ -346,7 +346,7 @@ using Core, Core.Math
 #test
 {
     var world: RenderWorld
-    for 6
+    for _ in 6
     {
         discard world.addLight(Light{kind: .Directional, intensity: 10}, Matrix4x4.createIdentity())
     }
@@ -383,7 +383,7 @@ using Core, Core.Math
 {
     var world: RenderWorld
     let at = Matrix4x4.createIdentity()
-    for 1000
+    for _ in 1000
     {
         discard world.addLight({kind: .Point, intensity: 1}, at)
     }
@@ -476,7 +476,7 @@ func scatteredAreaLights(count: u32)->RenderWorld
     let viewProjection = view.view.multiplied(view.projection)
     var noise          = TestNoise{99}
     var checked        = 0
-    for 4000
+    for _ in 4000
     {
         let point = Vector3{noise.range(-20, 20), noise.range(-5, 8), noise.range(-40, 9)}
         let clip  = viewProjection.transformVector({point.x, point.y, point.z, 1})

@@ -55,11 +55,11 @@ func runOne(label: string, root: *Serialization.Value) fail
                  "packed float arrays must keep their canonical bytes after decode")
 
     var samples: Array!{u64}
-    for Rounds
+    for _ in Rounds
     {
         var stopwatch: Time.Stopwatch
         stopwatch.start()
-        for Iterations
+        for _ in Iterations
         {
             let bytes = try Serialization.TagBin.encode(root)
             Swag.require(bytes.count == expected.count)

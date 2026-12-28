@@ -10,13 +10,13 @@ using Swag, Core
         <rect width='12' height='10'/></clipPath></defs>\
         <g transform='translate(4 2)' clip-path='url(#window)' fill='lime'><g fill='red'>
         """)
-    for Depth
+    for _ in Depth
     {
         source += "<g>"
     }
 
     source += "<rect width='16' height='10'/>"
-    for Depth
+    for _ in Depth
     {
         source += "</g>"
     }
@@ -40,13 +40,13 @@ using Swag, Core
 {
     const Depth = 4096
     var source = String.from("<svg width='40' height='16'><g transform='translate(4,2)'><a>")
-    for Depth
+    for _ in Depth
     {
         source += "<g><svg x='0'>"
     }
 
     source += "<rect width='12' height='8' fill='red'/>"
-    for Depth
+    for _ in Depth
     {
         source += "</svg></g>"
     }

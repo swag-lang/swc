@@ -22,7 +22,7 @@ private func readWhole(source: string)->Markdown.DocumentText
 
 private func settle(host: *Testing.HeadlessHost, view: *Markdown.View)
 {
-    for 2_048 where view.isLoading()
+    for _ in 2_048 where view.isLoading()
     {
         host.fireTimers()
         host.pump()
@@ -133,14 +133,14 @@ private func reveal(host: *Testing.HeadlessHost, view: *Markdown.View, content: 
     let passage  = "Paragraph number 6500"
     let shown    = reveal(ref host, view, ref content, Utf8.indexOf(text, passage), passage.count)
     let position = view.scroll.scrollPosition()
-    for 40
+    for _ in 40
     {
         view.scroll.setScrollPos(0, view.scroll.scrollPosition().y + 400)
         settle(ref host, view)
     }
 
     var bounds: Math.Rectangle
-    for 60 where not view.searchMatchRect(ref bounds) or bounds.y < 0
+    for _ in 60 where not view.searchMatchRect(ref bounds) or bounds.y < 0
     {
         view.scroll.setScrollPos(0, view.scroll.scrollPosition().y - 400)
         settle(ref host, view)

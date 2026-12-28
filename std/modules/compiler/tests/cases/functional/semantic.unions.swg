@@ -268,7 +268,7 @@
             func b4(v: Value)
             {
                 var a = v
-                if a is .Text { for 2 { discard a.text
+                if a is .Text { for _ in 2 { discard a.text
                     a = .None } }
             }
             func b5(v: Value)
@@ -320,7 +320,7 @@
                        27:51 sema_err_tagged_payload_unproven: access to payload 'number' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
                        29:51 sema_err_tagged_case_already_proven: 'unwrap' asserts the active case of payload 'number', which is already proven here; [help] remove 'unwrap'
                        32:15 sema_err_tagged_payload_unproven: access to payload 'text' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
-                       36:39 sema_err_tagged_payload_unproven: access to payload 'text' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
+                       36:44 sema_err_tagged_payload_unproven: access to payload 'text' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
                        43:36 sema_err_tagged_payload_unproven: access to payload 'number' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
                        46:28 sema_err_tagged_payload_unproven: access to payload 'point' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
                        47:24 sema_err_tagged_payload_unproven: access to payload 'text' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant

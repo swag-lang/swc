@@ -42,7 +42,7 @@ private func renderSquares(face: *Face, squares: [..] const ([4] s32), x, y: f64
         points.add(Vector{sq[0], sq[3]})
         points.add(Vector{sq[2], sq[3]})
         points.add(Vector{sq[2], sq[1]})
-        for 4
+        for _ in 4
         {
             tags.add(CURVE_TAG_ON)
         }

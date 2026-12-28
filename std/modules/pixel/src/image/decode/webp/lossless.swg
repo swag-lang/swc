@@ -751,7 +751,7 @@ func losslessDecodeCodeLengths(reader: *LosslessBitReader, destination: [..] u32
         }
 
         let repeatedLength = codeLength == 16 ? previousLength : 0_u32
-        for repeat
+        for _ in repeat
         {
             destination[symbol] = repeatedLength
             symbol += 1

@@ -487,7 +487,7 @@ internal impl Transform
         let inputCount  = wide and tag.count >= 52 ? cast(u64, Math.readBigEndian!{u16}(data, 48)) : 256
         let outputCount = wide and tag.count >= 52 ? cast(u64, Math.readBigEndian!{u16}(data, 50)) : 256
         var tableCount  = ColorCount
-        for .inputCount
+        for _ in .inputCount
         {
             tableCount *= points
         }

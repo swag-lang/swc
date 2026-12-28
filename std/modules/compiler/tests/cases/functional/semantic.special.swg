@@ -19,7 +19,7 @@ using Core
                 Swag.print(v.items[1], "\\n")
                 let p = ref v
                 Swag.print(p.count, "\\n")
-                for v { Swag.print("x") }
+                for _ in v { Swag.print("x") }
             }
             """
     expectOutput(source, " 3\n4\n3\nxxx")

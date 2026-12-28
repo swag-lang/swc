@@ -39,7 +39,7 @@ impl CullScene
         var random: Random.Generator
         random.seedU32(11)
         func bits(x: u32)->f32 => cast #bit (f32, x)
-        for Primitives
+        for _ in Primitives
         {
             result.boxes.add([random.nextF32(-0.2, 0.2), random.nextF32(-0.2, 0.2), random.nextF32(-0.2, 0.2), 0])
             result.boxes.add([random.nextF32(0.02, 0.2), random.nextF32(0.02, 0.2), random.nextF32(0.02, 0.2), 0])

@@ -1622,7 +1622,7 @@ struct TagBinTypedCompressedRootType
     let source      = TagBinTypedBorrowedString{text: "borrowed but copied"}
     let bytes       = expect Serialization.TagBin.encodeTyped(ref source, #typeof(TagBinTypedBorrowedString))
     var destination = TagBinTypedBorrowedString{text: "default"}
-    for 5
+    for _ in 5
     {
         expect Serialization.TagBin.decodeTyped(bytes.toSlice(), ref destination, #typeof(TagBinTypedBorrowedString))
     }
@@ -1660,7 +1660,7 @@ struct TagBinTypedCompressedRootType
     var destination = TagBinTypedBorrowedString{text: "initial"}
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     let reader:  Serialization.IDecoder = ref decoder
-    for 5
+    for _ in 5
     {
         expect reader.start(bytes.toSlice())
         expect reader.read(ref destination, #typeof(TagBinTypedBorrowedString))

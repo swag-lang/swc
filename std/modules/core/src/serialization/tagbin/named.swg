@@ -325,7 +325,7 @@ private func resizeNamedArray(data: [*] u8, elementType: typeinfo, count: u64) f
     }
 
     Reflection.clearDynamicArray(data, elementType)
-    for count
+    for _ in count
     {
         discard Reflection.appendDynamicArrayElement(data, elementType, initialize)
     }

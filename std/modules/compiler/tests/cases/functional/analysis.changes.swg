@@ -260,7 +260,7 @@ private func expectChanges(body: string, ids: [..] const DiagnosticId, guardsVal
         """, [])
     expectChanges("""
         #main { var list: List
-            for item in list { for 2 { list.add(item) }
+            for item in list { for _ in 2 { list.add(item) }
             return
         } }
         """, [])

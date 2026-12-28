@@ -12,7 +12,7 @@ using Core, Gui, Pixel, Audio, Swagscope.Viewers
     for index in 80
     {
         source.append(Format.toString("Line % ", index + 1))
-        for 6
+        for _ in 6
         {
             source.append("The left side wraps its paragraph into a number of rows. ")
         }
@@ -177,7 +177,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     writer.writeLittleEndian(16_u16)
     writer.writeBytes(cast([..] const u8, "data"))
     writer.writeLittleEndian(frames * 2)
-    for delay
+    for _ in delay
     {
         writer.writeLittleEndian(0_s16)
     }

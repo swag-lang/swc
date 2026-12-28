@@ -107,7 +107,7 @@ impl CacheReader
     private mtd result(item: *TestResult)
     {
         .stop(ref item.stop)
-        for .count()
+        for _ in .count()
         {
             var check: ProgramStop
             .stop(ref check)

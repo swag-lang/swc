@@ -26,7 +26,7 @@ impl IWnd for ResizeLayoutWnd
     host.pump()
     let baseline = child.layouts
 
-    for 20
+    for _ in 20
     {
         child.resize(80.2, 40.2)
         host.pump()
@@ -58,7 +58,7 @@ impl IWnd for ResizeLayoutWnd
 
     var leaf   = Wnd.create!{ResizeLayoutWnd}(ref host.root)
     var parent = ref leaf.wnd
-    for 127
+    for _ in 127
     {
         leaf   = Wnd.create!{ResizeLayoutWnd}(parent)
         parent = ref leaf.wnd
@@ -66,7 +66,7 @@ impl IWnd for ResizeLayoutWnd
 
     host.pump()
     let layouts = leaf.layouts
-    for 200_000
+    for _ in 200_000
     {
         leaf.invalidateLayout()
     }

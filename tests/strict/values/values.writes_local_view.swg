@@ -27,7 +27,7 @@ func onceItShowsTheCaller(counter: *Counter)->u32
 {
     var own: Counter
     var place = ref own
-    for 2
+    for _ in 2
     {
         place.value = 1     // swc-expected-error {{strict_err_effect}}
         place       = counter

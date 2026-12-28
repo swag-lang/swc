@@ -78,7 +78,7 @@ private func findTrailerPayload(bytes, identifier: [..] const u8)->[..] const u8
     let tableEnd = start + headerSize
     header.bytes = bytes[until tableEnd]
     let entries = try header.count(262144)
-    for entries
+    for _ in entries
     {
         let hash   = try header.read(20)
         let offset = try header.number!{u64}()
@@ -318,7 +318,7 @@ func readLegacyPayload(package: *const Package, reader: *Archive, maximumSize = 
 
     var table = Archive{bytes: try stream.read(chunks * 16)}
     var zlib: Compress.ZLib
-    for chunks
+    for _ in chunks
     {
         let stored = try table.number!{u64}()
         let raw    = try table.number!{u64}()

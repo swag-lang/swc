@@ -139,7 +139,7 @@ func aliasingBarrier(graph: *const RenderGraph, pass: GraphPass, texture: Textur
     Swag.require(graph.heapCount() == 1)
     discard aliasingChain(ref graph, gpu, display, 512)
     Swag.require(graph.heapCount() == 2 and device.heaps.count == 2)
-    for 3
+    for _ in 3
     {
         discard aliasingChain(ref graph, gpu, display, 512)
     }

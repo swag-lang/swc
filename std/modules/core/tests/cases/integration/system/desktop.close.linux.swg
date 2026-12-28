@@ -80,7 +80,7 @@ func managedDesktopWindow()->Env.Window fail
     defer g_CloseOwner = null
     var window = expect managedDesktopWindow()
     window.callbacks.onCloseRequest = ref recordDesktopClose
-    for 2
+    for _ in 2
     {
         requestDesktopClose(ref window)
         expectDesktopPump(true)

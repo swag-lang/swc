@@ -18,7 +18,7 @@ func foliageComponentPayload(wide: bool, modern: bool)->Package
     {
         stream.writeLittleEndian(0_u32)     // No native construction-script property overrides.
         stream.writeLittleEndian(2_u32)     // Two LOD records with unused lightmap GUIDs.
-        for 2
+        for _ in 2
         {
             stream.writeLittleEndian(0_u16)
             stream.writeLittleEndian(0_u64)

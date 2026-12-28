@@ -89,7 +89,7 @@ private func updateAdlerBlocks64(input: [..] const u8, byteSum, weightedSum: *u3
     var prefixes      = ZeroSums
     var offset        = 64_u64
     let count         = input.count / 64
-    for count - 1
+    for _ in count - 1
     {
         let first  = Slice.loadAt!{AdlerWideBytes}(input, offset)
         let second = Slice.loadAt!{AdlerWideBytes}(input, offset + 32)

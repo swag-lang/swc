@@ -245,7 +245,7 @@ private func renderConcavePolygon(clockwise: bool, usePolygonApi: bool)->Image
 {
     var painter:  Painter
     var preparer: FillPreparer
-    for 2
+    for _ in 2
     {
         var paths = ringPathList(true, true)
         preparer.prepare(ref paths, 1, .EvenOdd)

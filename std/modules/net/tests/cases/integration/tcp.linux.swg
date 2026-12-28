@@ -150,7 +150,7 @@ using Core
 
     failAcquisition(occupied, refused)
     let before = sockets()
-    for 16
+    for _ in 16
     {
         failAcquisition(occupied, refused)
     }

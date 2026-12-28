@@ -699,7 +699,7 @@ impl FastWriter
                 let nested = unwrap field.record
                 let size   = (unwrap nested.structType).sizeof
                 var item   = buffer
-                for count
+                for _ in count
                 {
                     .writeRecordNode(field.record, item, field.hintIndex + 2, depth)
                     if .invalid

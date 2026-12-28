@@ -118,14 +118,14 @@ private func withFillByte(bytes: [..] const u8)->Array!{u8}
 
         var data: Array!{u8}
         data.add(damaged.toSlice()[until markers[longSegment + 1]])
-        for 3000
+        for _ in 3000
         {
             data.add(0_u8)
         }
 
         data.add(damaged.toSlice()[markers[longSegment + 1] to])
         let expected = longSegment < codeSegment ? "bad restart marker" : "decode error"
-        for 20
+        for _ in 20
         {
             var errorOutcome: Swag.Error
             catch { discard try Image.decode("damaged.jpg", data.toSlice()) } into errorOutcome

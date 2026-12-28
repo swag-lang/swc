@@ -126,7 +126,7 @@ func servePackage(_: *const Threading.Thread)
     {
         let steps = cast(*const Env.UpdateSteps, unwrap thread.userParam)
         let check = unwrap steps.check
-        for ChecksPerThread
+        for _ in ChecksPerThread
         {
             Swag.require((expect check()) == "1.1.0")
         }

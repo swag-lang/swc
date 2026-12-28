@@ -65,7 +65,7 @@ using Swag, Core, Gui, Pixel
     Swag.require(section.link == appStrings().lens_LibraryLink and section.linkRun != null)
 
     // The keys reach the strip: down into it, then along it to the link and back.
-    for rows.count
+    for _ in rows.count
     {
         host.keyPress(.Down)
     }

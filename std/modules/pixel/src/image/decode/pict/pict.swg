@@ -103,7 +103,7 @@ private func hasVersion2(bytes: [..] const u8, offset: u64)->bool
 private func hasCompleteRaster(bytes: [..] const u8, offset: u64, height: s32, prefixBytes: u64)->bool
 {
     var pos = offset
-    for height
+    for _ in height
     {
         if prefixBytes > bytes.count - pos
         {

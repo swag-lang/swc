@@ -474,7 +474,7 @@ private func findDnxhdFrames(source: *ByteSource, element: Element, found: *Arra
         }
 
         let start = at
-        for header.profile.isField ? 2 : 1
+        for _ in header.profile.isField ? 2 : 1
         {
             deref unitSize = try dnxhdUnitSize(source, at, end, deref unitSize)
             at += deref unitSize

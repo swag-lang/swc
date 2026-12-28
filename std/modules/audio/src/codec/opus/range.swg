@@ -50,7 +50,7 @@ private const TellBoundaries: [8] u32 = #run
     {
         var normalized = cast(u32, initial)
         var fraction   = 0_u32
-        for 3
+        for _ in 3
         {
             normalized = (normalized * normalized) >> 15
             let next = normalized >> 16

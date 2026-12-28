@@ -151,13 +151,13 @@ impl Decoder
         last = c
     }
 
-    for 5
+    for _ in 5
     {
         e.shift()
     }
 
     var d: Decoder
-    for 4
+    for _ in 4
     {
         d.code = d.code << 8 | g_Packed[d.at]
         d.at   += 1

@@ -48,7 +48,7 @@ using Core, Core.Math
     var cache: RadianceCacheModel
     cache.init(2)
     let cell = [3, -2, 1]
-    for 4096
+    for _ in 4096
     {
         Swag.require(cache.update(cell, {2, 2, 2}))
     }

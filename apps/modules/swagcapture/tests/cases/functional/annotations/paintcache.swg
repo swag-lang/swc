@@ -140,7 +140,7 @@ func testPopulate(capture: *Capture)
     Swag.require(f.editView.zoomTimer != null)
     f.gui.fireTimer(f.editView.zoomTimer)
     var settled: Pixel.Image
-    for 12
+    for _ in 12
     {
         settled = f.gui.render(f.main)
         if not f.capture.cacheNeedsRefine

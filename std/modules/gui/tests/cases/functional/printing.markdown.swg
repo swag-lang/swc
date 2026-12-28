@@ -61,7 +61,7 @@ using Core, Gui.Print
 #test
 {
     var source: String
-    for 16 * 1024 + 1
+    for _ in 16 * 1024 + 1
     {
         source += "A"
     }

@@ -190,7 +190,7 @@ func remapLoopFlow(stmt: #code)
 #test
 {
     var count = 0
-    for 4
+    for _ in 4
     {
         count += 1
         breakAsContinue(#code {
@@ -206,7 +206,7 @@ func remapLoopFlow(stmt: #code)
 {
     var count = 0
     var values: [4] s32 = [10, 20, 30, 40]
-    for values
+    for _ in values
     {
         count += 1
         breakAsContinue(#code {
@@ -223,7 +223,7 @@ func remapLoopFlow(stmt: #code)
     var count = 0
     scope(Outer)
     {
-        for 4
+        for _ in 4
         {
             count += 1
             breakAsScopeBreak(#code {
@@ -243,7 +243,7 @@ func remapLoopFlow(stmt: #code)
     var count = 0
     scope(Outer)
     {
-        for 4
+        for _ in 4
         {
             count += 1
             remapLoopFlow(#code {
@@ -270,7 +270,7 @@ func remapLoopFlow(stmt: #code)
     var count = 0
     scope(Outer)
     {
-        for 4
+        for _ in 4
         {
             count += 1
             continueAsScopeBreak(#code {

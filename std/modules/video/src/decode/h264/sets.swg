@@ -421,7 +421,7 @@ impl Sps
             }
 
             .pocCycle.reserve(cycleCount)
-            for cycleCount
+            for _ in cycleCount
             {
                 .pocCycle.add(bits.seBounded())
             }

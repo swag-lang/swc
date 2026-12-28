@@ -27,7 +27,7 @@ func eachTurn() fail
 {
     var total = 0_u32
     var group: Swag.TaskGroup
-    for 2
+    for _ in 2
     {
         group.spawn(func|ref total|() { total += 1 })     // swc-expected-error {{strict_err_shared_write}}
     }
@@ -78,7 +78,7 @@ func atomic() fail
 {
     var total: Swag.AtomicValue!{u32}
     var group: Swag.TaskGroup
-    for 2
+    for _ in 2
     {
         group.spawn(func|ref total|() { total.add(1) })
     }
@@ -93,7 +93,7 @@ func readers() fail
     let name = String.from("a")
     let text = name.toString()
     var group: Swag.TaskGroup
-    for 2
+    for _ in 2
     {
         group.spawn(func|text|() { discard text.count })
     }

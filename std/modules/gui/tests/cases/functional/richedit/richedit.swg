@@ -284,7 +284,7 @@ using Swag, Core
 
     let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 100})
     var text: Core.String
-    for 80
+    for _ in 80
     {
         text += "a very long line that must overflow horizontally\n"
     }
@@ -320,7 +320,7 @@ using Swag, Core
         notified = newPosition.y > 0
     }
 
-    for 80
+    for _ in 80
     {
         ed.addText("one line\n")
     }
@@ -341,7 +341,7 @@ using Swag, Core
     host.setup(320, 120)
 
     let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 100})
-    for 20
+    for _ in 20
     {
         ed.addText("one line\n")
     }
@@ -357,7 +357,7 @@ using Swag, Core
 
     // Rendering the not-yet-resident gap must stay safe and blank while the owner fetches more.
     host.settleAnimations(ed)
-    for 10
+    for _ in 10
     {
         ed.addText("another line\n")
     }
@@ -517,7 +517,7 @@ using Swag, Core
     ed.marginRight = 12
     ed.setFlags(.ReadOnly | .WordWrap)
     var text: Core.String
-    for 16_384
+    for _ in 16_384
     {
         text += "x"
     }
@@ -618,7 +618,7 @@ impl IRichEditLexer for CountingLexer
     ed.setLexer(ref lexer)
 
     var text: Core.String
-    for 200
+    for _ in 200
     {
         text += "let value = 1\n"
     }
@@ -647,7 +647,7 @@ impl IRichEditLexer for CountingLexer
     ed.setFlags(.WordWrap)
 
     var text: Core.String
-    for 400
+    for _ in 400
     {
         text += "word "
     }
@@ -679,7 +679,7 @@ impl IRichEditLexer for CountingLexer
     let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 140})
     ed.setFlags(.WordWrap)
     var text: Core.String
-    for 80
+    for _ in 80
     {
         text += "a"
     }
@@ -703,7 +703,7 @@ impl IRichEditLexer for CountingLexer
     let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 140})
     ed.setFlags(.WordWrap)
     var text: Core.String = "  "
-    for 80
+    for _ in 80
     {
         text += "a"
     }
@@ -764,7 +764,7 @@ impl IRichEditLexer for CountingLexer
     var lexer: RichEditLexerSwag
     ed.setLexer(ref lexer)
     var source: String
-    for 500
+    for _ in 500
     {
         source += "var value = 123 + process(456) "
     }

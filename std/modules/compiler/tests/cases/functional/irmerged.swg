@@ -42,7 +42,7 @@ func calleesOf(module: *IrModule, merged: u32, comparesPlaces = false)->Array!{u
 #test
 {
     var module: IrModule
-    for 3
+    for _ in 3
     {
         discard addQuotient(ref module, 3)
     }

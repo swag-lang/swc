@@ -184,7 +184,7 @@ func joinsOnTheUi()->u32 fail
 {
     var total: Swag.AtomicValue!{u32}
     var group: Swag.TaskGroup
-    for 4 { group.spawn(func|ref total|() { total.add(1) }) }
+    for _ in 4 { group.spawn(func|ref total|() { total.add(1) }) }
     try group.join()
     return total.load() + #wrap g_Count
 }

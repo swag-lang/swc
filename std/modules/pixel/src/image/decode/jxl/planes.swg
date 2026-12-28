@@ -58,7 +58,7 @@ impl ModularImage
         .weights = try readWeights(input)
         const CountTiers: [4] Tier = [{0, 0}, {0, 1}, {4, 2}, {8, 18}]
         let count = try input.tier(CountTiers)
-        for count
+        for _ in count
         {
             switch try input.read(2)
             {

@@ -118,17 +118,17 @@ func walk(at: u32, h: u64)->u64
 {
     var root  = 0_u32
     var found = 0_s64
-    for Keys
+    for _ in Keys
     {
         root = insert(root, next() % 400000)
     }
 
-    for 1000000
+    for _ in 1000000
     {
         found += has(root, next() % 400000) ? 1 : 0
     }
 
-    for Keys
+    for _ in Keys
     {
         root = erase(root, next() % 400000)
     }

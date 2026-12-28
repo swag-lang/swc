@@ -1996,7 +1996,7 @@ private impl ValueNumbering
     {
         const MaxSteps = 4
         let result = .function!.values[inst.dst]
-        for MaxSteps
+        for _ in MaxSteps
         {
             let a     = .numberOf(inst.a)
             let b     = .numberOf(inst.b)

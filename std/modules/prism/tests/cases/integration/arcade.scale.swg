@@ -66,7 +66,7 @@ func accumulatedEmissivePixels(gpu: IDevice, history: *const EmissiveHistory)->u
 
     const Background = Core.Math.Vector4{1, 0, 1, 1}
     renderer.setRenderScale(0.85)
-    for 8
+    for _ in 8
     {
         expect renderer.render(ref world, camera, target, Background)
     }

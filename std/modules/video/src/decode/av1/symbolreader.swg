@@ -143,7 +143,7 @@ impl SymbolReader
     mtd literal(width: u32)->u32
     {
         var result: u32
-        for width
+        for _ in width
         {
             result = (result << 1) | cast(u32, .half())
         }

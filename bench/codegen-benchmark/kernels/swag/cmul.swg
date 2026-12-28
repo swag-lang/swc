@@ -14,7 +14,7 @@ var g_Im:  [N] f32
     }
 
     var s = 0.0_f64
-    for 3000
+    for _ in 3000
     {
         for i in N
         {
@@ -22,7 +22,7 @@ var g_Im:  [N] f32
             g_Im[i] = g_Im0[i]
         }
 
-        for 8
+        for _ in 8
         {
             for i in N
             {

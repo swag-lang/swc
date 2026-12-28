@@ -192,7 +192,7 @@ private func hamming24(bytes: [..] const u8)->u32
 private func runeAt(text: string, index: u64)->rune
 {
     var offset: u64
-    for index
+    for _ in index
     {
         offset += Utf8.decodeRune(text[offset to]).eat
     }

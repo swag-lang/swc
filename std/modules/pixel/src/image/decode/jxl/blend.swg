@@ -373,7 +373,7 @@ impl PatchSet
                 }
 
                 .places.add({index, cast(u32, x), cast(u32, y)})
-                for extras + 1
+                for _ in extras + 1
                 {
                     .rules.add(try reader.rule(extras))
                 }

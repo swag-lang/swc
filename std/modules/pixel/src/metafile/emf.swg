@@ -216,7 +216,7 @@ func playEmf(device: *Device, bytes: [..] const u8, plus: maybe *PlusPlayer = nu
 private func readPoints(record: *RecordReader, count: u64, wide: bool)->Array!{Spot}
 {
     var result: #returntype
-    for Math.min(count, record.remaining() / (wide ? 8 : 4))
+    for _ in Math.min(count, record.remaining() / (wide ? 8 : 4))
     {
         result.add(record.readPoint(wide))
     }
@@ -516,7 +516,7 @@ private func playEmfRecord(device: *Device, kind: u32, record: *RecordReader)
 
     case 96, 97:
         record.skip(28)
-        for record.readU32()
+        for _ in record.readU32()
         {
             if record.short or device.canvas.isExhausted()
             {
@@ -602,7 +602,7 @@ private func readEmfFont(device: *Device, record: *RecordReader)
     font.charset   = record.readU8()
     record.skip(3)
     font.fixedPitch = (record.readU8() & 3) == 1
-    for 32
+    for _ in 32
     {
         let unit = record.readU16()
         if not unit
@@ -651,7 +651,7 @@ private func readExtendedPen(device: *Device, record: *RecordReader)
     case 7:
 
         // The marks of an own style are lengths, and those of a thick pen are kept here as multiples of its width.
-        for Math.min(entries, 16)
+        for _ in Math.min(entries, 16)
         {
             pen.dashes.add(cast(f64, record.readU32()) / (geometric ? Math.max(width, 1) : 1.0))
         }
@@ -686,7 +686,7 @@ private func readRegion(device: *Device, record: *RecordReader, transform: Matri
     record.at = start
     record.skip(size)
     var boxes: Array!{Box}
-    for Math.min(count, Math.min(record.remaining() / 16, RegionBoxLimit))
+    for _ in Math.min(count, Math.min(record.remaining() / 16, RegionBoxLimit))
     {
         boxes.add(record.readBox())
     }
@@ -741,7 +741,7 @@ private func playPointLists(device: *Device, kind: u32, record: *RecordReader)
     let lists = cast(u64, record.readU32())
     record.skip(4)
     var sizes: Array!{u32}
-    for Math.min(lists, record.remaining() / 4)
+    for _ in Math.min(lists, record.remaining() / 4)
     {
         sizes.add(record.readU32())
     }
@@ -833,7 +833,7 @@ private func playEmfText(device: *Device, wide: bool, record: *RecordReader)
     var advances: Array!{f64}
     let step    = options & TextFlag.TwoAxes ? 8_u64 : 4_u64
     var spacing = RecordReader{record.slice(spacingAt, count * step)}
-    for spacing.bytes.count / step
+    for _ in spacing.bytes.count / step
     {
         advances.add(cast(f64, spacing.readS32()))
         spacing.skip(step - 4)
@@ -1031,7 +1031,7 @@ private func playGradient(device: *Device, record: *RecordReader)
     let shapeCount  = cast(u64, record.readU32())
     let mode        = record.readU32()
     var vertices: Array!{GradientVertex}
-    for Math.min(vertexCount, record.remaining() / 16)
+    for _ in Math.min(vertexCount, record.remaining() / 16)
     {
         var vertex: GradientVertex
         vertex.at = device.transform.apply(record.readPoint(true))
@@ -1053,7 +1053,7 @@ private func playGradient(device: *Device, record: *RecordReader)
     }
 
     let corners = mode == 2 ? 3_u64 : 2_u64
-    for Math.min(shapeCount, record.remaining() / (corners * 4))
+    for _ in Math.min(shapeCount, record.remaining() / (corners * 4))
     {
         var chosen: [3] GradientVertex
         for index in corners

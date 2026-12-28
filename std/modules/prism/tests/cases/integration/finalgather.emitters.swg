@@ -36,7 +36,7 @@ using Core, Core.Math, Pixel, Gpu.Vulkan
     expect renderer.upload(ref scene)
     let target = expect gpu.createTarget({width: 640, height: 360})
     defer gpu.destroyTarget(target)
-    for 97
+    for _ in 97
     {
         expect renderer.render(ref world, camera, target, {})
     }

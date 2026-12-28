@@ -496,7 +496,7 @@ impl Canvas
 
     private mtd closeGroups()
     {
-        for .openGroups
+        for _ in .openGroups
         {
             .body.append("</g>")
         }

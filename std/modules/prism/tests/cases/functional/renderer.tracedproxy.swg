@@ -396,7 +396,7 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
     orbit.target      = {}
     orbit.distance    = 4
     orbit.sceneRadius = 20
-    for 12
+    for _ in 12
     {
         orbit.orbit(Angle.fromDegrees(30), Angle.fromDegrees(0))
         expect renderer.render(ref world, orbit, target, {0, 0, 0, 1})

@@ -176,7 +176,7 @@ func drawHiddenSquare(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *con
                (not renderer.settings.gpuCulling or renderer.viewState.gpuCulling.measured)
     })
 
-    for 4
+    for _ in 4
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
@@ -363,7 +363,7 @@ func drawHiddenSquare(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *con
 func drawSettled(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle)->Pixel.Image
 {
     drawClustersUntil(renderer, world, camera, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().residentRegions > 0)
-    for 4
+    for _ in 4
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }

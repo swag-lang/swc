@@ -188,7 +188,7 @@ impl RecordReader
 
         result.reserve(count)
         var last: Spot
-        for count
+        for _ in count
         {
             switch form
             {
@@ -245,7 +245,7 @@ func readPlusPath(reader: *RecordReader)->Outline
             reader.short = true
         }
 
-        for Math.min(run, points.count - kinds.count)
+        for _ in Math.min(run, points.count - kinds.count)
         {
             kinds.add(kind)
         }
@@ -325,7 +325,7 @@ private func readBlend(reader: *RecordReader, flags, first, last: u32)->Array!{P
         return result
     }
 
-    for count
+    for _ in count
     {
         result.add(PlusStop{reader.readReal(), 0})
     }
@@ -352,7 +352,7 @@ private func readPathGradient(reader: *RecordReader)->PlusBrush
         return result
     }
 
-    for count
+    for _ in count
     {
         result.around.add(reader.readU32())
     }
@@ -566,7 +566,7 @@ func readPlusPen(reader: *RecordReader)->PlusPen
     {
         let count = cast(u64, reader.readU32())
         result.dashes.clear()
-        for Math.min(count, reader.remaining() / 4)
+        for _ in Math.min(count, reader.remaining() / 4)
         {
             result.dashes.add(Math.max(reader.readReal(), 0))
         }
@@ -609,7 +609,7 @@ func readPlusFont(reader: *RecordReader)->PlusFont
     result.unit  = reader.readU32()
     result.style = reader.readU32()
     reader.skip(4)
-    for Math.min(cast(u64, reader.readU32()), reader.remaining() / 2)
+    for _ in Math.min(cast(u64, reader.readU32()), reader.remaining() / 2)
     {
         result.family.append(cast(rune, reader.readU16()))
     }

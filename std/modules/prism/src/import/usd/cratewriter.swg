@@ -1242,7 +1242,7 @@ private impl CrateWriter
         {
             // Names fill sixteen bytes.
             .bytes.add(section.name)
-            for 16 - section.name.count
+            for _ in 16 - section.name.count
             {
                 .bytes.add(0)
             }

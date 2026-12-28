@@ -292,7 +292,7 @@ func readText(source: string, styles: *const Odf.StyleCatalog, base: Docx.RunFor
                             fail Errors.OverflowError{texts().err_TooLarge}
                         }
 
-                        for count
+                        for _ in count
                         {
                             text += "\u00A0"
                         }

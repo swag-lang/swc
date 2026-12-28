@@ -1253,7 +1253,7 @@ impl Index
             var seenLinks: HashSet!{String}
             if not .namesOnly
             {
-                for 4
+                for _ in 4
                 {
                     bytes.addLittleEndian(0_u64)
                 }

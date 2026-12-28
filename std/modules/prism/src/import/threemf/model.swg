@@ -936,7 +936,7 @@ private impl ModelReader
 
             let indices = try .requireAttribute("pindices")
             var index   = nextWord(indices, 0)
-            for group.layers.count
+            for _ in group.layers.count
             {
                 group.indices.add(index.value.count ? try .parseU32(index.value, "pindices") : 0)
                 index = nextWord(indices, index.next)

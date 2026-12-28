@@ -49,7 +49,7 @@ control flow paths.
 #test
 {
     var G = 0
-    for 10
+    for _ in 10
     {
         defer G += 1     // Increment G at end of each iteration, even if broken.
 
@@ -76,7 +76,7 @@ flow: a deferred 'fail' makes the scope fail, or replaces its error.
     {
         defer
         {
-            for 10
+            for _ in 10
             {
                 if drained == 4
                 {

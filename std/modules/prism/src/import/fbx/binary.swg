@@ -92,7 +92,7 @@ private impl BinaryReader
             .offset  += nameBytes
 
             let valueEnd = .offset + valueBytes
-            for valueCount
+            for _ in valueCount
             {
                 try .readValue(element, valueEnd)
             }

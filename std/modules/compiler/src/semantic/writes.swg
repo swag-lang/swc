@@ -16,7 +16,7 @@ private const UsingLimit = 8_u32
 private func holderOf(program: *const Program, type: TypeId)->TypeId
 {
     var result = type
-    for UsingLimit
+    for _ in UsingLimit
     {
         let record = program.types.get(result)
         switch record.kind

@@ -9,7 +9,7 @@ func delay(seed: u32)->u32
     var state = seed * #wrap 2654435761 + #wrap 12345
     state ^= state >> 15
     let turns = state % 7 == 0 ? state % 20_000 : state % 200
-    for turns
+    for _ in turns
     {
         state = state * #wrap 1664525 + #wrap 1013904223
     }

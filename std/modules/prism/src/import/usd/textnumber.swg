@@ -242,7 +242,7 @@ impl NumberText
         }
 
         var scaled = Math.round(magnitude * PowersOfTen[decimals])
-        for 3 where cast(f32, scaled / PowersOfTen[decimals]) != single
+        for _ in 3 where cast(f32, scaled / PowersOfTen[decimals]) != single
         {
             decimals += 1
             scaled   = Math.round(magnitude * PowersOfTen[decimals])

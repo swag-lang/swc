@@ -428,7 +428,7 @@ impl ReleaseAnalyzer
         .lost      = lost
         .asked.clear()
         .prepare()
-        for MaxVisits
+        for _ in MaxVisits
         {
             .isChanged = false
             .findings.clear()

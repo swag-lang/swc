@@ -43,7 +43,7 @@ using Core
         for range in 2
         {
             view.studioRange = range == 0
-            for 3
+            for _ in 3
             {
                 view.convertToRgb(ref image)
                 for y in Height

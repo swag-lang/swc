@@ -79,7 +79,7 @@ private func dngProfileFraction(first, second: *const Math.Matrix3x3, neutral: M
     let firstReciprocal = 1.0 / firstTemperature
     let reciprocalRange = 1.0 / lastTemperature - firstReciprocal
     var fraction        = 0.5_f32
-    for 12
+    for _ in 12
     {
         let combined = interpolateDngMatrix(first, second, fraction)
         if Math.abs(combined.determinant()) < 0.00001

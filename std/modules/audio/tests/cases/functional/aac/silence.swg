@@ -25,7 +25,7 @@ using Swag, Core, Core.Errors
 
             var file:    Array!{u8}
             var packets: Array!{SoundPacket}
-            for 3
+            for _ in 3
             {
                 packets.add({file.count, cast(u32, packet.count), encoder.packetFrames()})
                 file.add(packet)
@@ -65,7 +65,7 @@ using Swag, Core, Core.Errors
     var file:    Array!{u8}
     var packets: Array!{SoundPacket}
     var offset = 0_u64
-    for 4
+    for _ in 4
     {
         Swag.require(source.count - offset >= 7 and source[offset] == 0xFF)
         let size = (cast(u32, source[offset + 3] & 3) << 11) |
@@ -77,7 +77,7 @@ using Swag, Core, Core.Errors
         offset += size
     }
 
-    for 3
+    for _ in 3
     {
         packets.add({file.count, cast(u32, encoder.packet().count), encoder.packetFrames()})
         file.add(encoder.packet())

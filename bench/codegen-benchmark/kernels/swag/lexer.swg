@@ -81,7 +81,7 @@ func write()
         }
         else if kind < 10
         {
-            for 1 + next() % 6
+            for _ in 1 + next() % 6
             {
                 g_Source[at] = cast(u8, 48 + next() % 10)
                 at += 1

@@ -214,10 +214,10 @@ func reverseLoopUntil(low, high: s32)->s32
     func emptyInnerLoop(inner: s32)->s32
     {
         var acc: s32 = 0
-        for 0 until 3
+        for _ in 0 until 3
         {
             defer acc += 1
-            for 0 until inner
+            for _ in 0 until inner
             {
                 acc += 10
             }

@@ -844,7 +844,7 @@ impl HeadlessHost
     // Sends and drains exactly `count` application frames.
     mtd runFrames(count: u32)
     {
-        for count
+        for _ in count
         {
             .app.animator.advance(1.0 / 60.0)
             .app.sendFrameEvents()

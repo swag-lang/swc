@@ -112,7 +112,7 @@ private impl IndexStepper
         if body.values[inst.dst].defs == 1
         {
             var i = at
-            for MaxDistance where i > first
+            for _ in MaxDistance where i > first
             {
                 i -= 1
                 let def = ref body.insts[i]

@@ -511,7 +511,7 @@ private func reportElfIsaProperties(image: *BinaryImage, report: *Report, sectio
     let names     = [FlagName{1, "x86-64-baseline"}, FlagName{2, "x86-64-v2"},
                      FlagName{4, "x86-64-v3"}, FlagName{8, "x86-64-v4"}]
     var cursor = at + NoteHeaderSize
-    for ListLimit
+    for _ in ListLimit
     {
         if end - cursor < PropertyHeaderSize
         {

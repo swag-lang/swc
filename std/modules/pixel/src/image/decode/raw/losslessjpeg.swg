@@ -420,7 +420,7 @@ private impl LosslessFrame
         var result: #returntype = {entropy: {bytes: bytes}}
         var offset = 2_u64
         let end    = bytes.count - 2
-        for 256
+        for _ in 256
         {
             if end - offset < 4 or bytes[offset] != 0xFF
             {
@@ -1049,7 +1049,7 @@ private impl LosslessFrame
 
         var slice, column, row, origin: u32
         var width = layout.fullCount ? layout.fullWidth : layout.lastWidth
-        for .height
+        for _ in .height
         {
             try Jpg.checkDecodeCancellation()
 
@@ -1239,7 +1239,7 @@ private impl LosslessFrame
         var firstY, firstCb, firstCr = 16384_s32
         var slice, column, row, origin: u32
         var width = layout.fullCount ? layout.fullWidth : layout.lastWidth
-        for .height
+        for _ in .height
         {
             try Jpg.checkDecodeCancellation()
 

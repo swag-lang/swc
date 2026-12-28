@@ -71,7 +71,7 @@ func checkVariant(rig: *GoldenRig, scene: *const Scene, world: *const RenderWorl
     expect rig.renderer.setVariant(scene, variant)
     Swag.require(rig.renderer.shownVariant() == variant)
     var result: Pixel.Image
-    for frames
+    for _ in frames
     {
         result = expect rig.frame(world, camera, 64, 64)
     }
@@ -84,7 +84,7 @@ func checkVariant(rig: *GoldenRig, scene: *const Scene, world: *const RenderWorl
     var other: RenderWorld
     other.extract(ref twin)
     var authored: Pixel.Image
-    for frames
+    for _ in frames
     {
         authored = expect still.frame(ref other, camera, 64, 64)
     }

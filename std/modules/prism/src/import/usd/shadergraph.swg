@@ -365,7 +365,7 @@ impl ShaderGraph
     {
         var owner    = prim
         var property = String.from(name)
-        for MaxDepth
+        for _ in MaxDepth
         {
             let next = .connection(owner, property)
             if next.prim == NoPrim
@@ -413,7 +413,7 @@ impl ShaderGraph
         var owner   = prim
         var current = String.from(name)
         var found: maybe *const Property = null
-        for MaxDepth
+        for _ in MaxDepth
         {
             if let property = .builder.stage.prims[owner].property(current) where constantValue(property) != null
             {
@@ -610,7 +610,7 @@ impl ShaderGraph
     {
         var owner    = prim
         var property = Format.toString("inputs:%", name)
-        for MaxDepth
+        for _ in MaxDepth
         {
             let next = .connection(owner, property)
             if next.prim == NoPrim

@@ -42,7 +42,7 @@ func makeOrfParityOddWidthFixture()->Array!{u8}
     writer.writeLittleEndian(0_u32)
     const Bayer: [8] u8 = [2, 0, 2, 0, 0, 1, 1, 2]
     writer.writeBytes(Bayer)
-    for 13
+    for _ in 13
     {
         writer.writeLittleEndian(0_u8)
     }

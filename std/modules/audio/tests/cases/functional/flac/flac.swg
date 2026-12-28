@@ -36,7 +36,7 @@ private func flacTestHeaderCrc8(bytes: [..] const u8)->u8
     for value in bytes
     {
         crc ^= value
-        for 8
+        for _ in 8
         {
             crc = (crc & 0x80) != 0 ? cast(u8, ((crc << 1) ^ 0x07)) : cast(u8, (crc << 1))
         }
@@ -62,7 +62,7 @@ private func flacTestHeaderCrc8(bytes: [..] const u8)->u8
         for byte in slice
         {
             expected ^= cast(u32, byte) << 8
-            for 8
+            for _ in 8
             {
                 expected = ((expected << 1) ^ (expected & 0x8000 ? 0x8005 : 0)) & 0xFFFF
             }
@@ -116,7 +116,7 @@ private func flacWideStereoTestConfig()->Array!{u8}
     config.add(1)     // Min block size: one sample.
     config.add(0)
     config.add(1)     // Max block size: one sample.
-    for 6
+    for _ in 6
     {
         config.add(0)     // Min/max frame sizes are unknown.
     }
@@ -127,7 +127,7 @@ private func flacWideStereoTestConfig()->Array!{u8}
         config.add(cast(u8, (description >> (56 - byte * 8)) & 0xFF))
     }
 
-    for 16
+    for _ in 16
     {
         config.add(0)     // MD5 is not consulted by the frame decoder.
     }
@@ -142,7 +142,7 @@ private func flac24BitStereoTestConfig()->Array!{u8}
     config.add(1)     // Min block size: one sample.
     config.add(0)
     config.add(6)     // Max block size: six samples.
-    for 6
+    for _ in 6
     {
         config.add(0)     // Min/max frame sizes are unknown.
     }
@@ -153,7 +153,7 @@ private func flac24BitStereoTestConfig()->Array!{u8}
         config.add(cast(u8, (description >> (56 - byte * 8)) & 0xFF))
     }
 
-    for 16
+    for _ in 16
     {
         config.add(0)     // MD5 is not consulted by the frame decoder.
     }
@@ -168,7 +168,7 @@ private func flacMonoTestConfig(samples = 2_u8, depth = 16_u64)->Array!{u8}
     config.add(samples)
     config.add(0)
     config.add(samples)
-    for 6
+    for _ in 6
     {
         config.add(0)     // Min/max frame sizes are unknown.
     }
@@ -179,7 +179,7 @@ private func flacMonoTestConfig(samples = 2_u8, depth = 16_u64)->Array!{u8}
         config.add(cast(u8, (description >> (56 - byte * 8)) & 0xFF))
     }
 
-    for 16
+    for _ in 16
     {
         config.add(0)     // MD5 is not consulted by the frame decoder.
     }
@@ -259,7 +259,7 @@ private func flacLinearOverflowTestConfig(samples = 33_u8)->Array!{u8}
     config.add(samples)
     config.add(0)
     config.add(samples)
-    for 6
+    for _ in 6
     {
         config.add(0)     // Min/max frame sizes are unknown.
     }
@@ -270,7 +270,7 @@ private func flacLinearOverflowTestConfig(samples = 33_u8)->Array!{u8}
         config.add(cast(u8, (description >> (56 - byte * 8)) & 0xFF))
     }
 
-    for 16
+    for _ in 16
     {
         config.add(0)     // MD5 is not consulted by the frame decoder.
     }
@@ -317,14 +317,14 @@ private func flacOverflowingLinearShiftFrame()->Array!{u8}
 
     var bitCount = frame.count * 8
     flacTestAppendBits(ref frame, ref bitCount, 0x7E, 8)     // Order-32 linear predictor.
-    for 32
+    for _ in 32
     {
         flacTestAppendBits(ref frame, ref bitCount, 0x7FFF_FFFF, 32)
     }
 
     flacTestAppendBits(ref frame, ref bitCount, 14, 4)           // Fifteen-bit coefficients.
     flacTestAppendBits(ref frame, ref bitCount, 0b1_0000, 5)     // Signed QLP shift: -16.
-    for 32
+    for _ in 32
     {
         flacTestAppendBits(ref frame, ref bitCount, 0x3FFF, 15)
     }
@@ -352,14 +352,14 @@ private func flacOverflowingLinearAdditionFrame()->Array!{u8}
     var bitCount = frame.count * 8
     flacTestAppendBits(ref frame, ref bitCount, 0x48, 8)     // Order-five linear predictor.
     flacTestAppendBits(ref frame, ref bitCount, 1, 32)
-    for 4
+    for _ in 4
     {
         flacTestAppendBits(ref frame, ref bitCount, 0x8000_0000, 32)
     }
 
     flacTestAppendBits(ref frame, ref bitCount, 14, 4)           // Fifteen-bit coefficients.
     flacTestAppendBits(ref frame, ref bitCount, 0b1_0000, 5)     // Signed QLP shift: -16.
-    for 4
+    for _ in 4
     {
         flacTestAppendBits(ref frame, ref bitCount, 0x4000, 15)     // Coefficient -16,384.
     }
@@ -475,7 +475,7 @@ private func flacFrameWithInvalidSampleNumberPrefix()->Array!{u8}
     }
 
     frame.add(0xFF)
-    for 6
+    for _ in 6
     {
         frame.add(0x80)
     }
@@ -574,7 +574,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         {
             let twice = cast(u64, Math.abs(cast(s32, sample))) << (inputShift + 1)
             let code  = sample < 0 ? twice - 1 : twice
-            for code >> parameter
+            for _ in code >> parameter
             {
                 flacTestAppendBits(ref frame, ref bitCount, 0, 1)
             }
@@ -746,7 +746,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         {
             let value = channel ? cast(s64, channel * 10 + sample) - 20 : Wide[sample]
             let code  = value < 0 ? cast(u64, -value) * 2 - 1 : cast(u64, value) * 2
-            for code >> Parameter
+            for _ in code >> Parameter
             {
                 flacTestAppendBits(ref frame, ref bits, 0, 1)
             }
@@ -845,7 +845,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     frame.add(flacTestHeaderCrc8(frame.toSlice()))
     var bits = frame.count * 8
     flacTestAppendBits(ref frame, ref bits, 0x44, 8)     // Order-three predictor on the 17-bit side channel.
-    for 3
+    for _ in 3
     {
         flacTestAppendBits(ref frame, ref bits, 0, 17)
     }
@@ -1148,7 +1148,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         // More than two MiB of PCM exercises multiple bounded read-ahead batches.
         var packets: Array!{SoundPacket}
         let packetCount = 2 * 1024 * 1024_u64 / (samples * #sizeof(s16)) + 8
-        for packetCount
+        for _ in packetCount
         {
             packets.add(packet)
         }
@@ -1206,7 +1206,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     let channels    = original.numChannels()
     var packets: Array!{SoundPacket}
     let packetCount = 1024 * 1024_u64 / (frames * channels * #sizeof(s16)) + 8
-    for packetCount
+    for _ in packetCount
     {
         packets.add(packet)
     }

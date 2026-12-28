@@ -263,7 +263,7 @@ func levelsSettled(renderer: *Renderer)->bool
         far.distance    = 2000
         far.sceneRadius = 2000
 
-        for 2
+        for _ in 2
         {
             var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
             renderer.settings.shadows.enabled = false
@@ -343,7 +343,7 @@ func requireDetailUpClose(sharedOnly: bool)
 
         let coarse = mesh.resident
         renderer.setMeshLevelError(0)
-        for sharedOnly ? 1 : 20
+        for _ in sharedOnly ? 1 : 20
         {
             drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreamingStats().resident == 1)
         }
@@ -447,7 +447,7 @@ func requireDetailUpClose(sharedOnly: bool)
 
         renderer.setMeshLevelError(0)
         drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
-        for 8
+        for _ in 8
         {
             expect renderer.render(ref world, near, target, {0, 0, 0, 1})
         }

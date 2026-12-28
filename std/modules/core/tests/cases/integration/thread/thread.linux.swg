@@ -55,7 +55,7 @@ func linuxCountedThreadBody(thread: *const Threading.Thread)
 {
     var probe:  LinuxThreadProbe
     var thread: Threading.Thread
-    for 3
+    for _ in 3
     {
         probe.ran.reset()
         expect thread.init(ref linuxThreadBody, ref probe)

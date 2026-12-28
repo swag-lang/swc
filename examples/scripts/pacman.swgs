@@ -1439,7 +1439,7 @@ func drawLives()
     thePainter().pushTransform()
     translateMapOrigin()
     translateMapCoords(1, 31.5)
-    for g_Lives
+    for _ in g_Lives
     {
         thePainter().drawTexture(0, 0, 14, 14, g_LifeTex)
         translateMapCoords(2, 0)

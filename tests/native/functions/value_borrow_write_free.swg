@@ -147,7 +147,7 @@ func readThroughIndexer(value: Value, indexer: Indexer)->u64 => indexer[1] + val
 #test
 {
     var total = 0_u64
-    for 4
+    for _ in 4
     {
         total += sumTwice(shared)
     }

@@ -29,7 +29,7 @@ private func expectLinear(short, long: string, caller = #callerlocation)
     const MostGrowth = 24_u64
     var first  = Swag.U64.Max
     var second = Swag.U64.Max
-    for MostTries
+    for _ in MostTries
     {
         first  = Math.min(first, timeOf(short))
         second = Math.min(second, timeOf(long))

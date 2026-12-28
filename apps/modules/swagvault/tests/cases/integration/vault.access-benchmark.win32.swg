@@ -97,7 +97,7 @@ namespace Integration
 
         var timer: Time.Stopwatch
         timer.start()
-        for 100
+        for _ in 100
         {
             let entries = Directory.enumerateFiles(clips)
             verify(entries.count == BenchmarkClipCount + 1, "benchmark directory must contain all files")
@@ -107,7 +107,7 @@ namespace Integration
 
         timer.restart()
         var openedBytes = 0_u64
-        for 100
+        for _ in 100
         {
             var stream = File.openRead(largePath)
             openedBytes += stream.size()

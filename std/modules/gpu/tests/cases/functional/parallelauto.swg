@@ -20,7 +20,7 @@ using Core
     let exercise = func||(_: *ParallelAutoScope) fail
     {
         var values: [3] u32 = [7, 8, 9]
-        for 2
+        for _ in 2
         {
             requireError(try parallelAutoFill(values, 0, 10, 3), VulkanStartupError,
                          "There is no GPU to open in this fixture")

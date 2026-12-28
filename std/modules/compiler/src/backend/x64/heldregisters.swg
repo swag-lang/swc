@@ -68,7 +68,7 @@ impl Body
         const MaxSteps = 4
 
         var result = value
-        for MaxSteps
+        for _ in MaxSteps
         {
             let def = .onlyDef(result)
             if not def or def.op != .Copy

@@ -155,7 +155,7 @@ private func referenceUe(bits: *BitReader)->u32
     }
 
     var suffix = 0_u32
-    for zeros
+    for _ in zeros
     {
         suffix = (suffix << 1) | bits.bit()
     }
@@ -223,7 +223,7 @@ private func assertBitReads(data: [..] const u8)
         peekReference.skip(cast(u32, position))
         peekReader.skip(cast(u32, position))
         var peekValue = 0_u32
-        for 16
+        for _ in 16
         {
             peekValue = (peekValue << 1) | peekReference.bit()
         }
@@ -242,7 +242,7 @@ private func assertBitReads(data: [..] const u8)
             actual.skip(cast(u32, position))
 
             var value = 0_u32
-            for count
+            for _ in count
             {
                 value = (value << 1) | expected.bit()
             }

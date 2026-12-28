@@ -70,7 +70,7 @@ private func reportDicomMeta(image: *BinaryImage, report: *Report, end: u64)->St
 
     var syntax: String
     var offset = DicomMetaStart
-    for DicomFieldLimit where offset < end
+    for _ in DicomFieldLimit where offset < end
     {
         let field = readDicomElement(image, offset, end)
         if not field.value or
@@ -133,7 +133,7 @@ private func reportDicomImageFields(image: *BinaryImage, report: *Report, previe
     var offset = start
     var previousTag: u32
     var pixels:      DicomPixels
-    for DicomFieldLimit where offset < limit
+    for _ in DicomFieldLimit where offset < limit
     {
         let field = readDicomElement(image, offset, limit)
         if not field.value

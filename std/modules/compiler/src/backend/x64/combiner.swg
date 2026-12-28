@@ -318,7 +318,7 @@ private impl Combiner
 
         let body   = .body()
         var result = value
-        for MaxSteps
+        for _ in MaxSteps
         {
             let def = body.onlyDef(result)
             if not def or not .isInBlock(def)
@@ -368,7 +368,7 @@ private impl Combiner
     mtd joinChoices(inst: *Inst)
     {
         const MaxChoices = 8
-        for MaxChoices
+        for _ in MaxChoices
         {
             var wasJoined = false
             for isSecond in [false, true]

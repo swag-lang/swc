@@ -423,7 +423,7 @@ private func codeFence(source: string)->String
 
     let fenceLength = Math.max(3, longest + 1)
     var fence: String
-    for fenceLength
+    for _ in fenceLength
     {
         fence += '`'
     }

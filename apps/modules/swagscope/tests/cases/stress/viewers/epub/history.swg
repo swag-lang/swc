@@ -16,14 +16,14 @@ using Core, Gui, Viewers
 
     Swag.require(panel.history.backVisits.count == 128 and panel.history.forwardVisits.isEmpty())
     var oversized: String
-    for 4097
+    for _ in 4097
     {
         oversized += "x"
     }
 
     panel.showChapter(1, oversized)
     Swag.require(panel.chapter == 0 and panel.history.backVisits.count == 128)
-    for 128
+    for _ in 128
     {
         panel.goBack()
     }
@@ -31,7 +31,7 @@ using Core, Gui, Viewers
     Swag.require(panel.history.backVisits.isEmpty() and panel.history.forwardVisits.count == 128)
     panel.goBack()
     Swag.require(panel.history.forwardVisits.count == 128)
-    for 128
+    for _ in 128
     {
         panel.goForward()
     }

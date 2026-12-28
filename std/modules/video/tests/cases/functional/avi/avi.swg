@@ -662,7 +662,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     let movieList = Slice.findSubslice(bytes.toSlice(), "movi")
     Swag.require(movieList < bytes.count)
     var chunk = movieList + 4
-    for 28
+    for _ in 28
     {
         let size = cast(u64, aviReadU32(bytes.toSlice(), chunk + 4))
         chunk += 8 + size + (size & 1)
@@ -801,7 +801,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     let index = movie + aviReadU32(bytes.toSlice(), movie - 4)
     Swag.require(index + 8 <= bytes.count and aviHasId(bytes.toSlice(), index, "idx1"))
     var slot = movie + 4
-    for PaddingSlot
+    for _ in PaddingSlot
     {
         let size = cast(u64, aviReadU32(bytes.toSlice(), slot + 4))
         slot += 8 + size + (size & 1)
@@ -974,7 +974,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
 {
     let rate = expect FrameRate.create(24, 1)
     var clip = expect Clip.create(8, 4, rate)
-    for 3
+    for _ in 3
     {
         expect clip.addFrame(videoGrayImage(8, 4, 64))
     }

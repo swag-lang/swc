@@ -419,7 +419,7 @@ impl Panel
         {
             // An em of indent per level keeps a nested title under the one that holds it.
             var label: String
-            for chapter.depth
+            for _ in chapter.depth
             {
                 label += "\u2003"
             }

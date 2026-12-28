@@ -73,7 +73,7 @@ func measure(device: IDevice, vulkan: maybe *VulkanDevice, perFrame: u32) fail
     })
     defer renderer.profiler().setFrameObserver(null)
 
-    for WarmFrames
+    for _ in WarmFrames
     {
         try renderer.render(ref world, camera, target, {})
     }
@@ -109,7 +109,7 @@ func measure(device: IDevice, vulkan: maybe *VulkanDevice, perFrame: u32) fail
     let after = vulkan?.stats() orelse VulkanDeviceStats{}
     Console.printf("retire frame=% placements=% device_used=% device_reserved=%\n",
                    frame, world.instanceCount(), after.usedBytes, after.allocatedBytes)
-    for vulkan ? 32 : 5
+    for _ in vulkan ? 32 : 5
     {
         try renderer.render(ref world, camera, target, {})
     }

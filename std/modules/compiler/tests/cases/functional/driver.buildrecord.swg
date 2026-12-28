@@ -89,14 +89,14 @@ func requireBuild(work: *DriverWorkspace, command: string, isKept: bool, loc = #
 {
     var work = workspaceOf()
     work.add("a.swg", "func none()\n{\n    return\n    Swag.print(1)\n}\n#main { none() }\n")
-    for 2
+    for _ in 2
     {
         let actual = work.run("build -f a.swg -od out")
         Swag.require(Utf8.contains(cast([..] const u8, actual), "warning["), actual.toString())
     }
 
     work.add("b.swg", "#print(\"seen\\n\")\n#main {}\n")
-    for 2
+    for _ in 2
     {
         let actual = work.run("build -f b.swg -od out")
         Swag.require(Utf8.contains(cast([..] const u8, actual), "seen\n"), actual.toString())

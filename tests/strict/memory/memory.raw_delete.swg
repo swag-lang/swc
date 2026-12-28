@@ -34,7 +34,7 @@ func deletesTwice()
 func deletesInALoop(count: u64)
 {
     let item = Memory.new!{Item}()
-    for count
+    for _ in count
     {
         Memory.delete(item)     // swc-expected-error {{strict_err_ended_view}}
     }
@@ -66,7 +66,7 @@ func readsAfterTheCall()->u32
 func deletesEachOne(count: u64)->u32
 {
     var result: u32
-    for count
+    for _ in count
     {
         let item = Memory.new!{Item}()
         result += item.count

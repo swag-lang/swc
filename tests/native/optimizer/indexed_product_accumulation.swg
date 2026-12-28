@@ -39,7 +39,7 @@ func pullPairs32(pos, mass: [..] const f32, vel: [..] f32, k: f32)
     let pos:  [4] f64 = [1, 4, 2, 7]
     let mass: [4] f64 = [2, 1, 3, 1]
     var vel:  [4] f64
-    for 3
+    for _ in 3
     {
         pullPairs(pos, mass, vel, 2)
     }

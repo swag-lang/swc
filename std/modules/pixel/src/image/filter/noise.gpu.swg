@@ -96,7 +96,7 @@ impl Image
                 fail ImageProcessingError{"GPU image noise supports up to 32 octaves, finite lacunarity and gain in [0, 1]"}
             }
 
-            for settings.octaves - 1
+            for _ in settings.octaves - 1
             {
                 coordinate = try checkedNoiseLattice(cast(f64, coordinate) * cast(f64, settings.lacunarity))
             }

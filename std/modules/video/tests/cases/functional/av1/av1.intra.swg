@@ -34,7 +34,7 @@ func checkIntra!{T}(probe: *Av1Probe, depth: u32)
             }
 
             let directional = mode >= 1 and mode <= 8
-            for directional ? 24_u32 : 6_u32
+            for _ in directional ? 24_u32 : 6_u32
             {
                 probe.fill!{T}(samples.storage(), Stride * Stride, depth)
                 var block: Av1.IntraBlock
@@ -96,7 +96,7 @@ func checkChromaFromLuma!{T}(probe: *Av1Probe, depth: u32)
                 continue
             }
 
-            for 8
+            for _ in 8
             {
                 probe.fill!{T}(luma.buffer, 64 * 64, depth)
                 probe.fill!{T}(chroma.buffer, 1, depth)

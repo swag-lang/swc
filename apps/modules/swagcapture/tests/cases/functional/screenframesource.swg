@@ -19,7 +19,7 @@ using Swag, Core, Core.Errors
 {
     #test
     {
-        for 4
+        for _ in 4
         {
             var rejected: Swag.Error
             discard catch ScreenFrameSource.create(false, 0x7FFFFFFF, 0x7FFFFFFF, 1, 1) into rejected

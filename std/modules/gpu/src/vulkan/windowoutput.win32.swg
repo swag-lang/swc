@@ -168,7 +168,7 @@ private impl VulkanWindow
         var replacement: Array!{CompositionWindowImage}
         replacement.reserve(WindowBufferCount)
         defer #fail .retireImages(gpu, ref replacement)
-        for WindowBufferCount
+        for _ in WindowBufferCount
         {
             var storage = try .native.createBuffer(width, height)
             let texture = try gpu.importWindowsCompositionTexture(storage.memoryHandle, width, height)

@@ -226,7 +226,7 @@ func foreachCStringRefSum(value: *cstring)->s32
     func foreachVariadicAnyErr(values: ...)->u64
     {
         var count: u64
-        for values
+        for _ in values
         {
             count += 1
         }
@@ -240,7 +240,7 @@ func foreachCStringRefSum(value: *cstring)->s32
     func foreachVariadicTypedErr(values: s32...)->u64
     {
         var count: u64
-        for values
+        for _ in values
         {
             count += 1
         }

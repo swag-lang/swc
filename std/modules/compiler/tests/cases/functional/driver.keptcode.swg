@@ -174,7 +174,7 @@ func replaced(text, from, by: string)->String
     work.add("app/module.swg", "#run {}\n")
     work.options.cacheDirectory = Path.combine(work.directory, "cache")
     work.options.compiler       = Path.combine(work.directory, "compiler")
-    for 3
+    for _ in 3
     {
         requireSame(ref work, Types, Main)
     }

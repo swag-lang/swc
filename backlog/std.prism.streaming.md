@@ -1043,17 +1043,23 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.019 — Preserve cutout coverage in cooked mask mips
 
 - Tags: #bug #rendering #image #3d #streaming
-- Evidence: For a fixed, shared cutoff the streamed texture cook selects the nearest coverage
-  attainable by rescaling filtered alpha at each level. It checks BC7 against that cutoff and
-  uses RGBA8 when compression changes which texels pass. The cooked recipe carries the cutoff
-  separately from ordinary opacity, including for two images of the same source.
+- Evidence: The texture cook selects the nearest attainable coverage at each fixed material
+  cutoff. One cutoff uses alpha rescaling. Several cutoffs share an ordered remap of filtered
+  alpha. An image-space pattern splits ties when needed, offset per tile to resist aliasing
+  as the view moves. Zero padding stays clear. The cook uses RGBA8
+  if BC7 changes which texels pass any cutoff. The recipe keys the set of cutoffs separately
+  from ordinary opacity, including for two images of the same source.
+  Animated material opacity and alpha cutoff use coverage targets across the byte range,
+  so an interpolated pose keeps the same chain. Vertex alpha, opacity maps and blended
+  materials use ordinary alpha filtering.
   Eagerly uploaded decoded images use the same coverage adjustment when on-demand texture
   cooking is enabled. Supplied block-compressed chains retain their authored mip levels.
-- Next: Sweep cutoffs 0.25, 0.5 and 0.75 on leaves, fences and hair cards. Track visible area
-  over a repeating chart, shadow maps and ray hits through animated mip transitions. Compare
-  temporally stable stochastic testing where ties between equal alpha texels limit coverage.
-  Include mixed cutoffs, animated opacity and atlas padding. Target under two
-  percentage points of mean drift where the alpha distribution can represent the coverage.
+  The Vulkan moving chart stays within two percentage points of 25% authored coverage with
+  point sampling inside each mip, including when adjacent mips are blended.
+- Next: Recover coverage with trilinear and anisotropic sampling. On the moving chart these
+  can still remove almost all of the cutout near a mip transition. Sweep cutoffs 0.25, 0.5
+  and 0.75 on leaves, fences and hair cards, and measure visible area, shadows and ray hits.
+  Include atlas padding and target under two percentage points of mean coverage drift.
 - Done when: masked silhouettes retain representative coverage as
   mips change and blended materials preserve their intended opacity.
 - Related: std.prism.streaming.001, std.prism.materials.003
@@ -2282,6 +2288,10 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Evidence: across 120 Release arrivals with the updated code, the table upload measured
   3.79 ms at p50, 15.14 ms at p95 and 23.80 ms at p99. Five arrivals exceeded 18 ms.
   A separate diagnostic found CPU mirror and upload work in the remaining outliers.
+- Evidence: reusing the hierarchy over unchanged slots during a burst reduced the llvmpipe
+  culling median from 19.50 to 10.34 ms and its p95 from 36.75 to 21.05 ms. The GPU scans
+  the new slots alongside the tree and switches to a full scan if the old prefix changes.
+  The paired replay kept all 40 draw-table uploads under 18 ms after this change.
 - Next: reduce the remaining publication outliers. Measure fallback culling, GPU handoff
   and residency on a camera teleport on a physical GPU.
 - Done when: a burst, reversal, cancellation and teleport respect the configured preparation

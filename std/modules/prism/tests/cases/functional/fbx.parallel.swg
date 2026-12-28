@@ -316,7 +316,7 @@ func messageOf(document: *const Document, options: ImportOptions = {})->String
         document.end()
     }
 
-    for 5
+    for _ in 5
     {
         let message = messageOf(ref document)
         Swag.require(Utf8.contains(message.toString(), "first"))
@@ -360,7 +360,7 @@ func triangles(count: u64, tokens: [..] const string, places: [..] const u64)->D
 {
     // Whichever thread meets a bad number, the first one of the text is named.
     let bad = triangles(40_000, ["1.5.5", "2x"], [200_000, 350_000])
-    for 5
+    for _ in 5
     {
         let message = messageOf(ref bad)
         Swag.require(Utf8.contains(message.toString(), "\"1.5.5\""))

@@ -379,7 +379,7 @@ private impl Block
         if segmentation
         {
             var symbol: u32
-            for 4
+            for _ in 4
             {
                 symbol = (symbol << 1) | .coder.read(Uniform)
             }
@@ -461,7 +461,7 @@ private func decodeSegments!{BLOCK64: bool}(block: *Block, codingStyle: u8, bitP
     {
         let raw = isBypassed(codingStyle, plane, bitPlanes, pass)
         block.coder.start(segment.bytes, raw)
-        for segment.passes
+        for _ in segment.passes
         {
             if raw != isBypassed(codingStyle, plane, bitPlanes, pass)
             {

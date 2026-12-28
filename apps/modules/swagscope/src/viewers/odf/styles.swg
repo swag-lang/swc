@@ -254,7 +254,7 @@ impl StyleCatalog
         var result: #returntype
         var own:    Array!{u64}
         var at = String.from(name)
-        for 32
+        for _ in 32
         {
             if Utf8.endsWith(at, First)
             {
@@ -721,7 +721,7 @@ impl StyleCatalog
         var result  = .defaults[cast(u32, family)]
         var chain: Array!{u64}
         var current = index
-        while true
+        for
         {
             var repeated = false
             for previous in chain where previous == current

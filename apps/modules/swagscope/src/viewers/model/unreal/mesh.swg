@@ -141,7 +141,7 @@ private func readMeshDescription(bytes: [..] const u8)->MeshDescription fail
     var result: MeshDescription
     var reader   = Archive{bytes: bytes}
     let elements = try reader.count(32)
-    for elements
+    for _ in elements
     {
         let element  = try reader.text()
         let channels = try reader.count(32)
@@ -241,7 +241,7 @@ private impl MeshDescription
     {
         discard try reader.count(MaximumMeshElements)     // Owning element count.
         let attributes = try reader.count(256)
-        for attributes
+        for _ in attributes
         {
             let name   = try reader.text()
             let kind   = try reader.count(7)
@@ -263,7 +263,7 @@ private impl MeshDescription
                 if kind == 6
                 {
                     let strings = try reader.count(MaximumMeshElements)
-                    for strings
+                    for _ in strings
                     {
                         var text = try reader.text()
                         if channel == 0 and
@@ -292,7 +292,7 @@ private impl MeshDescription
                 {
                     var coordinates: Array!{Vector2}
                     coordinates.reserve(size)
-                    for size
+                    for _ in size
                     {
                         let u = try source.float32()
                         let v = try source.float32()
@@ -313,14 +313,14 @@ private impl MeshDescription
                        kind == 1 and
                        extent == 1
                     {
-                        for size
+                        for _ in size
                         {
                             .positions.add(try readMeshVector(ref source))
                         }
                     }
                     else if element == "VertexInstances" and name == "Normal" and kind == 1 and extent == 1
                     {
-                        for size
+                        for _ in size
                         {
                             .normals.add(try readMeshVector(ref source))
                         }
@@ -361,7 +361,7 @@ private impl MeshDescription
                             kind == 4 and
                             extent == 1
                     {
-                        for size
+                        for _ in size
                         {
                             .vertices.add(try source.number!{u32}())
                         }
@@ -371,7 +371,7 @@ private impl MeshDescription
                             kind == 4 and
                             extent == 3
                     {
-                        for size
+                        for _ in size
                         {
                             .triangles.add(try source.number!{u32}())
                         }
@@ -381,7 +381,7 @@ private impl MeshDescription
                             kind == 4 and
                             extent == 1
                     {
-                        for size
+                        for _ in size
                         {
                             .groups.add(try source.number!{u32}())
                         }
@@ -532,7 +532,7 @@ func readStaticMaterialSlots(package: *const Package, object: ObjectExport)->Arr
 
         var values = Archive{bytes: property.data}
         let count  = try package.beginStructArray(ref values, 4096)
-        for count
+        for _ in count
         {
             var slot: StaticMaterialSlot
             while try package.readProperty(ref values, ref property)
@@ -617,7 +617,7 @@ private func readRawMesh(bytes: [..] const u8)->MeshDescription fail
 
     let faces = try reader.count(MaximumMeshElements / 3)
     result.groups.reserve(faces)
-    for faces
+    for _ in faces
     {
         result.groups.add(try reader.count(4095))
     }
@@ -626,7 +626,7 @@ private func readRawMesh(bytes: [..] const u8)->MeshDescription fail
     try reader.skip(cast(u64, smoothing) * 4)     // Face smoothing masks.
     let positions = try reader.count(MaximumMeshElements)
     result.positions.reserve(positions)
-    for positions
+    for _ in positions
     {
         result.positions.add(try readMeshVector(ref reader))
     }
@@ -647,26 +647,26 @@ private func readRawMesh(bytes: [..] const u8)->MeshDescription fail
         result.triangles.add(i)
     }
 
-    for 2
+    for _ in 2
     {
         try reader.skip(cast(u64, try rawMeshArrayCount(ref reader, corners)) * 12)     // Tangents X and Y.
     }
 
     let normals = try rawMeshArrayCount(ref reader, corners)
     result.normals.reserve(normals)
-    for normals
+    for _ in normals
     {
         result.normals.add(try readMeshVector(ref reader))
     }
 
-    for 8
+    for _ in 8
     {
         let count = try rawMeshArrayCount(ref reader, corners)
         if count
         {
             var coordinates: Array!{Vector2}
             coordinates.reserve(count)
-            for count
+            for _ in count
             {
                 let uv = Vector2{try reader.float32(), try reader.float32()}
                 if not Math.isFinite(uv.x) or not Math.isFinite(uv.y)
@@ -720,7 +720,7 @@ private func readLegacyDescription(bytes: [..] const u8, lightmapLayout: bool)->
     var result: MeshDescription
     discard try readLegacyElementCount(ref reader)     // Vertices.
     let instanceCount = try readLegacyElementCount(ref reader)
-    for instanceCount
+    for _ in instanceCount
     {
         result.vertices.add(try reader.number!{u32}())
     }
@@ -730,7 +730,7 @@ private func readLegacyDescription(bytes: [..] const u8, lightmapLayout: bool)->
     try reader.skip(cast(u64, edgeCount) * 8)
     var groups: Array!{u32}
     let polygons = try readLegacyElementCount(ref reader)
-    for polygons
+    for _ in polygons
     {
         let triangles = try reader.count(MaximumMeshElements)
         try reader.skip(cast(u64, triangles) * 4)
@@ -740,7 +740,7 @@ private func readLegacyDescription(bytes: [..] const u8, lightmapLayout: bool)->
     discard try readLegacyElementCount(ref reader)     // Polygon groups.
     try result.readAttributes(ref reader, "Vertices", modern: false)
     try result.readAttributes(ref reader, "VertexInstances", modern: false)
-    for 2
+    for _ in 2
     {
         try result.readAttributes(ref reader, "", modern: false)
     }
@@ -748,9 +748,9 @@ private func readLegacyDescription(bytes: [..] const u8, lightmapLayout: bool)->
     try result.readAttributes(ref reader, "PolygonGroups", modern: false)
 
     let triangles = try readLegacyElementCount(ref reader)
-    for triangles
+    for _ in triangles
     {
-        for 3
+        for _ in 3
         {
             result.triangles.add(try reader.number!{u32}())
         }

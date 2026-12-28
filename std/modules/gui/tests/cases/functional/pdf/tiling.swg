@@ -183,7 +183,7 @@ using Core, Pixel, Pdf
         """
     var step: String
     step += "1"
-    for 300
+    for _ in 300
     {
         step += "0"
     }

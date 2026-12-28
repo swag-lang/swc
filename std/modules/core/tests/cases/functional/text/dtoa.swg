@@ -272,7 +272,7 @@ func requireShortest(value: f64)
         return deref state
     }
 
-    for 1500
+    for _ in 1500
     {
         let bits = next(ref seed)
         if (bits >> Swag.F64.MantBits) & 0x7FF != 0x7FF and bits << 1 != 0
@@ -291,7 +291,7 @@ func requireShortest(value: f64)
     }
 
     var power = 1.0_f64
-    for 1074
+    for _ in 1074
     {
         power *= 0.5
         requireShortest(power)
@@ -300,7 +300,7 @@ func requireShortest(value: f64)
     }
 
     power = 1.0
-    for 1023
+    for _ in 1023
     {
         power *= 2.0
         requireShortest(power)
@@ -308,7 +308,7 @@ func requireShortest(value: f64)
     }
 
     var decade = 1.0_f64
-    for 308
+    for _ in 308
     {
         decade *= 10.0
         requireShortest(decade)

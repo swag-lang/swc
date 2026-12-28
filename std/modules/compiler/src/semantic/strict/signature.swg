@@ -350,7 +350,7 @@ impl StrictSignatures
     mtd completeStructs(program: *Program)
     {
         const MaxTurns = 4
-        for MaxTurns
+        for _ in MaxTurns
         {
             if .structs.isComplete(program)
             {

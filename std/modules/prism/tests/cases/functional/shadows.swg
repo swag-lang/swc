@@ -9,7 +9,7 @@ using Core, Core.Math
     atlas.reset(1024)
     var tiles: Array!{AtlasTile}
     tiles.add(atlas.allocate(512))
-    for 4
+    for _ in 4
     {
         tiles.add(atlas.allocate(256))
     }
@@ -222,7 +222,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
 {
     var world: RenderWorld
     let spot = Light{kind: .Spot, intensity: 50, range: 4}
-    for 2
+    for _ in 2
     {
         discard world.addLight(spot, Matrix4x4.createTranslation({0, 1, -4}))
     }

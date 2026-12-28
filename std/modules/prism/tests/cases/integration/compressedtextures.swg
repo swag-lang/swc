@@ -64,7 +64,7 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     }
 
     var state = 0x9E3779B9_u32
-    for blockSize * 16
+    for _ in blockSize * 16
     {
         state = state * #wrap 1664525 + #wrap 1013904223
         result.add(cast(u8, state >> 24))
@@ -200,7 +200,7 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     Swag.require(encoder.device.stats().validationMessages == 0)
 }
 
-// Cold cooking and warm streaming deliver the same coverage-preserving mip. Another
+// Cold cooking and warm streaming deliver the same mip for both cutoffs. Another
 // usage of the same PNG retains its averaged opacity for blending.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -214,12 +214,15 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     let image = maskMipChart()
     discard expect File.writeAllBytes(path.toString(), expect image.encode("mask.png"))
 
-    var scene = texturedSquares(2, {mipmapFilter: .None})
+    var scene = texturedSquares(3, {mipmapFilter: .None})
     addImageFile(ref scene, path)
     addImageFile(ref scene, path)
     scene.materials[0].alphaMode = .Mask
     scene.materials[0].alphaCutoff = 0.75
     scene.materials[1].alphaMode = .Blend
+    scene.materials[2].alphaMode = .Mask
+    scene.materials[2].alphaCutoff = 0.5
+    scene.materials[2].setTexture(.BaseColor, {texture: 0})
     var world: RenderWorld
     world.extract(ref scene)
     var camera: OrbitCamera
@@ -241,13 +244,15 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
         drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 2)
         let mask = streamed(ref renderer, 0)
         let blend = streamed(ref renderer, 1)
-        Swag.require(mask.cook.maskCutoff == 192 and blend.cook.maskCutoff == 0 and mask.cook.key != blend.cook.key)
+        Swag.require(mask.cook.maskCutoffs.contains(128) and mask.cook.maskCutoffs.contains(192))
+        Swag.require(blend.cook.maskCutoffs.isEmpty() and mask.cook.key != blend.cook.key)
         (unwrap renderer.cookCache).waitPublications()
         let adjusted = fetchTexels(gpu, pipeline, renderer.colorTextures[0], output, level: 2)
         let averaged = fetchTexels(gpu, pipeline, renderer.colorTextures[1], output, level: 2)
         let cutout = cast([*] const f32, adjusted.pixels.storage())
         let alpha = cast([*] const f32, averaged.pixels.storage())
         var covering = 0_u32
+        var coveringLo = 0_u32
         var sum = 0.0_f32
         for i in 32 * 16
         {
@@ -256,12 +261,17 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
                 covering += 1
             }
 
+            if cutout[i * 4 + 3] >= 0.5
+            {
+                coveringLo += 1
+            }
+
             let a = alpha[i * 4 + 3]
             Swag.require(a < 0.5)
             sum += a
         }
 
-        Swag.require(covering == 64)
+        Swag.require(covering == 64 and coveringLo == 64)
         Swag.require(sum > 62 and sum < 66)
         if pass == 0
         {
@@ -332,6 +342,73 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
         expect renderer.upload(ref scene)
         let kept = fetchTexels(gpu, pipeline, renderer.colorTextures[0], output, level: 2)
         Swag.require(mipCoverage(ref kept) == 0)
+    }
+
+    Swag.require(device.stats().stateMismatches == 0)
+}
+
+// An interpolated cutoff and opacity share one mip chain. At each pose its coverage
+// follows the authored image at the effective cutoff, including between keys.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let pipeline = fetchPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    let output = expect gpu.createTexture({width: 8, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+    defer gpu.destroyTexture(output)
+
+    var scene = texturedSquares(1, {})
+    let image = gradedMaskMipChart()
+    scene.images.add(image)
+    scene.materials[0].alphaMode = .Mask
+    scene.materials[0].alphaCutoff = 0.25
+    var opacity = AnimationSampler{components: 4}
+    opacity.times.add([0, 0.5, 1])
+    opacity.values.add([1, 1, 1, 1, 1, 1, 1, 0.75, 1, 1, 1, 0.5])
+    var cutoff = AnimationSampler{components: 1}
+    cutoff.times.add([0, 0.5, 1])
+    cutoff.values.add([0.25, 0.375, 0.375])
+    var clip: Animation
+    clip.samplers.add(#move opacity)
+    clip.samplers.add(#move cutoff)
+    clip.channels.add([{target: 0, path: .BaseColor, sampler: 0}, {target: 0, path: .AlphaCutoff, sampler: 1}])
+    scene.animations.add(#move clip)
+
+    var renderer = expect Renderer.create(gpu, {brdfTableSize: 16, brdfTableSamples: 16})
+    expect renderer.upload(ref scene)
+    let texture = renderer.colorTextures[0]
+    let mip = fetchTexels(gpu, pipeline, texture, output, level: 2)
+    let filtered = cast([*] const f32, mip.pixels.storage())
+    let authored = image.pixels.toSlice()
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    let rig = AnimationRig.create(ref scene)
+    var pose = AnimationInstance.create(ref rig)
+    pose.bind(ref world)
+    pose.players.add(AnimationPlayer{clip: 0, looping: false})
+    for time in [0.0_f32, 0.25, 0.5, 0.75, 1, 0]
+    {
+        pose.players[0].time = time
+        pose.evaluate(ref world)
+        renderer.applyWorldMaterials(ref world)
+        let value = (unwrap renderer.animatedMaterial(0)).current
+        var expected = 0_u64
+        for i in authored.count / 4 where cast(f32, authored[4 * i + 3]) / 255 * value.baseColor.w >= value.alphaCutoff
+        {
+            expected += 1
+        }
+
+        var covered = 0_u64
+        for i in 8 where filtered[4 * i + 3] * value.baseColor.w >= value.alphaCutoff
+        {
+            covered += 1
+        }
+
+        Swag.require(covered * 16 == expected and renderer.colorTextures[0] == texture)
     }
 
     Swag.require(device.stats().stateMismatches == 0)

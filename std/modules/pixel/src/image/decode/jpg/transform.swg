@@ -454,7 +454,7 @@ impl Decoder
         var destination = output
         var luma        = .safeSampleBuf() + row * 8
         let full        = .maxMcusPerRow - cast(s32, clipTail)
-        for full
+        for _ in full
         {
             storeColor!{Rgb}(destination, luma, chromaBias8(luma + planeBytes, luma + 2 * planeBytes))
 
@@ -514,7 +514,7 @@ impl Decoder
         let row         = .maxMcuSizeY - .mcuLinesLeft
         var source      = .safeSampleBuf() + row * 8
         var destination = output
-        for .maxMcusPerRow
+        for _ in .maxMcusPerRow
         {
             var black, first, green, last: U8x16
             #static if Simple
@@ -598,7 +598,7 @@ impl Decoder
         var luma             = samples + blockRow * 128 + sampleOffset
         var cb               = samples + 2 * chromaPlaneBytes + blockRow * 64 + sampleOffset
 
-        for .maxMcusPerRow
+        for _ in .maxMcusPerRow
         {
             // The matching chroma row covers two horizontally adjacent luma blocks.
             let bias = chromaBias8(cb, cb + chromaPlaneBytes)
@@ -615,7 +615,7 @@ impl Decoder
     {
         var destination = output
         var luma        = samples
-        for rows
+        for _ in rows
         {
             let bias  = chromaBias8(luma + 128, luma + 192)
             let left  = duplicateBias!{false}(bias)
@@ -670,7 +670,7 @@ impl Decoder
 
         var c    = .safeSampleBuf() + 64 * 4 + (row >> 1) * 8
         let full = .maxMcusPerRow - cast(s32, clipTail)
-        for full
+        for _ in full
         {
             storeH2V2!{Rgb}(d0, d1, y, c)
             d0 += 48
@@ -735,7 +735,7 @@ impl Decoder
         let groups      = .maxMcuSizeX / 8
         var destination = output
         var mcu         = cast([*] const u8, .safeSampleBuf())
-        for .maxMcusPerRow
+        for _ in .maxMcusPerRow
         {
             for group in groups
             {
@@ -767,7 +767,7 @@ impl Decoder
         let chromatic   = .adobeTransform == 2
         var destination = output
         var mcu         = cast([*] const u8, .safeSampleBuf())
-        for .maxMcusPerRow
+        for _ in .maxMcusPerRow
         {
             for group in groups
             {

@@ -61,7 +61,7 @@ func carriedScene()->Scene
     for path in AnimationPath where path >= .BaseColor
     {
         var values: Array!{f32}
-        for path.components()
+        for _ in path.components()
         {
             number += 0.01
             values.add(number)

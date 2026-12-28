@@ -428,7 +428,7 @@ impl ReleaseAnalyzer
         .lost      = lost
         .asked.clear()
         .prepare()
-        for MaxVisits
+        for _ in MaxVisits
         {
             .isChanged = false
             .findings.clear()
@@ -939,7 +939,7 @@ private impl ReleaseAnalyzer
     mtd const comesFrom(name, origin: u32)->bool
     {
         var item = name
-        while true
+        for
         {
             if item == origin
             {

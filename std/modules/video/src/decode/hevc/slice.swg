@@ -537,7 +537,7 @@ impl SliceHeader
 
                 .entryPointOffsets.clear()
                 .entryPointOffsets.reserve(cast(u64, .numEntryPointOffsets))
-                for .numEntryPointOffsets
+                for _ in .numEntryPointOffsets
                 {
                     let offset = reader.read(offsetBits)
                     if offset == Swag.U32.Max
@@ -553,7 +553,7 @@ impl SliceHeader
         if pps.sliceHeaderExtension
         {
             let length = reader.ue()
-            for length
+            for _ in length
             {
                 discard reader.read(8)
             }

@@ -892,7 +892,7 @@ func lowerEntry(program: *Program, index: u32)
             firsts[firsts.count - 1] += 1
         }
 
-        for count
+        for _ in count
         {
             plan.push()
         }

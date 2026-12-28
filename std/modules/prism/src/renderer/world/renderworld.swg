@@ -1030,7 +1030,7 @@ internal impl RenderWorld
         if count
         {
             var index = 0_u64
-            while true
+            for
             {
                 var child = index * 2 + 1
                 if child >= count
@@ -1439,7 +1439,7 @@ private impl RenderWorld
         if .nodePlacements[index] == NoPlacement
         {
             .nodePlacements[index] = cast(u32, .placements.count)
-            for count
+            for _ in count
             {
                 .placements.add({})
                 .placementNodes.add(index)

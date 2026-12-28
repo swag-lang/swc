@@ -314,7 +314,7 @@ private func sharedSegmentCount()->u64 fail
     let mappings         = expect sharedMappingCount()
     let segments         = expect sharedSegmentCount()
     var usedSharedMemory = false
-    for 4
+    for _ in 4
     {
         scope
         {

@@ -23,7 +23,7 @@ func putNumber(number: u32)
     var digits: [10] u8
     var n = 0
     var x = number
-    while true
+    for
     {
         digits[n] = cast(u8, '0' + x % 10)
         n += 1
@@ -143,7 +143,7 @@ func real(f: Field)->f64
     var count: [256] s64
     var price: f64
     var ids:   u64
-    for 8
+    for _ in 8
     {
         var p   = cast([*] const u8, ref g_Text)
         let end = p + g_Size

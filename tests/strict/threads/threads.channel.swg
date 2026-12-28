@@ -158,7 +158,7 @@ func receivesAll(receiver: #move Swag.Receiver!{u32})->u32
 {
     var own = #move receiver
     var sum = 0_u32
-    for 4
+    for _ in 4
     {
         sum += catch own.receive() orelse 0
     }

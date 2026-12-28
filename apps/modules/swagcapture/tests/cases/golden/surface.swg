@@ -1020,7 +1020,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     Swag.require(ratingRow != Swag.U64.Max)
-    for steps
+    for _ in steps
     {
         host.keyPress(.Down)
     }

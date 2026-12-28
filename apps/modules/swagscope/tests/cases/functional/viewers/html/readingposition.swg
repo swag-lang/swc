@@ -8,7 +8,7 @@ func writeHtmlReadingFixture(fileName, title: string)
     for index in 80
     {
         source += Format.toString("<p>% section %. ", title, index)
-        for 12
+        for _ in 12
         {
             source += "The same source words lay out differently in narrower windows. "
         }

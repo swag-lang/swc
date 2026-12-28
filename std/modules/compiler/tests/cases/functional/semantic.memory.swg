@@ -118,7 +118,7 @@ using Core
             """
     const Line = "true true truetrue truetrue truetrue truetrue truetrue true/"
     var expected: String
-    for 8
+    for _ in 8
     {
         expected += Line
     }

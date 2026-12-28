@@ -100,7 +100,7 @@ private func addRegions(result: *SoundMarkers, chunk: [..] const u8) fail
     }
 
     var offset = MarkerListHeader
-    for Math.readBigEndian!{u32}(chunk, 4)
+    for _ in Math.readBigEndian!{u32}(chunk, 4)
     {
         if chunk.count - offset < RegionHeader or
            Math.readBigEndian!{u32}(chunk, offset + 8) > (chunk.count - offset - RegionHeader) / MarkerSize
@@ -118,7 +118,7 @@ private func addRegions(result: *SoundMarkers, chunk: [..] const u8) fail
         var last     = 0_u64
         var hasFirst = false
         var hasLast  = false
-        for count
+        for _ in count
         {
             let entry = try readEntry(chunk, offset)
             offset += MarkerSize

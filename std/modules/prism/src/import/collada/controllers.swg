@@ -40,7 +40,7 @@ impl Deformation
     {
         var result: #returntype
         var current = element
-        for MaxControllers
+        for _ in MaxControllers
         {
             if current == NoElement
             {
@@ -172,7 +172,7 @@ impl SkinBinding
                 fail invalidError("COLLADA skin of \"%\" has fewer weights than its vertices ask for", shown(document.label(owner)))
             }
 
-            for count
+            for _ in count
             {
                 let bone  = indices[next + joint]
                 let index = indices[next + weight]

@@ -90,7 +90,7 @@ const RayMipSource = """
     for level in 6_u32
     {
         let size = 32_u32 >> level
-        for size * size
+        for _ in size * size
         {
             let code = cast(f32, level + 1) / 8
             mips.add([code, 0, 0, code])

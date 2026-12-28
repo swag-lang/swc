@@ -136,7 +136,7 @@ func near(value, expected: f32)->bool => Math.abs(value - expected) <= 0.02
 
     Swag.require(outline(guides, Start).paths.isEmpty())
     var points = String.from(Start)
-    for 9000
+    for _ in 9000
     {
         points += """<a:lnTo><a:pt x="1" y="1"/></a:lnTo>"""
     }

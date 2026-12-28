@@ -5,7 +5,7 @@ using Core, Gui, Gui.Testing, Viewers
 func writeStreamedSelectionFixture(fileName: string)
 {
     var source: StrConv.StringBuilder
-    for 20_000
+    for _ in 20_000
     {
         source.appendString("A line in a streamed document.\n")
     }

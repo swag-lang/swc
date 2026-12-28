@@ -55,7 +55,7 @@ func sort(items, spare: [..] Item)
 #main
 {
     var sum: u64
-    for 5
+    for _ in 5
     {
         for ref it, i in g_Items
         {

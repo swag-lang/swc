@@ -477,7 +477,7 @@ private func parseType1Subrs(font: *Type1Font, data: [..] const u8, lenIV: s32) 
 
     font.subrs.resize(total)
     var pos = count.next
-    for total
+    for _ in total
     {
         let dup = findBytes(data, pos, "dup ")
         if dup >= data.count

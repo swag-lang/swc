@@ -266,7 +266,7 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32, left: s16 = 0, to
 
     var micPump    = expect VideoAudioPump.create(ref session, ref microphone, 0)
     var systemPump = expect VideoAudioPump.create(ref session, ref system, 1)
-    for 10
+    for _ in 10
     {
         let mic    = expect micPump.pump(512)
         let output = expect systemPump.pump(512)
@@ -370,7 +370,7 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32, left: s16 = 0, to
     discard expect queue.push(Swag.makeSlice(ref samples[0], samples.count), 8)
     Swag.require(queue.droppedBlockCount() == 2 and queue.droppedFrameCount() == 8)
     var pump = expect VideoAudioPump.create(ref session, ref queue, 0)
-    for 4
+    for _ in 4
     {
         Swag.require(expect pump.pump(3) == 3)
     }
@@ -416,7 +416,7 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32, left: s16 = 0, to
     }
 
     expect feeder.finish()
-    for 16
+    for _ in 16
     {
         if not (expect pump.pump(512))
         {

@@ -259,7 +259,7 @@ internal impl Renderer
         {
             if let planner = meshes.planner
             {
-                for Math.min(meshes.ready.count, 64)
+                for _ in Math.min(meshes.ready.count, 64)
                 {
                     if meshes.ready.isEmpty()
                     {

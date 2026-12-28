@@ -349,7 +349,7 @@ impl ResidentCompute
 // Assigns an open recorder an identity even when its storage is later reused.
 private func nextResidentGeneration()->u64 fail
 {
-    while true
+    for
     {
         let generation = g_ResidentGeneration.load()
         if generation == Swag.U64.Max

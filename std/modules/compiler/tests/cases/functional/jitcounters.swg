@@ -75,7 +75,7 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
 
                     let last = cast(Loop, program.address(0))(ref bytes[0], ref bytes[distance], count)
                     var i    = 0_u64
-                    while true
+                    for
                     {
                         let x    = wanted[i]
                         let y    = wanted[i + step]

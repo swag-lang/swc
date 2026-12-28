@@ -44,7 +44,7 @@ using Core, Gui, Pixel
     Swag.require(explorer.grid.nameTimer != null)
 
     // The name gets one bounded reveal even if the selection stays put.
-    for ExplorerGrid.NameScrollMaxTicks
+    for _ in ExplorerGrid.NameScrollMaxTicks
     {
         host.fireTimer(explorer.grid.nameTimer)
     }

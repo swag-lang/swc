@@ -27,7 +27,7 @@ func addUpdates(module: *IrModule, dice: *IrDice, count: u32)
     b.copy(sum, b.integer(.I64, 1))
     b.copy(moving, b.op(.And, .I64, 2, b.integer(.I64, Words - 1)))
     b.copy(held, 3)
-    for count
+    for _ in count
     {
         let type  = Types[dice.below(4)]
         let place = b.op(.Add, .I64, memory, b.op(.Shl, .I64, moving, b.integer(.I64, 3)))

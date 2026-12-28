@@ -85,7 +85,7 @@ internal impl CacheTier
 
         var supplied = 0_u64
         var sentAt = monotonicMilliseconds()
-        while true
+        for
         {
             if .sharedCancelled(job)
             {

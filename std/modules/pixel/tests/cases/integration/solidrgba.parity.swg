@@ -37,7 +37,7 @@ func rgbaScene(renderer: IRenderer)->Image
     expect renderer.draw(ref painter)
 
     // A second submission must load the target, preserve the first drawing and clip the overlay.
-    for 3_s32
+    for _ in 3_s32
     {
         painter.begin()
         painter.bindRenderTarget(ref target)

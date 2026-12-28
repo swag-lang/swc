@@ -594,7 +594,7 @@ impl ViewerReadingState
                 view.imageView.mirrorHorizontally()
             }
 
-            for .imageRotation
+            for _ in .imageRotation
             {
                 view.imageView.rotateClockwise()
             }

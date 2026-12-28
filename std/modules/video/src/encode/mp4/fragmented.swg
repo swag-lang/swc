@@ -743,7 +743,7 @@ internal func writeFragmentRandomAccessIndex(sink: *ByteSink, entries: *File.Fil
     writeU32(sink, 1)
     writeU32(sink, 1)     // One-byte traf/trun numbers and a two-byte sample number.
     writeU32(sink, count)
-    for count
+    for _ in count
     {
         var entry: RandomAccessEntry
         let bytes = Swag.makeSlice(cast([*] u8, ref entry), #sizeof(RandomAccessEntry))
@@ -972,7 +972,7 @@ private impl FragmentedWriter
         }
 
         var offset = 6_u64
-        for sequenceCount
+        for _ in sequenceCount
         {
             if bytes.count - offset < 2
             {
@@ -996,7 +996,7 @@ private impl FragmentedWriter
 
         let pictureCount = bytes[offset]
         offset += 1
-        for pictureCount
+        for _ in pictureCount
         {
             if bytes.count - offset < 2
             {
@@ -1099,7 +1099,7 @@ private impl FragmentedWriter
         writeU32(ref .sink, 0)
         writeU32(ref .sink, 0)
         writeIdentityMatrix(ref .sink)
-        for 6
+        for _ in 6
         {
             writeU32(ref .sink, 0)
         }
@@ -1121,7 +1121,7 @@ private impl FragmentedWriter
         writeU64(ref .sink, 0)
         writeU32(ref .sink, 0)
         writeU32(ref .sink, 0)
-        for 4
+        for _ in 4
         {
             writeU16(ref .sink, 0)
         }
@@ -1162,7 +1162,7 @@ private impl FragmentedWriter
         writeFullBox(ref .sink, 0, 0)
         writeU32(ref .sink, 0)
         writeU32(ref .sink, VideoHandlerId)
-        for 3
+        for _ in 3
         {
             writeU32(ref .sink, 0)
         }
@@ -1177,7 +1177,7 @@ private impl FragmentedWriter
         let mediaInfo   = beginBox(ref .sink, MediaInfoId)
         let videoHeader = beginBox(ref .sink, VideoMediaHeaderId)
         writeFullBox(ref .sink, 0, 1)
-        for 4
+        for _ in 4
         {
             writeU16(ref .sink, 0)
         }
@@ -1242,7 +1242,7 @@ private impl FragmentedWriter
         writeU32(ref .sink, 0)
         writeU16(ref .sink, 0)
         writeU16(ref .sink, 1)
-        for 4
+        for _ in 4
         {
             writeU32(ref .sink, 0)
         }
@@ -1253,7 +1253,7 @@ private impl FragmentedWriter
         writeU32(ref .sink, 72 << 16)
         writeU32(ref .sink, 0)
         writeU16(ref .sink, 1)
-        for 32
+        for _ in 32
         {
             writeU8(ref .sink, 0)
         }
@@ -1306,7 +1306,7 @@ private impl FragmentedWriter
         writeFullBox(ref .sink, 0, 0)
         writeU32(ref .sink, 0)
         writeU32(ref .sink, AudioHandlerId)
-        for 3
+        for _ in 3
         {
             writeU32(ref .sink, 0)
         }
@@ -1344,7 +1344,7 @@ private impl FragmentedWriter
     mtd writeAudioSampleEntry(index: u32) fail
     {
         let entry = beginBox(ref .sink, Mpeg4AudioId)
-        for 6
+        for _ in 6
         {
             writeU8(ref .sink, 0)
         }
@@ -1384,7 +1384,7 @@ private impl FragmentedWriter
         writeFullBox(ref .sink, 0, 0)
         writeU32(ref .sink, 1)
         writeU32(ref .sink, 1)
-        for 3
+        for _ in 3
         {
             writeU32(ref .sink, 0)
         }
@@ -1396,7 +1396,7 @@ private impl FragmentedWriter
             writeFullBox(ref .sink, 0, 0)
             writeU32(ref .sink, cast(u32, 2 + index))
             writeU32(ref .sink, 1)
-            for 3
+            for _ in 3
             {
                 writeU32(ref .sink, 0)
             }

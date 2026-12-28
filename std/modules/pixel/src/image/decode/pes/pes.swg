@@ -77,7 +77,7 @@ private func readCustomThreads(header: [..] const u8, version: string, colors: [
     }
 
     try source.skip(4)
-    for 5
+    for _ in 5
     {
         try skipString(ref source)
     }
@@ -94,7 +94,7 @@ private func readCustomThreads(header: [..] const u8, version: string, colors: [
 
     // These optional design objects precede the custom threads. Their colors can still
     // be represented by the mandatory Brother chart in the PEC block.
-    for 3
+    for _ in 3
     {
         if (try source.readLittleEndian!{u16}()) != 0
         {
@@ -112,7 +112,7 @@ private func readCustomThreads(header: [..] const u8, version: string, colors: [
         let blue  = cast(u32, (try source.readNative!{u8}()))
         colors[i] = Math.littleEndianToNative(0xFF00_0000 | (blue << 16) | (green << 8) | red)
         try source.skip(5)
-        for 3
+        for _ in 3
         {
             try skipString(ref source)
         }
@@ -303,7 +303,7 @@ private func drawStitch(raster: *const Raster, x, y: s64, dx, dy: s32, color: u3
     let span      = xMajor ? stride : 1
     var error     = 2 * minor - length
 
-    for length
+    for _ in length
     {
         Slice.storeAt(pixels, cast(u64, pixel - span) * 4, color)
         Slice.storeAt(pixels, cast(u64, pixel) * 4, color)
@@ -330,7 +330,7 @@ private func walkStitches!{Draw: bool}(pattern: *const Pattern, bounds: *Bounds,
     var thread:      u32
     var autoConnect: bool
     var work:        u64
-    while true
+    for
     {
         let stitch = try reader.read()
         switch stitch.kind

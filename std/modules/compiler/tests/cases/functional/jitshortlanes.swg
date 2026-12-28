@@ -80,7 +80,7 @@ impl LaneWriter
         }
 
         b.begin(next)
-        for 1 + .dice.below(4)
+        for _ in 1 + .dice.below(4)
         {
             let right = .dice.chance(75) ? .read(.dice.chance(40)) : b.integer(.I32, 1 + .dice.below(300))
             let left  = .read(false)

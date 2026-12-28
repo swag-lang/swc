@@ -71,7 +71,7 @@ private impl Body
         }
 
         var result = 0_u32
-        for size
+        for _ in size
         {
             result = (result << 8) | try .source.readByte()
         }

@@ -161,7 +161,7 @@ impl Buffer
 func readRows(buffer: *Buffer)->u64
 {
     var total: u64
-    for 3
+    for _ in 3
     {
         let row = buffer.renew()
         deref row.data = 1

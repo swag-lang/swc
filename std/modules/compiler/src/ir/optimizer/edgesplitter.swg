@@ -237,7 +237,7 @@ private impl EdgeSplitter
 
         let around = graph.loops[graph.loopOf[it.header]].parent
         var block  = it.header
-        for MaxBlocks
+        for _ in MaxBlocks
         {
             if block == 0
             {

@@ -78,7 +78,7 @@ private func nearLamps(push: *const GlassTracePush, surface: *const TraceSurface
     var best       = 0.0_f32
     var next       = 0.0_f32
     pending[0] = {0, tree.bound(0, position)}
-    for LampVisits
+    for _ in LampVisits
     {
         if waiting == 0
         {

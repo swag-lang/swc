@@ -273,7 +273,7 @@ using Swag, Core
         var source = String.from("<svg width='40' height='40'><filter id='a' x='-1e30' y='-1e30' width='2e30' height='2e30'>")
         source.append(Format.toString("<feGaussianBlur %/><feOffset dx='1e9'/><feMerge><feMergeNode in='x'></filter>", attributes))
         source.append(Format.toString("<filter id='b' x='-1' y='-1' width='3' height='3'><feGaussianBlur %/></filter><rect width='30' height='30' filter='url(#a)'/>", attributes))
-        for 40
+        for _ in 40
         {
             source.append("<g filter='url(#b)' transform='rotate(9)'>")
         }

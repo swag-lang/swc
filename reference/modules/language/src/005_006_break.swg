@@ -9,7 +9,7 @@ early or to leave a switch case.
 #test
 {
     // Immediately exits the loop body
-    for 10
+    for _ in 10
     {
         break
     }
@@ -36,9 +36,9 @@ Outer structures continue to run.
 {
     var cpt = 0
 
-    for 10
+    for _ in 10
     {
-        for 10
+        for _ in 10
         {
             // Exits only the inner loop
             break
@@ -62,7 +62,7 @@ from anywhere inside it, however deeply nested.
 
     scope(BigScope)
     {
-        for 10
+        for _ in 10
         {
             cpt += 1
             break to BigScope     // Leave the whole 'BigScope'
@@ -84,7 +84,7 @@ piece of a loop body in a scope does not change where its 'break' statements go.
 {
     var runs = 0
 
-    for 10
+    for _ in 10
     {
         scope(Grouped)
         {
@@ -105,7 +105,7 @@ loop, and a 'scope' that encloses no loop rejects both bare statements.
 {
     var visited = 0
 
-    for 3
+    for _ in 3
     {
         scope(Grouped)
         {
@@ -148,7 +148,7 @@ after that labeled statement.
 #test
 {
     scope(Up)
-    for 10
+    for _ in 10
     {
         for index in 10
         {

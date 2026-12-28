@@ -3446,7 +3446,7 @@ private func meanCoverage(coverage: *const Image)->f32
     for y in cast(u64, coverage.height)
     {
         var source = coverage.pixels.storage() + y * cast(u64, coverage.rowStride)
-        for cast(u64, coverage.width)
+        for _ in cast(u64, coverage.width)
         {
             total  += source[3]
             source += 4

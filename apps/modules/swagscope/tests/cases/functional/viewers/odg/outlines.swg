@@ -40,7 +40,7 @@ using Core, Viewers
     func repeated(text: string, count: u64, tail: string)->String
     {
         var result: String
-        for count
+        for _ in count
         {
             result += text
         }

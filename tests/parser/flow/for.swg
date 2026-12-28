@@ -2,7 +2,7 @@
 
 func for_control_flow_ok()
 {
-    for 3
+    for _ in 3
     {
         var x = 0
     }
@@ -27,7 +27,7 @@ func for_control_flow_ok()
 
 #test
 {
-    for 5
+    for _ in 5
     {
     }
 

@@ -82,7 +82,7 @@ using Core
 {
     let source = Image.create(1, 1, .RGBA8, [16_u8, 63, 117, 230])
     var actual = source.histogram()
-    for 63
+    for _ in 63
     {
         let previous = actual
         expect actual.mergeIntegerHistogram(ref previous)

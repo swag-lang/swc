@@ -99,7 +99,7 @@ impl Gatherer
         var lamps = scene.lampsAt()
         var visibility: LampVisibility
         var gatherSky = isAlone
-        while true
+        for
         {
             let fromSky = gatherSky
             gatherSky = false
@@ -215,7 +215,7 @@ impl Gatherer
         var links  = 0_u32
         var light:       F32x3
         var s      = deref first
-        while true
+        for
         {
             // A surface without a cell, or whose cell is empty, ends the path with the light of the probes.
             var slot      = GatherSlot{index: claimed}
@@ -599,7 +599,7 @@ impl Gatherer
         let pixel    = 2 * start.w / (Swag.abs(view.projection.y) * view.viewport.y)
         var previous = 0.0_f32
         var travel   = 3 * pixel
-        for 6
+        for _ in 6
         {
             let clip = start + delta * travel
             if clip.w <= 0 or Swag.vecAny(Swag.abs(clip.xyz) >= clip.w)

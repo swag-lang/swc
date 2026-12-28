@@ -149,13 +149,13 @@ using Swag
         for trailing in 33
         {
             var text: String
-            for leading
+            for _ in leading
             {
                 text += " \u0085\u00A0\t"
             }
 
             text += "\u0105\u0120"
-            for trailing
+            for _ in trailing
             {
                 text += "\u00A0\u0085 \n"
             }
@@ -189,7 +189,7 @@ using Swag
             }
 
             var original, expectedUpper, expectedLower: String
-            for prefixSize
+            for _ in prefixSize
             {
                 original      += "a"
                 expectedUpper += "A"
@@ -220,7 +220,7 @@ using Swag
     for prefixSize in 33
     {
         var prefix: String
-        for prefixSize
+        for _ in prefixSize
         {
             prefix += "0"
         }
@@ -241,7 +241,7 @@ using Swag
     for prefixSize in 33
     {
         var prefix: String
-        for prefixSize
+        for _ in prefixSize
         {
             prefix += "a"
         }
@@ -286,7 +286,7 @@ using Swag
     var texts: Array!{String}
     texts.add("")
     var first = 0_u64
-    for 3
+    for _ in 3
     {
         let last = texts.count
         for index in first until last
@@ -305,7 +305,7 @@ using Swag
         for lead in ["1", "2", "0"]
         {
             var run = String.from(lead)
-            for digits - 1
+            for _ in digits - 1
             {
                 run += "7"
             }

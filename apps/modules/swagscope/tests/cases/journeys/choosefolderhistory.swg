@@ -57,7 +57,7 @@ using Core, Gui, Pixel
 
             Swag.require(dialog.browser.choiceLabel.text().count == 0)
             Swag.require(dialog.browser.pathBar.breadcrumb.toolTip.isEmpty())
-            for 2
+            for _ in 2
             {
                 stage = 1
                 dialog.browser.historyButton.sigPressed.call(dialog.browser.historyButton)

@@ -111,7 +111,7 @@ func checkSigned(values: [4] s64)
     checkSigned([0, 8, -1, Swag.S64.Max])
 
     var bits = 0xA6BF_E452_9584_7356_u64
-    for 16_384
+    for _ in 16_384
     {
         var unsigned: [4] u64
         var signed:   [4] s64

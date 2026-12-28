@@ -54,7 +54,7 @@ private func checksum(bytes: [..] const u8)->u32
     var at        = 0_u64
     while at + 1 < bytes.count
     {
-        for Math.min(PairsBeforeOverflow, (bytes.count - at) / 2)
+        for _ in Math.min(PairsBeforeOverflow, (bytes.count - at) / 2)
         {
             low  += (cast(u32, bytes[at]) << 8) + bytes[at + 1]
             high += low
@@ -173,7 +173,7 @@ private func readMask(reader: *Reader, header: Header, valid: *Array!{u8}) fail
     var bits: Array!{u8}
     let byteCount = (pixels + 7) / 8
     bits.reserve(byteCount)
-    while true
+    for
     {
         let run = try source.read!{s16}()
         if run == EndOfRuns
@@ -194,7 +194,7 @@ private func readMask(reader: *Reader, header: Header, valid: *Array!{u8}) fail
         else
         {
             let value = try source.read!{u8}()
-            for count
+            for _ in count
             {
                 bits.add(value)
             }

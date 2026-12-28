@@ -249,7 +249,7 @@ private func makeColorPlan!{Chroma: bool, Sample}(plan: *ColorPlan, samples: [*]
     }
 
     var rates: [7] u32
-    while true
+    for
     {
         let choice = ref plan.candidates[plan.count]
         choice.error      = error

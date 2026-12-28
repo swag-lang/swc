@@ -39,7 +39,7 @@ impl GatherInputs
         const CellBytes = (Shading.GatherCells + 1 + 2 * Shading.GatherClaims) * 16_u64
         var result = GatherInputs{gather: GatherScene.create(), probes: ProbeScene.create(false, isCentered: true), traced: TracedTrial.create(device, layers)}
         var random: Random.Generator
-        for result.gather.scene.depth.count
+        for _ in result.gather.scene.depth.count
         {
             // Some materials do not take the light of a hit on the screen, and some receivers have a settled light.
             let isKept = random.nextF32() < 0.9

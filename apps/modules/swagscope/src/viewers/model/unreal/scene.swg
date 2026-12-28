@@ -875,7 +875,7 @@ func readComponent(package: *const Package, object: ObjectExport, result: *Compo
             result.written |= .Materials
             let count = try value.count(4096)
             result.overrides.clear()
-            for count
+            for _ in count
             {
                 result.overrides.add(try value.number!{s32}())
             }

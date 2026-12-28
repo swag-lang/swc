@@ -285,7 +285,7 @@ impl Codestream
         where ends .playback
     {
         var input = BitInput{bytes, .offset}
-        while true
+        for
         {
             let entry = try readFrameEntry(ref input, ref .header, false)
             .offset = input.offset
@@ -411,7 +411,7 @@ internal impl IImageSetDecoder for Decoder
         result.canvasHeight = model.height
         result.loopCount    = header.loops
         var input = BitInput{.bytes(), .stream.offset}
-        while true
+        for
         {
             let entry = try readFrameEntry(ref input, header, false)
             if entry.header.isDisplayed()

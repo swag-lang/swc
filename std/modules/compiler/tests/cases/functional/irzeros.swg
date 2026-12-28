@@ -32,7 +32,7 @@ func buildClearing(seed: u64)->IrModule
 
     b.emit({op: .MemCopy, dst: NoValue, a: b.op(.SlotAddress, .I64, slot), b: 0, imm: SlotBytes})
     b.emit({op: .MemCopy, dst: NoValue, a: b.op(.SlotAddress, .I64, other), b: 0, imm: SlotBytes})
-    for 2 + dice.below(12)
+    for _ in 2 + dice.below(12)
     {
         const Sizes: [..] const u64 = [4, 8, 12, 16, 24, 32, 40, 48, 64, 96]
         let isApart = dice.chance(15)

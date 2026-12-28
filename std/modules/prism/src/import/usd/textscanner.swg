@@ -465,7 +465,7 @@ private func unescape(source: string)->String
 
             // Up to two hexadecimal digits.
             var value = 0_u32
-            for 2 where at < source.count and Latin1.isHexDigit(source[at])
+            for _ in 2 where at < source.count and Latin1.isHexDigit(source[at])
             {
                 let digit = source[at]
                 value = value * 16 + (Latin1.isDigit(digit) ? digit - '0' : (digit | 32) - 'a' + 10)
@@ -478,7 +478,7 @@ private func unescape(source: string)->String
 
             // Up to three octal digits.
             var value = cast(u32, code - '0')
-            for 2 where at < source.count and source[at] >= '0' and source[at] <= '7'
+            for _ in 2 where at < source.count and source[at] >= '0' and source[at] <= '7'
             {
                 value = value * 8 + (source[at] - '0')
                 at    += 1

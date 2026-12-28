@@ -496,7 +496,7 @@ internal impl FrameProfiler
     // Publishes, oldest first, every pending frame whose submissions are complete, without waiting.
     mtd collect(device: IDevice)
     {
-        while true
+        for
         {
             var oldest: maybe *ProfileSlot
             for ref slot in .slots where slot.pending

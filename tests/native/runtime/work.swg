@@ -6,7 +6,7 @@
 {
     var sum:  Swag.AtomicValue!{u64}
     var work: Swag.Work
-    for 3
+    for _ in 3
     {
         work.submit(func|ref sum|() { discard sum.add(1) })
         work.wait()

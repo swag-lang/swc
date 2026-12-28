@@ -14,7 +14,7 @@ struct Particle
 #[Swag.Optimize(true), Swag.NoInline]
 func stepParticles(particles: [..] Particle, dt: f64, steps: u64)
 {
-    for steps
+    for _ in steps
     {
         for ref p in particles
         {
@@ -41,7 +41,7 @@ func stepParticles(particles: [..] Particle, dt: f64, steps: u64)
         Particle{-4.0, 0.0, 8.0, 0.0, 1.0, -1.0, 2.0},
         Particle{0.0, 16.0, -2.0, 2.0, 0.25, 0.75, 3.0}]
     var expected = particles
-    for 4
+    for _ in 4
     {
         for ref p in expected
         {

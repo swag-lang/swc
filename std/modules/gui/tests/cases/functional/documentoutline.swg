@@ -22,14 +22,14 @@ using Core, Pixel
 #test
 {
     var source: String = "# Repeated\n\n"
-    for 1200
+    for _ in 1200
     {
         source += "A paragraph before the destination, with enough text to fill the reading column.\n\n"
     }
 
     let offset = source.length
     source += "## Repeated\n\n"
-    for 20
+    for _ in 20
     {
         source += "A paragraph after the destination.\n\n"
     }
@@ -61,7 +61,7 @@ using Core, Pixel
     Swag.require(found, "the requested heading must remain in the resident window")
     Swag.require(view.readingOffset() == offset)
     let position = view.scroll.scrollPosition()
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -72,7 +72,7 @@ using Core, Pixel
     view.setDocumentStyle(style)
     let first = view.revealHeading(0)
     Swag.require(first)
-    for 256 where view.isLoading()
+    for _ in 256 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -144,7 +144,7 @@ using Core, Pixel
     for section in 6
     {
         source += Format.toString("<h2>Section %</h2>", section)
-        for 12
+        for _ in 12
         {
             source += "<p>A paragraph that gives the section some height on the page.</p>"
         }

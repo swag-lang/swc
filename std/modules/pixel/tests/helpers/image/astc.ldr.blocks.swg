@@ -8,7 +8,7 @@ func astcLdrPlacementCorpus()->Array!{u8} fail
     var uastc: Array!{u8}
     for mode in Uastc.ModeCount
     {
-        for 16
+        for _ in 16
         {
             uastc.add(randomUastcBlock(mode, ref state))
         }

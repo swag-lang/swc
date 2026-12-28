@@ -37,7 +37,7 @@ func extendMemoryPlane(base: [*] u8, width, height: u32)
     const Padding = 32_u64
     const Stride  = Padding * 2 + 4
     var row = base + Padding
-    for height
+    for _ in height
     {
         depMemorySet(row - Padding, row[0], Padding)
         depMemorySet(row + cast(u64, width), row[cast(u64, width) - 1], Padding)

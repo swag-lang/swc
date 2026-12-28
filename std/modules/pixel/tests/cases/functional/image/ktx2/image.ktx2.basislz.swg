@@ -110,7 +110,7 @@ const HelmetTextures: [5] HelmetTexture = [
             }
             else
             {
-                for 1 + nextRandom(ref state) % 4
+                for _ in 1 + nextRandom(ref state) % 4
                 {
                     bytes[nextRandom(ref state) % cast(u32, bytes.count)] ^= cast(u8, 1 + nextRandom(ref state) % 255)
                 }

@@ -153,7 +153,7 @@ private func readTextureCoordinates(cursor: *BinaryCursor, shape: *Shape, corner
             }
 
             let face = ref shape.faces[index]
-            for face.edges.count
+            for _ in face.edges.count
             {
                 let uv = try cursor.read!{u32}()
 

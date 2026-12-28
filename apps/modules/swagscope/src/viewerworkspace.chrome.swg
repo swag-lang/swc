@@ -199,7 +199,7 @@ impl SceneTabs
             var inactive = total - widths[active] - Gap * cast(f32, count - 1)
             let free     = tabsWidth - widths[active] - Gap * cast(f32, count - 1)
             var cap      = Math.max(free / cast(f32, count - 1), MinWidth)
-            for 4
+            for _ in 4
             {
                 // Tabs already narrower than the share give the rest of it to the others.
                 var narrow: f32
@@ -237,7 +237,7 @@ impl SceneTabs
         // Still too wide: keep the active tab and its nearest neighbours, and list the rest in a
         // last chip.
         var shown: Array!{bool}
-        for count
+        for _ in count
         {
             shown.add(true)
         }

@@ -115,7 +115,7 @@ impl ViewQuery
 
         values[1] = {.Data, .type}
         var block: u32
-        for MaxBlocks
+        for _ in MaxBlocks
         {
             let range = function.blocks[block]
             for i in range.first until range.first + range.count - 1

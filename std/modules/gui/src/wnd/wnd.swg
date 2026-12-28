@@ -1757,7 +1757,7 @@ impl Wnd
 
     private mtd dumpLayoutTreeNode(depth: u32)
     {
-        for depth
+        for _ in depth
         {
             Console.print("  ")
         }
@@ -2941,7 +2941,7 @@ impl Wnd
         let order  = FocusOrder.around(me)
         let origin = order.indexOf(me)
         var from   = me
-        for order.stops.count
+        for _ in order.stops.count
         {
             let next = inGroup ? order.nextInGroup(from, forward) : order.next(from, forward)
             if not next or (from != me and order.indexOf(next) == origin)

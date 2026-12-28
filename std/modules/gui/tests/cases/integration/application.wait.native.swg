@@ -13,7 +13,7 @@ using Core
     let surface = expect app.createSurface(40, 40, 320, 180, surfaceId: "gui-idle-presentation-test")
     surface.show()
 
-    for 2
+    for _ in 2
     {
         surface.invalidate()
 

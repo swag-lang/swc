@@ -97,7 +97,7 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
 {
     let target = expect gpu.createTarget({width: width, height: height})
     defer gpu.destroyTarget(target)
-    for frames
+    for _ in frames
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
@@ -431,7 +431,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     {
         renderer.settings.screenSpace.reflections.resolution = resolution
         discard renderFrames(gpu, ref renderer, ref world, camera, 97, 64, 4)
-        for 4
+        for _ in 4
         {
             let frame = renderFrames(gpu, ref renderer, ref world, camera, 97, 64, 1)
             Swag.require(frame.pixelColor(center.x, center.y).r < 5, "no mirror light leaks onto the thin foreground")
@@ -463,7 +463,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     var panel:   Prism.Primitive
     let corners: [4] Vector3 = [{-0.7, 0, 0.7}, {0.7, 0, 0.7}, {0.7, 0, -0.7}, {-0.7, 0, -0.7}]
     panel.positions.add(corners)
-    for 4
+    for _ in 4
     {
         panel.normals.add({0, 1, 0})
     }
@@ -799,7 +799,7 @@ func partialPixels(image, other: Pixel.Image, full: f32)->struct {count: u32, di
     renderer.settings.exposure.scale = 1
     let target = expect gpu.createTarget({width: 97, height: 65})
     defer gpu.destroyTarget(target)
-    for 12
+    for _ in 12
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -969,7 +969,7 @@ func partialPixels(image, other: Pixel.Image, full: f32)->struct {count: u32, di
     defer gpu.destroyTarget(target)
     let moving = world.instanceOf(1)
     world.setTransform(moving, Matrix4x4.createTranslation({-1.2, 0, 0}))
-    for 12
+    for _ in 12
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -1273,7 +1273,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
             defer gpu.destroyTarget(target)
             let other = expect gpu.createTarget({width: 48, height: 32})
             defer gpu.destroyTarget(other)
-            for 12
+            for _ in 12
             {
                 expect renderer.render(ref worlds[test], test == 0 ? before : after, variant == 1 ? target : other, {0, 0, 0, 1})
             }

@@ -34,7 +34,7 @@ impl ReversedCount
         when not ptr
     {
         var item = .count
-        for .count
+        for _ in .count
         {
             item -= cast(T, 1)
             #inject(stmt, item = item)
@@ -129,7 +129,7 @@ impl ReversedRange
             }
 
             scope(Up)
-            while true
+            for
             {
                 scope(Down)
                 #inject(stmt, item = item, break = break to Up, continue = break to Down)

@@ -3312,7 +3312,7 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SKwd">enum</span> <span class="SCst">RGB</span> { <span class="SCst">R</span>, <span class="SCst">G</span>, <span class="SCst">B</span> }
     <span class="SKwd">var</span> cpt = <span class="SNum">0</span>
-    <span class="SLgc">for</span> <span class="SCst">RGB</span>
+    <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SCst">RGB</span>
     {
         cpt += <span class="SNum">1</span>
     }
@@ -4807,11 +4807,11 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_005_002_for_swg_The__for__Loop">The <span class="code-inline">for</span> Loop</h3>
 <p>The <span class="code-inline">for</span> construct in Swag enables iteration, allowing a block of code to execute repeatedly. This guide explores its features: basic usage, indexing, naming, reverse loops, early exits, range iteration, and advanced filtering using the <span class="code-inline">where</span> clause.</p>
 <h3 id="_005_002_for_swg_Basic_Usage">Basic Usage</h3>
-<p>The <span class="code-inline">for</span> expression specifies the number of iterations and is evaluated <b>once</b> before the loop starts. An integer iteration count must be <b>non-negative</b>. A zero count runs no iterations. A negative constant is a compile-time error, and a negative runtime count panics under <span class="code-inline">.BoundCheck</span>.</p>
+<p>The count expression after <span class="code-inline">in</span> is evaluated <b>once</b> before the loop starts. Use <span class="code-inline">_</span> when the loop body needs no index binding. An integer iteration count must be <b>non-negative</b>. A zero count runs no iterations. A negative constant is a compile-time error, and a negative runtime count panics under <span class="code-inline">.BoundCheck</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> cpt = <span class="SNum">0</span>
-    <span class="SLgc">for</span> <span class="SNum">10</span>
+    <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SNum">10</span>
     {
         cpt += <span class="SNum">1</span>
     }
@@ -4819,7 +4819,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(cpt == <span class="SNum">10</span>)
 }</span></div>
 <h3 id="_005_002_for_swg_Naming_the_Loop_Index">Naming the Loop Index</h3>
-<p>Bind the loop index by naming it before <span class="code-inline">in</span>. In a counted loop that name is the current iteration, starting from 0. A loop that never reads its index does not have to name one.</p>
+<p>Bind the loop index by naming it before <span class="code-inline">in</span>. In a counted loop that name is the current iteration, starting from 0. Write <span class="code-inline">for _ in count</span> to discard the index.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> cpt = <span class="SNum">0_</span><span class="STpe">u64</span>
@@ -4880,7 +4880,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmp">#assert</span>(arr.count == <span class="SNum">4</span>)
 
     <span class="SKwd">var</span> turns = <span class="SNum">0</span>
-    <span class="SLgc">for</span> arr
+    <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> arr
     {
         turns += <span class="SNum">1</span>
     }
@@ -4902,7 +4902,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> cpt = <span class="SNum">0</span>
-    <span class="SLgc">for</span> <span class="SStr">"⻘"</span>
+    <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SStr">"⻘"</span>
     {
         cpt += <span class="SNum">1</span>
     }
@@ -5027,7 +5027,7 @@ swc test -w path/to/workspace -m messages</span></div>
 
     <span class="SCmt">// The same holds for a constant empty range, and away from zero.</span>
     <span class="SKwd">var</span> cpt = <span class="SNum">0</span>
-    <span class="SLgc">for</span> <span class="SNum">7</span> <span class="SLgc">until</span> <span class="SNum">7</span>
+    <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SNum">7</span> <span class="SLgc">until</span> <span class="SNum">7</span>
     {
         cpt += <span class="SNum">1</span>
     }
@@ -5045,7 +5045,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SFct">range</span>(-<span class="SNum">2</span>, <span class="SNum">2</span>).<span class="SFct">reversed</span>() {}
 }</span></div>
 <h3 id="_005_002_for_swg_Infinite_Loop">Infinite Loop</h3>
-<p>A <span class="code-inline">for</span> without an expression creates an infinite loop, similar to <span class="code-inline">while true {}</span>. Use <span class="code-inline">break</span> to exit. There is no index to name here, so a loop that counts its own turns keeps an ordinary variable.</p>
+<p>Write <span class="code-inline">for { ... }</span> to repeat a block unconditionally. Use <span class="code-inline">break</span> to exit. There is no index to name here, so a loop that counts its own turns keeps an ordinary variable.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> turns = <span class="SNum">0</span>
@@ -5464,7 +5464,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_005_004_while_swg">While</h3>
 <h3 id="_005_004_while_swg_The__while__Loop">The <span class="code-inline">while</span> Loop</h3>
-<p>A <span class="code-inline">while</span> loop repeatedly executes a block of code as long as its condition evaluates to <span class="code-inline">true</span>. Once the condition becomes <span class="code-inline">false</span>, the loop terminates.</p>
+<p>A <span class="code-inline">while</span> loop repeatedly executes a block of code as long as its condition evaluates to <span class="code-inline">true</span>. Once the condition becomes <span class="code-inline">false</span>, the loop terminates. Use <span class="code-inline">for { ... }</span> to repeat a block unconditionally.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> i = <span class="SNum">0</span>
@@ -5837,7 +5837,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SCmt">// Immediately exits the loop body</span>
-    <span class="SLgc">for</span> <span class="SNum">10</span>
+    <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SNum">10</span>
     {
         <span class="SLgc">break</span>
     }
@@ -5860,9 +5860,9 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SKwd">var</span> cpt = <span class="SNum">0</span>
 
-    <span class="SLgc">for</span> <span class="SNum">10</span>
+    <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SNum">10</span>
     {
-        <span class="SLgc">for</span> <span class="SNum">10</span>
+        <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SNum">10</span>
         {
             <span class="SCmt">// Exits only the inner loop</span>
             <span class="SLgc">break</span>
@@ -5882,7 +5882,7 @@ swc test -w path/to/workspace -m messages</span></div>
 
     <span class="SLgc">scope</span>(<span class="SCst">BigScope</span>)
     {
-        <span class="SLgc">for</span> <span class="SNum">10</span>
+        <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SNum">10</span>
         {
             cpt += <span class="SNum">1</span>
             <span class="SLgc">break</span> <span class="SLgc">to</span> <span class="SCst">BigScope</span>     <span class="SCmt">// Leave the whole 'BigScope'</span>
@@ -5899,7 +5899,7 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SKwd">var</span> runs = <span class="SNum">0</span>
 
-    <span class="SLgc">for</span> <span class="SNum">10</span>
+    <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SNum">10</span>
     {
         <span class="SLgc">scope</span>(<span class="SCst">Grouped</span>)
         {
@@ -5915,7 +5915,7 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SKwd">var</span> visited = <span class="SNum">0</span>
 
-    <span class="SLgc">for</span> <span class="SNum">3</span>
+    <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SNum">3</span>
     {
         <span class="SLgc">scope</span>(<span class="SCst">Grouped</span>)
         {
@@ -5946,7 +5946,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SLgc">scope</span>(<span class="SCst">Up</span>)
-    <span class="SLgc">for</span> <span class="SNum">10</span>
+    <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SNum">10</span>
     {
         <span class="SLgc">for</span> index <span class="SLgc">in</span> <span class="SNum">10</span>
         {
@@ -7019,7 +7019,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">let</span> v = <span class="SCst">MyStruct</span>{}
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v.count == <span class="SNum">4</span>)
     <span class="SKwd">var</span> cpt = <span class="SNum">0</span>
-    <span class="SLgc">for</span> v
+    <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> v
     {
         cpt += <span class="SNum">1</span>
     }
@@ -8455,7 +8455,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(second == <span class="SNum">2</span>)
 
     <span class="SCmt">// A counting loop that does not read its index simply has no name.</span>
-    <span class="SLgc">for</span> <span class="SNum">3</span>
+    <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SNum">3</span>
     {
         total += <span class="SNum">1</span>
     }
@@ -10041,7 +10041,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> <span class="SCst">G</span> = <span class="SNum">0</span>
-    <span class="SLgc">for</span> <span class="SNum">10</span>
+    <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SNum">10</span>
     {
         <span class="SLgc">defer</span> <span class="SCst">G</span> += <span class="SNum">1</span>     <span class="SCmt">// Increment G at end of each iteration, even if broken.</span>
 
@@ -10061,7 +10061,7 @@ swc test -w path/to/workspace -m messages</span></div>
     {
         <span class="SLgc">defer</span>
         {
-            <span class="SLgc">for</span> <span class="SNum">10</span>
+            <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SNum">10</span>
             {
                 <span class="SLgc">if</span> drained == <span class="SNum">4</span>
                 {
@@ -11196,7 +11196,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> count = <span class="SNum">3</span>
-    <span class="SLgc">for</span> count
+    <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> count
     {
         count -= <span class="SNum">2</span>
     }
@@ -11844,7 +11844,7 @@ box.<span class="SFct">giveUp</span>()                <span class="SCmt">// Erro
     <span class="SKwd">const</span> <span class="SCst">Value</span> = <span class="SFct">#run</span>
     {
         <span class="SKwd">var</span> result: <span class="STpe">f32</span>
-        <span class="SLgc">for</span> <span class="SNum">10</span>
+        <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SNum">10</span>
         {
             result += <span class="SNum">1</span>
         }
@@ -12371,9 +12371,9 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
         <span class="SCmt">// Define a scope label used as the break target</span>
         <span class="SLgc">scope</span>(<span class="SCst">ScopeTarget</span>)
 
-        <span class="SLgc">for</span> count
+        <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> count
         {
-            <span class="SLgc">for</span> count
+            <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> count
             {
                 <span class="SCmt">// Remap 'break' in user code to 'break to ScopeTarget' (outer loop exit)</span>
                 <span class="SCmp">#inject</span>(what, <span class="SLgc">break</span> = <span class="SLgc">break</span> <span class="SLgc">to</span> <span class="SCst">ScopeTarget</span>)
@@ -12404,9 +12404,9 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
         <span class="SCmt">// Label for controlling the outer loop</span>
         <span class="SLgc">scope</span>(<span class="SCst">Outer</span>)
 
-        <span class="SLgc">for</span> count
+        <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> count
         {
-            <span class="SLgc">for</span> count
+            <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> count
             {
                 <span class="SCmt">// 'break' -&gt; exit outer loop; 'continue' -&gt; skip inner iteration</span>
                 <span class="SCmp">#inject</span>(what, <span class="SLgc">break</span> = <span class="SLgc">break</span> <span class="SLgc">to</span> <span class="SCst">Outer</span>, <span class="SLgc">continue</span> = <span class="SLgc">break</span>)

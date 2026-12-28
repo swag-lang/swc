@@ -199,7 +199,7 @@ internal func hasAnymapHeader(bytes: [..] const u8)->bool
     }
 
     let fieldCount = kind == '1' or kind == '4' ? 2 : 3
-    for fieldCount
+    for _ in fieldCount
     {
         let value = input.readWord()
         if not value.count or input.offset == bytes.count
@@ -397,7 +397,7 @@ private func decodePam(buffer: [..] const u8, options: DecodeOptions)->Image fai
 
     var width, height, depth, maxValue: u32
     var tuple: string = ""
-    while true
+    for
     {
         var line  = Input{try input.readLine(), 0}
         let field = line.readWord()

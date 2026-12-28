@@ -82,7 +82,7 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Done when: Compatible variants render distinct per-lane sentinels. An incompatible module
   selects a verified equivalent or names the missing feature before pipeline creation. Include
   enabled features in variant admission on warm cache hits and after device changes.
-- Related: std.prism.030, std.prism.gpu.009
+- Related: std.prism.030, std.prism.gpu.009, std.prism.shaders.096, std.prism.shaders.101
 
 ### std.prism.gpu.007 — Negotiate actual attachment combinations before pipeline creation
 
@@ -316,4 +316,5 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   on a named device family. Check shader reflection, constant layout, depth, orientation and
   image parity. Identify unsupported features and fallback costs without promising a production
   Metal backend.
-- Related: std.prism.011, std.prism.030, std.prism.gpu.009
+- Related: std.prism.011, std.prism.030, std.prism.gpu.009, std.prism.shaders.102,
+  std.prism.shaders.104

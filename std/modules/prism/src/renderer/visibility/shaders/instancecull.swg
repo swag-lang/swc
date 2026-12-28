@@ -61,7 +61,7 @@ struct InstanceCullPush
     cutFrame:     u32                     // whose frame starts at this word.
     tree:         u32 = NoCullTree        // Descriptor of the tree of boxes over the slots.
     scratch:      u32 = NoCullCounter     // Word of the output of the counts of the tests, then of the lists of the tree.
-    step:         u32                     // Level of the nodes whose children the dispatch tests. For the reset, one empties the counts, and more folds a level.
+    step:         u32                     // Tree level or first slot of a flat dispatch. For the reset, one empties the counts, and more folds a level.
 }
 
 enum InstanceCullPhase: u32
@@ -519,7 +519,7 @@ func cullInstances(push: InstanceCullPush)
     if push.tree == NoCullTree
     {
         let place = Swag.Shader.globalInvocationId()
-        push.testSlot(push.phase == .ShadowViews ? place.y : 0, place.x, false)
+        push.testSlot(push.phase == .ShadowViews ? place.y : 0, push.step + place.x, false)
         return
     }
 

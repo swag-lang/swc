@@ -16,7 +16,7 @@ private impl Emitter
 
         // The place of an instruction is not known in the copy of a block.
         var at = .current + 1
-        for MostSteps where not .isCopying and at < .body.insts.count
+        for _ in MostSteps where not .isCopying and at < .body.insts.count
         {
             let inst = ref .body.insts[at]
             if inst.flags & .Vector and inst.form == .Setup

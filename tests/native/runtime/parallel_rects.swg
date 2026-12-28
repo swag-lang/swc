@@ -134,7 +134,7 @@ func isApart(values: [..] u8, stride: u64, rects: [..] const Swag.Rect2)->bool
     var runs = rects.runs(3)
     Swag.require(runs.count() == 3 and rects.runs(9).count() == 4)
     var next: u64
-    for runs.count()
+    for _ in runs.count()
     {
         let run = runs.take()
         Swag.require(run.first() == next)

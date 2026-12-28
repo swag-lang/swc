@@ -182,7 +182,7 @@ impl ScriptCache
             return false
         }
 
-        for reader.count()
+        for _ in reader.count()
         {
             let path  = reader.text()
             let kind  = reader.value!{WatchedKind}()
@@ -581,7 +581,7 @@ impl CacheReader
         .items(ref code.links)
         .items(ref code.entries)
         .items(ref code.sites)
-        for .count()
+        for _ in .count()
         {
             let name    = .text()
             let library = .text()
@@ -589,7 +589,7 @@ impl CacheReader
         }
 
         .items(ref image.entries)
-        for .count()
+        for _ in .count()
         {
             image.sources.add(.text())
         }

@@ -227,7 +227,7 @@ const PlainModel = "v 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl red\nf 1 2 3\nusemtl blue 
 
     // Limits still hold.
     var name: String
-    for 5000
+    for _ in 5000
     {
         name += 'n'
     }

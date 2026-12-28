@@ -299,7 +299,7 @@ private func decodeLanes!{T}(chunks: [..] ChunkDecoder!{T})
 {
     var lanes = Swag.lanesOf(chunks, 1, chunks.count)
     var group: Swag.TaskGroup
-    for chunks.count - 1
+    for _ in chunks.count - 1
     {
         let lane = lanes.take()
         group.spawn(func|lane|() => lane[0].decode())
@@ -342,7 +342,7 @@ func decodeChunks!{T}(sound: *const SoundFile, firstFrame, frameCount, lanes: u6
 
             let chunk = ref chunks[lane]
             planner.startChunk!{T}(chunk, sampleRate, channels)
-            for Math.min(ChunkPackets, endPacket - index)
+            for _ in Math.min(ChunkPackets, endPacket - index)
             {
                 // Keep a later packet's error until all earlier available PCM has been
                 // delivered. Cancellation can leave that error unobservable, as in serial.

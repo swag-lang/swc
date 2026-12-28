@@ -61,6 +61,7 @@ enum DiagnosticId: u16
     ParserErrPostfixDeref
     ParserErrUnnamedRead
     ParserErrForRangeMissingLowerBound
+    ParserErrForMissingBinding
     ParserErrHashIfSpelling
     ParserErrAngleGeneric
     ParserErrInfixCastSpelling
@@ -83,6 +84,7 @@ enum DiagnosticId: u16
     ParserErrShortDeclaration
     ParserErrDuplicatedModifier
     ParserErrExpectedControlBlock
+    ParserErrUnconditionalWhile
     ParserErrForeignFunctionKeyword
     ParserErrAssignInCondition
     ParserErrGenericParamsBeforeName
@@ -723,6 +725,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrPrefixAmpersand,                    "parser_err_prefix_ampersand",                       .Error,   "'&' is the bitwise AND operator and takes no address; [help] write 'ref <operand>' to take an address"},
     {.ParserErrPostfixDeref,                       "parser_err_postfix_deref",                          .Error,   "'[]' after an expression is not a dereference; [help] write 'deref <operand>' to read or write the pointed value"},
     {.ParserErrUnnamedRead,                        "parser_err_unnamed_read",                           .Error,   "'_' is the unnamed binding and holds no value; [help] give the binding a name to read it"},
+    {.ParserErrForMissingBinding,                  "parser_err_for_missing_binding",                   .Error,   "an iteration needs a binding before 'in'; [help] write 'for _ in' when the body does not use a binding"},
     {.ParserErrForRangeMissingLowerBound,          "parser_err_for_range_missing_lower_bound",          .Error,   "range in 'for' is missing its lower bound; [help] write '0 to ...' or '0 until ...'"},
     {.ParserErrHashIfSpelling,                     "parser_err_hash_if_spelling",                         .Error,   "'#if' does not start a compile-time branch; [help] write '#static if'"},
     {.ParserErrAngleGeneric,                       "parser_err_angle_generic",                            .Error,   "generic arguments need '!{...}'; [help] write 'Name!{Type}'"},
@@ -745,6 +748,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrSliceSpelling,                      "parser_err_slice_spelling",                          .Error,   "a slice needs 'until' or 'to' between its bounds; [help] write '[first until last]' to exclude the last index"},
     {.ParserErrShortDeclaration,                  "parser_err_short_declaration",                       .Error,   "a variable declaration needs 'let' or 'var'; [help] write 'let name = value' or 'var name = value', or use '=' for an existing variable"},
     {.ParserErrDuplicatedModifier,                 "parser_err_duplicated_modifier",                    .Error,   "modifier '{tok}' is already specified; [help] remove the repeated modifier"},
+    {.ParserErrUnconditionalWhile,                 "parser_err_unconditional_while",                  .Error,   "a loop with a literal true condition uses 'for'; [help] write 'for { ... }' for an unconditional loop"},
     {.ParserErrExpectedControlBlock,               "parser_err_expected_control_block",                 .Error,   "controlled statement needs a '{ ... }' block; [help] enclose the controlled statement in braces"},
     {.ParserErrForeignFunctionKeyword,             "parser_err_foreign_function_keyword",               .Error,   "'{tok}' does not declare a function in Swag; [help] write 'func name(parameters)->ReturnType' for a function declaration"},
     {.ParserErrAssignInCondition,                  "parser_err_assign_in_condition",                    .Error,   "'=' assigns a value and cannot end a condition; [help] use '==' to compare"},

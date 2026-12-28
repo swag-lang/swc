@@ -123,7 +123,7 @@ func steadyRequests(count: u32, marked: bool, frames: u32)->u64
         let planes = CullPlanes.from(camera.viewMatrix().multiplied(camera.projectionMatrix(1)))
         var draws: Array!{MarkDraw}
         var best   = 1e9
-        for 24
+        for _ in 24
         {
             var watch: Time.Stopwatch
             watch.start()

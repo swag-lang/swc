@@ -62,14 +62,14 @@ using Core, Core.Math
             }
         }
 
-        for VulkanDevice.StreamBatchesInFlight
+        for _ in VulkanDevice.StreamBatchesInFlight
         {
             uploads.add(expect gpu.createBuffer({size: 4, usage: .Storage}, "data"))
             device.sealStreamBatch()
         }
 
         Swag.require(not device.canQueueStreamTransfer())
-        for 2
+        for _ in 2
         {
             Swag.require(not expect streaming.prepareReplacement(ref image, first, dropping, desc, false, ref replacements),
                          "a full transfer queue detached a prepared texture")

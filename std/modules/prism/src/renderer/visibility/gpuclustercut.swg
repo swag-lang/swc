@@ -1292,7 +1292,7 @@ impl GpuClusterCut
         commands.setPipeline(.pipelines[1])
         .recordLateStep(commands, constants, .Phase, 0, OneGroup)
         .recordLateStep(commands, constants, .Test, 0, QueueArgs)
-        for .levels
+        for _ in .levels
         {
             .recordLateStep(commands, constants, .WaveArgs, 0, OneGroup)
             .recordLateStep(commands, constants, .Expand, 0, WaveArgs)
@@ -1400,7 +1400,7 @@ impl GpuClusterCut
         let frame = ref .frames[.current]
         commands.setPipeline(.pipelines[1])
         .recordStep(commands, .Setup, 0, SetupArgs)
-        for .levels
+        for _ in .levels
         {
             .recordStep(commands, .WaveArgs, 0, OneGroup)
             .recordStep(commands, .Expand, 0, WaveArgs)
@@ -1460,7 +1460,7 @@ impl GpuClusterCut
     {
         .recordStep(commands, .Descend, 0, OneGroup, Shading.ClusterCutPush.Descent)
         .recordStep(commands, .Requeue, 0, QueueArgs, Shading.ClusterCutPush.Descent)
-        for .levels
+        for _ in .levels
         {
             .recordStep(commands, .WaveArgs, 0, OneGroup, Shading.ClusterCutPush.Descent)
             .recordStep(commands, .Expand, 0, WaveArgs, Shading.ClusterCutPush.Descent)
@@ -2691,7 +2691,7 @@ impl Renderer
                 leaders.add(caster.pipeline, caster.run)
             }
 
-            for shadowViews.count
+            for _ in shadowViews.count
             {
                 for caster in shadowCasters
                 {

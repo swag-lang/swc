@@ -151,6 +151,8 @@ struct Renderer
     bakedIrradianceTable:                BakedIrradianceTable
     bakedLightVolume:                    BakedLightVolumeTable
     reflectionCaptureTable:              ReflectionCaptureTable
+    reflectionCaptureSources:            ReflectionCaptureSources
+    reflectionCaptureBudget:             u64 = Swag.U64.Max
     wetnessFields:                       ElementArray         // Wetness sources of the current view.
     wetnessLayout:                       Array!{Vector4}      // Uploaded rows of the wetness source table.
     wetnessScratch:                      Array!{Vector4}      // Rows assembled for the next view.

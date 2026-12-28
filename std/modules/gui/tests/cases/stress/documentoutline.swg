@@ -16,7 +16,7 @@ using Core, Pixel
         source += Format.toString("## Section %\n\nA paragraph to retain while the document scrolls.\n\n", index)
     }
 
-    for 20
+    for _ in 20
     {
         source += "A closing paragraph after the last heading.\n\n"
     }
@@ -27,7 +27,7 @@ using Core, Pixel
     let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -54,7 +54,7 @@ using Core, Pixel
         Swag.require(found)
         Swag.require(view.readingOffset() == offsets[index])
         let position = view.scroll.scrollPosition()
-        for 64 where view.isLoading()
+        for _ in 64 where view.isLoading()
         {
             host.fireTimers()
         }
@@ -71,7 +71,7 @@ using Core, Pixel
         {
             let before = view.scroll.scrollPosition().y
             host.mouseWheel({360, 240}, delta)
-            for 2
+            for _ in 2
             {
                 host.paint(view)
                 host.finishAnimations()
@@ -92,7 +92,7 @@ using Core, Pixel
     Swag.require(nearStart)
     host.paint(view)
     Swag.require(view.blocks[0].sourceOffset == offsets[2])
-    for 4
+    for _ in 4
     {
         var before: f32
         for block in view.blocks where block.sourceOffset == offsets[2]

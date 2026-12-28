@@ -76,7 +76,7 @@ func run()->u64
     var pc    = 0_s64
     var back  = 0_s64
     var count = 0_u64
-    while true
+    for
     {
         let i = Program[pc]
         pc    += 1

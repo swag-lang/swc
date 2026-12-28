@@ -664,7 +664,7 @@ impl ThemeColors
     {
         var result = tone
 
-        for MarkPasses
+        for _ in MarkPasses
         {
             let ground = hardestGround(p, result.mark)
             if result.mark.contrastRatio(ground) >= MarkContrast

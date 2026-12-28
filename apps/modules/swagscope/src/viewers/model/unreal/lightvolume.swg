@@ -44,7 +44,7 @@ func readBuiltLightVolume(reader: *Archive, budget: u64)->Prism.BakedLightVolume
         total       += layer.bytes.count
     }
 
-    for 4
+    for _ in 4
     {
         discard try readLightVolumeLayer(reader)     // Sky, directional visibility and two mobile layers.
     }

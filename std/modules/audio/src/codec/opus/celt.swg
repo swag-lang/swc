@@ -248,7 +248,7 @@ private const PulseChoices: [PulseChoiceRows.count, 256] u8 = #run
             let want = cast(s32, budget)
             var lo   = 0_s32
             var hi   = maxPseudo
-            for LogMaxPseudo
+            for _ in LogMaxPseudo
             {
                 let mid = (lo + hi + 1) >> 1
                 if cast(s32, CeltCacheBits[base + cast(u32, mid)]) >= want
@@ -587,7 +587,7 @@ private impl CeltMdct
         {
             var lowIndex  = 0_u32
             var highIndex = CeltOverlap - 1
-            for CeltOverlap / 2
+            for _ in CeltOverlap / 2
             {
                 let x1 = output[highIndex]
                 let x2 = output[lowIndex]
@@ -1121,7 +1121,7 @@ internal impl CeltDecoder
         var ilo        = 0_s32
         var ihi        = 1_s32 << AllocSteps
         var psum: s32
-        for AllocSteps
+        for _ in AllocSteps
         {
             let mid = (ilo + ihi) >> 1
             psum = 0
@@ -1174,7 +1174,7 @@ internal impl CeltDecoder
         }
 
         var codedBands = end
-        while true
+        for
         {
             j = codedBands - 1
             if j <= skipStart
@@ -1446,7 +1446,7 @@ internal impl CeltDecoder
         if len >= 2 * stride + 1
         {
             var j = len - 2 * stride - 1
-            while true
+            for
             {
                 let x1 = x[j]
                 let x2 = x[j + stride]
@@ -1877,7 +1877,7 @@ internal impl CeltDecoder
     mtd quantBandN1(ctx: *BandContext, x: [..] f32, y: [..] f32, lowbandOut: [..] f32, dec: *RangeDecoder)->u32
     {
         var target = x
-        for (y.count ? 2_u32 : 1)
+        for _ in (y.count ? 2_u32 : 1)
         {
             var sign = false
             if ctx.remainingBits >= 1_s32 << BitRes
@@ -2106,7 +2106,7 @@ internal impl CeltDecoder
 
         nb     = nb0
         blocks = b0
-        for timeDivide
+        for _ in timeDivide
         {
             blocks >>= 1
             nb     <<= 1
@@ -2398,7 +2398,7 @@ internal impl CeltDecoder
                 let target = M * cast(u32, CeltBands[lowbandOffset])
                 effectiveLowband = target >= normOffset + n ? target - normOffset - n : 0
                 var foldStart = lowbandOffset
-                while true
+                for
                 {
                     foldStart -= 1
                     if M * cast(u32, CeltBands[foldStart]) <= effectiveLowband + normOffset
@@ -2408,7 +2408,7 @@ internal impl CeltDecoder
                 }
 
                 var foldEnd = lowbandOffset - 1
-                while true
+                for
                 {
                     foldEnd += 1
                     if not (foldEnd < i and M * cast(u32, CeltBands[foldEnd]) < effectiveLowband + normOffset + n)
@@ -2417,7 +2417,7 @@ internal impl CeltDecoder
                     }
                 }
 
-                while true
+                for
                 {
                     foldEnd += 1
                     if M * cast(u32, CeltBands[foldEnd]) >= effectiveLowband + normOffset + n

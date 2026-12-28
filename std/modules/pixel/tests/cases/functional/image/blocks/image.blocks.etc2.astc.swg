@@ -478,7 +478,7 @@ func astcVoidExtent(red, green, blue, alpha: u32)->AstcBlock
 #test
 {
     var state = 0x9E3779B97F4A7C15_u64
-    for 20000
+    for _ in 20000
     {
         var block: [16] u8
         let low  = nextRandom(ref state)
@@ -543,7 +543,7 @@ func blocksKtx2(vkFormat: u32, blocks: [..] const u8)->ConcatBuffer
 
     // The decoder reads only the descriptor length and its alpha-association flag.
     result.addNative(28_u32)
-    for 28
+    for _ in 28
     {
         result.addNative(0_u8)
     }

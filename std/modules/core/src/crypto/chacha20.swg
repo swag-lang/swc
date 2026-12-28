@@ -67,7 +67,7 @@ private func roundRows(rows: *[4] Simd.U32x4)
     var b = (deref rows)[1]
     var c = (deref rows)[2]
     var d = (deref rows)[3]
-    for 10
+    for _ in 10
     {
         quarterRoundLanes()
 
@@ -201,7 +201,7 @@ private func roundRowsPair(zero, first: *[4] Simd.U32x4)
     var f = (deref first)[1]
     var g = (deref first)[2]
     var h = (deref first)[3]
-    for 10
+    for _ in 10
     {
         quarterRoundPair()
         b = Simd.permute(b, left1)
@@ -526,7 +526,7 @@ private func chacha20XorEightChunks!{PackedRotate: bool}(seed, slots, stream: [.
         deref b2Slot = seed[6]
         deref b3Slot = seed[7]
 
-        for 10
+        for _ in 10
         {
             chacha20WideQuarterRoundsPairInterleaved!{PackedRotate}(
                 ref a0, ref c0, ref a1, ref c1, b0Slot, d0Slot, b1Slot, d1Slot)
@@ -685,7 +685,7 @@ private func chacha20XorBatches!{Seal: bool}(key, nonce: [..] const u8, counter:
         var d2 = initial[14]
         var d3 = initial[15]
 
-        for 10
+        for _ in 10
         {
             quarterRoundColumns(ref a0, ref b0, ref c0, ref d0, ref a1, ref b1, ref c1, ref d1, ref a2, ref b2, ref c2, ref d2, ref a3, ref b3, ref c3, ref d3)
 

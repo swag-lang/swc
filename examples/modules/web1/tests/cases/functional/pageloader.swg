@@ -22,7 +22,7 @@ struct Site
 func serve(thread: *const Threading.Thread)
 {
     let site = assume cast(*Site, thread.userParam)
-    for site.requests
+    for _ in site.requests
     {
         var stream = catch site.listener.accept()
         {
@@ -96,7 +96,7 @@ func serve(thread: *const Threading.Thread)
         host.pump()
     }
 
-    for 5
+    for _ in 5
     {
         host.fireTimers()
         host.pump()

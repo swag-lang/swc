@@ -390,7 +390,7 @@ impl EncoderBits
 func appendEncoderNal(packet: *Array!{u8}, header: u8, payload: [..] const u8)
 {
     let start = packet.count
-    for 4
+    for _ in 4
     {
         packet.add(0_u8)
     }

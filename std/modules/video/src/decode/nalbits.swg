@@ -94,7 +94,7 @@ impl BitReader
         }
 
         var result = 0_u32
-        for count
+        for _ in count
         {
             result = (result << 1) | .bit()
         }

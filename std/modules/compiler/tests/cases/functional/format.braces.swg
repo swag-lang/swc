@@ -1394,3 +1394,19 @@
     const Expected = "var size: struct {w, h: f32} = {1, 2}\n"
     requireFormat(Source, Expected, "")
 }
+
+// Unconditional iteration uses for even when the literal condition was grouped.
+#test
+{
+    const Source = "func idle()\n{\n    while((true))\n    {\n        break\n    }\n}\n"
+    const Expected = "func idle()\n{\n    for\n    {\n        break\n    }\n}\n"
+    requireFormat(Source, Expected, "")
+}
+
+// An iteration without a value to name uses the discard binding.
+#test
+{
+    const Source = "func iterate()\n{\n    for(3)\n    {\n        break\n    }\n}\n"
+    const Expected = "func iterate()\n{\n    for _ in (3)\n    {\n        break\n    }\n}\n"
+    requireFormat(Source, Expected, "")
+}

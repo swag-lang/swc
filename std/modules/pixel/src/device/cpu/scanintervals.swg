@@ -266,7 +266,7 @@ internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: [..] cons
     let count      = source.count
     var previous   = top
     var increasing = true
-    for count
+    for _ in count
     {
         let next = previous + 1 == count ? 0_u64 : previous + 1
         if previous == bottom

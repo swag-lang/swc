@@ -465,7 +465,7 @@ impl IPacketCodec for Eac3PacketCodec
     {
         var unit    = try AccessUnit.read(packet)
         var written = 0_u64
-        while true
+        for
         {
             let size = cast(u64, unit.frames) * .channels * .base.sampleBytes()
             if size > destination.count - written

@@ -86,7 +86,7 @@ private func scryptSalsa208!{Packed: bool}(target: *SalsaBlock, previous, source
     let startB = b
     let startC = c
     let startD = d
-    for 4
+    for _ in 4
     {
         // Rotate the lanes into columns, then restore the row arrangement.
         var columnB = Swag.vecShuffle(d, SalsaShiftOne)
@@ -157,7 +157,7 @@ private func scryptRomix!{Packed: bool}(block: [..] u8, costN: u32, blockR: u32)
     }
 
     let mask = costN - 1
-    for costN
+    for _ in costN
     {
         // N fits in 32 bits, so Integerify needs only the low word.
         let integer  = current[chunks - 1].rows[0][0]

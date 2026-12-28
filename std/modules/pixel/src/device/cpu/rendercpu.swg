@@ -6571,7 +6571,7 @@ private impl RenderCpu
             for row in rows.count / stride
             {
                 var pixel = rows.buffer + row * stride + cast(u64, minX) * 4
-                for width / 4
+                for _ in width / 4
                 {
                     if alphaBlend
                     {
@@ -6585,7 +6585,7 @@ private impl RenderCpu
                     pixel += 16
                 }
 
-                for width % 4
+                for _ in width % 4
                 {
                     if alphaBlend
                     {

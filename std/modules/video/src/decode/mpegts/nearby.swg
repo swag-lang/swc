@@ -317,7 +317,7 @@ impl NearbyIndex
         var before = pace + PartMargin
         var after  = 2 * pace + PartMargin
         var problem: Swag.Error
-        while true
+        for
         {
             try checkCancelled(cancel)
             let start = place - Math.min(before, place)

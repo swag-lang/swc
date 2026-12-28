@@ -85,7 +85,7 @@ func checkFarReferences!{T}(probe: *Av1Probe, band: *Band!{T}, depth: u32)
     {
         probe.begin("far references", depth, shape, 2100 + shape)
         let width = 2_u32 << shape
-        for 40
+        for _ in 40
         {
             let height   = 2_u32 << cast(u32, probe.between(shape > 3 ? cast(s32, shape) - 2 : 0, shape > 4 ? 6 : cast(s32, shape) + 2))
             let reach    = 1_s32 << cast(u32, probe.between(10, 29))
@@ -100,7 +100,7 @@ func checkFarReferences!{T}(probe: *Av1Probe, band: *Band!{T}, depth: u32)
     }
 
     probe.begin("far warps", depth, 0, 2200)
-    for 200
+    for _ in 200
     {
         var model: Av1.WarpModel
         let reach = 1_s32 << cast(u32, probe.between(10, 29))

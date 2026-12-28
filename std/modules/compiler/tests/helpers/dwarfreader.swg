@@ -65,7 +65,7 @@ impl DwarfReader
         let base  = .next!{s8}()
         let range = .next!{u8}()
         let first = .next!{u8}()
-        for first - 1
+        for _ in first - 1
         {
             discard .next!{u8}()
         }

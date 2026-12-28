@@ -116,11 +116,11 @@ impl Renderer
                 }
             }
 
-            let cutoff = uses[index].cookMaskCutoff()
+            let cutoffs = uses[index].cookMaskCutoffs()
             let authoredLevels = index < scene.compressedImages.count and scene.compressedImages[index].levels != 0
-            if cutoff and not authoredLevels and .cooking.textures and .cooking.onDemand
+            if not cutoffs.isEmpty() and not authoredLevels and .cooking.textures and .cooking.onDemand
             {
-                try .uploadCutoutImage(index, image, cutoff)
+                try .uploadCutoutImage(index, image, cutoffs)
                 continue
             }
 
@@ -151,6 +151,20 @@ impl Renderer
         .uploadedTextureBytes += .bakedLightVolume.bytes
         try .reflectionCaptureTable.upload(me, scene)
         .uploadedTextureBytes += .reflectionCaptureTable.bytes
+        if .lightingFallbacks and not scene.reflectionCaptures.isEmpty()
+        {
+            .reflectionCaptureSources.placements = scene.reflectionCaptures
+            .reflectionCaptureSources.cubes.resize(scene.reflectionCubes.count)
+            for ref capture in scene.reflectionCaptures where capture.intensity > 0
+            {
+                let source = ref scene.reflectionCubes[capture.cube]
+                let copy   = ref .reflectionCaptureSources.cubes[capture.cube]
+                if copy.pixels.isEmpty() and features.samplesFormat(source.format)
+                {
+                    deref copy = deref source
+                }
+            }
+        }
 
         // Scene materials keep their index; the default material moves after them.
         try .uploadDecals(scene)
@@ -697,6 +711,7 @@ internal impl Renderer
         .bakedIrradianceTable.release(.device)
         .bakedLightVolume.release(.device)
         .reflectionCaptureTable.release(.device)
+        .reflectionCaptureSources = {}
         .wetnessFields.release(.device)
         .wetnessLayout.clear()
         .wetnessScratch.clear()
@@ -957,10 +972,10 @@ private impl Renderer
     internal mtd drawTable()->*DrawTable => ref .drawTables[.drawTableSlot]
 
     // Uploads generated mask levels without regenerating them by a device blit.
-    mtd uploadCutoutImage(index: u64, image: Pixel.Image, cutoff: u32) fail
+    mtd uploadCutoutImage(index: u64, image: Pixel.Image, cutoffs: MaskCutoffs) fail
     {
         var cook = TextureCook.create(false, .Rgba8, linearLight: true)
-        cook.maskCutoff = cutoff
+        cook.maskCutoffs = cutoffs
         let cooked = try cook.cook(image)
         let desc = TextureDesc{width: cooked.width, height: cooked.height, levels: cast(u32, cooked.levels.count), mipmaps: false}
         let texture = try .createMaterialTexture(desc, [])
@@ -1047,8 +1062,16 @@ internal func isColorSlot(slot: u64)->bool
     return (ColorSlots & (1_u64 << slot)) != 0
 }
 
-// Marks materials whose base alpha can be modulated outside their fixed texture cutoff.
-private func varyingMaterialAlpha(scene: *const Scene)->Array!{bool}
+private enum MaterialMaskAlpha
+{
+    Fixed
+    Animated
+    Spatial
+}
+
+// An animated uniform threshold still tests a single alpha image at any instant.
+// Vertex alpha and decals can vary the test across the surface in the same frame.
+private func materialMaskAlpha(scene: *const Scene)->Array!{MaterialMaskAlpha}
 {
     var result: #returntype
     result.resize(scene.materials.count)
@@ -1068,7 +1091,7 @@ private func varyingMaterialAlpha(scene: *const Scene)->Array!{bool}
     {
         for channel in clip.channels where channel.target < result.count and (channel.path == .BaseColor or channel.path == .AlphaCutoff)
         {
-            result[channel.target] = true
+            result[channel.target] = .Animated
         }
     }
 
@@ -1085,19 +1108,19 @@ private func varyingMaterialAlpha(scene: *const Scene)->Array!{bool}
             let index = primitive.material
             if index < result.count and (scene.materials[index].vertexColorChannels & .Alpha) != .None
             {
-                result[index] = true
+                result[index] = .Spatial
             }
 
             for variant in primitive.variants where variant.material < result.count and (scene.materials[variant.material].vertexColorChannels & .Alpha) != .None
             {
-                result[variant.material] = true
+                result[variant.material] = .Spatial
             }
         }
     }
 
     for decal in scene.decals where decal.material < result.count
     {
-        result[decal.material] = true
+        result[decal.material] = .Spatial
     }
 
     return result
@@ -1108,10 +1131,9 @@ private func alphaCutoffCode(material: *const Material)->u32
 {
     let cutoff = material.alphaCutoff
     let factor = material.baseColor.w
-    if material.alphaMode != .Mask or material.texture(.Opacity).isPresent() or
-       not Math.isFinite(cutoff) or not Math.isFinite(factor) or cutoff <= 0 or cutoff > factor
+    if not Math.isFinite(cutoff) or not Math.isFinite(factor) or cutoff <= 0 or cutoff > factor
     {
-        return ImageUsage.IncompatibleMask
+        return 0
     }
 
     var code = cast(u32, Math.clamp(Math.ceil(255 * (cutoff / factor)), 1, 255))
@@ -1132,7 +1154,7 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
 {
     var result: #returntype
     result.resize(scene.images.count)
-    let varyingAlpha = varyingMaterialAlpha(scene)
+    let maskAlpha = materialMaskAlpha(scene)
     for ref material, index in scene.materials
     {
         for reference, slot in material.textures
@@ -1150,7 +1172,8 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
                 usage.color = true
                 let baseColor = slot == cast(u64, TextureSlot.BaseColor)
                 usage.alpha = usage.alpha or (baseColor and material.alphaMode != .Opaque)
-                usage.noteMask(baseColor and not varyingAlpha[index] ? alphaCutoffCode(material) : ImageUsage.IncompatibleMask)
+                let mask = baseColor and material.alphaMode == .Mask and maskAlpha[index] != .Spatial and not material.texture(.Opacity).isPresent()
+                usage.noteMask(mask ? alphaCutoffCode(material) : 0, animated: mask and maskAlpha[index] == .Animated)
             }
             else
             {
@@ -1167,7 +1190,7 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
         {
             result[image].color      = true
             result[image].nonRed     = true
-            result[image].maskCutoff = ImageUsage.IncompatibleMask
+            result[image].varyingMask = true
         }
 
         let direction = scene.imageOf({texture: binding.direction.texture})

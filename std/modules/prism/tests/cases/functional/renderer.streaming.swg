@@ -369,9 +369,10 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
         cook.enabled = false
         let owner   = ref cache
         let request = loader.request({source: ref files, resource: "stored", size: file.count,
-                                      decode: func|cook, owner|(context: *Streaming.DecodeContext) fail
+                                      parameters: cook.decodeParameters(),
+                                      decode: func|owner|(context: *Streaming.DecodeContext) fail
                                       {
-                                          discard try decodeCooked(context, cook, owner, null)
+                                          discard try decodeCooked(context, TextureCook.fromDecode(context), owner, null)
                                       }})
 
         loader.waitFor(request)
@@ -776,7 +777,7 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
             renderer.setImageMemoryBudget(Swag.U64.Max)
             drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => streamed(renderer, 0).residentBytes == TailBytes)
             Swag.require(image.stage == .Paused and image.resident == 1 and not image.recovering)
-            for 4
+            for _ in 4
             {
                 expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
             }
@@ -912,7 +913,7 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
 
     // The levels are read once a pass has seen their header. Under the JIT a read ends inside its
     // request, so the first pass can publish an image.
-    for 2
+    for _ in 2
     {
         waitForStreamLoader(ref streaming.loader)
         expect renderer.pumpImages()
@@ -1220,9 +1221,10 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
         var loader = Streaming.Loader.create({manual: true})
         let owner = ref cache
         let load = loader.request({source: ref files, resource: "texture", size: bytes.count,
-                                   decode: func|cook, owner|(context: *Streaming.DecodeContext) fail
+                                   parameters: cook.decodeParameters(),
+                                   decode: func|owner|(context: *Streaming.DecodeContext) fail
                                    {
-                                       discard try decodeCooked(context, cook, owner, null)
+                                       discard try decodeCooked(context, TextureCook.fromDecode(context), owner, null)
                                    }})
         loader.waitFor(load)
         Swag.require(loader.state(load) == .Ready, loader.error(load))
@@ -1336,28 +1338,17 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     expect renderer.upload(ref scene)
 
+    // A mesh pack is written in the background, and streaming acknowledges it in a later step, so
+    // the loaders being idle does not say that the streaming is done: step it until it is.
     func settle(renderer: *Renderer)
     {
-        for 200
+        Threading.waitUntil("the streaming settles", func|renderer|()->bool
         {
-            if not (expect renderer.serviceStreaming())
-            {
-                Swag.require(not renderer.streamingNeedsService() and not (expect renderer.serviceStreaming()))
-                return
-            }
+            discard Swag.drainWork()
+            return not (expect renderer.serviceStreaming())
+        })
 
-            if let images = renderer.imageStreaming
-            {
-                waitForStreamLoader(ref images.loader)
-            }
-
-            if let meshes = renderer.meshStreaming
-            {
-                waitForStreamLoader(ref meshes.loader)
-            }
-        }
-
-        Swag.require(false, "the streaming never settles")
+        Swag.require(not renderer.streamingNeedsService() and not (expect renderer.serviceStreaming()))
     }
 
     Swag.require(renderer.imageStreaming != null, "no image streams")

@@ -77,7 +77,7 @@ impl ChannelResources
     private mtd const shortName(index: u32)->maybe [..] const u8
     {
         var rest = .shortNames
-        for index
+        for _ in index
         {
             if not rest.count or rest.count - 1 < rest[0]
             {

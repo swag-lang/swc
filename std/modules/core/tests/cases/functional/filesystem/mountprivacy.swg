@@ -96,7 +96,7 @@ func readPolicies(thread: *const Threading.Thread)
         Threading.Thread.sleep(1_ms)
     }
 
-    for 1000
+    for _ in 1000
     {
         publisher.setPrivateMode(true)
         publisher.setPrivateMode(false)

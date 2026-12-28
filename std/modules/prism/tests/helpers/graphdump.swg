@@ -103,7 +103,7 @@ impl GraphDump
         result += scaled < 0 ? "-" : ""
         result += Format.toString("%", magnitude / 10000)
         result += "."
-        for fraction.count until 4
+        for _ in fraction.count until 4
         {
             result += "0"
         }
@@ -219,7 +219,7 @@ impl GraphDump
     // Writes `line` indented by `depth` levels.
     mtd line(depth: u32, line: string)
     {
-        for depth
+        for _ in depth
         {
             .text += "  "
         }
@@ -960,7 +960,7 @@ func dumpScene(title: string, scene: *Scene, settings: RenderSettings, run: Grap
 
     let target = try gpu.createTarget({width: run.size, height: run.size})
     defer gpu.destroyTarget(target)
-    for run.frames
+    for _ in run.frames
     {
         try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }

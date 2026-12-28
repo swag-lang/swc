@@ -545,7 +545,7 @@ impl NumberFormat
             if fractionDigits
             {
                 var power = 1.0_f64
-                for fractionDigits
+                for _ in fractionDigits
                 {
                     power *= 10
                 }
@@ -558,7 +558,7 @@ impl NumberFormat
                 minute = whole / 60 % 60
                 second = whole % 60
                 let digits = Format.toString("%", fraction)
-                for fractionDigits - digits.count
+                for _ in fractionDigits - digits.count
                 {
                     fractionText += '0'
                 }
@@ -755,7 +755,7 @@ impl NumberFormat
                     }
 
                 case '/', '-', ':', ' ', ',', '.':
-                    for count
+                    for _ in count
                     {
                         result.text += token.value
                     }
@@ -1072,7 +1072,7 @@ impl NumberFormat
         }
 
         var scale = 1.0_f64
-        for decimals
+        for _ in decimals
         {
             scale *= 10
         }
@@ -1118,7 +1118,7 @@ impl NumberFormat
             if whole < integerZeros
             {
                 var padded: String
-                for integerZeros - whole
+                for _ in integerZeros - whole
                 {
                     padded += '0'_u8
                 }
@@ -1349,7 +1349,7 @@ private func scientificFormat(items: [..] const FormatToken, marker: u64, number
     let powerText = Format.toString("%", Math.abs(normalizedPower))
     if powerText.count < places
     {
-        for places - powerText.count
+        for _ in places - powerText.count
         {
             text += '0'
         }
@@ -1367,7 +1367,7 @@ private func nearestFraction(value: f64, limit: u64)->struct {numerator: u64, de
     var p1        = 1_u64
     var q1        = 0_u64
     var remainder = value
-    while true
+    for
     {
         let digit = Math.floor(remainder)
         if q1 and digit > cast(f64, (limit - q0) / q1)

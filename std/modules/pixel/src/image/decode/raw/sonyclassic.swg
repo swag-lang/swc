@@ -17,7 +17,7 @@ private func buildSonyClassicCodes()->[32_768] u16
     for leaf in Leaves
     {
         let count = 32_768_u32 >> (leaf >> 8)
-        for count
+        for _ in count
         {
             result[index] = leaf
             index         += 1
@@ -169,7 +169,7 @@ internal func unpackSonyClassic(bytes: [..] const u8, width, height: u32, target
             for parity in 2_u32
             {
                 var destination = cast(u64, parity * columns + (columns - index - 1))
-                for height / 2
+                for _ in height / 2
                 {
                     sample += try stream.difference()
                     if cast #bit(u32, sample) > 4095

@@ -439,7 +439,7 @@ impl ReloadTrial
     expect File.writeAllText(edited, text)
     read(["rescan: true"])
     Swag.require(status.folder.isEmpty() and status.files == 0)
-    for 3
+    for _ in 3
     {
         let kept = expect view.render(camera, 32, 32, {0, 0, 0, 1})
         Swag.require(kept.pixelColor(0, 0).argb == Pixel.Argb.Magenta)

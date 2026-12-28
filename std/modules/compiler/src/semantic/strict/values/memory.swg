@@ -851,7 +851,7 @@ private impl MemoryReader
         // `last` itself is among them when a loop goes back to it.
         var next = 0_u64
         var at   = last
-        while true
+        for
         {
             for block in .graph!.predecessorsOf(at) where block != first and not .isMarked[block]
             {

@@ -42,7 +42,7 @@ private func unevenDocument()->String
     var windows: u64
     for direction in [1.0_f32, -1.0_f32]
     {
-        for 20_000
+        for _ in 20_000
         {
             let before = view.virtualAnchor()
             let start  = view.virtualWindowStart
@@ -133,7 +133,7 @@ private func unevenDocument()->String
 
     let settle = func|view, host = ref host|()
     {
-        for 4000 where view.isLoading() or view.loadTimer
+        for _ in 4000 where view.isLoading() or view.loadTimer
         {
             Swag.drainWork()
             host.pump()

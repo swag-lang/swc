@@ -301,7 +301,7 @@ private func readLandscapeLayers(mounts: *ProjectMounts, package: *const Package
 
     var array = Archive{bytes: links}
     let count = try package.beginStructArray(ref array, 256)
-    for count
+    for _ in count
     {
         try checkCancellation()
         var name: String
@@ -558,7 +558,7 @@ private enum ParameterKind
 private func readParameterArray(package: *const Package, reader: *Archive, list: *Array!{Parameter}, kind: ParameterKind) fail
 {
     let count = try package.beginStructArray(reader, 4096)
-    for count
+    for _ in count
     {
         var parameter: Parameter
         var overrides = kind != .Switch

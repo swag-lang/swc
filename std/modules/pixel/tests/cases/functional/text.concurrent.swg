@@ -76,7 +76,7 @@ func sameFontSample(a, b: *const FontSample)->bool
                     Threading.Thread.yield()
                 }
 
-                for 3
+                for _ in 3
                 {
                     let sample = renderFontSample(face, index == 0 ? 13 : 27, mode)
                     if not sameFontSample(ref sample, index == 0 ? small : large)

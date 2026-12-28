@@ -21,7 +21,7 @@ func requireRefused(sources: [..] const LoweringSource, options: ProgramOptions,
 func repeated(text: string, count: u32)->String
 {
     var result: String
-    for count
+    for _ in count
     {
         result.append(text)
     }

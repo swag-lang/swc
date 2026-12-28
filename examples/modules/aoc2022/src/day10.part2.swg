@@ -145,7 +145,7 @@ func day10B()
     var cycle, x = 1
 
     var crt: String
-    for 40 * 6
+    for _ in 40 * 6
     {
         crt.append(" ")
     }

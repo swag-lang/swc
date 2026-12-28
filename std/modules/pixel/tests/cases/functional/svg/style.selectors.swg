@@ -361,7 +361,7 @@ func requireRow(source: string, colors: [..] const Argb)
 #test
 {
     var source: String = "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><style>.a ~ .b ~ rect { fill: red }</style>"
-    for 40_000
+    for _ in 40_000
     {
         source.append("<rect class='b' width='1' height='1'/>")
     }

@@ -158,7 +158,7 @@ using Core, Gui, Pixel
     host.activateOptionRowWhenShown(appStrings().scene_PaneAdd)
     host.thenClickPopupMenuItem("scope.pane.add")
     host.clickWnd(workspace.mediaTransport)
-    for 8
+    for _ in 8
     {
         host.finishAnimations()
         host.pump()

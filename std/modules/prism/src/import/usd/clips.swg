@@ -187,7 +187,7 @@ private func readPattern(text: string)->ClipPattern fail
 private func nameOf(pattern: ClipPattern, time: f64)->String
 {
     var scale = 1.0_f64
-    for pattern.decimals
+    for _ in pattern.decimals
     {
         scale *= 10
     }

@@ -7,7 +7,7 @@ func terrainSwatch(files: *DocumentFiles, scene: *Scene, name: string, value: [4
     let path = Path.combine(files.directory, name)
     files.names.add(String.from(name))
     var pixels: Array!{u8}
-    for 16
+    for _ in 16
     {
         pixels.add(value)
     }
@@ -165,7 +165,7 @@ func renderTerrainPalette(device: IDevice, scene: *const Scene, visibility: bool
     for y in 4
     {
         let color: [4] u8 = y < 2 ? [226, 31, 24, 255] : [25, 77, 222, 255]
-        for 4
+        for _ in 4
         {
             pixels.add(color)
         }

@@ -355,7 +355,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     {
         var text = String.from("#[Swag.Shader.Compute] func add(push: Push)\n{\n")
         text += "let items = Shader.buffer!{F32x4}(0, 2, push.source)\nlet more = items[1]\nvar sum = items[0]\nif sum.w < push.scale\n{\n"
-        for turns
+        for _ in turns
         {
             text += "sum = sum * sum + more\n"
         }
@@ -1054,7 +1054,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                     var at     = cast(u32, row.w)
                     if push.scale > 0
                     {
-                        for % { at = cast(u32, values[at]) }
+                        for _ in % { at = cast(u32, values[at]) }
                     }
 
                     if at != 0
@@ -1309,7 +1309,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                 var sum    = id.y
                 var total  = 0.0
                 var i      = 0_u32
-                while true
+                for
                 {
                     total += source[(id.z ^ id.x) & 15]
                     total += Swag.sqrt(width) * cast(f32, sum & 7)
@@ -1330,7 +1330,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     for turns in [1_u32, 200]
     {
         var text = String.from(Start)
-        for turns
+        for _ in turns
         {
             text += Turn
         }

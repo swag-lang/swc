@@ -186,7 +186,7 @@ impl FieldReader
         while at + .lengthSize + 2 < bytes.count
         {
             var size = 0_u64
-            for .lengthSize
+            for _ in .lengthSize
             {
                 size = (size << 8) | bytes[at]
                 at   += 1

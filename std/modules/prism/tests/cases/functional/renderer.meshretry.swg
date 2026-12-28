@@ -76,7 +76,7 @@ impl Streaming.ISource for MeshReadSource
         }
 
         let mesh = ref streaming.meshes[0]
-        for 4
+        for _ in 4
         {
             if mesh.request.isValid()
             {

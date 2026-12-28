@@ -72,7 +72,7 @@ using Core, Viewers
     let dashed   = deck.slides[0].canvasHtml(1280, 720)
     var polygons = 0_u32
     var at       = 0_u64
-    while true
+    for
     {
         let found = Utf8.indexOf(dashed[at to], "clip-path:polygon(")
         if found == Swag.U64.Max

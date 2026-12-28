@@ -172,7 +172,7 @@ impl LoopWriter
         .b.copy(.totals[0], .b.binary(.Mul, .type, .totals[0], .b.constant(.type, 7)))
         .b.jump(loop)
         .b.enter(loop)
-        for 1 + .next(4)
+        for _ in 1 + .next(4)
         {
             .statement()
         }

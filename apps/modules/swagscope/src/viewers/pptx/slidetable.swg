@@ -840,7 +840,7 @@ impl SlideTable
         var cellHorizontalMerge      = false
         var cellInsets:           [4] f32
         var cellAnchor:           String
-        for TableColumnLimit
+        for _ in TableColumnLimit
         {
             coveredRows.add(0)
         }
@@ -1469,7 +1469,7 @@ impl SlideTable
 
                     result.plainText += cellPlainText
                     let additionalTabCount = cellColumnSpan - 1
-                    for additionalTabCount
+                    for _ in additionalTabCount
                     {
                         result.plainText += "\t"
                     }

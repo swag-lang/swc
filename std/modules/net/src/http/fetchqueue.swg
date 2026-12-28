@@ -111,7 +111,7 @@ impl FetchQueue
             .close()
         }
 
-        for options.concurrency
+        for _ in options.concurrency
         {
             let worker  = Memory.new!{Threading.Thread}()
             var started = false

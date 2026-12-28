@@ -392,7 +392,7 @@ func gridOcclusionScene()->Scene
 
     let overlays: [1] IRenderOverlay = [drawn]
     let (lineX, lineY) = pixelOf(camera, {1.5, -2, 0})
-    for 2
+    for _ in 2
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
         let line = (expect Prism.readTarget(gpu, target)).pixelColor(lineX, lineY)
@@ -509,7 +509,7 @@ func gridOcclusionScene()->Scene
     var frame: DebugDraw.Frame
     frame.reset({})
     var writer = frame.writer()
-    for 8 * DebugDraw.BlockRecords
+    for _ in 8 * DebugDraw.BlockRecords
     {
         writer.line({-3, -40, 0}, {3, -40, 0}, {0, 0, 1, 1}, 3)
     }

@@ -173,14 +173,14 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
         view.camera     = start
         view.orbitPivot = start.target
         host.setKeyState(.Z, true)
-        for cadence
+        for _ in cadence
         {
             view.advanceNavigation(1.0 / cast(f32, cadence))
         }
 
         host.setKeyState(.Z, false)
         let released = view.camera.position()
-        for cadence / 2
+        for _ in cadence / 2
         {
             view.advanceNavigation(1.0 / cast(f32, cadence))
         }

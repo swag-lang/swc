@@ -51,7 +51,7 @@ func day3B()
         for v in O
         {
             l += v.dl
-            for l
+            for _ in l
             {
                 x += v.dx
                 y += v.dy

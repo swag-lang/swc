@@ -267,7 +267,7 @@
     let source =
         """
             func f()->s32 { var i = 0
-             while true { i ^= 1 }
+             for { i ^= 1 }
              return i }
             const A = f()
             #main { Swag.print(A) }
@@ -773,7 +773,7 @@
             func count(value: const any)->u64
             {
             var total = 0_u64
-            for 100_000 { switch value { case First as found: total += found.value
+            for _ in 100_000 { switch value { case First as found: total += found.value
                 default: break } }
             return total
             }

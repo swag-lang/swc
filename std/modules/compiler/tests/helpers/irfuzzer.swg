@@ -31,10 +31,10 @@ impl IrFuzzer
     mtd build(seed: u64)
     {
         .state = seed * #wrap 0x9E37_79B9_7F4A_7C15 + #wrap 0x1234_5678_9ABC_DEF1
-        for .random(3)
+        for _ in .random(3)
         {
             var params: Array!{IrType}
-            for .random(12)
+            for _ in .random(12)
             {
                 params.add(FuzzTypes[.random(6)])
             }
@@ -74,7 +74,7 @@ impl IrFuzzer
 
         for kind in FuzzTypes
         {
-            for 1 + .random(4)
+            for _ in 1 + .random(4)
             {
                 let variable = b.value(kind)
                 b.copy(variable, .constant(kind))
@@ -167,7 +167,7 @@ impl IrFuzzer
             return .constant(type)
         }
 
-        for 6
+        for _ in 6
         {
             let pool  = .temps.count and .random(2) ? .temps.toSlice() : .variables.toSlice()
             let value = pool[.random(cast(u32, pool.count))]
@@ -235,7 +235,7 @@ impl IrFuzzer
     private mtd statements()
     {
         let known = .temps.count
-        for 1 + .random(12)
+        for _ in 1 + .random(12)
         {
             .statement()
         }

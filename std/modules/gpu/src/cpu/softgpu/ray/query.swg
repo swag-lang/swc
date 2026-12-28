@@ -334,7 +334,7 @@ impl Walk
     mtd next(hierarchy: *const Hierarchy, ray: *const Ray, tMin, tMax: f32)->u32
     {
         let nodes = hierarchy.nodes.storage()
-        while true
+        for
         {
             if .item < .itemEnd
             {
@@ -445,7 +445,7 @@ impl Query
 
         let scene: *const TopLevel = .scene
 
-        while true
+        for
         {
             if not .inInstance
             {

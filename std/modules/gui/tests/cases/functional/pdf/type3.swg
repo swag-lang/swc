@@ -92,7 +92,7 @@ private func type3Page(content: string, secondGlyph: [..] const u8, filter = "")
     let content = "BT /F0 20 Tf 20 30 Td (B) Tj ET"
     var program: Array!{u8}
     program.add(cast([..] const u8, "500 0 0 0 300 500 d1 0 0 300 500 re f"))
-    for 16 * 1024
+    for _ in 16 * 1024
     {
         program.add(' ')
     }

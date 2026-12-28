@@ -147,7 +147,7 @@ impl PlaceWriter
 
     mtd writeWork(depth: u32)
     {
-        for 1 + .next(5)
+        for _ in 1 + .next(5)
         {
             let value = .read()
             .b.copy(.total, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, .total, .number(31)), value))
@@ -540,7 +540,7 @@ enum CountShape
     Calling      // It calls a function
 }
 
-// Writes `while true { counter += 1; if items[counter & 63] < 20 { break }; sum += counter }`.
+// Builds a loop that advances the counter, stops at a small item, and adds the counter to the sum.
 func buildCount(b: *IrBuilder, shape: CountShape)
 {
     b.module.data.resize(AllData + 16)

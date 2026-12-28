@@ -363,7 +363,7 @@ impl ByteSource
     {
         var result: #returntype
         var consumed = 0_u64
-        while true
+        for
         {
             let bytes   = try .peek(1)
             let allowed = maxBytes - consumed

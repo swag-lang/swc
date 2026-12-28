@@ -80,7 +80,7 @@ private impl BlockWalker
     // Advances to the next block. Writers disagree on the padding between blocks.
     mtd next()->bool fail
     {
-        for 4
+        for _ in 4
         {
             if .section.count < 12 or isBlockSignature(Math.readBigEndian!{u32}(.section, 0))
             {
@@ -388,7 +388,7 @@ impl Header
                 try options.checkImage(layer.info.width, layer.info.height, format)
             }
 
-            for channels
+            for _ in channels
             {
                 let id = cast #bit(s16, Math.readBigEndian!{u16}(buffer, offset))
                 layer.channels.add({id: id, count: .readSize(buffer, offset + 2)})

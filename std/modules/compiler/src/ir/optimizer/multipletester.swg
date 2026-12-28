@@ -203,7 +203,7 @@ private func inverseOf(odd: u64)->u64
     const Steps = 5
 
     var result = odd
-    for Steps
+    for _ in Steps
     {
         result = result * #wrap (2 - #wrap odd * #wrap result)
     }

@@ -173,7 +173,7 @@ impl Cursor
         let width  = try .vintWidth(first, maximum)
         let marker = 0x80_u8 >> (width - 1)
         var value  = keepMarker ? cast(u64, first) : cast(u64, (first & (marker - 1)))
-        for 1 until width
+        for _ in 1 until width
         {
             value = (value << 8) | (try .readByte(limit))
         }
@@ -252,7 +252,7 @@ impl Cursor
         let marker    = 0x80_u8 >> (sizeWidth - 1)
         var size      = cast(u64, (sizeFirst & (marker - 1)))
         var unknown   = size == cast(u64, marker) - 1
-        for 1 until sizeWidth
+        for _ in 1 until sizeWidth
         {
             let value = try .readByte(limit)
             size    = (size << 8) | value
@@ -288,7 +288,7 @@ impl Cursor
 
         try .seek(element.data)
         var result = 0_u64
-        for size
+        for _ in size
         {
             result = (result << 8) | (try .readByte(element.end))
         }
@@ -307,7 +307,7 @@ impl Cursor
 
         try .seek(element.data)
         var result = 0_u64
-        for size
+        for _ in size
         {
             result = (result << 8) | (try .readByte(element.end))
         }
@@ -324,7 +324,7 @@ impl Cursor
         if size == 4
         {
             var bits = 0_u32
-            for 4
+            for _ in 4
             {
                 bits = (bits << 8) | (try .readByte(element.end))
             }
@@ -335,7 +335,7 @@ impl Cursor
         if size == 8
         {
             var bits = 0_u64
-            for 8
+            for _ in 8
             {
                 bits = (bits << 8) | (try .readByte(element.end))
             }

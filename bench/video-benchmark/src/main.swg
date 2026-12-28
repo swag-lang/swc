@@ -24,7 +24,7 @@ using Core, Video, Pixel
     }
 
     let start = Time.monotonicTicks()
-    for rounds
+    for _ in rounds
     {
         for index in count
         {

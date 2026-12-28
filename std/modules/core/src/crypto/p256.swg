@@ -275,7 +275,7 @@ private func p256FieldSelect(left, right: P256Field, selectRight: bool)->P256Fie
 private func p256FieldSquareRepeated(value: P256Field, count: u32)->P256Field
 {
     var result = value
-    for count
+    for _ in count
     {
         result = p256FieldSquare(result)
     }
@@ -353,7 +353,7 @@ private func p256OrderInverse(value: P256Field)->P256Field
     var result = powers[P256OrderInverseExponent[3] >> 60]
     for window in 63
     {
-        for 4
+        for _ in 4
         {
             result = p256OrderMultiply(result, result)
         }
@@ -409,7 +409,7 @@ private func p256InvertPublicScalar(value: P256Field)->P256Field
     var right      = P256Field{limbs: P256Order}
     var leftFactor = One
     var rightFactor: P256Field
-    while true
+    for
     {
         while not (left.limbs[0] & 1)
         {
@@ -500,7 +500,7 @@ internal func p256Rfc6979Nonce(privateKey: [..] const u8, digest: [32] u8)->[32]
         value        = HmacSha256.compute(key, value)
     }
 
-    while true
+    for
     {
         value = HmacSha256.compute(key, value)
         var candidate = p256ReadInteger(value)
@@ -793,7 +793,7 @@ private func p256ScalarMultiply(scalar: *const P256Field, point: P256Point)->P25
         z: p256FieldSelect(p256FieldSelect(P256Field{}, one, isOne), multiples[2].z, isTwo)}
     for window in WindowCount - 1
     {
-        for WindowBits
+        for _ in WindowBits
         {
             result = p256HomogeneousDouble(result)
         }
@@ -897,7 +897,7 @@ private func buildP256GeneratorComb()->[P256GeneratorCombStripes][P256GeneratorC
         for stripe in P256GeneratorCombStripes
         {
             columns[stripe][column] = point
-            for P256GeneratorCombSteps
+            for _ in P256GeneratorCombSteps
             {
                 point = p256HomogeneousDouble(point)
             }

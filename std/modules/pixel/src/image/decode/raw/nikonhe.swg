@@ -124,7 +124,7 @@ private func readNikonHeLayout(bytes: [..] const u8, width, height: u32, firstSl
     var picture, components, weights: [..] const u8 = []
     var vendor: bool
     var offset = 2_u64
-    while true
+    for
     {
         let marker = try heBe16(bytes, offset)
         if marker == 0xFF20
@@ -243,7 +243,7 @@ private func frameNikonHeSlices(bytes: [..] const u8, start: u64, layout: *const
         offset += 6
         let first = offset
         let rows  = Math.min(layout.sliceRows, precincts - sliceIndex * layout.sliceRows)
-        for rows
+        for _ in rows
         {
             if bytes.count - offset < NikonHePrecinctHeader
             {

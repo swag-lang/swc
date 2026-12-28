@@ -372,7 +372,7 @@ func fillLetters(output: [..] u8)
     // The four streams contain 33, 33, 33, and 30 one-bit codes.
     var streams: Array!{u8}
     streams.add([5_u8, 0, 5, 0, 5, 0])
-    for 3
+    for _ in 3
     {
         streams.add([255_u8, 255, 255, 255, 3])
     }

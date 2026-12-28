@@ -269,7 +269,7 @@ private func copyMaskCoverage!{Luminosity: bool}(result: *Image, rendered: *cons
     let count  = cast(u64, rendered.width) * cast(u64, rendered.height)
     var source = rendered.pixels.storage()
     var target = result.pixels.storage()
-    for count / 4
+    for _ in count / 4
     {
         let pixels = cast #bit(Math.Simd.U32x4, Math.Simd.load(source))
         #static if Luminosity
@@ -290,7 +290,7 @@ private func copyMaskCoverage!{Luminosity: bool}(result: *Image, rendered: *cons
         target += 16
     }
 
-    for count % 4
+    for _ in count % 4
     {
         target[0], target[1], target[2] = 0xFF
         #static if Luminosity

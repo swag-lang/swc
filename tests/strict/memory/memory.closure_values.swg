@@ -64,7 +64,7 @@ func inALoop()
     var other = String.from("b")
     let text  = name.toString()
     var clear: func||() = func|ref other|() { other.clear() }
-    for 2
+    for _ in 2
     {
         clear()
         discard text.count     // swc-expected-error {{strict_err_ended_view}}

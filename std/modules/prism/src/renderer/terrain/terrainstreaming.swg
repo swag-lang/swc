@@ -249,7 +249,7 @@ impl TerrainStreaming
 
         let tree = ref found.value
         var index: u64
-        while true
+        for
         {
             let tile = tree.first + index
             if level <= maxLevel and .cells.isVisible(tile)

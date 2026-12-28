@@ -170,7 +170,7 @@ private func visioRowCount(report: *const Binary.Report, label: string, value: s
     }
 
     content += "</Shapes><!--"
-    for 200 * 1024
+    for _ in 200 * 1024
     {
         content += 'x'
     }
@@ -189,7 +189,7 @@ private func visioRowCount(report: *const Binary.Report, label: string, value: s
     Swag.require(visioRowCount(ref doc.report, texts.visio_InspectionLimit) == 22)
 
     content += "<!--"
-    for 64 * 1024
+    for _ in 64 * 1024
     {
         content += 'x'
     }

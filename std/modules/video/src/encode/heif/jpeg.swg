@@ -441,7 +441,7 @@ private func writeItemProperties(sink: *ByteSink, width, height: u32, channels: 
     let precision = try startBox(sink, PixelInfoId)
     try sink.writeBigEndian(0_u32)
     try sink.writeNative(channels)
-    for channels
+    for _ in channels
     {
         try sink.writeNative(depth)
     }
@@ -560,7 +560,7 @@ private func writeComponentConfiguration(sink: *ByteSink, channels, depth: u8, y
     }
 
     try sink.writeBigEndian(yuv ? cast(u32, yuv.sampling) << 24 : 0x0001_0000_u32)     // Planar YCbCr or packed color.
-    for 5
+    for _ in 5
     {
         try sink.writeBigEndian(0_u32)     // No padding and one tile.
     }

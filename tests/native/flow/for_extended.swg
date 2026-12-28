@@ -6,7 +6,7 @@ using Swag
 #test
 {
     var count = 0
-    for 0
+    for _ in 0
     {
         count += 1
     }
@@ -17,7 +17,7 @@ using Swag
 #test
 {
     var count = 0
-    for 0
+    for _ in 0
     {
         count += 1
     }
@@ -28,7 +28,7 @@ using Swag
 #test
 {
     var count = 0
-    for 1
+    for _ in 1
     {
         count += 1
     }
@@ -39,7 +39,7 @@ using Swag
 #test
 {
     var count = 0
-    for 10
+    for _ in 10
     {
         count += 1
         break
@@ -52,7 +52,7 @@ using Swag
 #test
 {
     var sum = 0
-    for 5
+    for _ in 5
     {
         continue
         sum += 1     // unreachable
@@ -109,7 +109,7 @@ using Swag
 {
     var outerCount = 0
     var innerTotal = 0
-    for 4
+    for _ in 4
     {
         outerCount += 1
         for j in 10
@@ -161,11 +161,11 @@ func forEarlyReturn()->s32
 #test
 {
     var count = 0
-    for 3
+    for _ in 3
     {
-        for 3
+        for _ in 3
         {
-            for 3
+            for _ in 3
             {
                 count += 1
             }

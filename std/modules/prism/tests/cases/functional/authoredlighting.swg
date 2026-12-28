@@ -55,7 +55,7 @@ func blueBakedVolume()->BakedLightVolume
         .brickSize = 1
         .atlasSize = [2, 2, 2]
         .indirection.add([0_u8, 0, 0, 1])
-        for 8
+        for _ in 8
         {
             .ambient.add([0_u8, 0, 0, 0x78])     // One in the blue channel of packed R11G11B10.
         }
@@ -88,6 +88,8 @@ func blueBakedVolume()->BakedLightVolume
     scene.bakedShadowMaps.add([{texture: 1, lightKeys: [2, 1, 0, 0]}, {texture: 1, lightKeys: [1, 2, 0, 0]}])
     scene.bakedIrradiance[0].shadowMap         = 0
     scene.bakedIrradiance[1].shadowMap         = 1
+    scene.reflectionCubes.add(solidCapture(0, 0, 0))
+    scene.reflectionCaptures.add({influence: {min: {-2, -2, -2}, max: {2, 2, 2}}})
     rig.renderer.settings.environmentIntensity = 0
     expect rig.renderer.upload(ref scene)
     var world: RenderWorld
@@ -106,13 +108,19 @@ func blueBakedVolume()->BakedLightVolume
     }
 
     rig.renderer.setImageStreamingActive(1, false)
+    rig.renderer.setReflectionCaptureMemoryBudget(0)
     let absent = expect rig.frame(ref world, Camera, Width, Height)
     let left   = absent.pixelColor(18, 20)
     let right  = absent.pixelColor(46, 20)
     Swag.require(left.r > 70 and left.g > 70 and right.r > 70 and right.g > 70)
+    Swag.require(not rig.renderer.reflectionCaptureTable.buffer.descriptor.isValid())
 
     rig.renderer.setImageStreamingActive(1, true)
-    drawViewUntil(rig.renderer, ref world, Camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().drawable == 1)
+    rig.renderer.setReflectionCaptureMemoryBudget(24)
+    drawViewUntil(rig.renderer, ref world, Camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool
+    {
+        return renderer.imageStreamingStats().drawable == 1 and renderer.reflectionCaptureTable.bytes == 24
+    })
     let restored = expect rig.frame(ref world, Camera, Width, Height)
     checkAtlas(ref restored)
 }
@@ -215,7 +223,7 @@ func blueBakedVolume()->BakedLightVolume
     rig.renderer.settings.environmentIntensity = 0
 
     let primitive = ref scene.meshes[0].primitives[0]
-    for primitive.positions.count
+    for _ in primitive.positions.count
     {
         primitive.colors.add({1, 0.04, 1, 0})
     }
@@ -332,7 +340,7 @@ func traceAtlas(push: AtlasTracePush)
 func solidCapture(r, g, b: u8)->ReflectionCube
 {
     var result = ReflectionCube{size: 1, format: .Rgba8}
-    for 6
+    for _ in 6
     {
         result.pixels.add([r, g, b, 255])
     }
@@ -386,13 +394,71 @@ func twoColorCapture(size: u32)->ReflectionCube
     for face in 6
     {
         let color: [4] u8 = face == 0 ? [255, 0, 0, 255] : [0, 0, 255, 255]
-        for size * size
+        for _ in size * size
         {
             result.pixels.add(color)
         }
     }
 
     return result
+}
+
+// A smaller budget keeps the first shared cube. Pressure retires the table without another
+// allocation, and later streaming steps restore the retained data one cube at a time.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var scene: Scene
+    scene.reflectionCubes.add(solidCapture(255, 0, 0))
+    scene.reflectionCubes.add(solidCapture(0, 255, 0))
+    let box = Bounds{min: {-2, -2, -2}, max: {2, 2, 2}}
+    scene.reflectionCaptures.add([{cube: 0, influence: box}, {cube: 1, influence: box}, {cube: 0, influence: box}])
+    expect renderer.upload(ref scene)
+    scene.reflectionCubes.clear()
+    scene.reflectionCaptures.clear()
+    let table = ref renderer.reflectionCaptureTable
+    let red   = table.cubes[0].texture.id
+    let base  = renderer.uploadedTextureBytes - table.bytes
+
+    renderer.setReflectionCaptureMemoryBudget(24)
+    Swag.require(not renderer.isStreamingSettled())
+    discard expect renderer.serviceStreaming()
+    Swag.require(table.bytes == 24 and renderer.uploadedTextureBytes == base + 24)
+    Swag.require(table.cubes[0].texture.id == red and not table.cubes[1].entry.isValid())
+    let rows = cast([*] const Vector4, device.contents[table.buffer.buffer.id - 1].toSlice().buffer)
+    Swag.require(cast #bit(u32, rows[3].y) == 2, "both placements of the retained cube should remain published")
+
+    let published = table.buffer.descriptor.index
+    device.bufferQuota = 0
+    device.bufferBudgetDenial = true
+    renderer.setReflectionCaptureMemoryBudget(48)
+    discard expect renderer.serviceStreaming()
+    Swag.require(table.bytes == 24 and table.buffer.descriptor.index == published and table.cubes[0].texture.id == red,
+                 "a refused replacement table discarded usable captures within the budget")
+
+    renderer.streamTrim = true
+    expect renderer.publishStreaming(ref renderer.frameProfiler, false)
+    Swag.require(table.bytes == 0 and not table.buffer.descriptor.isValid() and renderer.uploadedTextureBytes == base)
+    device.bufferQuota = Swag.U32.Max
+
+    renderer.streamTrim = false
+    renderer.setReflectionCaptureMemoryBudget(48)
+    device.textureDenials = 1
+    discard expect renderer.serviceStreaming()
+    Swag.require(table.bytes == 0 and renderer.reflectionCaptureSources.pending)
+    discard expect renderer.serviceStreaming()
+    Swag.require(table.bytes == 24 and not table.cubes[0].entry.isValid() and table.cubes[1].entry.isValid(), "a refused cube starved another delivery")
+
+    renderer.setReflectionCaptureMemoryBudget(48)
+    discard expect renderer.serviceStreaming()
+    Swag.require(table.bytes == 48 and renderer.uploadedTextureBytes == base + 48 and not renderer.reflectionCaptureSources.pending)
+    Swag.require(table.cubes[0].entry.isValid() and table.cubes[1].entry.isValid())
+
+    renderer.setReflectionCaptureMemoryBudget(0)
+    discard expect renderer.serviceStreaming()
+    Swag.require(table.bytes == 0 and not table.buffer.descriptor.isValid() and renderer.uploadedTextureBytes == base)
 }
 
 #test
@@ -424,6 +490,16 @@ func twoColorCapture(size: u32)->ReflectionCube
     world.extract(ref scene)
     let image = expect rig.frame(ref world, Camera, Width, Height)
     checkAtlas(ref image)
+
+    rig.renderer.setReflectionCaptureMemoryBudget(24)
+    discard expect rig.renderer.serviceStreaming()
+    let evicted = expect rig.frame(ref world, Camera, Width, Height)
+    Swag.require(evicted.pixelColor(18, 20).r > 70 and evicted.pixelColor(46, 20).g < 5)
+
+    rig.renderer.setReflectionCaptureMemoryBudget(48)
+    discard expect rig.renderer.serviceStreaming()
+    let restored = expect rig.frame(ref world, Camera, Width, Height)
+    checkAtlas(ref restored)
 }
 
 struct CaptureLookupPush

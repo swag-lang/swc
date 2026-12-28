@@ -215,7 +215,7 @@ private impl Parser
 
         let count  = kind == 'u' ? 4 : kind == 'U' ? 8 : 0
         var scalar = 0_u32
-        for count
+        for _ in count
         {
             let ink    = .byte()
             let nibble = digit(ink) ? ink - '0' : ink >= 'a' and ink <= 'f' ? ink - 'a' + 10 :
@@ -239,7 +239,7 @@ private impl Parser
     mtd key()->String fail
     {
         var result: #returntype
-        while true
+        for
         {
             let start = .at
             let quote = .byte() == '"' or .byte() == '\''

@@ -83,7 +83,7 @@ private impl IrGuardRandomizer
             .pool.add(variable)
         }
 
-        for 5 + .dice.below(6)
+        for _ in 5 + .dice.below(6)
         {
             .statement()
         }
@@ -290,7 +290,7 @@ private impl IrGuardRandomizer
     {
         let count = .pool.count
         .depth += 1
-        for 1 + .dice.below(4)
+        for _ in 1 + .dice.below(4)
         {
             .statement()
         }

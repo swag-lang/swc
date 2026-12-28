@@ -159,7 +159,7 @@ private func expectFinding(body, expected: string, caller = #callerlocation)
             {
                 var turns = 0
                 var sum   = 0
-                for 4
+                for _ in 4
                 {
                     if turns != 0 { sum += 100 / turns }
                     turns += 1

@@ -267,7 +267,7 @@ impl HuffmanTable
                 break
             }
 
-            for groups
+            for _ in groups
             {
                 at0 += .decodePair(ref (deref bits)[0], output0, at0)
                 at1 += .decodePair(ref (deref bits)[1], output1, at1)

@@ -298,7 +298,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   Prototype full-resolution exit queries within a fixed budget for small visible volumes.
   Compare two interfaces and one internal reflection against the same probe-lit scenes.
 - The single-sample traced view now gives smooth volumes a full-resolution sky exit pass.
-  Up to 40,960 dispatch pixels are admitted, including padding. The pass finds the entry and
+  Fewer than 40,960 dispatch pixels are admitted, including padding. The pass finds the entry and
   exit of the same instance and may follow one total internal reflection. Outgoing rays that
   hit geometry retain the layered scene copy, including when that geometry uses alpha blend.
   The nearest pane depth restricts the primary query where that depth is already available.
@@ -671,7 +671,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Single-sample Vulkan views containing only alpha-blended transparent draws use two ordered
   layers per pixel. The existing material shader runs once per covered fragment. Early opaque
   depth testing excludes hidden fragments before insertion. The exact layer buffer is capped at
-  32 MiB per view, plus two tail attachments that hold 10 bytes per pixel. Views exceeding the
+  32 MiB per view, plus tail attachments using 10 or 18 bytes per pixel. Views exceeding the
   budget and devices without the required fragment atomics and blend support draw sorted alpha.
   The integration test checks the crossing, a coplanar tie, the weighted tail and opaque depth.
   The crossing images are unchanged when reversing scene submission at 0 and ±15 degrees.
@@ -1167,6 +1167,9 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   again after it. Two instrumented runs differed at 332 and 556 pixels, with green errors
   up to 108 out of 255. A full compute dispatch passed once. Expanding just the base level
   or just the mip chain did not fix the comparison. Keep the existing equality assertion.
+- Check: Save the source, destination and written rectangle per mip. Run repeated full and regional
+  updates with identical camera and seed, alternating odd and even extents. Check barriers and
+  texel footprints at the first differing mip before changing the dispatch bounds.
 - Done when: repeated runs on Intel Arc match the full copy byte for byte with the
   regional dispatch enabled on odd-sized targets.
 
@@ -1518,6 +1521,9 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Evidence: The 8 MiB depth policy allows 2,097,152 pixels for panes alone and 1,048,576 in
   mixed views. This can change the number of depth passes before ordered alpha runs out of
   storage.
+- Check: Separate the pixel and geometry gates by keeping projected coverage and live sprite count
+  fixed. Compare 720p, 1376 × 774 and 1080p with identical glass. Log the selected depth
+  passes, reserved and visible counts and first rejected budget alongside std.prism.particles.003.
 - Done when: Bound depth memory while preserving pane order and rear refraction at the
   threshold. Compare occupied-tile and whole-view paths on Vitrine, record p95, pixels missing a
   layer and differences after reversing submission. Document overflow behavior.
@@ -1557,3 +1563,56 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   discrete GPUs. Preserve authored nearest and base-only filters. Track edge drift and motion
   shimmer as the grazing fade or internal resolution changes.
 - Related: std.prism.validation.033
+
+### std.prism.materials.045 — Keep sparse alpha clears and resolves proportional to covered tiles
+
+- Tags: #optim #memory #gpu #rendering #3d
+- Next: Split the same projected cards into 64 and 65 draws. Compare the union rectangle,
+  full view and occupied tiles with two distant clusters. Repeat with a skinned card, a near
+  plane crossing and sprites. Hold fragment coverage fixed when varying the draw count.
+- Evidence: alphaCaptureRegion falls back to the full view above 64 keys or for uncertain
+  bounds. Restricting the region alone leaves AlphaResources allocated for the full view.
+- Done when: Report CPU bounds time, clear and resolve pixels, atomic contention, allocated
+  bytes and GPU p95 at 1%, 25% and full coverage. Match full clears after disjoint motion,
+  repeated pane stages and tile reuse. Select the crossover from measured total cost.
+- Related: std.prism.materials.003, std.prism.particles.017
+
+### std.prism.materials.046 — Preserve pane ordering when transmission and blend share a material
+
+- Tags: #test #validate #gpu #rendering #3d
+- Next: Add one transmissive Blend draw beside two crossing opaque-mode panes, cutout
+  foliage and sprites. Change only that draw's alpha mode, move it out of the overlap, then
+  reverse submission. Compare sorted fallback and partitioned draws to depth peeling.
+- Evidence: partitionTransmission rejects the whole partition on a transmissive Blend key.
+  A pending pane-depth or capture pipeline can also change the selected stages.
+- Done when: Record stage and rejection reason per view. Bound wrong-side fragments and
+  radiance error in unaffected panes during cold compilation, streaming and warm replay.
+  Verify the host can predict unsupported sprite combinations before submitting either view.
+- Related: std.prism.materials.042, std.prism.particles.001
+
+### std.prism.materials.047 — Allocate glass exit rays across separated visible volumes
+
+- Tags: #optim #gpu #rendering #3d
+- Next: Sweep projected square bounds of 176, 200 and 201 pixels, then separate two small
+  volumes without changing their area. Compare one rectangle with tiled selection by
+  projected importance and hysteresis. Keep the same dispatch budget including padding.
+- Evidence: glassRefractionRegion unions bounds. At 8 × 8 group alignment, work grows from
+  30,976 to 40,000 to 43,264 pixels. The exit mix falls from full to 11.72% to zero.
+- Done when: Record rays, rejected work, p95 GPU cost and frame-to-frame luminance jumps
+  against an uncapped reference. Bound changes on a stationary volume as another enters,
+  crosses the near plane or leaves. No stale exit texels after reallocation.
+- Related: std.prism.materials.012, std.prism.materials.048
+
+### std.prism.materials.048 — Validate handoff between glass exits and the scene copy
+
+- Tags: #test #validate #gpu #rendering #image #3d
+- Next: Move a colored blocker across the screen edge behind a sphere and nested bottles.
+  Sweep roughness around 0.08, dispersion, alpha mode, thickness and total internal reflection.
+  Toggle reflections and MSAA separately. Capture the selected source and exit validity.
+- Evidence: The exit shader follows at most two interior walls and returns surroundings on
+  a clear exit. A blocked exit uses the screen approximation. Dispersion evaluates three
+  screen paths before the opaque-mode traced exit lookup.
+- Done when: Compare transmitted HDR, tint, silhouette error and recovery frames against
+  path-traced views at fixed exposure. Separate approximation error from history leakage
+  by resetting history and moving only the blocker, then only the camera.
+- Related: std.prism.materials.012, std.prism.materials.013, std.prism.gi.107

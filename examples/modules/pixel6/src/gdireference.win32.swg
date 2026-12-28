@@ -67,7 +67,7 @@ func unpremultiplyChannel(value, alpha: u8)->u8
 func unpremultiplyImage(image: *Image)
 {
     var ptr = image.pixels.storage()
-    for image.width * image.height
+    for _ in image.width * image.height
     {
         let alpha = ptr[3]
         ptr[0] = unpremultiplyChannel(ptr[0], alpha)
@@ -84,7 +84,7 @@ func flipImageVertical(image: *Image)
 
     var top = image.pixels.storage()
     var bot = image.pixels.storage() + image.rowStride * (image.height - 1)
-    for image.height / 2
+    for _ in image.height / 2
     {
         Memory.copy(row.storage(), top, cast(u64, image.rowStride))
         Memory.copy(top, bot, cast(u64, image.rowStride))

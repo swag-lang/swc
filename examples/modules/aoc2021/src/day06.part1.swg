@@ -63,7 +63,7 @@ func day6A()
         values.add(expect StrConv.toS32(v))
     }
 
-    for 80
+    for _ in 80
     {
         for f in values.count
         {

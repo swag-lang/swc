@@ -759,7 +759,7 @@ var ToolDockDynamicId:   String
     sheet.beginPage("Media")
     sheet.setTitle("Film")
     sheet.beginPage("Technical")
-    for 40
+    for _ in 40
     {
         sheet.addReading("Track", "A reading")
     }

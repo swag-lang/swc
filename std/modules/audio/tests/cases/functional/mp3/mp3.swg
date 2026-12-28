@@ -474,7 +474,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
         for width in [0_u32, 9, 24, 7, 1]
         {
             var expected = 0_u32
-            for width
+            for _ in width
             {
                 expected <<= 1
                 if position < payload.count * 8

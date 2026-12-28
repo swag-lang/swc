@@ -234,7 +234,7 @@ impl JpegWriter
             fail InvalidFormatError{"JPEG reconstruction data lacks padding bits"}
         }
 
-        for count
+        for _ in count
         {
             .putBits((.data.padding[.padded >> 3] >> (.padded & 7)) & 1, 1)
             .padded += 1
@@ -278,7 +278,7 @@ impl JpegWriter
 
     mtd putZeroRuns(table, count: u32) fail
     {
-        for count
+        for _ in count
         {
             try .putSymbol(.High, table, 0xF0)
         }
@@ -582,7 +582,7 @@ impl JpegWriter
     {
         let first = .output.count
         .addWord(0)
-        while true
+        for
         {
             if .table >= .data.tables.count
             {
@@ -630,7 +630,7 @@ impl JpegWriter
     mtd writeCodes() fail
     {
         var segment: Array!{u8}
-        while true
+        for
         {
             if .code >= .data.codes.count
             {
@@ -745,7 +745,7 @@ func defineCodes(code: *const JpegHuffmanCode)->JpegCodeTable fail
     for size in 1_u32 to 16
     {
         next <<= 1
-        for code.counts[size]
+        for _ in code.counts[size]
         {
             if next >= 1_u32 << size or index >= code.symbols.count
             {

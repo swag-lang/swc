@@ -12,7 +12,7 @@ using Core
     app.setMotionPreference(.Reduced)
     let surface = expect app.createSurface(60, 50, 320, 240, surfaceId: "linux-native-keypad")
     surface.show()
-    for 4
+    for _ in 4
     {
         app.runFrame()
     }
@@ -60,7 +60,7 @@ using Core
         return expect peer.tryWaitForExit(5_ms)
     })
 
-    for 8
+    for _ in 8
     {
         app.runFrame()
     }

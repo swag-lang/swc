@@ -429,7 +429,7 @@ impl FontResource
         var pos        = 0_u64
         item.textCodes.reserve(count)
         item.textAdvances.reserve(count)
-        for count
+        for _ in count
         {
             var code = 0_u32
             for i in size

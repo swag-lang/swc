@@ -259,11 +259,11 @@ private func requireSound(text: string)
     const Damage = "\"'\\/*_#\n\r\0\x7F .0x1b8eEfFuU+-"
     var random: Random.Generator
     random.seedU32(1)
-    for 6000
+    for _ in 6000
     {
         var bytes: Array!{u8}
         bytes.add(cast([..] const u8, Sample))
-        for random.nextU32(1, 5)
+        for _ in random.nextU32(1, 5)
         {
             let at = random.nextU64(0, bytes.count)
             switch random.nextU32(0, 5)
@@ -322,7 +322,7 @@ private func requireSound(text: string)
             for filler in [" ", "/**/", "\n", "("]
             {
                 var text: String
-                for pad
+                for _ in pad
                 {
                     text.append(filler)
                 }
@@ -350,7 +350,7 @@ private func requireSound(text: string)
     for length in 1 until 70
     {
         var word, blanks, lines, stars: String
-        for length
+        for _ in length
         {
             word.append("w")
             blanks.append(" ")
@@ -373,7 +373,7 @@ private func makeLongText(count: u64, prefix, suffix: string)->String
 {
     var result: String
     result.append(prefix)
-    for count - prefix.count - suffix.count
+    for _ in count - prefix.count - suffix.count
     {
         result.append('x'_u8)
     }

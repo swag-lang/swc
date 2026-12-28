@@ -1302,7 +1302,7 @@
         """
             #main { var a: *s32
              var v = 1
-             while true { a = ref v
+             for { a = ref v
              break }
              Swag.print(deref a) }
             """

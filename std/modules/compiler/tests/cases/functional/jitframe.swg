@@ -21,7 +21,7 @@ private func addWords(module: *IrModule, count, turns: u32, hasCalls: bool)
     let index = b.op(.Shl, .I64, b.op(.RemU, .I64, 3, b.integer(.I64, count)), b.integer(.I64, 3))
     b.store(.I64, b.op(.Add, .I64, b.op(.SlotAddress, .I64, slot), index), 0)
     var sum = 1_u32
-    for turns
+    for _ in turns
     {
         for i in count
         {

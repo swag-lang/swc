@@ -226,7 +226,7 @@ impl SkinSource
                 fail InvalidFormatError{"Maya Binary skin weights end before the declared entries"}
             }
 
-            for joints
+            for _ in joints
             {
                 let joint = try reader.cursor.read!{u32}()
                 try .setWeight(point, joint, try reader.number())

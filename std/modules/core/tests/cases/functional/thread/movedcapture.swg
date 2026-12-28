@@ -31,7 +31,7 @@ const Long = "a text that is too long to stay inside its value"
 {
     var total: Swag.AtomicValue!{u64}
     var group: Swag.TaskGroup
-    for 40
+    for _ in 40
     {
         var name  = String.from(Long)
         var items: Array!{String}

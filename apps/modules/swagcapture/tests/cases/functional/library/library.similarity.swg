@@ -84,7 +84,7 @@ func orderPlainly(features: [..] *const ImageStatistics.HaarFeatures)->Array!{u6
         var image = Image.create(64, 64, .BGRA8)
         let base  = black ? 0_u8 : cast(u8, 40 + index % 5 * 40)
         image.fill(Color.fromArgb(255, base, base, base))
-        for black ? 0 : 1 + index % 6
+        for _ in black ? 0 : 1 + index % 6
         {
             let left  = next(ref random, 56)
             let top   = next(ref random, 56)

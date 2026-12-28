@@ -18,7 +18,7 @@ func sliceTestFirstMb(nal: [..] const u8)->u32
     Swag.require(nal.count >= 2)
     var bitPosition = 0_u64
     var zeroCount   = 0_u32
-    while true
+    for
     {
         Swag.require(1 + bitPosition / 8 < nal.count)
         let bit = (nal[1 + bitPosition / 8] >> cast(u8, 7 - bitPosition % 8)) & 1
@@ -33,7 +33,7 @@ func sliceTestFirstMb(nal: [..] const u8)->u32
     }
 
     var result = 0_u32
-    for zeroCount
+    for _ in zeroCount
     {
         Swag.require(1 + bitPosition / 8 < nal.count)
         result      = (result << 1) | cast(u32, (nal[1 + bitPosition / 8] >> cast(u8, 7 - bitPosition % 8)) & 1)
@@ -160,7 +160,7 @@ func sliceTestPacket(packet: [..] const u8, count, mbWidth, mbHeight: u32, key: 
     let bytes   = packet.bytes
     var slices: Array!{[..] const u8}
     var offset  = 0_u64
-    for 3
+    for _ in 3
     {
         let size = (cast(u64, bytes[offset]) << 24) |
                    (cast(u64, bytes[offset + 1]) << 16) |

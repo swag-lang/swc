@@ -588,7 +588,7 @@ internal impl Graph
         {
             .mutex.lock()
             defer .mutex.unlock()
-            for ready.count
+            for _ in ready.count
             {
                 let work = Memory.new!{Work}()
                 .works.add(work)

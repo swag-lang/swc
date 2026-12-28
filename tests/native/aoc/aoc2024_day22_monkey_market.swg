@@ -55,7 +55,7 @@ func evolve(secret: u64)->u64
 func evolveN(secret: u64, n: u32)->u64
 {
     var s = secret
-    for n { s = evolve(s) }
+    for _ in n { s = evolve(s) }
     return s
 }
 

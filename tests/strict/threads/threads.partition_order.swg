@@ -227,7 +227,7 @@ func movesFromTheStorage(pixels: [..] u8, step: u64)
             pixel = pixels.buffer
         }
 
-        for 4
+        for _ in 4
         {
             pixel[0] = 1     // swc-expected-error {{strict_err_shared_write}}
             pixel    += step
@@ -258,7 +258,7 @@ func movesInItsPart(pixels: [..] u8, step: u64)
     parallel for |rows, step| row in rows.count()
     {
         var pixel = rows[row].buffer
-        for 4
+        for _ in 4
         {
             pixel[0] = 1
             pixel[1] = pixel[0]

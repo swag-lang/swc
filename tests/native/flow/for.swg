@@ -51,7 +51,7 @@ func forStrictU8RefValue(value: ForStrictU8)->ForStrictU8
 #test
 {
     var count = 0
-    for 3
+    for _ in 3
     {
         var x = 0
         discard x
@@ -339,12 +339,12 @@ func forStrictU8RefValue(value: ForStrictU8)->ForStrictU8
     var count0 = 0
     var count1 = 0
 
-    for value0
+    for _ in value0
     {
         count0 += 1
     }
 
-    for value1
+    for _ in value1
     {
         count1 += 1
     }
@@ -359,7 +359,7 @@ func forStrictU8RefValue(value: ForStrictU8)->ForStrictU8
     var count = 0
     var sum   = 0
 
-    for value
+    for _ in value
     {
         count += 1
     }
@@ -445,7 +445,7 @@ func forStrictU8RefValue(value: ForStrictU8)->ForStrictU8
 {
     var count = 0
     var last  = -1
-    for 1
+    for _ in 1
     {
         for j in 1
         {
@@ -461,7 +461,7 @@ func forStrictU8RefValue(value: ForStrictU8)->ForStrictU8
 #test
 {
     var count = 0
-    for 10
+    for _ in 10
     {
         var x = 0
         discard x
@@ -491,9 +491,9 @@ func forStrictU8RefValue(value: ForStrictU8)->ForStrictU8
 {
     var outerCount = 0
     var innerCount = 0
-    for 2
+    for _ in 2
     {
-        for 2
+        for _ in 2
         {
             innerCount += 1
             break
@@ -510,7 +510,7 @@ func forStrictU8RefValue(value: ForStrictU8)->ForStrictU8
 {
     var arr: [5]s32 = [1, 2, 3, 4, 5]
     var count       = 0
-    for arr
+    for _ in arr
     {
         var x = 0
         discard x
@@ -534,7 +534,7 @@ func forStrictU8RefValue(value: ForStrictU8)->ForStrictU8
 #test
 {
     var count = 0
-    for 3
+    for _ in 3
     {
         count += 1
     }
@@ -554,7 +554,7 @@ func forStrictU8RefValue(value: ForStrictU8)->ForStrictU8
 #test
 {
     var count = 0
-    for 3
+    for _ in 3
     {
         count += 1
     }
@@ -574,12 +574,12 @@ func forStrictU8RefValue(value: ForStrictU8)->ForStrictU8
 #test
 {
     var count = 0
-    for 1
+    for _ in 1
     {
         count += 1
     }
 
-    for 1
+    for _ in 1
     {
         count += 1
     }
@@ -616,10 +616,10 @@ func forStrictU8RefValue(value: ForStrictU8)->ForStrictU8
 {
     var str: maybe string
     var count0 = 0
-    for str.count { count0 += 1 }
+    for _ in str.count { count0 += 1 }
     var v: u32
     var count1 = 0
-    for v { count1 += 1 }
+    for _ in v { count1 += 1 }
     var v1: s32
     Swag.require(count0 == 0)
     Swag.require(count1 == 0)

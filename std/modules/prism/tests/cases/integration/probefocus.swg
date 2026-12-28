@@ -52,7 +52,7 @@ func probeFloor(half: f32)->Scene
         for side in [-1_f32, 1_f32]
         {
             camera.target.x = side * half * 0.9
-            for 8
+            for _ in 8
             {
                 expect renderer.render(ref world, camera, target, {})
             }
@@ -108,7 +108,7 @@ func probeFloor(half: f32)->Scene
     let atlas = renderer.globalIllumination.irradiance
     Swag.require(pitch < 1 and renderer.globalIllumination.volume.spacing[2] == 4)
     camera.distance = 20
-    for 8
+    for _ in 8
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -116,7 +116,7 @@ func probeFloor(half: f32)->Scene
     let wide = renderer.globalIllumination.volume.spacing
     Swag.require(wide[0] == 1 and wide[1] == 1 and wide[2] == 8)
     camera.distance = 1
-    for 8
+    for _ in 8
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -129,7 +129,7 @@ func probeFloor(half: f32)->Scene
     let manual = renderer.globalIllumination.volume.spacing
     Swag.require(manual[0] == 1 and manual[1] == 2 and manual[2] == 4)
     camera.distance = 20
-    for 8
+    for _ in 8
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -149,7 +149,7 @@ func probeFloor(half: f32)->Scene
                                          irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
     renderer.settings.globalIllumination.probeSpacing = 0.5
     camera.distance = 1
-    for 6
+    for _ in 6
     {
         expect renderer.render(ref world, camera, target, {})
     }

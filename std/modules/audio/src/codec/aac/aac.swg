@@ -73,7 +73,7 @@ impl BitReader
             return
         }
 
-        for bytes
+        for _ in bytes
         {
             .valid  += 8
             .word   |= cast(u64, .data[.offset]) << (64 - .valid)
@@ -278,7 +278,7 @@ internal impl HuffTree
             }
         }
 
-        for used until 24
+        for _ in used until 24
         {
             let next = .child[at, reader.get1()]
             if next <= 0
@@ -943,7 +943,7 @@ private func skipDataStream(reader: *BitReader)
         discard reader.get(cast(s32, reader.left() % 8))
     }
 
-    for count
+    for _ in count
     {
         discard reader.get(8)
     }
@@ -1667,7 +1667,7 @@ internal impl PacketDecoder
         let sectionBits   = value.windowSequence == 2 ? 3 : 5
         let sectionEscape = value.windowSequence == 2 ? 7 : 31
         var flatBand      = 0_s32
-        for value.numWindowGroups
+        for _ in value.numWindowGroups
         {
             var filled = 0_s32
             while filled < value.maxSfb
@@ -1680,7 +1680,7 @@ internal impl PacketDecoder
 
                 var length = 0_s32
                 var increment: s32
-                while true
+                for
                 {
                     increment = cast(s32, reader.get(sectionBits))
                     length    += increment
@@ -2362,7 +2362,7 @@ internal impl PacketDecoder
             }
         }
 
-        for count
+        for _ in count
         {
             discard reader.get(8)
         }

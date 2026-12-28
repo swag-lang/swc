@@ -27,7 +27,7 @@ func fillManyProfiles!{First: u64, Count: u64}(values: *[512][17] u64, width, be
 #test
 {
     var values: [512][17] u64
-    for 2
+    for _ in 2
     {
         fillManyProfiles!{0, 512}(ref values, 3, 100, 32768)
     }
@@ -57,7 +57,7 @@ func fillManyProfiles!{First: u64, Count: u64}(values: *[512][17] u64, width, be
     for width in widths
     {
         var values: [512][17] u64
-        for 17
+        for _ in 17
         {
             fillManyProfiles!{0, 512}(ref values, width, 0xFFFF_FFFF_FFFF_FFE0)
         }
@@ -82,7 +82,7 @@ func fillManyProfiles!{First: u64, Count: u64}(values: *[512][17] u64, width, be
         {
             group.spawn(func|ref grids, lane|()
             {
-                for 17
+                for _ in 17
                 {
                     fillManyProfiles!{0, 512}(ref grids[lane], 17, lane * 100)
                 }

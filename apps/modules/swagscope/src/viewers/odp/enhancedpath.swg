@@ -147,7 +147,7 @@ private impl EnhancedGeometry
         }
 
         var result = try .product(read)
-        while true
+        for
         {
             if read.take('+'_u8)
             {
@@ -170,7 +170,7 @@ private impl EnhancedGeometry
     mtd product(read: *FormulaReader)->f64 fail
     {
         var result = try .factor(read)
-        while true
+        for
         {
             if read.take('*'_u8)
             {
@@ -195,7 +195,7 @@ private impl EnhancedGeometry
     {
         // A loop reads a run of signs, whose length the document chooses.
         var negative = false
-        while true
+        for
         {
             if read.take('-'_u8)
             {
@@ -262,7 +262,7 @@ private impl EnhancedGeometry
         try read.expectByte('('_u8)
         var values: [3] f64
         var count = 0_u64
-        while true
+        for
         {
             values[count] = try .sum(read)
             count         += 1
@@ -499,7 +499,7 @@ impl EnhancedGeometry
         var hasShade  = false
         var command   = 0_u8
         var alternate = false
-        while true
+        for
         {
             let byte = read.peek()
             if not byte

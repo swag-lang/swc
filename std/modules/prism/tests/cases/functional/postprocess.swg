@@ -105,7 +105,7 @@ using Core, Core.Math
     camera.fit(scene.bounds())
     let target = expect gpu.createTarget({width: 32, height: 24})
     defer gpu.destroyTarget(target)
-    for 3
+    for _ in 3
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }

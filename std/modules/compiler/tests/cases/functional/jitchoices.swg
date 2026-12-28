@@ -47,7 +47,7 @@ impl ChoiceWriter
                 .b.copy(variable, .loads[.next(3)])
             }
 
-            for .next(4)
+            for _ in .next(4)
             {
                 .change()
             }

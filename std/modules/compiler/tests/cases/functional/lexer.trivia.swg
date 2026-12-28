@@ -38,12 +38,12 @@ private const NotUtf8 = "source file is not valid UTF-8; [help] save the file us
     requireKinds("/*/*/*//**/*/c*/*/d", [.Identifier])
 
     var text: String
-    for 100
+    for _ in 100
     {
         text.append("/* * / ")
     }
 
-    for 100
+    for _ in 100
     {
         text.append("*/")
     }

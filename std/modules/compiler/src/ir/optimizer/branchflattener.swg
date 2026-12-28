@@ -253,7 +253,7 @@ private impl BranchFlattener
         result.terms[0] = inst.a
         result.count    = 1
         var i = 0_u32
-        for MaxSteps
+        for _ in MaxSteps
         {
             if i == result.count
             {

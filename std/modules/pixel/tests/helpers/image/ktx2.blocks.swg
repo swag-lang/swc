@@ -29,14 +29,14 @@ func ktx2BcFixture(vkFormat: u32, blocks: [..] const u8, premultiplied = false, 
 
     // The descriptor sets the transfer and alpha association.
     result.addLittleEndian!{u32}(28)
-    for 10
+    for _ in 10
     {
         result.addNative(0_u8)
     }
 
     result.addNative(transfer)
     result.addNative(premultiplied ? 1_u8 : 0_u8)
-    for 12
+    for _ in 12
     {
         result.addNative(0_u8)
     }
@@ -48,7 +48,7 @@ func ktx2BcFixture(vkFormat: u32, blocks: [..] const u8, premultiplied = false, 
         result.addBytes([0_u8, 'r', 'u', 0, 0, 0])
     }
 
-    for 4
+    for _ in 4
     {
         result.addNative(0_u8)
     }

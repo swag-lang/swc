@@ -287,7 +287,7 @@ using Core, Core.Math
         expect cells.prefetch(id, placement)
     }
 
-    for 64
+    for _ in 64
     {
         Swag.require(cells.trySetDetail(0, children, true))
         Swag.require(world.instanceCount() == Count and world.slotCount() == Count)

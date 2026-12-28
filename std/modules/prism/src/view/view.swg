@@ -776,7 +776,7 @@ impl View
         }
 
         let serial = .request(camera, width, height, background)
-        while true
+        for
         {
             scope
             {
@@ -954,7 +954,7 @@ internal impl View
         let softwareInteractive = view.fallbacks and vulkan.usesSoftwareAdapter()
         var servicing = false
         var observed  = 0_u64
-        while true
+        for
         {
             // Finish submitting a frame when no request can overlap it. Its copy must reach
             // the queue before it can return a readback slot.

@@ -362,7 +362,7 @@ private impl Unroller
     mtd fitsCopies(sequence: Sequence, type: IrType)->bool
     {
         var item = sequence
-        for 1 until .copies
+        for _ in 1 until .copies
         {
             advance(ref item, sequence.factor, sequence.term, type)
             if not fits32(cast #bit(s64, item.factor)) or not fits32(cast #bit(s64, item.term))

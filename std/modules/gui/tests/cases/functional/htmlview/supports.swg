@@ -31,7 +31,7 @@ using Core, Pixel
     var sheet: HtmlStyleSheet
     Swag.require(not sheet.supports("") and not sheet.supports("nonsense"))
     var nested: String
-    for 5000
+    for _ in 5000
     {
         nested += "("
     }

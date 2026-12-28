@@ -93,7 +93,7 @@ using Core, Pixel, Gui, Viewers
     defer discard catch File.delete(fileName)
 
     var source: String
-    for 70_000
+    for _ in 70_000
     {
         source += "A large source line keeps the virtual scrollbar stable between frames.\n"
     }
@@ -129,7 +129,7 @@ using Core, Pixel, Gui, Viewers
 
     let firstVirtualHeight = view.virtualHeight
     Swag.require(firstVirtualHeight > view.editor.paddedClientRect().height)
-    for 64
+    for _ in 64
     {
         view.loadNextChunk()
         Swag.require(view.virtualHeight >= firstVirtualHeight)
@@ -227,18 +227,18 @@ using Core, Pixel, Gui, Viewers
     let query  = "marker across boundary"
     let target = ViewerWindow.SearchChunkSize * 10 - 7
     var source: String
-    for target / 64
+    for _ in target / 64
     {
         source += "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n"
     }
 
-    for target - source.length
+    for _ in target - source.length
     {
         source += "x"
     }
 
     source += query
-    for 32_000
+    for _ in 32_000
     {
         source += "\nThe rest of the large document stays searchable."
     }

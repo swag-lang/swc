@@ -8,7 +8,7 @@ using Core, Viewers
     for fontTable in [false, true]
     {
         var source: String
-        for fontTable ? 1025 : 4097
+        for _ in fontTable ? 1025 : 4097
         {
             source += fontTable ? "{\\f0 Font;}" : ";"
         }

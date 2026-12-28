@@ -531,7 +531,7 @@ private func hashOf(program: *Program, type: TypeId)->u32
     let table = ref program.infos
     let plain = program.types.unnamed(program.types.withoutFlags(type, .Maybe))
     var hash  = checksumOf(fullTypeName(program, plain).toString())
-    while true
+    for
     {
         let known = table.hashes.tryFind(hash)
         if known == null
@@ -556,7 +556,7 @@ private func checksumOf(text: string)->u32
     for byte in text
     {
         result ^= byte
-        for 8
+        for _ in 8
         {
             result = (result >> 1) ^ (result & 1 != 0 ? 0xEDB8_8320_u32 : 0)
         }

@@ -55,7 +55,7 @@ func uastcPlacementPayload()->Array!{u8}
     var uastc: #returntype
     for mode in Uastc.ModeCount
     {
-        for 16
+        for _ in 16
         {
             uastc.add(randomUastcBlock(mode, ref state))
         }

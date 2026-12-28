@@ -27,7 +27,7 @@ func openHeadlessHtmlView(host: *Testing.HeadlessHost, source: string, width, he
 // Reads a document to its end and lets the worker complete a large one.
 func completeHtmlDocument(host: *Testing.HeadlessHost, view: *HtmlView)
 {
-    for 10_000
+    for _ in 10_000
     {
         if not view.isLoading() and not view.preparation
         {

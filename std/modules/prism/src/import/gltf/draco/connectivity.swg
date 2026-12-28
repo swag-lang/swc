@@ -216,7 +216,7 @@ impl Decoder
         }
 
         var lastSource = 0_u32
-        for splitCount
+        for _ in splitCount
         {
             var event: SplitEvent
             event.sourceSymbol = (try .reader.readVarint32()) + lastSource

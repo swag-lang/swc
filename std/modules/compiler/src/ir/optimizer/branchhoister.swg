@@ -216,7 +216,7 @@ private impl BranchHoister
         var at      = range.first
         var isClear = true
         var isEnd   = false
-        for MaxRead
+        for _ in MaxRead
         {
             // The new instructions of the block come before its last one.
             if not isEnd and at == range.first + range.count - 1

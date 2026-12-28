@@ -487,13 +487,13 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     Swag.require(world.changedSlots(cursor, ref slots) and slots.isEmpty())
 
     // The log keeps at least four changes per slot; past that, readers compare every slot.
-    for 1024
+    for _ in 1024
     {
         world.setTransform(added, Matrix4x4.createIdentity())
     }
 
     Swag.require(world.changedSlots(cursor, ref slots) and slots.count == 1024)
-    for 1
+    for _ in 1
     {
         world.setTransform(added, Matrix4x4.createIdentity())
     }

@@ -139,7 +139,7 @@ using Core
     Swag.require(Utf8.contains(cast([..] const u8, expected), "command error: syntax ., "), expected.toString())
     for workers in [2, 3, 8, 0]
     {
-        for 4
+        for _ in 4
         {
             let actual = work.run(Format.toString("syntax -d . -j %", workers))
             Swag.require(actual == expected, actual.toString())

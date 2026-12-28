@@ -97,7 +97,7 @@ impl Decoder
         }
 
         var pos = at + (.words[at] >> 16)
-        while true
+        for
         {
             let opcode = .words[pos] & 0xFFFF
             if opcode == cast(u32, SpvOp.LoopMerge)
@@ -316,7 +316,7 @@ impl Machine
     mtd compareProgress(mod: *const Module, a, b: *const Lane)->s32
     {
         var depth = 0_u32
-        while true
+        for
         {
             // A caller stands in its call, whose last word precedes the place it returns to.
             let p = depth < a.sp ? a.retPc[depth] - 1 : a.pc

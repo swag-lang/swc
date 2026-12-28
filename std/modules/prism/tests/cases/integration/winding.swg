@@ -16,7 +16,7 @@ using Core, Core.Math
     scene.images.add(Pixel.Image.create(1, 1, .RGBA8, texel))
     scene.materials[0] = lambertian({0.8, 0.6, 0.4})
     scene.materials[0].setTexture(.Normal, {texture: 0})
-    for 4
+    for _ in 4
     {
         scene.meshes[0].primitives[0].tangents.add({1, 0, 0, 1})
     }
@@ -51,7 +51,7 @@ using Core, Core.Math
         renderer.settings.visibilityBuffer     = culls
         renderer.settings.screenSpace.enabled  = culls
         expect renderer.upload(scene)
-        for 4
+        for _ in 4
         {
             device.waitForShaderCooks()
             device.publishCompletedPipelines()

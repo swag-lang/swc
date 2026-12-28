@@ -41,14 +41,14 @@ func buildCopies(seed: u64)->IrModule
         deref sum = b.op(.Add, .I64, b.op(.Mul, .I64, deref sum, b.integer(.I64, 31)), value)
     }
 
-    for 1 + dice.below(4)
+    for _ in 1 + dice.below(4)
     {
         let size    = 1_u64 + dice.below(cast(u32, LargestSize))
         let offset  = addConstant(ref module, size, dice.chance(50) ? 64 : 8)
         let isWhole = not dice.chance(10)
         let isRead  = dice.chance(10)
         var links: Array!{u64}
-        for dice.below(5)
+        for _ in dice.below(5)
         {
             // Bytes that are not zeros come in groups.
             let first = dice.below(cast(u32, size))
@@ -70,7 +70,7 @@ func buildCopies(seed: u64)->IrModule
             module.relocations.add(IrRelocation{offset + place, false, pointed + dice.below(cast(u32, PointedSize))})
         }
 
-        for 1 + dice.below(3)
+        for _ in 1 + dice.below(3)
         {
             let target = b.op(.SlotAddress, .I64, slot)
             b.emit({op: .MemCopy, dst: NoValue, a: target, b: b.op(.GlobalAddress, .I64, imm: ones), imm: LargestSize})

@@ -79,7 +79,7 @@ internal func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults
     defer discard catch File.delete(path)
     var source: String
     source += "needle\n"
-    for 100
+    for _ in 100
     {
         source += "A line between the two matches.\n"
     }
@@ -284,7 +284,7 @@ internal func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults
     defer discard catch File.delete(path)
     defer discard catch File.delete(replacement)
     var source: String
-    for 48
+    for _ in 48
     {
         source += "needle line\n"
     }
@@ -393,13 +393,13 @@ internal func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults
     let path = tempFilePath("scope-search-wide-context-", ".swg")
     defer discard catch File.delete(path)
     var source: String
-    for 80
+    for _ in 80
     {
         source += "🌊"
     }
 
     source += "LneedleR"
-    for 80
+    for _ in 80
     {
         source += "𐐷"
     }
@@ -540,7 +540,7 @@ internal func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults
 
         var cursor  = first.cursor
         var numbers = first.numbers
-        for 32 where numbers.count < offsets.count
+        for _ in 32 where numbers.count < offsets.count
         {
             let batch = expect Viewer.readLineNumbers(ref source, bytes.count, encoding, offsets.toSlice()[numbers.count to], cursor, 2 * Text.unitSize(encoding))
             Swag.require(batch.cursor.offset > cursor.offset and batch.cursor.offset - cursor.offset <= 2 * Text.unitSize(encoding))
@@ -616,7 +616,7 @@ internal func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults
     defer discard catch File.delete(replacement)
     const Far = 8 * ViewerSearchResults.LineReadBudget
     var file = expect File.open(path, .CreateNew, .Write, .Read)
-    for 512
+    for _ in 512
     {
         expect file.writeAll(cast([..] const u8, "Text for the UTF-8 probe.\n"))
     }

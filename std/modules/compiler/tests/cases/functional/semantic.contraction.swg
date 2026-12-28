@@ -20,7 +20,7 @@
         {
         var result: f64
         let n = -c
-        for 2 { result = a * b - n * 1.0 }
+        for _ in 2 { result = a * b - n * 1.0 }
         return result
         }
 
@@ -57,7 +57,7 @@
         func total(a, b, c: f64)->f64
         {
         var result = c
-        for 1 { result += a * b }
+        for _ in 1 { result += a * b }
         return result
         }
 
@@ -77,21 +77,21 @@
         func chained(a, b, c: f64)->f64
         {
         var result = c
-        for 1 { result = result * 1.0 + a * b }
+        for _ in 1 { result = result * 1.0 + a * b }
         return result
         }
 
         func apart(a, b, c: f64)->f64
         {
         var result = c
-        for 1 { result = result + a * b + c * 0.0 }
+        for _ in 1 { result = result + a * b + c * 0.0 }
         return result
         }
 
         func powers(a, b, c: f64)->f64
         {
         var result = a
-        for 1 { result = result * b + c }
+        for _ in 1 { result = result * b + c }
         return result
         }
 
@@ -163,7 +163,7 @@
         func total(a, b, c: Lanes)->Lanes
         {
         var result = c
-        for 1 { result += a * b }
+        for _ in 1 { result += a * b }
         return result
         }
 

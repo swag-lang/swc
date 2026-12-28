@@ -135,7 +135,7 @@ private impl AmfReader
             discard try .take(try .readCount())     // A long string and XML.
 
         case ArrayMarker:
-            for try .readCount()
+            for _ in try .readCount()
             {
                 try .skipValue(depth + 1)
             }
@@ -154,7 +154,7 @@ private impl AmfReader
             fail InvalidFormatError{"FLV key picture list is no array"}
         }
 
-        for try .readCount()
+        for _ in try .readCount()
         {
             if try .readMarker() != NumberMarker
             {
@@ -185,7 +185,7 @@ func readKeyframes(bytes: [..] const u8)->Array!{Keyframe} fail
         return result
     }
 
-    while true
+    for
     {
         let name = try reader.nextProperty()
         if not name.count
@@ -207,7 +207,7 @@ func readKeyframes(bytes: [..] const u8)->Array!{Keyframe} fail
     }
 
     var times, positions: Array!{f64}
-    while true
+    for
     {
         let name = try reader.nextProperty()
         if not name.count

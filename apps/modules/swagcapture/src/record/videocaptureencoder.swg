@@ -45,7 +45,7 @@ impl VideoCaptureEncoder
         where .recording keeps picture
         where picture keeps me
     {
-        while true
+        for
         {
             scope
             {
@@ -82,7 +82,7 @@ impl VideoCaptureEncoder
         var frame: VideoCaptureFrame
         catch
         {
-            while true
+            for
             {
                 var received = false
                 scope
@@ -151,7 +151,7 @@ impl VideoCaptureEncoder
             return
         }
 
-        while true
+        for
         {
             scope
             {

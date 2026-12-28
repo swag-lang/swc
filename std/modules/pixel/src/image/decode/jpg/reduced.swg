@@ -102,7 +102,7 @@ private func writeReduced422Row!{Factor: u32}(samples, output: [*] u8, row, widt
     const SourceBytesPerGroup = 128 / Factor
     var source      = samples
     var destination = output
-    for width / 8
+    for _ in width / 8
     {
         writeReduced422Group!{Factor}(source, row, destination)
         source      += SourceBytesPerGroup
@@ -155,7 +155,7 @@ impl Decoder
         }
 
         var y = 0
-        for .maxMcusPerCol
+        for _ in .maxMcusPerCol
         {
             try .decodeNextRow!{Factor}()
             let rows = Math.min(image.height - y, mcuHeight)

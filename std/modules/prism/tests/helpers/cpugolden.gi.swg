@@ -52,7 +52,7 @@ func renderGi(gpu: Prism.IDevice, name: string, size: u32, settings: Prism.Rende
 
     let target = try gpu.createTarget({width: size, height: size})
     defer gpu.destroyTarget(target)
-    for frameCount
+    for _ in frameCount
     {
         try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }

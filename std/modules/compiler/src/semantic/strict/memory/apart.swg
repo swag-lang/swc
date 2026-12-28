@@ -197,7 +197,7 @@ impl MemoryChecker
     {
         const MaxDepth = 8
         var at = .graph.find(place.region)
-        for MaxDepth
+        for _ in MaxDepth
         {
             let item = ref .graph.regions[at]
             if item.flags != .Zero or item.isLost or item.isMixed or item.isLoose
@@ -226,7 +226,7 @@ impl MemoryChecker
         var at    = .graph.find(place.region)
         var first = place.first
         var size  = place.size
-        for MaxDepth
+        for _ in MaxDepth
         {
             if at == goal
             {
@@ -547,7 +547,7 @@ impl MemoryChecker
         }
 
         at = region
-        for MaxDepth
+        for _ in MaxDepth
         {
             if not .hasOnePlace(at)
             {

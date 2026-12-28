@@ -151,7 +151,7 @@ using Swag
             input.add(cast(u8, ((i * 19 + distance) & 0xFF)))
         }
 
-        for 300
+        for _ in 300
         {
             for i in distance
             {
@@ -185,7 +185,7 @@ func nextSeed(seed: *u32)->u32
     var seed = 0x12345678_u32
     var payload: Array!{u8}
     payload.reserve(Block * Copies)
-    for Block
+    for _ in Block
     {
         payload.add(cast #bit (u8, nextSeed(ref seed)))
     }
@@ -278,7 +278,7 @@ func roundTrip(input: [..] const u8, level: Compress.Deflate.CompressionLevel)
             buffer.add(cast #bit (u8, (i * 13)))
         }
 
-        for 512
+        for _ in 512
         {
             buffer.add(buffer[buffer.count - distance])
         }
@@ -295,7 +295,7 @@ func roundTrip(input: [..] const u8, level: Compress.Deflate.CompressionLevel)
 {
     var noisy: Array!{u8}
     var seed = 0x2545F491_u32
-    for 40000
+    for _ in 40000
     {
         seed ^= seed << #wrap 13
         seed ^= seed >> 17
@@ -307,7 +307,7 @@ func roundTrip(input: [..] const u8, level: Compress.Deflate.CompressionLevel)
     roundTrip(noisy.toSlice(), .Default)
 
     var flat: Array!{u8}
-    for 40000
+    for _ in 40000
     {
         flat.add(0xA5)
     }

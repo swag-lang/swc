@@ -109,7 +109,7 @@ using Core
         const LitHeight = ScreenScene.Height
         for level in 4_u32
         {
-            for (LitWidth >> level) * (LitHeight >> level)
+            for _ in (LitWidth >> level) * (LitHeight >> level)
             {
                 lit.add([random.nextF32(), random.nextF32() < 0.02 ? 80.0_f32 : random.nextF32(), random.nextF32(), random.nextF32() < 0.1 ? 1.0_f32 : 0])
             }

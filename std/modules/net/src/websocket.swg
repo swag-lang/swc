@@ -382,7 +382,7 @@ impl WebSocket
         payload.add(cast([..] const u8, reason))
 
         try .sendFrame(.Close, payload.toSlice())
-        while true
+        for
         {
             let frame = try .receiveFrame()
             if frame.opcode == .Close

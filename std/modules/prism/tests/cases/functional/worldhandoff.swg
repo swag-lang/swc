@@ -516,7 +516,7 @@ func changeWorld(thread: *const Threading.Thread)
             run.source.setTransform(run.handles[index], Matrix4x4.createTranslation({x, cast(f32, index), 0}))
         }
 
-        for 4
+        for _ in 4
         {
             state = state * #wrap 1664525 + #wrap 1013904223
             let index = BandSlots + (state >> 8) % (cast(u32, run.handles.count) - BandSlots)
@@ -560,7 +560,7 @@ func changeWorld(thread: *const Threading.Thread)
     var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     expect renderer.upload(ref scene)
     var applied, held: u64
-    for Runs
+    for _ in Runs
     {
         var run = Memory.new!{HandoffRun}()
         defer Memory.delete(run)
@@ -576,7 +576,7 @@ func changeWorld(thread: *const Threading.Thread)
         expect thread.init(ref changeWorld, run)
         expect thread.start()
         var seen = 0_f32
-        while true
+        for
         {
             let finished = Swag.atomicLoad(ref run.done) != 0
             let count    = run.handoff.receive(ref mirror)

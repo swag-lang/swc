@@ -655,8 +655,11 @@ propose language declarations where they can express facts that the compiler can
   add their foreign binding to the same list.
 - Implemented: anonymous struct types start with `struct`. The parser supplies the missing keyword
   as an edit and the formatter applies it. Brace initializers use `{ ... }`.
-- Next: choose the canonical spelling for equivalent loop forms and require an explicit return type
-  on public expression-bodied functions.
+- Implemented: write `for { ... }` for unconditional iteration. The parser reports `while true` and
+  parenthesized spellings of that literal condition, with a source edit for the formatter.
+- Implemented: write `for binding in expression` for iteration and use `_` to discard the binding.
+  The formatter adds `_ in` to old headers. The C-style form can specify its own step and condition.
+- Next: require an explicit return type on public expression-bodied functions.
 - Done when: the listed pairs have one accepted form.
 
 ### language.design.098 — `fail` after a function type binds to the inner type

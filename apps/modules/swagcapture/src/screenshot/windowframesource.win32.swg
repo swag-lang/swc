@@ -246,7 +246,7 @@ impl WindowFrameSource
     mtd grab(target: *Image, width, height: s32)->bool fail
     {
         let start = Time.monotonicMicroseconds()
-        while true
+        for
         {
             let ready = try .readPicture(target, width, height)
             if .queued < .staging.count

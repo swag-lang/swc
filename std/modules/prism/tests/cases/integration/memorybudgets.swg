@@ -162,7 +162,7 @@ func budgetedCube()->Prism.Scene
     var camera: Prism.OrbitCamera
     camera.fit(scene.bounds())
     view.setScene(#move scene)
-    for 3
+    for _ in 3
     {
         discard expect view.render(camera, 64, 48, {0, 0, 0, 1})
     }

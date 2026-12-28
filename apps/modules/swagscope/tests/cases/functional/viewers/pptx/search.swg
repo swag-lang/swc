@@ -217,7 +217,7 @@ private struct HeldReader
 {
     let file = longDeck()
     defer discard catch File.delete(file)
-    for 8
+    for _ in 8
     {
         var host: Testing.HeadlessHost
         let window = framedViewerWindow(ref host, file, false)

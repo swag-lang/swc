@@ -244,7 +244,7 @@ internal impl ParameterMarkers
 
         if .isEmpty()
         {
-            for components
+            for _ in components
             {
                 .componentCodings.add("")
                 .componentQuantities.add("")

@@ -59,7 +59,7 @@ func blockKtx2(redOnly, topDown: bool)->Array!{u8}
     let block: [8] u8 = redOnly ? [255, 0, 0, 0, 0, 0, 0, 0] : [0, 0xF8, 0x1F, 0, 0x55, 0x55, 0, 0]
     for level in reversed(MipCount)
     {
-        for sizes[level] / block.count
+        for _ in sizes[level] / block.count
         {
             file.add(block)
         }

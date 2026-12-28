@@ -166,7 +166,7 @@ func requireRun(work: *DriverWorkspace, command, expected: string, isKept: bool,
 {
     var work: DriverWorkspace
     var long = String.from("const Long = \"")
-    for 70000
+    for _ in 70000
     {
         long.append('x'_u8)
     }
@@ -233,7 +233,7 @@ func requireRun(work: *DriverWorkspace, command, expected: string, isKept: bool,
         Swag.require(Utf8.contains(cast([..] const u8, expected), place.toString()), expected.toString())
     }
 
-    for 5
+    for _ in 5
     {
         let result = work.run("-j 4 a.swgs")
         Swag.require(result == expected, result.toString())

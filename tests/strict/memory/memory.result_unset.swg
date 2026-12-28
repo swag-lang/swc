@@ -109,7 +109,7 @@ func givenAgainInLoop(s: *Pair)->Shown fail
     where ends s
 {
     var result: #returntype
-    for 2
+    for _ in 2
     {
         try fill(ref s.first, ref s.second)
         result.view = s.second.toSlice()

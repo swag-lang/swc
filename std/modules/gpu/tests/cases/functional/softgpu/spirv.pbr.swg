@@ -73,7 +73,7 @@ func bindPbr(binds: *TestBindings)
     let runs = 2000_u32
     var watch: Time.Stopwatch
     watch.start()
-    for runs
+    for _ in runs
     {
         module.runFragmentQuad(entry, itf, ref quad)
     }

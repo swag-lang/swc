@@ -826,7 +826,7 @@ an index that it cannot tell from the one of another partition.
     scope
     {
         var group: Swag.TaskGroup
-        for lanes.count()
+        for _ in lanes.count()
         {
             let lane = lanes.take()
             group.spawn(func|lane|() { lane[0] = cast(u32, lane.count) })

@@ -254,15 +254,14 @@ func compareCulling(gpu: Prism.IDevice, screenSpace: bool, visibility = false)
     compareCulling(device, true)
 }
 
-// A newly visible slot is drawn during the flat pass and after the rebuilt hierarchy is published.
-#[Swag.TestTag("integration.renderer.vulkan")]
-#test
+// An arriving slot is drawn alongside slots from the old hierarchy. Moving a slot of the old
+// tree into view invalidates that prefix, and every visible slot survives the replacement.
+func compareGrowingTree(gpu: Prism.IDevice, occlusion: bool)
 {
-    let device = openTestDevice()
-    defer closeTestDevice(device)
-    let gpu: Prism.IDevice = device
     var scene    = cullingScene()
-    var renderer = cullingRenderer(device, ref scene, false, true)
+    var renderer = cullingRenderer(gpu, ref scene, false, true)
+    renderer.settings.gpuOcclusion = occlusion
+    renderer.settings.samples = 1
     let target   = expect gpu.createTarget({width: 32, height: 32})
     defer gpu.destroyTarget(target)
     let camera   = Prism.OrbitCamera{distance: 8, sceneRadius: 30}
@@ -271,7 +270,9 @@ func compareCulling(gpu: Prism.IDevice, screenSpace: bool, visibility = false)
     var world: Prism.RenderWorld
     world.extract(ref scene)
     let offscreen = Matrix4x4.createTranslation({5000, 0, 0})
-    for Prism.DrawTable.BackgroundTreeSlots
+    let established = world.add(0, Matrix4x4.createTranslation({1.5, 0, 0}))
+    let moved = world.add(0, offscreen)
+    for _ in Prism.DrawTable.BackgroundTreeSlots
     {
         discard world.add(0, offscreen)
     }
@@ -280,20 +281,59 @@ func compareCulling(gpu: Prism.IDevice, screenSpace: bool, visibility = false)
     (unwrap renderer.drawTable().treeBuild).work.wait()
     expect renderer.render(ref world, camera, target, clear)
     Swag.require(renderer.drawTable().hasHierarchy())
-    Swag.require(gpuCulled(device, ref renderer).isEmpty())
+    let previous = gpuCulled(gpu, ref renderer)
+    let oldDraw  = Prism.DrawItem{instance: established.slot, primitive: 0}.id()
+    Swag.require(previous.count == 1 and previous[0] == oldDraw)
 
-    let arrival = world.add(0, Matrix4x4.createTranslation({0, 0, 0}))
-    let wanted  = Prism.DrawItem{instance: arrival.slot, primitive: 0}.id()
+    let prefix   = world.slotCount()
+    let arrival  = world.add(0, Matrix4x4.createIdentity())
+    let newDraw  = Prism.DrawItem{instance: arrival.slot, primitive: 0}.id()
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(renderer.drawTable().hasHierarchy() and renderer.gpuCulling.pass.firstFlat == prefix)
+    Swag.require(renderer.gpuCulling.instanceSecond == occlusion)
+    if occlusion
+    {
+        Swag.require(renderer.gpuCulling.secondPass.firstFlat == prefix)
+    }
+
+    let partial = gpuCulled(gpu, ref renderer)
+    Swag.require(partial.count == 2 and partial[0] == oldDraw and partial[1] == newDraw)
+
+    // Grow the slot history past its old boundary while the tree still covers the same prefix.
+    (unwrap renderer.drawTable().treeBuild).work.wait()
+    for _ in Prism.DrawTable.DenseCullChanges
+    {
+        discard world.add(0, offscreen)
+    }
+
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(renderer.drawTable().hasHierarchy() and renderer.gpuCulling.pass.firstFlat == prefix)
+    Swag.require(renderer.gpuCulling.pass.constants.history == 0)
+    let grown = gpuCulled(gpu, ref renderer)
+    Swag.require(Slice.equals(grown.toSlice(), partial.toSlice()))
+
+    // Once a slot of the old tree moves into view it needs the complete flat pass.
+    world.setTransform(moved, Matrix4x4.createTranslation({-1.5, 0, 0}))
     expect renderer.render(ref world, camera, target, clear)
     Swag.require(not renderer.drawTable().hasHierarchy())
-    let flat = gpuCulled(device, ref renderer)
-    Swag.require(flat.count == 1 and flat[0] == wanted)
+    let movedDraw = Prism.DrawItem{instance: moved.slot, primitive: 0}.id()
+    let flat = gpuCulled(gpu, ref renderer)
+    Swag.require(flat.count == 3 and flat[0] == oldDraw and flat[1] == movedDraw and flat[2] == newDraw)
 
     (unwrap renderer.drawTable().treeBuild).work.wait()
     expect renderer.render(ref world, camera, target, clear)
-    Swag.require(renderer.drawTable().hasHierarchy())
-    let hierarchical = gpuCulled(device, ref renderer)
-    Swag.require(hierarchical.count == 1 and hierarchical[0] == wanted)
+    Swag.require(renderer.drawTable().hasHierarchy() and renderer.drawTable().firstFlatSlot() == world.slotCount())
+    let hierarchical = gpuCulled(gpu, ref renderer)
+    Swag.require(Slice.equals(hierarchical.toSlice(), flat.toSlice()))
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    compareGrowingTree(device, false)
+    compareGrowingTree(device, true)
 }
 
 // Growing the device tables preserves the unchanged prefix and uploads a changed old
@@ -310,13 +350,13 @@ func compareCulling(gpu: Prism.IDevice, screenSpace: bool, visibility = false)
     var world: Prism.RenderWorld
     world.extract(ref scene)
     let original = Matrix4x4.createTranslation({5000, 0, 0})
-    for 34000
+    for _ in 34000
     {
         discard world.add(0, original)
     }
 
     let moved = world.add(0, original)
-    for 1999
+    for _ in 1999
     {
         discard world.add(0, original)
     }
@@ -325,7 +365,7 @@ func compareCulling(gpu: Prism.IDevice, screenSpace: bool, visibility = false)
     let drawBuffer = table.buffer.buffer
     let cullBuffer = table.cullBuffer.buffer
     world.setTransform(moved, Matrix4x4.createTranslation({1, 2, 3}))
-    for 10000
+    for _ in 10000
     {
         discard world.add(1, Matrix4x4.createTranslation({0, 10, 0}))
     }

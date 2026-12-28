@@ -51,7 +51,7 @@ func accumulate(v: s32)->s32
     }
 
     var last = 0
-    for 3
+    for _ in 3
     {
         last = looped()
     }

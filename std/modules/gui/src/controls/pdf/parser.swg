@@ -383,7 +383,7 @@ impl PdfParser
         defer Crypto.secureClear(digest)
         if revision >= 3
         {
-            for 50
+            for _ in 50
             {
                 digest = Hash.Md5.compute(Swag.makeSlice(ref digest[0], keyLength))
             }
@@ -785,7 +785,7 @@ impl PdfParser
                     if c >= '0' and c <= '7'
                     {
                         var value = cast(u32, (c - '0'))
-                        for 2 where .pos < .bytes.count and .bytes[.pos] >= '0' and .bytes[.pos] <= '7'
+                        for _ in 2 where .pos < .bytes.count and .bytes[.pos] >= '0' and .bytes[.pos] <= '7'
                         {
                             value = value * 8 + .bytes[.pos] - '0'
                             .pos  += 1
@@ -1219,7 +1219,7 @@ impl PdfParser
         }
 
         var visited: Array!{u64}
-        for 64
+        for _ in 64
         {
             if Swag.isCancelled() or next >= .bytes.count
             {
@@ -1534,7 +1534,7 @@ impl PdfParser
                 for k in 3
                 {
                     var value = 0_u64
-                    for widths[k]
+                    for _ in widths[k]
                     {
                         value  = (value << 8) | cast(u64, data[cursor])
                         cursor += 1
@@ -1681,7 +1681,7 @@ impl PdfParser
             var embedded = PdfParser{bytes: decoded.toSlice()}
             var numbers: Array!{u32}
             var offsets: Array!{u64}
-            for cast(u64, count)
+            for _ in cast(u64, count)
             {
                 var number = 0_u64
                 var offset = 0_u64
@@ -1808,7 +1808,7 @@ impl PdfParser
         where ends .nodes
     {
         var result = nodeId
-        for 32
+        for _ in 32
         {
             if result >= .nodes.count or .nodes[result].kind != .Reference
             {
@@ -2001,7 +2001,7 @@ impl PdfParser
         result.first = cast(u64, first)
 
         var header = PdfParser{bytes: result.data.toSlice()}
-        for cast(u64, count)
+        for _ in cast(u64, count)
         {
             var objectNumber = 0_u64
             var objectOffset = 0_u64

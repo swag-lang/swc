@@ -67,7 +67,7 @@ impl MemoryChecker
                         {
                             let count = .events.count
                             .addEnd(store.at, ender, ref place, [{region: region, size: program.types.sizeOf(type), type: type}], false)
-                            for .events.count - count
+                            for _ in .events.count - count
                             {
                                 .laterObjects.add(region)
                             }

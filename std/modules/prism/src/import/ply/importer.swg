@@ -199,7 +199,7 @@ private impl Builder
     mtd readMaterials(element: *const Element) fail
     {
         var values: [RoleCount] f64
-        for element.count
+        for _ in element.count
         {
             try .readScalars(element, ref values)
             var material = Material{metallic: 0}
@@ -262,7 +262,7 @@ private impl Builder
             return
         }
 
-        for element.count
+        for _ in element.count
         {
             for property in element.properties
             {
@@ -525,7 +525,7 @@ private impl Builder
         }
 
         .corners.clear()
-        for count
+        for _ in count
         {
             let vertex = try .cursor.readInteger(property.type)
             if vertex < 0 or cast(u64, vertex) >= .sourceCount
@@ -545,7 +545,7 @@ private impl Builder
             fail limitError("PLY face exceeds the limit of % corners", MaxFaceCorners)
         }
 
-        for count / 2
+        for _ in count / 2
         {
             let u = try .cursor.readScalar(property.type)
             let v = try .cursor.readScalar(property.type)
@@ -562,7 +562,7 @@ private impl Builder
         let count  = try .cursor.readCount(property.countType)
         var previous: [2] u32
         var length = 0_u64
-        for count
+        for _ in count
         {
             let vertex = try .cursor.readInteger(property.type)
             if vertex == -1 or (property.type == .U32 and vertex == Swag.U32.Max)
@@ -682,7 +682,7 @@ private impl Builder
         }
 
         var copy = vertex
-        for MaxCopiesCompared
+        for _ in MaxCopiesCompared
         {
             if .holdsCorner(copy, corner)
             {

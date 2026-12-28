@@ -50,7 +50,7 @@ private const TellBoundaries: [8] u32 = #run
     {
         var normalized = cast(u32, initial)
         var fraction   = 0_u32
-        for 3
+        for _ in 3
         {
             normalized = (normalized * normalized) >> 15
             let next = normalized >> 16
@@ -198,7 +198,7 @@ internal impl RangeDecoder
         let frequencyScale = lowerBound >> bits
         var index          = 0_u32
         var upperBound     = lowerBound
-        while true
+        for
         {
             upperBound = lowerBound
             lowerBound = frequencyScale * cast(u32, icdf[index])
@@ -276,7 +276,7 @@ internal impl RangeDecoder
             }
             else
             {
-                while true
+                for
                 {
                     window        |= .readByteFromEnd() << cast(u32, availableBits)
                     availableBits += cast(s32, SymBits)

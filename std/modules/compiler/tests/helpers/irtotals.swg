@@ -204,7 +204,7 @@ private impl IrTotalWriter
     // Returns something the iteration computed, or a fixed number, as an integer of type `type`.
     mtd integer(type: IrType)->u32
     {
-        for 4
+        for _ in 4
         {
             let value = .dice.pick(.values.toSlice())
             let from  = .builder.function().values[value]
@@ -419,7 +419,7 @@ private impl IrTotalWriter
             b.begin(next)
         }
 
-        for .dice.below(3)
+        for _ in .dice.below(3)
         {
             .addStep()
         }
@@ -446,7 +446,7 @@ private impl IrTotalWriter
         // The totals start from anything.
         let b = ref .builder
         var totals: Array!{Total}
-        for 1 + .dice.below(3)
+        for _ in 1 + .dice.below(3)
         {
             var total: Total
             total.isSearch = .dice.chance(30)
@@ -490,7 +490,7 @@ private impl IrTotalWriter
             .values.add(given)
         }
 
-        for 1 + .dice.below(5)
+        for _ in 1 + .dice.below(5)
         {
             .addStep()
         }

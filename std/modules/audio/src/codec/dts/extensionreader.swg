@@ -129,7 +129,7 @@ private func buildChecksumTable()->[256] u16
     for index in 256
     {
         var value = cast(u16, index << 8)
-        for 8
+        for _ in 8
         {
             value = (value & 0x8000) != 0 ? (value << 1) ^ Polynomial : value << 1
         }

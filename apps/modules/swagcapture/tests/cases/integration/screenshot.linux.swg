@@ -180,7 +180,7 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
 #test
 {
     let before = openCaptureDescriptorCount()
-    for 3
+    for _ in 3
     {
         scope
         {
@@ -263,7 +263,7 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     f.main.captureOptions.delay              = 0
 
     f.main.monitors.clear()
-    for 4
+    for _ in 4
     {
         testAddMonitorAt(f.main, {0, 0, 8, 8})
     }
@@ -342,7 +342,7 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     let surface = expect g_App.createSurface(100, 100, 1100, 700, surfaceId: "capture-linux-app-journey")
     let main    = MainWnd.create(surface.wnd)
     surface.show()
-    for 12
+    for _ in 12
     {
         g_App.runFrame()
     }
@@ -375,7 +375,7 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     Swag.require(File.exists(path))
 
     var presented = false
-    for 40
+    for _ in 40
     {
         g_App.runFrame()
         if expect Gui.Testing.verifyNativePresentation(surface)
@@ -426,7 +426,7 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     Swag.require(area.sourceWindowTitle == "Capture GUI fixture")
     Swag.require(area.backImg.pixelColor(4, 5).argb == Argb.Red)
     var areaPresented = false
-    for 40
+    for _ in 40
     {
         g_App.runFrame()
         if expect Gui.Testing.verifyNativePresentation(surface)
@@ -464,7 +464,7 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     main.sendCommandEvent(ActionCapture.Area)
     g_App.sigFrame.clear()
     Swag.require(cancelled and main.editWnd.getCapture() == area)
-    for 8
+    for _ in 8
     {
         g_App.runFrame()
     }

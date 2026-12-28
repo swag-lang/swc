@@ -236,7 +236,7 @@ private func halfVerticalRows(dst: [*] u8, dstStride: u64, src: [*] const u8, sr
         var h3 = Simd.widenHigh(b3)
         var h4 = Simd.widenHigh(b4)
         line += 5 * srcStride
-        for cast(u64, height)
+        for _ in cast(u64, height)
         {
             let b5   = Simd.load(line)
             let l5   = Simd.widenLow(b5)
@@ -272,7 +272,7 @@ private func halfVerticalRows(dst: [*] u8, dstStride: u64, src: [*] const u8, sr
     var r3 = Simd.widenLow(Simd.load(line + 3 * srcStride))
     var r4 = Simd.widenLow(Simd.load(line + 4 * srcStride))
     line += 5 * srcStride
-    for cast(u64, height)
+    for _ in cast(u64, height)
     {
         let r5   = Simd.widenLow(Simd.load(line))
         let sum  = tap6Half16(r2 + r3, r1 + r4, r0 + r5)
@@ -417,7 +417,7 @@ private func halfCenterStrip(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride
 
     let bias = Simd.splat(CenterBias)
     var out  = dst
-    for cast(u64, height)
+    for _ in cast(u64, height)
     {
         let s5     = centerSums8(line)
         let half   = tap6Center16(s2 + s3, s1 + s4, s0 + s5 + bias)
@@ -453,7 +453,7 @@ func averagePlanes(dst: [*] u8, dstStride: u64, a: [*] u8, aStride: u64, b: [*] 
     switch width
     {
     case 16:
-        for cast(u64, height)
+        for _ in cast(u64, height)
         {
             let va = Simd.load(pa)
             let vb = Simd.load(pb)
@@ -464,7 +464,7 @@ func averagePlanes(dst: [*] u8, dstStride: u64, a: [*] u8, aStride: u64, b: [*] 
         }
 
     case 8:
-        for cast(u64, height)
+        for _ in cast(u64, height)
         {
             let a0 = cast([*] const u64, pa)[0]
             let b0 = cast([*] const u64, pb)[0]
@@ -477,7 +477,7 @@ func averagePlanes(dst: [*] u8, dstStride: u64, a: [*] u8, aStride: u64, b: [*] 
         }
 
     case 4:
-        for cast(u64, height)
+        for _ in cast(u64, height)
         {
             let a0 = cast([*] const u32, pa)[0]
             let b0 = cast([*] const u32, pb)[0]
@@ -490,7 +490,7 @@ func averagePlanes(dst: [*] u8, dstStride: u64, a: [*] u8, aStride: u64, b: [*] 
         }
 
     default:
-        for cast(u64, height)
+        for _ in cast(u64, height)
         {
             for column in cast(u64, width)
             {
@@ -647,7 +647,7 @@ func copyPlane(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, 
     switch width
     {
     case 16:
-        for cast(u64, height)
+        for _ in cast(u64, height)
         {
             Simd.store(d, Simd.load(s))
             d += dstStride
@@ -655,7 +655,7 @@ func copyPlane(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, 
         }
 
     case 8:
-        for cast(u64, height)
+        for _ in cast(u64, height)
         {
             cast([*] u64, d)[0] = cast([*] const u64, s)[0]
             d += dstStride
@@ -663,7 +663,7 @@ func copyPlane(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, 
         }
 
     case 4:
-        for cast(u64, height)
+        for _ in cast(u64, height)
         {
             cast([*] u32, d)[0] = cast([*] const u32, s)[0]
             d += dstStride
@@ -671,7 +671,7 @@ func copyPlane(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, 
         }
 
     default:
-        for cast(u64, height)
+        for _ in cast(u64, height)
         {
             for column in cast(u64, width)
             {
@@ -750,7 +750,7 @@ func mcChromaPair(dstB, dstR: [*] u8, dstStride: u64, reference: *Frame, x, y, f
             var inR       = srcR
             var outB      = dstB
             var outR      = dstR
-            for cast(u64, height)
+            for _ in cast(u64, height)
             {
                 cast([*] u64, outB)[0] = cast([*] const u64, inB)[0]
                 cast([*] u64, outR)[0] = cast([*] const u64, inR)[0]
@@ -770,7 +770,7 @@ func mcChromaPair(dstB, dstR: [*] u8, dstStride: u64, reference: *Frame, x, y, f
             var inR       = srcR
             var outB      = dstB
             var outR      = dstR
-            for cast(u64, height)
+            for _ in cast(u64, height)
             {
                 cast([*] u32, outB)[0] = cast([*] const u32, inB)[0]
                 cast([*] u32, outR)[0] = cast([*] const u32, inR)[0]
@@ -790,7 +790,7 @@ func mcChromaPair(dstB, dstR: [*] u8, dstStride: u64, reference: *Frame, x, y, f
             var inR       = srcR
             var outB      = dstB
             var outR      = dstR
-            for cast(u64, height)
+            for _ in cast(u64, height)
             {
                 cast([*] u16, outB)[0] = cast([*] const u16, inB)[0]
                 cast([*] u16, outR)[0] = cast([*] const u16, inR)[0]
@@ -836,7 +836,7 @@ private func interpolateChroma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
         if width == 8 or width == 4
         {
             let weights = chromaWeights(wl, wr)
-            for cast(u64, height)
+            for _ in cast(u64, height)
             {
                 storeChromaBlend(out, width, chromaPairs(Simd.load(line), Simd.load(line + 1), weights))
                 out  += dstStride
@@ -846,7 +846,7 @@ private func interpolateChroma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
             return
         }
 
-        for cast(u64, height)
+        for _ in cast(u64, height)
         {
             for column in cast(u64, width)
             {
@@ -870,7 +870,7 @@ private func interpolateChroma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
             // so it is loaded once.
             let weights = chromaWeights(wt, wb)
             var upper   = Simd.load(line)
-            for cast(u64, height)
+            for _ in cast(u64, height)
             {
                 line += srcStride
                 let lower = Simd.load(line)
@@ -882,7 +882,7 @@ private func interpolateChroma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
             return
         }
 
-        for cast(u64, height)
+        for _ in cast(u64, height)
         {
             for column in cast(u64, width)
             {
@@ -909,7 +909,7 @@ private func interpolateChroma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
         let topWeights    = chromaWeights(wlt, wrt)
         let bottomWeights = chromaWeights(wlb, wrb)
         var upper         = Simd.interleaveLow(Simd.load(line), Simd.load(line + 1))
-        for cast(u64, height)
+        for _ in cast(u64, height)
         {
             line += srcStride
             let lower = Simd.interleaveLow(Simd.load(line), Simd.load(line + 1))
@@ -921,7 +921,7 @@ private func interpolateChroma(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
         return
     }
 
-    for cast(u64, height)
+    for _ in cast(u64, height)
     {
         let below = line + srcStride
         for column in cast(u64, width)
@@ -945,7 +945,7 @@ private func interpolateChroma2(dst: [*] u8, dstStride: u64, src: [*] u8, srcStr
     if fracY == 0
     {
         let weights = chromaWeights((8 - fracX) * 8, fracX * 8)
-        for cast(u64, height)
+        for _ in cast(u64, height)
         {
             storeChromaBlend2(out, chromaPairs(Simd.load(line), Simd.load(line + 1), weights))
             out  += dstStride
@@ -959,7 +959,7 @@ private func interpolateChroma2(dst: [*] u8, dstStride: u64, src: [*] u8, srcStr
     {
         let weights = chromaWeights((8 - fracY) * 8, fracY * 8)
         var upper   = Simd.load(line)
-        for cast(u64, height)
+        for _ in cast(u64, height)
         {
             line += srcStride
             let lower = Simd.load(line)
@@ -974,7 +974,7 @@ private func interpolateChroma2(dst: [*] u8, dstStride: u64, src: [*] u8, srcStr
     let topWeights    = chromaWeights((8 - fracX) * (8 - fracY), fracX * (8 - fracY))
     let bottomWeights = chromaWeights((8 - fracX) * fracY, fracX * fracY)
     var upper         = Simd.interleaveLow(Simd.load(line), Simd.load(line + 1))
-    for cast(u64, height)
+    for _ in cast(u64, height)
     {
         line += srcStride
         let lower = Simd.interleaveLow(Simd.load(line), Simd.load(line + 1))
@@ -1049,7 +1049,7 @@ func weightUni(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, 
         let offsets  = Simd.splat(cast(s16, offset))
         var out      = dst
         var line     = src
-        for height
+        for _ in height
         {
             let pixels = Simd.load(line)
             let low    = ((cast #bit(Simd.S16x8, Simd.widenLow(pixels)) * weights + bias) >> shift) + offsets
@@ -1083,7 +1083,7 @@ func weightUni(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, 
     let rounding = logDenom > 0 ? 1_s32 << cast(u32, (logDenom - 1)) : 0_s32
     var out      = dst
     var line     = src
-    for cast(u64, height)
+    for _ in cast(u64, height)
     {
         for column in cast(u64, width)
         {
@@ -1149,7 +1149,7 @@ func weightBi(dst: [*] u8, dstStride: u64, src0, src1: [*] u8, srcStride: u64, w
             var out   = dst
             var line0 = src0
             var line1 = src1
-            for cast(u64, height)
+            for _ in cast(u64, height)
             {
                 storeWeightedRow(out, width, weightBiRow8(Simd.load(line0), Simd.load(line1), logDenom, weight0, weight1, offset0, offset1))
                 out   += dstStride
@@ -1163,7 +1163,7 @@ func weightBi(dst: [*] u8, dstStride: u64, src0, src1: [*] u8, srcStride: u64, w
         var out   = dst
         var line0 = src0
         var line1 = src1
-        for cast(u64, height)
+        for _ in cast(u64, height)
         {
             storeWeightedRow(out, width, weightBiRow(Simd.load(line0), Simd.load(line1), logDenom, weight0, weight1, offset0, offset1))
             out   += dstStride
@@ -1179,7 +1179,7 @@ func weightBi(dst: [*] u8, dstStride: u64, src0, src1: [*] u8, srcStride: u64, w
     var out      = dst
     var line0    = src0
     var line1    = src1
-    for cast(u64, height)
+    for _ in cast(u64, height)
     {
         for column in cast(u64, width)
         {

@@ -105,7 +105,7 @@ func analyzeForecast(initialSecrets: [..] const u32)->MarketForecast
     secret = nextSecret(secret)
     Swag.require(secret == 15_887_950_u32)
 
-    for 9
+    for _ in 9
     {
         secret = nextSecret(secret)
     }

@@ -797,7 +797,7 @@ impl Styles
         var masterName: String
         var master:     Master
         var masterAt  = Swag.U64.Max
-        while true
+        for
         {
             let at = scan.offset
             if not scan.next(ref token)

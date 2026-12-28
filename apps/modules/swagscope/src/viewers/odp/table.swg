@@ -215,7 +215,7 @@ impl DrawTable
         var rowLook:  String
         var cell:     DrawCell
         var cellLook: String
-        while true
+        for
         {
             let at = scan.offset
             if not scan.next(ref token)
@@ -241,7 +241,7 @@ impl DrawTable
                 else if token.isElement("table-column")
                 {
                     let width = styles.typography.lookup(token.attribute("style-name") orelse "", .Column).columnWidth * 4 / 3
-                    for try repeats(ref token, "number-columns-repeated", DrawColumnLimit)
+                    for _ in try repeats(ref token, "number-columns-repeated", DrawColumnLimit)
                     {
                         grid.widths.add(width)
                         grid.looks.add(String.from(token.attribute("default-cell-style-name") orelse ""))

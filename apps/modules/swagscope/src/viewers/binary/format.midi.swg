@@ -347,7 +347,7 @@ private func midiNumber(image: *BinaryImage, at, end: u64)->MidiNumber
     var result: #returntype
     result.next = at
 
-    for 4
+    for _ in 4
     {
         if result.next >= end
         {

@@ -228,7 +228,7 @@ impl Decoder
             if component and not frame.chromaWidth
             {
                 // Opacity uses luma alone.
-                for width * height
+                for _ in width * height
                 {
                     reader.skip(codedBits)
                 }
@@ -1110,21 +1110,21 @@ impl Decoder
             line[0] = value
 
         case 2:
-            for 2
+            for _ in 2
             {
                 cast([*] u16, line)[0] = cast #wrap(u16, pattern)
                 line += stride
             }
 
         case 4:
-            for 4
+            for _ in 4
             {
                 cast([*] u32, line)[0] = cast #wrap(u32, pattern)
                 line += stride
             }
 
         default:
-            for blocks
+            for _ in blocks
             {
                 for word in cast(u64, blocks >> 3)
                 {

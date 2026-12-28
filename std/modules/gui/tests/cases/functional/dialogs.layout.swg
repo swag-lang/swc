@@ -252,7 +252,7 @@ using Swag, Core, Pixel
 
     // A list long enough to have no end of its own.
     var long: String
-    for 400
+    for _ in 400
     {
         long += "extension, "
     }

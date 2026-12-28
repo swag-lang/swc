@@ -17,7 +17,7 @@ func addComparisons(module: *IrModule, dice: *IrDice, count: u32)
     b.copy(sum, b.integer(.I64, 7))
     b.copy(index, b.integer(.I64, 0))
     var blocks: Array!{u32}
-    for count + 1
+    for _ in count + 1
     {
         blocks.add(b.addBlock())
     }

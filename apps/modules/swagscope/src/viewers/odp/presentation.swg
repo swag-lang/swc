@@ -1482,7 +1482,7 @@ private impl Reader
         var shapeDepth       = Swag.U64.Max
         var masterPageNumber = false
         var notesAt          = Swag.U64.Max
-        while true
+        for
         {
             let at = scan.offset
             if not scan.next(ref token)

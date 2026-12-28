@@ -5034,8 +5034,52 @@ private impl SyntaxParser
     {
         let token = .consume()
         let test  = .parseTest()
+        if not test.isBinding and .kind == .SymLeftCurly
+        {
+            .reportUnconditionalWhile(token, test.node)
+        }
+
         let inner = .parseControlBlock()
         return test.isBinding ? .tree.addWide(.WhileVarDecl, token, 0, 0, test.node, test.constraint, inner) : .add(.WhileStmt, token, test.node, inner)
+    }
+
+    // Replaces a literal true condition with the unconditional form, preserving comments.
+    mtd reportUnconditionalWhile(token: TokenId, condition: NodeId)
+    {
+        var value = condition
+        while value != 0 and .tree.nodes[value].kind == .ParenExpr
+        {
+            value = .tree.slot(value, cast(u32, Slot.ParenExpr.Value))
+        }
+
+        if value == 0 or .tree.nodes[value].kind != .BoolLiteral or .kindAt(.tree.nodes[value].token) != .KwdTrue
+        {
+            return
+        }
+
+        .error(.ParserErrUnconditionalWhile, token)
+        if .silenced
+        {
+            return
+        }
+
+        let edits = ref .diagnostics.items.backPtr().edits
+        var start = .removeTokenWithBlanks(token)
+        var next  = start.start + start.length
+        for at in token + 1 until .index
+        {
+            let removed = .removeTokenWithBlanks(at)
+            if next == removed.start
+            {
+                next += removed.length
+            }
+
+            edits.add(removed)
+        }
+
+        let after = .source.text()[next]
+        start.text = after == '\n' or after == '\r' ? "for" : "for "
+        edits.add(start)
     }
 
     // Reads what an `if` or a `while` tests: a condition, or the declaration of a name.
@@ -5123,9 +5167,12 @@ private impl SyntaxParser
         else if .kind == .KwdUnnamed and (next == .KwdIn or next == .SymComma)
         {
             discard .consume()
-            flags    = NodeFlag.LoopIndexOnly
-            elements = true
-            .scratch.add(NoToken)
+            if next == .SymComma
+            {
+                flags    = NodeFlag.LoopIndexOnly
+                elements = true
+                .scratch.add(NoToken)
+            }
         }
         else if .kind == .Identifier and (next == .KwdIn or next == .SymComma)
         {
@@ -5155,12 +5202,26 @@ private impl SyntaxParser
             discard .expectToken(.KwdIn, .ParserErrExpectedTokenBefore)
         }
 
+        let first       = .index
+        let diagnostics = .diagnostics.items.count
         .checkRangeStart()
         let header = .headerDepth
         .headerDepth = .depth
         let what       = .parseRange()
         let constraint = .accept(.KwdWhere) ? .parseExpression() : 0_u32
         .headerDepth = header
+
+        if not named and what != 0 and .kind == .SymLeftCurly and .diagnostics.items.count == diagnostics
+        {
+            .error(.ParserErrForMissingBinding, first)
+            if not .silenced
+            {
+                let previous = first - 1
+                let glued = .items[first].start == .items[previous].start + .tokens.lengthOf(previous)
+                .diagnostics.edit(0, glued ? " _ in " : "_ in ")
+            }
+        }
+
         return .tree.addWide(elements ? AstKind.ForeachStmt : AstKind.ForStmt, token, flags, modifiers, names, what, constraint, .parseControlBlock())
     }
 

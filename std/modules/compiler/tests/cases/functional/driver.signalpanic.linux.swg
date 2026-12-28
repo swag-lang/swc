@@ -63,7 +63,7 @@ private func countOf(text: *const String, part: string)->u32
 {
     var result = 0_u32
     var rest   = cast([..] const u8, deref text)
-    while true
+    for
     {
         let place = Utf8.indexOf(rest, part)
         if place == Swag.U64.Max
@@ -149,7 +149,7 @@ private func countOf(text: *const String, part: string)->u32
         #main
         {
         handle()
-        for 3
+        for _ in 3
         {
         let caught = Swag.catchPanic(func() { fault() })
         Swag.print(caught.raised, " ", caught.message(), "\\n")

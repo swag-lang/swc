@@ -53,7 +53,7 @@ private func htmlDeclaredEncoding(probe: string)->struct { encoding: Text.Encodi
 {
     var result: #returntype
     var scan = 0_u64
-    while true
+    for
     {
         let found = Utf8.indexOf(probe, "charset", scan, .Latin1NoCase)
         if found == Swag.U64.Max
@@ -914,7 +914,7 @@ internal impl HtmlView
             else
             {
                 .scroll.updateFlags(remove: .DisableHorizontal | .HideBars)
-                for 2
+                for _ in 2
                 {
                     let display = .viewportSize()
                     let scale   = Math.min(display.x / layoutViewport.x, display.y / layoutViewport.y) * cast(f32, .fixedViewportZoom) / 100
@@ -2496,7 +2496,7 @@ internal impl HtmlView
     {
         Swag.assert(.embedded)
         var height = Math.max(.layout.documentHeight, 1)
-        for 2
+        for _ in 2
         {
             .resize(width, height)
             .applyLayout()

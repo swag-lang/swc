@@ -12,7 +12,7 @@ using Core, Core.Math
         scene.materials.add(TracedMaterial{emission: {1, 1, 1}})
         scene.materials.add(TracedMaterial{emission: {1, 0, 0}})
         let area = 16.0 / cast(f32, parts)
-        for parts
+        for _ in parts
         {
             scene.lights.add(EmissiveTriangle{material: 0, area: area})
             scene.lightShares.add(Vector3{area, area, area})
@@ -203,7 +203,7 @@ using Core, Core.Math
     func stream(random: *Random.Generator, candidates: u32)->Reservoir
     {
         var result: Reservoir
-        for candidates
+        for _ in candidates
         {
             let x = random.nextF64()
             update(ref result, x, target(x), 1, target(x), random.nextF64())
@@ -214,7 +214,7 @@ using Core, Core.Math
 
     let trials = 200000
     var single, merged: f64
-    for trials
+    for _ in trials
     {
         let a = stream(ref random, 4)
         single += f(a.chosen) * weightOf(a)

@@ -193,7 +193,7 @@ func assertInformationParity(name: string)
         Swag.require(sheet.surfaceRect() == bounds)
         sheet.selectPage(1)
         Swag.require(sheet.surfaceRect() == bounds)
-        for 40
+        for _ in 40
         {
             sheet.addText("A paragraph that makes the information scroll.")
         }

@@ -148,10 +148,10 @@ private func captureXlsxFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.F
     var worksheet: StrConv.StringBuilder
     worksheet.appendString("<worksheet><sheetData>")
     let cell = "<c t=\"inlineStr\"><is><t>Demographic estimates by region, subregion and country. Annual projections by variant and year. Source: Population Division.</t></is></c>"
-    for 11_000
+    for _ in 11_000
     {
         worksheet.appendString("<row>")
-        for 10
+        for _ in 10
         {
             worksheet.appendString(cell)
         }

@@ -35,7 +35,7 @@ func putNumber(value: u32)
     var digits: [10] u8
     var n = 0
     var v = value
-    while true
+    for
     {
         digits[n] = cast(u8, '0' + v % 10)
         n         += 1
@@ -57,7 +57,7 @@ func putWord()
 {
     let n = 3 + next() % 9
     putByte('"')
-    for n
+    for _ in n
     {
         if next() % 40 == 0
         {
@@ -141,7 +141,7 @@ func expectWord(s: string)->bool
 func readText()->bool
 {
     g_At += 1
-    while true
+    for
     {
         var c = take()
         if c == '"'
@@ -243,7 +243,7 @@ func readObject(depth: s32)->bool
         return true
     }
 
-    while true
+    for
     {
         skipBlanks()
         if g_Doc[g_At] != '"' or not readText()
@@ -283,7 +283,7 @@ func readArray(depth: s32)->bool
         return true
     }
 
-    while true
+    for
     {
         if not readValue(depth + 1)
         {
@@ -350,7 +350,7 @@ func readValue(depth: s32)->bool
 {
     writeDoc()
     var ok = 1
-    for 8
+    for _ in 8
     {
         g_At = 0
         ok   &= readValue(0) ? 1 : 0

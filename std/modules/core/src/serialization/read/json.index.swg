@@ -101,7 +101,7 @@ public impl Json
         }
 
         var ordinal: u64
-        while true
+        for
         {
             var child: JsonNode = {parent: parent, ordinal: ordinal}
             if object

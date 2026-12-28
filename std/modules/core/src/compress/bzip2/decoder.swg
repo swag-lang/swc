@@ -147,7 +147,7 @@ private func makeCrcTable()->[256] u32
     for index in 256
     {
         var value = cast(u32, index) << 24
-        for 8
+        for _ in 8
         {
             value = (value & 0x8000_0000) != 0 ? (value << 1) ^ 0x04C1_1DB7 : value << 1
         }
@@ -315,7 +315,7 @@ private impl Block
         for selector in .selectors
         {
             let table = ref .tables[selector]
-            for GroupSize
+            for _ in GroupSize
             {
                 let symbol = try table.decode(reader)
                 if symbol <= RunB
@@ -339,7 +339,7 @@ private impl Block
 
                     let byte = recent[0]
                     .counts[byte] += run
-                    for run
+                    for _ in run
                     {
                         .entries[length] = byte
                         length += 1
@@ -397,7 +397,7 @@ private impl Block
         var previous = 0x100_u32
         var repeat   = 0_u32
         var position = .length ? .entries[start] >> 8 : 0
-        for .length
+        for _ in .length
         {
             let entry = .entries[position]
             let byte  = entry & 0xFF
@@ -409,7 +409,7 @@ private impl Block
                     fail OverflowError{}
                 }
 
-                for byte
+                for _ in byte
                 {
                     result.add(cast(u8, previous))
                     crc = (crc << 8) ^ CrcTable[(crc >> 24) ^ previous]
@@ -464,7 +464,7 @@ public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fa
         reader.at      += 4
         streams        += 1
         block.capacity = level * 100000
-        while true
+        for
         {
             let high = try reader.read(24)
             let low  = try reader.read(24)

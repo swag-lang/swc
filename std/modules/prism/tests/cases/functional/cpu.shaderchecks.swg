@@ -107,7 +107,7 @@ func everyEffect()->Prism.RenderSettings
     batchWriter.box(Bounds{min: {-0.3, -0.3, -0.3}, max: {0.3, 0.3, 0.3}}, {1, 0.4, 0.1, 1}, .Solid)
 
     // Enough blocks for the overlay to cull them on the device.
-    for 16
+    for _ in 16
     {
         discard overlay.addBatch(ref batchFrame)
     }
@@ -166,7 +166,7 @@ func everyEffect()->Prism.RenderSettings
     {
         settings.resolution.upscaling = upscaling
         rig.renderer.settings         = settings
-        for 3
+        for _ in 3
         {
             discard expect rig.frame(ref world, orbit(ref scene, 40, 20), CheckedSize, CheckedSize)
         }

@@ -314,7 +314,7 @@ func requireNear(actual, expected: Vector4)
     let copy      = expect gpu.createComputePipeline({shaders: {compute: CopyCompute, name: "test.CopyCompute"}, pushConstantBytes: pushBytes})
 
     var stale = 0
-    for 8
+    for _ in 8
     {
         var commands: CommandList
         for value in 1_u32 to 2

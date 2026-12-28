@@ -12,7 +12,7 @@ func writeDigits(value: u64, base: u32, buffer: [*] u8)->u32
 {
     var rest = value
     var at   = 64_u32
-    for 65
+    for _ in 65
     {
         buffer[at] = Digits[rest % base]
         at         -= 1
@@ -30,7 +30,7 @@ func referenceWriteDigits(value: u64, base: u32, buffer: [*] u8)->u32
 {
     var rest = value
     var at   = 64_u32
-    for 65
+    for _ in 65
     {
         buffer[at] = Digits[rest % base]
         at         -= 1
@@ -56,7 +56,7 @@ func writeFieldDigits(value: u64, format: DigitFormat, buffer: [*] u8)->u32
 {
     var rest = value
     var at   = 64_u32
-    for 65
+    for _ in 65
     {
         let c = Digits[rest % format.base]
         buffer[at] = c
@@ -75,7 +75,7 @@ func referenceWriteFieldDigits(value: u64, format: DigitFormat, buffer: [*] u8)-
 {
     var rest = value
     var at   = 64_u32
-    for 65
+    for _ in 65
     {
         let c = Digits[rest % format.base]
         buffer[at] = c

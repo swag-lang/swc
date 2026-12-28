@@ -297,7 +297,7 @@ impl ReleaseFollower
         reset(ref .doneAt, count, 0_u32)
         reset(ref .movedAt, count, 0_u32)
         .found.resize(count)
-        for MaxTurns
+        for _ in MaxTurns
         {
             var isDone = true
             for function, i in .judged

@@ -158,14 +158,14 @@ struct FogRun
         trial.addTexture(ScreenScene.Width, ScreenScene.Height, .R32Float, scene.depth.toSlice())
         trial.addTexture(Columns, Rows, .R32Float, depths.toSlice())
         var atlas: Array!{f32}
-        for 64 * 64
+        for _ in 64 * 64
         {
             atlas.add(random.nextF32(0.6, 1))
         }
 
         trial.addTexture(64, 64, .R32Float, atlas.toSlice())
         var pool: Array!{f32}
-        for LightPages.PoolTexels * LightPages.PoolTexels
+        for _ in LightPages.PoolTexels * LightPages.PoolTexels
         {
             pool.add(random.nextF32(0.3, 0.8))
         }
@@ -284,7 +284,7 @@ struct FogRun
         let views:  [1] Shading.ScreenView = [scene.view]
         var random: Random.Generator
         var cells:  Array!{Shading.F32x4}
-        for Cells
+        for _ in Cells
         {
             cells.add([random.nextF32(0, 0.004), random.nextF32(0, 0.002), random.nextF32(0, 0.003), random.nextF32(0.3, 1)])
         }

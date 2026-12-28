@@ -108,7 +108,7 @@ func failDeep() fail
 
     let baseline = allocator.stats().countAlloc
     var copied: maybe string
-    for 32
+    for _ in 32
     {
         copied = Errors.mkString("dynamic error message")
     }
@@ -175,7 +175,7 @@ func consumeThreadMessages(_: *const Threading.Thread)
 {
     let pending = Errors.mkString("an unraised thread message is reclaimed on exit")
     var valid   = true
-    for 32
+    for _ in 32
     {
         var errorOutcome: Swag.Error
         catch failCopiedMessage("a handled thread message") into errorOutcome

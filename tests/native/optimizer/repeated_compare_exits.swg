@@ -10,7 +10,7 @@ func stepInward(first, last: s64)->Cursors
 {
     var lo = first
     var hi = last
-    while true
+    for
     {
         if lo <= hi
         {

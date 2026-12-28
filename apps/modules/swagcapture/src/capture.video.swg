@@ -30,7 +30,7 @@ internal func exportOriginalVideo(source: string, path: string, progress: maybe 
         setVideoExportProgress(progress, .Copying, 0, total)
     }
 
-    while true
+    for
     {
         if Swag.isCancelled()
         {

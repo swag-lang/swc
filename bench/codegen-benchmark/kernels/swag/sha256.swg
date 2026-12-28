@@ -74,7 +74,7 @@ func block(p: [*] const u8)
         g_Data[i] = cast(u8, s >> 24)
     }
 
-    for 64
+    for _ in 64
     {
         for i in N / 64
         {

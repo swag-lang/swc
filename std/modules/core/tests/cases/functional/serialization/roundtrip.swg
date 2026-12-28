@@ -385,7 +385,7 @@ struct RoundTripF32Fields
         {
             var input: Array!{u8}
             input.add(cast([..] const u8, prefix))
-            for AsciiCount
+            for _ in AsciiCount
             {
                 input.add('a'_u8)
             }

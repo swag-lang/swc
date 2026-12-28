@@ -241,7 +241,7 @@ private func skipMixingMetadata(reader: *BitReader, bsi: Eac3Bsi)
 
     // pgmscl, pgmscl2, extpgmscl
     let scales = bsi.acmod ? 2 : 3
-    for scales
+    for _ in scales
     {
         if reader.readBit()
         {
@@ -259,7 +259,7 @@ private func skipMixingMetadata(reader: *BitReader, bsi: Eac3Bsi)
     if bsi.acmod < 2
     {
         // panmean and paninfo of each program
-        for 2 - bsi.acmod
+        for _ in 2 - bsi.acmod
         {
             if reader.readBit()
             {
@@ -270,7 +270,7 @@ private func skipMixingMetadata(reader: *BitReader, bsi: Eac3Bsi)
 
     if reader.readBit()
     {
-        for bsi.blocks
+        for _ in bsi.blocks
         {
             if bsi.blocks == 1 or reader.readBit()
             {
@@ -380,7 +380,7 @@ private func parseEac3Frame(reader: *BitReader, bsi: *const Eac3Bsi)->Eac3Frame 
         let converterStrategies = bsi.blocks == 6 or reader.readBit() != 0
         if converterStrategies
         {
-            for bsi.nfchans
+            for _ in bsi.nfchans
             {
                 discard reader.read(5)
             }
@@ -400,7 +400,7 @@ private func parseEac3Frame(reader: *BitReader, bsi: *const Eac3Bsi)->Eac3Frame 
 
     if transients
     {
-        for bsi.nfchans
+        for _ in bsi.nfchans
         {
             if reader.readBit()
             {

@@ -67,7 +67,7 @@ internal func removeUnusedFunctions(module: *IrModule, names: *ModuleNames, kept
         }
     }
 
-    while true
+    for
     {
         if hasLinks
         {

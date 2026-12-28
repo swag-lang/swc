@@ -86,7 +86,7 @@ declaration, and reading it is an error.
     Swag.require(second == 2)
 
     // A counting loop that does not read its index simply has no name.
-    for 3
+    for _ in 3
     {
         total += 1
     }

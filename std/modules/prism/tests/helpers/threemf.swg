@@ -61,7 +61,7 @@ impl TestPackage
         addU16(ref .directory, 20)
         .addCommonFields(ref .directory, flags, method, crc, .isZip64 ? Swag.U32.Max : cast(u32, packed.count), .isZip64 ? Swag.U32.Max : size, name)
         addU16(ref .directory, .isZip64 ? 28 : 0)
-        for 5
+        for _ in 5
         {
             addU16(ref .directory, 0)
         }

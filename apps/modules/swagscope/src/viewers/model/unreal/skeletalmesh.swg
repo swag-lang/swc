@@ -43,7 +43,7 @@ func readSkeletalMesh(package: *const Package, object: ObjectExport)->ImportedMe
     try reader.skip(56)     // Imported bounds in double precision.
     var result = ImportedMesh{geometry: .ReferencePose}
     result.mesh.name = String.from(package.name(object.nameIndex))
-    for (try reader.count(4096))
+    for _ in (try reader.count(4096))
     {
         var material = StaticMaterialSlot{reference: try reader.number!{s32}()}
         material.name = try package.readNumberedName(ref reader)
@@ -71,7 +71,7 @@ func readSkeletalMesh(package: *const Package, object: ObjectExport)->ImportedMe
     try readSkeletalStripFlags(ref reader)
     var sections: Array!{SkeletalSection}
     var vertices = 0_u32
-    for (try reader.count(MaximumSkeletalSections))
+    for _ in (try reader.count(MaximumSkeletalSections))
     {
         try checkCancellation()
         var section = try readSkeletalSection(ref reader, MaximumMeshElements - vertices)
@@ -80,7 +80,7 @@ func readSkeletalMesh(package: *const Package, object: ObjectExport)->ImportedMe
     }
 
     // User-section overrides are followed by the editor index array for the whole LOD.
-    for (try reader.count(MaximumSkeletalSections))
+    for _ in (try reader.count(MaximumSkeletalSections))
     {
         try reader.skip(4)     // Section index.
         let flags = try reader.number!{u16}()
@@ -100,7 +100,7 @@ func readSkeletalMesh(package: *const Package, object: ObjectExport)->ImportedMe
         }
 
         var data = Archive{bytes: buffer, offset: cast(u64, section.firstIndex) * 4}
-        for section.indexCount
+        for _ in section.indexCount
         {
             let index = try data.number!{u32}()
             if index < section.firstVertex or index - section.firstVertex >= section.mesh.positions.count
@@ -226,14 +226,14 @@ private func readSkeletalSection(reader: *Archive, maximumVertices: u32)->Skelet
     }
 
     discard try reader.count(12)      // Maximum influences.
-    for (try reader.count(32))
+    for _ in (try reader.count(32))
     {
         let cloth = try reader.count(MaximumMeshElements)
         try reader.skip(cast(u64, cloth) * 64)
     }
 
     try reader.skip(22)     // Cloth asset index and reference.
-    for (try reader.count(MaximumMeshElements))
+    for _ in (try reader.count(MaximumMeshElements))
     {
         try reader.skip(4)
         let overlapping = try reader.count(MaximumMeshElements)

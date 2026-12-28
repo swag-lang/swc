@@ -17,7 +17,7 @@ func openLog(host: *Testing.HeadlessHost, fileName: string)->*PlainText.Panel
 func completeLogIndex(host: *Testing.HeadlessHost, view: *PlainText.Panel)
 {
     let log = ref view.logNavigation
-    for 64 where log.load.isPending()
+    for _ in 64 where log.load.isPending()
     {
         log.load.task.wait()
         host.pump()
@@ -25,7 +25,7 @@ func completeLogIndex(host: *Testing.HeadlessHost, view: *PlainText.Panel)
 
     Swag.require(not log.load.isPending())
     discard host.render(ref host.surfaceWnd)
-    for 8 where log.events!.load.isPending()
+    for _ in 8 where log.events!.load.isPending()
     {
         log.events.load.task.wait()
         host.pump()
@@ -126,7 +126,7 @@ func cellText(list: *ListCtrl, row, column: u32)->String
     const Record = "2024-05-01 10:00:00,000 INFO an ordinary record that fills the slices of a large log\n"
     var source: String
     source.reserve(80 * 1024 * 85 + 200)
-    for 80 * 1024
+    for _ in 80 * 1024
     {
         source += Record
     }

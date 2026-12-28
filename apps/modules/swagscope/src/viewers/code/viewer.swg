@@ -1068,7 +1068,7 @@ impl Panel
     {
         let text = .residentText.toString()
         var scan = 0_u64
-        for line
+        for _ in line
         {
             let feed = Utf8.indexOf(text, '\n'_rune, scan)
             if feed == Swag.U64.Max

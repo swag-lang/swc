@@ -382,14 +382,14 @@ impl Document
             {
             case 0x4110:
                 mesh.positions.clear()
-                for try data.readCount(12)
+                for _ in try data.readCount(12)
                 {
                     mesh.positions.add(try data.readVector())
                 }
 
             case 0x4140:
                 mesh.texCoords.clear()
-                for try data.readCount(8)
+                for _ in try data.readCount(8)
                 {
                     let u = try data.readF32()
                     mesh.texCoords.add({u, try data.readF32()})
@@ -432,9 +432,9 @@ impl Document
         mesh.groups.clear()
         mesh.masks.clear()
         let count = try body.readCount(8)
-        for count
+        for _ in count
         {
-            for 3
+            for _ in 3
             {
                 mesh.corners.add(try body.readU16())
             }
@@ -452,7 +452,7 @@ impl Document
             case 0x4130:
                 var group: FaceGroup
                 group.material = try data.readText()
-                for try data.readCount(2)
+                for _ in try data.readCount(2)
                 {
                     let face = try data.readU16()
                     if face >= count
@@ -468,7 +468,7 @@ impl Document
             case 0x4150:
                 if data.left() >= count * 4
                 {
-                    for count
+                    for _ in count
                     {
                         mesh.masks.add(try data.readU32())
                     }
@@ -651,7 +651,7 @@ impl Document
         discard try body.readU32()
         let count = try body.readU32()
         result.repeats = (flags & 3) >= 2
-        for count
+        for _ in count
         {
             deref total += 1
             if deref total > MaxKeys

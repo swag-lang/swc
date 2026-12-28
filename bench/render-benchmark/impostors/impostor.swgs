@@ -95,7 +95,7 @@ func compare(device: IDevice, source, output: string, mesh: u32) fail
         {
             let replacement: [1] u64 = [id]
             var complete = false
-            for 6
+            for _ in 6
             {
                 complete = stream.advanceDetail(previous, replacement, true, FramePacing.FrameSeconds, 0.05, .Strict)
                 Swag.require(world.instanceCount() > 0, "the angular transition hid both views")
@@ -277,7 +277,7 @@ func runSweep(device: IDevice, source, pack: string, mesh: u32) fail
             try stream.prefetch(id, Swag.makeSlice(ref placements[id], 1))
         }
 
-        for 120
+        for _ in 120
         {
             if stream.isReady(0) and stream.isReady(1)
             {
@@ -347,7 +347,7 @@ func runSweep(device: IDevice, source, pack: string, mesh: u32) fail
         Swag.require(overlapFrames == expectedOverlap, "the angular sweep did not follow its selected policy")
 
         // Complete the query slots that reported after the frame was submitted.
-        for 3
+        for _ in 3
         {
             try renderer.render(ref world, cameras[Frames - 1], target, Vector4.Zero)
             discard try Prism.readTarget(device, target)
@@ -439,7 +439,7 @@ func runGrid(device: IDevice, first, second, output: string, side: u32) fail
         }
 
         Swag.require(world.instanceCount() == side * side)
-        for 4
+        for _ in 4
         {
             try renderer.render(ref world, shot, target, Vector4{0.12, 0.18, 0.23, 1})
         }

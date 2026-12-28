@@ -101,7 +101,7 @@ func dispatch(key: u64, width: u16, tag: s8)->u64
 #test
 {
     var hash: u64 = 14695981039346656037
-    for 64
+    for _ in 64
     {
         let result = dispatch(next(), cast #wrap (u16, next()), cast #wrap (s8, next()))
         hash = (hash ^ result) * #wrap 1099511628211

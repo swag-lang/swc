@@ -430,7 +430,7 @@ impl Container
         }
 
         var source = try .boxSource(box, version == 0 ? 6 : 8)
-        for count
+        for _ in count
         {
             let entry = try Mp4.readBox(ref source, box.end)
             if entry.kind == ItemEntryId
@@ -475,7 +475,7 @@ impl Container
             fail UnsupportedFormatError{"HEIF exceeds the image item limit"}
         }
 
-        for count
+        for _ in count
         {
             let item = try .ensureItem(try readItemId(ref stream, version == 2))
             if item.hasLocation
@@ -494,7 +494,7 @@ impl Container
                 fail UnsupportedFormatError{"HEIF exceeds the item extent limit"}
             }
 
-            for extentCount
+            for _ in extentCount
             {
                 discard try readSized(ref stream, indexSize)
                 let offset = try readSized(ref stream, offsetSize)
@@ -540,7 +540,7 @@ impl Container
             if reference.kind == DerivedImageId
             {
                 let item = try .ensureItem(from)
-                for count
+                for _ in count
                 {
                     item.sources.add(try readItemId(ref entries, version != 0))
                 }
@@ -555,7 +555,7 @@ impl Container
                 case ThumbnailId:     list = ref .thumbnails
                 }
 
-                for count
+                for _ in count
                 {
                     list.add(ItemReference{from, try readItemId(ref entries, version != 0)})
                 }
@@ -615,7 +615,7 @@ impl Container
         }
 
         let wide = (header & 1) != 0
-        for count
+        for _ in count
         {
             let item = try .ensureItem(try readItemId(ref stream, version != 0))
             let associationCount = try stream.readNative!{u8}()
@@ -624,7 +624,7 @@ impl Container
                 fail UnsupportedFormatError{"HEIF exceeds the per-image property limit"}
             }
 
-            for associationCount
+            for _ in associationCount
             {
                 if wide
                 {
@@ -715,7 +715,7 @@ private func readItemId(stream: *ByteStream, wide: bool)->u32 fail
 func readSized(stream: *ByteStream, size: u32)->u64 fail
 {
     var value = 0_u64
-    for size
+    for _ in size
     {
         value = (value << 8) | cast(u64, try stream.readNative!{u8}())
     }

@@ -46,7 +46,7 @@ using Swag
     const InvalidHandleError = 6_u32
     let baseline      = allocator.stats().countAlloc
     var messagesValid = true
-    for 32
+    for _ in 32
     {
         var errorOutcome: Swag.Error
         catch failWinError(InvalidHandleError) into errorOutcome

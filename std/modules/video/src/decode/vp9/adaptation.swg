@@ -21,7 +21,7 @@ const FractionTree:      [3, 2] s8  = [[-1, 1], [-2, 2], [-3, -4]]
 func readTree(reader: *RangeReader, tree: [*] const s8, probabilities: [*] const u8)->u32 fail
 {
     var node = 0_u32
-    while true
+    for
     {
         let entry = tree[2 * node + cast(u32, try reader.read(probabilities[node]))]
         if entry < 0

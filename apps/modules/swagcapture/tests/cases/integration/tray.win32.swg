@@ -131,7 +131,7 @@ using Core, Gui, Pixel
     openHome(.Right, 1)
     let menu = unwrap main.residentPanel
     Swag.require(menu.placement == .AtPointer)
-    for 16
+    for _ in 16
     {
         journey.app.runFrame()
         Swag.require(main.residentPanel == menu, "the desktop tray menu must stay open")
@@ -163,7 +163,7 @@ using Core, Gui, Pixel
     openHome(.Left, 2)
     let home = main.residentPanel
     Swag.require(home.placement == .AtPointer)
-    for 16
+    for _ in 16
     {
         journey.app.runFrame()
         Swag.require(main.residentPanel != null, "the desktop tray hub must stay open")

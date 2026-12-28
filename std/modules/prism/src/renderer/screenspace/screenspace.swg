@@ -1062,7 +1062,7 @@ impl ScreenSpaceLighting
         }
 
         var level = 0_u32
-        while true
+        for
         {
             let size      = layout.levelSize(level)
             let levels    = Math.min(layout.levels - level, 4)

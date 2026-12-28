@@ -44,7 +44,7 @@ using Core, Core.Math
     worker.start(ref backend)
     defer worker.close()
     let renderer: IRenderer = ref worker
-    for 3
+    for _ in 3
     {
         var errorOutcome: Swag.Error
         discard catch renderer.createContext(32, 32) into errorOutcome

@@ -45,7 +45,7 @@ func renderTraced(gpu: Prism.IDevice, scene: *const Prism.Scene, settings: Prism
     camera.sceneRadius = 8
     let target = try gpu.createTarget({width: TracedSize, height: TracedSize})
     defer gpu.destroyTarget(target)
-    for 4
+    for _ in 4
     {
         try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }

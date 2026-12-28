@@ -2476,7 +2476,7 @@ impl HtmlLayout
         // or until no float narrows the flow any more, where overflow is the only option left.
         var y = .clearY(flowY, style.clearLeft, style.clearRight)
         var x = contentX
-        while true
+        for
         {
             let band = .floatBandRange(contentX, contentWidth, y, y + Math.max(bandHeight, 1))
             if bandWidth <= band.right - band.left + 0.5 or (band.left <= contentX and band.right >= contentX + contentWidth)
@@ -4015,7 +4015,7 @@ private impl HtmlLayout
         let parsed = catch StrConv.toU64(.document.attribute(node, "span")) orelse 1_u64
         let span   = Math.min(Math.max(parsed, 1), count - hints.count)
         let hint   = Math.isFinite(width.value) ? width : HtmlLength{}
-        for span
+        for _ in span
         {
             hints.add(hint)
         }

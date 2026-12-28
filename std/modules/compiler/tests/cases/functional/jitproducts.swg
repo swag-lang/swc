@@ -39,7 +39,7 @@ func addProducts(module: *IrModule, dice: *IrDice)->u32
     b.copy(base, b.op(.Add, .I64, slot, b.integer(.I64, 16)))
     b.jump(head)
     b.begin(head)
-    for 2 + dice.below(5)
+    for _ in 2 + dice.below(5)
     {
         let factor = dice.pick(Factors)
         switch dice.below(5)

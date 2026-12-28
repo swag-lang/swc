@@ -138,7 +138,7 @@ func expandUncompressedPayload(result: *Array!{u8}, input: [..] const u8, origin
     var nextOffset = 0_u64
     var inflater: Compress.Inflate
     var zlib:     Compress.ZLib
-    for units
+    for _ in units
     {
         try checkDecodeCancellation()
         var bytes = input

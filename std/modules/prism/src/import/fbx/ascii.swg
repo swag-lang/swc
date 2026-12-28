@@ -180,7 +180,7 @@ private impl AsciiReader
         }
 
         var previous = Missing
-        while true
+        for
         {
             .skip(lines: true)
             if .offset == .bytes.count

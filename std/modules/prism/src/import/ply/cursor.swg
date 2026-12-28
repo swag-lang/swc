@@ -199,7 +199,7 @@ impl Cursor
             return
         }
 
-        for values
+        for _ in values
         {
             discard try .readWord()
         }

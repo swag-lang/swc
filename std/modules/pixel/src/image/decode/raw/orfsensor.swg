@@ -265,7 +265,7 @@ private func decodeOlympusSensor(bytes: [..] const u8, options: DecodeOptions)->
     for n in 0_u32 until 13
     {
         let i = 12 - n
-        for 2048_u32 >> i
+        for _ in 2048_u32 >> i
         {
             entry        += 1
             table[entry] = cast(u16, ((i + 1) << 8) | i)

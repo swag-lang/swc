@@ -105,7 +105,7 @@ impl StyleSheet
     mtd const heading(id: u32)->u32
     {
         var current = id
-        for 16
+        for _ in 16
         {
             let found = .entries.tryFind(current)
             if not found

@@ -122,7 +122,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     defer discard catch File.delete(fileName)
 
     var source: String
-    for 256
+    for _ in 256
     {
         source += "A repeated paragraph keeps the thumbnail input much larger than its preview budget.\n"
     }

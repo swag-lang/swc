@@ -5,7 +5,7 @@ func plain(value: s32)->s32 => value
 #[Swag.Macro]
 func repeat(count: s32, stmt: #code)
 {
-    for count
+    for _ in count
     {
         #inject(stmt)
     }

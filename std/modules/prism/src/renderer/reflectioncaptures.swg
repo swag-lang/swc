@@ -10,6 +10,15 @@ struct ReflectionCaptureTable
     bytes:  u64
 }
 
+// CPU copies of the authored cubes and placements used to restore captures after eviction.
+struct ReflectionCaptureSources
+{
+    cubes:      Array!{ReflectionCube}
+    placements: Array!{ReflectionCapture}
+    refused:    HashSet!{u32}
+    pending:    bool
+}
+
 impl ReflectionCube
 {
     mtd const description()->TextureDesc => {width: .size, height: .size, levels: .levels, format: .format, dimension: .Cube, mipmaps: .levels > 1}
@@ -94,39 +103,107 @@ impl ReflectionCaptureTable
 {
     mtd upload(renderer: *Renderer, scene: *const Scene) fail
     {
-        if scene.reflectionCaptures.isEmpty()
+        discard try .publish(renderer, scene.reflectionCubes.toSlice(), scene.reflectionCaptures.toSlice(), renderer.reflectionCaptureBudget)
+    }
+
+    // Publishes a new hierarchy over the admitted cubes. A cube that remains resident keeps
+    // its handle, and an older frame can still read its own table until the device retires it.
+    mtd publish(renderer: *Renderer, sources: [..] const ReflectionCube, captures: [..] const ReflectionCapture,
+                budget: u64, uploads = Swag.U32.Max, refused: maybe *HashSet!{u32} = null)->bool fail
+    {
+        if captures.count == 0
         {
-            return
+            return false
         }
 
-        var bounds:     Array!{Bounds}
-        var placements: Array!{u32}
-        var refused:    HashSet!{u32}
+        var next: ReflectionCaptureTable
+        defer #fail next.release(renderer.device, me)
+        next.cubes.resize(sources.count)
+        var considered: HashSet!{u32}
+        var needed, uploaded: u64
+        var pending = false
+        var added   = false
         let features = renderer.device.features()
-        .cubes.resize(scene.reflectionCubes.count)
-        for ref capture, index in scene.reflectionCaptures
+        for ref capture in captures
         {
-            let source = ref scene.reflectionCubes[capture.cube]
-            if capture.intensity == 0 or not features.samplesFormat(source.format) or refused.contains(capture.cube)
+            let source = ref sources[capture.cube]
+            if capture.intensity == 0 or source.pixels.isEmpty() or not features.samplesFormat(source.format) or
+               (refused?.contains(capture.cube) orelse false) or considered.contains(capture.cube)
             {
                 continue
             }
 
-            let cube = ref .cubes[capture.cube]
-            if not cube.texture.isValid()
+            discard considered.add(capture.cube)
+            if source.pixels.count > budget - needed
             {
-                catch .uploadCube(renderer, source, cube) as error
+                continue
+            }
+
+            let previous = capture.cube < .cubes.count ? .cubes[capture.cube] : CubeMap{}
+            let cube     = ref next.cubes[capture.cube]
+            if previous.texture.isValid()
+            {
+                deref cube = previous
+            }
+            else if uploaded == uploads
+            {
+                needed += source.pixels.count
+                pending = true
+                continue
+            }
+            else
+            {
+                uploaded += 1
+                catch { deref cube = try uploadCube(renderer, source) } as error
                 {
                     if not renderer.lightingFallbacks or not (error is GpuMemoryBudgetError)
                     {
                         fail error
                     }
 
-                    discard refused.add(capture.cube)
+                    discard refused?.add(capture.cube)
                     continue
                 }
+
+                added = true
             }
 
+            needed     += source.pixels.count
+            next.bytes += source.pixels.count
+        }
+
+        if not added and next.bytes == .bytes
+        {
+            return pending
+        }
+
+        catch next.writeHierarchy(renderer, captures) as error
+        {
+            if not renderer.lightingFallbacks or not (error is GpuMemoryBudgetError)
+            {
+                fail error
+            }
+
+            next.release(renderer.device, me)
+            if .bytes > budget
+            {
+                .release(renderer.device)
+            }
+
+            return false
+        }
+
+        .release(renderer.device, ref next)
+        deref me = #move next
+        return pending
+    }
+
+    private mtd writeHierarchy(renderer: *Renderer, captures: [..] const ReflectionCapture) fail
+    {
+        var bounds:     Array!{Bounds}
+        var placements: Array!{u32}
+        for ref capture, index in captures where capture.intensity != 0 and .cubes[capture.cube].texture.isValid()
+        {
             bounds.add(capture.influenceBounds())
             placements.add(cast(u32, index))
         }
@@ -145,7 +222,7 @@ impl ReflectionCaptureTable
         writeNode(ref data, nodes.toSlice(), 0)
         for index in order
         {
-            let capture = ref scene.reflectionCaptures[placements[index]]
+            let capture = ref captures[placements[index]]
             let cube    = ref .cubes[capture.cube]
             let radius  = capture.sphere.radius
             let lo      = radius > 0 ? capture.sphere.center : capture.influence.min
@@ -160,15 +237,7 @@ impl ReflectionCaptureTable
                       {inverse.x, inverse.y, inverse.z, inverse.w}, {cast(f32, cube.levels - 1), capture.intensity, 0, 0}])
         }
 
-        catch .buffer.write(renderer.device, data.toSlice()) as error
-        {
-            if not renderer.lightingFallbacks or not (error is GpuMemoryBudgetError)
-            {
-                fail error
-            }
-
-            .release(renderer.device)
-        }
+        try .buffer.write(renderer.device, data.toSlice())
     }
 
     private func writeNode(data: *Array!{Vector4}, nodes: [..] const BvhNode, index: u32)
@@ -186,7 +255,7 @@ impl ReflectionCaptureTable
         data[first].w = cast #bit(f32, cast(u32, data.count))
     }
 
-    private mtd uploadCube(renderer: *Renderer, source: *const ReflectionCube, result: *CubeMap) fail
+    private func uploadCube(renderer: *Renderer, source: *const ReflectionCube)->CubeMap fail
     {
         let desc    = source.description()
         let texels  = source.pixels.toSlice()
@@ -207,20 +276,70 @@ impl ReflectionCaptureTable
             }
         }
 
-        let entry    = try renderer.device.createTextureDescriptor(texture)
-        deref result = {texture, size: desc.width, levels: desc.levels, entry}
-        .bytes += texels.count
+        let entry = try renderer.device.createTextureDescriptor(texture)
+        return {texture, size: desc.width, levels: desc.levels, entry}
     }
 
-    mtd release(device: IDevice)
+    mtd release(device: IDevice, keep: maybe *const ReflectionCaptureTable = null)
     {
-        for cube in .cubes where cube.texture.isValid()
+        for cube, index in .cubes where cube.texture.isValid()
         {
+            if keep and index < keep.cubes.count and cube.texture.id == keep.cubes[index].texture.id
+            {
+                continue
+            }
+
             device.destroyDescriptor(cube.entry)
             device.destroyTexture(cube.texture)
         }
 
         .buffer.release(device)
         deref me = {}
+    }
+}
+
+public impl Renderer
+{
+    // Limits resident local reflection cubemap data to `bytes` of texels. Zero evicts them all.
+    // Call between frames on the renderer's thread. The limit applies at the next streaming
+    // step or scene upload. The sky and probes fill uncovered areas. Use
+    // [[Prism.Renderer.serviceStreaming]] to apply the limit without drawing. Interactive
+    // renderers retain the authored data to restore evicted cubes.
+    mtd setReflectionCaptureMemoryBudget(bytes: u64)
+    {
+        .reflectionCaptureBudget = bytes
+        .reflectionCaptureSources.refused.clear()
+        .reflectionCaptureSources.pending = not .reflectionCaptureSources.placements.isEmpty()
+    }
+}
+
+impl Renderer
+{
+    mtd streamReflectionCaptures(wasTrimming, canUpload: bool) fail
+    {
+        if not .lightingFallbacks or .reflectionCaptureSources.placements.isEmpty()
+        {
+            return
+        }
+
+        let before = .reflectionCaptureTable.bytes
+        if .streamTrim or wasTrimming
+        {
+            if before
+            {
+                .reflectionCaptureTable.release(.device)
+            }
+
+            .reflectionCaptureSources.pending = true
+            .reflectionCaptureSources.refused.clear()
+        }
+        else if .reflectionCaptureSources.pending and (canUpload or before > .reflectionCaptureBudget)
+        {
+            // Even a frame without spare upload time can release cubes when the budget falls.
+            .reflectionCaptureSources.pending = try .reflectionCaptureTable.publish(me, .reflectionCaptureSources.cubes.toSlice(),
+                .reflectionCaptureSources.placements.toSlice(), .reflectionCaptureBudget, canUpload ? 1 : 0, ref .reflectionCaptureSources.refused)
+        }
+
+        .uploadedTextureBytes = .uploadedTextureBytes - before + .reflectionCaptureTable.bytes
     }
 }

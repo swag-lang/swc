@@ -76,7 +76,7 @@ private func __ftoaScientific(result: [*] u8, value: f64)->[*] u8
     ptr       += 1
 
     // Seventeen significant digits retain the useful precision of an f64.
-    for 16
+    for _ in 16
     {
         let digit = cast(u8, mantissa)
         deref ptr = cast(u8, '0') + digit
@@ -135,7 +135,7 @@ func __ftoa(result: [*] u8, value: f64)->[*] u8
         fraction = -fraction
     }
 
-    for FractionDigits
+    for _ in FractionDigits
     {
         fraction *= 10
     }

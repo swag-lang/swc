@@ -98,7 +98,7 @@ func requireOpenError(bytes: [..] const u8, message: string)
     {
         var damaged: Array!{u8}
         damaged.add(bytes.toSlice()[until turn % 5 ? bytes.count : random.nextU64() % bytes.count + 1])
-        for 1 + turn % 8
+        for _ in 1 + turn % 8
         {
             // Half of the damage goes to the header.
             let range = turn & 1 ? Math.min(damaged.count, 900) : damaged.count

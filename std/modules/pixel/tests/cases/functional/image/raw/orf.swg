@@ -95,7 +95,7 @@ func makeOrfFixture(large, thumb: [..] const u8, variant: OrfFixtureNote, trunca
     if legacy
     {
         writer.writeBytes(thumb)
-        for LegacySlot - thumbBytes
+        for _ in LegacySlot - thumbBytes
         {
             writer.writeLittleEndian(0xFF_u8)
         }

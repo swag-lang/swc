@@ -158,7 +158,7 @@ func drawFence(gpu: IDevice, renderer: *Renderer, fence: *const Fence, frames: u
 {
     let target = expect gpu.createTarget({width: Width * supersample, height: Height * supersample})
     defer gpu.destroyTarget(target)
-    for frames
+    for _ in frames
     {
         expect renderer.render(ref fence.world, fence.camera, target, {0, 0, 0, 1})
     }
@@ -423,7 +423,7 @@ func slideBars(gpu: IDevice, renderer: *Renderer, fence: *Fence)->Pixel.Image
     var fence    = uploadFence(ref temporal)
     discard drawFence(gpu, ref temporal, ref fence, Frames)
     var moving: Pixel.Image
-    for BarSteps
+    for _ in BarSteps
     {
         moving = slideBars(gpu, ref temporal, ref fence)
     }

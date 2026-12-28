@@ -116,7 +116,7 @@ using Core, Gui, Viewers
 {
     const Unclosed = """<text:tracked-changes><text:changed-region text:id="a"><text:deletion><office:change-info/><text:list><text:p>Open</text:deletion></text:changed-region></text:tracked-changes><text:p><text:change text:change-id="a"/></text:p>"""
     var nested: String
-    for 12
+    for _ in 12
     {
         nested += "<text:p><text:note><text:note-body>"
     }

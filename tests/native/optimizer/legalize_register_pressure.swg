@@ -20,7 +20,7 @@ func transform(values: [*] u64, rounds: u32)
     var v11 = values[11]
     var v12 = values[12]
     var v13 = values[13]
-    for rounds
+    for _ in rounds
     {
         v0  = ((v0 << (v1 & 63)) ^ v2) * (v3 | 1)
         v1  = ((v1 << (v2 & 63)) ^ v3) * (v4 | 1)
@@ -56,7 +56,7 @@ func transform(values: [*] u64, rounds: u32)
 #[Swag.Optimize(false), Swag.NoInline]
 func reference(values: [*] u64, rounds: u32)
 {
-    for rounds
+    for _ in rounds
     {
         for i in 14
         {

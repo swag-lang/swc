@@ -299,7 +299,7 @@ func isSamePicture(a, b: PlanarFrame)->bool
     apart.add({offset: unit.start, size: whole.size - split, presentationTime: 1})
     expect reader.stream.replaceFrames(#move apart)
     var rejected: Swag.Error
-    for 2
+    for _ in 2
     {
         discard catch reader.stream.IPictureDecoder.decodeNextPlanes(ref source, ref actual) into rejected
         if rejected.value() != null

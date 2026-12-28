@@ -55,7 +55,7 @@ impl BitReader
         }
 
         var result = 0_u32
-        for count
+        for _ in count
         {
             result = (result << 1) | .bit()
         }
@@ -123,7 +123,7 @@ impl BitReader
         }
 
         var node = 0_s32
-        for 24_u32
+        for _ in 24_u32
         {
             let slot = cast(u64, (node * 2)) + cast(u64, .bit())
             if slot >= tree.count

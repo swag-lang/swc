@@ -973,7 +973,7 @@ private impl Layout
 
         let target   = Math.min(cast(f64, timestampNanoseconds), duration)
         var fraction = target / duration - ClusterSearchLead
-        for ClusterSearchAttempts
+        for _ in ClusterSearchAttempts
         {
             if fraction <= 0
             {
@@ -3021,7 +3021,7 @@ private impl Decoder
         // Writers also list the pictures that start a gradual refresh. The one before the position is
         // only a start when its refresh is complete there, and otherwise an earlier one is.
         var cueLimit = target
-        while true
+        for
         {
             let cue = target >= 0 ? layout.cueAtOrBefore(cast(u64, cueLimit)) : null
             if cue
@@ -3842,7 +3842,7 @@ impl IDecoder for Decoder
         let layout    = unwrap fileIndex.progressive
         let bytes     = fileIndex.region.bytes()
         var reach     = .streamPacketCount
-        while true
+        for
         {
             let samples = layout.tracks[layout.selectedVideo].videoSamples.toSlice()
             while .syncScanAt < samples.count
@@ -3997,7 +3997,7 @@ impl IKeyPictureDecoder for Decoder
 
         // A cue names a cluster that opens on a clean picture; a few clusters of slack cover a
         // writer that put it a little further in.
-        for KeyPictureClusters
+        for _ in KeyPictureClusters
         {
             if layout.indexComplete
             {

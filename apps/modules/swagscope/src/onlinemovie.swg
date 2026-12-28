@@ -1199,7 +1199,7 @@ impl OnlineMovie
             defer g_MovieLookupLock.unlock()
 
             // Reserve the next catalogue slot; the network request needs no shared state.
-            while true
+            for
             {
                 let now     = Time.Timestamp.utcNow().ticks
                 let elapsed = (now - g_AppleLastRequest) / Time.TicksPerMillisecond

@@ -43,7 +43,7 @@ impl Emitter
         for i in 1 until blocks.count where .isSkipped[i]
         {
             var target = cast(u32, i)
-            for MaxSteps where .isSkipped[target]
+            for _ in MaxSteps where .isSkipped[target]
             {
                 target = .body.insts[blocks[target].end - 1].a
             }

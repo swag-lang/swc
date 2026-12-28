@@ -61,7 +61,7 @@ impl FastNoise
         var amp        = .gain
         var ampFractal = 1.0
 
-        for .octaves - 1
+        for _ in .octaves - 1
         {
             ampFractal += amp
             amp        *= .gain
@@ -80,7 +80,7 @@ impl FastNoise
         var sum = layer!{Kind}(xi, yi, .seed)
         var amp = 1.0
 
-        for .octaves - 1
+        for _ in .octaves - 1
         {
             xi, yi *= .lacunarity
             amp    *= .gain

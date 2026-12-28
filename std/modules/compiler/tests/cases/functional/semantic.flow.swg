@@ -251,7 +251,7 @@ using Core
             #main
             {
                 var i = 0
-                while true
+                for
                 {
                     i += 1
                     if i == 3
@@ -607,7 +607,7 @@ using Core
             struct P { x: s32, y: [3] s32 }
             #main
             {
-                for 3
+                for _ in 3
                 {
                     var p: P
                     Swag.print(p.x, p.y[1])
@@ -625,7 +625,7 @@ using Core
         """
             #main
             {
-                for 3
+                for _ in 3
                 {
                     var a = 0
                     a += 1
@@ -1082,7 +1082,7 @@ private const LetTypes = """
                 for i in 125_s8 to 127 { c += cast(u32, i) }
                 for i in -3_s8 to -1 { d += cast(u32, -i) }
                 e = countFrom(5)
-                for 0 to 0 { f += 1 }
+                for _ in 0 to 0 { f += 1 }
                 for i in 250_u8 to 254
                 {
                     g += 1

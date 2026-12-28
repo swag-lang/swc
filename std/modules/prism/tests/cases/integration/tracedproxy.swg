@@ -58,7 +58,7 @@ func probeRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: str
 // Renders `frames` frames of `world` and returns the last one.
 func probeFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, frames: u32)->Pixel.Image
 {
-    for frames
+    for _ in frames
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
@@ -135,7 +135,7 @@ func probeFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Pr
         var lowest  = Swag.F32.Max
         var highest = 0_f32
         var orbit   = camera
-        for 24
+        for _ in 24
         {
             orbit.orbit(Angle.fromDegrees(15), Angle.fromDegrees(0))
             let value = linearAt(probeFrames(gpu, renderer, world, orbit, target, 1), center, center)

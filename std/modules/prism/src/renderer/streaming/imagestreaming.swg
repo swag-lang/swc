@@ -37,15 +37,19 @@ internal struct ImageUsage
     nonRed:    bool
     alpha:     bool     // A color read can contribute to surface coverage.
     nonNormal: bool     // A data read needs something other than a tangent-space normal.
-    varyingMask: bool    // Some use needs alpha as authored or outside a fixed set of cutoffs.
+    varyingMask: bool    // Some use needs opacity as authored or multiplies it by a spatial mask.
     maskCutoffs: MaskCutoffs
 }
 
 internal impl ImageUsage
 {
-    mtd noteMask(cutoff: u32)
+    mtd noteMask(cutoff: u32, animated = false)
     {
-        if cutoff
+        if animated
+        {
+            .maskCutoffs = MaskCutoffs.all()
+        }
+        else if cutoff
         {
             .maskCutoffs.add(cutoff)
         }

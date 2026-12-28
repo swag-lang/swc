@@ -20,3 +20,19 @@ func maskMipChart()->Pixel.Image
 
     return result
 }
+
+// Eight 4x4 tiles. The authored coverage is 4/8, 3/8 and 1/8 at alpha
+// codes 64, 128 and 192 respectively. Box filtering gives 5/8, 2/8 and 0/8.
+func gradedMaskMipChart()->Pixel.Image
+{
+    var result = Pixel.Image.create(32, 4, .RGBA8)
+    let pixels = result.pixels.toSlice()
+    let alpha = [0_u8, 0, 72, 0, 160, 128, 224, 240]
+    for i in pixels.count / 4
+    {
+        let tile = (i % 32) / 4
+        pixels[i * 4 + 3] = tile < 6 or i < 64 ? alpha[tile] : 0
+    }
+
+    return result
+}

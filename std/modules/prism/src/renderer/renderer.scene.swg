@@ -1047,8 +1047,16 @@ internal func isColorSlot(slot: u64)->bool
     return (ColorSlots & (1_u64 << slot)) != 0
 }
 
-// Marks materials whose base alpha can be modulated outside their fixed texture cutoff.
-private func varyingMaterialAlpha(scene: *const Scene)->Array!{bool}
+private enum MaterialMaskAlpha
+{
+    Fixed
+    Animated
+    Spatial
+}
+
+// An animated uniform threshold still tests a single alpha image at any instant.
+// Vertex alpha and decals can vary the test across the surface in the same frame.
+private func materialMaskAlpha(scene: *const Scene)->Array!{MaterialMaskAlpha}
 {
     var result: #returntype
     result.resize(scene.materials.count)
@@ -1068,7 +1076,7 @@ private func varyingMaterialAlpha(scene: *const Scene)->Array!{bool}
     {
         for channel in clip.channels where channel.target < result.count and (channel.path == .BaseColor or channel.path == .AlphaCutoff)
         {
-            result[channel.target] = true
+            result[channel.target] = .Animated
         }
     }
 
@@ -1085,19 +1093,19 @@ private func varyingMaterialAlpha(scene: *const Scene)->Array!{bool}
             let index = primitive.material
             if index < result.count and (scene.materials[index].vertexColorChannels & .Alpha) != .None
             {
-                result[index] = true
+                result[index] = .Spatial
             }
 
             for variant in primitive.variants where variant.material < result.count and (scene.materials[variant.material].vertexColorChannels & .Alpha) != .None
             {
-                result[variant.material] = true
+                result[variant.material] = .Spatial
             }
         }
     }
 
     for decal in scene.decals where decal.material < result.count
     {
-        result[decal.material] = true
+        result[decal.material] = .Spatial
     }
 
     return result
@@ -1108,8 +1116,7 @@ private func alphaCutoffCode(material: *const Material)->u32
 {
     let cutoff = material.alphaCutoff
     let factor = material.baseColor.w
-    if material.alphaMode != .Mask or material.texture(.Opacity).isPresent() or
-       not Math.isFinite(cutoff) or not Math.isFinite(factor) or cutoff <= 0 or cutoff > factor
+    if not Math.isFinite(cutoff) or not Math.isFinite(factor) or cutoff <= 0 or cutoff > factor
     {
         return 0
     }
@@ -1132,7 +1139,7 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
 {
     var result: #returntype
     result.resize(scene.images.count)
-    let varyingAlpha = varyingMaterialAlpha(scene)
+    let maskAlpha = materialMaskAlpha(scene)
     for ref material, index in scene.materials
     {
         for reference, slot in material.textures
@@ -1150,7 +1157,8 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
                 usage.color = true
                 let baseColor = slot == cast(u64, TextureSlot.BaseColor)
                 usage.alpha = usage.alpha or (baseColor and material.alphaMode != .Opaque)
-                usage.noteMask(baseColor and not varyingAlpha[index] ? alphaCutoffCode(material) : 0)
+                let mask = baseColor and material.alphaMode == .Mask and maskAlpha[index] != .Spatial and not material.texture(.Opacity).isPresent()
+                usage.noteMask(mask ? alphaCutoffCode(material) : 0, animated: mask and maskAlpha[index] == .Animated)
             }
             else
             {

@@ -1398,15 +1398,16 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.031 — Decouple the shallow solve from render cadence
 
 - Tags: #design #test #3d
-- Next: call ShallowWater.advance for identical physical durations at 24, 60 and
-  120 Hz, then with jitter and a long frame. Compare the current truncated final
-  substep with a physics accumulator respecting the CFL bound and interpolated display.
-  Define how sample time, boundary forcing, wet marks, spray and foam follow the clock.
-- Evidence: after three periods at 32 cells per wavelength the native standing-wave test retains
-  19.18% at 24 Hz and 16.98% at 120 Hz. Both use the same initial conditions.
-- Done when: identical forcing yields matching physical states at shared physics times
-  within documented precision. Bound display lag and catch-up work, account for elapsed
-  time and check that impact particles are emitted exactly once per event.
+- Next: drive crest fitting, breaker foam injection and spray from completed physics
+  substeps. Replay an impact at 24, 60 and 120 Hz and across a stalled frame. Compare
+  emission order and landing times, including catch-up and frames without a substep.
+- Evidence: the [adaptive clock](../bench/render-benchmark/water/README.md#cadence-comparison-on-a-fixture)
+  preserves the same forced channel state across these cadences and a 710 ms hitch. Its
+  standalone shallow-water texture interpolates the last two states and holds the last
+  physical wet mark. At 32 cells per wavelength it retains 19.42% after three periods,
+  versus 19.18% at 24 Hz and 16.98% at 120 Hz with immediate advance.
+- Done when: ensure each breaker impact is handled once at its physical time during catch-up
+  and display interpolation. Check that wet marks, surface foam and spray follow the same forcing.
 - Related: std.prism.materials.018, std.prism.materials.030
 
 ### std.prism.materials.032 — Calibrate ocean spectra and preserve distant wave detail

@@ -569,3 +569,6 @@ No error more or less with every source strict. Time of three runs each, in ms: 
 
 **Numbers that the tasks read (C32).** Sources as they are, in millions of instructions of the whole command, before / after: `core` 3,914.1 / 3,914.2,
 `pixel` 10,800 / 10,802. The strict suite has one program more, and `strictwatch` with 25 seeds accepts no fault.
+
+**Elements that show the same storage (C41), quiet methods of an interface (C43).** Same sources and unit, before / after: `core` 3,936.3 / 3,935.4, `pixel`
+10,792 / 10,837. One function of `pixel` and two of `audio` owed a clause or another shape. Nothing else in std and the applications is refused.

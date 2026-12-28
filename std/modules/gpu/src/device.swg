@@ -430,7 +430,7 @@ enum ColorWriteMask: u32
 // A cube texture has square faces: `width` and `height` are equal. Level `i` of a texture is
 // `width >> i` by `height >> i` texels, never less than one, and `depth >> i` slices for a 3D
 // texture. A texture created with `storage` is written by shaders through the descriptors of
-// [[Gpu.IDevice.createStorageTextureDescriptor]], one per level, when the device has
+// [[Gpu.IDevice.createStorageTextureDescriptor]], when the device has
 // [[Gpu.DeviceFeatures.storageTextures]] and the format supports it.
 struct TextureDesc
 {
@@ -1142,6 +1142,18 @@ interface IDevice
     // `ShaderWrite` state while shaders write it and in `ShaderRead` while they only load it.
     // Fails without [[Gpu.DeviceFeatures.storageTextures]], or when the level is missing.
     mtd createStorageTextureDescriptor(texture: TextureHandle, level: u32)->Descriptor fail
+
+    // Binds exactly one mip and a nonempty contiguous layer range of a storage 2D array.
+    //
+    // A one-layer range is a 2D storage image. Larger ranges are 2D array storage images
+    // whose shader layer zero is `firstLayer`. Barriers still take the underlying texture's
+    // mip and layer indices. Keep the texture and descriptor alive until the last submission
+    // using them completes. The shader must use the view's dimension and texture format.
+    // Fails without storage texture support, for another texture dimension, or an invalid range.
+    mtd createStorageTextureDescriptor(texture: TextureHandle, level, firstLayer, layerCount: u32)->Descriptor fail
+    {
+        fail Errors.BadParameterError{"The device does not support storage texture layer views"}
+    }
 
     // Writes a sampler into the bindless sampler table and returns its entry.
     mtd createSamplerDescriptor(sampler: SamplerHandle)->Descriptor fail

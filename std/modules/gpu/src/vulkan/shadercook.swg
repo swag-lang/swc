@@ -345,6 +345,29 @@ public impl VulkanDevice
         }
     }
 
+    // Makes a material pipeline drawable, waiting for its own cook when needed.
+    // Propagates an error from the cook of `handle`.
+    mtd waitForMaterialPipeline(handle: PipelineHandle) fail
+    {
+        while not try .materialPipelineReady(handle)
+        {
+            var pending: maybe *VulkanCookJob
+            for job in .cookJobs where job.pipeline == handle.id
+            {
+                pending = job
+                break
+            }
+
+            if not pending
+            {
+                fail Errors.BadParameterError{"the material pipeline has no pending cook"}
+            }
+
+            pending.wait()
+            .publishCompletedPipelines()
+        }
+    }
+
     // Starts building the pipeline of `desc` on the threads that build pipelines, for a creation later.
     //
     // Its stages are found in a tier or compiled, then the driver builds the pipeline, with the

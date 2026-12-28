@@ -75,6 +75,13 @@ enum TextureCompression
 
 impl DeviceFeatures
 {
+    // Reports whether a shader can require all execution modes in [[Swag.Shader.StrictFloat32]].
+    //
+    // These are round-to-nearest-even, subnormal preservation, and preservation of signed
+    // zero, infinities and NaNs. Individual flags remain available for other shader contracts.
+    mtd const supportsStrictFloat32()->bool
+        => .float32Rte and .float32DenormPreserve and .float32SignedZeroInfNanPreserve
+
     // Reports whether the device samples textures of `format`: always for texel formats, and for
     // a block-compressed format with its feature.
     mtd const samplesFormat(format: TextureFormat)->bool

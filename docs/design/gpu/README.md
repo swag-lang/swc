@@ -62,7 +62,10 @@ stays on device. Observe a buffer to copy once at the end and publish the comple
 [The typed resident example](../../../examples/scripts/gpu-resident-compute.swgs) uploads a slice,
 allocates one intermediate, records two named passes and observes the final values. Typed resident
 buffers carry their element counts and ownership, and the two-buffer transform supplies descriptors,
-rounds the extent and derives the read/write dependencies.
+rounds the extent and derives the read/write dependencies. `bindLayer` exposes one layer of a
+2D storage array to `Swag.Shader.image2D` with local coordinates and orders transitions at
+that layer. The raw storage descriptor overload also accepts contiguous ranges for SPIR-V
+shaders that declare a 2D array storage image.
 
 The [explicit GPU loop](../../../examples/scripts/parallel-compute-gpu.swgs) uses the fixed-array subset of `parallel for #gpu`. The compiler emits guarded SPIR-V for
 supported arithmetic and bitwise expressions of the absolute index. The example links Gpu
@@ -116,6 +119,10 @@ and the histogram, so a change in a stage is visible at the point where host cod
 GPU placement for crop, resize, gamma and histogram.
 
 ## Validation
+
+`Gpu.DeviceFeatures.supportsStrictFloat32()` reports whether an adapter can honor
+`Swag.Shader.StrictFloat32`. Portable placement checks these modes before shader
+execution and can recover on CPU before publishing output.
 
 Linux window integration uses Xvfb with lavapipe and the Khronos validation layer. It exercises
 resize, shared Canvas and Prism frames, and the startup path without a usable driver. Windows

@@ -98,6 +98,8 @@ struct CpuEntry
     source:   CpuEntrySource
     id:       u64     // Id of the handle of the resource.
     index:    u32     // Color image of a target, or level of a storage texture.
+    firstLayer: u32   // First layer of a restricted storage image.
+    layerCount: u32   // Zero means the full mip.
     offset:   u64     // First byte of a buffer range.
     size:     u64     // Bytes of a buffer range; zero reaches the end of the buffer.
     identity: u64     // Identity of a public descriptor allocation, zero for internal entries.

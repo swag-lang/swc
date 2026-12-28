@@ -5,34 +5,37 @@ using Core, Core.Math
 internal impl Renderer
 {
     // Keep sorted draws until every capture pipeline is ready for this view.
-    mtd prepareAlphaCapture(keys: [..] const u64)->bool fail
+    mtd prepareAlphaCapture(keys: [..] const u64, required = false)->bool fail
         where ends .alphaCaptures
     {
         .alphaCaptures.clear()
+        defer .alphaCaptures.clear()
         if not keys.count
         {
             return false
         }
 
         .alphaCaptures.reserve(keys.count)
-        var ready = true
         for key in keys
         {
             let index   = key & DrawIndexMask
             let shader  = .pipelines.key(.drawPipelines[index].shading)
             let gpu     = ref .primitives[.drawItems[index].primitive]
             let capture = try .pipelineFor(gpu, .AlphaCapture, shader.has(ShaderKey.MirroredBit), shader.has(ShaderKey.DeformedBit), shader.has(ShaderKey.LevelFadeBit))
-            if not try .materialPipelineReady(capture, ref .pipelines)
+            .alphaCaptures.add(capture)
+        }
+
+        var ready = true
+        for capture in .alphaCaptures
+        {
+            if not try .compositionPipelineReady(capture, required)
             {
                 ready = false
             }
-
-            .alphaCaptures.add(capture)
         }
 
         if not ready
         {
-            .alphaCaptures.clear()
             return false
         }
 
@@ -41,7 +44,6 @@ internal impl Renderer
             .drawPipelines[key & DrawIndexMask].shading = .alphaCaptures[index]
         }
 
-        .alphaCaptures.clear()
         return true
     }
 
@@ -89,9 +91,8 @@ internal impl Renderer
     }
 
     // A pending depth variant must never hide the pane's lit draw.
-    mtd preparePaneDepth(panes: [..] const u64)->bool fail
+    mtd preparePaneDepth(panes: [..] const u64, required = false)->bool fail
     {
-        var ready = true
         for key in panes
         {
             let index  = key & DrawIndexMask
@@ -99,13 +100,30 @@ internal impl Renderer
             let shader = .pipelines.key(state.shading)
             let gpu    = ref .primitives[.drawItems[index].primitive]
             state.depth = try .pipelineFor(gpu, .TransmissionDepth, shader.has(ShaderKey.MirroredBit), shader.has(ShaderKey.DeformedBit), shader.has(ShaderKey.LevelFadeBit))
-            if not try .materialPipelineReady(state.depth, ref .pipelines)
+        }
+
+        var ready = true
+        for key in panes
+        {
+            if not try .compositionPipelineReady(.drawPipelines[key & DrawIndexMask].depth, required)
             {
                 ready = false
             }
         }
 
         return ready
+    }
+
+    // GPU particles require their pane depth and alpha capture variants in this frame.
+    private mtd compositionPipelineReady(index: u32, required: bool)->bool fail
+    {
+        if let device = .deferredPipelines where required and index != PipelineCache.Missing
+        {
+            try device.waitForMaterialPipeline(.pipelines.handle(index))
+            return true
+        }
+
+        return try .materialPipelineReady(index, ref .pipelines)
     }
 
     // The visibility grid is read only by lit alpha-blended draws. Bound their footprint so

@@ -79,8 +79,7 @@ private func packedAlpha16Shader(push: PackedAlpha16Push)
 
 internal func supportsPremultipliedAlpha16Gpu(device: Gpu.IDevice)->bool
 {
-    let features = device.features()
-    return features.float32Rte and features.float32DenormPreserve and features.float32SignedZeroInfNanPreserve
+    return device.features().supportsStrictFloat32()
 }
 
 internal impl Image

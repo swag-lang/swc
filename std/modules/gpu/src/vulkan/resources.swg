@@ -123,9 +123,17 @@ struct VulkanTexture
     windowOwned:  bool     // The swapchain owns the image and the window owns its render view.
     passViews:    Array!{VkImageView}
     storageViews: Array!{VkImageView}
+    layerViews:   u32        // Live descriptor-owned layer ranges of this texture.
     prepared:     bool
     lastStream:   u64
     live:         bool
+}
+
+// An exact storage image view, owned by a descriptor or retired with the texture.
+struct VulkanStorageDescriptorView
+{
+    texture: TextureHandle
+    view:    VkImageView
 }
 
 // A heap: one dedicated allocation that placed buffers or images share.

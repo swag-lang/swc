@@ -136,6 +136,26 @@ internal impl CpuDevice
     }
 }
 
+impl SoftGpu.Spirv.IStorageImageBindings for CpuBindings
+{
+    mtd impl storageImage(set, binding, index: u32)->SoftGpu.Spirv.StorageImageView
+    {
+        if set != CpuTableSet or binding != CpuStorageTextureBinding
+        {
+            return {}
+        }
+
+        let entry = .device.entry(.StorageTexture, index)
+        if entry == null or entry.source != .StorageTexture
+        {
+            return {}
+        }
+
+        let texture = .device.textures.find(entry.id)
+        return texture ? {ref texture.texture, entry.index, entry.firstLayer, entry.layerCount} : {}
+    }
+}
+
 impl SoftGpu.Spirv.IBindings for CpuBindings
 {
     mtd impl bufferBytes(set, binding, index: u32)->[..] u8

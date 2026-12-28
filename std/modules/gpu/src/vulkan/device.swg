@@ -268,6 +268,7 @@ struct VulkanDevice
     streamGarbage:          u64            // Garbage belonging to streaming rather than draw-only work.
     chunks:                 Array!{VulkanChunk}
     garbage:                Array!{VulkanGarbage}
+    storageDescriptorViews: Array!{VulkanStorageDescriptorView}
     readback:               VulkanChunk     // Host buffer of readTarget and readTexture.
 
     submissionState: VulkanSubmissionState     // Tentative resource states until the native queue accepts the lists.

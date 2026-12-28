@@ -93,7 +93,11 @@ impl RenderViewState
     mtd resetScene(device: IDevice)
     {
         .restart()
-        .screenSpace.forgetSurfaces(device)
+        .temporal                   = {}
+        .transparentVisibilityFrame = 0
+        .glassHistoryFrame          = 0
+        .fogTile                    = 0
+        .screenSpace.resetScene(device)
         .shadows.release(device)
         .globalIllumination.release(device)
         .occlusion.release(device)
@@ -102,22 +106,6 @@ impl RenderViewState
         .gpuCulling.release(device)
         .meshClusters.release(device)
         .shadowCulling.release(device)
-    }
-
-    mtd resetGeometry(device: IDevice)
-    {
-        .drawSlots.release(device)
-        .previousTransforms.release(device)
-        .gpuCulling.release(device)
-        .meshClusters.release(device)
-        .shadowCulling.release(device)
-        for ref view in .shadows.views where view.filterTarget.isValid()
-        {
-            view.releaseFilter(device)
-        }
-
-        .levelFades.clear()
-        .shadows.resetCascadeEye()
     }
 
     mtd release(device: IDevice)

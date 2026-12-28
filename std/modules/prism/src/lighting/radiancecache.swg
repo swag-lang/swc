@@ -158,19 +158,6 @@ internal impl RadianceCache
         .descriptor = try device.createBufferDescriptor(.buffer, 0, 0)
     }
 
-    // Forgets samples from the previous scene after a renderer uploads another one.
-    mtd clear(device: IDevice) fail
-    {
-        if not .buffer.isValid()
-        {
-            return
-        }
-
-        var zeros: Array!{u8}
-        zeros.resize(cast(u64, Capacity) * EntryBytes)
-        try device.writeBuffer(.buffer, 0, zeros.toSlice())
-    }
-
     mtd release(device: IDevice)
     {
         if .descriptor.isValid()

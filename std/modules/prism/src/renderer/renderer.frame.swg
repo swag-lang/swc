@@ -218,13 +218,19 @@ impl Renderer
 
 internal impl Renderer
 {
-    func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, items: *Array!{DrawItem}, features: *const DeviceFeatures, lighting: bool, viewCount: u64, filter: CullFilter, cameraPrepared = false)->Threading.TaskNode
+    func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, items: *Array!{DrawItem}, features: *const DeviceFeatures, lighting: bool, viewCount: u64, filter: CullFilter, cameraPrepared = false, sceneReady: Threading.TaskNode = {})->Threading.TaskNode
         where result from graph
         where frame.clusterSeeds keeps filter
         where ends graph
     {
-        let body = func|request, frame, features, lighting|(_: Threading.TaskJob) fail
+        let body = func|request, state, frame, features, lighting, followScene = sceneReady.isValid()|(_: Threading.TaskJob) fail
         {
+            if followScene
+            {
+                // A scene upload may have restarted this view's histories and jitter sequence.
+                frame.follow(state)
+            }
+
             try frame.prepare(request.camera, ref request.settings, deref features, lighting, request.explicitCamera)
         }
 
@@ -236,6 +242,11 @@ internal impl Renderer
         {
             let useWorkers = viewCount > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
             let prepare    = useWorkers ? graph.add(body) : graph.addCaller(body)
+            if sceneReady.isValid()
+            {
+                graph.precede(sceneReady, prepare)
+            }
+
             graph.precede(prepare, cull)
         }
 
@@ -659,7 +670,7 @@ private impl Renderer
             let measured = .fixedFrameSeconds > 0 ? FrameMeasure{} : .lastMeasure
             slot.camera.followFrame(ref previous.camera, .requestedScale, measured)
         }
-        else
+        else if not prepareScene
         {
             slot.camera.follow(ref .viewState)
         }
@@ -699,7 +710,7 @@ private impl Renderer
         }
 
         let filter = .cullFilter(ref input.settings, picking, world.slotCount(), seeding)
-        let cull   = scheduleCamera(graph, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1, filter)
+        let cull   = scheduleCamera(graph, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1, filter, sceneReady: sceneReady)
         var lightingBounds: Threading.TaskNode
         if .needsLightingBounds(ref input.settings, true)
         {

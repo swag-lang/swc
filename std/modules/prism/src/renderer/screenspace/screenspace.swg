@@ -814,10 +814,24 @@ impl ScreenSpaceLighting
         .fogVolumeEntry    = {}
         .fogVolumeBuffer   = {}
         .fogVolumeCapacity = 0
-        .previousParticleFog.clear()
-        .previousFogVolumes.clear()
         device.destroySampler(.nearestSampler)
         device.destroySampler(.linearSampler)
+        .resetScene(device)
+        device.destroyBuffer(.views)
+        .prepared = false
+    }
+
+    // Drops scene data while keeping the pipelines and samplers available to the next scene.
+    mtd resetScene(device: IDevice)
+    {
+        .fogBounds = {}
+        .fogDrift  = {}
+        .fogClock.reset()
+        .previousParticleFog.clear()
+        .previousFogVolumes.clear()
+        .reflectionAge  = 0
+        .reflectionHash = 0
+
         device.destroyDescriptor(.surfaceEntry)
         if .worldGatherDescriptor.index != 0
         {
@@ -825,33 +839,13 @@ impl ScreenSpaceLighting
         }
 
         device.destroyBuffer(.worldGatherCache)
+        device.destroyBuffer(.surfaceCache)
         .worldGatherCache      = {}
         .worldGatherDescriptor = {}
-
-        device.destroyBuffer(.surfaceCache)
-        .surfaceEntry = {}
-        .surfaceCache = {}
-        .surfaceFrame = 0
-        .claimParity  = 0
-        device.destroyBuffer(.views)
-        .prepared = false
-    }
-
-    // Drops the light the gather keeps at world cells, which another scene cannot reuse. The next
-    // gather starts from an empty table.
-    mtd forgetSurfaces(device: IDevice)
-    {
-        if not .surfaceCache.isValid()
-        {
-            return
-        }
-
-        device.destroyDescriptor(.surfaceEntry)
-        device.destroyBuffer(.surfaceCache)
-        .surfaceEntry = {}
-        .surfaceCache = {}
-        .surfaceFrame = 0
-        .claimParity  = 0
+        .surfaceEntry          = {}
+        .surfaceCache          = {}
+        .surfaceFrame          = 0
+        .claimParity           = 0
     }
 
     // Returns the description of the G-buffer of a frame of `width` by `height` pixels.

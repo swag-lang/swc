@@ -5,7 +5,8 @@ using Core, Core.Math
 impl Renderer
 {
     // Copies the geometry, images, samplers and materials of `scene` to the GPU, replacing the
-    // previous scene, and compiles the pipelines its materials need.
+    // previous scene, and compiles the pipelines its materials need. Each view starts its
+    // temporal effects with the new scene.
     //
     // Missing normals are computed from the faces, and missing tangents from the faces and the
     // first texture coordinates. Only the images that materials use are copied, each with its
@@ -61,8 +62,6 @@ impl Renderer
         .brdfRetryAt   = 0
         .studioRetryAt = 0
         .solarRetryAt  = 0
-        .post.resetExposure()
-        try .globalIllumination.cache.clear(.device)
 
         .samplers.reserve(scene.samplers.count)
         .samplerEntries.reserve(scene.samplers.count)
@@ -746,7 +745,8 @@ internal impl Renderer
         .cullPrimitives.clear()
         .cullMeshes.clear()
         .cullRevision += 1
-        .viewState.resetGeometry(.device)
+        .graph.resetHistories()
+        .viewState.resetScene(.device)
         for slot in .views where slot.state
         {
             slot.state.resetScene(.device)

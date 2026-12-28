@@ -1011,15 +1011,14 @@ window samples the scene texture directly. Headless callers can request CPU read
 ### std.prism.088 — Isolate renderer history between scenes
 
 - Tags: #bug #design #test #rendering #api #3d
-- Evidence: a `Renderer` keeps probe state and the temporal screen-space and fog histories when
-  another scene is uploaded, so a second image on the same renderer differs from the same image on
-  a new one. The goldens that depend on history therefore create a renderer per image, and the
-  first frame of each renderer bakes the studio environment.
-- Next: decide between a documented reset of the histories on upload and a public reset call, and
-  add a test that renders scene A then scene B and equals B on a fresh renderer.
-  Switch scenes while the presenter still holds a previous target. Include a minimap
-  that skipped the last batch, an interrupted fade and a camera cut. Compare first-use
-  motion, exposure, fog and probes per view with a fresh renderer at the same tick.
+- Progress: Scene upload resets the default and retained views' histories, fog clock, temporal
+  phase and scene-dependent light caches. An upload on the device thread runs before the first
+  camera reads that view state.
+- Evidence: The Vulkan scene-switch fixture compares the new scene pixel for pixel with a fresh
+  renderer for the standalone view, a pair of views with a skipped secondary view, and upload
+  within the prepared frame. The earlier display target stays readable and keeps its pixels.
+- Next: Compare exposure, motion and probe convergence with a fresh renderer across an interrupted
+  LOD fade and a camera cut. Include a presenter reading a prior target while the new scene draws.
 - Done when: one renderer renders any sequence of scenes with the output of a fresh renderer.
 - Related: std.prism.validation.008
 

@@ -435,9 +435,13 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
         coarsest += streamed.levels.back().bytes
     }
 
-    for level in streaming.meshes[0].levels.count - 1
+    // This fixture budgets the page pool for one sphere's detail. The classic cuts now
+    // report the size of their decoded buffers, which is larger than the packed pages.
+    let dag = ref streaming.meshes[0].clusters
+    let cuts = ClusterLevel.levelsOf(dag.groups.toSlice(), dag.clusters.toSlice())
+    for level in cuts.count - 1
     {
-        finer += streaming.meshes[0].levels[level].bytes
+        finer += cuts[level].bytes
     }
 
     free.setMeshLevelError(1)
@@ -630,4 +634,81 @@ func darkerPixels(image, reference: Pixel.Image, size: u32, step: u8)->u32
     Swag.require(renderer.meshStreamingStats().residentLevels == fine.residentLevels,
                  "a reopened mesh pack must replan detail without another draw")
     Swag.require(renderer.isStreamingSettled())
+}
+
+// A warm classic cut can occupy more GPU bytes than its packed pages. Reject it in the
+// residency plan after learning its cost, then allow it once those decoded bytes fit.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var files = documentFiles()
+    let path = writeSpheresDocument(ref files, 1, 4)
+    let scene = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    func settle(renderer: *Prism.Renderer)
+    {
+        Threading.waitUntil("the classic geometry settles", func|renderer|()->bool => not (expect renderer.serviceStreaming()))
+    }
+
+    scope
+    {
+        var cold = streamingRenderer(gpu, ref scene, directory.toString())
+        settle(ref cold)
+        Swag.require(cold.meshStreamingStats().resident == 1)
+        cold.cookCache!.waitPublications()
+    }
+
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {directory: directory.toString(), racyWindow: 0}})
+    expect renderer.upload(ref scene)
+    renderer.setMeshStreamingActive(0, true)
+    settle(ref renderer)
+    let streaming = unwrap renderer.meshStreaming
+    let mesh = ref streaming.meshes[0]
+    Swag.require(mesh.pack and mesh.cuts and mesh.levels.count >= 2)
+    let tail = cast(u32, mesh.levels.count - 1)
+    Swag.require(mesh.resident == tail and mesh.proxy == tail)
+    let level = ref mesh.levels[tail - 1]
+    let packed = level.bytes
+    var decoded: u64
+    scope
+    {
+        let sample = streaming.requestCut(mesh, level.threshold, 1)
+        defer streaming.loader.release(sample)
+        streaming.loader.waitFor(sample)
+        let geometry = expect geometryOf(streaming.loader.data(sample))
+        decoded = geometry.view.byteCount()
+    }
+
+    Swag.require(packed < decoded, "the fixture needs a cut that expands on decode")
+    Console.printf("classic cut: % packed bytes, % decoded GPU bytes\n", packed, decoded)
+    let base = renderer.meshStreamingStats().residentBytes
+    mesh.seen = true
+    mesh.scale = 4096
+    renderer.setMeshLevelError(0)
+    renderer.setMeshMemoryBudget(base + packed + (decoded - packed) / 2)
+    let costSeen = func|renderer = ref renderer, level|()->bool
+    {
+        let pending = expect renderer.serviceStreaming()
+        return level.ready or not pending
+    }
+
+    Threading.waitUntil("a warm classic cut is decoded", costSeen)
+    Swag.require(level.bytes == decoded, "the classic cut kept its packed cost after decoding")
+    settle(ref renderer)
+    Swag.require(mesh.resident == tail and mesh.target == tail and not level.request.isValid())
+    Swag.require(renderer.isStreamingSettled())
+
+    renderer.setMeshMemoryBudget(base + decoded)
+    settle(ref renderer)
+    Swag.require(mesh.resident == tail - 1)
+    Swag.require(renderer.meshStreamingStats().residentBytes == base + decoded)
 }

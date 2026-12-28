@@ -80,3 +80,29 @@ func graphicsTickets(gpu: Gpu.IDevice, tickets: [..] Gpu.SubmitTicket)
     Swag.require(exchange.release(shown.lease, tickets[4]))
     Swag.require(exchange.isDrained(5))
 }
+
+// Presenters on one device can hold frames from several views. A lease identifies only one view.
+#test
+{
+    let device = expect Gpu.CpuDevice.open()
+    defer Gpu.CpuDevice.close(device)
+    var tickets: [2] Gpu.SubmitTicket
+    graphicsTickets(device, tickets)
+    var first, second: ViewTargetExchange
+    let left = first.reserve(0)
+    let right = second.reserve(0)
+
+    Swag.require(not second.cancel(left), "a lease from another exchange canceled this reservation")
+    Swag.require(not first.publish(right, {2}, tickets[1], 2))
+    Swag.require(first.publish(left, {1}, tickets[0], 1))
+    Swag.require(second.publish(right, {2}, tickets[1], 2))
+    let leftFrame = first.take(tickets[1].value)
+    let rightFrame = second.take(tickets[1].value)
+    Swag.require(leftFrame.target.id == 1 and rightFrame.target.id == 2)
+    Swag.require(not second.release(leftFrame.lease, tickets[1]))
+    Swag.require(not first.release(rightFrame.lease, tickets[1]))
+    Swag.require(not first.isDrained(tickets[1].value) and not second.isDrained(tickets[1].value))
+    Swag.require(first.release(leftFrame.lease, tickets[1]))
+    Swag.require(second.release(rightFrame.lease, tickets[1]))
+    Swag.require(first.isDrained(tickets[1].value) and second.isDrained(tickets[1].value))
+}

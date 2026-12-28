@@ -262,7 +262,7 @@ struct MeshPlanner
     budget:        u64
     clusterBudget: u64
 
-    layoutRevision: u64     // A published header can replace the LODs and reset the target.
+    layoutRevision: u64     // Headers change the LOD layout. Decoding can change its budget costs.
     capturedLayout: u64
     appliedLayout:  u64
 

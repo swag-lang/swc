@@ -108,6 +108,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   switch scenes while the old target is still borrowed. Stop requests before draining.
 - Evidence: The exchange uses a graphics ticket and a lease. An asynchronous frame can
   finish its CPU work while external readers still hold the output.
+- Progress: A lease from another exchange cannot publish, cancel or release a slot, even when
+  both views use the same device. The native multi-view test holds both old targets across a
+  resize, observes a new target for the resized view and returns every lease before teardown.
+  The borrowed view polls the graphics timeline without blocking and propagates device loss to
+  its owner. An injected Vulkan error verifies this path, including a completed older submission
+  while the latest host submission is still pending.
 - Check: Hold all three exchange slots with distinct graphics tickets. Return completions
   out of publication order where allowed and verify take selects the newest completed serial.
   Resize while an old presenter holds a lease. Reject stale generations on release.

@@ -13,29 +13,29 @@ struct List
 impl List
 {
     mtd const at(index: u64)->u32
-        #when index < .count => .items[index]
+        when index < .count => .items[index]
 
     mtd const opIndex(index: u64)->u32
-        #when index < .count => .items[index] * 2
+        when index < .count => .items[index] * 2
 }
 
 func ratio(value, by: u32)->u32
-    #when by != 0
+    when by != 0
     where never panics => value / by
 
 func half!{T}(value: T)->T
-    #when #sizeof(T) <= 4
-    #when value >= 2 => value / 2
+    when #sizeof(T) <= 4
+    when value >= 2 => value / 2
 
 func between(value, low: u32, high = 10_u32)->u32
-    #when low <= value and value < high => value - low
+    when low <= value and value < high => value - low
 
 func lengthOf(text: maybe *const List)->u64
-    #when text != null => text.count
+    when text != null => text.count
 
 func nested(list: *const List, index: u64)->u32
-    #when index < list.count
-    #when list.at(index) != 0 => list.at(index)
+    when index < list.count
+    when list.at(index) != 0 => list.at(index)
 
 var g_Calls: u32
 

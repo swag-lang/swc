@@ -10,7 +10,7 @@ struct List
 }
 
 func at(list: *const List, index: u64)->u32
-    #when index < list.count
+    when index < list.count
     where never writes => list.items[index]
 
 func sumOf(list: *const List)->u32
@@ -25,7 +25,7 @@ func sumOf(list: *const List)->u32
 }
 
 func largest(list: *const List, first, second: u64)->u32
-    #when first < list.count and second < list.count
+    when first < list.count and second < list.count
 {
     Swag.prove(first < list.count)
     let left  = at(list, first)

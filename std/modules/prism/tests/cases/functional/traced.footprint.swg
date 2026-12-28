@@ -38,14 +38,29 @@ const RayMipSource = """
         params: U32x4
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(3)]
+    #[Swag.Shader(.Compute), Swag.Workgroup(5)]
     func readRayMip(push: RayMipPush)
     {
         let pixel = Swag.Gpu.globalInvocationId().x
-        let at = TraceCoordinates{uv: [0.5, 0.5], uvArea: 1.0 / 1024, uvCovariance: [1.0 / 1024, 1.0 / 1024, 0]}
-        let flags = pixel == 0 ? 0_u32 : MaterialMapped
-        let color = pixel == 2 ? push.scene.sampleMap(push.tables.x, push.tables.y, ref at, 0, flags, MapBaseColor) :
+        var at = TraceCoordinates{uv: [0.5, 0.5], uvArea: 1.0 / 1024, uvCovariance: [1.0 / 1024, 1.0 / 1024, 0]}
+        var color: F32x4
+        if pixel < 3
+        {
+            let flags = pixel == 0 ? 0_u32 : MaterialMapped
+            color = pixel == 2 ? push.scene.sampleMap(push.tables.x, push.tables.y, ref at, 0, flags, MapBaseColor) :
                                  push.scene.sampleHitMap(push.tables.x, push.tables.y, ref at, 0, flags, MapBaseColor)
+        }
+        else
+        {
+            if pixel == 4
+            {
+                at.uvArea = 0
+            }
+
+            const Flags = (MaterialMapped << MapTransmission) | (MaterialMapped << MapTransmissionColor)
+            color = push.scene.diffuseTransmission(0, Flags, ref at)
+        }
+
         Swag.Gpu.store(imageAt!{.Rgba32F}(push.tables.z), [cast(s32, pixel), 0], color)
     }
     """
@@ -65,13 +80,20 @@ const RayMipSource = """
     var material: TraceMaterial
     material.mappings[0] = [16, 0, 0, 0]
     material.mappings[1] = [0, 1.0 / 16, 0, 0]
+    material.transmission = [1, 1, 1, 1]
+    material.transmissionMaps = [0, entry.index, 0, entry.index]
+    material.mappings[MapTransmission * 2] = material.mappings[0]
+    material.mappings[MapTransmission * 2 + 1] = material.mappings[1]
+    material.mappings[MapTransmissionColor * 2] = [4, 0, 0, 0]
+    material.mappings[MapTransmissionColor * 2 + 1] = [0, 0.25, 0, 0]
     var mips: Array!{F32x4}
     for level in 6_u32
     {
         let size = 32_u32 >> level
         for size * size
         {
-            mips.add([cast(f32, level + 1) / 8, 0, 0, 1])
+            let code = cast(f32, level + 1) / 8
+            mips.add([code, 0, 0, code])
         }
     }
 
@@ -79,7 +101,10 @@ const RayMipSource = """
     trial.device = device
     trial.add([material])
     trial.addLevels(32, 32, 6, .Rgba32Float, mips.toSlice())
-    trial.addImage(3, 1, .Rgba32Float)
+    const TransmissionWord = cast(u32, #offsetof(TraceMaterial.transmissionMaps) / 4)
+    trial.links.add({0, TransmissionWord, 1})
+    trial.links.add({0, TransmissionWord + 2, 1})
+    trial.addImage(5, 1, .Rgba32Float)
     const Compute = #run testStage("readRayMip", RayMipSource, [], [SwagScreenSpace, SwagProbes, SwagRadianceCache, SwagReflections,
                                                                   RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights])
     trial.run!{TestTracePush}({compute: Compute, name: "test.rayMip"}, {}, func|entry|(push: *TestTracePush, tables: [..] const u32)
@@ -89,8 +114,10 @@ const RayMipSource = """
     })
 
     let bytes = trial.results[trial.results.count - 1].toSlice()
-    let values = Swag.makeSlice(cast([*] const F32x4, bytes.buffer), 3)
+    let values = Swag.makeSlice(cast([*] const F32x4, bytes.buffer), 5)
     Swag.require(values[0].x == 0.125 and values[1].x == 0.625 and values[2].x == 0.125)
+    Swag.require(values[3].x == 0.375 and values[3].w == 0.625, "diffuse transmission must filter its tint and factor in their own charts")
+    Swag.require(values[4].x == 0.125 and values[4].w == 0.125)
 }
 
 const RayNormalSource = """

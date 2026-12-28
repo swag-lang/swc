@@ -13,7 +13,7 @@ struct GenBinaryPair!{T}
 impl GenBinaryPair
 {
     mtd const opBinary!{op: Swag.Operator}(other: GenBinaryPair!{T})->GenBinaryPair!{T}
-        #when op == .Add or op == .Sub or op == .Mul or op == .Div or op == .Mod
+        when op == .Add or op == .Sub or op == .Mul or op == .Div or op == .Mod
     {
         #static switch op
         {
@@ -36,7 +36,7 @@ impl GenBinaryPair
     }
 
     func opBinary!{op: Swag.Operator}(const me, scalar: T)->GenBinaryPair!{T}
-        #when op == .Add or op == .Sub or op == .Mul or op == .Div or op == .Mod
+        when op == .Add or op == .Sub or op == .Mul or op == .Div or op == .Mod
     {
         #static switch op
         {

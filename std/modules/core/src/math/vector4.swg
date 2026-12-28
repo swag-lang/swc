@@ -50,7 +50,7 @@ impl Vector4
     // Applies `+=`, `-=`, `*=`, or `/=` component by component with `other`.
     #[Swag.Inline]
     mtd opAssign!{op: Swag.Operator}(other: Vector4)
-        #when op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
+        when op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         #static switch op
         {
@@ -83,7 +83,7 @@ impl Vector4
     // Applies `+=`, `-=`, `*=`, or `/=` with the scalar `value` to every component.
     #[Swag.Inline]
     mtd opAssign!{op: Swag.Operator}(value: f32)
-        #when op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
+        when op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         #static switch op
         {
@@ -116,7 +116,7 @@ impl Vector4
     // Returns the component-wise sum, difference, product, or quotient with `other`.
     #[Swag.Inline]
     mtd const opBinary!{op: Swag.Operator}(other: Vector4)->Vector4
-        #when op == .Add or op == .Sub or op == .Mul or op == .Div
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -132,7 +132,7 @@ impl Vector4
     // Addition and multiplication are commutative, so the scalar may also come first.
     #[Swag.Inline, Swag.Commutative(.Add, .Mul)]
     mtd const opBinary!{op: Swag.Operator}(value: f32)->Vector4
-        #when op == .Add or op == .Sub or op == .Mul or op == .Div
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -146,7 +146,7 @@ impl Vector4
     // Returns this vector with every component negated.
     #[Swag.Inline]
     mtd const opUnary!{op: Swag.Operator}()->Vector4
-        #when op == .Neg
+        when op == .Neg
     {
         return Vector4{-.x, -.y, -.z, -.w}
     }

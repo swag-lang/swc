@@ -54,7 +54,7 @@ impl Angle
     // Adds or subtracts another angle, preserving radians as the stored unit.
     #[Inline]
     mtd const opBinary!{op: Swag.Operator}(other: Angle)->Angle
-        #when op == .Add or op == .Sub
+        when op == .Add or op == .Sub
     {
         #static switch op
         {
@@ -66,7 +66,7 @@ impl Angle
     // Reverses the direction of this angle.
     #[Inline]
     mtd const opUnary!{op: Swag.Operator}()->Angle
-        #when op == .Neg
+        when op == .Neg
     {
         return Angle.fromRadians(-.radians)
     }
@@ -74,7 +74,7 @@ impl Angle
     // Scales this angle by `factor`.
     #[Inline, Swag.Commutative(.Mul)]
     mtd const opBinary!{op: Swag.Operator}(factor: f32)->Angle
-        #when op == .Mul or op == .Div
+        when op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -86,7 +86,7 @@ impl Angle
     // Applies angle addition, subtraction, or scalar multiplication and division in place.
     #[Inline]
     mtd opAssign!{op: Swag.Operator}(value: Angle)
-        #when op == .AddAssign or op == .SubAssign
+        when op == .AddAssign or op == .SubAssign
     {
         #static switch op
         {
@@ -97,7 +97,7 @@ impl Angle
 
     #[Inline]
     mtd opAssign!{op: Swag.Operator}(factor: f32)
-        #when op == .MulAssign or op == .DivAssign
+        when op == .MulAssign or op == .DivAssign
     {
         #static switch op
         {

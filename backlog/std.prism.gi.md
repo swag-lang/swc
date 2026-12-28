@@ -2225,9 +2225,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   glossy and mirror hits. Record the resident base, selected level and shader time. Compare
   visibility-aware sky sampling on a rendered opening and record convergence and trace time.
 - Evidence: Traced surface maps carry the projected ray footprint through their UV chart and
-  affine mapping. The longest axis in resident texels selects the mip. Point and visibility
-  samples use the first resident mip. Baked irradiance and triplanar projections use area for
-  their mip estimates. The [sky footprint experiment](../bench/render-benchmark/reports/sky-footprint.md)
+  affine mapping, including the independent tint and factor of diffuse transmission. The longest
+  axis in resident texels selects the mip. Point and visibility samples use the first resident mip.
+  Baked irradiance and triplanar projections use area for their mip estimates. The
+  [sky footprint experiment](../bench/render-benchmark/reports/sky-footprint.md)
   compares 16 to 128 rays on 64- and 1,024-texel faces. With 128 rays, an angular mip and
   center-ray visibility retain 4.59% of the sun through a centered opening and leak 3.96% into
   one that hides the sun. The traced path keeps its base sky lookup.

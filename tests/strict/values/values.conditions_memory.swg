@@ -14,7 +14,7 @@ struct List
 var g_List: List
 
 func at(list: *const List, index: u64)->u32
-    #when index < list.count
+    when index < list.count
     where never writes => list.items[index]
 
 func made(count: u64)->List

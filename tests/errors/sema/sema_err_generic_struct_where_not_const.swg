@@ -2,7 +2,7 @@
 
 var RuntimeConstraint: bool
 
-struct RequiresConstant!{T} #when RuntimeConstraint
+struct RequiresConstant!{T} when RuntimeConstraint
 {
     value: T
 }

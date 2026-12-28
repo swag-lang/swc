@@ -226,7 +226,7 @@ impl MaterialReader
         return result
     }
 
-    // Offsets the shared UV0 lookup by the first crossing of the height field in tangent space.
+    // Offsets the material lookups by the first crossing of the height field in tangent space.
     mtd applyParallax(normal: F32x3, tangent: F32x4, toCamera: F32x3)
     {
         let depth = .material.specularColor.w
@@ -246,18 +246,21 @@ impl MaterialReader
         let {dx, dy} = .isResolved() ? .steps(.MetallicRoughness) : {Swag.Gpu.dFdx(uv), Swag.Gpu.dFdy(uv)}
         let view     = normalize(toCamera)
         let z        = Swag.vecDot(view, shape.normal)
-        if z <= 0.08
+        let direction: F32x2 = [Swag.vecDot(view, shape.tangent), Swag.vecDot(view, shape.bitangent)]
+        let grazing          = clamp((z - 0.08) / 0.14, 0.0_f32, 1.0_f32)
+        let travel           = direction * (depth * grazing / Swag.max(z, 0.22))
+        // The raster uses quad derivatives to move the other UVs. Read them before the view-angle exit.
+        let offsets          = .parallaxOffsets(travel)
+        if Swag.vecAll(travel == 0)
         {
             return
         }
 
-        let direction: F32x2 = [Swag.vecDot(view, shape.tangent), Swag.vecDot(view, shape.bitangent)]
-        let grazing          = clamp((z - 0.08) / 0.14, 0.0_f32, 1.0_f32)
-        let travel           = direction * (depth * grazing / Swag.max(z, 0.22))
         let mapping          = cast(u32, SurfaceMap.MetallicRoughness) * 2
-        let row0             = .material.mappings[mapping].xy
+        let row0             = .material.mappings[mapping]
         let row1             = .material.mappings[mapping + 1].xy
-        let delta:     F32x2 = [Swag.vecDot(row0, travel), Swag.vecDot(row1, travel)]
+        let heightOffset     = offsets[.coordinateSet(row0.w)]
+        let delta:     F32x2 = [Swag.vecDot(row0.xy, heightOffset), Swag.vecDot(row1, heightOffset)]
         let mipScale         = Swag.exp2(.bias)
         let texture          = textureAt(map.x)
         let sampler          = samplerAt(map.y)
@@ -269,6 +272,7 @@ impl MaterialReader
             return
         }
 
+        var crossing = 1.0_f32
         for layer in 1_u32 to count
         {
             let t      = cast(f32, layer) * step
@@ -277,14 +281,54 @@ impl MaterialReader
             if hit >= 0
             {
                 let fraction = clamp(hit / Swag.max(hit - previous, 1e-6), 0.0_f32, 1.0_f32)
-                .texCoords[0] -= travel * (t - step * fraction)
-                return
+                crossing = t - step * fraction
+                break
             }
 
             previous = hit
         }
 
-        .texCoords[0] -= travel
+        for set in .key.extraSets() + 1
+        {
+            .texCoords[set] -= offsets[set] * crossing
+        }
+    }
+
+    // Expresses the authored UV0 displacement in the other coordinate sets of the same triangle.
+    private mtd const parallaxOffsets(travel: F32x2)->[4] F32x2
+    {
+        var result: #returntype
+        result[0] = travel
+        let extra = cast(u32, .key.extraSets())
+        if extra == 0
+        {
+            return result
+        }
+
+        let {dx, dy}    = .coordinateSteps(0)
+        let determinant = dx.x * dy.y - dx.y * dy.x
+        let extent      = Swag.sqrt(Swag.vecDot(dx, dx) * Swag.vecDot(dy, dy))
+        if Swag.abs(determinant) <= Swag.max(extent * 1e-4, 1e-20)
+        {
+            return result
+        }
+
+        // Find a displacement in the pixel plane that gives `travel` in UV0, then apply its
+        // two components to each chart. A collapsed UV0 gives no displacement in other sets.
+        let x = (travel.x * dy.y - travel.y * dy.x) / determinant
+        let y = (travel.y * dx.x - travel.x * dx.y) / determinant
+        for set in 1_u32 to extra
+        {
+            let steps = .coordinateSteps(set)
+            result[set] = steps.dx * x + steps.dy * y
+        }
+
+        return result
+    }
+
+    private mtd const coordinateSet(encoded: f32)->u32
+    {
+        return .key.extraSets() != 0 ? cast(u32, clamp(cast(s32, encoded), 0_s32, 3_s32)) : 0
     }
 
     // Reports whether the material has `map`, and gives its descriptors. The neutral variant finds it out as it runs.
@@ -299,7 +343,7 @@ impl MaterialReader
     {
         let place = cast(u32, map) * 2
         let row   = .material.mappings[place]
-        let set   = .key.extraSets() != 0 ? cast(u32, clamp(cast(s32, row.w), 0_s32, 3_s32)) : 0
+        let set   = .coordinateSet(row.w)
         let uv    = .texCoords[set]
         if not .key.has(SurfaceKey.TextureTransform) and not .options.has(SurfaceOptions.Fallback)
         {
@@ -313,12 +357,23 @@ impl MaterialReader
     // Reports whether the fragment shades a pixel of the visibility buffer.
     private mtd const isResolved()->bool => .options.pass() == .VisibilityResolve
 
+    private mtd const coordinateSteps(set: u32)->{dx, dy: F32x2}
+    {
+        if .isResolved()
+        {
+            return {.quad.texDx[set], .quad.texDy[set]}
+        }
+
+        let uv = .texCoords[set]
+        return {Swag.Gpu.dFdx(uv), Swag.Gpu.dFdy(uv)}
+    }
+
     // Returns the derivatives of the coordinates where the resolve reads `map`.
     private mtd const steps(map: SurfaceMap)->{dx, dy: F32x2}
     {
         let place = cast(u32, map) * 2
         let row   = .material.mappings[place]
-        let set   = .key.extraSets() != 0 ? cast(u32, clamp(cast(s32, row.w), 0_s32, 3_s32)) : 0
+        let set   = .coordinateSet(row.w)
         let dx    = .quad.texDx[set]
         let dy    = .quad.texDy[set]
         if not .key.has(SurfaceKey.TextureTransform) and not .options.has(SurfaceOptions.Fallback)

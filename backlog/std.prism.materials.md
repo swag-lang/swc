@@ -1544,9 +1544,10 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Tags: #optim #validate #gpu #rendering #image #3d
 - Next: Instrument the relief loop in material.swg on a grazing pavement. Bin iterations and
   cache misses by view angle. Compare early termination and distance fade at 4×, 8× and 16×
-  anisotropy. Test UV0 against transformed height, albedo and normal inputs on distinct
-  coordinate sets.
-- Evidence: The loop requests roughly 8 to 30 steps after the initial sample and offsets UV0.
+  anisotropy. Include a normal map on a third chart and a height map with a distinct transform.
+- Evidence: The loop requests roughly 8 to 30 steps after the initial sample. It projects the
+  UV0 displacement into the other charts before the height march and the surface lookups.
+  Equivalent affine charts for height and albedo agree in forward and visibility fixtures.
   Linear mip sampling can request up to 16× anisotropy on supporting devices.
 - Done when: Publish a cost and error crossover against a dense reference on integrated and
   discrete GPUs. Preserve authored nearest and base-only filters. Track edge drift and motion

@@ -182,3 +182,25 @@ GPU samples include device open and close.
 ```text
 python tools/tool.py std test gpu -bc release --test-file parallelhistogram.gpu.swg --test-tag integration.compute.parallel.hardware
 ```
+
+
+## Indexed unsigned gather and scatter
+
+Gather reads the input in reverse index order. Scatter writes the input to alternating
+destinations in reverse order. The probe checks every result and confirms that scatter
+preserves the unselected destinations. Auto uses the native implementation.
+
+```text
+swc run -f bench/parallel-compute-benchmark/scan.swgs -e native -bc release --run-arg cpu --run-arg gather --run-arg 1048576
+swc run -f bench/parallel-compute-benchmark/scan.swgs -e native -bc release --run-arg gpu --run-arg gather --run-arg 1048576
+swc run -f bench/parallel-compute-benchmark/scan.swgs -e native -bc release --run-arg cpu --run-arg scatter --run-arg 1048576
+swc run -f bench/parallel-compute-benchmark/scan.swgs -e native -bc release --run-arg gpu --run-arg scatter --run-arg 1048576
+```
+
+Gather uploads the source and indices. Scatter also uploads the original destination.
+Both record one dispatch, copy the output and the fault word, and wait once. GPU
+samples include device open and close.
+
+```text
+python tools/tool.py std test gpu -bc release --test-file indexed.gpu.swg --test-tag integration.compute.parallel.hardware
+```

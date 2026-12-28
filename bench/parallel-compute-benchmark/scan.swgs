@@ -9,6 +9,8 @@ enum Operation
     Compact
     Sort
     Histogram
+    Gather
+    Scatter
 }
 
 func parsePlacement(text: string)->Swag.ComputePlacement fail
@@ -31,7 +33,9 @@ func parseOperation(text: string)->Operation fail
     case "compact":   return .Compact
     case "sort":      return .Sort
     case "histogram": return .Histogram
-    default:          fail Errors.BadParameterError{"Use inclusive, exclusive, compact, sort or histogram"}
+    case "gather":    return .Gather
+    case "scatter":   return .Scatter
+    default:          fail Errors.BadParameterError{"Use inclusive, exclusive, compact, sort, histogram, gather or scatter"}
     }
 }
 
@@ -52,9 +56,11 @@ func sortKey(index: u32)->u32
 
     const HistogramBins = 257_u32
     let histogram = operation == .Histogram
+    let gather = operation == .Gather
+    let scatter = operation == .Scatter
     var expectedBins: [HistogramBins] u32
     var source, output: Array!{u32}
-    source.resize(count)
+    source.resize(scatter ? (count + 1) / 2 : count)
     output.resize(histogram ? HistogramBins : count)
     var expectedTotal: u32
     for ref value, index in source
@@ -64,6 +70,10 @@ func sortKey(index: u32)->u32
             let bin = index % 8 <= 5 ? 2_u32 : 1 + cast(u32, index % (HistogramBins - 1))
             deref value = bin
             expectedBins[bin] += 1
+        }
+        else if gather or scatter
+        {
+            deref value = cast(u32, index)
         }
         else
         {
@@ -82,6 +92,17 @@ func sortKey(index: u32)->u32
         for ref value, index in mask
         {
             deref value = index % 3 == 1 ? 1 : 0
+        }
+    }
+
+    var indices: Array!{u32}
+    if gather or scatter
+    {
+        indices.resize(source.count)
+        let step = scatter ? 2_u32 : 1_u32
+        for ref index, position in indices
+        {
+            deref index = count - 1 - step * cast(u32, position)
         }
     }
 
@@ -111,6 +132,8 @@ func sortKey(index: u32)->u32
         {
         case .Sort:      try Slice.stableSortByKey(source.toSlice(), output.toSlice(), placement, ref report)
         case .Histogram: try Slice.histogram(source.toSlice(), output.toSlice(), placement, ref report)
+        case .Gather:    try Slice.gather(source.toSlice(), indices.toSlice(), output.toSlice(), placement, ref report)
+        case .Scatter:   try Slice.scatter(source.toSlice(), indices.toSlice(), output.toSlice(), placement, ref report)
         case .Compact:   total = try Slice.compact(source.toSlice(), mask.toSlice(), output.toSlice(), placement, ref report)
         default:         total = try Slice.prefixSum(source.toSlice(), output.toSlice(), mode, placement, ref report)
         }
@@ -141,6 +164,21 @@ func sortKey(index: u32)->u32
         else if histogram
         {
             Swag.require(Slice.equals(output.toSlice(), expectedBins))
+        }
+        else if gather
+        {
+            for value, index in output
+            {
+                Swag.require(value == count - 1 - index)
+            }
+        }
+        else if scatter
+        {
+            for value, index in output
+            {
+                let distance = count - 1 - index
+                Swag.require(value == (distance % 2 == 0 ? distance / 2 : Swag.U32.Max))
+            }
         }
         else if compact
         {

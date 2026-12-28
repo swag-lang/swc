@@ -77,8 +77,6 @@ core | HashTable.opIndexSet | .table apart from val | the next lot writes it
 core | OrderedMap.add | .entries.buffer apart from value | the next lot writes it
 core | OrderedMap.opIndexSet | .entries.buffer apart from value | the next lot writes it
 core | PriorityQueue.push | .items.buffer apart from value | the next lot writes it
-pixel | Pixel.Painter.trySetClippingPathIntersection | .commandBuffer apart from paths | the next lot writes it
-pixel | Pixel.Painter.trySetClippingPathIntersection | .vertexBuffer apart from paths | the next lot writes it
 video | Video.Reader.decodeFrameDeepInto | target.alpha apart from me | the next lot writes it
 video | Video.Reader.decodeFrameDeepInto | target.chromaB apart from me | the next lot writes it
 video | Video.Reader.decodeFrameDeepInto | target.chromaR apart from me | the next lot writes it

@@ -273,7 +273,8 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
     var world: RenderWorld
     world.extract(ref scene)
     let moved = world.instanceOf(0)
-    for i in 1 until 128
+    let secondary = world.add(0, Matrix4x4.createTranslation({2, 0, 0}))
+    for i in 2 until 128
     {
         discard world.add(0, Matrix4x4.createTranslation({cast(f32, i % 16) * 2, cast(f32, i / 16) * 2, 0}))
     }
@@ -292,6 +293,7 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
     for x in [-1.0_f32, -2, 0]
     {
         world.setTransform(moved, Matrix4x4.createTranslation({x, 0, 0}))
+        world.setTransform(secondary, Matrix4x4.createTranslation({2 + x * 0.25, 0, 0}))
         expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
         Swag.require(rays.tlasNodeArray.buffer.id == buffer.id and rays.placementBuildCost == buildCost)
         let size = rays.tlasNodes.count * #sizeof(Gpu.BvhNode)

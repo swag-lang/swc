@@ -435,11 +435,13 @@ struct RayScene
     preparedWorld:      u64     // Lifetime of the world whose placement order the hierarchy covers.
     preparedInstances:  u64     // Revision of its live instance set.
     placementBuildCost: f64     // Surface-area cost of the last full top-level build.
+    placementCost:      f64     // Current cost, updated when a refit changes bounds.
     unwrittenLights:    bool     // Whether the light tables wait to be copied to the GPU.
     instanceDirty:      DirtyRecords     // Ordered instance records the GPU does not hold yet.
     unwrittenIrradiance: bool    // Whether the ordered baked irradiance indices need a copy.
     hierarchyDirty:     DirtyRecords     // Top-level BVH nodes the GPU does not hold yet.
     tlasNodes:          Array!{Gpu.BvhNode}
+    hierarchyStarts:    Array!{u32}     // First leaf-order record below each node.
     instances:          Array!{TracedInstance}
     instanceBoxes:      Array!{Bounds}
     instanceOrder:      Array!{u32}     // Dense instance index of each record in leaf order.
@@ -605,10 +607,12 @@ impl RayScene
         .variantCandidates.clear()
         .tlasNodeArray.release(device)
         .tlasNodes.clear()
+        .hierarchyStarts.clear()
         .preparedPlacement  = 0
         .preparedWorld      = 0
         .preparedInstances  = 0
         .placementBuildCost = 0
+        .placementCost      = 0
         .unwrittenLights    = false
         .instanceDirty = {}
         .unwrittenIrradiance = false
@@ -960,53 +964,114 @@ internal impl RayScene
     }
 
     private const MinRefitPlacements = 64_u64
+    private const SparseRefitLimit = 64_u64
     private const RefitCostLimit = 1.4_f64
 
-    // Children follow parents in the BVH. Refit leaves in place, then take the new union at each
-    // parent. Use the surface areas to estimate how much the fixed partition costs to traverse.
+    private func hierarchyNodeCost(node: *const Gpu.BvhNode)->f64
+    {
+        return cast(f64, Gpu.boxArea({min: node.lo, max: node.hi})) * Math.max(node.count, 1)
+    }
+
+    private mtd refitPlacementNode(index: u64)->f64
+    {
+        let node = ref .tlasNodes[index]
+        var bounds: Bounds
+        if node.count
+        {
+            for item in node.first until node.first + node.count
+            {
+                bounds.add(.instanceBoxes[.instanceOrder[item]])
+            }
+        }
+        else
+        {
+            let left  = ref .tlasNodes[node.first]
+            let right = ref .tlasNodes[node.first + 1]
+            bounds.add(Bounds{min: left.lo, max: left.hi})
+            bounds.add(Bounds{min: right.lo, max: right.hi})
+        }
+
+        let lo = bounds.isEmpty() ? Vector3{1, 1, 1} : bounds.min
+        let hi = bounds.isEmpty() ? Vector3{-1, -1, -1} : bounds.max
+        if not Memory.bytesEqual(ref node.lo, ref lo) or not Memory.bytesEqual(ref node.hi, ref hi)
+        {
+            node.lo = lo
+            node.hi = hi
+            .hierarchyDirty.mark(index)
+        }
+
+        return cast(f64, Gpu.boxArea(bounds)) * Math.max(node.count, 1)
+    }
+
+    // Children follow parents in the BVH. A larger move batch traverses the nodes once in reverse
+    // storage order so each parent's children are current.
     private mtd refitPlacementHierarchy()->f64
     {
         var cost = 0.0_f64
         for index in reversed(.tlasNodes.count)
         {
-            let node = ref .tlasNodes[index]
-            var bounds: Bounds
-            if node.count
+            cost += .refitPlacementNode(index)
+        }
+
+        return cost
+    }
+
+    // A small batch follows the changed records' leaf ranges from the root, then refits each
+    // distinct leaf and ancestor bottom-up. The other nodes keep their bounds and cost.
+    private mtd refitPlacementPaths(moved: [..] const u32)->f64
+    {
+        var paths: Array!{u32}
+        paths.reserve(moved.count * 16)
+        for placement in moved
+        {
+            let location = .orderedLocations[placement]
+            var index = 0_u32
+            for
             {
-                for item in node.first until node.first + node.count
+                paths.add(index)
+                let node = ref .tlasNodes[index]
+                if node.count
                 {
-                    bounds.add(.instanceBoxes[.instanceOrder[item]])
+                    break
                 }
-            }
-            else
-            {
-                let left  = ref .tlasNodes[node.first]
-                let right = ref .tlasNodes[node.first + 1]
-                bounds.add(Bounds{min: left.lo, max: left.hi})
-                bounds.add(Bounds{min: right.lo, max: right.hi})
-            }
 
-            let lo = bounds.isEmpty() ? Vector3{1, 1, 1} : bounds.min
-            let hi = bounds.isEmpty() ? Vector3{-1, -1, -1} : bounds.max
-            if not Memory.bytesEqual(ref node.lo, ref lo) or not Memory.bytesEqual(ref node.hi, ref hi)
-            {
-                node.lo = lo
-                node.hi = hi
-                .hierarchyDirty.mark(index)
+                let right = node.first + 1
+                index = location < .hierarchyStarts[right] ? node.first : right
             }
+        }
 
-            cost += cast(f64, Gpu.boxArea(bounds)) * Math.max(node.count, 1)
+        if moved.count > 1
+        {
+            Slice.sort(paths.toSlice())
+        }
+
+        var cost = .placementCost
+        var last = Swag.U32.Max
+        for i in reversed(paths.count)
+        {
+            let index = paths[i]
+            if index != last
+            {
+                let before = hierarchyNodeCost(ref .tlasNodes[index])
+                cost += .refitPlacementNode(index) - before
+                last = index
+            }
         }
 
         return cost
     }
 
     // Returns whether a full build produced a new leaf order.
-    private mtd updatePlacementHierarchy(allowRefit: bool)->bool
+    private mtd updatePlacementHierarchy(allowRefit: bool, moved: [..] const u32)->bool
     {
-        if allowRefit and .refitPlacementHierarchy() <= .placementBuildCost * RefitCostLimit
+        if allowRefit
         {
-            return false
+            let cost = moved.count ? .refitPlacementPaths(moved) : .refitPlacementHierarchy()
+            if cost >= 0 and cost <= .placementBuildCost * RefitCostLimit
+            {
+                .placementCost = cost
+                return false
+            }
         }
 
         .tlasNodes.clear()
@@ -1019,14 +1084,19 @@ internal impl RayScene
 
         .hierarchyDirty.markAll()
         .placementBuildCost = 0
+        .hierarchyStarts.clear()
         if .instances.count >= MinRefitPlacements
         {
-            for node in .tlasNodes
+            .hierarchyStarts.resize(.tlasNodes.count)
+            for index in reversed(.tlasNodes.count)
             {
-                .placementBuildCost += cast(f64, Gpu.boxArea({min: node.lo, max: node.hi})) * Math.max(node.count, 1)
+                let node = ref .tlasNodes[index]
+                .hierarchyStarts[index] = node.count ? node.first : .hierarchyStarts[node.first]
+                .placementBuildCost += hierarchyNodeCost(node)
             }
         }
 
+        .placementCost = .placementBuildCost
         return true
     }
 
@@ -1057,6 +1127,7 @@ internal impl RayScene
                          .instances.count >= MinRefitPlacements and .placementBuildCost > 0 and Math.isFinite(.placementBuildCost)
         let refitBudget = .instances.count / 16
         var movedBoxes = 0_u64
+        var movedBounds: [SparseRefitLimit] u32
 
         // Publish only once all tables are built.
         .preparedPlacement = 0
@@ -1174,6 +1245,11 @@ internal impl RayScene
                         rebuild = true
                         if allowRefit
                         {
+                            if movedBoxes < movedBounds.count
+                            {
+                                movedBounds[movedBoxes] = cast(u32, count)
+                            }
+
                             movedBoxes += 1
                             allowRefit = movedBoxes <= refitBudget
                         }
@@ -1207,7 +1283,8 @@ internal impl RayScene
         {
             .instances.resize(count)
             .instanceBoxes.resize(count)
-            reordered = .updatePlacementHierarchy(allowRefit and count == .instanceOrder.count)
+            let sparse: [..] const u32 = movedBoxes <= movedBounds.count ? movedBounds[0 until movedBoxes] : []
+            reordered = .updatePlacementHierarchy(allowRefit and count == .instanceOrder.count, sparse)
         }
 
         if reordered or repackInstances

@@ -494,6 +494,21 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
 
     let repacked = device.contents[instanceBuffer.id - 1].toSlice()
     Swag.require(repackedBytes == tableBytes and Memory.compare(repacked.buffer, rays.ordered.toSlice().buffer, tableBytes) == 0)
+
+    // Independent leaf paths meet at shared ancestors. Their bounds and cumulative cost must
+    // match a scan of all nodes even when both branches change at once.
+    world.setTransform(placements[1], Matrix4x4.createTranslation({-2, 0, 0}))
+    world.setTransform(placements[127], Matrix4x4.createTranslation({31, 14, 0}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.placementBuildCost == initialCost and Slice.equals(order.toSlice(), rays.instanceOrder.toSlice()))
+    requireHierarchyCoverage(rays.instanceBoxes.toSlice(), rays.tlasNodes.toSlice(), rays.instanceOrder.toSlice(), 0, 0)
+    var cost = 0.0_f64
+    for node in rays.tlasNodes
+    {
+        cost += cast(f64, Gpu.boxArea({min: node.lo, max: node.hi})) * Math.max(node.count, 1)
+    }
+
+    Swag.require(Math.abs(rays.placementCost - cost) < 1e-6)
     world.setTransform(moved, Matrix4x4.createTranslation({-100000, 0, 0}))
     expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
     Swag.require(rays.placementBuildCost > initialCost and rays.tlasNodes[0].lo.x == -100000.5)

@@ -3453,8 +3453,12 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   placements. The index takes 3.8 MiB. Three paired Release runs put median placement preparation
   at 107 ms before and 72 ms after. Dense changes still coalesce into one whole-table upload,
   and a baked-irradiance edit only updates its own table.
-- Next: Use generation-checked dirty placements to avoid the full scan and refit only their
-  ancestors. Compare 1%, 10% and 100% motion and measure traversal cost.
+- Progress: A refit of at most 64 moved boxes visits only their leaves and shared ancestors.
+  The one-cube translation visited 20 of 573,695 nodes at 1,000,000 placements, using a 2.2 MiB
+  index of subtree ranges. Median placement preparation was 58 ms in Release; finding the moved
+  boxes still scans the placements. Larger refits retain the bottom-up pass over all nodes.
+- Next: Use generation-checked dirty placements to avoid the full scan. Compare 1%, 10% and
+  100% motion and measure traversal cost.
 - Done when: A single rigid edit on fixed topology avoids a full scan and upload. Compare hits,
   coverage seeds, emitter IDs and irradiance slots after holes, handle reuse and rebuild. Record CPU
   p95/p99, bytes and node visits to set the rebuild threshold.

@@ -256,24 +256,6 @@ acting on an entry that proposes a boundary change.
   without serializing the codec work.
 - Related: std.assets.001, std.assets.004
 
-### std.assets.010 — Bound loader bookkeeping for highly shared source ranges
-
-- Tags: #optim #3d #streaming
-- Evidence: attaching a ticket or decode dependency to a
-  keyed read rescans all current tickets to recompute its
-  priority, even for equal priorities. Retiring dependents
-  searches and removes their links and repeats the priority
-  scan. Many primitives sharing one range can therefore
-  perform quadratic work under the loader mutex.
-- Next: measure held time with increasing counts of distinct
-  mesh decodes sharing one source range. Avoid full rescans
-  on equal-priority joins and keep efficient reverse links
-  for retirement while preserving accurate priority changes.
-- Done when: attachment and retirement no longer scale
-  quadratically, and a priority change reaches every queued
-  dependency that needs it.
-- Related: std.prism.streaming.050
-
 ### std.assets.011 — Skip cancelled file-lane reads that have not started
 
 - Tags: #optim #concurrency #3d #streaming

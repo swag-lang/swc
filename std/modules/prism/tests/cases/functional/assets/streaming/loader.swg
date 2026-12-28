@@ -571,6 +571,62 @@ impl Streaming.ISource for ObservedReadSource
     Swag.require(loader.stats().stagingBytes == 0 and loader.isIdle())
 }
 
+// Changing or removing the strongest consumer must update a shared read's scheduling priority.
+#test
+{
+    for change in 3
+    {
+        var source: FakeSource
+        source.add("shared", "S")
+        source.add("other", "O")
+        var loader = Streaming.Loader.create({manual: true, maxReadsInFlight: 1})
+        let shared = loader.request({source: ref source, resource: "shared", size: 1})
+        let other  = loader.request({source: ref source, resource: "other", size: 1, priority: 4})
+        let decode  = func(context: *Streaming.DecodeContext)
+        {
+            for index in context.dependencyCount()
+            {
+                context.output.add(context.dependency(index))
+            }
+        }
+
+        let branch = loader.request({after: [shared, shared], priority: 1, decode})
+        let sibling = loader.request({after: [shared], priority: 2, decode})
+        let cancelled = loader.request({after: [shared], priority: 12, decode})
+        let leaf = loader.request({after: [branch], priority: 10, decode})
+        loader.release(shared)
+        loader.release(cancelled)
+        if change == 1
+        {
+            loader.setPriority(leaf, 3)
+        }
+        else if change == 2
+        {
+            loader.release(leaf)
+        }
+
+        discard pumped(ref loader)
+        Swag.require(source.submitted.count == 1)
+        Swag.require(source.submitted[0] == (change == 0 ? "shared@0" : "other@0"))
+        source.flush()
+        discard pumped(ref loader)
+        source.flush()
+        discard pumped(ref loader)
+        Swag.require(source.submitted.count == 2 and cast(string, loader.data(other)) == "O")
+        Swag.require(cast(string, loader.data(branch)) == "SS" and cast(string, loader.data(sibling)) == "S")
+        if change != 2
+        {
+            Swag.require(cast(string, loader.data(leaf)) == "SS")
+            loader.release(leaf)
+        }
+
+        loader.release(branch)
+        loader.release(sibling)
+        loader.release(other)
+        Swag.require(loader.isIdle() and loader.stats().stagingBytes == 0)
+    }
+}
+
 // Holding a failed result leaves its error queryable while ready and queued dependencies are
 // released. A sibling with another caller remains readable at its own priority.
 #test
@@ -631,14 +687,18 @@ impl Streaming.ISource for ObservedReadSource
     let header = loader.request({source: ref source, resource: "header", size: 1})
     var after: [1] Streaming.Request = [header]
     let body   = loader.request({source: ref source, resource: "body", size: 1, after: after})
+    let copy   = loader.request({after: [header, header]})
     discard pumped(ref loader)
     source.flush()
     let delivered = pumped(ref loader)
-    Swag.require(delivered.count == 2)
+    Swag.require(delivered.count == 3)
     Swag.require(loader.state(header) == .Failed and loader.error(header) == "injected failure")
-    Swag.require(loader.state(body) == .Failed and loader.stats().failed == 2)
+    Swag.require(loader.state(body) == .Failed and loader.stats().failed == 3)
     let failure = loader.requestFailure(body)
     Swag.require(failure.kind == .DependencyRead and failure.message == "injected failure")
+
+    let copyFailure = loader.requestFailure(copy)
+    Swag.require(copyFailure.kind == failure.kind and copyFailure.message == failure.message)
 
     let broken = func(_: *Streaming.DecodeContext) fail { fail Errors.InvalidFormatError{"bad bytes"} }
     let other  = loader.request({source: ref source, resource: "body", size: 1, decode: broken})
@@ -648,6 +708,7 @@ impl Streaming.ISource for ObservedReadSource
     Swag.require(loader.state(other) == .Failed and loader.error(other).count > 0)
     loader.release(header)
     loader.release(body)
+    loader.release(copy)
     loader.release(other)
     Swag.require(loader.stats().stagingBytes == 0)
 }

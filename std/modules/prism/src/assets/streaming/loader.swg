@@ -350,22 +350,40 @@ struct LoadEntry
     parameters:         Array!{u8}     // Parameters of the decode, kept until the entry is freed.
     charged:            u64            // Staging bytes charged to the budget.
     error:              String
-    tickets:            Array!{u32}     // Tickets that hold this entry.
-    dependencies:       Array!{u32}     // Internal tickets on the entries this one depends on.
-    dependents:         Array!{*LoadEntry}
+    tickets:            Array!{LoadHolder}     // Heap of tickets that hold this entry, highest priority first.
+    dependencies:       Array!{u32}            // Internal tickets on the entries this one depends on.
+    dependents:         Array!{LoadDependent}
+}
+
+private struct LoadHolder
+{
+    index: u32
+}
+
+private impl LoadHolder
+{
+    mtd const opEquals(other: LoadHolder)->bool => .index == other.index
+}
+
+private struct LoadDependent
+{
+    entry:  *LoadEntry
+    ticket: u32     // The holder on the target, with the reverse index into its dependents.
 }
 
 // One holder's claim on an entry.
 #[Swag.NoDoc]
 struct Ticket
 {
-    entry:         maybe *LoadEntry
-    generation:    u32
-    priority:      f32
-    byDependent:   bool     // Held by a dependent entry rather than by a caller.
-    otherSource:   bool     // Joined by content. Can retry its own range if the original source changed.
-    delivered:     bool
-    deliveryIndex: u64 = Swag.U64.Max
+    entry:          maybe *LoadEntry
+    generation:     u32
+    priority:       f32
+    byDependent:    bool     // Held by a dependent entry rather than by a caller.
+    otherSource:    bool     // Joined by content. Can retry its own range if the original source changed.
+    delivered:      bool
+    deliveryIndex:  u64 = Swag.U64.Max
+    holderIndex:    u64 = Swag.U64.Max
+    dependentIndex: u64 = Swag.U64.Max
 }
 
 impl Loader
@@ -662,22 +680,12 @@ impl Loader
         {
             .lock()
             defer .unlock()
-            let ticket = .ticketOf(request)
-            if not ticket
+            if not .ticketOf(request)
             {
                 return
             }
 
-            if ticket.priority != priority
-            {
-                ticket.priority = priority
-                if ticket.deliveryIndex != Swag.U64.Max
-                {
-                    .fixHeap(ref .delivery, request.index)
-                }
-
-                .updatePriority(unwrap ticket.entry)
-            }
+            .updateTicketPriority(request.index, priority)
             .advance(ref batch)
         }
 
@@ -1075,7 +1083,8 @@ private impl Loader
 
             let ticket = .bindTicket(slot, target, desc.priority, true)
             entry.dependencies.add(ticket.index)
-            target.dependents.add(entry)
+            .tickets[ticket.index - 1].dependentIndex = target.dependents.count
+            target.dependents.add({entry, ticket.index})
             if target.state == .Failed and failure == .None
             {
                 failure = dependencyFailure(target.failureKind)
@@ -1197,7 +1206,7 @@ private impl Loader
             .generation  += 1
         }
 
-        entry.tickets.add(index)
+        .pushHeap(ref entry.tickets, LoadHolder{index})
         return {index, .tickets[index - 1].generation}
     }
 
@@ -1238,13 +1247,20 @@ private impl Loader
         }
 
         let entry = unwrap ticket.entry
+        if ticket.byDependent
+        {
+            let last = entry.dependents.popBack()
+            if last.ticket != request.index
+            {
+                let position = ticket.dependentIndex
+                entry.dependents[position] = last
+                .tickets[last.ticket - 1].dependentIndex = position
+            }
+        }
+
+        .removeHeap(ref entry.tickets, LoadHolder{request.index})
         ticket.entry = null
         .freeTickets.add(request.index)
-        for held, position in entry.tickets where held == request.index
-        {
-            entry.tickets.removeAt(position)
-            break
-        }
 
         if entry.tickets.count
         {
@@ -1380,15 +1396,29 @@ private impl Loader
         return entry.resultStaged ? entry.staged.bytes(entry.read.outputSize) : entry.output.toSlice()
     }
 
-    // Recomputes the priority of an entry from its tickets, and passes it to its dependencies.
-    mtd updatePriority(entry: *LoadEntry)
+    mtd updateTicketPriority(index: u32, priority: f32)
     {
-        var priority = Swag.F32.Min
-        for index in entry.tickets
+        let ticket = ref .tickets[index - 1]
+        if ticket.priority == priority
         {
-            priority = Math.max(priority, .tickets[index - 1].priority)
+            return
         }
 
+        let entry = unwrap ticket.entry
+        ticket.priority = priority
+        .fixHeap(ref entry.tickets, LoadHolder{index})
+        if ticket.deliveryIndex != Swag.U64.Max
+        {
+            .fixHeap(ref .delivery, index)
+        }
+
+        .updatePriority(entry)
+    }
+
+    // Propagates a change in the highest priority to the entry's queues and dependencies.
+    mtd updatePriority(entry: *LoadEntry)
+    {
+        let priority = Math.max(Swag.F32.Min, .tickets[entry.tickets[0].index - 1].priority)
         if priority == entry.priority
         {
             return
@@ -1404,14 +1434,9 @@ private impl Loader
             .fixHeap(ref .decodeQueue, entry)
         }
 
-        for index in entry.dependencies
+        for index in entry.dependencies where .tickets[index - 1].entry
         {
-            let ticket = ref .tickets[index - 1]
-            if ticket.entry
-            {
-                ticket.priority = priority
-                .updatePriority(ticket.entry)
-            }
+            .updateTicketPriority(index, priority)
         }
     }
 
@@ -1479,7 +1504,7 @@ private impl Loader
             let dependency = dependencyFailure(entry.failureKind)
             for dependent in dependents
             {
-                .failEntry(dependent, cause.isEmpty() ? "a request it depends on failed" : cause.toString(), dependency)
+                .failEntry(dependent.entry, cause.isEmpty() ? "a request it depends on failed" : cause.toString(), dependency)
             }
         }
     }
@@ -1487,9 +1512,9 @@ private impl Loader
     // Queues the delivery of every caller's ticket of an entry.
     mtd deliver(entry: *LoadEntry)
     {
-        for index in entry.tickets where not .tickets[index - 1].byDependent
+        for holder in entry.tickets where not .tickets[holder.index - 1].byDependent
         {
-            .queueDelivery(index)
+            .queueDelivery(holder.index)
         }
     }
 
@@ -2239,11 +2264,13 @@ private impl Loader
         .statistics.ready     += 1
         .statistics.completed += 1
         .deliver(entry)
-        for dependent in entry.dependents where dependent.state == .Waiting and
-                                                dependent.heapIndex == Swag.U64.Max and
-                                                .dependenciesReady(dependent)
+        for link in entry.dependents
         {
-            .pushHeap(ref .decodeQueue, dependent)
+            let dependent = link.entry
+            if dependent.state == .Waiting and dependent.heapIndex == Swag.U64.Max and .dependenciesReady(dependent)
+            {
+                .pushHeap(ref .decodeQueue, dependent)
+            }
         }
 
         .releaseDependencies(entry)
@@ -2267,13 +2294,6 @@ private impl Loader
             let ticket = ref .tickets[index - 1]
             if ticket.entry
             {
-                let target = ticket.entry
-                for dependent, position in target.dependents where dependent == entry
-                {
-                    target.dependents.removeAt(position)
-                    break
-                }
-
                 .dropTicket({index, ticket.generation})
             }
         }
@@ -2289,11 +2309,15 @@ private impl Loader
         return first != other ? first > other : a < b
     }
 
+    mtd const isBefore(a, b: LoadHolder)->bool => .isBefore(a.index, b.index)
+
     mtd const heapIndex(entry: *LoadEntry)->u64 => entry.heapIndex
     mtd const heapIndex(index: u32)->u64 => .tickets[index - 1].deliveryIndex
+    mtd const heapIndex(holder: LoadHolder)->u64 => .tickets[holder.index - 1].holderIndex
 
     mtd setHeapIndex(entry: *LoadEntry, index: u64) { entry.heapIndex = index }
     mtd setHeapIndex(ticket: u32, index: u64) { .tickets[ticket - 1].deliveryIndex = index }
+    mtd setHeapIndex(holder: LoadHolder, index: u64) { .tickets[holder.index - 1].holderIndex = index }
 
     mtd pushHeap!{T}(heap: *Array!{T}, entry: T)
     {

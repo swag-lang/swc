@@ -44,6 +44,64 @@ func checkAtlas(image: *const Pixel.Image)
     Swag.require(right.g > 70 and right.r < 5 and right.b < 5)
 }
 
+// Incremental hand-offs carry lightmap bindings across two relays, including slot reuse,
+// a binding-only refresh and truncation of the bound tail slot.
+#test
+{
+    var rig = expect GoldenRig.open(checked: true)
+    defer rig.close()
+    var scene = paintedPlacements()
+    rig.renderer.settings.environmentIntensity = 0
+    expect rig.renderer.upload(ref scene)
+    var source, mirror, frame: RenderWorld
+    source.extract(ref scene)
+    var handoff, relay: WorldHandoff
+    let original = source.instanceOf(0)
+    let tail     = source.instanceOf(1)
+
+    for step in 4
+    {
+        switch step
+        {
+        case 1:
+            scene.nodes[0].visible = false
+            source.refresh(ref scene, [0])
+            scene.nodes[0].visible = true
+            scene.nodes[0].bakedIrradiance = NoBakedIrradiance
+            source.refresh(ref scene, [0])
+            let replaced = source.instanceOf(0)
+            Swag.require(replaced.slot == original.slot and replaced.generation != original.generation)
+        case 2:
+            scene.nodes[0].bakedIrradiance = 1
+            source.refresh(ref scene, [0])
+        case 3:
+            scene.nodes[1].visible = false
+            source.refresh(ref scene, [1])
+            Swag.require(source.slotCount() == tail.slot)
+        }
+
+        Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+        Swag.require(relay.publish(ref mirror) and relay.receive(ref frame) == 1)
+        let binding = source.bakedIrradianceOf(original.slot)
+        Swag.require(mirror.bakedIrradianceOf(original.slot) == binding and frame.bakedIrradianceOf(original.slot) == binding)
+        Swag.require(mirror.bakedIrradianceOf(tail.slot) == source.bakedIrradianceOf(tail.slot) and
+                     frame.bakedIrradianceOf(tail.slot) == source.bakedIrradianceOf(tail.slot))
+        let image = expect rig.frame(ref frame, Camera, Width, Height)
+        let left  = image.pixelColor(18, 20)
+        let right = image.pixelColor(46, 20)
+        Swag.require(step == 0 ? left.r > 70 and left.g < 5 : left.r < 5)
+        Swag.require(step >= 2 ? left.g > 70 : left.g < 5)
+        Swag.require(step < 3 ? right.g > 70 : right.g < 5)
+    }
+
+    let delta = expect rig.frame(ref frame, Camera, Width, Height)
+    source.extract(ref scene)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref frame) == 1)
+    let full = expect rig.frame(ref frame, Camera, Width, Height)
+    Swag.require(full.pixels.toSlice() == delta.pixels.toSlice())
+}
+
 // A constant blue irradiance volume around both placements and their atlas islands.
 func blueBakedVolume()->BakedLightVolume
 {

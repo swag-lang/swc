@@ -28,6 +28,7 @@ internal struct SlotRecord
     weightCount:    u32
     deformOffset:   u32     // First element of the slot's deformation in `WorldChanges.deformation`.
     cellFade:       f32
+    bakedIrradiance: u32   // Atlas binding plus one, or zero to clear the slot.
     mirrored:       bool
     singular:       bool
     moving:         bool
@@ -94,7 +95,8 @@ internal impl WorldChanges
                                 deformFirst: source.deformFirst[slot], deformCapacity: source.deformCapacity[slot],
                                 jointCount: source.jointCounts[slot], jointSkin: source.jointSkins[slot], weightCount: source.weightCounts[slot],
                                 deformOffset: cast(u32, .deformation.count), mirrored: source.mirrored[slot], singular: source.singular[slot],
-                                moving: source.moving[slot], cellFade: source.cellFades[slot]}
+                                moving: source.moving[slot], cellFade: source.cellFades[slot],
+                                bakedIrradiance: source.bakedIrradianceOf(slot)}
         let elements = record.jointCount * 3 + (record.weightCount + 3) / 4
         if elements
         {
@@ -164,6 +166,15 @@ internal impl WorldChanges
         for record in .records
         {
             target.applySlot(record, .deformation.toSlice())
+        }
+
+        if .slotCount < target.slotCount() and not target.irradianceSlots.isEmpty()
+        {
+            // The producer omits slot records for the removed suffix, but its log still names the slots.
+            for slot in .log where slot >= .slotCount
+            {
+                target.irradianceSlots.remove(slot)
+            }
         }
 
         target.resizeSlots(.slotCount)
@@ -295,6 +306,7 @@ internal impl RenderWorld
         .jointCounts[slot]    = record.jointCount
         .jointSkins[slot]     = record.jointSkin
         .weightCounts[slot]   = record.weightCount
+        .updateBakedIrradiance(slot, record.bakedIrradiance)
         let elements = record.jointCount * 3 + (record.weightCount + 3) / 4
         for element in elements
         {

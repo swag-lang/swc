@@ -435,7 +435,8 @@ impl RenderWorld
     }
 
     // Updates the instances and lights of `nodes` and of every node under them after their local
-    // transforms or visibility changed in `scene`, the scene last extracted. A node hidden since
+    // transforms, visibility or baked irradiance assignments changed in `scene`, the scene last
+    // extracted. A node hidden since
     // loses its instances and its light, and a node shown again gets new ones where it now is.
     //
     // Only those instances are touched, so the cost follows the number of moved nodes, not the
@@ -1127,6 +1128,27 @@ internal impl RenderWorld
     // Returns the atlas binding plus one, or zero for dynamic diffuse lighting alone.
     mtd const bakedIrradianceOf(slot: u32)->u32 => .irradianceSlots.tryFind(slot)?.value orelse 0
 
+    // Updates the sparse slot binding. A zero binding removes it. Returns whether it changed.
+    #[Swag.Discardable]
+    mtd updateBakedIrradiance(slot, binding: u32)->bool
+    {
+        if binding == .bakedIrradianceOf(slot)
+        {
+            return false
+        }
+
+        if binding
+        {
+            .irradianceSlots[slot] = binding
+        }
+        else
+        {
+            .irradianceSlots.remove(slot)
+        }
+
+        return true
+    }
+
     // Returns the item of kind `kind` that node `node` of the extracted scene places: its
     // instance of placement `placement`, or its light. An item naming nothing when the node
     // places none, as a hidden node places no light.
@@ -1466,9 +1488,10 @@ private impl RenderWorld
             }
 
             let offset = node.instances.isEmpty() ? Matrix4x4.createIdentity() : node.instances[placement].toMatrix4x4()
+            var logged = true
             if .contains(instance)
             {
-                .placeItem(NodeItem.of(instance), offset, world)
+                logged = .placeItem(NodeItem.of(instance), offset, world)
             }
             else
             {
@@ -1476,13 +1499,9 @@ private impl RenderWorld
             }
 
             let slot = .placements[entry].slot
-            if baked
+            if .updateBakedIrradiance(slot, baked) and not logged
             {
-                .irradianceSlots[slot] = baked
-            }
-            else if not .irradianceSlots.isEmpty()
-            {
-                .irradianceSlots.remove(slot)
+                .logChange(slot)
             }
         }
 

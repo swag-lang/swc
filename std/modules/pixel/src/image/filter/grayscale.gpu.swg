@@ -7,8 +7,11 @@ public impl Image
     // Converts an image to grayscale with the requested placement and returns the processor used.
     //
     // Cpu and Auto use the eager operation. Gpu supports straight RGB8, BGR8, RGBA8 and BGRA8
-    // with the same byte weights and unchanged alpha. Fractional blends use the native rounding.
-    // Failure leaves the image unchanged.
+    // with the native byte weights and rounding. Nonzero blends on straight RGB16 and RGBA16
+    // use native luminance and sample rounding and require strict float32 controls. Straight Gray
+    // and GrayAlpha at 8 or 16 bits keep their samples without a dispatch. Alpha and metadata
+    // are preserved.
+    // Gpu requires a hardware compute device. Failure leaves the image unchanged.
     mtd grayscale(factor: f32, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
         where waits
@@ -19,7 +22,7 @@ public impl Image
             return .Cpu
         }
 
-        try .checkGrayscaleCompute()
+        try .checkGrayscaleCompute(factor)
         if let borrowed = device
         {
             if not borrowed.hasHardwareCompute()
@@ -113,12 +116,32 @@ private func grayscaleRgbShader(push: GrayscaleRgbPush)
 
 internal impl Image
 {
-    private mtd const checkGrayscaleCompute() fail
+    private mtd const checkGrayscaleCompute(factor: f32) fail
     {
-        try .checkPixelMapCompute()
-        if not .hasStraightByteColors() or .width > 8 * 65535 or .height > 8 * 65535
+        let format = .pixelFormat
+        if .alphaMode != .Straight or not format.isNormalizedInteger()
         {
-            fail ImageProcessingError{"GPU grayscale requires straight packed byte colors within the compute extent"}
+            fail ImageProcessingError{"GPU grayscale requires straight packed integer pixels"}
+        }
+
+        if (format.isGrayscale() or format.bitDepth() == 16) and not Math.isFinite(Math.saturate(factor))
+        {
+            fail ImageProcessingError{"GPU grayscale requires a finite clamped blend factor"}
+        }
+
+        if format.isGrayscale()
+        {
+            if not .isValid()
+            {
+                fail ImageProcessingError{"GPU grayscale requires valid packed pixels"}
+            }
+            return
+        }
+
+        try .checkPixelMapCompute()
+        if format.bitDepth() == 8 and (.width > 8 * 65535 or .height > 8 * 65535)
+        {
+            fail ImageProcessingError{"GPU grayscale exceeds the byte compute extent"}
         }
     }
 
@@ -126,10 +149,16 @@ internal impl Image
         where lends me
         where waits
     {
-        try .checkGrayscaleCompute()
+        try .checkGrayscaleCompute(factor)
         let amount = Math.saturate(factor)
-        if amount == 0
+        if amount == 0 or .pixelFormat.isGrayscale()
         {
+            return
+        }
+
+        if .pixelFormat.bitDepth() == 16
+        {
+            try .grayscaleWideGpu(device, amount)
             return
         }
 

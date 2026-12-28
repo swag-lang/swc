@@ -40,7 +40,7 @@ public impl Image
             .transformLogicalPixels(ref context)
             {
                 let blend = deref cast(*const f32, unwrap userData)
-                let gray  = value.r * 0.2126 + value.g * 0.7152 + value.b * 0.0722
+                let gray  = logicalGrayscaleLuminance(value.r, value.g, value.b)
                 value.r = Math.lerp(value.r, gray, blend)
                 value.g = Math.lerp(value.g, gray, blend)
                 value.b = Math.lerp(value.b, gray, blend)
@@ -142,6 +142,10 @@ public impl Image
     }
 }
 
+
+#[Swag.Inline]
+internal func logicalGrayscaleLuminance(red, green, blue: f32)->f32
+    => red * 0.2126 + green * 0.7152 + blue * 0.0722
 
 internal func blendPackedGray(sample, gray: u8, amount: f32)->u8
 {

@@ -60,12 +60,33 @@ private func readLuminanceFormatSample(push: IntegerFormatPush, pixel, channel: 
     let red   = push.normalized[readRawFormatSample(push, first + push.swapColors * 2)]
     let green = push.normalized[readRawFormatSample(push, first + 1)]
     let blue  = push.normalized[readRawFormatSample(push, first + (1 - push.swapColors) * 2)]
-    let gray  = red * 0.2126 + green * 0.7152 + blue * 0.0722
-    let scaled = Math.saturate(gray) * cast(f32, (1_u32 << push.targetBits) - 1)
+    let gray = logicalGrayscaleLuminance(red, green, blue)
+    return quantizePackedNormalized(gray, (1_u32 << push.targetBits) - 1)
+}
+
+internal func quantizePackedNormalized(value: f32, maximum: u32)->u32
+{
+    let scaled = Math.saturate(value) * cast(f32, maximum)
     let whole  = cast(u32, scaled)
     // The CPU's positive half ties round up. Compare the fraction directly so
     // values just below a tie cannot cross it in an extra floating-point addition.
     return whole + (scaled - cast(f32, whole) >= 0.5 ? 1_u32 : 0_u32)
+}
+
+// Use the native normalized values so a driver's division precision cannot
+// shift a sample near an output quantization boundary.
+internal func uploadPackedNormalizedLookup(device: Gpu.IDevice, bits: u32)->ImageComputeBuffer fail
+{
+    let count = 1_u32 << bits
+    let divisor = cast(f32, count - 1)
+    var normalized: Array!{f32}
+    normalized.resize(count)
+    for ref value, index in normalized
+    {
+        deref value = cast(f32, index) / divisor
+    }
+    let bytes = Slice.asBytes(normalized.toSlice())
+    return try createImageComputeBuffer(device, bytes.count, bytes)
 }
 
 private func packIntegerFormat!{Luminance: bool}(push: IntegerFormatPush)
@@ -135,16 +156,7 @@ internal impl Image
                                      swapColors: sourceBlueFirst != targetBlueFirst ? 1_u32 : 0_u32}
         if luminance
         {
-            let count = 1_u32 << fromBits
-            let divisor = cast(f32, count - 1)
-            var normalized: Array!{f32}
-            normalized.resize(count)
-            for ref value, index in normalized
-            {
-                deref value = cast(f32, index) / divisor
-            }
-            let bytes = Slice.asBytes(normalized.toSlice())
-            lookup = try createImageComputeBuffer(device, bytes.count, bytes)
+            lookup = try uploadPackedNormalizedLookup(device, fromBits)
             push.normalized = try Gpu.Canvas.ConstElements!{f32}.fromDescriptor(lookup.descriptor)
         }
         let bind = func|push|(target: Gpu.Canvas.Elements!{u32})->IntegerFormatPush

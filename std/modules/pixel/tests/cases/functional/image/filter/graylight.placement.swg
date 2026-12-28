@@ -57,7 +57,7 @@ using Core
 #test
 {
     let input = Image.create(2, 1, .RGB8, [15_u8, 201, 49, 255, 0, 144])
-    var unsupported = Image.create(2, 1, .Gray16, [15_u8, 201, 49, 255])
+    var unsupported = Image.create(2, 1, .GrayAlpha16, alphaMode: .Premultiplied)
     let original = unsupported
     requireError(try unsupported.grayscale(0.5, .Gpu), ImageProcessingError)
     Swag.require(Slice.equals(unsupported.pixels.toSlice(), original.pixels.toSlice()))

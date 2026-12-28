@@ -82,7 +82,9 @@ rounding. Straight RGB to gray involving a 16-bit layout needs strict binary32 c
 Premultiplied RGB reduction to gray uses CPU placement.
 
 [[Pixel.Image.grayscale]] supports full conversion and fractional blends on straight RGB8, BGR8,
-RGBA8 and BGRA8 with native byte weights and rounding. Alpha is preserved. [[Pixel.Image.convertAlphaTo]]
+RGBA8 and BGRA8 with native byte weights and rounding. Straight RGB16 and RGBA16 use native
+luminance and rounding on a device with strict float32 controls. Straight Gray and GrayAlpha
+at either depth retain their existing pixels. Alpha is preserved. [[Pixel.Image.convertAlphaTo]]
 and [[Pixel.Image.convertedAlphaTo]] change alpha association on RGBA8, BGRA8 and GrayAlpha8
 with the native byte rounding.
 

@@ -32,7 +32,7 @@ impl NumericArray
 
     // Returns the component-wise sum, difference, product, or quotient with `other`.
     mtd const opBinary!{op: Swag.Operator}(other: NumericArray)->NumericArray
-        #when op == .Add or op == .Sub or op == .Mul or op == .Div
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         var result: #returntype
         for i in N
@@ -51,7 +51,7 @@ impl NumericArray
 
     // Applies `+=`, `-=`, `*=`, or `/=` with the scalar `value` to every component.
     mtd opAssign!{op: Swag.Operator}(value: T)
-        #when op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
+        when op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         for i in N
         {
@@ -67,7 +67,7 @@ impl NumericArray
 
     // Applies `+=`, `-=`, `*=`, or `/=` component by component with `value`.
     mtd opAssign!{op: Swag.Operator}(value: NumericArray)
-        #when op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
+        when op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         for i in N
         {

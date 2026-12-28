@@ -1222,6 +1222,8 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   A painted fixture with a 20 cm displacement checks the vertical position of both
   streamed representations through a handoff, reversal, patch removal and a grid rebase.
   The source heights return when the patch leaves the cut.
+  A native fixture moved 1,000 placements in 97–137 µs per changing step, excluding
+  terrain publication. [Anchor measurement](../bench/render-benchmark/terrain/README.md#align-ground-cover-to-relief)
 - Done when: record and enforce vertical tolerances per object size throughout the route.
   Verify meshes and impostors at cell edges, no position jump on handoff, and unchanged
   placements without compute. Measure update cost for dense cells.
@@ -1313,6 +1315,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   Compare one prototype with 64 interleaved prototypes at equal visible counts. Vary
   materials, mirrored transforms, wind, LOD and fade phase independently. Compare the
   current sort with compatible groups inside coarse front-to-back depth bins.
+  Compare one long compatible run with that run split at command-list boundaries.
+  Count lost instance merges, pipeline and index rebinds, and indirect records skipped
+  with and without indirectCount. Repeat with skinned and morphed characters using
+  the [Fox controls](../bench/render-benchmark/reports/intel-arc-scale.md#instanced-skinned-and-morphed-draws).
+  Separate lower recording cost from any change in frame period and p95.
 - Evidence: Adjacent draws must agree on primitive, pipeline and per-pass state to merge.
   Better grouping can increase shaded fragments when it changes depth order.
 - Done when: Report run length distribution, pipeline changes, empty indirect commands,

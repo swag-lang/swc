@@ -477,6 +477,7 @@ struct RayScene
     lightArray:            ElementArray = {concurrentRead: true}
     lightTableArray:       ElementArray = {concurrentRead: true}
     punctualArray:         ElementArray = {concurrentRead: true}
+    punctualBounds:        TracedLightBounds
     frameArray:            ElementArray = {concurrentRead: true}
     environmentCube:       Descriptor
     environmentSampler:    Descriptor
@@ -607,6 +608,8 @@ impl RayScene
         .lightArray.release(device)
         .lightTableArray.release(device)
         .punctualArray.release(device)
+        .punctualBounds.data.release(device)
+        .punctualBounds.index = 0
         .punctualReady = false
         .frameArray.release(device)
         device.destroyDescriptor(.environmentCube)
@@ -763,6 +766,7 @@ impl RayScene
 
         try .preparePunctualLights(device, world, headlight, sun)
         .frame.counts = [cast(u32, .lightWeights.count), .punctualCounts[0], .punctualCounts[1], frame.counts[3]]
+        .frame.punctualBounds   = .punctualBounds.index
         if .sparseEmitters and not .lightWeights.isEmpty()
         {
             .frame.counts[3] |= Shading.FrameSparseEmitters
@@ -799,8 +803,6 @@ impl RayScene
             return
         }
 
-        .punctualReady = false
-        .punctual.clear()
         .frameDirectionals.clear()
         .frameLocalLights.clear()
         let lights      = world.lights.records.toSlice()
@@ -830,12 +832,16 @@ impl RayScene
             let brightnessB = b.light.radiance.x + b.light.radiance.y + b.light.radiance.z
             return brightnessA > brightnessB ? -1 : brightnessA < brightnessB ? 1 : a.slot <=> b.slot
         })
-        for light, index in .frameDirectionals where index < LightGrid.MaxDirectionalLights
+        let prefix = cast(u32, Math.min(.frameDirectionals.count, LightGrid.MaxDirectionalLights))
+        let keepBounds = .unchangedLightBounds(prefix)
+        .punctualReady = false
+        .punctual.clear()
+        for light, index in .frameDirectionals where index < prefix
         {
             .punctual.add(light.light)
         }
 
-        var directionals = cast(u32, .punctual.count)
+        var directionals = prefix
         for light in .frameLocalLights
         {
             .punctual.add(light)
@@ -854,9 +860,36 @@ impl RayScene
         }
 
         try .punctualArray.write(device, elementsOf(.punctual.toSlice()))
+        if not keepBounds
+        {
+            try .punctualBounds.prepare(device, .punctual.toSlice()[0 until count], directionals)
+        }
+
         .punctualInput  = input
         .punctualCounts = [count, directionals]
         .punctualReady  = true
+    }
+
+    // The index addresses the existing record order. Only changes to a finite bound or to its
+    // slot in that order need a rebuild. Color, intensity and direction all stay in the lamp table.
+    private mtd const unchangedLightBounds(prefix: u32)->bool
+    {
+        if not .punctualReady or .punctualBounds.index == 0 or prefix != .punctualCounts[1] or
+           .frameLocalLights.count != .punctualCounts[0] - prefix
+        {
+            return false
+        }
+
+        for ref light, index in .frameLocalLights
+        {
+            let previous = ref .punctual[prefix + index]
+            if light.range != previous.range or (light.range > 0 and light.position != previous.position)
+            {
+                return false
+            }
+        }
+
+        return true
     }
 
     // Publishes the constants after selecting the traversal. A zero address selects the

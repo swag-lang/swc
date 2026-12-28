@@ -27,6 +27,7 @@ struct TraceFrame
     lens:                   F32x4          // Near plane and depth range of an orthographic view, zero in perspective.
     irradiance:             U32x4          // Irradiance atlas bindings, per-instance indices, local reflection captures and the baked light volume.
     materialTable:          u32            // Raster materials of this frame slot, with the same indices as the traced materials.
+    punctualBounds:         u32            // Spatial index of finite-range lights, zero for exhaustive lookup.
 }
 
 // Flags of `TraceFrame.counts`.
@@ -402,7 +403,7 @@ impl TraceScene
         return sampleTexture(texture, sampler, place.uv, place.mip(size))
     }
 
-    // Returns the tint and the factor of the diffuse transmission of a material.
+    // Returns the tint and the factor of diffuse transmission over the hit's footprint.
     mtd const diffuseTransmission(material, flags: u32, at: *const TraceCoordinates)->F32x4
     {
         let record = .material(material)
@@ -410,12 +411,12 @@ impl TraceScene
         let maps   = record.transmissionMaps
         if maps.x != 0
         {
-            value.w *= .sampleMap(maps.x, maps.y, at, material, flags, MapTransmission).w
+            value.w *= .sampleHitMap(maps.x, maps.y, at, material, flags, MapTransmission).w
         }
 
         if maps.z != 0
         {
-            let tint = .sampleMap(maps.z, maps.w, at, material, flags, MapTransmissionColor)
+            let tint = .sampleHitMap(maps.z, maps.w, at, material, flags, MapTransmissionColor)
             value *= cast(F32x4, [tint.x, tint.y, tint.z, 1])
         }
 

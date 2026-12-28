@@ -39,10 +39,16 @@ impl Tracer
     mtd punctualLight(surface: *const TraceSurface, view: F32x3)->F32x3
     {
         var result: F32x3
-        let count = .scene.frame().counts.y
-        for i in count
+        var lamps = .scene.lampsAt()
+        while true
         {
-            result += .shadowedLight(surface, view, .scene.lamp!{false}(i, surface.position))
+            let index = lamps.next(surface.position)
+            if index == TraceNone
+            {
+                break
+            }
+
+            result += .shadowedLight(surface, view, .scene.lamp!{false}(index, surface.position))
         }
 
         return result

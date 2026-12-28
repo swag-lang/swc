@@ -27,7 +27,7 @@ impl BinaryRightIntBox
 {
     #[Swag.Commutative]
     mtd const opBinary!{op: Swag.Operator}(other: u32)->BinaryRightIntBox
-        #when op == .Mul
+        when op == .Mul
     {
         return {value: .value * other}
     }

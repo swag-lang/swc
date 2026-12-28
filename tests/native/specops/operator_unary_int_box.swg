@@ -12,7 +12,7 @@ struct IntUnaryBox!{T}
 impl IntUnaryBox
 {
     func opUnary!{op: Swag.Operator}(const me)->IntUnaryBox!{T}
-        #when op == .Pos or op == .Neg or op == .BitNot
+        when op == .Pos or op == .Neg or op == .BitNot
     {
         #static switch op
         {

@@ -9,7 +9,7 @@ impl Visits
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: s32))
-        #when not ptr
+        when not ptr
     {
         for idx in (.values).count
         {

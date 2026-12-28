@@ -37,14 +37,14 @@ alias CounterAlias = Counter
 alias ValueAlias   = IValue
 
 func readValue!{T}(value: *T)->s32
-    #when (T is IValue)
+    when (T is IValue)
 {
     let view = cast(IValue, value)
     return view.value()
 }
 
 func readAndReset!{T}(value: *T)->s32
-    #when (T is IValue) and (T is IReset)
+    when (T is IValue) and (T is IReset)
 {
     let view     = cast(IValue, value)
     let result   = view.value()
@@ -53,10 +53,10 @@ func readAndReset!{T}(value: *T)->s32
     return result
 }
 
-func classify!{T}(value: T)->s32 #when (T is IValue)       => 1
-func classify!{T}(value: T)->s32 #when not ((T is IValue)) => 2
+func classify!{T}(value: T)->s32 when (T is IValue)       => 1
+func classify!{T}(value: T)->s32 when not ((T is IValue)) => 2
 
-struct Holder!{T} #when (T is IValue)
+struct Holder!{T} when (T is IValue)
 {
     value: T
 }

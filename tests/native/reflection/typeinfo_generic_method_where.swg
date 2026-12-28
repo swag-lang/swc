@@ -21,7 +21,7 @@ impl GenericLazyMethodBox
     }
 
     mtd defaultCompare(left, right: T)->s32
-        #when typeCanCompare(T)
+        when typeCanCompare(T)
     {
         return left <=> right
     }

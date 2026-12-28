@@ -16,7 +16,7 @@ impl ReturnVisits
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
-        #when not ptr
+        when not ptr
     {
         if not (.values).count
         {

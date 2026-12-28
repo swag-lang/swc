@@ -55,7 +55,7 @@ public impl ByteStream
 
     // Writes `val`, a number or a struct of numbers, as the host lays it out and advances past it.
     mtd writeNative!{T}(val: T)
-        #when Slice.isRecordValue(T)
+        when Slice.isRecordValue(T)
         where ends .writeBuffer.buffer
     {
         Swag.assert(.writeBuffer != null)

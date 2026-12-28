@@ -9,12 +9,12 @@ struct ConstrainedDynamicValue {}
 
 impl IConstrainedDynamicValue for ConstrainedDynamicValue
 {
-    mtd value!{T}(input: T)->s32 #when #sizeof(T) == 4
+    mtd value!{T}(input: T)->s32 when #sizeof(T) == 4
     {
         return cast(s32, input)
     }
 
-    mtd value()->s32 #when #sizeof(s32) == 4
+    mtd value()->s32 when #sizeof(s32) == 4
     {
         let owner: typeinfo = ConstrainedDynamicValue
         Swag.assert(owner.kind == .Struct)
@@ -29,7 +29,7 @@ struct RejectedDynamicValue
 
 impl IConstrainedDynamicValue for RejectedDynamicValue
 {
-    mtd value()->s32 #when false
+    mtd value()->s32 when false
     {
         return .number
     }
@@ -50,7 +50,7 @@ struct GenericConstrainedDynamicValue!{T}
 
 impl IConstrainedDynamicValue for GenericConstrainedDynamicValue
 {
-    mtd value()->s32 #when #sizeof(T) == 4
+    mtd value()->s32 when #sizeof(T) == 4
     {
         return cast(s32, .number)
     }

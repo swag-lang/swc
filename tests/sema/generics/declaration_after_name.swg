@@ -5,20 +5,20 @@
 
 // Function: type parameter, 'where' after the list.
 func classify!{T}(value: T)->u8
-    #when T == s32 or T == s64
+    when T == s32 or T == s64
 {
     return 1
 }
 
 func classify!{T}(value: T)->u8
-    #when T == f32 or T == f64
+    when T == f32 or T == f64
 {
     return 2
 }
 
 // Struct: type and value parameters, defaults, 'where' after the list.
 struct Buffer!{T, Count: s32 = 4}
-    #when Count > 0
+    when Count > 0
 {
     values: [Count] T
 }
@@ -44,8 +44,8 @@ impl Box
     }
 
     func at!{Index: s32}(const me)->T
-        #when Index >= 0
-        #when Index < 1
+        when Index >= 0
+        when Index < 1
     {
         return me.value
     }

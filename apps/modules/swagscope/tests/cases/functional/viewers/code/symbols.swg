@@ -82,7 +82,7 @@ func requireSymbols(source: string, language: SourceLanguage, expected: string, 
         }
 
         func generic!{T}(value: T)->T
-         #when T == s32
+         when T == s32
         {
          /* func hidden() { */
          return value

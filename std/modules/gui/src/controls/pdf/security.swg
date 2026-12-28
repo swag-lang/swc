@@ -16,7 +16,7 @@ func passwordError(rejected: bool)->PasswordError
 private const Aes256PasswordLimit = 127
 
 private func storeDigest!{T}(target: [..] u8, words: [..] const T)->u64
-    #when T == u32 or T == u64
+    when T == u32 or T == u64
 {
     const WordSize = #sizeof(T)
     for word, i in words

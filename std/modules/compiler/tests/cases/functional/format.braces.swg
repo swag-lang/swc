@@ -1153,7 +1153,7 @@
 #test
 {
     const Source = """
-        func foo!{T}(x: T) #when T == s32
+        func foo!{T}(x: T) when T == s32
         {
             return
         }
@@ -1162,7 +1162,7 @@
 
     const Expected = """
         func foo!{T}(x: T)
-            #when T == s32
+            when T == s32
         {
             return
         }

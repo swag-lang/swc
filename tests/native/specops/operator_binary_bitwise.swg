@@ -13,7 +13,7 @@ struct GenBitwisePair!{T}
 impl GenBitwisePair
 {
     func opBinary!{op: Swag.Operator}(const me, other: GenBitwisePair!{T})->GenBitwisePair!{T}
-        #when op == .BitAnd or op == .BitOr or op == .BitXor or op == .Shl or op == .Shr
+        when op == .BitAnd or op == .BitOr or op == .BitXor or op == .Shl or op == .Shr
     {
         #static switch op
         {

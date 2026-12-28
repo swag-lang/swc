@@ -83,7 +83,7 @@ func readsWhatEnded(value: *Thing)->u64
 }
 
 func needsSome(limits: *const Limits)
-    #when limits.count != 0
+    when limits.count != 0
 {
     discard limits
 }

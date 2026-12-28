@@ -16,29 +16,29 @@ impl Table
         where never writes => .items.count
 
     mtd const at(index: u64)->T
-        #when index < .items.count
+        when index < .items.count
         where never writes
         where never panics => .items[index]
 
     mtd const opIndex(index: u64)->T
-        #when index < .items.count => .items[index]
+        when index < .items.count => .items[index]
 }
 
 func small!{T}(value: T)->T
-    #when #sizeof(T) <= 4
-    #when value < 8
+    when #sizeof(T) <= 4
+    when value < 8
     where never panics => value * 2
 
 func ratio(value, by: u32)->u32
-    #when by != 0
+    when by != 0
     where never panics => value / by
 
 func between(value, low, high: u32)->u32
-    #when low <= value and value < high
+    when low <= value and value < high
     where never panics => value - low
 
 func present(text: maybe *const u32)->u32
-    #when text != null
+    when text != null
     where never panics => deref text
 
 func use(table: *const Table!{u32}, index: u64)->u32

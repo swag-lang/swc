@@ -96,11 +96,15 @@ impl Gatherer
         let scene     = .tracer.scene
         var incident: F32x3
         var meshShare = 1.0_f32
-        for k in isAlone ? 0_u32 : 1_u32 to scene.frame().counts.y
+        var lamps = scene.lampsAt()
+        var gatherSky = isAlone
+        while true
         {
+            let fromSky = gatherSky
+            gatherSky = false
             var light: LightSample
             var weight = .intensity
-            if k == 0
+            if fromSky
             {
                 let probes = isCorner ? splat4(0) : .field.irradiance(s.position, s.geometric, s.normal)
                 incident = probes.xyz * probes.w
@@ -125,7 +129,13 @@ impl Gatherer
             }
             else
             {
-                light  = scene.lamp!{true}(k - 1, s.position)
+                let index = lamps.next(s.position)
+                if index == TraceNone
+                {
+                    break
+                }
+
+                light  = scene.lamp!{true}(index, s.position)
                 weight *= Swag.vecDot(s.normal, light.direction)
             }
 
@@ -137,7 +147,7 @@ impl Gatherer
             }
 
             let origin = traceOffset(s.position, s.geometric, light.direction)
-            let reach  = k == 0 ? light.distance : light.aim(s.position, origin)
+            let reach  = fromSky ? light.distance : light.aim(s.position, origin)
             incident += light.radiance * weight * .shareTo(origin, light.direction, reach)
         }
 

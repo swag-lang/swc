@@ -125,6 +125,17 @@ messages.
 | Descent | [Frame 20](reference/flight-descent-swag.png) |
 | Ground | [Frame 47](reference/flight-ground-swag.png) |
 
+### Align ground cover to relief
+
+The flight aligns both meshes and directional impostors to the same published terrain relief.
+The nearest patches retain their scalar height samples. Each representation keeps the original
+scatter height for use after the patch fades away.
+
+In one native Release fixture with 1,000 visible placements on an 8 m tile, the first alignment
+took 109 µs. The four calls that moved instances during the retreat took 97–137 µs each.
+The measurement covers the CPU placement update after terrain publication and excludes drawing and
+the height readback. A call with the same published patch skips the placement loop.
+
 ### Measure streaming in flight
 
 ```sh

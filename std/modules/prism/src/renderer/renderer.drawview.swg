@@ -1436,17 +1436,18 @@ internal impl Renderer
                 // The early culling pyramid may omit second-phase draws.
                 // Only consume a chain reduced from the complete opaque depth.
                 var pyramid = forwardPass.screenLighting.depthPyramid
+                var layout  = HzbLayout.of(d.width, d.height)
                 if not pyramid.isValid() and me.meshOcclusionFor(d.cameraFrame.usesGBuffer())
                 {
                     pyramid = me.gpuCulling.depthPyramid
+                    layout  = HzbLayout.forCulling(d.width, d.height)
                 }
 
                 var shift = 0_u32
                 if pyramid.isValid()
                 {
-                    let levels = HzbLayout.of(d.width, d.height).levels
-                    let tile   = d.depthSlot.snapshot.layout.tile
-                    while shift < levels and ((tile >> shift) & 1) == 0
+                    let tile = d.depthSlot.snapshot.layout.tile
+                    while shift < layout.levels and ((tile >> shift) & 1) == 0
                     {
                         shift += 1
                     }
@@ -1466,7 +1467,9 @@ internal impl Renderer
                 }
 
                 .write(reduce, output)
-                deref depthFeedback = {pipeline: me.streamDepth, sampler: me.defaultEntry, depth, output, slot: d.depthSlot, shift}
+                let size = layout.levelSize(shift ? shift - 1 : 0)
+                deref depthFeedback = {pipeline: me.streamDepth, depth, output, slot: d.depthSlot, shift,
+                                       pyramidWidth: size.width, pyramidHeight: size.height}
                 recorders.add(depthFeedback)
 
                 let copy = .addPass("streaming depth readback", .Copy)
@@ -1539,7 +1542,7 @@ internal impl Renderer
             forwardPass.visibilityRaster = d.raster
             forwardPass.visibilityTiles  = d.tiles
             forwardPass.pyramid          = me.meshFrame and me.meshRuns ? me.gpuCulling.depthPyramid : {}
-            forwardPass.occlusion        = {0, me.clampEntry.index, me.gpuCulling.pyramidLevels, me.gpuCulling.pyramidSize}
+            forwardPass.occlusion        = {0, me.gpuCulling.pyramidSize, me.gpuCulling.pyramidLevels, me.gpuCulling.pyramidDepthSize}
             let shaded = .addPass("forward", recordSlots: 1)
             readViewTextures(graph, shaded, d.inputs.toSlice())
             readViewTextures(graph, shaded, d.wetnessInputs.toSlice())

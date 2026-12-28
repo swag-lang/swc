@@ -111,14 +111,14 @@ func addWallScene(world: *Prism.RenderWorld)->Array!{Prism.InstanceHandle}
 // frame. The two phases draw fewer instances once the view has a history, and never one the
 // frustum test drops; the cubes a turn of the camera uncovers are drawn by the second phase of
 // the frame that uncovers them.
-func compareOcclusion(gpu: Prism.IDevice, screenSpace: bool, samples: u32)
+func compareOcclusion(gpu: Prism.IDevice, screenSpace: bool, samples: u32, width = 192_u32, height = 128_u32)
 {
     var scene     = screenCube()
     var cpu       = occlusionRenderer(gpu, ref scene, false, false, screenSpace, samples)
     var frustum   = occlusionRenderer(gpu, ref scene, true, false, screenSpace, samples)
     var occluding = occlusionRenderer(gpu, ref scene, true, true, screenSpace, samples)
     let renderers: [3] *Prism.Renderer = [ref cpu, ref frustum, ref occluding]
-    let target    = expect gpu.createTarget({width: 192, height: 128})
+    let target    = expect gpu.createTarget({width: width, height: height})
     defer gpu.destroyTarget(target)
 
     var world: Prism.RenderWorld
@@ -207,7 +207,7 @@ func compareOcclusion(gpu: Prism.IDevice, screenSpace: bool, samples: u32)
     defer closeTestDevice(device)
     compareOcclusion(device, false, 4)
     compareOcclusion(device, false, 1)
-    compareOcclusion(device, true, 1)
+    compareOcclusion(device, true, 1, 193, 129)
 }
 
 // Returns the largest difference of one channel between two pixels of `a` and `b`.

@@ -172,6 +172,131 @@ const SceneHeight = ScreenScene.Height
     }
 }
 
+// Every compact depth texel covers its full raster footprint, including the last row
+// and column when an odd mip folds the edge into its last texel.
+#test
+{
+    func rasterRanges(depth: [..] const f32, width, height, level: u32, layout: HzbLayout)->Array!{Shading.F32x2}
+    {
+        let size = layout.levelSize(level)
+        let span = HzbLayout.span(level)
+        var ranges: #returntype
+        for y in size.height
+        {
+            let fromY = Math.min(y * span, height - 1)
+            let toY   = y + 1 == size.height ? height : Math.min(Math.max(fromY + 1, (y + 1) * span), height)
+            for x in size.width
+            {
+                let fromX = Math.min(x * span, width - 1)
+                let toX   = x + 1 == size.width ? width : Math.min(Math.max(fromX + 1, (x + 1) * span), width)
+                var range: Shading.F32x2 = [1, 0]
+                for iy in fromY until toY
+                {
+                    for ix in fromX until toX
+                    {
+                        let value = depth[iy * width + ix]
+                        range = [Math.min(range.x, value), Math.max(range.y, value)]
+                    }
+                }
+
+                ranges.add(range)
+            }
+        }
+
+        return ranges
+    }
+
+    const Sizes: [4] [2] u32 = [[137, 73], [137, 1], [1, 73], [1, 1]]
+    for size in Sizes
+    {
+        let width  = size[0]
+        let height = size[1]
+        let layout = HzbLayout.forCulling(width, height)
+        var depth: Array!{f32}
+        for i in width * height
+        {
+            depth.add(cast(f32, (i * 73 + 17) % 97 + 1) / 100)
+        }
+
+        depth[depth.count - 1] = 1
+        var level = 0_u32
+        while level < layout.levels
+        {
+            let levels = layout.cullingBatch(level)
+            let sizeOfFirst = layout.levelSize(level)
+            var trial: StageTrial
+            trial.addTexture(width, height, .R32Float, depth.toSlice())
+            var push = Shading.HzbPush{level: level, levels: levels, size: [sizeOfFirst.width, sizeOfFirst.height], sourceSize: [width, height], samples: 1}
+            if level
+            {
+                let source = layout.levelSize(level - 1)
+                let ranges = rasterRanges(depth.toSlice(), width, height, level - 1, layout)
+                let bytes  = Swag.makeSlice(cast([*] const u8, ranges.toSlice().buffer), ranges.count * #sizeof(Shading.F32x2))
+                trial.addImage(source.width, source.height, .Rg32Float, bytes)
+                push.sourceSize = [source.width, source.height]
+            }
+            else
+            {
+                trial.addImage(1, 1, .Rg32Float)
+            }
+
+            for i in levels
+            {
+                let output = layout.levelSize(level + i)
+                trial.addImage(output.width, output.height, .Rg32Float)
+            }
+
+            trial.run!{Shading.HzbPush}(Renderer.OcclusionPyramidShaders, push, func(push: *Shading.HzbPush, tables: [..] const u32)
+            {
+                push.depth  = tables[0]
+                push.source = tables[1]
+                for i in push.levels
+                {
+                    push.destination[i] = tables[i + 2]
+                }
+            }, [(sizeOfFirst.width + 7) / 8, (sizeOfFirst.height + 7) / 8, 1])
+
+            for i in levels
+            {
+                let expected = rasterRanges(depth.toSlice(), width, height, level + i, layout)
+                let bytes = Swag.makeSlice(cast([*] const u8, expected.toSlice().buffer), expected.count * #sizeof(Shading.F32x2))
+                Swag.require(Slice.equals(trial.results[i + 1].toSlice(), bytes),
+                    Format.toString("compact % x %, level %", width, height, level + i))
+            }
+
+            level += levels
+        }
+    }
+}
+
+// A compact mip can fold two streaming tiles onto a single edge texel. Both tiles keep
+// conservative depth bounds, including when a tile reduces several mip texels.
+#test
+{
+    const Ranges: [2] Shading.F32x2 = [[0.1, 0.4], [0.2, 0.9]]
+    for side in [1_u32, 2]
+    {
+        let columns = (3 + side - 1) / side
+        var trial: StageTrial
+        trial.addEmpty(columns * #sizeof(Shading.F32x2))
+        trial.addTexture(2, 1, .Rg32Float, Ranges)
+        let constants = Shading.StreamingDepthPush{tables: [0, 0x10002, 0, 1], size: [3, 1, side, columns]}
+        trial.run!{Shading.StreamingDepthPush}(StreamingOcclusion.DepthShaders, constants, func(push: *Shading.StreamingDepthPush, tables: [..] const u32)
+        {
+            push.tables.x = tables[1]
+            push.tables.z = tables[0]
+        }, [side == 1 ? 1 : columns, 1, 1])
+
+        let ranges = cast([*] const Shading.F32x2, trial.results[0].toSlice().buffer)
+        let first = side == 1 ? Ranges[0] : cast(Shading.F32x2, [0.1, 0.9])
+        Swag.require(not Swag.vecAny(ranges[0] != first))
+        for i in 1 until columns
+        {
+            Swag.require(not Swag.vecAny(ranges[i] != Ranges[1]))
+        }
+    }
+}
+
 // The temporal anti-aliasing, without a history, then with one, then with transparent surfaces before a cut or not.
 #test
 {

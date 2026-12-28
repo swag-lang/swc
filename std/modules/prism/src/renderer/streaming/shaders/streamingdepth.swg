@@ -4,7 +4,7 @@
 // The push constants of the shader of the depth range of each tile.
 struct StreamingDepthPush
 {
-    tables: U32x4     // Depth texture, not read, output buffer, then the level plus one, or zero for a depth without ranges.
+    tables: U32x4     // Depth texture, actual mip extent packed into two u16 fields, output buffer, then the level plus one, or zero for a depth without ranges.
     size:   U32x4     // Source width, source height, tile side and grid width.
 }
 
@@ -18,13 +18,15 @@ private func widened(range, other: F32x2)->F32x2 => [Swag.min(range.x, other.x),
 func reduceStreamingDepth(push: StreamingDepthPush)
 {
     let level   = Swag.max(cast(s32, push.tables.w) - 1, 0)
+    let extent  = push.tables.w ? cast(U32x2, [push.tables.y & 0xFFFF, push.tables.y >> 16]) : push.size.xy
+    let last    = extent - 1
     let written = writableAt!{F32x2}(push.tables.z)
     if push.size.z == 1
     {
         let tile = Swag.Shader.globalInvocationId().xy
         if Swag.vecAll(tile < push.size.xy)
         {
-            written[tile.y * push.size.w + tile.x] = fetchTexel(push.tables.x, cast(S32x2, tile), level).xy
+            written[tile.y * push.size.w + tile.x] = fetchTexel(push.tables.x, cast(S32x2, Swag.min(tile, last)), level).xy
         }
 
         return
@@ -42,7 +44,7 @@ func reduceStreamingDepth(push: StreamingDepthPush)
         var x = first.x + local.x
         while x < end.x
         {
-            let depth = fetchTexel(push.tables.x, cast(S32x2, [x, y]), level).xy
+            let depth = fetchTexel(push.tables.x, cast(S32x2, Swag.min(cast(U32x2, [x, y]), last)), level).xy
             range = widened(range, [depth.x, push.tables.w == 0 ? depth.x : depth.y])
             x     += 8
         }

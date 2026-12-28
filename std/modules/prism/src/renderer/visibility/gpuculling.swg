@@ -303,8 +303,9 @@ struct GpuCulling
     // ([[Renderer.declareMeshOcclusion]]), with its levels and the width and height of the depth
     // it reduces, 16 bits each.
     depthPyramid:  GraphResource
-    pyramidLevels: u32
-    pyramidSize:   u32
+    pyramidLevels:    u32
+    pyramidSize:      u32     // Packed width and height of level zero, each in 16 bits.
+    pyramidDepthSize: u32     // Packed width and height of the source depth.
 
     // The visibility word of each slot in the last frame that occluded, in device memory: the
     // generation bits of the slot's culling flags with the low bit set when the instance was
@@ -1530,7 +1531,7 @@ impl Renderer
 
         if occludes
         {
-            let layout = HzbLayout.of(frame.width, frame.height)
+            let layout = HzbLayout.forCulling(frame.width, frame.height)
             culling.secondPass = culling.pass
             culling.secondPass.readback = demands ? buffer.readback : BufferHandle{}
             with culling.secondPass.constants
@@ -1771,15 +1772,15 @@ impl Renderer
         let culling = ref .gpuCulling
 
         // Up to four levels of the pyramid a dispatch, the first from every sample of the depth.
-        let layout  = HzbLayout.of(width, height)
+        let layout  = HzbLayout.forCulling(width, height)
         let pyramid = graph.createTexture("occlusion depth pyramid", {width: layout.width, height: layout.height, format: .Rg32Float, mipmaps: true, levels: layout.levels, storage: true})
         culling.pyramid.clear()
-        culling.pyramid.reserve((layout.levels + 3) / 4)
+        culling.pyramid.reserve(layout.levels)
         var level = 0_u32
         while level < layout.levels
         {
             let size      = layout.levelSize(level)
-            let levels    = Math.min(layout.levels - level, 4)
+            let levels    = layout.cullingBatch(level)
             var constants = Shading.HzbPush{level: level, levels: levels, size: [size.width, size.height], samples: samples, sampler: .clampEntry.index}
             if level == 0
             {
@@ -1823,7 +1824,8 @@ impl Renderer
 
         culling.depthPyramid  = pyramid
         culling.pyramidLevels = layout.levels
-        culling.pyramidSize   = width | (height << 16)
+        culling.pyramidSize      = layout.width | (layout.height << 16)
+        culling.pyramidDepthSize = width | (height << 16)
         return pyramid
     }
 }

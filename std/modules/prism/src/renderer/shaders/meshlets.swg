@@ -225,9 +225,9 @@ impl MeshletPush
             }
         }
 
-        // The pixels are in the view, so every texel is in its level.
         let view    = cast(S32x2, cast(U32x2, [.occlusion.w & 0xFFFF, .occlusion.w >> 16]))
-        let pyramid = DepthPyramid{texture: .occlusion.x, levels: cast(s32, .occlusion.z), view: view, size: view}
+        let size    = cast(S32x2, cast(U32x2, [.occlusion.y & 0xFFFF, .occlusion.y >> 16]))
+        let pyramid = DepthPyramid{texture: .occlusion.x, levels: cast(s32, .occlusion.z), view: view, size: size}
         return pyramid.hides(ref box)
     }
 

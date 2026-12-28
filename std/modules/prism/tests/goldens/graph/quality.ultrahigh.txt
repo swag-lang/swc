@@ -71,7 +71,7 @@ resources
   exposure buffer 16 bytes Storage | CopySource, imported
   post source texture 48x48 Rgba16Float renderable, transient
   bloom chain buffer 49120 bytes Storage | CopySource, transient
-  exposure histogram buffer 256 bytes Storage | CopySource, imported
+  exposure histogram buffer 4096 bytes Storage | CopySource, imported
   local exposure buffer 576 bytes Storage, transient
 passes
   pass 0 "light clusters" Compute, queue Graphics

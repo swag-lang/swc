@@ -63,6 +63,8 @@ struct Loader
     delivery:        Array!{u32}            // Heap of completed ticket indices, most urgent first.
     staging:         StagingArena           // Memory the reads land in, reused from one read to the next.
     stagingReuse:    bool = true
+    sharedStaging:   maybe *StagingBudget
+    stagingOwner:    u64
     sequence:        u64     // Order of creation, which breaks priority ties.
     readsInFlight:   u32
     decodesInFlight: u32
@@ -144,6 +146,149 @@ private struct ReadDispatcher
     started:      bool
     stopping:     bool
     advance:      bool
+    stagingWait:  AtomicFlag
+}
+
+// Shared admission for the live staging bytes of the renderer's asset loaders.
+#[Swag.NoCopy]
+internal struct StagingBudget
+{
+    limit:          u64 = 256 * 1024 * 1024
+    mutex:          Mutex
+    used:           u64
+    owners:         u64
+    overflowOwner:  u64
+    granted:        maybe *ReadDispatcher
+    waiters:        Array!{*ReadDispatcher}
+}
+
+internal impl StagingBudget
+{
+    mtd addOwner()->u64
+    {
+        Sync.scopedLock(ref .mutex)
+        .owners += 1
+        return .owners
+    }
+
+    mtd room()->u64
+    {
+        Sync.scopedLock(ref .mutex)
+        return .used ? .limit - Math.min(.limit, .used) : Swag.U64.Max
+    }
+
+    mtd reserve(dispatcher: *ReadDispatcher, owner, bytes: u64, dependency: bool)->bool
+    {
+        Sync.scopedLock(ref .mutex)
+        let available = .limit - Math.min(.limit, .used)
+        let spare = not .overflowOwner and not .granted
+        if bytes <= available or (not .used and spare) or .granted == dispatcher or
+           (dependency and (spare or .overflowOwner == owner))
+        {
+            if bytes > available
+            {
+                .overflowOwner = owner
+            }
+
+            .used += bytes
+            .removeWaiter(dispatcher)
+            return true
+        }
+
+        if dispatcher.stagingWait.raise()
+        {
+            .waiters.add(dispatcher)
+        }
+
+        return false
+    }
+
+    mtd peerWaiting(dispatcher: *ReadDispatcher)->bool
+    {
+        Sync.scopedLock(ref .mutex)
+        for waiting in .waiters where waiting != dispatcher
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // When a prepared asset cannot publish, a different loader may still admit a base.
+    // Grant one read until its excess charge is released.
+    mtd grantPeerProgress(dispatcher: *ReadDispatcher)
+    {
+        Sync.scopedLock(ref .mutex)
+        if .overflowOwner or .granted
+        {
+            return
+        }
+
+        for waiting in .waiters where waiting != dispatcher
+        {
+            .granted = waiting
+            wake(waiting)
+            return
+        }
+    }
+
+    mtd withdraw(dispatcher: *ReadDispatcher)
+    {
+        Sync.scopedLock(ref .mutex)
+        .removeWaiter(dispatcher)
+    }
+
+    private mtd removeWaiter(dispatcher: *ReadDispatcher)
+    {
+        if dispatcher.stagingWait.isRaised()
+        {
+            for waiting, index in .waiters where waiting == dispatcher
+            {
+                .waiters.removeAt(index)
+                if .granted == dispatcher
+                {
+                    .granted = null
+                }
+
+                dispatcher.stagingWait.reset()
+                break
+            }
+        }
+    }
+
+    mtd change(owner, before, after, ownerBytes: u64)
+    {
+        if before == after
+        {
+            return
+        }
+
+        Sync.scopedLock(ref .mutex)
+        .used = .used - before + after
+        if .used <= .limit or (not ownerBytes and .overflowOwner == owner)
+        {
+            .overflowOwner = 0
+        }
+
+        if after < before
+        {
+            for dispatcher in .waiters
+            {
+                wake(dispatcher)
+            }
+        }
+    }
+
+    private func wake(dispatcher: *ReadDispatcher)
+    {
+        scope
+        {
+            Sync.scopedLock(ref dispatcher.mutex)
+            dispatcher.advance = true
+        }
+
+        dispatcher.ready.wake()
+    }
 }
 
 // Limits of a [[Prism.Streaming.Loader]].
@@ -423,6 +568,17 @@ impl Loader
         return result
     }
 
+    // Joins a budget before issuing any reads. The dispatcher wakes as shared room returns.
+    internal mtd shareStagingBudget(budget: *StagingBudget)
+        where .sharedStaging keeps budget
+    {
+        if .dispatcher
+        {
+            .sharedStaging = budget
+            .stagingOwner  = budget.addOwner()
+        }
+    }
+
     // Waits for every read and decode in flight, then frees every load.
     //
     // Sources must complete the reads they were given, and outlive the loader; the handles still
@@ -440,6 +596,12 @@ impl Loader
 
             Memory.delete(entry)
         }
+
+        if let budget = .sharedStaging
+        {
+            .staging.trim(0)
+            budget.change(.stagingOwner, .statistics.stagingBytes, 0, 0)
+        }
     }
 
     // Stops admission, waits for every read and decode in flight, and ends the threads of the
@@ -455,6 +617,11 @@ impl Loader
             .mutex.lock()
             defer .mutex.unlock()
             .closing = true
+            if let dispatcher = .dispatcher
+            {
+                .sharedStaging?.withdraw(dispatcher)
+            }
+
             .noteDrained()
         }
 
@@ -819,8 +986,17 @@ impl Loader
         .lock()
         defer .unlock()
         let entry = .entryOf(request)
-        if not entry or entry.state != .Ready or not entry.charged or
-           .readQueue.isEmpty() or .readsInFlight or .decodesInFlight
+        if not entry or entry.state != .Ready or not entry.charged
+        {
+            return false
+        }
+
+        if let budget = .sharedStaging where budget.peerWaiting(unwrap .dispatcher)
+        {
+            return true
+        }
+
+        if .readQueue.isEmpty() or .readsInFlight or .decodesInFlight
         {
             return false
         }
@@ -839,6 +1015,14 @@ impl Loader
         if not enabled
         {
             .staging.trim(0)
+        }
+    }
+
+    internal mtd grantPeerStagingProgress()
+    {
+        if let budget = .sharedStaging
+        {
+            budget.grantPeerProgress(unwrap .dispatcher)
         }
     }
 
@@ -1352,7 +1536,8 @@ private impl Loader
         }
 
         entry.skipped = null
-        .chargeStaging(entry, 0)
+        let charged = entry.charged
+        .chargeStaging(entry, 0, reserved: true)
         .releaseStaged(entry)
         entry.output.free()
         entry.publication = {}
@@ -1377,6 +1562,7 @@ private impl Loader
         entry.read.error.clear()
         entry.read.stored.free()
         entry.read.chunks.free()
+        .updateSharedStaging(charged, 0)
         entry.error.clear()
         entry.failOnRead  = false
         entry.failureKind = .None
@@ -1390,12 +1576,33 @@ private impl Loader
     }
 
     // Sets the staging bytes an entry holds to `bytes`.
-    mtd chargeStaging(entry: *LoadEntry, bytes: u64)
+    mtd chargeStaging(entry: *LoadEntry, bytes: u64, reserved = false)
     {
-        .statistics.stagingBytes     = .statistics.stagingBytes - entry.charged + bytes
+        .statistics.stagingBytes = .statistics.stagingBytes - entry.charged + bytes
+        if not reserved
+        {
+            .updateSharedStaging(entry.charged, bytes)
+        }
+
         entry.charged = bytes
         .statistics.peakStagingBytes = Math.max(.statistics.peakStagingBytes, .statistics.stagingBytes)
         .trimStaging()
+    }
+
+    mtd updateSharedStaging(before, after: u64)
+    {
+        if let budget = .sharedStaging where before != after
+        {
+            if after < before
+            {
+                if let dispatcher = .dispatcher where budget.peerWaiting(dispatcher)
+                {
+                    .staging.trim(0)
+                }
+            }
+
+            budget.change(.stagingOwner, before, after, .statistics.stagingBytes)
+        }
     }
 
     // Returns the staging memory of an entry to the arena.
@@ -1592,13 +1799,37 @@ private impl Loader
                 let fitting = .fittingRead(room)
                 if not fitting
                 {
+                    if let dispatcher = .dispatcher where dispatcher.stagingWait.isRaised()
+                    {
+                        .sharedStaging?.withdraw(dispatcher)
+                    }
+
                     break
                 }
 
                 entry = fitting
             }
 
-            .startRead(entry, batch)
+            if .startRead(entry, batch)
+            {
+                continue
+            }
+
+            // A peer may hold the large read out while a smaller one still fits.
+            let sharedRoom = (unwrap .sharedStaging).room()
+            let fitting = .fittingRead(Math.min(sharedRoom, used ? room : Swag.U64.Max))
+            if not fitting or not .startRead(fitting, batch)
+            {
+                break
+            }
+        }
+
+        if .readQueue.isEmpty()
+        {
+            if let dispatcher = .dispatcher where dispatcher.stagingWait.isRaised()
+            {
+                .sharedStaging?.withdraw(dispatcher)
+            }
         }
 
         // Data held for requests that depend on it is not released before they complete: when
@@ -1631,7 +1862,7 @@ private impl Loader
                 let room   = .options.stagingBudget - Math.min(others, .options.stagingBudget)
                 if not others or readStagingBytes(chosen) <= room
                 {
-                    .startRead(chosen, batch)
+                    discard .startRead(chosen, batch, dependency: true)
                 }
             }
         }
@@ -1667,31 +1898,46 @@ private impl Loader
     }
 
     // Moves a queued entry to the reading state and adds its read to a batch.
-    mtd startRead(entry: *LoadEntry, batch: *Array!{*Read})
+    mtd startRead(entry: *LoadEntry, batch: *Array!{*Read}, dependency = false)->bool
     {
-        .removeHeap(ref .readQueue, entry)
         let received = readStagingBytes(entry)
+        let budget = .sharedStaging
+        if budget and not budget.reserve(unwrap .dispatcher, .stagingOwner, received, dependency)
+        {
+            return false
+        }
+
+        .removeHeap(ref .readQueue, entry)
         if not entry.releaseDestination
         {
             entry.staged = .staging.take(Math.max(received, 1))
             entry.read.destination = entry.staged.bytes(entry.staged.capacity)
         }
 
-        .chargeStaging(entry, received)
+        .chargeStaging(entry, received, reserved: budget != null)
         entry.state         = .Reading
         .statistics.queued  -= 1
         .statistics.reading += 1
         .readsInFlight      += 1
         batch.add(ref entry.read)
+        return true
     }
 
     // Source and scheduler calls can run callbacks inline, which reserve more loads. Submit without the loader lock, and one
     // batch after the other.
     mtd submitLoads(batch: #move ScheduledLoads, dispatchLock: maybe *ProfileInterval = null)
     {
-        if not batch.reads.count and not batch.decodes.count
+        if not batch.reads.count
         {
-            return
+            if let dispatcher = .dispatcher where dispatcher.stagingWait.isRaised()
+            {
+                .queueDispatch(dispatcher, Array!{*Read}{})
+            }
+
+            if not batch.decodes.count
+            {
+                return
+            }
         }
 
         let thread = Env.Process.currentThreadId()

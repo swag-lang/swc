@@ -16,14 +16,14 @@ struct Wrap
     box: *Box
 }
 
-func adds(box: *Box) { box.numbers.add(1); }
+func adds(box: *Box) { box.numbers.add(1) }
 
 func ownerChanged() fail
 {
     var box:   Box
     var wrap = Wrap{ref box}
     var group: Swag.TaskGroup
-    group.spawn(func|#move wrap|() { adds(wrap.box); })
+    group.spawn(func|#move wrap|() { adds(wrap.box) })
     adds(ref box)     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }
@@ -33,7 +33,7 @@ func textOwnerChanged() fail
     var box:   Box
     var text = box.name.toString()
     var group: Swag.TaskGroup
-    group.spawn(func|#move text|() { discard text.count; })
+    group.spawn(func|#move text|() { discard text.count })
     box.name.clear()     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }
@@ -44,8 +44,8 @@ func twoTasks() fail
     var one = Wrap{ref box}
     var two = Wrap{ref box}
     var group: Swag.TaskGroup
-    group.spawn(func|#move one|() { adds(one.box); })
-    group.spawn(func|#move two|() { adds(two.box); })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|#move one|() { adds(one.box) })
+    group.spawn(func|#move two|() { adds(two.box) })     // swc-expected-error {{strict_err_shared_write}}
     try group.join()
 }
 
@@ -54,7 +54,7 @@ func ownerMoved() fail
 {
     var box:   Box
     var group: Swag.TaskGroup
-    group.spawn(func|#move box|() { adds(ref box); })
+    group.spawn(func|#move box|() { adds(ref box) })
     box = Box{}
     adds(ref box)
     try group.join()
@@ -66,7 +66,7 @@ func afterTheJoin() fail
     var box:   Box
     var wrap = Wrap{ref box}
     var group: Swag.TaskGroup
-    group.spawn(func|#move wrap|() { adds(wrap.box); })
+    group.spawn(func|#move wrap|() { adds(wrap.box) })
     try group.join()
     adds(ref box)
 }

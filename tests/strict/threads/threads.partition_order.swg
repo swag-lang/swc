@@ -52,7 +52,7 @@ func writesOneOfTwo(pixels: [..] u32, width: u64)
     parallel for |rows| index in rows.count()
     {
         var row = rows[index]
-        if index == 2 { row = rows[0]; }
+        if index == 2 { row = rows[0] }
         row[0] = 1     // swc-expected-error {{strict_err_shared_write}}
     }
 }

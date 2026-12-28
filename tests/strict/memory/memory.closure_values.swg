@@ -27,7 +27,7 @@ func byACall()
 {
     var name   = String.from("a")
     let text   = name.toString()
-    let button = Button{func|ref name|() { name.clear(); }}
+    let button = Button{func|ref name|() { name.clear() }}
     click(ref button)
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -36,7 +36,7 @@ func fromAVariable()
 {
     var name   = String.from("a")
     let text   = name.toString()
-    let clear  = func|ref name|() { name.clear(); }
+    let clear  = func|ref name|() { name.clear() }
     let button = Button{clear}
     let again  = button
     again.onClick!()
@@ -48,10 +48,10 @@ func inTurn(flag: bool)
     var name  = String.from("a")
     var other = String.from("b")
     let text  = name.toString()
-    var clear: func||() = func|ref other|() { other.clear(); }
+    var clear: func||() = func|ref other|() { other.clear() }
     if flag
     {
-        clear = func|ref name|() { name.clear(); }
+        clear = func|ref name|() { name.clear() }
     }
 
     clear()
@@ -63,12 +63,12 @@ func inALoop()
     var name  = String.from("a")
     var other = String.from("b")
     let text  = name.toString()
-    var clear: func||() = func|ref other|() { other.clear(); }
+    var clear: func||() = func|ref other|() { other.clear() }
     for 2
     {
         clear()
         discard text.count     // swc-expected-error {{strict_err_ended_view}}
-        clear = func|ref name|() { name.clear(); }
+        clear = func|ref name|() { name.clear() }
     }
 }
 
@@ -77,8 +77,8 @@ func givenToAClosure()
 {
     var name = String.from("a")
     let text = name.toString()
-    let runs = func||(action: func||()) { action(); }
-    runs(func|ref name|() { name.clear(); })
+    let runs = func||(action: func||()) { action() }
+    runs(func|ref name|() { name.clear() })
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
 
@@ -98,7 +98,7 @@ func endsAnyItem()
     where ends any Item
 {
     var item  = Own!{Item}.create(Item{String.from("a")})
-    let clear = func|#move item|() { releases(#move item); }     // swc-expected-error {{strict_err_moved_value}}
+    let clear = func|#move item|() { releases(#move item) }     // swc-expected-error {{strict_err_moved_value}}
     clear()
 }
 
@@ -121,7 +121,7 @@ func endsAnyItemOfOthers(item: *const Item)
 func takenAgain()
 {
     var name = String.from("a")
-    let give = func|ref name|()->string { return name.toString(); }
+    let give = func|ref name|()->string { return name.toString() }
     var text = give()
     discard text.count
     name.append("b")
@@ -145,7 +145,7 @@ func otherButton()
     var name  = String.from("a")
     var other = String.from("b")
     let text  = name.toString()
-    let panel = Panel{{func|ref name|() { name.clear(); }}, {func|ref other|() { other.clear(); }}}
+    let panel = Panel{{func|ref name|() { name.clear() }}, {func|ref other|() { other.clear() }}}
     click(ref panel.second)
     discard text.count
     click(ref panel.first)
@@ -156,7 +156,7 @@ func onlyReads()
 {
     var name   = String.from("a")
     let text   = name.toString()
-    let button = Button{func|ref name|() { discard name.toString(); }}
+    let button = Button{func|ref name|() { discard name.toString() }}
     click(ref button)
     button.onClick!()
     discard text.count

@@ -325,7 +325,7 @@ impl Decoder
     }
 
     // Leaves out the pictures decoded so far, which belong to another sequence than the next one.
-    mtd forgetReferences() { .releaseReferenceState(); }
+    mtd forgetReferences() { .releaseReferenceState() }
 
     // Releases the frame storage borrowed by this lane's logical decoded-picture buffer.
     private mtd releaseReferenceState()

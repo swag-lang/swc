@@ -425,6 +425,13 @@ func waterWetnessFrames()->[4] Pixel.Image
     Swag.require(underwater > WaterWidth * WaterHeight / 8)
 }
 
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    checkWaterOpticalPaths(device)
+}
+
 // The inlet fixture has a sloping seabed and banks on both sides of the water plane.
 #test
 {

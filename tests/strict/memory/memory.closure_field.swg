@@ -18,7 +18,7 @@ func clearsNumbers(box: *Box)
 func element()
 {
     var box   = Box{name: String.from("a")}
-    let clear = func|ref box|() { box.numbers.clear(); }
+    let clear = func|ref box|() { box.numbers.clear() }
     let one   = ref box.numbers[0]
     clear()
     discard deref one     // swc-expected-error {{strict_err_ended_view}}
@@ -27,7 +27,7 @@ func element()
 func slice()
 {
     var box = Box{name: String.from("a")}
-    let add = func|ref box|() { box.numbers.add(1); }
+    let add = func|ref box|() { box.numbers.add(1) }
     let all = box.numbers.toSlice()
     add()
     discard all[0]     // swc-expected-error {{strict_err_ended_view}}
@@ -36,7 +36,7 @@ func slice()
 func throughAFunction()
 {
     var box   = Box{name: String.from("a")}
-    let clear = func|ref box|() { clearsNumbers(ref box); }
+    let clear = func|ref box|() { clearsNumbers(ref box) }
     let one   = ref box.numbers[0]
     clear()
     discard deref one     // swc-expected-error {{strict_err_ended_view}}
@@ -53,7 +53,7 @@ func byTheFunction()
 func text()
 {
     var box   = Box{name: String.from("a")}
-    let clear = func|ref box|() { box.name.clear(); }
+    let clear = func|ref box|() { box.name.clear() }
     let text  = box.name.toString()
     clear()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
@@ -63,7 +63,7 @@ func text()
 func otherField()
 {
     var box   = Box{name: String.from("a")}
-    let clear = func|ref box|() { box.name.clear(); }
+    let clear = func|ref box|() { box.name.clear() }
     let all   = box.numbers.toSlice()
     clear()
     discard all.count

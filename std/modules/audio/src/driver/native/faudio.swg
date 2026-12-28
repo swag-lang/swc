@@ -18,7 +18,7 @@ const FAUDIO_VOICE_USEFILTER    = 0x0008_u32
 const FAUDIO_FORMAT_EXTENSIBLE  = 0xFFFE_u16
 
 #[Swag.Pack(1)]
-struct FAudioGUID { public { Data1: u32; Data2: u16; Data3: u16; Data4: [8] u8 } }
+struct FAudioGUID { public { Data1: u32, Data2: u16, Data3: u16, Data4: [8] u8 } }
 
 #[Swag.Pack(1)]
 struct FAudioWaveFormatEx
@@ -71,18 +71,18 @@ struct FAudioBuffer
 }
 
 #[Swag.Pack(1)]
-struct FAudioVoiceState { public { pCurrentBufferContext: maybe *void; BuffersQueued: u32; SamplesPlayed: u64 } }
+struct FAudioVoiceState { public { pCurrentBufferContext: maybe *void, BuffersQueued: u32, SamplesPlayed: u64 } }
 #[Swag.Pack(1)]
-struct FAudioVoiceDetails { public { CreationFlags: u32; ActiveFlags: u32; InputChannels: u32; InputSampleRate: u32 } }
+struct FAudioVoiceDetails { public { CreationFlags: u32, ActiveFlags: u32, InputChannels: u32, InputSampleRate: u32 } }
 #[Swag.Pack(1)]
-struct FAudioSendDescriptor { public { Flags: u32; pOutputVoice: maybe *FAudioVoice } }
+struct FAudioSendDescriptor { public { Flags: u32, pOutputVoice: maybe *FAudioVoice } }
 
 #[Swag.Pack(1)]
 struct FAudioVoiceSends
 {
     public
     {
-        SendCount: u32; #[Swag.View]
+        SendCount: u32, #[Swag.View]
         pSends:    maybe *FAudioSendDescriptor
     }
 }

@@ -97,7 +97,7 @@ namespace Swag
         //
         // The scheduler calls it on a worker about to sleep; 'idle' tells that the worker found no work
         // for a while. An allocator that keeps nothing per thread keeps this default.
-        mtd restThread(_: bool)->bool { return true; }
+        mtd restThread(_: bool)->bool { return true }
     }
 
     // A linear allocator that acquires its buffer on first use and releases all blocks at once.

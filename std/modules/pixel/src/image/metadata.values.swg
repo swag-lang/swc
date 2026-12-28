@@ -162,9 +162,9 @@ func xmpOf(metadata: [..] const ImageMetadata)->[..] const u8
 // The preview has the orientation of the stored pixels. The result borrows `metadata`.
 func thumbnailOf(metadata: [..] const ImageMetadata)->[..] const u8
 {
-    let layout = catch Tiff.FileLayout.parse(Exif.recordOf(metadata)) { return []; }
-    let second = catch layout.nextDirectory(layout.firstDirectory) { return []; }
-    let table  = catch layout.entries(second) { return []; }
+    let layout = catch Tiff.FileLayout.parse(Exif.recordOf(metadata)) { return [] }
+    let second = catch layout.nextDirectory(layout.firstDirectory) { return [] }
+    let table  = catch layout.entries(second) { return [] }
     var offset, count: u64
     for i in second ? table.count / layout.entrySize() : 0_u64
     {
@@ -172,7 +172,7 @@ func thumbnailOf(metadata: [..] const ImageMetadata)->[..] const u8
         let tag   = cast(u32, Tiff.rd16(entry, layout.littleEndian))
         if tag == Exif.TagThumbnail or tag == Exif.TagThumbnailBytes
         {
-            let values = catch layout.readValues(entry) { return []; }
+            let values = catch layout.readValues(entry) { return [] }
             if values.count and tag == Exif.TagThumbnail
             {
                 offset = values.read(0)
@@ -184,7 +184,7 @@ func thumbnailOf(metadata: [..] const ImageMetadata)->[..] const u8
         }
     }
 
-    let result = catch layout.view(offset, count) { return []; }
+    let result = catch layout.view(offset, count) { return [] }
     return result.count > 2 and result[0] == 0xFF and result[1] == 0xD8 ? result : []
 }
 
@@ -320,8 +320,14 @@ private
     {
         let block  = Exif.blockOf(record)
         let start  = record.value.count - block.count
-        let layout = catch Tiff.FileLayout.parse(block) { return; }
-        let table  = catch layout.entries(layout.firstDirectory) { return; }
+        let layout = catch Tiff.FileLayout.parse(block)
+        {
+            return
+        }
+        let table  = catch layout.entries(layout.firstDirectory)
+        {
+            return
+        }
         for i in table.count / layout.entrySize()
         {
             let at    = table.buffer + i * layout.entrySize()
@@ -343,7 +349,7 @@ private
                 continue
             }
 
-            let field  = catch layout.fieldBytes(entry.first(), size == 2 ? 2 : 8) { continue; }
+            let field  = catch layout.fieldBytes(entry.first(), size == 2 ? 2 : 8) { continue }
             let target = record.value.toSlice()[start + cast(u64, field.buffer - block.buffer) to]
             for byte in field.count
             {

@@ -134,7 +134,10 @@ impl Panel
     private mtd describeHeadings(entries: *Viewer.LensEntries, query: string)
     {
         const HeadingLimit = 24_u64
-        var matcher = catch Text.NameMatcher.create(query) { return; }
+        var matcher = catch Text.NameMatcher.create(query)
+        {
+            return
+        }
         var added: u64
         for name, column in .document.columns where matcher.isMatch(name.toString())
         {

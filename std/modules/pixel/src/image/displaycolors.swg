@@ -78,13 +78,19 @@ public impl Image
             return
         }
 
-        let transform = catch displayTransform(.metadata.toSlice()) { return; }
+        let transform = catch displayTransform(.metadata.toSlice())
+        {
+            return
+        }
         if transform.isSrgb()
         {
             return
         }
 
-        catch Icc.convertImageToSrgb(me, ref transform) { return; }
+        catch Icc.convertImageToSrgb(me, ref transform)
+        {
+            return
+        }
         for ref record in .metadata where record.isTag(CodePointsTag)
         {
             record.tag = ConvertedPointsTag

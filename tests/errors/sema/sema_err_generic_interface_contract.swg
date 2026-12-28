@@ -52,7 +52,8 @@ func overloaded!{T}(value: *T)->s32
     return view.value()
 }
 
-func overloaded(value: bool)->s32 { discard value; return 0 }
+func overloaded(value: bool)->s32 { discard value
+    return 0 }
 
 #test
 {
@@ -65,7 +66,8 @@ func rejectedCall!{T}(value: T)
 {}
 
 #[Swag.ConstExpr]
-func accepts(type: typeinfo)->bool { discard type; return false }
+func accepts(type: typeinfo)->bool { discard type
+    return false }
 
 #test
 {

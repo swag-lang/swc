@@ -149,7 +149,7 @@ func byAClosure()->u64
 {
     var list:   Array!{u64}
     var keeper: Keeper
-    let run = func|ref keeper, ref list|() { keep2(ref keeper, ref list); }
+    let run = func|ref keeper, ref list|() { keep2(ref keeper, ref list) }
     run()
     list.clear()
     return size(keeper.bytes)     // swc-expected-error {{strict_err_ended_view}}

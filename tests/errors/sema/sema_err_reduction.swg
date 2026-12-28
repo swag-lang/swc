@@ -60,6 +60,6 @@
 #test
 {
     var sum = 0_u64
-    let add = func|reduce sum with +|() { sum += 1; }     // swc-expected-error {{sema_err_reduction_invalid}}
+    let add = func|reduce sum with +|() { sum += 1 }     // swc-expected-error {{sema_err_reduction_invalid}}
     add()
 }

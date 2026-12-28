@@ -83,7 +83,7 @@ func openPackage(fileName, mediaType, invalid, tooLarge, encrypted: string)->Arc
 func imageHtml(fileName: string, archive: *const Archive.Zip, path: string, width, height: u32, description: string, encodedBytes: *u64, backdrop: maybe *Package.ImageBackdrop = null)->String
 {
     // ODF image URLs may be escaped, but every decoded component still stays inside the ZIP.
-    let bytesPath = catch Net.Url.decodeComponent(path) { return {}; }
+    let bytesPath = catch Net.Url.decodeComponent(path) { return {} }
     let decoded   = cast(string, bytesPath.toSlice())
     if Utf8.contains(decoded, ":")
     {
@@ -116,7 +116,7 @@ func imageHtml(fileName: string, archive: *const Archive.Zip, path: string, widt
         return {}
     }
 
-    let bytes = catch Archive.Zip.loadEntry(fileName, entry) { return {}; }
+    let bytes = catch Archive.Zip.loadEntry(fileName, entry) { return {} }
     let html  = Package.embeddedImageHtml(bytes.toSlice(), media, width, height, description, backdrop)
     if not html.isEmpty()
     {

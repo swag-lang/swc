@@ -45,7 +45,7 @@ impl SpirvImages
     }
 
     // Forgets what the code before has loaded: it does not always run.
-    mtd startBlock() { .loaded.clear(); }
+    mtd startBlock() { .loaded.clear() }
 
     // Says what the shader never does with each image that it could write.
     mtd finish()

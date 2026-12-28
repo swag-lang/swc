@@ -573,7 +573,10 @@ impl MainWindow
     private mtd setPrivacyOption(id: WndId, arguments: [..] const string = [])
     {
         var options: VaultSwitchOptions
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         switch id
         {
         case VaultCommands.PrivacyMode:
@@ -618,7 +621,7 @@ impl MainWindow
 
         case VaultCommands.IdleTimeout:
             var options: VaultIdleOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             .setIdleTimeout(options.minutes)
             return true
 
@@ -630,7 +633,7 @@ impl MainWindow
             }
 
             var options: VaultPathOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             if not options.path.isEmpty()
             {
                 return .runCommand(id, options.path)

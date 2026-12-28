@@ -166,7 +166,8 @@ func MultiByteToWideChar(codePage: u32, flags: u32, src: *const u8, srcCount: s3
 #test { const M = #run MulDiv(1, 2) }           // swc-expected-error {{sema_err_too_few_arguments}}
 #test { const M = #run MulDiv(1, "x", 3) }      // swc-expected-error {{sema_err_cannot_cast}}
 #test { const M = #run MulDiv(1, 2, 3, 4) }     // swc-expected-error {{sema_err_too_many_arguments}}
-#test { const M = #run MulDiv(6, 2_u32, 3); #assert(M == 4) }
+#test { const M = #run MulDiv(6, 2_u32, 3)
+    #assert(M == 4) }
 #test { const A = #run HeapAlloc() }                                                             // swc-expected-error {{sema_err_too_few_arguments}}
 #test { const B = #run HeapAlloc(null, "x", 16_u64) }                                            // swc-expected-error {{sema_err_cannot_cast}}
 #test { const C = #run HeapAlloc(null, 0_u32, 16_u64, 1) }                                       // swc-expected-error {{sema_err_too_many_arguments}}
@@ -188,7 +189,7 @@ func MultiByteToWideChar(codePage: u32, flags: u32, src: *const u8, srcCount: s3
 #test { const V = #run VirtualFree("bad", 0_u64, 0x8000_u32) }                                   // swc-expected-error {{sema_err_cannot_cast}}
 
 #[Swag.Foreign("kernel32", "GetCurrentProcessId", callconv: Swag.CallConv.C)]
-func GetPidWithBody()->u32 { return 0; }     // swc-expected-error {{sema_err_foreign_cannot_have_body}}
+func GetPidWithBody()->u32 { return 0 }     // swc-expected-error {{sema_err_foreign_cannot_have_body}}
 
 #test
 {

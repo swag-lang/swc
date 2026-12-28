@@ -7,7 +7,7 @@ struct Counter
 
 impl Counter
 {
-    mtd add() { .value += 1; }
+    mtd add() { .value += 1 }
     mtd read()->s32 => .value
 }
 

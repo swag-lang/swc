@@ -452,7 +452,10 @@ impl Panel
     mtd collectMatches(text: string, options: Viewer.SearchOptions, result: *Array!{Viewer.SearchMatch})
         where ends result
     {
-        var matcher = catch Viewer.createNameMatcher(text, options) { return; }
+        var matcher = catch Viewer.createNameMatcher(text, options)
+        {
+            return
+        }
         for row, rowIndex in .doc.report.rows where .filterIncluded.isEmpty() or .filterIncluded[rowIndex]
         {
             Viewer.collectTextMatches(row.label, ref matcher, rowIndex, cast(u64, Column.Field), 0, result)

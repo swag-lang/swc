@@ -376,10 +376,9 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 ### std.prism.validation.019 — Separate forest world size, visible density and transition cost
 
 - Tags: #optim #test #validate #memory #gpu #rendering #3d #streaming
-- Next: start with [forest.py](../bench/render-benchmark/jungle/forest.py) at 24 and 128
-  cells per side with the same window and seeds. Then vary window and density independently.
-  Compare authored proxies, wind and shadows one switch at a time. In `prismscatter` move
-  per-frame target readback to a separate capture replay before comparing timings.
+- Next: run [forest.py](../bench/render-benchmark/jungle/forest.py) at 24 and 128 cells per side
+  with `--cache-mode paired --repeats 3 --no-captures` and the same window and seeds. Then vary
+  window and density independently. Compare authored proxies, wind and shadows one switch at a time.
   Then run [horizon.py](../bench/render-benchmark/jungle/horizon.py) with `--forest-cut`
   at 1, 4, 12 and 24 tiles, then allow multiple detailed tiles. Include fast turns and
   return trips. Record adapter, driver, resolution, settings and pack hash for three or
@@ -397,10 +396,9 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 ### std.prism.validation.020 — Benchmark identical terrain cuts on physical GPUs
 
 - Tags: #optim #test #validate #memory #gpu #rendering #3d #streaming
-- Next: split [flight](../bench/render-benchmark/terrain/flight.swg) into timing and image
-  replays. Move readback and PNG writes outside timing. Freeze tile IDs, morph factors,
-  patches, mip levels and camera for forward, hardware visibility and compute visibility.
-  Also run free streaming with cold and warm caches, rapid turns and a ground-to-air return.
+- Next: freeze tile IDs, morph factors, patches, mip levels and camera for forward, hardware
+  visibility and compute visibility. Use [flight timing](../bench/render-benchmark/terrain/README.md#measure-streaming-in-flight)
+  for free-streaming runs with cold and warm caches, rapid turns and a ground-to-air return.
 - Evidence: the historical lavapipe comparison ended with six versus three refined patches
   at the same pose. The software round trip reached 27.76 MiB of a 28 MiB geometry budget.
 - Done when: reject mismatched cuts in pass comparisons. Record device, driver, pack hash,
@@ -477,8 +475,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   reference tolerances on CPU and Vulkan. Check orthographic and perspective views,
   opaque foreground, sky, clear and turbid water and MSAA 1× and 4×. Reject nonfinite
   values and isolate radiance discontinuities from changes in sample coverage.
-- Related: std.prism.materials.008, std.prism.materials.019, std.prism.materials.029,
-  std.prism.materials.036
+- Related: std.prism.materials.008, std.prism.materials.019
 
 ### std.prism.validation.025 — Separate steady sky, animated environment and fog costs
 
@@ -604,3 +601,71 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   uncapped reference and verify predictable tie breaking and no duplicate solar contribution.
   Exercise a brightness crossover over consecutive frames.
 - Related: std.prism.atmosphere.001, std.prism.shadows.014, std.prism.postprocess.019
+
+### std.prism.validation.033 — Isolate imported material differences before comparing shading
+
+- Tags: #test #validate #conformance #gpu #rendering #image #3d
+- Next: Use the same textured UV chart in glTF, USD, FBX and OBJ for their common semantics.
+  Compare normalized factors, channels, decoded texels and tangent handedness before rendering.
+  Add mirrored U, UV transforms, vertex color, ORM sharing, coat, sheen, anisotropy, thin film
+  and transmission where supported. Document unsupported mappings.
+- Evidence: The [corpus](../bench/render-benchmark/reports/intel-arc-corpus.md) uses shared
+  cameras and PBR Neutral. Whole-image averages can hide small highlights and cutout errors.
+- Done when: Trace differences to import, filtering, lobe evaluation or output. Compare direct,
+  visibility and traced views to the same glTF control and integrated references. Report
+  foreground FLIP, edge IoU and linear energy under locked exposure. Repeat with animated
+  variants during eviction.
+- Related: std.prism.materials.001, std.prism.materials.002, std.prism.materials.017,
+  std.prism.validation.030
+
+### std.prism.validation.034 — Separate material table scaling from shader and texture costs
+
+- Tags: #optim #test #validate #memory #gpu #rendering #3d
+- Next: Hold geometry, projected area and image set fixed. Sweep 1,000, 10,000 and 100,000
+  distinct records then reuse one record across the same draws. Vary factors, texture masks and
+  pipeline state separately. Update 1%, 10% and all records with tracing off and on. Collect
+  descriptors, dirty ranges, upload bytes, cold compilation and warm shading.
+- Evidence: The [Arc CSV](../bench/render-benchmark/reports/intel-arc-corpus-passes.csv) gives
+  median scene times of 0.580 ms with a transmission copy and 0.343 ms without among 25 material
+  cases. The groups have different content. Use paired controls before attributing cost.
+- Done when: Publish CPU and GPU p50/p95/p99, native stride, peak and retained bytes and
+  fallback duration by draw path. Capture the first conforming frame. Compare same-scene
+  transmission on and off on DragonAttenuation, TransmissionRoughnessTest and
+  SheenWoodLeatherSofa.
+- Related: std.prism.materials.040, std.prism.materials.041, std.prism.validation.036
+
+### std.prism.validation.035 — Test transparency transitions under changing internal resolution
+
+- Tags: #test #validate #gpu #rendering #image #3d
+- Next: Render 2, 8 and 32 colored crossing layers with a blocker, particles and one to three
+  curved panes. Reverse submission and move the camera. Sweep the ordered-alpha and mixed-depth
+  limits in both directions at 1×, 2× and 4× MSAA. Capture the selected path and reason for
+  fallback per frame.
+- Evidence: The [Arc threshold
+  case](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#transparency-budget-boundaries)
+  switched from ordered capture at 1080p to sorting at 1936 × 1089. The lower GPU time at higher
+  resolution came with a different compositor.
+- Done when: Compare against complete per-pixel sorting and independent glass exit, absorption
+  and total internal reflection controls. Report edge errors, temporal jumps, lost layers,
+  per-pass p95 and peak bytes. Cover cold pipelines, unsupported atomics and dynamic scale
+  oscillation.
+- Related: std.prism.materials.003, std.prism.materials.006, std.prism.materials.012,
+  std.prism.materials.014, std.prism.materials.015, std.prism.materials.042
+
+### std.prism.validation.036 — Measure useful texture residency under sustained camera motion
+
+- Tags: #optim #test #validate #memory #gpu #rendering #image #3d #streaming
+- Next: Compare 100 and 1,000 unique 4K sets against shared maps. Use BC7 base and ORM and BC5
+  plus BC4 normals. Replay a facade, terrain and rocks with 1/64 of an 8K atlas visible, then
+  the whole atlas and many small maps. Compare whole mips with pages under identical byte caps.
+  Separate cold cook, warm pack, return and teleport.
+- Evidence: A full 4K set is about 74.67 MiB and its 2K-to-4K promotion adds 56 MiB. The 8K top
+  level alone is 224 MiB. An aligned 1,024² patch needs about 3.95 MiB for 64 fine pages with
+  four-texel gutters before parents and metadata. These are storage models.
+- Done when: Report time to usable and correct detail, visible mip deficit, useful versus
+  allocated bytes, feedback cost, upload p95 and peak memory including retiring and staged
+  copies. Compare integrated and discrete GPUs at fixed 720p through native 4K before dynamic
+  scaling. Use warmed A/B/B/A runs with at least 300 frames per leg and record p50/p95/p99 and
+  motion residuals.
+- Related: std.prism.streaming.002, std.prism.streaming.037, std.prism.streaming.070,
+  std.prism.streaming.090, std.prism.streaming.163

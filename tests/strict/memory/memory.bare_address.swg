@@ -12,7 +12,7 @@ struct Item
 
 interface IText
 {
-    mtd const size()->u64;
+    mtd const size()->u64,
 }
 
 impl IText for Item
@@ -74,11 +74,11 @@ func byField(holder: *Holder)
 {
     var typedOne: maybe *Item = null
     Swag.memcpy(ref typedOne, ref holder.held, 8)     // swc-expected-error {{strict_err_untrusted_operation}}
-    if let one = typedOne { use(one.name.toString()[0]); }
+    if let one = typedOne { use(one.name.toString()[0]) }
 }
 
 #[Swag.Foreign("c", "touch", callconv: Swag.CallConv.C)]
-func touch(held: *void)->*Item;
+func touch(held: *void)->*Item
 
 func byForeign(held: *void)
 {

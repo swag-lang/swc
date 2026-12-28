@@ -2893,7 +2893,10 @@ private impl ModelView
     mtd tune(arguments: [..] const string)
     {
         var options: ModelTuningOptions
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if (parsed.isSet(ref options.clip) and (not options.clip or options.clip > .clipNames.count)) or
            (parsed.isSet(ref options.playing) and .clipNames.isEmpty())
         {

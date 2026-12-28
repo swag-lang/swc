@@ -16,6 +16,7 @@ struct ShallowWaterFrame
     domain:             Vector4     // Minimum world XZ followed by reciprocal extent.
     cells:              Vector2     // Reciprocal grid dimensions.
     wetness:            SurfaceWetnessField
+    elevationDatum:     f32               // World elevation represented by zero in both textures.
     elevationTexels:    [..] const u16 = [] // Borrows the fixed-size CPU upload buffer.
 }
 
@@ -59,7 +60,7 @@ internal impl ShallowWaterFrame
             }
         }
 
-        return {low, high, true}
+        return {low + .elevationDatum, high + .elevationDatum, true}
     }
 }
 
@@ -90,7 +91,8 @@ impl ShallowWaterTexture
         result.width    = grid.width
         result.height   = grid.height
         result.origin   = grid.origin
-        result.cellSize = grid.cellSize
+        result.cellSize             = grid.cellSize
+        result.frame.elevationDatum = grid.level
         result.texels.resize(simulation.cells.count * 4)
         result.flow.resize(simulation.cells.count * 4)
         if simulation.wetness.count
@@ -180,13 +182,14 @@ impl ShallowWaterTexture
     private mtd writeTexels(simulation: *const ShallowWater)
     {
         let grid = simulation.desc
+        let datum = .frame.elevationDatum
         .frame.domain = {grid.origin.x, grid.origin.y, 1 / (cast(f32, grid.width) * grid.cellSize),
                          1 / (cast(f32, grid.height) * grid.cellSize)}
         for cell, i in simulation.cells
         {
             let at     = i * 4
-            let bed    = simulation.bed[i]
-            let height = cell.x > 0.003 ? bed + cell.x : dryElevation(simulation, i)
+            let bed    = simulation.bed[i] - datum
+            let height = cell.x > 0.003 ? bed + cell.x : dryElevation(simulation, i, datum)
             let flow   = Vector2{cell.y, cell.z} / Math.max(cell.x, 0.018)
             .flow[at]       = half(flow.x)
             .flow[at + 1]   = half(flow.y)
@@ -238,12 +241,14 @@ impl ShallowWaterTexture
                     continue
                 }
 
-                let twice     = 2 * (bed[at] + cells[at].x)
-                let across    = bed[at - 1] + cells[at - 1].x + bed[at + 1] + cells[at + 1].x
-                let along     = bed[at - width] + cells[at - width].x +
-                                bed[at + width] + cells[at + width].x
-                let diagonal  = bed[at - width - 1] + cells[at - width - 1].x +
-                                bed[at + width + 1] + cells[at + width + 1].x
+                let datum     = bed[at]
+                let twice     = 2 * cells[at].x
+                let across    = ((bed[at - 1] - datum) + cells[at - 1].x) +
+                                ((bed[at + 1] - datum) + cells[at + 1].x)
+                let along     = ((bed[at - width] - datum) + cells[at - width].x) +
+                                ((bed[at + width] - datum) + cells[at + width].x)
+                let diagonal  = ((bed[at - width - 1] - datum) + cells[at - width - 1].x) +
+                                ((bed[at + width + 1] - datum) + cells[at + width + 1].x)
                 let weight    = -Math.smoothstep(0.012, 0.08, wet)
                 let mixed     = 0.5 * (diagonal + twice - across - along) * inverseCell
                 .texels[at * 4 + 3] = half(Math.clamp((across - twice) * inverseCell, -2, 2) * weight)
@@ -255,7 +260,7 @@ impl ShallowWaterTexture
 
     // Extend the height of the wet surface just into dry cells. Interpolating
     // against the tops of obstacles would pull the water mesh up their walls.
-    private func dryElevation(simulation: *const ShallowWater, i: u64)->f32
+    private func dryElevation(simulation: *const ShallowWater, i: u64, datum: f32)->f32
     {
         let width  = cast(u64, simulation.desc.width)
         let x      = i % width
@@ -267,12 +272,12 @@ impl ShallowWaterTexture
         var count  = 0_u32
         for at in [west, east, north, south] where simulation.cells[at].x > 0.003
         {
-            height += simulation.bed[at] + simulation.cells[at].x
+            height += (simulation.bed[at] - datum) + simulation.cells[at].x
             count  += 1
         }
 
-        let surface = count > 0 ? height / cast(f32, count) : simulation.desc.level
-        return Math.min(surface, simulation.bed[i])
+        let surface = count > 0 ? height / cast(f32, count) : simulation.desc.level - datum
+        return Math.min(surface, simulation.bed[i] - datum)
     }
 
     private func bytes(texels: [..] const u16)->[..] const u8

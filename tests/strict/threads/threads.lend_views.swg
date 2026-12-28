@@ -9,7 +9,7 @@ func viewTakenBefore() fail
     var name = String.from("a")
     let text = name.toString()
     var group: Swag.TaskGroup
-    group.spawn(func|ref name|() { name.append("b"); })
+    group.spawn(func|ref name|() { name.append("b") })
     try group.join()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }

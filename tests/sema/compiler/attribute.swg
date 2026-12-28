@@ -1,6 +1,6 @@
 #global private
 
-attr MyAttr();
+attr MyAttr()
 
 #[MyAttr]
 var A: s32 = 0

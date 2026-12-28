@@ -45,6 +45,7 @@ internal struct GpuMaterial
     maps:            [TextureSlotCount] Shading.U32x2     // Table entries of each slot's texture and sampler.
     key:             u64      // Shader key bits of the material.
     viewTextures:    u64      // Texture slot bits overridden by the current view.
+    heightRevision:  u64      // Changes to the metallic-roughness binding used for terrain relief.
     transparent:     bool     // Whether it is drawn by the transparent pass.
     filtersLight:    bool     // Whether the shadow filter draws this material.
     frontFaceShadow: bool

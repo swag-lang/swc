@@ -632,7 +632,10 @@ func addTextures(source: *MemorySource)
 {
     func visit(text: string)
     {
-        let stage = catch Usd.readText(text, "test.usda") { return; }
+        let stage = catch Usd.readText(text, "test.usda")
+        {
+            return
+        }
         var source: MemorySource
         addTextures(ref source)
         var builder = createBuilder(ref stage, ref source)

@@ -72,3 +72,10 @@ using Core, Core.Math
     Swag.require(contrast[1] * 8 < contrast[0])
     Swag.require(contrast[2] * 3 < contrast[0])
 }
+
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    checkWaterTranslatedCaustics(device)
+}

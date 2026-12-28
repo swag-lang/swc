@@ -95,7 +95,7 @@ func storesBeforeTheJoin(a, b: [..] u32)
 {
     var holder = Holder{a}
     var group: Swag.TaskGroup
-    group.spawn(func|const holder|() { discard holder.values[0]; })
+    group.spawn(func|const holder|() { discard holder.values[0] })
     holder.values = b     // swc-expected-error {{strict_err_lent_storage}}
     catch group.join()
 }
@@ -129,7 +129,7 @@ func joinsOnOneWayOnly(a, b: [..] u32, isShort: bool)
 {
     var holder = Holder{a}
     var group: Swag.TaskGroup
-    group.spawn(func|const holder|() { discard holder.values[0]; })
+    group.spawn(func|const holder|() { discard holder.values[0] })
     if isShort
     {
         catch group.join()
@@ -172,7 +172,7 @@ func storesAfterTheJoin(a, b: [..] u32)
 {
     var holder = Holder{a}
     var group: Swag.TaskGroup
-    group.spawn(func|const holder, b|() { b[0] = holder.values[0]; })
+    group.spawn(func|const holder, b|() { b[0] = holder.values[0] })
     catch group.join()
     holder.values = b
     holder.values[0] = 1

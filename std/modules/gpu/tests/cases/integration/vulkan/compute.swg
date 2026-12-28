@@ -78,7 +78,7 @@ using Core
     context.vkd.vkCmdBindPipeline(commands.buffer, .VK_PIPELINE_BIND_POINT_COMPUTE, pipeline)
     context.vkd.vkCmdBindDescriptorSets(commands.buffer, .VK_PIPELINE_BIND_POINT_COMPUTE, layout.layout, 0, 1, ref descriptorSet, 0, null)
 
-    struct Fill { count: u32; scale, bias: f32 }
+    struct Fill { count: u32, scale, bias: f32 }
     var fill = Fill{ValueCount, 0.5, 3}
     context.vkd.vkCmdPushConstants(commands.buffer, layout.layout, Gpu.Vulkan.shaderStages(stage.pushConstants.stages), 0, #sizeof(Fill), ref fill)
     let groupWidth = stage.workgroupSize[0]

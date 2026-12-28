@@ -30,7 +30,7 @@ private func intrinsicSize(bytes: [..] const u8, mediaType: string)->Math.Vector
     options.maxInputBytes   = 2 * 1024 * 1024
     options.maxPixels       = 16 * 1024 * 1024
     options.maxDecodedBytes = 64 * 1024 * 1024
-    let image = catch decoder.decode(bytes, options) { return {}; }
+    let image = catch decoder.decode(bytes, options) { return {} }
     return {cast(f32, image.width), cast(f32, image.height)}
 }
 
@@ -122,7 +122,10 @@ impl SlideShape
             return
         }
 
-        let baked = catch .renderPicture(images) { return; }
+        let baked = catch .renderPicture(images)
+        {
+            return
+        }
         if .picture
         {
             .html = Format.toString("<img width=\"%{f0}\" height=\"%{f0}\" style=\"max-width:100%%;height:auto\" alt=\"\" src=\"data:image/png;base64,%\">",
@@ -465,14 +468,20 @@ impl SlideShape
         }
 
         source += "/></svg>"
-        let drawing = catch Svg.Drawing.parse(source) { return; }
+        let drawing = catch Svg.Drawing.parse(source)
+        {
+            return
+        }
         let raster  = drawing.rasterize(cast(s32, Math.ceil(boxW * 2)), cast(s32, Math.ceil(boxH * 2)), 2)
         if not raster.isValid()
         {
             return
         }
 
-        var png = catch Png.encode(raster) { return; }
+        var png = catch Png.encode(raster)
+        {
+            return
+        }
         png.makeLinear()
         let bytes = unwrap png.toSlice()
         if bytes.count > PicturePngLimit

@@ -30,21 +30,21 @@ func keepsAll(window: *Window, action: func||())
 func givesLocal(window: *Window)
 {
     var item = Item{5}
-    keepsAll(window, func|ref item|() { discard item.value; })     // swc-expected-error {{strict_err_stored_capture}}
+    keepsAll(window, func|ref item|() { discard item.value })     // swc-expected-error {{strict_err_stored_capture}}
 }
 
 func copiesObject(window: *Window)
 {
     var item = Item{5}
     var menu: Menu
-    menu.on     = func|ref item|() { discard item.value; }     // swc-expected-error {{strict_err_stored_capture}}
+    menu.on     = func|ref item|() { discard item.value }     // swc-expected-error {{strict_err_stored_capture}}
     window.menu = menu
 }
 
 func copiesNewObject(window: *Window)
 {
     var item = Item{5}
-    window.menu = Menu{1, func|ref item|() { discard item.value; }}     // swc-expected-error {{strict_err_stored_capture}}
+    window.menu = Menu{1, func|ref item|() { discard item.value }}     // swc-expected-error {{strict_err_stored_capture}}
 }
 
 // Right: what is in the field was judged where it went there.
@@ -57,7 +57,7 @@ func copiesGiven(window: *Window, menu: *Menu)
 func copiesValues(window: *Window)
 {
     let count = 5
-    window.menu = Menu{1, func|count|() { discard count; }}
+    window.menu = Menu{1, func|count|() { discard count }}
 }
 
 func hidesReceived(window: *Window, action: func||())
@@ -93,13 +93,13 @@ func made(action: func||())->Menu
 func givesNew()->Menu
 {
     var item = Item{5}
-    return made(func|ref item|() { discard item.value; })     // swc-expected-error {{strict_err_stored_capture}}
+    return made(func|ref item|() { discard item.value })     // swc-expected-error {{strict_err_stored_capture}}
 }
 
 func callsWithObject(window: *Window)
 {
     var item = Item{5}
-    var menu = Menu{1, func|ref item|() { discard item.value; }}     // swc-expected-error {{strict_err_stored_capture}}
+    var menu = Menu{1, func|ref item|() { discard item.value }}     // swc-expected-error {{strict_err_stored_capture}}
     copiesGiven(window, ref menu)
 }
 
@@ -118,7 +118,7 @@ func fromAMark(menu: *Menu, marked: *Marked)
 func throughAnAddress(menu: *Menu, item: *Item)
 {
     let place = ref menu.on
-    deref place = func|item|() { item.value += 1; }     // swc-expected-error {{strict_err_stored_capture}}
+    deref place = func|item|() { item.value += 1 }     // swc-expected-error {{strict_err_stored_capture}}
 }
 
 // The clause tells the callers of the marked field only.
@@ -142,7 +142,7 @@ func puts(place: *func||(), action: func||())
 
 func byACall(plain: *Plain, item: *Item)
 {
-    puts(ref plain.on, func|item|() { item.value += 1; })     // swc-expected-error {{strict_err_stored_capture}}
+    puts(ref plain.on, func|item|() { item.value += 1 })     // swc-expected-error {{strict_err_stored_capture}}
 }
 
 struct Bar
@@ -153,7 +153,7 @@ struct Bar
 
 func anElement(bar: *Bar, index: u32, item: *Item)
 {
-    bar.menus[index].on = func|item|() { item.value += 1; }     // swc-expected-error {{strict_err_stored_capture}}
+    bar.menus[index].on = func|item|() { item.value += 1 }     // swc-expected-error {{strict_err_stored_capture}}
 }
 
 struct Line
@@ -206,27 +206,27 @@ struct Tag
 func movedOne(job: *Job, item: *Item)
 {
     var tag = Tag{String.from("a"), item}
-    job.run = func|#move tag|() { discard tag.text.length; }     // swc-expected-error {{strict_err_stored_capture}}
+    job.run = func|#move tag|() { discard tag.text.length }     // swc-expected-error {{strict_err_stored_capture}}
 }
 
 func movedResult(item: *Item)->Swag.MovedFunc!{func||()}
 {
     var tag = Tag{String.from("a"), item}
-    return func|#move tag|() { discard tag.text.length; }     // swc-expected-error {{strict_err_stored_capture}}
+    return func|#move tag|() { discard tag.text.length }     // swc-expected-error {{strict_err_stored_capture}}
 }
 
 // Right: the closure owns the text.
 func movedText(job: *Job)
 {
     var text = String.from("a")
-    job.run = func|#move text|() { discard text.length; }
+    job.run = func|#move text|() { discard text.length }
 }
 
 // Right code that is refused: the closure and its object end with the function.
 func stays()
 {
     var item = Item{5}
-    let menu = Menu{1, func|ref item|() { item.value += 1; }}     // swc-expected-error {{strict_err_stored_capture}}
+    let menu = Menu{1, func|ref item|() { item.value += 1 }}     // swc-expected-error {{strict_err_stored_capture}}
     menu.on!()
 }
 
@@ -234,7 +234,7 @@ func stays()
 func staysMarked()
 {
     var item   = Item{5}
-    let marked = Marked{func|ref item|() { item.value += 1; }}
+    let marked = Marked{func|ref item|() { item.value += 1 }}
     marked.on!()
 }
 
@@ -244,19 +244,19 @@ func nothing() {}
 func onlyValues(window: *Window, menu: *Menu, plain: *Plain, number: u32)
 {
     let text = "abc"
-    puts(ref plain.on, func|number|() { discard number; })
+    puts(ref plain.on, func|number|() { discard number })
     keepsAll(window, func||() {})
-    keepsAll(window, func|text|() { discard text.count; })
+    keepsAll(window, func|text|() { discard text.count })
     keepsAll(window, ref nothing)
-    menu.on     = func|number|() { discard number; }
-    window.menu = made(func|number|() { discard number; })
+    menu.on     = func|number|() { discard number }
+    window.menu = made(func|number|() { discard number })
     window.menu = made(ref nothing)
     var local: Menu
-    local.on    = func|number|() { discard number; }
+    local.on    = func|number|() { discard number }
     window.menu = local
 }
 
 func ofAText(menu: *Menu, name: string)
 {
-    menu.on = func|name|() { discard name.count; }     // swc-expected-error {{strict_err_stored_capture}}
+    menu.on = func|name|() { discard name.count }     // swc-expected-error {{strict_err_stored_capture}}
 }

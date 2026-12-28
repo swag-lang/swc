@@ -148,7 +148,7 @@ impl Panel
         let decoded = fit < 1 ? ref .deepScratch : ref slot.deep
         try .decodePlanes!{DeepFrame}(decoded, ref slot.position, index, isJump)
         var failure: Swag.Error
-        catch { discard try decoded.hdrView(); } into failure
+        catch { discard try decoded.hdrView() } into failure
         if not failure.isEmpty()
         {
             .isDeep = false

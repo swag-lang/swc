@@ -910,7 +910,7 @@ private impl TypedLine
             return result
         }
 
-        let tokens     = catch CommandLine.tokenize(rest) { return result; }
+        let tokens     = catch CommandLine.tokenize(rest) { return result }
         let resolution = ArgumentResolution.resolve(tokens.toSlice(), type)
         result.line       = commandLineText(name, resolution.tokens.toSlice())
         result.tokens     = resolution.tokens
@@ -1310,7 +1310,10 @@ impl View
             return
         }
 
-        let catalog         = catch .moduleCatalog() { return; }
+        let catalog         = catch .moduleCatalog()
+        {
+            return
+        }
         let entries         = catalog.entries()
         var section: maybe *Section
         var owner:   string = ""

@@ -26,7 +26,7 @@ Each field is defined with a specific type.
 /**
 # Field Separators
 
-A line break, a comma or a semicolon can separate declarations in a struct.
+A line break or a comma can separate declarations in a struct.
 A comma can also follow the last declaration before the closing brace.
 */
 #test

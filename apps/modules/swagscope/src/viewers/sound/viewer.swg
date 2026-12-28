@@ -2152,7 +2152,10 @@ impl Panel
                                    .GoTo,
                                    func|view = me|(position)
                                    {
-                                       let index = catch StrConv.toU64(position) { return; }
+                                       let index = catch StrConv.toU64(position)
+                                       {
+                                           return
+                                       }
                                        if index and index <= view.landmarks.count
                                        {
                                            view.seekLandmark(index - 1)

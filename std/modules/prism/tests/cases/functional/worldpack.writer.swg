@@ -55,3 +55,121 @@ using Core, Core.Math, Core.Errors
         Swag.require(placement.mesh == 11 and placement.transform == placements[index].transform)
     }
 }
+
+#test
+{
+    const Side   = 24_f32
+    const Left   = WorldCell{-91, 13}
+    const Right  = WorldCell{-90, 13}
+    const Affine = WorldCell{-89, 13}
+    var files   = documentFiles()
+    let catalog = writeWavesDocument(ref files, 4, 0.1, embedded: true)
+    let glb     = expect File.readAllBytes(catalog)
+    let path    = Path.combine(files.directory, "compact.swagpack")
+    var writer  = expect WorldPackWriter.create(path, glb.toSlice(), Side)
+    var placements: Array!{StreamCellPlacement}
+    let tilted  = Quaternion.fromToRotation(Vector3.UnitY, Vector3{0.43, 0.44, -0.78}.normalized())
+    for i in 200
+    {
+        let fraction = cast(f32, i) / 199
+        let rotate   = tilted.multiply(Quaternion.fromAxisAngle(Vector3.UnitY, fraction * ConstF32.TwoPi))
+        let offset   = Vector3{Side * fraction, 2.657, Side * (1 - fraction)}
+        placements.add({0, Matrix4x4.createTRS(offset, rotate, Vector3.One * 4)})
+    }
+
+    let seam:   [1] StreamCellPlacement = [{0, Matrix4x4.createTranslation({0, 2.657, 0})}]
+    let affine: [1] StreamCellPlacement = [{0, Matrix4x4.createScale({2, 1, 0.5})}]
+    expect writer.add(Left, placements.toSlice())
+    expect writer.add(Right, seam)
+    expect writer.add(Affine, affine)
+    expect writer.publish()
+
+    let pack     = expect WorldPack.open(path)
+    let resource = pack.index.find(WorldPack.cellName(Left))
+    Swag.require(pack.index.resourceSize(resource) == 24 * placements.count)
+    let full = pack.index.find(WorldPack.cellName(Affine))
+    Swag.require(pack.index.resourceSize(full) == #sizeof(StreamCellPlacement))
+    let stored       = expect pack.loadCell(Left, 11)
+    let storedSeam   = expect pack.loadCell(Right, 11)
+    let storedAffine = expect pack.loadCell(Affine)
+    Swag.require(stored.count == placements.count and storedAffine[0].transform == affine[0].transform)
+    requireError(try pack.loadCell(Left, maxPlacements: 199), InvalidFormatError)
+    for placement, index in stored
+    {
+        let source = ref placements[index].transform
+        let anchor = placement.transform.transformPoint(Vector3.Zero)
+        let goal   = source.transformPoint(Vector3.Zero)
+        Swag.require(placement.mesh == 11 and anchor.isEqualEpsilon(goal, 0.0005))
+        Swag.require(anchor.y == goal.y)
+        let tip = Vector3{3, 15, -2}
+        Swag.require((placement.transform.transformPoint(tip) - source.transformPoint(tip)).length() < 0.008)
+    }
+
+    let leftEdge  = stored.backPtr().transform.transformPoint(Vector3.Zero)
+    let rightEdge = storedSeam[0].transform.transformPoint(Vector3.Zero) + Vector3{Side, 0, 0}
+    Swag.require(leftEdge == rightEdge)
+
+    var reader: WorldPackCellReader
+    reader.open(ref pack, 11)
+    let request = expect reader.request(Left, 1)
+    var finished: Array!{Streaming.Request}
+    for 2000
+    {
+        reader.pump(ref finished)
+        if finished.count
+        {
+            break
+        }
+
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(finished.count == 1 and finished[0] == request)
+    let asynchronous = expect reader.take(request)
+    Swag.require(Slice.equals(StreamCellPlacement.bytesOf(stored.toSlice()), StreamCellPlacement.bytesOf(asynchronous.toSlice())))
+
+    var backend: RecordingDevice
+    let device:  IDevice = ref backend
+    var renderer         = expect Renderer.create(device, {quality: .Reference, streamOnUpload: false})
+    var scene:   Scene
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var stream = expect WorldStreaming.create(ref renderer, ref world)
+    let mount  = expect stream.mountPack(ref pack)
+    expect stream.setGridOrigin(Left, cast(u32, Side))
+    expect stream.prefetchCell(Left, expect pack.loadCell(Left, mount.firstMesh))
+    expect stream.prefetchCell(Right, expect pack.loadCell(Right, mount.firstMesh))
+    Swag.require(stream.setVisible(Left.id(), true) and stream.setVisible(Right.id(), true))
+    Swag.require(world.transforms[199].transformPoint(Vector3.Zero) == leftEdge)
+    Swag.require(world.transforms[200].transformPoint(Vector3.Zero) == rightEdge)
+    expect stream.setGridOrigin(Right, cast(u32, Side))
+    let anchored = storedSeam[0].transform.transformPoint(Vector3.Zero)
+    Swag.require(world.transforms[199].transformPoint(Vector3.Zero) == anchored)
+    Swag.require(world.transforms[200].transformPoint(Vector3.Zero) == anchored)
+}
+
+#test
+{
+    const Cell = WorldCell{2, -3}
+    var files   = documentFiles()
+    let catalog = writeWavesDocument(ref files, 4, 0.1, embedded: true)
+    let glb     = expect File.readAllBytes(catalog)
+    let path    = Path.combine(files.directory, "invalid-compact.swagpack")
+    let catalogPart: [1] [..] const u8 = [glb.toSlice()]
+    let name    = WorldPack.cellName(Cell)
+    for malformed in [0_u32, 1, 2]
+    {
+        var writer = Streaming.Pack.Writer.create(WorldPack.Producer, 1)
+        writer.add(0, WorldPack.Resource, catalogPart)
+        let format     = CompactCell{version: malformed == 0 ? 99 : CompactCell.Version, side: 24}
+        var placement  = CompactPlacement{scale: -1}
+        let descriptor = Swag.makeSlice(cast([*] const u8, ref format), #sizeof(format))
+        let bytes      = Swag.makeSlice(cast([*] const u8, ref placement), #sizeof(placement) - (malformed == 1 ? 1 : 0))
+        let part: [1] [..] const u8 = [bytes]
+        writer.add(WorldPack.CellKind, name, part, descriptor)
+        expect writer.save(path)
+        let pack = expect WorldPack.open(path)
+        requireError(try pack.loadCell(Cell), InvalidFormatError)
+    }
+}

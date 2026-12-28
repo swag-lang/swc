@@ -22,7 +22,10 @@ impl ViewerWindow
             return
         }
 
-        var path = catch Path.absolute(view.fileName) { return; }
+        var path = catch Path.absolute(view.fileName)
+        {
+            return
+        }
         Path.normalize(ref path)
 
         .privacy.track(path)
@@ -76,7 +79,10 @@ impl ViewerWindow
     // Restores by path so changed metadata remains visible as a stale bookmark for the user.
     private mtd restoreTextBookmarks(view: *Viewers.PlainText.Panel)
     {
-        var path = catch Path.absolute(view.fileName) { return; }
+        var path = catch Path.absolute(view.fileName)
+        {
+            return
+        }
         Path.normalize(ref path)
         if not .privacy.mayRemember(path)
         {

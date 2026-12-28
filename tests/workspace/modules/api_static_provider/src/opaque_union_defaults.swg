@@ -29,7 +29,8 @@ impl OpaqueSparseUnion
     }
 
     #[Swag.NoInline]
-    mtd change() { .value.zeros[0] = 7; .value.marker = 0 }
+    mtd change() { .value.zeros[0] = 7
+        .value.marker = 0 }
 }
 
 private struct OpaqueUnionTextPayload
@@ -55,7 +56,9 @@ impl OpaqueTextUnion
     mtd const isDefault()->bool => .value.zeros[0] == 0 and .value.marker == 37 and .value.text == "union-text"
 
     #[Swag.NoInline]
-    mtd change() { .value.zeros[0] = 7; .value.marker = 0; .value.text = "changed" }
+    mtd change() { .value.zeros[0] = 7
+        .value.marker = 0
+        .value.text = "changed" }
 }
 
 private const OPAQUE_UNION_PROVIDER_TEXT = "union-provider-identity"

@@ -33,7 +33,7 @@ func waitsForItself()
     where on g_Ui
 {
     var task: Swag.Task!{void}
-    task.submit(func() { setTitle("a"); }, executor: ref g_Ui)
+    task.submit(func() { setTitle("a") }, executor: ref g_Ui)
     task.wait()     // swc-expected-error {{strict_err_lock_order}}
 }
 
@@ -50,6 +50,6 @@ func waitsFromAnotherOne()
     where waits g_Ui
 {
     var task: Swag.Task!{void}
-    task.submit(func() { setTitle("a"); }, executor: ref g_Ui)
+    task.submit(func() { setTitle("a") }, executor: ref g_Ui)
     task.wait()
 }

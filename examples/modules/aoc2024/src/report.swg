@@ -2,7 +2,8 @@ using Core
 
 func isReportSafe(levels: [..] const s32, skipIndex: u64 = Swag.U64.Max)->bool
 {
-    var previous    = 0, direction = 0
+    var previous    = 0
+    var direction = 0
     var hasPrevious = false
 
     for level, index in levels

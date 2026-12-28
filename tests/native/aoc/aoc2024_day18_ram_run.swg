@@ -422,7 +422,8 @@ func formatCoord(col: u32, row: u32, buf: [*] u8, _: u32)->u32
 #test
 {
     var g: Grid
-    g.w = 7; g.h = 7
+    g.w = 7
+    g.h = 7
     g.set(2, 3, 1)
     Swag.require(g.at(2, 3) == 1)
     Swag.require(g.at(0, 0) == 0)
@@ -434,7 +435,8 @@ func formatCoord(col: u32, row: u32, buf: [*] u8, _: u32)->u32
 #test
 {
     var g: Grid
-    g.w = 4; g.h = 4
+    g.w = 4
+    g.h = 4
     g.set(1, 1, 1)
     g.clear()
     Swag.require(g.at(1, 1) == 0)
@@ -444,7 +446,8 @@ func formatCoord(col: u32, row: u32, buf: [*] u8, _: u32)->u32
 #test
 {
     var g: Grid
-    g.w = 7; g.h = 7
+    g.w = 7
+    g.h = 7
     // Open: (0,0) to (6,6) = 12
     Swag.require(bfs(ref g) == 12)
 }
@@ -453,7 +456,8 @@ func formatCoord(col: u32, row: u32, buf: [*] u8, _: u32)->u32
 #test
 {
     var g: Grid
-    g.w = 3; g.h = 3
+    g.w = 3
+    g.h = 3
     g.set(0, 1, 1)
     g.set(1, 0, 1)
     Swag.require(bfs(ref g) == -1)
@@ -510,7 +514,8 @@ func formatCoord(col: u32, row: u32, buf: [*] u8, _: u32)->u32
 #test
 {
     var g: Grid
-    g.w = 2; g.h = 2
+    g.w = 2
+    g.h = 2
     var bl: ByteList
     // Block (0,1) then (1,0) → path (0,0)→(0,1)→(1,1) blocked at byte 0
     bl.items[0] = BytePos{col: 1, row: 0}

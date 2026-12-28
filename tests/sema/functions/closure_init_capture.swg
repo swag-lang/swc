@@ -44,7 +44,8 @@ func semaTest002()
 func semaTest003()
 {
     var box = InitCaptureBox{value: 8}
-    let cb: InitCaptureNullary = func|ref current = box.value|()->s32 { current += 1; return current }
+    let cb: InitCaptureNullary = func|ref current = box.value|()->s32 { current += 1
+        return current }
     #assert(#typeof(cb) == InitCaptureNullary)
 }
 

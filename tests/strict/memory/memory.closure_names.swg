@@ -33,7 +33,7 @@ func foundAfterACall()
     desk.bell.onRing = func||() {}
     desk.bell.onRing()
     let bell = bellOf(ref desk)
-    bell.onRing = func|ref name|() { name.clear(); }
+    bell.onRing = func|ref name|() { name.clear() }
     ring(ref desk.bell)     // swc-expected-error {{strict_err_shared_argument}}
     discard text.count      // swc-expected-error {{strict_err_ended_view}}
 }
@@ -46,7 +46,7 @@ func secondBell(isFirst: bool)
     var two: Bell
     var six: Bell
     let bell = isFirst ? ref one : ref two
-    bell.onRing = func|ref name|() { name.clear(); }
+    bell.onRing = func|ref name|() { name.clear() }
     ring(ref two)
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
     discard six.tag
@@ -60,7 +60,7 @@ func otherSecondBell(isFirst: bool)
     var two: Bell
     var six: Bell
     let bell = isFirst ? ref one : ref six
-    bell.onRing = func|ref name|() { name.clear(); }
+    bell.onRing = func|ref name|() { name.clear() }
     ring(ref six)
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
     discard two.tag
@@ -86,7 +86,7 @@ func ringsShownBell()
     var name = String.from("a")
     let text = name.toString()
     var clock: Clock
-    clock.onTick = func|ref name|() { name.clear(); }
+    clock.onTick = func|ref name|() { name.clear() }
     if let bell = bellFor(ref clock)
     {
         ring(bell)

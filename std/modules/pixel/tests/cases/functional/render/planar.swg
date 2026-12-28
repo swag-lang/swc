@@ -148,10 +148,11 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
         Swag.require(not other.isValidLayout())
     }
 
-    requireInvalid(view, func(v) { v.luma = v.luma[until 12]; })
-    requireInvalid(view, func(v) { v.chromaB = v.chromaB[until 4]; })
-    requireInvalid(view, func(v) { v.chromaR = v.chromaR[until 4]; })
-    requireInvalid(view, func(v) { v.alpha = v.luma[until 12]; v.alphaStride = 5; })
+    requireInvalid(view, func(v) { v.luma = v.luma[until 12] })
+    requireInvalid(view, func(v) { v.chromaB = v.chromaB[until 4] })
+    requireInvalid(view, func(v) { v.chromaR = v.chromaR[until 4] })
+    requireInvalid(view, func(v) { v.alpha = v.luma[until 12]
+        v.alphaStride = 5 })
 }
 
 // Matrix and range metadata select distinct conversions, including the sixteen-pixel SIMD path.

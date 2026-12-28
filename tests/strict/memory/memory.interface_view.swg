@@ -13,10 +13,10 @@ struct Thing
 interface IText
 {
     mtd const text()->string
-        where result from me;
-    mtd const size()->u64;
+        where result from me,
+    mtd const size()->u64,
     mtd wipe()
-        where ends me;
+        where ends me,
 }
 
 impl IText for Thing

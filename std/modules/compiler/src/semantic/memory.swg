@@ -68,7 +68,7 @@ const MemoryText = #raw """
     }
 
     write!{Wide}(target, end, last)
-    return;
+    return
     }
 
     let first = read!{Wide}(source, 0)
@@ -111,7 +111,7 @@ const MemoryText = #raw """
 
     write!{Half}(target, end, pattern)
     write!{Half}(target, end + 16, pattern)
-    return;
+    return
     }
 
     let pattern = cast(u64, value) * 0x0101_0101_0101_0101_u64

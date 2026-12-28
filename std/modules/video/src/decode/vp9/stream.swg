@@ -145,13 +145,13 @@ private func readFrameTag(bytes: [..] const u8)->FrameTag fail
 // the track stays readable.
 func summarizePacket(bytes: [..] const u8)->PacketSummary
 {
-    let packet = catch indexPacket(bytes) { return {showsPicture: true}; }
+    let packet = catch indexPacket(bytes) { return {showsPicture: true} }
     var result: #returntype
     var offset: u64
     for frame in packet.frameCount
     {
         let end = offset + packet.frameSizes[frame]
-        let tag = catch readFrameTag(bytes[offset until end]) { return {showsPicture: true}; }
+        let tag = catch readFrameTag(bytes[offset until end]) { return {showsPicture: true} }
         result.showsPicture = result.showsPicture or tag.isShown
         if not frame
         {

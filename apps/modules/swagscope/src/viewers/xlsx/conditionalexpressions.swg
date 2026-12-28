@@ -169,14 +169,14 @@ private func parseConditionalPredicate(source: string)->ConditionalPredicate
 
     if Utf8.startsWith(text, "NOT(ISERROR(") and Utf8.endsWith(text, "))")
     {
-        result.left = catch conditionalReference(text[12 until text.count - 2]) { return {}; }
+        result.left = catch conditionalReference(text[12 until text.count - 2]) { return {} }
         result.kind = .SoundCell
         return result
     }
 
     if Utf8.startsWith(text, "ISERROR(") and text[text.count - 1] == ')'
     {
-        result.left = catch conditionalReference(text[8 until text.count - 1]) { return {}; }
+        result.left = catch conditionalReference(text[8 until text.count - 1]) { return {} }
         result.kind = .ErrorCell
         return result
     }
@@ -186,7 +186,7 @@ private func parseConditionalPredicate(source: string)->ConditionalPredicate
         let closing = Utf8.indexOf(text, ')'_rune)
         if closing != Swag.U64.Max and text[closing to ] == ")=MONTH(TODAY())"
         {
-            result.left = catch conditionalReference(text[6 until closing]) { return {}; }
+            result.left = catch conditionalReference(text[6 until closing]) { return {} }
             result.kind = .CurrentMonth
         }
 
@@ -229,8 +229,8 @@ private func parseConditionalPredicate(source: string)->ConditionalPredicate
         let left  = text[until at]
         if Utf8.startsWith(left, "LEN(") and left[left.count - 1] == ')'
         {
-            result.left   = catch conditionalReference(left[4 until left.count - 1]) { return {}; }
-            result.factor = catch StrConv.toF64(right) { return {}; }
+            result.left   = catch conditionalReference(left[4 until left.count - 1]) { return {} }
+            result.factor = catch StrConv.toF64(right) { return {} }
             if Math.isFinite(result.factor)
             {
                 result.kind = .TextLength
@@ -239,7 +239,7 @@ private func parseConditionalPredicate(source: string)->ConditionalPredicate
             return result
         }
 
-        result.left = catch conditionalReference(left) { return {}; }
+        result.left = catch conditionalReference(left) { return {} }
         let numeral = catch StrConv.toF64(right) orelse Swag.F64.NaN
         if Math.isFinite(numeral)
         {
@@ -256,10 +256,10 @@ private func parseConditionalPredicate(source: string)->ConditionalPredicate
             return result
         }
 
-        result.right = catch conditionalReference(scale == Swag.U64.Max ? right : right[until scale]) { return {}; }
+        result.right = catch conditionalReference(scale == Swag.U64.Max ? right : right[until scale]) { return {} }
         if scale != Swag.U64.Max
         {
-            result.factor = catch StrConv.toF64(right[scale + 1 to]) { return {}; }
+            result.factor = catch StrConv.toF64(right[scale + 1 to]) { return {} }
             if not Math.isFinite(result.factor)
             {
                 return {}
@@ -270,7 +270,7 @@ private func parseConditionalPredicate(source: string)->ConditionalPredicate
         return result
     }
 
-    result.left = catch conditionalReference(text) { return {}; }
+    result.left = catch conditionalReference(text) { return {} }
     result.kind = .BooleanCell
     return result
 }
@@ -419,7 +419,7 @@ private impl ConditionalPredicate
             {
                 if cell.numeric
                 {
-                    let date = catch excelDate(Math.floor(cell.number), sheet.autoFilter.date1904) { return false; }
+                    let date = catch excelDate(Math.floor(cell.number), sheet.autoFilter.date1904) { return false }
                     let now  = today.year ? today : Time.DateTime.now()
                     return date.isValid() and date.month == now.month
                 }

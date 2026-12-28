@@ -583,7 +583,7 @@ private func wetnessAt(sources: U32x4, place: F32x3)->f32
         // The film is at the air/solid interface. The live water surface
         // supplies the reflection and refraction on a submerged bed.
         let flooded = smoothstep(0.004, 0.008, column.w)
-        let exposed = smoothstep(-0.005, 0.022, place.y - column.z)
+        let exposed = smoothstep(-0.005, 0.022, (place.y - field.field.y) - column.z)
         immersion = Swag.max(immersion, flooded * (1 - exposed))
     }
 

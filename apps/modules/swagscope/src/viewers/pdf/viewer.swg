@@ -1312,7 +1312,10 @@ private impl Panel
         }
 
         var options: ExportOptions
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if options.path.isEmpty() or options.dpi < 36 or options.dpi > 1200
         {
             return
@@ -1348,7 +1351,10 @@ private impl Panel
         }
 
         var options: ExportMetadataOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if not options.path.isEmpty()
         {
             var failure: Swag.Error
@@ -1453,7 +1459,10 @@ private impl Panel
         }
 
         var options: ExtractOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if options.path.isEmpty()
         {
             return

@@ -421,7 +421,7 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
 
     grid.selectAddress({4, 2}, reveal: false)
     let frame = host.render(window)
-    struct Sample {address: Xlsx.Address; color: u32}
+    struct Sample {address: Xlsx.Address, color: u32}
     let samples = [Sample{{0, 1}, 0xFF204060}, Sample{{1, 0}, 0xFFFFE4C0}, Sample{{1, 1}, 0xFFDBF5D0},
                    Sample{{2, 1}, 0xFFF2F6FB}, Sample{{3, 0}, 0xFFD0E4EF}, Sample{{4, 0}, 0xFFFFFFFF}]
     for sample in samples
@@ -576,7 +576,7 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     pivot.appearance.style = catalog.resolve(pivot.appearance.style.name, ref colors)
     Swag.require(not pivot.appearance.style.limited and pivot.appearance.rowStyles.count == 4)
 
-    struct Mark {address: Xlsx.Address; fill: u32}
+    struct Mark {address: Xlsx.Address, fill: u32}
     let marks = [Mark{{3, 0}, 0xFF6098BD}, Mark{{3, 1}, 0}, Mark{{4, 0}, 0xFFCD9476},
                  Mark{{5, 0}, 0}, Mark{{6, 3}, 0xFFDECE94}, Mark{{7, 3}, 0xFFD4D4D4}]
     let base = Xlsx.CellLook{}

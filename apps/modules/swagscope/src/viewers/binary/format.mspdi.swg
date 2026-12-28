@@ -168,7 +168,7 @@ func reportProjectXml(image: *BinaryImage, report: *Report)->bool
         return false
     }
 
-    let document = catch XmlTree.Document.fromBytes(image.bytes) { return false; }
+    let document = catch XmlTree.Document.fromBytes(image.bytes) { return false }
     if document.elements.isEmpty() or projectElementName(ref document, 0) != "Project"
     {
         return false

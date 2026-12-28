@@ -273,7 +273,10 @@ impl Panel
                                    func|list|(arguments)
                                    {
                                        var options: LogEventsOptions
-                                       discard catch Commands.parse(ref options, arguments) { return; }
+                                       discard catch Commands.parse(ref options, arguments)
+                                       {
+                                           return
+                                       }
                                        list.open(options.severity)
                                    },
                                    disabled: unavailable,
@@ -285,7 +288,10 @@ impl Panel
                                    func|view = me|(arguments)
                                    {
                                        var options: LogEventOptions
-                                       let parsed = catch Commands.parse(ref options, arguments) { return; }
+                                       let parsed = catch Commands.parse(ref options, arguments)
+                                       {
+                                           return
+                                       }
                                        if parsed.isSet(ref options.offset)
                                        {
                                            view.goToLogEvent(options.offset)
@@ -301,7 +307,10 @@ impl Panel
                                    func|view = me|(arguments)
                                    {
                                        var options: LogTimeOptions
-                                       discard catch Commands.parse(ref options, arguments) { return; }
+                                       discard catch Commands.parse(ref options, arguments)
+                                       {
+                                           return
+                                       }
                                        view.goToLogTime(options.time)
                                    },
                                    disabled: unavailable or list.histogram.timeline.buckets.isEmpty(),

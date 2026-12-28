@@ -45,11 +45,17 @@ const TrapText = """
     {
     defer if let forget = __forgetBorrows { forget() }
     let context = Swag.getContext()
-    if context.panic == null { return; }
+    if context.panic == null
+    {
+        return
+    }
 
     let sources  = __trapTables.sources
     let texts    = __trapTables.texts
-    if sources == null or texts == null { return; }
+    if sources == null or texts == null
+    {
+        return
+    }
     var loc: SourceCodeLocation
     if position < sources.end
     {

@@ -113,7 +113,10 @@ impl KeyboardStateNative
     {
         Slice.clear(.nativePressed)
         Slice.clear(.nativeRunes)
-        let context    = catch LinuxDesktop.ensure() { return; }
+        let context    = catch LinuxDesktop.ensure()
+        {
+            return
+        }
         let connection = unwrap context.connection
         var setup: *const Linux.xcb_setup_t
         #[Swag.Trusted("The display is open while the program runs, and the library reads only what the request says")]

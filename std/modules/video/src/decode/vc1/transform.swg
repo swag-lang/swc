@@ -66,7 +66,7 @@ private func pass4(rows: *Rows, bias: s32, shift: u32)
 }
 
 #[Swag.Inline]
-private func transpose(rows: *Rows) { Math.Simd.transpose8x8(cast(*[8] Math.Simd.U16x8, rows)); }
+private func transpose(rows: *Rows) { Math.Simd.transpose8x8(cast(*[8] Math.Simd.U16x8, rows)) }
 
 // Transforms the `width` by `height` coefficients at the start of `block`, whose rows stand eight
 // apart, into differences.

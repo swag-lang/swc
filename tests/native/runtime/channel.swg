@@ -11,7 +11,7 @@ impl Noted
 {
     mtd opDrop()
     {
-        if let count = .count { count.add(1); }
+        if let count = .count { count.add(1) }
         .count = null
     }
 }
@@ -45,7 +45,7 @@ impl Noted
         var executor: Swag.Executor
         executor.start()
         defer executor.close()
-        task.submit(func|#move sender|() { for i in 5000 { expect sender.send(i); } }, executor: ref executor)
+        task.submit(func|#move sender|() { for i in 5000 { expect sender.send(i) } }, executor: ref executor)
         for i in 5000
         {
             Swag.require((expect receiver.receive()) == i)
@@ -70,7 +70,7 @@ impl Noted
     var isClosed = false
     while not isClosed
     {
-        catch { sum += try receiver.receive(); } as e { isClosed = e is Swag.ChannelClosed }
+        catch { sum += try receiver.receive() } as e { isClosed = e is Swag.ChannelClosed }
     }
 
     Swag.require(sum == 3 and receiver.isReady())
@@ -82,11 +82,11 @@ impl Noted
     var (sender, receiver) = Swag.channel!{u32}(1)
     expect sender.send(1)
     var group: Swag.TaskGroup
-    group.spawn(func|#move receiver|() { discard receiver.state; })
+    group.spawn(func|#move receiver|() { discard receiver.state })
     var isClosed = false
     while not isClosed
     {
-        catch { try sender.send(2); } as e { isClosed = e is Swag.ChannelClosed }
+        catch { try sender.send(2) } as e { isClosed = e is Swag.ChannelClosed }
     }
 
     expect group.join()

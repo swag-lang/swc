@@ -23,7 +23,7 @@ struct Point3
 
 /**
 # Interface Declaration
-A line break, a comma or a semicolon can separate interface methods.
+A line break or a comma can separate interface methods.
 A comma can also follow the last method before the closing brace.
 */
 

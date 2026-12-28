@@ -12,7 +12,7 @@ struct Row
 func leavesItToATask(group: *Swag.TaskGroup)->Row
 {
     var result: #returntype
-    group.spawn(func|ref result|() { result.values[0] = 1; })     // swc-expected-error {{strict_err_not_sendable}}
+    group.spawn(func|ref result|() { result.values[0] = 1 })     // swc-expected-error {{strict_err_not_sendable}}
     return result
 }
 
@@ -20,7 +20,7 @@ func readsItMeanwhile()->Row
 {
     var result: #returntype
     var group:  Swag.TaskGroup
-    group.spawn(func|ref result|() { result.values[0] = 1; })
+    group.spawn(func|ref result|() { result.values[0] = 1 })
     result.values[1] = 2     // swc-expected-error {{strict_err_lent_storage}}
     assume group.join()
     return result
@@ -60,7 +60,7 @@ func makesInATask()->Row
 {
     var result: #returntype
     var group:  Swag.TaskGroup
-    group.spawn(func|ref result|() { result.values[0] = 1; })
+    group.spawn(func|ref result|() { result.values[0] = 1 })
     assume group.join()
     return result
 }

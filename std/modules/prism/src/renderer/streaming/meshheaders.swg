@@ -29,7 +29,10 @@ impl MeshPackHeader
             return
         }
 
-        let index = catch Streaming.Pack.Index.parse(data) { return; }
+        let index = catch Streaming.Pack.Index.parse(data)
+        {
+            return
+        }
         if index.producer != MeshCook.cooker().producer() or index.key != .cook.key.value64()
         {
             return

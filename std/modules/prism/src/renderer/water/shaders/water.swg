@@ -22,7 +22,7 @@ struct WaterConstants
     cascadeLengths:        F32x4
     wind:                  F32x4
     shallowDomain:         F32x4
-    shallowTexel:          F32x4
+    shallowTexel:          F32x4     // Reciprocal grid dimensions and the elevation datum.
     breaker:               F32x4
     breakerFlow:           F32x4
     suspended:             F32x4
@@ -59,8 +59,9 @@ struct WaterVertex
     surf:        f32
 }
 
-private const WaterTau   = 6.28318530718_f32
-private const AirToWater = 1.0_f32 / 1.333_f32
+private const WaterTau       = 6.28318530718_f32
+private const AirToWater     = 1.0_f32 / 1.333_f32
+private const UnresolvedPath = 80_f32     // Approximate sky or uncaptured depth.
 
 private impl WaterConstants
 {
@@ -294,7 +295,7 @@ private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x
         let east  = push.simulation.sample(push.sampler, simulationUV + cast(F32x2, [texel.x, 0])).x
         let north = push.simulation.sample(push.sampler, simulationUV + cast(F32x2, [0, texel.y])).x
         let slope = clamp((cast(F32x2, [east, north]) - field.x) * body.shallowDomain.zw / texel, splat2(-2), splat2(2))
-        displaced.y += (field.x - body.origin.y) * simulated
+        displaced.y += ((body.shallowTexel.z - body.origin.y) + field.x) * simulated
         dx.y        += slope.x * simulated
         dz.y        += slope.y * simulated
         if body.breaker.w > 0
@@ -368,10 +369,11 @@ private struct WaterOptics
 
 private func waterOptics(body: *const WaterConstants, meters: f32)->WaterOptics
 {
-    let sigma        = Swag.max(body.absorption.xyz + body.scattering.xyz + splat3(body.suspended.w), splat3(0.0001))
-    let transmission = Swag.exp(-sigma * Swag.min(meters, body.absorption.w))
+    let sigma        = body.absorption.xyz + body.scattering.xyz + splat3(body.suspended.w)
+    let transmission = Swag.exp(-sigma * meters)
     let incident     = body.sky.xyz * 0.68 + body.sunlight.xyz * (0.026 * Swag.max(body.sunDirection.y, 0.0))
-    let scatter      = incident * (body.scattering.xyz + body.suspended.xyz) / sigma
+    let divisor      = Swag.vecSelect(sigma > 0, sigma, splat3(1))
+    let scatter      = incident * (body.scattering.xyz + body.suspended.xyz) / divisor
     return {transmission, scatter * (1 - transmission)}
 }
 
@@ -478,7 +480,7 @@ func paintWaterMedium(vertex: WaterMediumVertex, push: WaterPush)->F32x4
     }
 
     let z    = waterDepth(body, push.depth, uv)
-    var exit = Swag.min(body.absorption.w, Swag.vecLength(body.toWorld(uv, z) - eye))
+    var exit = z < 1 ? Swag.vecLength(body.toWorld(uv, z) - eye) : UnresolvedPath
 
     if body.origin.w == 0
     {
@@ -722,7 +724,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 
     var sampleUv      = uv
     var sampleWeight  = 0.0_f32
-    var path          = body.absorption.w
+    var path          = UnresolvedPath
     var verticalDepth = path
     var solidDistance = path
     if push.depth != 0 and (above or fresnel < 0.999)
@@ -734,7 +736,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
             let separation = vertex.world.y - bottom.y
             verticalDepth = above ? Swag.max(separation, 0.0_f32) : Swag.abs(separation)
             solidDistance = Swag.vecLength(bottom - vertex.world)
-            path = Swag.min(solidDistance, path)
+            path = solidDistance
             if fresnel < 0.999 and verticalDepth > 0.018
             {
                 let travel    = Swag.min(0.9 * verticalDepth / Swag.max(Swag.abs(direction.y), 0.15), 4.0)
@@ -760,7 +762,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 
                             sampleUv     = candidate.xy
                             sampleWeight = weight
-                            path         = mix(path, Swag.min(body.absorption.w, Swag.vecLength(receiver - vertex.world)), weight)
+                            path         = mix(path, Swag.vecLength(receiver - vertex.world), weight)
                         }
                     }
                 }
@@ -804,7 +806,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     var lit         = mix(refracted, reflection, fresnel)
     if not above
     {
-        let eye = body.viewport.w != 0 ? body.toWorld(uv, 0) : body.eye.xyz
+        let eye = body.viewport.z != 0 or body.viewport.w != 0 ? body.toWorld(uv, 0) : body.eye.xyz
         lit = throughWater(body, lit, Swag.vecLength(eye - vertex.world))
     }
 

@@ -1217,8 +1217,14 @@ internal impl Eac3Decoder
 internal func checkEac3Tools(packet: [..] const u8) fail
 {
     var reader = BitReader.create(packet, packet.count)
-    let bsi    = catch parseEac3Bsi(ref reader) { return; }
-    let frame  = catch parseEac3Frame(ref reader, ref bsi) { return; }
+    let bsi    = catch parseEac3Bsi(ref reader)
+    {
+        return
+    }
+    let frame  = catch parseEac3Frame(ref reader, ref bsi)
+    {
+        return
+    }
     if not frame.coupling[0]
     {
         return
@@ -1231,7 +1237,10 @@ internal func checkEac3Tools(packet: [..] const u8) fail
     }
 
     var spectral: SpectralExtension
-    catch spectral.read(ref reader, bsi.acmod, bsi.nfchans, true) { return; }
+    catch spectral.read(ref reader, bsi.acmod, bsi.nfchans, true)
+    {
+        return
+    }
     if reader.readBit() and not reader.overrun
     {
         fail UnsupportedFormatError{EnhancedCouplingMessage}

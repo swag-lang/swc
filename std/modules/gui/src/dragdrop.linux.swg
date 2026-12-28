@@ -282,7 +282,7 @@ internal func dispatchDragNativeEvent(surface: *Surface, event: *Linux.xcb_gener
         return false
     }
 
-    let context = catch LinuxDesktop.ensure() { return false; }
+    let context = catch LinuxDesktop.ensure() { return false }
     if packet.type == (catch LinuxDesktop.atom(context, "XdndStatus") orelse 0)
     {
         let source = LinuxDrag.activeSource
@@ -775,7 +775,7 @@ impl Wnd
             return .None
         }
 
-        let context = catch LinuxDesktop.ensure() { return .None; }
+        let context = catch LinuxDesktop.ensure() { return .None }
         if .app().mouseCapture() == me
         {
             .releaseMouse()
@@ -784,7 +784,7 @@ impl Wnd
         let connection     = unwrap context.connection
         let originalCursor = context.currentCursor
         defer Cursor.activate(Cursor.from(originalCursor))
-        let changeCursor = catch LinuxDesktop.symbol!{Linux.xcb_change_active_pointer_grab_checked_fn}(unwrap context.library, "xcb_change_active_pointer_grab_checked") { return .None; }
+        let changeCursor = catch LinuxDesktop.symbol!{Linux.xcb_change_active_pointer_grab_checked_fn}(unwrap context.library, "xcb_change_active_pointer_grab_checked") { return .None }
         var preview      = LinuxDrag.Preview.create(picture orelse data.image())
         defer preview.clear()
         let grabbed = context.xcb_grab_pointer_reply(connection,

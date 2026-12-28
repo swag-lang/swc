@@ -4,7 +4,7 @@
 struct Cycle { using next: maybe *Cycle }
 struct Unrelated { value: s32 }
 struct CycleLeaf { value: s32 = 42 }
-struct CycleHolder { using cycle: *Cycle; using leaf: CycleLeaf }
+struct CycleHolder { using cycle: *Cycle, using leaf: CycleLeaf }
 
 func query(target, source: typeinfo)->bool => source is target
 

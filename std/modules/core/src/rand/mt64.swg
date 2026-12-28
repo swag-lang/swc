@@ -112,8 +112,9 @@ public impl MersenneTwister64
         {
             let stateMid = .state[MID]
 
-            for var i = 0, j = MID; i != MID - 1; i, j += 1
+            for i in MID - 1
             {
+                let j = i + MID
                 let x = (.state[i] & UM) | (.state[i + 1] & LM)
                 .state[i] = .state[i + MID] ^ (x >> 1) ^ ((.state[i + 1] & 1) * MATRIX_A)
                 let y = (.state[j] & UM) | (.state[j + 1] & LM)

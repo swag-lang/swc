@@ -1,6 +1,6 @@
 #global private
 
-interface I0 { mtd toto(); }
+interface I0 { mtd toto(), }
 struct S0 {}
 
 // swc-expected-error@(+1,+2) {{sema_err_interface_already_implemented}}
@@ -9,7 +9,7 @@ impl I0 for S0 { mtd impl toto() {} }
 
 namespace Nested
 {
-    interface I1 { mtd ping(); }
+    interface I1 { mtd ping(), }
 }
 
 struct S1 {}

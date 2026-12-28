@@ -69,7 +69,7 @@ func byAFunction()
 interface IChange
 {
     mtd change(a, b: *Window)
-        where ends a.text;
+        where ends a.text,
 }
 
 struct Changer

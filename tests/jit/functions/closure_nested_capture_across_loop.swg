@@ -13,7 +13,7 @@
 
 #global private
 
-struct Box { v: u32; a: u8 }
+struct Box { v: u32, a: u8 }
 
 var g_outer: maybe func||(u32)
 var g_inner: maybe func||(u32)
@@ -30,7 +30,7 @@ var g_item:  Box
 #[Swag.NoInline]
 func blend(x, y: u32)->u32 => ((x << 1) ^ (y >> 1) ^ (x & y)) & 0xFFFFFF
 
-struct Owner { tag: u32; pop: maybe *Box }
+struct Owner { tag: u32, pop: maybe *Box }
 
 impl Owner
 {
@@ -60,7 +60,10 @@ impl Owner
 
             // Keep the captures live across a loop with calls.
             var acc: [9] u32
-            var a = 1_u32, b = 2_u32, c = 3_u32, d = 4_u32
+            var a = 1_u32
+            var b = 2_u32
+            var c = 3_u32
+            var d = 4_u32
             for i in 9
             {
                 a      = blend(a, b)

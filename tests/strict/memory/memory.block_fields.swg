@@ -5,12 +5,12 @@ using Core
 
 // The trusted functions of a type with a block believe the numbers beside it. Strict code writes them, the address and the interface that releases
 // it only in the source of the type.
-struct Both { using bag: KeptBag; more: u64 }
+struct Both { using bag: KeptBag, more: u64 }
 
 struct Plain
 {
     #[Swag.View]
-    data: [*] u8; count: u64
+    data: [*] u8, count: u64
 }
 
 func setsCount(b: *KeptBag) { b.count = 9 }                                    // swc-expected-error {{strict_err_untrusted_operation}}

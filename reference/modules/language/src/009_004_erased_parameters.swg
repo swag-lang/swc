@@ -14,7 +14,7 @@ gets its own type in the callback, so it needs no cast, and the library keeps a 
 */
 
 struct EraseWidget { visible: bool }
-struct EraseSlider { using widget: EraseWidget; progress: f32 }
+struct EraseSlider { using widget: EraseWidget, progress: f32 }
 
 alias EraseUpdate = func||(*EraseWidget, f32)
 
@@ -59,7 +59,7 @@ Each argument must agree with the 'T' the call deduced. A callback that names an
 than its target is rejected, even when both start with the bound.
 */
 
-struct EraseCounter { using widget: EraseWidget; count: s32 }
+struct EraseCounter { using widget: EraseWidget, count: s32 }
 
 func eraseShow!{T is EraseWidget}(target: *T)->bool
 {

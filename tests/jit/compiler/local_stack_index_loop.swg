@@ -102,7 +102,8 @@ func parseForDigit32(bytes: [..] const u8, index: *u32)->u32
     let bytes = cast([..] const u8, "2a4b")
     for i in bytes.count
     {
-        let a = parseForDigit32(bytes, ref i), b = parseForDigit32(bytes, ref i)
+        let a = parseForDigit32(bytes, ref i)
+        let b = parseForDigit32(bytes, ref i)
         Swag.require(a == 2_u32)
         Swag.require(b == 4_u32)
         break
@@ -115,7 +116,8 @@ func parseForDigit32(bytes: [..] const u8, index: *u32)->u32
     {
         for i in cast(u64, bytes.count)
         {
-            let a = parseForDigit(bytes, ref i), b = parseForDigit(bytes, ref i)
+            let a = parseForDigit(bytes, ref i)
+            let b = parseForDigit(bytes, ref i)
             return a * 10_u32 + b
         }
 

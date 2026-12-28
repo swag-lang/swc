@@ -5,7 +5,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 // Shared and inline styled runs retain their byte ranges without duplicating styles per cell.
 #test
 {
-    struct Part {name: string; xml: string}
+    struct Part {name: string, xml: string}
     let parts: [4] Part = [
         {"xl/workbook.xml",            "<workbook><sheets><sheet name='Instructions' id='s'/></sheets></workbook>"},
         {"xl/_rels/workbook.xml.rels", "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/summary.xml'/></Relationships>"},

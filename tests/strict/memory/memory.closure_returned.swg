@@ -29,7 +29,7 @@ struct Cursor
 
 interface IReader
 {
-    mtd const size()->u64;
+    mtd const size()->u64,
 }
 
 impl IReader for Reader

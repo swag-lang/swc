@@ -645,12 +645,13 @@ propose language declarations where they can express facts that the compiler can
 ### language.design.095 — Separate the items of every list by the same rule
 
 - Tags: #design #language
-- Evidence: structs and interfaces accept `,`, `;` or a line break, while enums refuse `;` and
-  argument lists require `,`. A comma in `a: T = v, c: U` still continues one grouped declaration.
-- Proposed contract: declarations are separated by a line break or `,`, values by `,` with a trailing one
-  accepted everywhere, `;` stays only in the C form of `for`, and one declaration has one type.
-- Next: count the groups with two types and the `;` of the workspaces.
-- Done when: one table of the reference states the rule and every list follows it.
+- Evidence: declarations in enums, aggregates and interfaces take a comma or a line break.
+  Statement lists still accept semicolons. More than 2,000 remain outside C-style loop headers
+  across the tracked sources, with further examples in embedded compiler and runtime source.
+- Next: migrate these statement separators to line breaks and reserve semicolons for the C form of
+  `for`. Document the list rules together in the reference.
+- Done when: statements and declaration lists follow the reference table and C-style `for` keeps
+  both of its semicolons.
 
 ### language.design.096 — Keep one spelling per declaration and per loop
 

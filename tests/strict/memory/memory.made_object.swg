@@ -228,7 +228,7 @@ internal func behindItsType(desk: *Desk, given: *Note)
 
 interface IShown
 {
-    mtd const count()->u64;
+    mtd const count()->u64,
 }
 
 impl IShown for Note

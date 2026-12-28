@@ -20,8 +20,8 @@ struct ErrSignalWnd
     sigPressed: ErrSignal!{func||(*ErrSignalWnd)}
 }
 
-struct ErrQuickButton { using wnd: ErrSignalWnd; quick: s32 }
-struct ErrIconButton { using wnd: ErrSignalWnd; icon: s32 }
+struct ErrQuickButton { using wnd: ErrSignalWnd, quick: s32 }
+struct ErrIconButton { using wnd: ErrSignalWnd, icon: s32 }
 
 func errOnQuick(button: *ErrQuickButton)
 {

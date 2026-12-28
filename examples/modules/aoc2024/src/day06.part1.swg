@@ -119,7 +119,8 @@ func day6A()
     }
 
     Swag.assert(not arr.isEmpty())
-    var dx    = 0, dy = -1
+    var dx    = 0
+    var dy = -1
     var total = 1
     for
     {

@@ -110,6 +110,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`driver.strictlarger.swg` in the tests of the compiler). Only a call from a strict source is judged so.
 - Decided: a part of guarded storage given to a call that asks for no lock stays hidden, whatever parts the call ends (`memory.guarded_part.swg`). The
   `opDrop` of an object can also delete a guarded field and leave it, although its lock is released after this.
+- Decided: a public generic, macro or mixin shows a field when its name is after a dot, before the value of an argument or in a pattern. A name alone
+  counts only in a mixin and in code that has a `using`: before, a local variable `item` of a macro of `pixel` made each field `item` of the module
+  shown, and the names of arguments and patterns were not seen at all (`memory.hidden_same_name.swg`).
+- Decided: `list[i] <= .edge(id).x` reads `list[i]` after the call, so that a method of the module that ends `list` in silence refuses it when `edge` does
+  not say `never writes`. The error proposes this clause (`memory.never_writes_said.swg`).
+- Open: right code is refused in a loop over an array of 8 elements or less: an unknown element is any part of any of them, so that a view put in one
+  field counts as what another field has (`tests/strict/open/memory.short_array.swg`). Expected: a place of its own for each field, as in a longer array.
 - Decided: a wait on a condition ends the views of what its lock guards (`memory.guarded_wait.swg`). Before, only the lock was looked for in the
   condition itself, and a view taken before the wait was read after it.
 - Open: `old = .face`, `.face = new`, `Memory.delete(old)` owes `ends .face`, although nothing shows this private field. Expected: no clause.
@@ -317,8 +324,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `memory.hidden_list.swg`, `memory.hidden_calls.swg`, `memory.hidden_ways.swg`, `memory.hidden_macro.swg`. What it does not see is what
   `memory.closure_stored.swg` of `open` shows: a function of another module that runs a closure which it keeps.
 - Right code refused by this rule: a public method counts as one that an imported generic runs as soon as this generic has the same name
-  anywhere in its body, whatever it is the name of. A method `add` that ends hidden storage thus makes each generic that names an `add` end
-  the views of this storage, if the call can find the object. Exact would be the methods that the instance of the generic calls, which
+  after a dot anywhere in its body, whatever the type of the object is. A method `add` that ends hidden storage thus makes each generic that
+  names an `add` end the views of this storage, if the call can find the object. Exact would be the methods that the instance of the generic calls, which
   the program knows once the bodies are lowered. A method with such a name that ends nothing itself, but calls another module, also makes this
   call end all that the module ends in silence (`driver.hiddennames.swg` had to rename its `size` for this).
 - Decided: a body is judged with the module that writes it, alone, and what only an instance or an expansion has is judged with the program that

@@ -22,8 +22,9 @@ struct SilentEnd
 // Refers to a declaration whose code another module can write.
 private struct NamedCode
 {
-    unit: u32
-    node: NodeId
+    unit:    u32
+    node:    NodeId
+    isMixin: bool     // Its names can be the ones of the caller
 }
 
 // Holds what the functions of the module tell of the fields that hide storage.
@@ -124,18 +125,19 @@ impl HiddenViews
 
             let isMet = isCode and isPublicSymbol(program, cast(u32, i))
             let list  = isMet ? ref ways : ref known.findOrAdd(symbol.name).value
-            list.add(NamedCode{symbol.unit, symbol.node})
+            list.add(NamedCode{symbol.unit, symbol.node, isMixin(program, symbol)})
             if symbol.kind == .Generic
             {
                 for ref block in program.generics[symbol.index].impls
                 {
-                    list.add(NamedCode{block.unit, block.node})
+                    list.add(NamedCode{block.unit, block.node, false})
                 }
             }
         }
 
         var met:             MarkTable
         var nodes, children: Array!{NodeId}
+        var plain, fields:   Array!{NameId}
         while not ways.isEmpty()
         {
             let code = ways.popBack()
@@ -144,29 +146,22 @@ impl HiddenViews
                 continue
             }
 
-            let tree = program.treeOf(code.unit)
             nodes.add(code.node)
-            while not nodes.isEmpty()
+            plain.clear()
+            fields.clear()
+            readCodeNames(program, code.unit, ref nodes, ref children, ref plain, ref fields, code.isMixin)
+            for name in fields
             {
-                let node = nodes.popBack()
-                if tree.kindOf(node) == .Identifier
-                {
-                    // A name that the program does not know is the one of no field.
-                    let name = program.names.find(program.tokenText(code.unit, tree.node(node).token))
-                    if name != 0
-                    {
-                        .named[name] = true
-                        let found = known.tryFind(name)
-                        if found != null
-                        {
-                            ways.add(found.value.toSlice())
-                        }
-                    }
-                }
+                .named[name] = true
+            }
 
-                children.clear()
-                tree.children(node, ref children)
-                nodes.add(children.toSlice())
+            for name in plain
+            {
+                let found = known.tryFind(name)
+                if found != null
+                {
+                    ways.add(found.value.toSlice())
+                }
             }
         }
     }
@@ -177,9 +172,11 @@ impl HiddenViews
     {
         var met:             MarkTable
         var nodes, children: Array!{NodeId}
+        var plain, fields:   Array!{NameId}
         for ref instance in program.instances where met.add(instance.generic, 1)
         {
-            let decl = ref program.generics[instance.generic]
+            let decl    = ref program.generics[instance.generic]
+            let isMixin = decl.traits.attributes.flags & .Mixin != .Zero
             if program.units[decl.unit].isOfModule()
             {
                 continue
@@ -191,35 +188,19 @@ impl HiddenViews
                 nodes.add(block.node)
             }
 
-            .addOuterNames(program, decl.unit, ref nodes, ref children)
+            plain.clear()
+            fields.clear()
+            readCodeNames(program, decl.unit, ref nodes, ref children, ref plain, ref fields, isMixin)
             for ref block in decl.impls where block.unit != decl.unit
             {
                 nodes.add(block.node)
-                .addOuterNames(program, block.unit, ref nodes, ref children)
+                readCodeNames(program, block.unit, ref nodes, ref children, ref plain, ref fields, isMixin)
             }
-        }
-    }
 
-    private mtd addOuterNames(program: *const Program, unit: u32, nodes, children: *Array!{NodeId})
-        where ends nodes
-        where ends children
-    {
-        let tree = program.treeOf(unit)
-        while not nodes.isEmpty()
-        {
-            let node = nodes.popBack()
-            if tree.kindOf(node) == .Identifier
+            for name in fields
             {
-                let name = program.names.find(program.tokenText(unit, tree.node(node).token))
-                if name != 0
-                {
-                    .outer.set(name, 1)
-                }
+                .outer.set(name, 1)
             }
-
-            children.clear()
-            tree.children(node, children)
-            nodes.add(children.toSlice())
         }
     }
 
@@ -316,11 +297,94 @@ impl HiddenViews
     }
 }
 
+// Reads the names that some code has, and among them those that can be the one of a field. A name with nothing before it is one only where
+// `using` opens an object, or in code that takes the names of its caller: `item` is a variable in `for ref item in list`.
+private func readCodeNames(program: *const Program, unit: u32, nodes, children: *Array!{NodeId}, plain, fields: *Array!{NameId}, isMixin: bool)
+    where ends nodes
+    where ends children
+    where ends plain
+    where ends fields
+{
+    let tree   = program.treeOf(unit)
+    let first  = plain.count
+    let mixin  = program.names.find("Mixin")
+    var isOpen = isMixin
+    while not nodes.isEmpty()
+    {
+        let node  = nodes.popBack()
+        let kind  = tree.kindOf(node)
+        var token = NoToken
+        switch kind
+        {
+        case .Identifier:           discard addName(program, unit, tree.node(node).token, plain)
+        case .AutoMemberAccessExpr: token = nameOfMember(tree, tree.child(node, Slot.AutoMemberAccessExpr.Name))
+        case .MemberAccessExpr:     token = nameOfMember(tree, tree.child(node, Slot.MemberAccessExpr.Name))
+        case .NamedArgument:        token = tree.node(node).token
+        case .UsingDecl:            isOpen = true
+        case .AssignList:
+            for field in tree.listOf(node, cast(u32, Slot.AssignList.FieldNames))
+            {
+                discard addName(program, unit, field, fields)
+            }
+
+        case .SingleVarDecl, .MultiVarDecl:
+            isOpen = isOpen or tree.node(node).flags & NodeFlag.VarUsing != 0
+        default:                    discard node
+        }
+
+        // The attribute of a mixin that this code declares opens it too.
+        let name = addName(program, unit, token, fields)
+        isOpen = isOpen or name != 0 and name == mixin
+        children.clear()
+        tree.children(node, children)
+        nodes.add(children.toSlice())
+    }
+
+    if isOpen
+    {
+        for i in first until plain.count
+        {
+            fields.add(plain[i])
+        }
+    }
+}
+
+// Adds a name, if the program knows it, and returns it: another one is the one of no field.
+private func addName(program: *const Program, unit: u32, token: TokenId, names: *Array!{NameId})->NameId
+    where ends names
+{
+    if token == NoToken
+    {
+        return 0
+    }
+
+    let name = program.names.find(program.tokenText(unit, token))
+    if name != 0
+    {
+        names.add(name)
+    }
+
+    return name
+}
+
+// Returns the name after a dot, which can have generic arguments.
+private func nameOfMember(tree: *const SyntaxTree, member: NodeId)->TokenId
+{
+    let name = tree.kindOf(member) == .GenericArgListExpr ? tree.child(member, Slot.GenericArgListExpr.What) : member
+    return tree.kindOf(name) == .Identifier ? tree.node(name).token : NoToken
+}
+
 // Tells whether a source of the module is not strict.
 private func isPlain(unit: *const SourceUnit)->bool => unit.isOfModule() and not unit.isHost and not unit.isStrict
 
 // Tells whether a name is the one of an operator, which a call to a collection or to an algorithm can run by itself.
 private func isHook(name: string)->bool => name.count > 2 and Utf8.startsWith(name, "op") and Latin1.isUpper(name[2])
+
+private func isMixin(program: *const Program, symbol: *const Symbol)->bool
+{
+    let attributes = symbol.kind == .Generic ? program.generics[symbol.index].traits.attributes : program.functions[symbol.index].attributes
+    return attributes.flags & .Mixin != .Zero
+}
 
 // Tells whether another module can write the code of a function: a macro, a mixin or a generic.
 private func isExpanded(program: *const Program, id: SymbolId)->bool

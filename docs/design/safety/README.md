@@ -346,7 +346,8 @@ These rules make a call safe without its body:
 **Hidden storage.** No clause is owed for storage that no signature shows, such as a list that an object keeps for itself. The
 compiler checks it, for the whole module that declares the struct, in its strict sources:
 
-- the field is not `public`, the struct is no instance of a public generic, and no public generic, macro or mixin names a field like it;
+- the field is not `public`, the struct is no instance of a public generic, and no public generic, macro or mixin names a field like it: after a dot,
+  before the value of an argument, in a pattern, or alone under `using` or in a mixin;
 - no function shows this storage: by its result, by what it leaves in a parameter, a variable of the program or a task, or by an argument of
   a call that can come back to the module. A private function can, since its source reads its body. The first function that shows it makes
   each clause about it owed again, and the message is where the clause is missing. A call that receives a part of what a lock guards does not show it,

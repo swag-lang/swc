@@ -3391,6 +3391,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Evidence: The [binding contract](../std/modules/prism/help/04-atmospheric-lighting.md#attach-an-irradiance-atlas)
   permits independent residency of directional and shadow textures. The functional fixture
   covers atlas-to-volume fallback and restoration of atlas, directional and keyed shadow data.
+  The [capture upload fixture](../std/modules/prism/tests/cases/functional/authoredlighting.swg)
+  covers a refused cube shared by multiple placements, a refused capture table, and restored
+  captures on scene upload. Live capture eviction and its overlap with shadow and atlas changes
+  remain to be exercised.
 - Done when: The moving shadows and reflection handoff remain coherent with the diffuse
   precedence across atlas islands. Log texture residency, mip changes, linear radiance jumps
   and fallback duration with a fully resident control.

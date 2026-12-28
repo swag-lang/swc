@@ -321,6 +321,7 @@ struct RenderWorld
 
     // Range reservations survive dropped tail slots so a returning instance can reuse them.
     deformFirst:    Array!{u32}     // First element of the slot's range.
+    deformationSerials: HashTable!{u32, u64}  // Change-log position after each live palette's last edit.
     deformCapacity: Array!{u32}     // Elements the range holds.
 
     // Deformation of live slots, as ranges of `deformation` (renderworld.deform.swg).
@@ -605,7 +606,7 @@ impl RenderWorld
         .instancesRevision += 1
         .liveCount         += 1
         .depthRevision     += 1
-        .place(slot, transform)
+        .place(slot, transform, deformed: jointCount != 0 or weightCount != 0)
         return {slot, .generations[slot]}
     }
 
@@ -640,6 +641,11 @@ impl RenderWorld
         if not .irradianceSlots.isEmpty()
         {
             .irradianceSlots.remove(slot)
+        }
+
+        if .isDeformed(slot)
+        {
+            .deformationSerials.remove(slot)
         }
 
         .instancesRevision += 1
@@ -768,6 +774,7 @@ impl RenderWorld
         .freeSlots.clear()
         .liveCount = 0
         .localBoxes.clear()
+        .deformationSerials.clear()
         .deformFirst.clear()
         .deformCapacity.clear()
         .jointCounts.clear()
@@ -1024,10 +1031,10 @@ internal impl RenderWorld
     // Reports whether the instance of slot `slot` moved or deformed since it was added.
     mtd const isMoving(slot: u64)->bool => slot < .moving.count and (.moving[slot] or (.hasWind() and .windReach(slot) > 0))
 
-    // Records that slot `slot` changed. Writers of disjoint slots may record at the same time.
-    // A world without a ring, being extracted, records nothing.
+    // Records a slot edit and, if its palette changed, stamps that palette at the same serial.
+    // Writers of disjoint slots may record at the same time.
     #[Swag.Inline]
-    mtd logChange(slot: u32)
+    mtd logChange(slot: u32, deformed: bool = false)
     {
         if not .changeRing.count
         {
@@ -1036,6 +1043,13 @@ internal impl RenderWorld
 
         let serial = Swag.atomicAdd(ref .changeEnd, 1)
         .changeRing[serial & (.changeRing.count - 1)] = slot
+        if deformed
+        {
+            if let palette = .deformationSerials.tryFind(slot)
+            {
+                palette.value = serial + 1
+            }
+        }
     }
 
     // Identifies a world filled with lights or fog before any meshes are added.
@@ -1633,7 +1647,7 @@ private impl RenderWorld
     }
 
     // Sets the transform of slot `slot` and everything derived from it.
-    mtd place(slot: u32, transform: Matrix4x4)
+    mtd place(slot: u32, transform: Matrix4x4, deformed: bool = false)
     {
         let determinant = transform.determinant()
         .transforms[slot]     = transform
@@ -1641,7 +1655,7 @@ private impl RenderWorld
         .mirrored[slot]       = determinant < 0
         .singular[slot]       = determinant == 0
         .boxes[slot]          = .windBox(.localBoxes[slot], slot).transformed(transform)
-        .logChange(slot)
+        .logChange(slot, deformed)
     }
 }
 

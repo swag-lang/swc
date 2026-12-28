@@ -87,33 +87,37 @@ private const SceneHeight = ScreenScene.Height
         let views:      [1] Shading.ScreenView = [scene.view]
         let parameters: [1] Shading.ReflectionParameters = [{raySize: [SceneWidth, SceneHeight], scale: 1, samples: 8, maxRoughness: 1, screenRoughness: -1, distance: 30}]
         var random:     Random.Generator
-        var rays:       Array!{Shading.ReflectionMiss}
+        var cells:      Array!{u32}
+        var rays:       Array!{Shading.F32x4}
 
-        // Rays around the normals, after the header that counts them.
-        rays.add({})
+        // Compact indices after the indirect header, with the original directions in the ray image.
+        cells.resize(Shading.ReflectionMissOffset)
+        rays.resize(SceneWidth * SceneHeight)
         for depth, i in scene.depth where depth < 1
         {
             let n = scene.normals[i]
             let d = Shading.normalize(Shading.probeDecode([n.x * 2 - 1, n.y * 2 - 1]) + cast(Shading.F32x3, [random.nextF32(-0.7, 0.7), random.nextF32(-0.7, 0.7), random.nextF32(-0.7, 0.7)]))
-            rays.add({cast([3] f32, d), cast(u32, i)})
+            cells.add(cast(u32, i))
+            rays[i] = [d.x, d.y, d.z, 0]
         }
 
-        let count = cast(u32, rays.count - 1)
-        rays[0].cell = count
+        let count = cast(u32, cells.count - Shading.ReflectionMissOffset)
+        cells[3] = count
         probes.constant.params[2] = hasCache ? 1.0_f32 : 1.5_f32
         let constants: [1] Shading.ProbeConstants = [probes.constant]
         var trial:     StageTrial
         trial.device    = device
         trial.add(views)
         trial.add(parameters)
-        trial.add(rays.toSlice())
+        trial.add(cells.toSlice())
         trial.add(constants)
         trial.add(probes.data.toSlice())
         trial.addEmpty(4096 * 32)
         trial.addTexture(SceneWidth, SceneHeight, .R32Float, scene.depth.toSlice())
         trial.addTexture(SceneWidth, SceneHeight, .Rgba32Float, scene.normals.toSlice())
         probes.addAtlases(ref trial, ref random)
-        trial.addImage(SceneWidth, SceneHeight, .Rgba32Float)
+        let rayBytes = Swag.makeSlice(cast([*] const u8, rays.toSlice().buffer), rays.count * #sizeof(Shading.F32x4))
+        trial.addImage(SceneWidth, SceneHeight, .Rgba32Float, rayBytes)
         trial.addImage(SceneWidth, SceneHeight, .Rgba16Float)
         for table, i in [8_u32, 9, 12, 4]
         {

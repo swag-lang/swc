@@ -211,11 +211,22 @@ impl TracedReflections
         return try device.createComputePipeline(glassDesc(device))
     }
 
+    private func missBufferBytes(width, height: u32)->u64
+    {
+        return #sizeof(Shading.ReflectionMissHeader) + cast(u64, width) * height * #sizeof(u32)
+    }
+
     // Compiles the pipelines and creates the parameter buffer, once, then writes the parameters
     // of a frame of `width` by `height` pixels. With `adopted`, [[adoptPipelines]] supplies the
     // pipelines, and a trace still compiling keeps its stand-in.
     mtd prepare(device: IDevice, settings: TracedReflectionSettings, screen: ScreenSpaceSettings, width, height: u32, hardware, adopted: bool, materials = TraceMaterials.Panes) fail
     {
+        let size = reflectionSignalSize(settings.resolution, width, height)
+        if missBufferBytes(size.width, size.height) > device.features().maxStorageBufferBytes
+        {
+            fail Errors.BadParameterError{"traced reflection miss list exceeds the device's storage buffer range"}
+        }
+
         // A scene drawn before its top level exists starts with the software trace. That trace must
         // not pass for the hardware one afterward: on an Arc GPU, it costs close to ten times as much.
         .materials = materials
@@ -255,7 +266,6 @@ impl TracedReflections
             .prepared       = true
         }
 
-        let size = reflectionSignalSize(settings.resolution, width, height)
         var record: Shading.ReflectionParameters
         record.scale           = size.scale
         record.raySize         = [size.width, size.height]
@@ -328,8 +338,8 @@ impl TracedReflections
         let rays     = graph.createTexture("traced reflection rays", {width: raySize.x, height: raySize.y, format: .Rgba32Float, mipmaps: false, storage: true})
         let radiance = graph.createTexture("traced reflection light", {width: raySize.x, height: raySize.y, format: .Rgba16Float, mipmaps: false, storage: true})
 
-        // Three indirect arguments and a count, followed by one direction and index per miss.
-        let missBytes = (1 + cast(u64, raySize.x) * raySize.y) * 16
+        // Three indirect arguments and a count, followed by one cell index per miss.
+        let missBytes = missBufferBytes(raySize.x, raySize.y)
         let misses    = graph.createBuffer("reflection screen misses", {size: missBytes, usage: .Storage | .Indirect})
         .clearMisses = ScreenDispatch.of(.clearPipeline, Shading.ReflectionClearPush{}, 1, 1)
         .clearMisses.bind(#offsetof(Shading.ReflectionClearPush.misses), misses, .Buffer)

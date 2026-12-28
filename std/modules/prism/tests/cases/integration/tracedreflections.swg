@@ -2,6 +2,58 @@
 
 using Core, Core.Math
 
+// A full-rate reflection frame can run on a device whose storage descriptor range
+// fits the compact indices but would reject the same number of 16-byte ray records.
+#[Swag.TestTag("integration.renderer.vulkan.reflectionrange")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    const Limit = 1024_u64 * 1024
+    let previousLimit = gpu.features().maxStorageBufferBytes
+    Gpu.Diagnostics.setStorageBufferLimit(device, Math.min(previousLimit, Limit))
+    defer Gpu.Diagnostics.setStorageBufferLimit(device, previousLimit)
+
+    var scene = screenCube()
+    scene.materials[0].roughness = 0.1
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.reflections.enabled = false
+    renderer.settings.screenSpace.diffuse.enabled = false
+    renderer.settings.globalIllumination.enabled = false
+    renderer.settings.autoExposure.enabled = false
+    renderer.settings.solarSky.enabled = false
+    renderer.settings.tracedReflections = {enabled: true, resolution: .Full}
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    const Width  = 512_u32
+    const Height = 256_u32
+    let target = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let image = expect Prism.readTarget(gpu, target)
+    Swag.require(image.width == Width and image.height == Height)
+
+    var traced = false
+    for pass in renderer.graph.passes where pass.live and pass.name == "traced reflection trace"
+    {
+        traced = true
+    }
+
+    Swag.require(traced and device.stats().stateMismatches == 0)
+}
+
 // Reads the same vertex table while growing it across two descriptor boundaries.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

@@ -9,6 +9,9 @@
 //                             no ray (the sky, a surface rougher than the traced lobes): -1 in W;
 //                             a surface whose reflection the probes give: -2 in W
 //     radiance  Rgba16Float   the light the ray brings back from either screen or scene.
+//
+// The screen pass stores the direction of each pending scene ray here and puts its cell index
+// in the compact list. The scene pass reads that direction before replacing the result.
 
 // Parameters of the passes, one record of a storage buffer.
 struct ReflectionParameters
@@ -57,21 +60,15 @@ func reflectionHistoryCoverage(current, previous: F32x2)->f32
     return Swag.min(borderFade(current, Margin), borderFade(previous, Margin))
 }
 
-// A ray that the scene has to be asked for.
-struct ReflectionMiss
-{
-    direction: [3] f32
-    cell:      u32
-}
-
-// What precedes the compact list of the scene rays in its buffer: the arguments of the indirect dispatch, then its count.
+// What precedes the compact list of ray cell indices in its buffer: the arguments of the
+// indirect dispatch, then its count.
 struct ReflectionMissHeader
 {
     groupsX, groupsY, groupsZ, count: u32
 }
 
-// Returns the list of scene rays that follows its header.
-func reflectionMisses(descriptor: u32)->[*] ReflectionMiss => writableAt!{ReflectionMiss}(descriptor) + 1
+// Offset of the cell indices after the header, in u32 elements.
+const ReflectionMissOffset = cast(u32, #sizeof(ReflectionMissHeader) / #sizeof(u32))
 
 // Smallest GGX alpha traced, so that densities stay within half floats in the resolve.
 const TracedMinAlpha = 0.005_f32

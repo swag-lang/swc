@@ -1,6 +1,6 @@
 # graph/quality.high
 graph: 72 resources, 57 passes (57 live, 0 dropped)
-  transient: 24 resources, 24 placed, 1323008 bytes alone, peak 782848, taken 819968
+  transient: 24 resources, 24 placed, 1295360 bytes alone, peak 782848, taken 792320
 resources
   scene color target 96x96 Rgba16Float s1 sampled sampled-depth, transient
   display target 96x96 Rgba8 s1, imported
@@ -55,7 +55,7 @@ resources
   gather history#2 texture 96x96 Rgba16Float storage, history previous
   traced reflection rays texture 48x48 Rgba32Float storage, transient
   traced reflection light texture 48x48 Rgba16Float storage, transient
-  reflection screen misses buffer 36880 bytes Storage | Indirect, transient
+  reflection screen misses buffer 9232 bytes Storage | Indirect, transient
   half-resolution signal guide texture 48x48 Rgba32Float storage, transient
   traced reflection resolve texture 48x48 Rgba16Float storage, transient
   traced reflection hit distance texture 48x48 R32Float storage, transient

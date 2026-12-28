@@ -1,6 +1,6 @@
 # graph/quality.high.meshshaders
 graph: 62 resources, 44 passes (44 live, 0 dropped)
-  transient: 20 resources, 20 placed, 1173248 bytes alone, peak 658432, taken 708352
+  transient: 20 resources, 20 placed, 1145600 bytes alone, peak 658432, taken 708352
 passes
   pass 0 "probe compute handoff" Barriers, queue Graphics, signals
     uses probe constants:ImportState, probe rays:ImportState, probe schedule:ImportState, probe irradiance:ImportState, probe distances:ImportState, probe data:ImportState, probe hits:ImportState, top level:ImportState

@@ -1,6 +1,6 @@
 # graph/effect.tracedreflections
 graph: 27 resources, 18 passes (18 live, 0 dropped)
-  transient: 13 resources, 13 placed, 343296 bytes alone, peak 240640, taken 257280
+  transient: 13 resources, 13 placed, 331008 bytes alone, peak 240640, taken 244992
 resources
   scene color target 64x64 Rgba16Float s1 sampled, transient
   display target 64x64 Rgba8 s1, imported
@@ -20,7 +20,7 @@ resources
   ambient occlusion history length#2 texture 64x64 Rg32Float storage, history previous
   traced reflection rays texture 32x32 Rgba32Float storage, transient
   traced reflection light texture 32x32 Rgba16Float storage, transient
-  reflection screen misses buffer 16400 bytes Storage | Indirect, transient
+  reflection screen misses buffer 4112 bytes Storage | Indirect, transient
   half-resolution signal guide texture 32x32 Rgba32Float storage, transient
   traced reflection resolve texture 32x32 Rgba16Float storage, transient
   traced reflection hit distance texture 32x32 R32Float storage, transient

@@ -16,7 +16,7 @@ func assumeWrongNullPointer(value: maybe any)
 
 #[Swag.DynCast]
 struct CheckedDynamicBase { value: s32 }
-struct CheckedDynamicChild { using base: CheckedDynamicBase; extra: s32 }
+struct CheckedDynamicChild { using base: CheckedDynamicBase, extra: s32 }
 
 #[Swag.Safety(.Assume, true)]
 func assumeDynamicChild(value: *CheckedDynamicBase)

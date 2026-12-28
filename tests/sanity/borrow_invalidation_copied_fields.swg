@@ -4,7 +4,7 @@ using Swag
 // Field-only writes preserve borrowed slots, while relocating entries invalidates them.
 // Opaque accessors must preserve that distinction.
 
-struct BorrowFieldEntry { value: maybe *s32; marker: s32 }
+struct BorrowFieldEntry { value: maybe *s32, marker: s32 }
 struct BorrowFieldCache
 {
     data:     maybe [*] BorrowFieldEntry

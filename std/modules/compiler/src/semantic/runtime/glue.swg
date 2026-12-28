@@ -177,7 +177,7 @@ const LinkText = """
     }
 
     struct __SharedVariable { key, address: u64 }
-    struct __SharedSlot { key: u64; place: *u64; offset: u64 }
+    struct __SharedSlot { key: u64, place: *u64, offset: u64 }
 
     // Writes the addresses of the variables that the programs before this one own, then adds it to the chain.
     #[Swag.NoInline]

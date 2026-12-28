@@ -9,8 +9,8 @@ impl Items
     mtd opIndexPtr(index: u64)->*T => .buffer + index
 }
 struct Child { value: u64 }
-struct Cell { value: u64; child: Child; hook: maybe func||()->u64 }
-struct Owner { cells: Items!{*Cell}; value: u64 = 42 }
+struct Cell { value: u64, child: Child, hook: maybe func||()->u64 }
+struct Owner { cells: Items!{*Cell}, value: u64 = 42 }
 func setup(owner: *Owner)
 {
     for slot in 3

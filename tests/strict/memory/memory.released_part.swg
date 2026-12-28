@@ -116,11 +116,11 @@ func deletesWhole()
 
 interface IText
 {
-    mtd const size()->u64;
+    mtd const size()->u64,
 
     mtd release()
         where ends me
-        where drops IText;
+        where drops IText,
 }
 
 struct Leaf

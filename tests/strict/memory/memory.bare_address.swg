@@ -12,7 +12,7 @@ struct Item
 
 interface IText
 {
-    mtd const size()->u64;
+    mtd const size()->u64,
 }
 
 impl IText for Item

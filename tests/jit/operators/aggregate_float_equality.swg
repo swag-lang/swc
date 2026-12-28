@@ -1,6 +1,6 @@
 #global private
 
-struct FloatPair { x: f32; y: f32 }
+struct FloatPair { x: f32, y: f32 }
 
 #[Swag.NoInline]
 func loadPair(value: *const FloatPair)->FloatPair => deref value

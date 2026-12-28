@@ -45,7 +45,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     var theme = Package.OfficeTheme.defaults()
     theme.colors[4] = "216A56"
     let colors = expect Xlsx.CellColors.parse("<styleSheet><colors><indexedColors><rgbColor rgb='FF123456'/></indexedColors></colors></styleSheet>", ref theme)
-    struct Case {source: string; color: u32}
+    struct Case {source: string, color: u32}
     for test in [Case{"<color theme='0'/>", 0xFFFFFFFF}, Case{"<color theme='1'/>", 0xFF000000},
                  Case{"<color theme='4'/>", 0xFF216A56}, Case{"<color indexed='0'/>", 0xFF123456},
                  Case{"<color indexed='2'/>", 0xFFFF0000}, Case{"<color rgb='FF000000' tint='0.5'/>", 0xFF808080}]
@@ -89,7 +89,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
     let sheet  = unwrap grid.sheet
-    struct Case {address: Xlsx.Address; mono: bool; style: Pixel.FontFamilyStyle}
+    struct Case {address: Xlsx.Address, mono: bool, style: Pixel.FontFamilyStyle}
     let cases = [Case{{0, 0}, false, .Regular},
                  Case{{4, 4}, true, .Bold},
                  Case{{4, 5}, false, .Italic},

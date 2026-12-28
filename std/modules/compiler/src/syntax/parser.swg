@@ -350,6 +350,9 @@ private impl SyntaxParser
         case .ParserErrCaseBrace:
             .diagnostics.edit(length, ": scope")
 
+        case .ParserErrMemberSemicolon:
+            .diagnostics.edit(length, ",")
+
         case .ParserErrSliceSpelling where .kind == .SymRightBracket:
             .diagnostics.edit(length, " until ")
 
@@ -781,14 +784,14 @@ private impl SyntaxParser
             .expectEndStatement()
             return true
 
-        case .Enumeration:
-            if .accept(.SymComma) or .atListEnd(close, section) or .startsLine()
+        case .Enumeration, .Aggregate, .Interface:
+            if .kind == .SymSemiColon
             {
+                .error(.ParserErrMemberSemicolon, .consume())
                 return true
             }
 
-        case .Aggregate, .Interface:
-            if .accept(.SymComma) or .accept(.SymSemiColon) or .atListEnd(close, section) or .startsLine()
+            if .accept(.SymComma) or .atListEnd(close, section) or .startsLine()
             {
                 return true
             }
@@ -1691,7 +1694,7 @@ private impl SyntaxParser
             return .add(.IndexExpr, first, value, range)
         }
 
-        if .kind != .SymComma
+        if not .accept(.SymComma) or .kind == .SymRightBracket
         {
             discard .expectClosing(.SymRightBracket, open)
             return .add(.IndexExpr, first, value, low)
@@ -1699,7 +1702,7 @@ private impl SyntaxParser
 
         let mark = .scratch.count
         .pushNode(low)
-        while .accept(.SymComma)
+        for
         {
             let index = .parseExpression()
             if index == 0
@@ -1709,6 +1712,10 @@ private impl SyntaxParser
             }
 
             .pushNode(index)
+            if not .accept(.SymComma) or .kind == .SymRightBracket
+            {
+                break
+            }
         }
 
         discard .expectClosing(.SymRightBracket, open)
@@ -1908,6 +1915,7 @@ private impl SyntaxParser
 
         discard .expectToken(.SymComma, .ParserErrExpectedTokenBefore)
         let value = .parseExpression()
+        discard .accept(.SymComma)
         discard .expectClosing(.SymRightParen, open)
         return .add(.CastExpr, token, target, value, NodeFlag.CastExplicit, modifiers)
     }
@@ -4009,7 +4017,7 @@ private impl SyntaxParser
             let token = .consume()
             let mark  = .scratch.count
             .pushNode(.parseExpression())
-            while .accept(.SymComma)
+            while .accept(.SymComma) and .kind != .SymColon
             {
                 .pushNode(.parseExpression())
             }
@@ -4235,103 +4243,66 @@ private impl SyntaxParser
             flags |= NodeFlag.VarUsing
         }
 
-        // `a, b: T = v, c: U` holds two groups of names.
-        let mark = .scratch.count
+        let names = .scratch.count
         for
         {
-            let names = .scratch.count
-            for
+            let named = .kind.isCompilerUniq() or (isParam and .kind == .KwdUnnamed)
+            let name  = named ? .consume() : .expectToken(.Identifier, .ParserErrExpectedTokenFamBefore)
+            if name == NoToken
             {
-                let named = .kind.isCompilerUniq() or (isParam and .kind == .KwdUnnamed)
-                let name  = named ? .consume() : .expectToken(.Identifier, .ParserErrExpectedTokenFamBefore)
-                if name == NoToken
-                {
-                    discard .skipTo(false, .SymComma, .SymColon, .SymEqual)
-                }
-
-                .scratch.add(name)
-                if not .accept(.SymComma)
-                {
-                    break
-                }
+                discard .skipTo(false, .SymComma, .SymColon, .SymEqual)
             }
 
-            if .kind != .SymColon and .kind != .SymEqual
-            {
-                .error(.ParserErrEmptyVarDecl, .index - 1)
-            }
-
-            var type, value: NodeId
-            var copies = 0_u8
-            if .accept(.SymColon)
-            {
-                let seen = .forwardSeen
-                type = .parseWrittenType()
-                if .forwardSeen and not seen and not .forwardMove
-                {
-                    copies = NodeFlag.VarForwardCopy
-                }
-            }
-
-            let count  = .scratch.count - names
-            let assign = .acceptToken(.SymEqual)
-            if assign != NoToken
-            {
-                if isParam and count > 1
-                {
-                    .error(.ParserErrGroupedParameterDefault, assign)
-                }
-
-                value = .parseInitializer(assign)
-            }
-
-            var node: NodeId
-            if count == 1
-            {
-                let name = .scratch[names]
-                .scratch.resize(names)
-                node = .tree.addWide(.SingleVarDecl, token, flags | copies, modifiers, name, type, value)
-            }
-            else
-            {
-                node = .tree.addWide(.MultiVarDecl, token, flags | copies, modifiers, .takeList(names), type, value)
-            }
-
-            .scratch.add(node)
-
-            if .kind != .SymComma
+            .scratch.add(name)
+            if not .accept(.SymComma)
             {
                 break
             }
-
-            // Leave the comma to the enclosing list when it does not continue this declaration.
-            let next = .next()
-            if not isParam and .list.kind != .Aggregate and value != 0 and next.isLiteral()
-            {
-                .error(.ParserErrMultipleInitializers, .index)
-                while .accept(.SymComma)
-                {
-                    discard .parseExpression()
-                }
-
-                break
-            }
-
-            if (isParam and (next == .SymAttrStart or next == .SymRightParen)) or
-               (.list.kind == .Aggregate and next != .Identifier and not next.isCompilerUniq())
-            {
-                break
-            }
-
-            discard .consume()
         }
 
-        if .scratch.count == mark + 1
+        if .kind != .SymColon and .kind != .SymEqual
         {
-            return .scratch.popBack()
+            .error(.ParserErrEmptyVarDecl, .index - 1)
         }
 
-        return .add(.VarDeclList, .index, .takeList(mark))
+        var type, value: NodeId
+        if .accept(.SymColon)
+        {
+            let seen = .forwardSeen
+            type = .parseWrittenType()
+            if .forwardSeen and not seen and not .forwardMove
+            {
+                flags |= NodeFlag.VarForwardCopy
+            }
+        }
+
+        let count = .scratch.count - names
+        let assign = .acceptToken(.SymEqual)
+        if assign != NoToken
+        {
+            if isParam and count > 1
+            {
+                .error(.ParserErrGroupedParameterDefault, assign)
+            }
+
+            value = .parseInitializer(assign)
+        }
+
+        if not isParam and .list.kind != .Aggregate and value != 0 and .kind == .SymComma and .next().isLiteral()
+        {
+            .error(.ParserErrMultipleInitializers, .index)
+            while .accept(.SymComma)
+            {
+                discard .parseExpression()
+            }
+        }
+
+        if count == 1
+        {
+            return .tree.addWide(.SingleVarDecl, token, flags, modifiers, .scratch.popBack(), type, value)
+        }
+
+        return .tree.addWide(.MultiVarDecl, token, flags, modifiers, .takeList(names), type, value)
     }
 
     // Reads `let (a, b) = value` and `let {field: name} = value`.
@@ -4982,7 +4953,7 @@ private impl SyntaxParser
             named = false
         }
 
-        while named and .accept(.SymComma)
+        while named and .accept(.SymComma) and .kind != .KwdIn
         {
             elements = true
             if .accept(.KwdUnnamed)
@@ -5174,7 +5145,7 @@ private impl SyntaxParser
                 }
 
                 .pushNode(value)
-                while .accept(.SymComma)
+                while .accept(.SymComma) and .kind != .SymColon and .kind != .KwdWhere
                 {
                     .pushNode(.parseRange())
                 }
@@ -5518,7 +5489,7 @@ private impl SyntaxParser
         if not isDefault
         {
             .pushNode(.parseCompilerExpression())
-            while .accept(.SymComma)
+            while .accept(.SymComma) and .kind != .SymColon
             {
                 .pushNode(.parseCompilerExpression())
             }
@@ -5614,7 +5585,7 @@ private impl SyntaxParser
         discard .expectToken(.SymLeftParen, .ParserErrExpectedTokenBefore)
         let module = .expectToken(.StringLine, .ParserErrExpectedTokenBefore)
         var location, link, version = NoToken
-        while .accept(.SymComma)
+        while .accept(.SymComma) and .kind != .SymRightParen
         {
             // These are words here only.
             let word = .textOf(.index)
@@ -5647,7 +5618,7 @@ private impl SyntaxParser
         discard .expectToken(.SymLeftParen, .ParserErrExpectedTokenBefore)
         let code = .parseExpression()
         var words, statements, names, values: Array!{u32}
-        while .accept(.SymComma)
+        while .accept(.SymComma) and .kind != .SymRightParen
         {
             if .kind == .KwdBreak or .kind == .KwdContinue
             {

@@ -98,6 +98,9 @@ private func errors(text: string)->String
     // A call, an index and a member read apply to what is glued before them.
     Swag.require(expression("a.b(1)[2]") == "(IndexExpr (CallExpr (MemberAccessExpr a b) 1) 2)")
     Swag.require(expression("a[1, 2]") == "(IndexListExpr a 1 2)")
+    Swag.require(expression("a[1,]") == expression("a[1]"))
+    Swag.require(expression("a[1, 2,]") == expression("a[1, 2]"))
+    Swag.require(expression("cast(s32, a,)") == expression("cast(s32, a)"))
     Swag.require(expression("a?.b.c") == "(OptionalChainExpr (MemberAccessExpr (MemberAccessExpr a b) c))")
     Swag.require(expression("make!{s32}(1)") == "(CallExpr (GenericArgListExpr make s32) 1)")
 }
@@ -151,7 +154,7 @@ private func errors(text: string)->String
     Swag.require(shape("func f(x, y: s32, z: s32 = 3,) {}") == shape("func f(x, y: s32, z: s32 = 3) {}"))
     Swag.require(shape("var a: [2,] s32") == shape("var a: [2] s32"))
     Swag.require(shape("var a: [2, 3,] s32") == shape("var a: [2, 3] s32"))
-    Swag.require(shape("interface I { mtd a(), mtd b(), }") == shape("interface I { mtd a(); mtd b(); }"))
+    Swag.require(shape("interface I { mtd a(), mtd b(), }") == shape("interface I { mtd a()\n mtd b() }"))
 
     const WithCommas = "struct S { x: s32, const K = 1, using base: Base, public y: s32, #[Example] z: u8, }"
     const WithLines  = "struct S { x: s32\nconst K = 1\nusing base: Base\npublic y: s32\n#[Example] z: u8 }"

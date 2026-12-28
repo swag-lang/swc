@@ -39,3 +39,17 @@ private func versionFromMetadata(metadata: *const Linux.Structs.statx)->Version 
             modified: [metadata.stx_mtime.tv_sec, cast(s64, metadata.stx_mtime.tv_nsec)],
             changed: [metadata.stx_ctime.tv_sec, cast(s64, metadata.stx_ctime.tv_nsec)]}
 }
+
+public impl Version
+{
+    // Returns the observed last write time in UTC, or the default date when unavailable.
+    mtd const lastWriteTime()->Time.DateTime
+    {
+        if .host != .Linux
+        {
+            return {}
+        }
+
+        return Time.dateTimeFromUnix(.modified[0], cast(u32, .modified[1]))
+    }
+}

@@ -109,3 +109,69 @@ func lookupOf(loader: *Streaming.Loader, files: *Streaming.FileSource, cache: *C
     loader.pump(ref delivered)
     Swag.require(runs.load() == 1 and not cache.lookup(Upper, other).isHit())
 }
+
+// The source digest belongs to the file bytes read, even when a previous lookup kept its path open.
+#test
+{
+    for backend in fileSourceBackends()
+    {
+        let path = patternFile(7, 8192)
+        let replacement = patternFile(13, 8192)
+        defer catch File.delete(path.toString())
+        defer catch File.delete(replacement.toString())
+        var cache: Cook.Cache
+        cache.open({racyWindow: 0})
+        var verify: Cook.Cache
+        verify.open({verifySources: true})
+        var files = Streaming.FileSource.create({backend: backend, threads: 1})
+        var loader = Streaming.Loader.create({manual: true})
+
+        let old = lookupOf(ref loader, ref files, ref cache, path.toString())
+        let ordinary = loader.request({source: ref files, resource: path.toString(), size: 8192})
+        loader.waitFor(ordinary)
+        let bytes = loader.data(ordinary)
+        Swag.require(bytes.count == 8192 and bytes[0] == patternByte(7, 0))
+        loader.release(ordinary)
+
+        expect File.move(path.toString(), replacement.toString(), true)
+        let updated = lookupOf(ref loader, ref files, ref cache, path.toString())
+        var recipe = Cook.Recipe.create(Upper)
+        recipe.addInput(path.toString())
+        let expected = expect verify.keyOf(recipe)
+        Swag.require(old.key != expected)
+        Swag.require(updated.key == expected and (expect cache.keyOf(recipe)) == expected)
+        Swag.require(cache.stats().sources.hashed == 2, "the current source version should now hit the index")
+    }
+}
+
+// The old length of a whole-file request cannot put a digest of a prefix under a larger version.
+#test
+{
+    for backend in fileSourceBackends()
+    {
+        var path = patternFile(7, 4096)
+        var replacement = patternFile(13, 8192)
+        defer catch File.delete(path.toString())
+        defer catch File.delete(replacement.toString())
+        var cache: Cook.Cache
+        cache.open({racyWindow: 0})
+        var loader = Streaming.Loader.create({manual: true})
+        var files = Streaming.FileSource.create({backend: backend, threads: 1})
+        var recipe = Cook.Recipe.create(Upper)
+        recipe.addInput(path.toString())
+        var interrupted: Streaming.Request
+        loader.batch(func|loader = ref loader, files = ref files, cache = ref cache, ref interrupted, ref recipe, ref path, ref replacement|()
+        {
+            interrupted = cache.requestLookup(loader, files, recipe, 1)
+            expect File.move(path.toString(), replacement.toString(), true)
+        })
+        loader.waitFor(interrupted)
+        Swag.require(loader.state(interrupted) == .Failed and cache.stats().sources.hashed == 0)
+        loader.release(interrupted)
+
+        let retried = lookupOf(ref loader, ref files, ref cache, path.toString())
+        var verify: Cook.Cache
+        verify.open({verifySources: true})
+        Swag.require(retried.key == expect verify.keyOf(recipe))
+    }
+}

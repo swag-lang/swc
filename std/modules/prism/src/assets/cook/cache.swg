@@ -1138,8 +1138,9 @@ impl Cache
         appendValue(ref parameters, cast(u32, recipe.inputs.count))
 
         var hashes: Array!{Streaming.Request}
-        let hashedAt = cast(u64, Time.Timestamp.utcNow().ticks)
-        let packed   = packedResource.count != 0
+        let hashedAt  = cast(u64, Time.Timestamp.utcNow().ticks)
+        let packed    = packedResource.count != 0
+        let stampFile = not fileRanges and source is Streaming.FileSource
         for input in recipe.inputs
         {
             // A pack range addresses decoded resource bytes, so it has no ordinary file stamp.
@@ -1213,7 +1214,7 @@ impl Cache
             appendValue(ref job, input.offset)
             appendValue(ref job, input.size)
             job.add(input.path.toSlice())
-            let hash = func|cache, fileRanges|(context: *Streaming.DecodeContext) fail
+            let hash = func|cache, fileRanges, stampFile|(context: *Streaming.DecodeContext) fail
             {
                 var reader = ByteReader{bytes: context.parameters}
                 let stamp  = try reader.value!{SourceStamp}()
@@ -1222,8 +1223,15 @@ impl Cache
                 input.offset = try reader.value!{u64}()
                 input.size   = try reader.value!{u64}()
                 input.path   = String.from(cast(string, context.parameters[reader.offset to]))
-                let digest = fileRanges ? try cache.sources.digestFile(input, stamp, when) :
-                                           cache.sources.digestRead(input, stamp, context.input, when)
+                let observed = stampFile ? context.fileStamp() : stamp
+                if stampFile and observed.modified and input.size == Swag.U64.Max and
+                   (input.offset > observed.size or context.input.count != observed.size - input.offset)
+                {
+                    fail Errors.InvalidFormatError{"the source size changed before its range was read"}
+                }
+
+                let digest = fileRanges ? try cache.sources.digestFile(input, when) :
+                                           cache.sources.digestRead(input, observed, context.input, when)
                 context.output.add(digest)
             }
 
@@ -1244,6 +1252,7 @@ impl Cache
                                        priority: priority,
                                        key: Hash.xxHash64(identity.toSlice()),
                                        decode: hash,
+                                       stampFile: stampFile,
                                        parameters: job.toSlice(),
                                        profileAsset: asset,
                                        profileStage: "Hash asset source",

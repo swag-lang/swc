@@ -780,6 +780,9 @@ internal impl Renderer
             .meshStreaming.clear()
         }
 
+        .imageStreaming?.localFiles.reopenAll()
+        .meshStreaming?.localFiles.reopenAll()
+        .streamScheduler?.files.reopenAll()
         if .packFiles
         {
             if let images = .imageStreaming

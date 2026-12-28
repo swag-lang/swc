@@ -275,7 +275,7 @@ struct TracedLight
     position:     Vector3
     range:        f32
     direction:    Vector3
-    kind:         u32
+    kind:         u32     // Light kind in the low bits and its baked shadow key above it.
     radiance:     Vector3
     area:         f32
     spotScale:    f32
@@ -301,7 +301,7 @@ impl TracedLight
         }
 
         let intensity = area > 0 ? light.radiance * area : light.radiance
-        return {light.position, light.range, light.direction, cast(u32, light.kind) | (light.bakedShadowKey << 8),
+        return {light.position, light.range, light.direction, cast(u32, light.kind) | (light.bakedShadowKey << Shading.LampKindBits),
                 intensity, area, light.spotScale, light.spotOffset, light.indirectScale - 1, light.twoSided ? 1 : 0}
     }
 }

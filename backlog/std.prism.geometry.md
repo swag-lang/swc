@@ -1178,8 +1178,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: place stones and grass roots on a flat painted cell with unit material height.
   Measure signed anchor-to-raster height through patch entry, reversal, eviction and a grid
   rebase. Compare sampling the final blended height with attenuating relief around anchors.
-- Evidence: scatterSurface and hasCoverage use cooked heights and transition errors.
-  A fully refined flight patch can add 14 cm even with zero cooked error.
+- Evidence: a fully refined flight patch can add 14 cm even with zero cooked error.
+  A flat painted receiver with unit material height now verifies the signed difference
+  from its cooked anchor through a blend reversal, patch removal and a grid rebase.
+  Finite `hasCoverage` tolerances include the maximum relief of the published patch.
+  Positional correction for meshes and impostors still needs a measured policy.
 - Done when: record and enforce vertical tolerances per object size throughout the route.
   Verify meshes and impostors at cell edges, no position jump on handoff, and unchanged
   placements without compute. Measure update cost for dense cells.

@@ -7,10 +7,10 @@ public impl Image
     // Converts an image to grayscale with the requested placement and returns the processor used.
     //
     // Cpu and Auto use the eager operation. Gpu supports straight RGB8, BGR8, RGBA8 and BGRA8
-    // with the native byte weights and rounding. Nonzero blends on straight RGB16 and RGBA16
-    // use native luminance and sample rounding and require strict float32 controls. Straight Gray
-    // and GrayAlpha at 8 or 16 bits keep their samples without a dispatch. Alpha and metadata
-    // are preserved.
+    // with the native byte weights and rounding. Nonzero blends on premultiplied RGBA8 and BGRA8
+    // and straight RGB16 and RGBA16 match the native sample codes and require strict float32
+    // controls. Straight Gray and GrayAlpha at 8 or 16 bits keep their samples without a dispatch.
+    // Alpha and metadata are preserved.
     // Gpu requires a hardware compute device. Failure leaves the image unchanged.
     mtd grayscale(factor: f32, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -119,12 +119,13 @@ internal impl Image
     private mtd const checkGrayscaleCompute(factor: f32) fail
     {
         let format = .pixelFormat
-        if .alphaMode != .Straight or not format.isNormalizedInteger()
+        let premultiplied = .alphaMode == .Premultiplied and .hasFastByteAdjustment()
+        if not format.isNormalizedInteger() or (.alphaMode != .Straight and not premultiplied)
         {
-            fail ImageProcessingError{"GPU grayscale requires straight packed integer pixels"}
+            fail ImageProcessingError{"GPU grayscale requires straight packed integer pixels or premultiplied RGBA8 or BGRA8"}
         }
 
-        if (format.isGrayscale() or format.bitDepth() == 16) and not Math.isFinite(Math.saturate(factor))
+        if (premultiplied or format.isGrayscale() or format.bitDepth() == 16) and not Math.isFinite(Math.saturate(factor))
         {
             fail ImageProcessingError{"GPU grayscale requires a finite clamped blend factor"}
         }
@@ -153,6 +154,12 @@ internal impl Image
         let amount = Math.saturate(factor)
         if amount == 0 or .pixelFormat.isGrayscale()
         {
+            return
+        }
+
+        if .alphaMode == .Premultiplied
+        {
+            try .grayscalePremultipliedGpu(device, amount)
             return
         }
 

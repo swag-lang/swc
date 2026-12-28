@@ -724,7 +724,7 @@ internal impl Renderer
         .wetnessLayout.clear()
         .wetnessScratch.clear()
         .wetnessReceivers = false
-        .streamTrim       = false
+        .streamTrim       = .None
         .thinShadows      = false
         .marks.clear(.device)
         .cullPrimitives.clear()

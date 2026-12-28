@@ -259,6 +259,7 @@ struct MeshPlanner
     input:         u64
     inputRevision: u64
     output:        u64
+    budget:        u64
     clusterBudget: u64
 
     nextDelivery: u64
@@ -324,6 +325,7 @@ impl MeshPlanner
         let shadowError = streaming.shadowError
         let wholeBytes  = streaming.wholeBytes
         .running = true
+        .budget  = budget
         let scheduler = unwrap .scheduler
         scheduler.submit(ref .work, func|planner, scheduler, budget, wholeBytes, levelError, shadowError|()
         {
@@ -352,7 +354,7 @@ impl MeshPlanner
 
 impl Renderer
 {
-    mtd prepareMeshPlan(streaming: *MeshStreaming, planner: *MeshPlanner, budget: u64)
+    mtd prepareMeshPlan(streaming: *MeshStreaming, planner: *MeshPlanner, budget: u64)->bool
     {
         // A clock that never starts keeps every time limit below open.
         var clock: Time.Stopwatch
@@ -361,8 +363,15 @@ impl Renderer
             clock.start()
         }
 
+        var published = false
         if planner.running and not planner.work.isPending()
         {
+            // Moving into or out of a trim invalidates the plan with the old policy.
+            if (planner.budget == 0) != (budget == 0)
+            {
+                planner.clearPlan()
+            }
+
             let end = Math.min(planner.entries.count, planner.output + 128)
             while planner.output < end and clock.elapsedMicroseconds() < 700
             {
@@ -385,8 +394,9 @@ impl Renderer
                 .dropMeshLevelsOf(streaming, mesh)
             }
 
-            if planner.output == planner.entries.count
+            if planner.running and planner.output == planner.entries.count
             {
+                published = true
                 streaming.clusterBudget = planner.clusterBudget
                 planner.clearPlan()
             }
@@ -453,5 +463,7 @@ impl Renderer
         {
             planner.capture(streaming, budget, clock)
         }
+
+        return published or streaming.active.items.isEmpty()
     }
 }

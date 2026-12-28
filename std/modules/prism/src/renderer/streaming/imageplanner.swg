@@ -263,7 +263,8 @@ impl Renderer
     // A plan built under looser limits than the current ones is dropped: a smaller upload budget,
     // or prefetch where only measured demand now counts. A stricter plan still applies, so a
     // renderer that alternates between the two policies keeps loading.
-    mtd takeImagePlan(images: *ImageStreaming, planner: *ImagePlanner, budget, uploadBudget: u64, viewDemandOnly: bool) fail
+    #[Swag.Discardable]
+    mtd takeImagePlan(images: *ImageStreaming, planner: *ImagePlanner, budget, uploadBudget: u64, viewDemandOnly: bool)->bool fail
     {
         images.updates      = 0
         images.updateMicros = 0
@@ -278,7 +279,7 @@ impl Renderer
             planner.uploads.clear()
             planner.baseReady   = false
             images.dropsPending = false
-            return
+            return false
         }
 
         images.requestsMade  = 0
@@ -302,5 +303,6 @@ impl Renderer
         })
 
         images.dropsPending = try .publishImageDrops(images, planner.drops.toSlice())
+        return not images.dropsPending
     }
 }

@@ -1962,6 +1962,116 @@ internal func __parallelTryAutoTransform(kernel: *const ShaderCode, values: [..]
     return true
 }
 
+private alias ParallelAutoFloatTransformProvider = func(*const ShaderCode, [..] f32, [..] const f32, [..] const f32, u32, f32) fail
+private var g_ParallelAutoFloatTransformProvider: maybe ParallelAutoFloatTransformProvider
+private var g_ParallelAutoFloatTransformStatus: maybe ParallelAutoTransformStatus
+
+// The provider publishes only complete results. An empty right slice denotes a unary map.
+#[Swag.NoDoc]
+public func registerParallelAutoFloatTransformProvider(provider: ParallelAutoFloatTransformProvider, status: ParallelAutoTransformStatus)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelAutoFloatTransformProvider = provider
+    g_ParallelAutoFloatTransformStatus = status
+}
+
+#[Swag.NoDoc]
+internal func __parallelTryAutoFloatTransform(kernel: *const ShaderCode, values: [..] f32, source: [..] const f32,
+                                             begin, end: u64, inclusive: bool, scalar: f32)->bool
+{
+    let empty = source[until 0]
+    return tryAutoFloatMap(kernel, values, source, empty, begin, end, inclusive, scalar, false)
+}
+
+#[Swag.NoDoc]
+internal func __parallelTryAutoFloatBinaryTransform(kernel: *const ShaderCode, values: [..] f32, left, right: [..] const f32,
+                                                   begin, end: u64, inclusive: bool)->bool
+{
+    return tryAutoFloatMap(kernel, values, left, right, begin, end, inclusive, 0, true)
+}
+
+private func tryAutoFloatMap(kernel: *const ShaderCode, values: [..] f32, source, other: [..] const f32,
+                            begin, end: u64, inclusive: bool, scalar: f32, binary: bool)->bool
+{
+    let trace = beginParallelPlacementTrace(kernel)
+    const Enabled = cast(u32, ParallelProfileMode.Generated)
+    if g_ParallelProfileMode.load() != Enabled
+    {
+        return false
+    }
+    if __isInterpreted != 0
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let limit = binary ? Swag.min(source.count, other.count) : source.count
+    var past: u64
+    catch { past = try parallelComputeEnd(Swag.min(values.count, limit), begin, end, inclusive) } as error
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+    if past == begin
+    {
+        if trace { trace.decision.reason = .SmallHostWork }
+        return true
+    }
+
+    let read = source[begin until past]
+    let write = values[begin until past]
+    catch checkParallelTransform(read, write) as error
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    var right = other[until 0]
+    if binary
+    {
+        right = other[begin until past]
+        catch checkParallelTransform(right, write) as error
+        {
+            if trace { trace.decision.reason = .Unsupported }
+            return false
+        }
+    }
+
+    g_ParallelComputeLock.lock()
+    let profile = g_ParallelProfile
+    let provider = g_ParallelAutoFloatTransformProvider
+    let status = g_ParallelAutoFloatTransformStatus
+    let enabled = g_ParallelProfileMode.load() == Enabled
+    g_ParallelComputeLock.unlock()
+    if not enabled or not provider or not status
+    {
+        if trace and enabled { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let count = past - begin
+    let bytes = count * #sizeof(f32) * (binary ? 2_u64 : 1_u64)
+    // If even a warm cached pipeline cannot win, skip the provider entirely.
+    let best = parallelHardwareDecision(ref profile, .PipelineReady, count, bytes)
+    if best.placement != .Gpu
+    {
+        return recordAutoDecision(trace, best)
+    }
+    let decision = parallelHardwareDecision(ref profile, status(kernel), count, bytes)
+    if not recordAutoDecision(trace, decision)
+    {
+        return false
+    }
+
+    catch provider(kernel, write, read, right, cast(u32, begin), scalar) as error
+    {
+        recordParallelFailure(trace, error)
+        return false
+    }
+    return true
+}
+
 private func dispatchBinaryTransform!{T, F}(kernel: *const ShaderCode, values: [..] T, left, right: [..] const T,
                                            begin, end: u64, inclusive: bool, slot: *F) fail
 {

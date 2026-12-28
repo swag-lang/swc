@@ -259,15 +259,22 @@ func parallelBinaryTransformOn!{T}(device: IDevice, kernel: *const Swag.Shader.C
                                    left, right: [..] const T, first: u32) fail
     where waits
 {
+    var compute: ComputeContext
+    try compute.open(device)
+    defer compute.close()
+    try parallelBinaryTransformWithContext(ref compute, kernel, values, left, right, first)
+}
+
+func parallelBinaryTransformWithContext!{T}(compute: *ComputeContext, kernel: *const Swag.Shader.Code, values: [..] T,
+                                            left, right: [..] const T, first: u32) fail
+    where waits
+{
     let count = cast(u32, values.count)
     let bind = func|count, first|(left, right: Canvas.ConstElements!{T}, target: Canvas.Elements!{T})->ParallelBinaryTransformPush!{T}
     {
         return {target, count, first, left, right}
     }
 
-    var compute: ComputeContext
-    try compute.open(device)
-    defer compute.close()
     try compute.dispatchTransform(kernel, left, right, values, bind, count)
 }
 
@@ -630,6 +637,7 @@ func parallelSumHardware(source: [..] const u32)->u64 fail
     Swag.registerParallelBinaryGridTransformProvider(ref parallelBinaryGridTransformHardware)
     Swag.registerParallelFloatBinaryGridTransformProvider(ref parallelFloatBinaryGridTransformHardware)
     Swag.registerParallelFloatGridTransformProvider(ref parallelFloatGridTransformHardware)
+    Swag.registerParallelAutoFloatTransformProvider(ref parallelAutoFloatTransform, ref parallelAutoTransformState)
     Swag.registerParallelAutoGridProvider(ref parallelAutoGridTransform, ref parallelAutoTransformState)
     Swag.registerParallelAutoBinaryGridProvider(ref parallelAutoBinaryGrid, ref parallelAutoTransformState)
     Swag.registerParallelSumProvider(ref parallelSumHardware)

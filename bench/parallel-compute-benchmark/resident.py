@@ -14,6 +14,7 @@ import tempfile
 
 BENCH = Path(__file__).resolve().parent
 REPO = BENCH.parents[1]
+CPU_BACKENDS = {"cpu": "pool", "serial": "serial"}
 EXECUTABLE = "resident.exe" if os.name == "nt" else "resident"
 DEFAULT_COMPILER = REPO / "tools/compiler/swc/.output/release" / ("swc.exe" if os.name == "nt" else "swc")
 
@@ -21,7 +22,7 @@ DEFAULT_COMPILER = REPO / "tools/compiler/swc/.output/release" / ("swc.exe" if o
 def options():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compiler", default=os.environ.get("SWC_COMPILER", str(DEFAULT_COMPILER)))
-    parser.add_argument("--backend", choices=("gpu", "vulkan", "softgpu", "cpu"), default="gpu")
+    parser.add_argument("--backend", choices=("gpu", "vulkan", "softgpu", *CPU_BACKENDS), default="gpu")
     parser.add_argument("--adapter", action="append", help="Vulkan adapter substring. May be repeated.")
     parser.add_argument("--path", choices=("resident", "sync"), action="append", help="Defaults to both paths on a compute device.")
     parser.add_argument("--elements", type=int, default=8193)
@@ -32,8 +33,8 @@ def options():
     args = parser.parse_args()
     if not (1 <= args.elements <= 1048576 and 1 <= args.passes <= 64 and 1 <= args.cold_runs <= 100):
         parser.error("Use 1 to 1048576 elements, 1 to 64 passes, and 1 to 100 cold runs.")
-    if args.backend == "cpu" and args.path:
-        parser.error("The CPU baseline uses the native pool.")
+    if args.backend in CPU_BACKENDS and args.path:
+        parser.error("Device paths require a compute device.")
     if args.backend not in ("gpu", "vulkan") and (args.adapter or args.validate):
         parser.error("Adapter selection and Vulkan validation require gpu or vulkan.")
     return args
@@ -68,7 +69,7 @@ def invoke(binary, args, adapter, path, *, validation=False):
         disabled = env.get("VK_LOADER_LAYERS_DISABLE")
         env["VK_LOADER_LAYERS_DISABLE"] = ",".join(filter(None, (disabled, "VK_LAYER_KHRONOS_validation")))
         argv.append("samples")
-        if args.backend != "cpu" and not args.no_queue_timing:
+        if args.backend not in CPU_BACKENDS and not args.no_queue_timing:
             argv.append("timing")
     run = subprocess.run(argv, cwd=REPO, env=env, text=True, capture_output=True)
     if run.returncode:
@@ -87,7 +88,7 @@ def run_sample(binary, args, adapter, path):
     if args.backend == "gpu" and host["actual"] != "vulkan-hardware":
         raise ValueError(f"strict GPU returned {host['actual']}")
 
-    trace_prefix = "source_upload_bytes=" if args.backend == "cpu" else "device="
+    trace_prefix = "source_upload_bytes=" if args.backend in CPU_BACKENDS else "device="
     trace = fields(next(line for line in lines if line.startswith(trace_prefix)))
     caps = next((fields(line) for line in lines if line.startswith("device_caps ")), {})
     driver = next((fields(line) for line in lines if line.startswith("peak_driver_bytes=")), {})
@@ -125,7 +126,7 @@ def summarize(runs):
 def main():
     args = options()
     adapters = args.adapter or [os.environ.get("SWAG_VULKAN_ADAPTER") if args.backend in ("gpu", "vulkan") else None]
-    paths = ["pool"] if args.backend == "cpu" else args.path or ["resident", "sync"]
+    paths = [CPU_BACKENDS[args.backend]] if args.backend in CPU_BACKENDS else args.path or ["resident", "sync"]
     reports = []
     with tempfile.TemporaryDirectory(prefix="swag-resident-") as directory:
         output = Path(directory)

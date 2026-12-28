@@ -67,7 +67,7 @@ swc run -f bench/parallel-compute-benchmark/resident.swgs -e native -bc release 
 ```
 
 The CPU command uses the native pool with explicit CPU placement and works without Vulkan
-or a display. The strict GPU command requires an integrated or discrete Vulkan adapter.
+or a display. Use `serial` in place of `cpu` to measure the same stencil in a serial loop. The strict GPU command requires an integrated or discrete Vulkan adapter.
 Set `SWAG_VULKAN_ADAPTER` to choose it. For shader parity through the emulator, select
 `softgpu` with a small count. To admit a software Vulkan implementation, select `vulkan`
 and point the loader to its ICD manifest. The reported adapter class and identity distinguish
@@ -112,8 +112,8 @@ during setup, keeps intermediate buffers on the device, and waits for one final 
 `sync` uses a cached `ComputeContext` pipeline and uploads, copies and waits on every
 pass. Both verify every output word. The default strict backend requires a physical
 integrated or discrete adapter. Select `--backend cpu` for the native pool,
-`--backend softgpu` for the simulator, or `--backend vulkan` to admit a software Vulkan
-ICD. Use `--path resident` or `--path sync` to select one device path.
+`--backend serial` for a serial loop, `--backend softgpu` for the simulator, or
+`--backend vulkan` to admit a software Vulkan ICD. Use `--path resident` or `--path sync` to select one device path.
 
 Each output line is a JSON record. Host cold timings include device open, setup and
 the first completed stencil. Each process contributes twenty warm measurements to
@@ -136,6 +136,24 @@ and give the benchmark error for failed or refused runs.
 For a separate validated device check without the sampler, set
 `SWAG_GPU_VALIDATION=1` and append `--run-arg check` to the existing device command.
 Append `--run-arg sync` for the synchronous path.
+
+
+### Linux Cloud reference
+
+Twenty fresh processes per path ran 8,193 elements and eight passes on Linux 6.18.64,
+with five Intel Xeon Platinum 8573C vCPUs. The Vulkan device reported `llvmpipe`
+with LLVM 19.1.7. Each process contributed 20 warm samples. Host times to usable
+output are in microseconds.
+
+| Path | Cold p50 / p95 | Warm p50 / p95 | Source upload / copy bytes | Submits / waits | Peak driver bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Serial CPU | 77 / 335 | 44 / 166 | 0 / 0 | 0 / 0 | N/A |
+| Native CPU pool | 991 / 3,669 | 45 / 165 | 0 / 0 | 0 / 0 | N/A |
+| Lavapipe resident | 66,697 / 132,920 | 1,183 / 2,039 | 32,772 / 32,772 | 1 / 1 | 134,217,728 |
+| Lavapipe synchronous | 77,567 / 233,847 | 4,789 / 13,396 | 262,176 / 262,176 | 8 / 8 | 134,217,728 |
+
+Both Lavapipe paths passed a separate full-output run with the Vulkan validation layer.
+Use physical adapter measurements to calibrate GPU placement.
 
 
 ## Fluid pressure

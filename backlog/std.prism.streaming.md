@@ -1129,27 +1129,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   latency budget.
 - Related: std.prism.streaming.001, std.prism.streaming.026
 
-### std.prism.streaming.030 — Keep urgent memory trim active across busy planner passes
-
-- Tags: #bug #memory #concurrency #3d #streaming
-- Evidence: a denied visible base upload sets `streamTrim` so the
-  next image plan trims optional detail. If the image planner is
-  still busy, the next boundary can pump only meshes and clear
-  that flag without retrying the image. When the trimmed image
-  plan arrives, admission compares its zero budget with the normal
-  budget and discards the trim.
-- Next: hold the image worker across an intervening mesh-only
-  service pass after a denied tail upload. Track the trim request
-  until its drop work is applied or the denied upload is no longer
-  needed.
-  Lower the device budget while the plan is busy, issue another denial and restore
-  headroom before publication. Compare the trim generation used by both planners
-  with the latest sample so an obsolete plan cannot discard a recovered base.
-- Done when: temporary planner contention does not cancel pending
-  reclamation, and the visible tail can use the space once its
-  retirements complete.
-- Related: std.prism.streaming.003
-
 ### std.prism.streaming.032 — Recover fine classic levels after an in-memory cook loses residency
 
 - Tags: #bug #robustness #memory #rendering #3d #streaming
@@ -1263,7 +1242,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: budget changes take effect at application, retained
   pages survive an abandoned trim and already queued transfers
   preserve correct ownership until they finish.
-- Related: std.prism.streaming.030
 
 ### std.prism.streaming.047 — Read replaced source files through current file handles
 
@@ -2459,5 +2437,5 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   drawable representation during replacement. On integrated and discrete GPUs compare
   telemetry enabled and fallback modes. Separate cold runs from A/B/B/A runs with 120
   warm-up and 600 measured frames, fixed packs, trajectory, internal size and driver.
-- Related: std.prism.streaming.030, std.prism.streaming.166,
+- Related: std.prism.streaming.166,
   std.prism.streaming.173

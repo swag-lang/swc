@@ -11,7 +11,7 @@ private func verifyVulkanWideGrayscale(device: *Gpu.VulkanDevice, physical: bool
     try verifyGrayscaleIdentity(device, hardware)
     Swag.require(device.stats().pipelineBinds == binds)
     try verifyWideGrayscaleDevice(device, hardware)
-    if supportsWideGrayscale(device)
+    if supportsGrayscaleFloat32(device)
     {
         let limit = device.features().maxStorageBufferBytes
         Gpu.Diagnostics.setStorageBufferLimit(device, 64 * 1024)

@@ -48,6 +48,9 @@ Start with the [device contract](../../../std/modules/gpu/help/01-device-contrac
 against a borrowed device. The compiler checks the declared parameter type. Named synchronous
 helpers can automatically use read-only storage when a record exceeds the device's push budget.
 The helpers manage input transfer, run the shader and publish a private output after completion.
+Named `Canvas.Context.dispatch` uses the same storage variant for oversized arguments.
+Its mapped argument buffer survives until `begin` or `close` invalidates the list. The device
+keeps that buffer alive through submissions already accepted on its queue.
 [The typed example](../../../examples/scripts/gpu-compute-typed.swgs) uses SoftGpu by default
 and accepts `hardware` to require a physical adapter. The context counts recorded dispatches,
 pipeline creation and reuse, and the host bytes, submissions and waits of synchronous buffer calls.
@@ -78,7 +81,8 @@ for opt-in Auto selection. A small host job or a batch without a profile uses CP
 device variants read the same immutable input, so Auto may recover from a failed device attempt
 before returning any output. `Pixel.ImageBatchTrace` reports the reason, actual device, transfers,
 barriers, submissions and waits for completed batches. `Swag.setParallelComputeProfile` opts proven
-affine fills and bitwise pointwise maps into the same calculation. `#cpu` bypasses placement.
+affine fills, bitwise maps and strict scalar `f32` pointwise maps into the same calculation.
+`#cpu` bypasses placement.
 `Gpu.withParallelAutoCompute` lazily reuses its device and exact cached pipelines within a scope.
 `Swag.traceParallelPlacement` reports the last eligible loop's reason and any error that led to
 native execution. Without a selected provider the original loop runs on the native pool.

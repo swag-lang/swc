@@ -103,6 +103,7 @@ private struct Stages
     format:   TextureFormat
     texture:  bool
     samples:  u32 = 1
+    parameterBuffer: bool
 }
 
 private struct CachedPipeline
@@ -131,6 +132,7 @@ struct Context
     commands:           CommandList
     computeResources:   ComputeResourceTracker
     computeAccesses:    Array!{ComputeAccess}
+    parameterBuffers:   Array!{CollectiveBuffer}
     images:             Array!{PlainImage}
     buffers:            Array!{BufferStorage}
     samplers:           [3] SamplerHandle
@@ -174,6 +176,8 @@ impl Context
     {
         if let device = .device
         {
+            .commands.clear()
+            .releaseParameters(device)
             for pipeline in .pipelines
             {
                 device.destroyPipeline(pipeline.pipeline)
@@ -319,7 +323,8 @@ impl Context
     // and `toShaderRead` to leave it there for the next consumer when `finish` closes the frame.
     mtd begin(target: TargetHandle, frame: Frame, fromShaderRead = false, toShaderRead = false) fail
     {
-        let desc = try .device!.targetDesc(target)
+        let device = unwrap .device
+        let desc = try device.targetDesc(target)
         if desc.colorCount != 1
         {
             fail Errors.BadParameterError{"a canvas target needs one color image"}
@@ -343,6 +348,7 @@ impl Context
         .isOpen             = false
         .targetToShaderRead = toShaderRead
         .commands.clear()
+        .releaseParameters(device)
         .computeResources.clear()
         if fromShaderRead
         {
@@ -362,6 +368,10 @@ impl Context
     // an equal index from another device resolves to the current allocation. Keep the original
     // output alive through completion of the submitted commands. The shader must skip extra
     // invocations at the edges. A rejected call records no work.
+    //
+    // When the block exceeds the device's push limit, the canvas can use a compiler-generated
+    // shader variant that reads the arguments from mapped storage. The buffer lives with the
+    // recorded list. See [[Gpu.Canvas.Context.finish]].
     #[Swag.Macro]
     mtd dispatch!{T}(shader: #code, push: T) fail
     {
@@ -371,11 +381,11 @@ impl Context
     // Runs a named compute shader with its declared push constant type.
     //
     // The compiler checks the binding in the caller's scope. Use [[Gpu.Canvas.Context.dispatchCode]]
-    // when the application selects the shader code at run time.
+    // for separately selected shader code.
     #[Swag.Macro]
     mtd dispatch!{T}(shader: #code, push: T, width: u32, height: u32 = 1, depth: u32 = 1) fail
     {
-        try .dispatchCode(Swag.Shader.of!{T, .Compute}(shader), push, width, height, depth)
+        try .dispatchBound(Swag.Shader.of!{T, .Compute}(shader), push, [width, height, depth], allowParameters: true)
     }
 
     // Runs a compute shader once for each cell of a grid of `width` by `height` by `depth`.
@@ -384,27 +394,7 @@ impl Context
     // skips the cells outside.
     mtd dispatchCode!{T}(shader: *const Swag.ShaderCode, push: T, width: u32, height: u32 = 1, depth: u32 = 1) fail
     {
-        if width == 0 or height == 0 or depth == 0
-        {
-            return
-        }
-
-        let code   = .codeOf(shader)
-        let groups = try checkComputeDispatch(.device!.features(), code, #sizeof(T), [width, height, depth])
-        let pipeline = try .pipelineOf({compute: shader})
-        .endWindow()
-        if .resolveComputeAccesses(code, ref push)
-        {
-            .computeResources.transition(ref .commands, .computeAccesses.toSlice())
-            recordComputeDispatch(ref .commands, pipeline, push, groups)
-        }
-        else
-        {
-            .computeResources.restore(ref .commands)
-            .order(.ShaderRead, .AnyRead, .ShaderWrite)
-            recordComputeDispatch(ref .commands, pipeline, push, groups)
-            .order(.ShaderWrite, .ShaderWrite, .ShaderRead)
-        }
+        try .dispatchBound(shader, push, [width, height, depth], allowParameters: false)
     }
 
     // Draws a named fragment shader over the current target with its declared push constant type.
@@ -456,7 +446,8 @@ impl Context
 
     // Ends the frame and gives the caller its command list to submit.
     //
-    // The list remains valid until `begin` or `close`.
+    // The list and its parameters remain valid until the next `begin` or `close`. Those calls release
+    // the parameter storage. The device retires it after earlier submissions finish.
     mtd finish()->*const CommandList
     {
         .computeResources.restore(ref .commands)
@@ -566,7 +557,85 @@ private impl Context
     mtd dispatchOverOutput!{T}(shader: *const Swag.ShaderCode, push: T) fail
     {
         let grid = try .outputExtent(.codeOf(shader), ref push)
-        try .dispatchCode(shader, push, grid[0], grid[1])
+        try .dispatchBound(shader, push, [grid[0], grid[1], 1], allowParameters: true)
+    }
+
+    mtd dispatchBound!{T}(shader: *const Swag.ShaderCode, push: T, extent: [3] u32, allowParameters: bool) fail
+    {
+        if extent[0] == 0 or extent[1] == 0 or extent[2] == 0
+        {
+            return
+        }
+
+        let device = unwrap .device
+        let capabilities = device.features()
+        let logical = .codeOf(shader)
+        let code = try selectComputeCode(capabilities, logical, #sizeof(T), allowParameters)
+        let useBuffer = code != logical
+        let groups = try checkComputeDispatch(capabilities, code, useBuffer ? #sizeof(u32) : #sizeof(T), extent)
+
+        var parameters: CollectiveBuffer
+        defer #fail if parameters.descriptor.isValid() { parameters.release(device) }
+        if useBuffer
+        {
+            parameters = try .storeParameters(ref push)
+        }
+
+        let pipeline = try .pipelineOf({compute: shader, parameterBuffer: useBuffer})
+        .endWindow()
+        let tracked = .resolveComputeAccesses(logical, ref push)
+        if tracked
+        {
+            .computeResources.transition(ref .commands, .computeAccesses.toSlice())
+        }
+        else
+        {
+            .computeResources.restore(ref .commands)
+            .order(.ShaderRead, .AnyRead, .ShaderWrite)
+        }
+
+        if useBuffer
+        {
+            recordComputeDispatch(ref .commands, pipeline, parameters.descriptor.index, groups)
+            .parameterBuffers.add(parameters)
+        }
+        else
+        {
+            recordComputeDispatch(ref .commands, pipeline, push, groups)
+        }
+
+        if not tracked
+        {
+            .order(.ShaderWrite, .ShaderWrite, .ShaderRead)
+        }
+    }
+
+    // A mapped upload buffer avoids enqueueing a device copy for a recording that can be discarded.
+    mtd const storeParameters!{T}(push: *const T)->CollectiveBuffer fail
+    {
+        let device = unwrap .device
+        let words = computeParameterWords(push)
+        let bytes = Slice.asBytes(words.toSlice())
+        let buffer = try device.createBuffer({size: bytes.count, usage: .Storage, memory: .Upload}, [])
+        defer #fail device.destroyBuffer(buffer)
+        let mapped = try device.mapBuffer(buffer)
+        if mapped.count < bytes.count
+        {
+            fail Errors.InvalidFormatError{"The Canvas parameter buffer mapping is incomplete"}
+        }
+        Slice.copy(mapped[until bytes.count], bytes)
+        try device.flushBuffer(buffer, 0, bytes.count)
+        let descriptor = try device.createBufferDescriptor(buffer, 0, bytes.count)
+        return {buffer, descriptor}
+    }
+
+    mtd releaseParameters(device: IDevice)
+    {
+        for storage in .parameterBuffers
+        {
+            storage.release(device)
+        }
+        .parameterBuffers.clear()
     }
 
     mtd const outputExtent!{T}(code: *const Swag.ShaderCode, push: *const T)->[2] u32 fail
@@ -721,6 +790,7 @@ private impl Context
             if made.vertex == stages.vertex and
                made.fragment == stages.fragment and
                made.compute == stages.compute and
+               made.parameterBuffer == stages.parameterBuffer and
                made.blend == stages.blend and
                made.format == stages.format and
                made.texture == stages.texture and
@@ -749,7 +819,16 @@ private impl Context
         let device = unwrap .device
         if let compute = stages.compute
         {
-            return try device.createComputePipeline({shaders: {compute: .codeOf(compute)}})
+            let logical = .codeOf(compute)
+            if stages.parameterBuffer
+            {
+                if let lowered = logical.parameterVariant
+                {
+                    return try device.createComputePipeline({shaders: {compute: lowered}})
+                }
+                fail Errors.BadParameterError{"The Canvas shader has no equivalent storage parameter variant"}
+            }
+            return try device.createComputePipeline({shaders: {compute: logical}})
         }
 
         return try device.createPipeline({shaders: {vertex: .codeOf(unwrap stages.vertex), fragment: .codeOf(unwrap stages.fragment)},

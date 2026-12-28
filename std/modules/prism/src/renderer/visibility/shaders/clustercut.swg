@@ -1698,6 +1698,16 @@ private impl ClusterCutPush
     // reads. A bit left from an older frame only lets a cluster draw in the first phase.
     mtd const clearVisibility()
     {
+        // Emission is complete. A nonempty late list had at least one queued group,
+        // so the first invocation can size its dispatch. The reset covers an empty queue.
+        if not .isSecond() and invocationIndex() == 0
+        {
+            let count = Swag.min(.header().tested, .testCapacity)
+            let groups = (count + CutGroup - 1) / CutGroup
+            let rows = Swag.max((groups + CutRow - 1) / CutRow, 1)
+            .work().lateTests = [(groups + rows - 1) / rows, rows, 1]
+        }
+
         var view: ClusterView
         let entry = .loadOwnEntry(ref view)
         if entry == CutNone or

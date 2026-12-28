@@ -251,23 +251,26 @@ func clusterChains(branches, depth: u32)->MeshClusterDag
                                      width: 16, height: 16, sampler: sampled.index, buckets: 1}
     let camera = ClusterCutCamera{eye: eye, viewProjection: viewProjection}
 
-    for room in [Branches, Branches - 1, 0_u32]
+    const Budget = 32_u32 * 1024 * 1024 / 8
+    for room in [Branches, Branches - 1, 0_u32, Budget]
     {
         var cut: GpuClusterCut
         defer cut.release(gpu)
         var buckets: [2] ClusterCutBucket = [{draws: {capacity: Branches}}, {draws: {capacity: Branches}}]
-        expect cut.prepare(gpu, ref tables, 0, records, buckets, occlusion, camera: camera)
+        // Raise the candidate reservation without adding more views to the cut.
+        let seeding = ClusterSeeding{tests: room == Budget ? 65_536_u64 * 512 : 0}
+        expect cut.prepare(gpu, ref tables, 0, records, buckets, occlusion, seeding, camera)
         let testBase = cast(u64, cut.constants.testBase)
-        var tail: u64
-        scope
+        if room != Budget
         {
             let previousLimit = gpu.features().maxStorageBufferBytes
             Gpu.Diagnostics.setStorageBufferLimit(device, (testBase + TailWords + room * 2) * #sizeof(u32))
             defer Gpu.Diagnostics.setStorageBufferLimit(device, previousLimit)
-            tail = expect cut.reserveTail(gpu, TailWords)
+            let tail = expect cut.reserveTail(gpu, TailWords)
+            Swag.require(tail == testBase + room * 2)
         }
 
-        Swag.require(cut.constants.testCapacity == room and tail == testBase + room * 2)
+        Swag.require(cut.constants.testCapacity == room)
 
         // The previous view saw none of the clusters. Without a late test, a
         // cluster must draw early to remain visible in this frame.
@@ -275,7 +278,7 @@ func clusterChains(branches, depth: u32)->MeshClusterDag
         expect gpu.writeBuffer(cut.visibility, 0, Swag.makeSlice(cast([*] const u8, ref visibility), #sizeof(visibility)))
         cut.constants.levels = 1
         cut.constants.pyramidSize = [1, 1]
-        let bytes = cut.frames[0].used * #sizeof(u32)
+        let bytes = testBase * #sizeof(u32)
         let output = cut.output()
         let readback = expect gpu.createBuffer({size: bytes + 4, usage: .CopyDest, memory: .Readback}, [])
         defer gpu.destroyBuffer(readback)
@@ -295,8 +298,12 @@ func clusterChains(branches, depth: u32)->MeshClusterDag
         let mapped = expect gpu.mapBuffer(readback)
         let counts = cast([*] const u32, mapped.buffer)
         let drawn = counts + 1
-        Swag.require(counts[0] == Branches - room, "a cluster without late storage was not drawn early")
-        Swag.require(drawn[buckets[0].count] == Branches and drawn[buckets[1].count] == room)
+        let tested = Math.min(Branches, room)
+        let args = cut.constants.seedBase + GpuClusterCut.LateTestArgs
+        Swag.require(drawn[args] == (tested == 0 ? 0 : 1) and drawn[args + 1] == 1 and drawn[args + 2] == 1,
+                     "the late dispatch did not match the recorded tests")
+        Swag.require(counts[0] == Branches - tested, "a cluster without late storage was not drawn early")
+        Swag.require(drawn[buckets[0].count] == Branches and drawn[buckets[1].count] == tested)
         var seen = 0_u32
         for index in Branches
         {
@@ -309,12 +316,5 @@ func clusterChains(branches, depth: u32)->MeshClusterDag
         Swag.require(seen == ((1_u32 << Branches) - 1) << (Branches + 1), "the cut selected other clusters")
     }
 
-    // Large candidate counts still reserve only the late-test byte budget.
-    var bounded: GpuClusterCut
-    defer bounded.release(gpu)
-    var buckets: [2] ClusterCutBucket = [{draws: {capacity: Branches}}, {draws: {capacity: Branches}}]
-    let seeding = ClusterSeeding{tests: 65_536_u64 * 512}
-    expect bounded.prepare(gpu, ref tables, 0, records, buckets, occlusion, seeding, camera)
-    Swag.require(bounded.constants.testCapacity * 8 == 32_u32 * 1024 * 1024)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }

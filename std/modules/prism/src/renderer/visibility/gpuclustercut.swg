@@ -871,13 +871,14 @@ impl GpuClusterCut
     const SeedWords  = #sizeof(Shading.CutSeed) / #sizeof(u32)
 
     // Words of the work block where the arguments of the indirect dispatches start: of the setup,
-    // of a wave, of a dispatch over the whole queue, of a residency pass, and of a workgroup per
-    // view.
+    // of a wave, of a dispatch over the whole queue, of a residency pass, of a workgroup per
+    // view, and of the late cluster tests.
     const SetupArgs    = #offsetof(Shading.CutWork.setup) / #sizeof(u32)
     const WaveArgs     = #offsetof(Shading.CutWork.wave) / #sizeof(u32)
     const QueueArgs    = #offsetof(Shading.CutWork.whole) / #sizeof(u32)
     const PassArgs     = #offsetof(Shading.CutWork.residency) / #sizeof(u32)
     const ConvergeArgs = #offsetof(Shading.CutWork.converge) / #sizeof(u32)
+    const LateTestArgs = #offsetof(Shading.CutWork.lateTests) / #sizeof(u32)
 
     // Marks a step of one workgroup.
     const OneGroup = Swag.U64.Max
@@ -1313,8 +1314,7 @@ impl GpuClusterCut
 
         .barrierSteps(commands)
         commands.setPipeline(.pipelines[2])
-        commands.setPushConstants(constants)
-        dispatchEntries(commands, constants.testCapacity)
+        .dispatchStep(commands, constants, LateTestArgs)
     }
 
     // Records the part of the second phase that tests the groups the traversal could leave hidden
@@ -1474,7 +1474,7 @@ impl GpuClusterCut
         }
 
         // The gated emit reads the visibility bits of the frame before, which the clear then
-        // gives way to the second phase's.
+        // gives way to the second phase's and prepares its dispatch over the listed tests.
         if .constants.occlusion
         {
             .recordStep(commands, .Clear, 0, QueueArgs)

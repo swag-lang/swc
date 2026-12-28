@@ -170,6 +170,7 @@ struct CutWork
     decided:      u32         // Gated views that hid groups and that the bounds decided,
     undecided:    u32         // and those left undecided.
     end:          u32
+    lateTests:    [3] u32     // Dispatch over the cluster tests listed by the first phase.
 }
 
 // Returns the four floats that start at a word of a buffer.

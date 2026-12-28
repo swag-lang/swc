@@ -1251,6 +1251,10 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   first phase. Vulkan verifies zero room, exact fit and one excess cluster with
   known prior occlusion. The combined lists include all uncovered clusters once.
   A Vulkan allocation replay caps the 256 MiB candidate list at 32 MiB.
+  The first phase sizes the second dispatch from the tests actually listed.
+  With four listed tests at 32 MiB capacity, Vulkan pipeline statistics report
+  64 invocations instead of 8,388,480. The isolated late dispatch on lavapipe
+  falls from 9.12 ms to 0.20 ms median across 63 warm replays per variant.
 - Done when: Log reserved, emitted, deferred and peak live entries. Force zero room,
   exact fit and one excess item across simultaneous views. Stay within a declared byte
   cap, preserve complete parent or classic coverage and recover the reference cut after

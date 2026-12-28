@@ -71,6 +71,74 @@ func verifyFloatVolume(grid: Swag.Grid3, count: u64, strict: bool)
     }
 }
 
+func runFloatBinaryVolumeMap(shader: *const Swag.Shader.Code, result: [..] f32, left, right: [..] const f32,
+                             width, height, depth: u32) fail
+{
+    try parallelFloatBinaryVolumeTransformOn(unwrap VolumeMapDevice, shader, result, left, right, width, height, depth)
+}
+
+#[Swag.StrictFloat]
+func verifyFloatBinaryVolume(grid: Swag.Grid3, count: u64, strict: bool)
+{
+    var a, b, native, target: [321] f32
+    for i in a.count
+    {
+        a[i] = cast(f32, i) * 0.125
+        b[i] = 100 - cast(f32, i)
+        native[i] = 89
+        target[i] = 89
+    }
+    a[0] = cast #bit(f32, 0x3F80_0001_u32)
+    b[0] = a[0]
+    a[1] = 0
+    b[1] = -1
+    a[2] = cast #bit(f32, 1_u32)
+    b[2] = 2
+    let originalA = a
+    let originalB = b
+
+    parallel for #cpu |const a, const b, ref native| v in grid
+    {
+        native[v.index] = a[v.index] * b[v.index] - a[v.index]
+    }
+    var rejected: Swag.Error
+    catch parallel for #gpu |const b, ref target, const a| v in grid
+    {
+        let product = a[v.index] * b[v.index]
+        target[v.index] = product - a[v.index]
+    }
+    as error { rejected.capture(error) }
+
+    if count != 0 and not strict
+    {
+        Swag.require(rejected.value() is Errors.BadParameterError)
+        for value in target
+        {
+            Swag.require(value == 89)
+        }
+        return
+    }
+
+    Swag.require(rejected.isEmpty())
+    Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
+    if count >= 3
+    {
+        Swag.require(cast #bit(u32, target[0]) == 0x3400_0000)
+        Swag.require(cast #bit(u32, target[1]) == 0x8000_0000)
+        Swag.require(cast #bit(u32, target[2]) == 1)
+    }
+
+    parallel for #cpu |ref native, const a| v in grid { native[v.index] = a[v.index] + a[v.index] }
+    expect parallel for #gpu |ref target, const a, const same = a| v in grid
+    {
+        target[v.index] = a[v.index] + same[v.index]
+    }
+    Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
+    Swag.require(target[count] == 89)
+    Swag.require(Slice.equals(Slice.asBytes(a), Slice.asBytes(originalA)))
+    Swag.require(Slice.equals(Slice.asBytes(b), Slice.asBytes(originalB)))
+}
+
 internal func verifyVolumeMapDevice(device: IDevice)->bool
 {
     VolumeMapDevice = device
@@ -80,6 +148,8 @@ internal func verifyVolumeMapDevice(device: IDevice)->bool
 
     Swag.registerParallelFloatVolumeTransformProvider(ref runFloatVolumeMap)
     defer Swag.registerParallelFloatVolumeTransformProvider(ref parallelFloatVolumeTransformHardware)
+    Swag.registerParallelFloatBinaryVolumeTransformProvider(ref runFloatBinaryVolumeMap)
+    defer Swag.registerParallelFloatBinaryVolumeTransformProvider(ref parallelFloatBinaryVolumeTransformHardware)
     let features = device.features()
     let strict = features.float32Rte and features.float32DenormPreserve and features.float32SignedZeroInfNanPreserve
 
@@ -88,6 +158,7 @@ internal func verifyVolumeMapDevice(device: IDevice)->bool
         let grid = Swag.grid3(shape[0], shape[1], shape[2])
         let count = cast(u64, shape[0]) * shape[1] * shape[2]
         verifyFloatVolume(grid, count, strict)
+        verifyFloatBinaryVolume(grid, count, strict)
         let mask = 0xFEDA_BA50_u32
         var source, native, target: [321] u32
         for i in source.count

@@ -421,6 +421,36 @@ func parallelFloatVolumeTransformHardware(kernel: *const Swag.Shader.Code, resul
     try parallelVolumeTransformOn(device, kernel, result, source, width, height, depth, scalar)
 }
 
+private struct ParallelFloatBinaryVolumeTransformPush
+{
+    values: Canvas.Elements!{f32}
+    width, height, depth: u32
+    left, right: Canvas.ConstElements!{f32}
+}
+
+func parallelFloatBinaryVolumeTransformOn(device: IDevice, kernel: *const Swag.Shader.Code, result: [..] f32,
+                                          left, right: [..] const f32, width, height, depth: u32) fail
+    where waits
+{
+    let bind = func|width, height, depth|(lhs, rhs: Canvas.ConstElements!{f32}, target: Canvas.Elements!{f32})->ParallelFloatBinaryVolumeTransformPush
+    {
+        return {target, width, height, depth, lhs, rhs}
+    }
+
+    var compute: ComputeContext
+    try compute.open(device)
+    defer compute.close()
+    try compute.dispatchTransform(kernel, left, right, result, bind, width, height, depth)
+}
+
+func parallelFloatBinaryVolumeTransformHardware(kernel: *const Swag.Shader.Code, result: [..] f32, left, right: [..] const f32,
+                                                width, height, depth: u32) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    try parallelFloatBinaryVolumeTransformOn(device, kernel, result, left, right, width, height, depth)
+}
+
 private struct ParallelGridTransformPush!{T}
 {
     values: Canvas.Elements!{T}
@@ -658,6 +688,7 @@ func parallelSumHardware(source: [..] const u32)->u64 fail
     Swag.registerParallelVolumeProvider(ref parallelVolumeHardware)
     Swag.registerParallelVolumeTransformProvider(ref parallelVolumeTransformHardware)
     Swag.registerParallelFloatVolumeTransformProvider(ref parallelFloatVolumeTransformHardware)
+    Swag.registerParallelFloatBinaryVolumeTransformProvider(ref parallelFloatBinaryVolumeTransformHardware)
     Swag.registerParallelGridTransformProvider(ref parallelGridTransformHardware)
     Swag.registerParallelBinaryGridTransformProvider(ref parallelBinaryGridTransformHardware)
     Swag.registerParallelFloatBinaryGridTransformProvider(ref parallelFloatBinaryGridTransformHardware)

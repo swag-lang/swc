@@ -178,9 +178,60 @@ func checkWaterDielectric(gpu: IDevice)
     }
 }
 
+// The left stripe lies on the straight ray and the right stripe on the bent
+// ray. The bent ray supplies the transmitted marking on the flat bed.
+private func checkWaterPlanarRefraction(gpu: IDevice)
+{
+    const Size = 21_u32
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                brdfTableSize: 16, brdfTableSamples: 16})
+    var scene: Scene
+    scene.materials.add({baseColor: {0.02, 0.02, 0.02, 1}, unlit: true})
+    scene.materials.add({baseColor: {0.9, 0.9, 0.9, 1}, unlit: true})
+    var floor = primitiveOf(0)
+    addQuad(ref floor, {-3, -0.25, 3}, {6, 0, 0}, {0, 0, -6})
+    var stripes = primitiveOf(1)
+    addQuad(ref stripes, {-0.12, -0.249, -0.22}, {0.12, 0, 0}, {0, 0, -0.065})
+    addQuad(ref stripes, {0, -0.249, -0.128}, {0.12, 0, 0}, {0, 0, -0.057})
+    var parts: Array!{Primitive}
+    parts.add(#move floor)
+    parts.add(#move stripes)
+    placeMesh(ref scene, #move parts)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let target = expect gpu.createTarget({width: Size, height: Size, format: .Rgba16Float})
+    defer gpu.destroyTarget(target)
+    let water: [1] WaterSurface = [{waveHeight: 0, rippleStrength: 0, foam: 0, reflectionDistance: 0, absorption: {}, scattering: {}}]
+    var views: [1] RenderView = [{view: renderer.createView(), target: target, settings: cpuRenderSettings(),
+                                  camera: {distance: 4, sceneRadius: 16, halfHeight: 0.2, nearClip: 0.08,
+                                           pitch: Angle.fromDegrees(45)}}]
+    let center = Size / 2
+    for samples in [1_u32, 4_u32]
+    {
+        views[0].settings.samples = samples
+        views[0].waterBodies = []
+        expect renderer.renderViews(ref world, views)
+        let bare = waterOpticalSample(gpu, target, center - 2, center).x
+        let dark = waterOpticalSample(gpu, target, center + 2, center).x
+        Swag.require(bare > dark + 0.3)
+
+        views[0].waterBodies = water
+        expect renderer.renderViews(ref world, views)
+        let direct = waterOpticalSample(gpu, target, center - 2, center).x
+        let bent   = waterOpticalSample(gpu, target, center + 2, center).x
+        let empty  = waterOpticalSample(gpu, target, 1, center).x
+        Swag.check(Math.abs(direct - empty) < 0.008, "the submerged stripe still shows along the straight ray")
+        Swag.check(bent - empty > 0.92 * (bare - dark), "the stripe loses radiance on the refracted ray")
+    }
+}
+
 // A flat surface and a uniform receiver give independent Beer–Lambert references.
 func checkWaterOpticalPaths(gpu: IDevice)
 {
+    checkWaterPlanarRefraction(gpu)
+
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
                                                 brdfTableSize: 16, brdfTableSamples: 16})
     const Floor = -220_f32

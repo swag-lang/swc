@@ -746,7 +746,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
             path = solidDistance
             if fresnel < 0.999 and verticalDepth > 0.018
             {
-                let travel    = Swag.min(0.9 * verticalDepth / Swag.max(Swag.abs(direction.y), 0.15), 4.0)
+                let travel    = Swag.min(verticalDepth / Swag.max(Swag.abs(direction.y), 0.15), 4.0)
                 let clip      = transform(body.viewProjection, [vertex.world + direction * travel, 1])
                 let candidate = clip.w > 0 ? waterScreen(clip) : splat3(-1.0)
                 if insideWaterView(candidate)
@@ -760,7 +760,8 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
                         {
                             let border     = Swag.min(Swag.min(candidate.x, candidate.y), 1 - Swag.max(candidate.x, candidate.y))
                             let gap        = Swag.vecDot(receiver - vertex.world, direction) - travel
-                            let continuity = smoothstep(-0.14, 0.10, gap) * (1 - smoothstep(0.23, 1.35, gap))
+                            // A hit on the estimated receiver plane has full depth confidence.
+                            let continuity = smoothstep(-0.19, -0.025, gap) * (1 - smoothstep(0.23, 1.35, gap))
                             var weight     = smoothstep(0.0, 0.025, border) * smoothstep(0.018, 0.16, verticalDepth) * continuity
                             if above
                             {

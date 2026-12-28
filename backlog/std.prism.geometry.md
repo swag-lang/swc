@@ -1122,13 +1122,12 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.096 — Prioritize terrain detail in the camera's field of view
 
 - Tags: #optim #gpu #rendering #3d #streaming
-- Next: instrument [enqueueView and planView](../std/modules/prism/src/renderer/terrain/terrainstreaming.swg)
-  by visibility, projected error and bytes requested. Compare an expanded frustum and
-  velocity lead with current ranking. Reserve coarse coverage, shadow casters and turn margin.
-- Evidence: a cold queue model with a centred eye inside the height range of a 1,024 m
-  region, 32 m cells, 1 m internal errors, 1080 pixels vertically, 60° vertical FOV and
-  1.5 px threshold placed 44 of 88 leaves behind the eye at a 117-tile cap. Actual draw
-  cost depends on subsequent culling and shadow use.
+- Next: compare the viewport-weighted ranking, distance ranking and a velocity lead on the
+  same constrained route. Log projected error, visibility, request bytes and recoveries
+  after a rapid turn. Check the quality of offscreen shadow casters.
+- Evidence: the 160 by 90 CPU descent ends with 1,889 detailed placements with viewport
+  weighting and 3,327 with distance ranking. The cuts also differ in impostor count. Check
+  which visible placements differ and how much of the difference comes from load timing.
 - Done when: at equal tile and request caps, visible p95 error improves on a constrained
   flight without holes, missing casters or longer recovery after a 180° turn. Check edge
   pixels against the finest surface, including orthographic views and negative origins.

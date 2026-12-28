@@ -528,7 +528,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
 
     let initial = flightCamera(0)
     let height = width * 9 / 16
-    try warmCamera(gpu, ref renderer, ref terrain, ref world, initial, flightFocus(initial), height)
+    try warmCamera(gpu, ref renderer, ref terrain, ref world, initial, flightFocus(initial), viewportHeight: height, viewportWidth: width)
     let target = try gpu.createTarget({width: width, height: height})
     defer gpu.destroyTarget(target)
 
@@ -570,7 +570,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         low  = Math.min(low, focus.z >> FlightRoot)
         high = Math.max(high, focus.z >> FlightRoot)
         let terrainJob = timing ? profiler.beginJob(FlightTerrainJob) : ProfileJob{}
-        let cut = try terrain.updateView(camera, height, 1.0 / 24)
+        let cut = try terrain.updateView(camera, height, 1.0 / 24, viewportWidth: width)
         profiler.endJob(terrainJob)
         peakMorphs = Math.max(peakMorphs, cut.morphingGroups)
         let scatterJob = timing ? profiler.beginJob(FlightScatterJob) : ProfileJob{}

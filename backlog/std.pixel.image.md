@@ -454,10 +454,14 @@ ships; history lives in Git, not here.
   KTX, KTX2, PVR and owned ETC2 RGB/RGBA have physical integration fixtures. BC7 shares its
   mode, partition, endpoint and index arithmetic with the CPU decoder and keeps the CPU SIMD
   fast path for mode 6. Its shader reads four 32-bit words. SoftGpu and Vulkan software match a
-  pre-change CPU checksum, all eight modes, clipped edges and reserved zero prefixes.
-- Next: extend exact GPU expansion to signed and unsigned BC6H HDR. Inventory the remaining block
-  formats, predictors, planar reconstruction, subsampling, transfer, color conversion and compositing.
-  Record physical-device evidence for each implemented stage.
+  pre-change CPU checksum, all eight modes, clipped edges and reserved zero prefixes. BC6H
+  shares all fourteen endpoint layouts and the word reader with the CPU and BC7 paths. It
+  writes linear RGBF16 bits with 32-bit integer shader operations and pads odd rows only
+  during GPU staging. Pre-change native checksums cover signed and unsigned endpoints,
+  and software device tests include clipped rows and every reserved prefix.
+- Next: extend exact GPU expansion to PVRTC4 and PVRTC2, including wrapped neighboring blocks.
+  Inventory the remaining block formats, predictors, planar reconstruction, subsampling, transfer,
+  color conversion and compositing. Record physical-device evidence for each implemented stage.
 - Thread the caller’s Auto, Cpu or Gpu policy through internal image operations. Keep file access,
   container parsing, metadata and validation on the host. Distinguish those stages from actual pixel
   processing in traces. Validate dimensions, pitches, offsets, allocation limits and truncated input

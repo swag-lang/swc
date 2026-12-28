@@ -21,7 +21,7 @@ using Core, Core.Errors
     Swag.require(error.value() is InvalidFormatError)
     assertRearrangedImage(ref actual, ref original)
     error = {}
-    catch TextureBlocks.decodeBlocksGpu(ref actual, payload.toSlice(), .BC6HUnsigned, device) into error
+    catch TextureBlocks.decodeBlocksGpu(ref actual, payload.toSlice(), .ASTC4x4, device) into error
     Swag.require(error.value() is ImageProcessingError)
     assertRearrangedImage(ref actual, ref original)
     error = {}
@@ -49,10 +49,10 @@ using Core, Core.Errors
 #test
 {
     let payload = bcPlacementPayload(.BC3, 7, 5)
-    let unsupported = syntheticBcPlacementDds(95, 7, 5, payload.toSlice())     // Unsigned BC6H.
+    let unsupported = syntheticBcPlacementDds(0xFFFF, 7, 5, payload.toSlice())
     var error: Swag.Error
     discard catch Image.decode("blocks.dds", unsupported.toSlice(), {blockPlacement: .Gpu}) into error
-    Swag.require(error.value() is ImageProcessingError)
+    Swag.require(error.value() is UnsupportedFormatError)
 
     let bytes = syntheticBcPlacementDds(77, 7, 5, payload.toSlice())
     error = {}

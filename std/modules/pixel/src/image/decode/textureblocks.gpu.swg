@@ -143,13 +143,20 @@ internal func checkBlockDecodeGpu(image: *const Image, sourceSize: u64, format: 
 {
     if footprint.width != 4 or footprint.height != 4 or
        (format != .BC1 and format != .BC2 and format != .BC3 and format != .BC4 and format != .BC5 and
-        format != .BC7 and not isSampleFormat(format) and not isEtc2Color(format))
+        format != .BC7 and format != .BC6HUnsigned and format != .BC6HSigned and
+        not isSampleFormat(format) and not isEtc2Color(format))
     {
-        fail ImageProcessingError{"GPU block decoding supports BC1 through BC5, BC7, ETC2 and EAC R11/RG11"}
+        fail ImageProcessingError{"GPU block decoding supports BC1 through BC7, ETC2 and EAC R11/RG11"}
     }
     if image.pixelFormat != decodedFormat(format) or image.width <= 0 or image.height <= 0 or image.byteCount > ImageMapStorageBytes
     {
         fail ImageProcessingError{"GPU block decoding needs matching output within the compute storage limit"}
+    }
+
+    if (format == .BC6HUnsigned or format == .BC6HSigned) and image.width % 2 != 0 and
+       image.byteCount + cast(u64, image.height) * 6 > ImageMapStorageBytes
+    {
+        fail ImageProcessingError{"GPU BC6H output with packed row padding exceeds the compute storage limit"}
     }
 
     let size = encodedBytes(format, cast(u32, image.width), cast(u32, image.height))
@@ -181,6 +188,13 @@ internal func decodeBlocksGpu(image: *Image, source: [..] const u8, format: Form
     var compute: Gpu.ComputeContext
     try compute.open(device)
     defer compute.close()
+    if format == .BC6HUnsigned or format == .BC6HSigned
+    {
+        try decodeBc6hGpu(ref compute, source[until size], image.pixels.toSlice(), width, height,
+                          format == .BC6HSigned ? 1_u32 : 0_u32, topDown)
+        return
+    }
+
     if isSampleFormat(format)
     {
         try decodeBlockSamplesGpu(ref compute, source[until size], image.pixels.toSlice(), format, width, height, words, topDown)

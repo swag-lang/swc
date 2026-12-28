@@ -384,8 +384,8 @@ impl CompressedTextureSource
 
     // Decodes the owned blocks with explicit processor placement.
     //
-    // Auto and Cpu decode on the CPU. Gpu expands unsigned BC1 through BC5, BC7 and
-    // ETC2 RGB/RGBA on hardware. Unsupported formats or devices return a typed error.
+    // Auto and Cpu decode on the CPU. Gpu expands unsigned BC1 through BC5, signed and unsigned
+    // BC6H, BC7 and ETC2 RGB/RGBA on hardware. Unsupported formats or devices return a typed error.
     mtd const decode(placement: Swag.ComputePlacement)->Image fail
         where waits
     {

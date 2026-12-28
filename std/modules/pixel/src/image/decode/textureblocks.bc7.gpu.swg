@@ -3,32 +3,6 @@
 
 using Core, Core.Math, Core.Math.Simd
 
-private struct Bc7WordBits
-{
-    words: U32x4
-    cursor: u32
-}
-
-internal impl Bc7WordBits
-{
-    mtd const bc7IndexStream()->Bc7WordBits => {.words, .cursor}
-
-    mtd read(count: u32)->u32
-    {
-        let word = .cursor / 32
-        let shift = .cursor % 32
-        let mask = (1_u32 << count) - 1
-        var value = .words[word] >> shift
-        if shift + count > 32
-        {
-            value |= .words[word + 1] << (32 - shift)
-        }
-
-        .cursor += count
-        return value & mask
-    }
-}
-
 #[Swag.Shader.Compute(8, 8)]
 func decodeBc7Blocks(push: RgbaBlockPush)
 {
@@ -39,13 +13,13 @@ func decodeBc7Blocks(push: RgbaBlockPush)
     }
 
     let at = (tid[1] * push.columns + tid[0]) * 4
-    var bits = Bc7WordBits{words: cast(U32x4, [push.source[at], push.source[at + 1],
+    var bits = BlockWordBits{words: cast(U32x4, [push.source[at], push.source[at + 1],
                                               push.source[at + 2], push.source[at + 3]])}
     let prefix = bits.words[0] & 255
     var pixels: [16] u32
     if prefix != 0
     {
-        decodeBc7Colors!{Bc7WordBits}(ref bits, Math.trailingZeros(prefix), ref pixels)
+        decodeBc7Colors!{BlockWordBits}(ref bits, Math.trailingZeros(prefix), ref pixels)
     }
     else
     {

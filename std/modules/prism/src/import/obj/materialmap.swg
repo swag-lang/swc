@@ -83,7 +83,7 @@ impl MaterialMap
         var cursor    = offset
         var nameStart = line.count
         var nameEnd   = line.count
-        while true
+        for
         {
             let word = nextWord(line, cursor)
             if word.start == line.count

@@ -1009,7 +1009,7 @@ private impl GuardProver
             let factors: [2] u32  = [high.a, high.b]
             var left:    [2] bool = [not .isKnownPositive(high.a), not .isKnownPositive(high.b)]
             var name = whole
-            while true
+            for
             {
                 let step = .definitionOf(name)
                 if not step or step.op != .Sub

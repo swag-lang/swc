@@ -518,7 +518,7 @@ private impl Resampler
         var remaining = inLen
         var at        = 0_u32
         var count     = 0_u32
-        while true
+        for
         {
             count = Math.min(remaining, .batchSize)
             .up2(buffer[ResamplerOrderFir12 to], input[at to], count)

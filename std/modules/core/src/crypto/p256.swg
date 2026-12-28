@@ -409,7 +409,7 @@ private func p256InvertPublicScalar(value: P256Field)->P256Field
     var right      = P256Field{limbs: P256Order}
     var leftFactor = One
     var rightFactor: P256Field
-    while true
+    for
     {
         while not (left.limbs[0] & 1)
         {
@@ -500,7 +500,7 @@ internal func p256Rfc6979Nonce(privateKey: [..] const u8, digest: [32] u8)->[32]
         value        = HmacSha256.compute(key, value)
     }
 
-    while true
+    for
     {
         value = HmacSha256.compute(key, value)
         var candidate = p256ReadInteger(value)

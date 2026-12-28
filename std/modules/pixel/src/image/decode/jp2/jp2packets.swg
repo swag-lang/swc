@@ -101,7 +101,7 @@ private impl TagTree
         var w = width
         var h = height
         var size: u32
-        while true
+        for
         {
             .start[.depth]  = size
             .stride[.depth] = w

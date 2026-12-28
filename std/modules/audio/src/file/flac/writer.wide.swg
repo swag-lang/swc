@@ -321,7 +321,7 @@ private impl Writer
 
             var sums: [WideMaxPartitions] u64
             fillWideResiduals(plane, count, order, partitionOrder, .residuals[(order - 1) * count to], sums)
-            while true
+            for
             {
                 let parts = 1_u32 << partitionOrder
                 var bits  = cast(u64, depth) * order + 4 * parts

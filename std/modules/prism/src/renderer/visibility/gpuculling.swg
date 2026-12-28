@@ -312,6 +312,7 @@ struct GpuCulling
     visibility:           BufferHandle
     visibilityDescriptor: Descriptor
     visibilityCapacity:   u64      // Slots the words hold.
+    nodeHistoryBase:      u64      // First word of the node visibility the previous pass wrote.
     history:              bool     // Whether the words hold the visibility of the view's frame before.
 
     // The cut of cluster hierarchies on the GPU, whose buckets replace those of the instances when
@@ -493,6 +494,7 @@ impl GpuCulling
         .visibility           = {}
         .visibilityDescriptor = {}
         .visibilityCapacity   = 0
+        .nodeHistoryBase      = 0
         .history              = false
     }
 
@@ -828,6 +830,7 @@ struct InstanceCullPass
     buffer:     BufferHandle           // The culled buffer.
     readback:   BufferHandle           // Where the demand goes, when this pass copies it.
     groups:     u32                    // Without a tree, the workgroups over the slots.
+    firstFlat:  u32                    // First slot scanned after the prefix covered by the tree.
     levels:     u32                    // With one, the levels of its nodes,
     leaves:     u32                    // and the nodes of the widest.
     constants:  Shading.InstanceCullPush
@@ -881,6 +884,17 @@ impl IRenderPass for InstanceCullPass
         {
             commands.setPushConstants(constants)
             commands.dispatch(.groups, rows)
+        }
+
+        else if .firstFlat < constants.slotCount
+        {
+            // The flat suffix and the tree append to the same lists without resetting them.
+            var tail = constants
+            tail.tree = Shading.NoCullTree
+            tail.step = .firstFlat
+            commands.setPushConstants(tail)
+            commands.dispatch((constants.slotCount - .firstFlat + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize, rows)
+            commands.barrier(barrier)
         }
 
         // Each level below the root takes a workgroup per node the level above kept, in rows when
@@ -1441,12 +1455,15 @@ impl Renderer
 
         // Words created anew by the reservation hold no visibility. The words of the nodes of the
         // tree follow the room of the slots, which stays in place while a few slots come and go.
-        let hierarchy       = culling.treeCulling and table.hasHierarchy()
-        let visibilityWords = GpuCulling.nodeVisibility(slots) + (hierarchy ? table.tree.nodeCount : 0)
-        let remembered      = occludes and history and culling.visibilityCapacity >= visibilityWords
+        let hierarchy = culling.treeCulling and table.hasHierarchy()
+        let nodeBase  = GpuCulling.nodeVisibility(slots)
+        let visibilityWords = nodeBase + (hierarchy ? table.tree.nodeCount : 0)
+        let remembered = occludes and history and culling.visibilityCapacity >= visibilityWords and
+                         (not hierarchy or culling.nodeHistoryBase == nodeBase)
         if occludes
         {
             try culling.reserveVisibility(.device, visibilityWords)
+            culling.nodeHistoryBase = hierarchy ? nodeBase : 0
         }
 
         culling.instanced      = true
@@ -1459,6 +1476,7 @@ impl Renderer
             .readback  = demands and not occludes ? buffer.readback : BufferHandle{}
             .pyramid   = {}
             .groups    = cast(u32, (slots + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
+            .firstFlat = hierarchy ? cast(u32, table.firstFlatSlot()) : 0
             .levels    = hierarchy ? table.tree.levels : 0
             .leaves    = hierarchy ? table.tree.leaves : 0
             .constants = Shading.InstanceCullPush{drawTable: table.buffer.descriptor.index,

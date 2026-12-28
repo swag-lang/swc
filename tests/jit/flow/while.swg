@@ -49,7 +49,7 @@
     func whileBreak()->s32
     {
         var i: s32 = 0
-        while true
+        for
         {
             if i == 4
             {

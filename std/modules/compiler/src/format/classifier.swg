@@ -438,7 +438,7 @@ private impl Classifier
     mtd const withClosers(span: NodeSpan)->u32
     {
         var last = span.last
-        while true
+        for
         {
             let next = .model.nextCode(last)
             if next == NoPiece

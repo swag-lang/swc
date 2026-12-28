@@ -123,7 +123,7 @@ impl Traversal
                     continue
                 }
 
-                while true
+                for
                 {
                     faceFlags[corner / 3] = true
                     let vertex = view.vertex(corner)
@@ -191,7 +191,7 @@ impl Traversal
             try .visit(.view.vertex(next(start)), next(start))
             try .visit(.view.vertex(previous(start)), previous(start))
             try .visit(.view.vertex(start), start)
-            while true
+            for
             {
                 // Pops the next corner from the stack of the lowest priority that holds one.
                 var corner = Invalid
@@ -215,7 +215,7 @@ impl Traversal
                     continue
                 }
 
-                while true
+                for
                 {
                     faceFlags[corner / 3] = true
                     try .visit(.view.vertex(corner), corner)

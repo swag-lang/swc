@@ -308,7 +308,7 @@ private func decodeTiles(state: *FrameState, bytes: [..] const u8) fail
         let layout            = state.layout
         let superblockRows    = (state.rows + 7) / 8
         let superblockColumns = (state.columns + 7) / 8
-        while true
+        for
         {
             let column = Atomic.add(nextColumn, 1)
             if column >= layout.tileColumns

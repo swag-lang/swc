@@ -105,7 +105,7 @@ private func cellMarkup(html: string, text: string)->string
     let end = Utf8.indexOf(html, Format.toString(">%<", text))
     Swag.require(end != Swag.U64.Max, html)
     var start = Utf8.indexOf(html, "<td")
-    while true
+    for
     {
         let next = Utf8.indexOf(html, "<td", start + 1)
         if next == Swag.U64.Max or next > end

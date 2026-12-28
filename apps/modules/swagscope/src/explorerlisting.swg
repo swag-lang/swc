@@ -571,7 +571,7 @@ func probeEntry(entry: *ExplorerEntry)->bool
             {
                 let text = try Viewer.readTextPrefix(entry.path, ProbeWholeLimit)
                 var at   = 0_u64
-                while true
+                for
                 {
                     at = Utf8.indexOf(text, "\"cell_type\"", at)
                     if at == Swag.U64.Max

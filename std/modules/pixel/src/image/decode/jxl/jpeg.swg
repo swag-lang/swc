@@ -582,7 +582,7 @@ impl JpegWriter
     {
         let first = .output.count
         .addWord(0)
-        while true
+        for
         {
             if .table >= .data.tables.count
             {
@@ -630,7 +630,7 @@ impl JpegWriter
     mtd writeCodes() fail
     {
         var segment: Array!{u8}
-        while true
+        for
         {
             if .code >= .data.codes.count
             {

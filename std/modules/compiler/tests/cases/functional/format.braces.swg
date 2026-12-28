@@ -1394,3 +1394,11 @@
     const Expected = "var size: struct {w, h: f32} = {1, 2}\n"
     requireFormat(Source, Expected, "")
 }
+
+// Unconditional iteration uses for even when the literal condition was grouped.
+#test
+{
+    const Source = "func idle()\n{\n    while((true))\n    {\n        break\n    }\n}\n"
+    const Expected = "func idle()\n{\n    for\n    {\n        break\n    }\n}\n"
+    requireFormat(Source, Expected, "")
+}

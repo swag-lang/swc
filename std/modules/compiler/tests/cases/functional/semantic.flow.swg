@@ -251,7 +251,7 @@ using Core
             #main
             {
                 var i = 0
-                while true
+                for
                 {
                     i += 1
                     if i == 3

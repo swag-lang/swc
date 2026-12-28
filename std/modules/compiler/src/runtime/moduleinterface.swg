@@ -110,7 +110,7 @@ private impl InterfaceWriter
         let items = ref .syntax.tokens.items
         var depth = 0_s32
         var at    = first
-        while true
+        for
         {
             depth += depthOf(items[at].kind)
             if depth <= 0 and at >= last and (isBlock or .isStatementEnd(at))

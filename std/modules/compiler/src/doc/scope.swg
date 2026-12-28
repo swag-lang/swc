@@ -286,7 +286,7 @@ impl ScopeTable
         // A `using` serves its whole namespace, whatever the file that writes it.
         let id   = known.value
         var from = place
-        while true
+        for
         {
             var found = .visibleFrom(file, .findIn(from, id))
             found = found ? found : .findLent(file, .loanKey(file, from), id)
@@ -789,7 +789,7 @@ private impl ScopeTable
     {
         let tree = .tree(file)
         var node = attribute
-        while true
+        for
         {
             switch tree.kindOf(node)
             {

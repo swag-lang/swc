@@ -440,7 +440,7 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
 
         var seen   = 1_f32
         var frames = 0_u32
-        while true
+        for
         {
             let finished = Swag.atomicLoad(ref row.done) != 0
             let depth    = rowDepth(view, camera)

@@ -1348,7 +1348,7 @@ impl Zip
 
     private func readSevenZipStreams(reader: *SzReader, archive: *SzArchive) fail
     {
-        while true
+        for
         {
             let id = try reader.byte()
             switch id
@@ -1364,7 +1364,7 @@ impl Zip
                     fail Errors.UnsupportedFormatError{texts().err_TooManyEntries}
                 }
 
-                while true
+                for
                 {
                     let sub = try reader.byte()
                     if sub == 0
@@ -1510,7 +1510,7 @@ impl Zip
                     archive.folders.add(#move folder)
                 }
 
-                while true
+                for
                 {
                     let sub = try reader.byte()
                     if sub == 0
@@ -1745,7 +1745,7 @@ impl Zip
             var attrs:     Array!{u32}
             var attrKnown: Array!{bool}
             empty.resize(count)
-            while true
+            for
             {
                 let kind = try reader.byte()
                 if kind == 0

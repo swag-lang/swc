@@ -292,7 +292,7 @@ internal func appendPdfNumber(result: *String, value: f32)
     }
 
     var whole = units / 10000
-    while true
+    for
     {
         start         -= 1
         digits[start] = '0'_u8 + cast(u8, whole % 10)

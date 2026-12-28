@@ -76,7 +76,7 @@ func collectMp4(path: string, collector: *ContentsCollector) fail
     }
 
     // Each picture is a `data` box: its type and locale, then the image file.
-    while true
+    for
     {
         let data = findMp4Box(bytes, box, "data")
         if not data.end
@@ -159,7 +159,7 @@ private func readEbmlElement(bytes: [..] const u8, at, limit: u64)->EbmlElement
 private func collectMatroskaAttachments(bytes: [..] const u8, attachments: EbmlElement, collector: *ContentsCollector)
 {
     var at = attachments.start
-    while true
+    for
     {
         let file = readEbmlElement(bytes, at, attachments.end)
         if not file.end
@@ -176,7 +176,7 @@ private func collectMatroskaAttachments(bytes: [..] const u8, attachments: EbmlE
         var name: string        = ""
         var data: [..] const u8 = cast([..] const u8, "")
         var field               = file.start
-        while true
+        for
         {
             let one = readEbmlElement(bytes, field, file.end)
             if not one.end
@@ -209,7 +209,7 @@ func collectMatroska(path: string, collector: *ContentsCollector) fail
     let source = #move try ContentsSource.open(path)
     let bytes  = source.bytes()
     var at     = 0_u64
-    while true
+    for
     {
         let top = readEbmlElement(bytes, at, bytes.count)
         if not top.end
@@ -225,7 +225,7 @@ func collectMatroska(path: string, collector: *ContentsCollector) fail
 
         var seek  = Swag.U64.Max
         var child = top.start
-        while true
+        for
         {
             let one = readEbmlElement(bytes, child, top.end)
             if not one.end
@@ -248,7 +248,7 @@ func collectMatroska(path: string, collector: *ContentsCollector) fail
             if one.id == EbmlSeekHead
             {
                 var entryAt = one.start
-                while true
+                for
                 {
                     let entry = readEbmlElement(bytes, entryAt, one.end)
                     if not entry.end
@@ -260,7 +260,7 @@ func collectMatroska(path: string, collector: *ContentsCollector) fail
                     var target   = 0_u64
                     var position = 0_u64
                     var field    = entry.start
-                    while true
+                    for
                     {
                         let value = readEbmlElement(bytes, field, entry.end)
                         if not value.end

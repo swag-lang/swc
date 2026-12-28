@@ -17,7 +17,7 @@ func prepare()
 {
     var p = 1_u8
     var q = 1_u8
-    while true
+    for
     {
         p ^= twice(p)
         q ^= q << 1

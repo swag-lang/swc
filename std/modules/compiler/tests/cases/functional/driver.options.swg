@@ -182,7 +182,7 @@ func countOf(text: String, part: string)->u64
 {
     var result = 0_u64
     var rest   = cast([..] const u8, text)
-    while true
+    for
     {
         let place = Utf8.indexOf(rest, part)
         if place == Swag.U64.Max

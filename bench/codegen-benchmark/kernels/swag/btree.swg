@@ -96,7 +96,7 @@ func insert(root, key, value: u32)->u32
     }
 
     var n = ref g_Nodes[top]
-    while true
+    for
     {
         var at = place(n, key)
         if at < n.count and n.keys[at] == key
@@ -145,7 +145,7 @@ func insert(root, key, value: u32)->u32
 func find(root: *const Node, key: u32)->maybe *const u32
 {
     var n = root
-    while true
+    for
     {
         let at = place(n, key)
         if at < n.count and n.keys[at] == key

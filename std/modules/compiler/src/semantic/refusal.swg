@@ -91,7 +91,7 @@ func rejectNotType(body: *Body, value: Operand, node: NodeId)->Operand
 private func makerOf(tree: *const SyntaxTree, node: NodeId)->NodeId
 {
     var inner = insideParens(tree, node)
-    while true
+    for
     {
         switch tree.kindOf(inner)
         {

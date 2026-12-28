@@ -239,7 +239,7 @@ private impl Parser
     mtd key()->String fail
     {
         var result: #returntype
-        while true
+        for
         {
             let start = .at
             let quote = .byte() == '"' or .byte() == '\''

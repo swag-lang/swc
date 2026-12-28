@@ -824,7 +824,7 @@ internal impl PdfView
             .stopPrepare()
         }
 
-        while true
+        for
         {
             .adoptPage()
             .cache.trim(.app().renderer, keepFrom, keepTo, ResidentPageLimit, ResidentPageBudget)

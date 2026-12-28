@@ -22,7 +22,7 @@ func readSize(bytes: [..] const u8, position: *u64)->u64
 {
     var result = 0_u64
     var shift  = 0_u32
-    while true
+    for
     {
         let byte = bytes[deref position]
         deref position += 1

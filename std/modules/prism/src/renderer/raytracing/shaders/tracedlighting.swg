@@ -56,7 +56,7 @@ impl Tracer
         var result: F32x3
         var visibility: LampVisibility
         var lamps = .scene.lampsAt()
-        while true
+        for
         {
             let index = lamps.next(surface.position)
             if index == TraceNone

@@ -50,7 +50,7 @@ private func partitionLightmapKeys(keys: [..] u64, depth: u32)
     let pivot = keys[0]
     var left  = 0_u64
     var right = keys.count
-    while true
+    for
     {
         left += 1
         while left < keys.count and not lightmapKeyLess(pivot, keys[left])

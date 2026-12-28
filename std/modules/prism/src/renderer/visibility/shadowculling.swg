@@ -430,6 +430,7 @@ impl Renderer
             .buffer    = buffer.output
             .pyramid   = {}
             .groups    = cast(u32, (slots + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
+            .firstFlat = hierarchy ? cast(u32, table.firstFlatSlot()) : 0
             .levels    = hierarchy ? table.tree.levels : 0
             .leaves    = hierarchy ? table.tree.leaves : 0
             .constants = Shading.InstanceCullPush{drawTable: table.buffer.descriptor.index,

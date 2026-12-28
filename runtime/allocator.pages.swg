@@ -530,7 +530,7 @@ impl AllocatorPage
     {
         .markFree(address)
         var head = atomicGet(ref .remoteFree)
-        while true
+        for
         {
             #static if #hastag("Swag.AllocatorSafety")
             {
@@ -742,7 +742,7 @@ impl AllocatorSegment
     mtd acquirePage(classIndex: u32, blockSize: u32)->maybe *AllocatorPage
     {
         var mask = .pageMask
-        while true
+        for
         {
             let free = ~mask & .usableMask
             if free == 0
@@ -867,7 +867,7 @@ func allocatorReserveIdle(size: u64)->bool
 {
     let budget  = Swag.max(atomicGet(ref g_AllocatorCommittedBytes) / 4_u64, AllocatorIdleMinBytes)
     var current = atomicGet(ref g_AllocatorIdleBytes)
-    while true
+    for
     {
         if current + size > budget
         {

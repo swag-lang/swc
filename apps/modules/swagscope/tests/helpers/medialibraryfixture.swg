@@ -91,7 +91,7 @@ impl MediaLibraryFixture
         var stageWatch: Time.Stopwatch
         stageWatch.start()
         var dumped = false
-        while true
+        for
         {
             window.app().runFrame()
             if ready() and Testing.verifyNativePresentation(unwrap window.surface)

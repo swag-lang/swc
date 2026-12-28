@@ -179,7 +179,7 @@ impl AnimationSet
         }
 
         // A parameter holds its value in an element of its own.
-        while true
+        for
         {
             let children = document.children(element)
             if children.isEmpty()
@@ -205,7 +205,7 @@ impl AnimationSet
         }
 
         result.owner = element
-        while true
+        for
         {
             let name = document.name(result.owner)
             if name == "node" or

@@ -60,7 +60,7 @@ func paxRecord(key, value: string)->String
 {
     let body   = Format.toString(" %=%\n", key, value)
     var length = body.count + 1
-    while true
+    for
     {
         let prefix = Format.toString("%", length)
         let total  = prefix.count + body.count

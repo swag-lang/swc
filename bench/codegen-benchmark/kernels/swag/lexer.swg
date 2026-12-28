@@ -166,7 +166,7 @@ func count(hash: u32, first, size: s32)
     var lines   = 0_s64
     var at      = 0_s32
     var numbers = 0_u64
-    while true
+    for
     {
         let c = g_Source[at]
         if c == 0

@@ -124,7 +124,7 @@ private func readNikonHeLayout(bytes: [..] const u8, width, height: u32, firstSl
     var picture, components, weights: [..] const u8 = []
     var vendor: bool
     var offset = 2_u64
-    while true
+    for
     {
         let marker = try heBe16(bytes, offset)
         if marker == 0xFF20

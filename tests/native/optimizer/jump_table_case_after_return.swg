@@ -29,7 +29,7 @@ func run(m: *Machine, code: [*] u32, count: u32)->u32
     var a3 = 4_u32
     var a4 = 5_u32
     var a5 = 6_u32
-    while true
+    for
     {
         switch code[pc]
         {

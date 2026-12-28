@@ -508,7 +508,7 @@ impl Model
     mtd const lineEndOf(piece: u32)->u32
     {
         var last = piece
-        while true
+        for
         {
             let next = .next(last)
             if next == NoPiece or .hasBreak(next)
@@ -705,7 +705,7 @@ impl Model
 
         var column = .indentColumns(lineStart)
         var piece  = lineStart
-        while true
+        for
         {
             if result
             {

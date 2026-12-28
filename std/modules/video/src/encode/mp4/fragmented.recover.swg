@@ -88,7 +88,7 @@ func rebuildFragmentedIndex(fileName: string)->u32 fail
     try media.seek(.Begin, mediaEnd)
     var bytes: Array!{u8}
     bytes.resize(64 * 1024)
-    while true
+    for
     {
         let read = try trailer.read(bytes.toSlice())
         if not read

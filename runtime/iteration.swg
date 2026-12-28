@@ -129,7 +129,7 @@ impl ReversedRange
             }
 
             scope(Up)
-            while true
+            for
             {
                 scope(Down)
                 #inject(stmt, item = item, break = break to Up, continue = break to Down)

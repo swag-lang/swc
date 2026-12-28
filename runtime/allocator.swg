@@ -601,7 +601,7 @@ func allocatorQueueRevisit(page: *AllocatorPage)
 
     let stack = ref allocator.revisitPages
     var head  = atomicGet(stack)
-    while true
+    for
     {
         page.revisitNext = head
         let seen = Swag.atomicCompareExchange(stack, head, cast(u64, page))
@@ -1431,7 +1431,7 @@ impl Allocator
         // A thread can retire with every block on one of its pages still live. Such a page remains
         // adoptable once one of them is freed. The commit of an adopted page can still be refused, so
         // keep looking until an abandoned or fresh page can actually provide a block.
-        while true
+        for
         {
             let page = .acquirePageForClass(heap, classIndex)
             if not page

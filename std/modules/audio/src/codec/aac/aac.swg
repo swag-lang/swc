@@ -1680,7 +1680,7 @@ internal impl PacketDecoder
 
                 var length = 0_s32
                 var increment: s32
-                while true
+                for
                 {
                     increment = cast(s32, reader.get(sectionBits))
                     length    += increment

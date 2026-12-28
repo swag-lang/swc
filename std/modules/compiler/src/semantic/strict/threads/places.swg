@@ -247,7 +247,7 @@ impl ThreadPlaces
     mtd const originOf(value: IrValue, isExact: *bool)->ThreadPlace
     {
         var at = value
-        while true
+        for
         {
             let place = .placeOf(at)
             if place.root != .Value or .defined[place.index] == 0

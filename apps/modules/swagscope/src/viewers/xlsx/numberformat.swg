@@ -1367,7 +1367,7 @@ private func nearestFraction(value: f64, limit: u64)->struct {numerator: u64, de
     var p1        = 1_u64
     var q1        = 0_u64
     var remainder = value
-    while true
+    for
     {
         let digit = Math.floor(remainder)
         if q1 and digit > cast(f64, (limit - q0) / q1)

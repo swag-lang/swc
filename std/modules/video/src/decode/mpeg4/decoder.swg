@@ -201,7 +201,7 @@ impl Decoder
     // each time, until the answer is no.
     mtd nextPicture(bytes: [..] const u8)->bool fail
     {
-        while true
+        for
         {
             .readsAnchor = false
             var header: PlaneHeader
@@ -656,7 +656,7 @@ impl Decoder
         // Stuffing may stand before the code of any macroblock, and in a predicted plane before
         // its first bit too.
         var kind: MacroblockKind
-        while true
+        for
         {
             if header.isForward() and reader.bit() != 0
             {

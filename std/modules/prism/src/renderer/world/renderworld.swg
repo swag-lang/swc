@@ -1030,7 +1030,7 @@ internal impl RenderWorld
         if count
         {
             var index = 0_u64
-            while true
+            for
             {
                 var child = index * 2 + 1
                 if child >= count

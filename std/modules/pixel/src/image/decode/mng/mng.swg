@@ -264,7 +264,7 @@ func readFrame(bytes: [..] const u8, offset: u64, first: Chunk, header: *const H
     var result = Frame{stream: bytes[offset to], jng: jng}
     var cursor = first.end
     var hasLocalTransparency: bool
-    while true
+    for
     {
         let chunk = try readChunk(bytes, cursor)
         switch chunk.kind
@@ -354,7 +354,7 @@ func readIndex(bytes: [..] const u8, options: DecodeOptions)->Index fail
     var controls: Controls
     var palette:  GlobalPalette
     var cursor = main.end
-    while true
+    for
     {
         let chunk = try readChunk(bytes, cursor)
         if chunk.kind == ImageHeader or chunk.kind == JngHeader

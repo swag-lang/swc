@@ -207,7 +207,7 @@ internal func showDocument(from: *Surface, document: *Document, sourcePath: stri
         break
     }
 
-    while true
+    for
     {
         let action = settings(from, document.kind, devices, ref selected)
         if action != Dialog.BtnOk and action != PreviewButton
@@ -275,7 +275,7 @@ private func runJob(from: *Surface, document: *Document, sourcePath: string, pri
         }
     }
 
-    while true
+    for
     {
         var prepared = #move catch runWork(from, strings().print_Preparing, func|document, sheet, setup = options.setup, showPreview|()->PreparedPreview fail
         {
@@ -636,7 +636,7 @@ private func exportPdf(from: *Surface, layout: *const Layout, job: *const JobOpt
         folder = Path.directoryName(folder) orelse ""
     }
 
-    while true
+    for
     {
         var options = FileDlgOptions{title: tr.print_SavePdf, mode: .CreateFile, initialFolder: folder, initialName: proposed}
         options.filters.add({name: "PDF", extensions: ".pdf"})

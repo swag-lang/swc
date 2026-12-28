@@ -135,7 +135,7 @@ func trace(from, way: V)->f32
         return found
     }
 
-    while true
+    for
     {
         let n = ref g_Nodes[at]
         if n.left == 0

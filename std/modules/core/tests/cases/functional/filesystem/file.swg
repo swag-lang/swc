@@ -410,7 +410,7 @@ func requireWholeFileText(value: *const String, expected: string)
     var stream = expect File.openRead(fileName)
 
     var recovered: String
-    while true
+    for
     {
         let chunk = expect stream.readUtf8Chunk(4)
         if chunk.isEmpty()

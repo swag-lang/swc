@@ -53,7 +53,7 @@ private func htmlDeclaredEncoding(probe: string)->struct { encoding: Text.Encodi
 {
     var result: #returntype
     var scan = 0_u64
-    while true
+    for
     {
         let found = Utf8.indexOf(probe, "charset", scan, .Latin1NoCase)
         if found == Swag.U64.Max

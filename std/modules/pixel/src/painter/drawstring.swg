@@ -1565,7 +1565,7 @@ impl Painter
                 // chunk's style; a typeface without the ellipsis glyph falls back to three dots.
                 var mark = ""
                 var room = 0_f32
-                while true
+                for
                 {
                     let scan = ref text.chunks[cut]
                     mark = scan.font.resolveRune(EllipsisRune).glyphIndex(EllipsisRune) ? "\u2026" : "..."

@@ -4895,7 +4895,7 @@ private impl StyleSheet
             all.add(deref closed)
         }
 
-        while true
+        for
         {
             // Blanks and a combinator end the part before them.
             let {next, isSeparated, isExplicit, relation} = skipCombinator(selector, pos)
@@ -5180,7 +5180,7 @@ private impl StyleSheet
         }
 
         var pos = 0_u64
-        while true
+        for
         {
             let attribute = nextAttribute(element.attributes, ref pos)
             if attribute.isLast
@@ -5288,7 +5288,7 @@ private impl StyleSheet
         }
 
         var level = element
-        while true
+        for
         {
             var previous = .previousSibling(level)
             while previous != NoElement and pending.adjacent | pending.siblings
@@ -5870,7 +5870,7 @@ private impl Parser
 
             var element = StyledElement{tag: .text[nameStart until .pos], attributes: .text[.pos to], parent: open}
             var isClosed: bool
-            while true
+            for
             {
                 let attribute = nextAttribute(.text, ref .pos)
                 isClosed = isClosed or attribute.isClosed
@@ -6076,7 +6076,7 @@ private impl Parser
         const MaxDepth = 8_u32
         var result, hasTerm, isInverted, isEither: bool
         var pos = 0_u64
-        while true
+        for
         {
             while pos < text.count and Latin1.isSpace(text[pos])
             {
@@ -6180,7 +6180,7 @@ private impl Parser
 
         var size, view: Vector2
         var pos = start + 4
-        while true
+        for
         {
             let attribute = nextAttribute(.text, ref pos)
             if attribute.isLast
@@ -6309,7 +6309,7 @@ private impl Parser
         var hasTerm:    bool
         var isInverted: bool     // `not` before the query or before its only condition.
         var joint:      string = ""
-        while true
+        for
         {
             while pos < text.count and Latin1.isSpace(text[pos])
             {
@@ -7442,7 +7442,7 @@ private impl Parser
         let drawable     = state.isDisplayed and state.isVisible and state.hasFill
         let len          = (.text).count
         var pendingSpace = false
-        while true
+        for
         {
             let start = .pos
             .skipUntil('<')
@@ -7679,7 +7679,7 @@ private impl Parser
             .pos += 4
             var id, data, length: string = ""
             var state: GroupState
-            while true
+            for
             {
                 let attribute = nextAttribute(.text, ref .pos)
                 if attribute.isLast
@@ -7765,7 +7765,7 @@ private impl Parser
     {
         let start = .pos
         defer .pos = start
-        while true
+        for
         {
             .skipUntil('<')
             .pos += 1
@@ -8767,7 +8767,7 @@ private impl Parser
 
             let isStyle  = Utf8.startsWith(.text[.pos to], "style>") or Utf8.startsWith(.text[.pos to], "style ")
             var isClosed = false
-            while true
+            for
             {
                 let attribute = nextAttribute(.text, ref .pos)
                 isClosed = isClosed or attribute.isClosed

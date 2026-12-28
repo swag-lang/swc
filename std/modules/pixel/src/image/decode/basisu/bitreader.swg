@@ -88,7 +88,7 @@ impl BitReader
     {
         let chunkSize = 1_u32 << chunkBits
         var result, shift: u32
-        while true
+        for
         {
             let chunk = .read(chunkBits + 1)
             result |= (chunk & (chunkSize - 1)) << shift

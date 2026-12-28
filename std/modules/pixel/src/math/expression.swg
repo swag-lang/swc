@@ -706,7 +706,7 @@ private impl MathParser
     mtd parseRow(stop = MathParseStop.None)->*MathNode fail
     {
         let row = .newRow()
-        while true
+        for
         {
             .skipMathSpaces()
             if .eof() or .shouldStop(stop)
@@ -964,7 +964,7 @@ private impl MathParser
         matrix.atomClass = .Inner
         var columnsInRow = 0_u32
 
-        while true
+        for
         {
             let cell = try .parseRow(.Matrix)
             matrix.children.add(cell)
@@ -1266,7 +1266,7 @@ private impl MathParser
         var sub, sup: maybe *MathNode
         var limitsMode = MathLimitsMode.Automatic
 
-        while true
+        for
         {
             .skipMathSpaces()
             if try .consumeControlWord("limits")

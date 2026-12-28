@@ -311,7 +311,7 @@ impl IImageDecoder for SetDecoder
         // Later frame descriptors still participate in container validation and limits.
         var count = 1_u64
         try options.checkFrameCount(count)
-        while true
+        for
         {
             let skipped = try set.parser.getFrame()
             if not skipped.valid
@@ -372,7 +372,7 @@ impl IImageSetDecoder for SetDecoder
         result.canvasWidth  = .parser.width
         result.canvasHeight = .parser.height
 
-        while true
+        for
         {
             let next = try .parser.getFrame()
             if not next.valid

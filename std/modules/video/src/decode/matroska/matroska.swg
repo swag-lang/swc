@@ -3021,7 +3021,7 @@ private impl Decoder
         // Writers also list the pictures that start a gradual refresh. The one before the position is
         // only a start when its refresh is complete there, and otherwise an earlier one is.
         var cueLimit = target
-        while true
+        for
         {
             let cue = target >= 0 ? layout.cueAtOrBefore(cast(u64, cueLimit)) : null
             if cue
@@ -3842,7 +3842,7 @@ impl IDecoder for Decoder
         let layout    = unwrap fileIndex.progressive
         let bytes     = fileIndex.region.bytes()
         var reach     = .streamPacketCount
-        while true
+        for
         {
             let samples = layout.tracks[layout.selectedVideo].videoSamples.toSlice()
             while .syncScanAt < samples.count

@@ -1050,7 +1050,7 @@ impl AvcStream
     // The caller owns the result for the length of one call and must release it.
     private mtd nextDisplayFrame(source: *ByteSource)->*H264.Frame fail
     {
-        while true
+        for
         {
             let wanted = .nextRank
             for index in .pending.count where .pending[index].rank == wanted

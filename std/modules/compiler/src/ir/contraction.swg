@@ -196,7 +196,7 @@ private impl Contraction
         // The value may have gone through a constant that has a name.
         var value = product
         var place = NoValue
-        while true
+        for
         {
             place = .at[value]
             if .uses[value] != 1 or .writes[value] != 1 or place == NoValue or place < first

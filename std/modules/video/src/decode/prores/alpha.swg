@@ -26,7 +26,7 @@ func readAlpha!{T}(bytes: [..] const u8, kind: AlphaKind, target: [*] T, stride,
     var at        = 0_u64
     while at < count
     {
-        while true
+        for
         {
             if reader.read(1)
             {

@@ -155,7 +155,7 @@ public func decodeSymbolDictionary(segment: [..] const u8, pixelBudget: *u64, de
 
         let first = bitmaps.count
         var width: s64
-        while true
+        for
         {
             let delta = readInteger(ref coder, ref widths)
             if delta == OutOfBand
@@ -358,7 +358,7 @@ public func decodeArithmeticTextRegion(segment: [..] const u8, width, height: u3
         strip  += try readRequiredInteger(ref coder, ref strips)
         firstX += try readRequiredInteger(ref coder, ref firstColumns)
         var x = firstX
-        while true
+        for
         {
             let row = stripSize == 1 ? 0 : (try readRequiredInteger(ref coder, ref rows))
             let id  = symbolId(ref coder, ids.toSlice(), idBits)

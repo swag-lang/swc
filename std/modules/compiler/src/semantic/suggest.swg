@@ -64,7 +64,7 @@ func rejectUnknown(body: *Body, node: NodeId, name: NameId)->Operand
         }
 
         var space = body.parent
-        while true
+        for
         {
             addScope(ref search, program, body.unit, space)
             if space == RootSymbol

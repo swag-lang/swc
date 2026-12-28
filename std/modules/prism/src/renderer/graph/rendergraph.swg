@@ -1315,7 +1315,7 @@ private impl RenderGraph
         var reads: u32     // One bit per read state asked for.
         var main = ResourceState.Undefined
         var j    = first
-        while true
+        for
         {
             var read = ResourceState.Undefined
             switch .accesses[j].usage

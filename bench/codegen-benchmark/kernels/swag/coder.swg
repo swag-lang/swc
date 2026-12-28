@@ -48,7 +48,7 @@ impl Encoder
         {
             let carry = cast(u8, .low >> 32)
             var held  = .held
-            while true
+            for
             {
                 g_Packed[.at] = held + #wrap carry
                 .at           += 1

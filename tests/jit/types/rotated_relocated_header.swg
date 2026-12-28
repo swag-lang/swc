@@ -9,7 +9,7 @@ func visitTreeIndices()->u64
 {
     var index = 0_u64
     var total = 0_u64
-    while true
+    for
     {
         let next = 2 * index + 1
         if next >= limit

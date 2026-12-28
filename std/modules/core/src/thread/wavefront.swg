@@ -117,7 +117,7 @@ impl Wavefront
 
     private mtd runLane(work: *const func||(*const WaveCell))
     {
-        while true
+        for
         {
             let row = .next.add(1)
             if row >= .rows

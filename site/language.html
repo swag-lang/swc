@@ -5045,7 +5045,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SLgc">for</span> <span class="SKwd">_</span> <span class="SLgc">in</span> <span class="SFct">range</span>(-<span class="SNum">2</span>, <span class="SNum">2</span>).<span class="SFct">reversed</span>() {}
 }</span></div>
 <h3 id="_005_002_for_swg_Infinite_Loop">Infinite Loop</h3>
-<p>A <span class="code-inline">for</span> without an expression creates an infinite loop, similar to <span class="code-inline">while true {}</span>. Use <span class="code-inline">break</span> to exit. There is no index to name here, so a loop that counts its own turns keeps an ordinary variable.</p>
+<p>Write <span class="code-inline">for { ... }</span> to repeat a block unconditionally. Use <span class="code-inline">break</span> to exit. There is no index to name here, so a loop that counts its own turns keeps an ordinary variable.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> turns = <span class="SNum">0</span>
@@ -5464,7 +5464,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_005_004_while_swg">While</h3>
 <h3 id="_005_004_while_swg_The__while__Loop">The <span class="code-inline">while</span> Loop</h3>
-<p>A <span class="code-inline">while</span> loop repeatedly executes a block of code as long as its condition evaluates to <span class="code-inline">true</span>. Once the condition becomes <span class="code-inline">false</span>, the loop terminates.</p>
+<p>A <span class="code-inline">while</span> loop repeatedly executes a block of code as long as its condition evaluates to <span class="code-inline">true</span>. Once the condition becomes <span class="code-inline">false</span>, the loop terminates. Use <span class="code-inline">for { ... }</span> to repeat a block unconditionally.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> i = <span class="SNum">0</span>

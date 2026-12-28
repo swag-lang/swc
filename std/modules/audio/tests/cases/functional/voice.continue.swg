@@ -63,7 +63,7 @@ private func requireSeamless(sound: *const SoundFile, prefix: [..] const u8 = []
 
     var played: u64
     var part:   u64
-    while true
+    for
     {
         let frames = playBuffer(voice, whole.toSlice(), played)
         if not frames
@@ -214,7 +214,7 @@ private func requireSeamless(sound: *const SoundFile, prefix: [..] const u8 = []
     requireError(try voice.continueWith(ref ahead), Errors.BadParameterError)
     device.samplesPlayed += 1
 
-    while true
+    for
     {
         let frames = playBuffer(voice, samples.toSlice(), played)
         if not frames

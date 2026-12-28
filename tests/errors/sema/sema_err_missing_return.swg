@@ -126,7 +126,7 @@ func nestedTrueBranch(ready, waiting: bool)->s32     // swc-expected-error {{sem
 
 func outerBreak(flag: bool)->s32     // swc-expected-error {{sema_err_missing_return}}
 {
-    while true
+    for
     {
         for
         {
@@ -342,7 +342,7 @@ func loopWithoutBreak()->s32
 
 func whileTrueWithoutBreak()->s32
 {
-    while true
+    for
     {
         if true
         {

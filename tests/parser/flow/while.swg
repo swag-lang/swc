@@ -6,7 +6,7 @@ func while_control_flow_ok()
     {
     }
 
-    while true
+    for
     {
         break
     }
@@ -20,7 +20,7 @@ func while_control_flow_ok()
     {
     }
 
-    while true
+    for
     {
         while false
         {

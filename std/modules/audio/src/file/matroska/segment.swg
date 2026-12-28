@@ -547,7 +547,7 @@ impl Segment
             for count - 1
             {
                 var size = 0_u64
-                while true
+                for
                 {
                     let part = try cursor.readByte(end)
                     size += part

@@ -640,7 +640,7 @@ private impl ArgumentReader
         .config = path
         defer .place.clear()
         var entries = Formatting.ConfigReader{rest: Swag.makeString(bytes.buffer, bytes.count)}
-        while true
+        for
         {
             let isFound = catch entries.next() as failure
             {

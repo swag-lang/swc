@@ -203,7 +203,7 @@ private func applyRows(encoded: [..] const u8, tables: [..] const HuffmanLookup,
     let width      = planes.width
     let height     = planes.height
     var rows: [3] u64
-    while true
+    for
     {
         if (try reader.read(24)) != RowSync
         {

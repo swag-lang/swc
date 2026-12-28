@@ -87,7 +87,7 @@ impl SelfViews
     mtd const has(types: *const TypeTable, place: *const SelfPlace)->bool
     {
         var step = deref place
-        while true
+        for
         {
             if .places.contains(keyOf(types, ref step))
             {
@@ -387,7 +387,7 @@ impl MemoryChecker
         let size  = types.sizeOf(start)
         let place = SelfPlace{start, size == 0 ? 0_u64 : offset % size}
         var step  = place
-        while true
+        for
         {
             let symbol = types.structOf(step.type).symbol
             if types.kindOf(step.type) != .Struct or
@@ -563,7 +563,7 @@ impl MemoryChecker
     {
         .chain.clear()
         var at = region
-        while true
+        for
         {
             .chain.add(at)
             let item = ref .graph.regions[at]
@@ -797,7 +797,7 @@ impl MemoryChecker
         let types = ref .program!.types
         var step  = SelfPlace{type, word.offset}
         var other = SelfPlace{from != NoEntry ? type : 0_u32, from}
-        while true
+        for
         {
             let source = other.type != Native.Invalid ? other.offset : NoEntry
             if .canOwn(step.type, shown)
@@ -1057,7 +1057,7 @@ impl MemoryChecker
         {
             // The smallest object that has both.
             var rest = entry
-            while true
+            for
             {
                 let index = fieldAt(types, ref place)
                 if index == NoValue

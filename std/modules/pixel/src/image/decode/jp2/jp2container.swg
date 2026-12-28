@@ -963,7 +963,7 @@ private func readMainHeader(data: *Cursor, result: *Stream) fail
     }
 
     var commonTransform: u32 = NoTransform
-    while true
+    for
     {
         let marker = try data.marker()
         if marker == 0xFF90
@@ -1302,7 +1302,7 @@ internal func readTilePart(input: *Cursor, stream: *const Stream)->TilePart fail
     var tile   = Cursor{try input.take(size - 12)}
     var result = TilePart{index: index, number: part, total: total}
     var packetHeaders: Array!{[..] const u8}
-    while true
+    for
     {
         let marker = try tile.marker()
         if marker == 0xFF93

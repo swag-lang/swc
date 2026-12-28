@@ -66,7 +66,7 @@ private impl Emitter
         var count = 0_u64
         var insts = 0_u32
         var block = target
-        while true
+        for
         {
             if count == MaxBlocks or not .body.blocks[block].depth
             {

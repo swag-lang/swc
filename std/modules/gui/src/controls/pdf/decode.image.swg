@@ -1623,7 +1623,7 @@ private func tintCalculatorProgram(bytes: [..] const u8, instructions: [..] Tint
 
     scanner.pos += 1
     var height = 1_u64
-    while true
+    for
     {
         scanner.skip()
         if scanner.pos == bytes.count
@@ -4028,7 +4028,7 @@ private func jpxDeviceNToRgb(parser: *PdfParser, colorSpace: u32)->u32
 
     function.pos += 1
     var code: Array!{u8}
-    while true
+    for
     {
         function.skip()
         if function.pos >= bytes.count or function.startsWith("}")

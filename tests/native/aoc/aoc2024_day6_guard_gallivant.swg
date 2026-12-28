@@ -268,7 +268,7 @@ func collectVisitedTrace(outVisitedCount: *u32, outTrace: *IndexBuffer, grid: Gr
     deref outVisitedCount = 1_u32
     trace = appendIndex(trace, startIndex)
 
-    while true
+    for
     {
         let stateIndex = cellIndex(cast(u32, x), cast(u32, y), grid.width) * 4_u32 + cast(u32, dir)
         Swag.assert(seenStates[stateIndex] == 0_u8)
@@ -316,7 +316,7 @@ func doesObstacleCauseLoop(grid: GridMap, obstacleIndex: u32)->bool
     var y   = cast(s32, grid.startY)
     var dir = Direction.Up
 
-    while true
+    for
     {
         let stateIndex = cellIndex(cast(u32, x), cast(u32, y), grid.width) * 4_u32 + cast(u32, dir)
         if seenStates[stateIndex] != 0_u8

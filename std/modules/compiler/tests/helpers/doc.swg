@@ -103,7 +103,7 @@ func countParts(text, part: string)->u32
 {
     var rest  = cast([..] const u8, text)
     var count = 0_u32
-    while true
+    for
     {
         let at = Slice.findSubslice(rest, cast([..] const u8, part))
         if at == Swag.U64.Max

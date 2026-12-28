@@ -1304,7 +1304,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                 var sum    = id.y
                 var total  = 0.0
                 var i      = 0_u32
-                while true
+                for
                 {
                     total += source[(id.z ^ id.x) & 15]
                     total += Swag.sqrt(width) * cast(f32, sum & 7)

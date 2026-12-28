@@ -164,7 +164,7 @@ impl Machine
         where ends .faults
     {
         let code = mod.code.storage()
-        while true
+        for
         {
             .advance(mod, bindings)
             var best = NoValue

@@ -251,7 +251,7 @@ private func packetLayout(packet: [..] const u8, selfDelimited: bool)->PacketLay
 
         if flags & 0x40
         {
-            while true
+            for
             {
                 if len <= 0
                 {

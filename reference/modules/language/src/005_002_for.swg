@@ -331,7 +331,7 @@ Construct a range view, then compose it with `.reversed()`.
 /**
 # Infinite Loop
 
-A `for` without an expression creates an infinite loop, similar to `while true {}`.
+Write `for { ... }` to repeat a block unconditionally.
 Use `break` to exit. There is no index to name here, so a loop that counts its own
 turns keeps an ordinary variable.
 */

@@ -99,7 +99,7 @@ impl Gatherer
         var lamps = scene.lampsAt()
         var visibility: LampVisibility
         var gatherSky = isAlone
-        while true
+        for
         {
             let fromSky = gatherSky
             gatherSky = false
@@ -215,7 +215,7 @@ impl Gatherer
         var links  = 0_u32
         var light:       F32x3
         var s      = deref first
-        while true
+        for
         {
             // A surface without a cell, or whose cell is empty, ends the path with the light of the probes.
             var slot      = GatherSlot{index: claimed}

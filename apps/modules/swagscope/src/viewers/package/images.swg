@@ -239,7 +239,7 @@ private func encodedPicture(image: *Image, exact: bool, mediaType: *string)->Arr
     {
         // Keep exact pixels when they fit. Transparency has no other format, so such a picture shrinks until it fits.
         let opaque = isOpaquePicture(image)
-        while true
+        for
         {
             let bytes = catch Png.encodeToBytes(deref image) orelse Array!{u8}{}
             if bytes.isEmpty()

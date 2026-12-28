@@ -94,7 +94,7 @@ impl TracedReflections
     // Returns the trace for the materials of a scene.
     func traceStage(hardware: bool, materials: TraceMaterials)->TraceStage
     {
-        return TraceStage.of(traceShaders(hardware), hardware ? .TopOnly : .None, .Panes, materials)
+        return TraceStage.of(traceShaders(hardware), hardware ? .TopOnly : .None, .Panes | .Shells, materials)
     }
 
     // Returns the stage of the trace, for any material.
@@ -127,7 +127,7 @@ impl TracedReflections
     {
         let files = [SwagCommon, SwagScreenSpace, SwagProbes, SwagRadianceCache, SwagReflections, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights,
                      swagFile("tracedlighting.swg", #include("shaders/tracedlighting.swg")), swagFile("trace.swg", #include("shaders/tracedreflections.trace.swg"))]
-        return kept(swagStage("traceReflections", files, [cast(u64, mode | .Panes)]))
+        return kept(swagStage("traceReflections", files, [cast(u64, mode | .Panes | .Shells)]))
     }
 
     // Returns the pipeline of a pass.

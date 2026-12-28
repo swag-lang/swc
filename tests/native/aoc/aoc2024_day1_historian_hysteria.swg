@@ -89,7 +89,7 @@ func parseLocationLists(bytes: [..] const u8)->LocationLists
     var result: LocationLists
     var index:  u32
 
-    while true
+    for
     {
         skipSpacing(bytes, ref index)
         if index >= bytes.count

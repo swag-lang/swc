@@ -68,7 +68,7 @@ func insertAssumeSpace!{K, V}(table: *HashTable!{K, V}, key: K, value: V)
     let states  = unwrap table.states
     let entries = unwrap table.entries
 
-    while true
+    for
     {
         if states[idx] == SlotEmpty
         {
@@ -144,7 +144,7 @@ func tryGet!{K, V}(table: *HashTable!{K, V}, key: K)->maybe *V
     let states  = unwrap table.states
     let entries = unwrap table.entries
 
-    while true
+    for
     {
         if states[idx] == SlotEmpty
         {

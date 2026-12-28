@@ -255,30 +255,6 @@ private struct UpscaleMotion
 
 impl UpscalePush
 {
-    // Tells whether a surface at rest was hidden in the previous frame by a surface that moves away from it: a previous depth around
-    // `uv` is in front of it, and the nearest surface in front of it around the texel moves.
-    //
-    // An outline at rest, whose samples also fall on the surface in front, and a feature thinner than a texel, which the samples of this
-    // frame can miss, keep their history. Only the texels beside a nearer surface search their neighborhood.
-    private mtd const isUncovered(view: *const ScreenView, center: S32x2, depth: f32, uv: F32x2, expected: f32)->bool
-    {
-        let stored = Swag.Shader.gather(.previousDepth.texture(), view.nearest().sampler(), uv)
-        if Swag.vecAll(stored >= expected * (1 - .depthTolerance))
-        {
-            return false
-        }
-
-        var nearest = NearestDepth{depth, [-1, -1]}
-        nearest.considerNeighbors(view, .depth, center)
-        if view.linearDepth(nearest.depth) >= view.linearDepth(depth) * (1 - .depthTolerance)
-        {
-            return false
-        }
-
-        let motion = .motion.fetch(nearest.at).xy * view.viewport.xy
-        return Swag.vecAny(Swag.abs(motion) > 0.25)
-    }
-
     // Returns the motion of the texel at `uv`, whose place in the jittered render is `jittered`.
     private mtd const motionOf(view: *const ScreenView, texel: S32x2, depth: f32, uv, jittered: F32x2)->UpscaleMotion
     {
@@ -355,7 +331,7 @@ impl UpscalePush
             return view.visibleSupport(.previousDepth, depthUv, m.motion, m.depth, .depthTolerance)
         }
 
-        return .isUncovered(view, center, depth, depthUv, m.depth) ? 0.0_f32 : 1.0_f32
+        return view.isUncovered(.depth, .previousDepth, .motion, center, depthUv, depth, m.depth, .depthTolerance) ? 0.0_f32 : 1.0_f32
     }
 }
 

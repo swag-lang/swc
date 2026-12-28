@@ -199,6 +199,14 @@ private impl LoopInvariantMover
             if .stayed[value] != NoValue and isInside(graph, .home[value], loop)
             {
                 let def = ref function.code[.definitions!.at[value]]
+                if def.op == .Nop
+                {
+                    // Already queued outside a shorter inner loop. Restore the
+                    // definition before visiting its operands: recursion can
+                    // grow .moved, and the old landing must not emit it again.
+                    swap(def, ref .moved[def.detail].inst)
+                }
+
                 .takeOperands(function, graph, def, loop)
                 .move(graph, def, loop)
             }
@@ -544,7 +552,21 @@ private impl LoopInvariantMover
 
         .lastMoved[loop] = index
         .home[inst.dst]  = graph.loops[loop].parent
-        deref inst       = {op: .Nop, dst: NoValue}
+
+        // A device may need this definition farther out than its first move.
+        deref inst = {op: .Nop, dst: NoValue, detail: index}
+    }
+
+    // A definition moved farther out leaves an empty slot in the first list.
+    mtd const skipMoved(at: u32)->u32
+    {
+        var next = at
+        while next != NoValue and .moved[next].inst.op == .Nop
+        {
+            next = .moved[next].next
+        }
+
+        return next
     }
 
     // Adds a block before each loop that something leaves.
@@ -556,6 +578,7 @@ private impl LoopInvariantMover
         for ref loop, i in graph.loops
         {
             .loopAt[loop.header] = cast(u32, i)
+            .firstMoved[i]       = .skipMoved(.firstMoved[i])
         }
 
         var count = 0_u32
@@ -584,7 +607,7 @@ private impl LoopInvariantMover
                 while at != NoValue
                 {
                     deref append(ref .code) = .moved[at].inst
-                    at = .moved[at].next
+                    at = .skipMoved(.moved[at].next)
                 }
 
                 .code.add(IrInst{op: .Jump, dst: NoValue, a: .newIndex[i]})

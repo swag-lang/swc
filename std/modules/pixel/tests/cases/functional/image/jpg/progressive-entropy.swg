@@ -29,7 +29,7 @@ using Swag, Core
     }
 
     var table: Jpg.ProgressiveHuffmanTable
-    Jpg.Encoder.buildProgressiveHuffman!{true}(ref table, frequencies)
+    Jpg.Writer.buildProgressiveHuffman!{true}(ref table, frequencies)
     Swag.require(table.size == 22 and table.counts[15] != 0)
     var occupied: u32
     for i in 16

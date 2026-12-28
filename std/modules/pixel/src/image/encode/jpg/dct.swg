@@ -4,10 +4,11 @@
 //! Role: This file owns forward DCT and quantization.
 //
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Core
 
-impl Encoder
+impl Writer
 {
     // Rounds the fixed-point dot product to the nearest sample. Chroma ties round down so
     // the top half-step (127.5) fits in the signed range of the centered sample.
@@ -27,11 +28,11 @@ impl Encoder
         return cast #bit(U8x16, (low | high))
     }
 
-    // Reads the eight-by-eight block at the given position as the three components of the format.
+    // Reads the eight-by-eight block at the given position in the pixels as the three components of the format.
     //
     // Each component is a dot product of the pixel, so a row is converted eight pixels at a time
     // and the luma one carries the level shift of the format.
-    mtd loadFromRGB!{Complete: bool}(source: [*] const u8, columns, rows: u32)
+    mtd loadFromRGB!{Complete: bool}(at: u64, columns, rows: u32)
     {
         using Math.Simd
 
@@ -48,9 +49,6 @@ impl Encoder
         // Fold the centered luma offset into the fixed-point rounding term.
         const LumaRounding = 32_768 - 128 * 65_536
         var edge: [32] u8
-        let luma = cast([*] s16, ref .duY[0])
-        let blue = cast([*] s16, ref .duCb[0])
-        let red  = cast([*] s16, ref .duCr[0])
 
         let colorLanes     = .colorLanes
         let greenLanes     = .greenLanes
@@ -60,32 +58,33 @@ impl Encoder
 
         for line in 8
         {
-            var row: [*] const u8
+            var row: [..] const u8 = []
             #static if Complete
             {
-                row = source - line * .stride
+                let start = at - line * .stride
+                row = .pixels[start until start + 8 * .pixelSize]
             }
             else
             {
                 // Rows are stored bottom up. Repeat the last source row or column at a partial block.
-                row = source - Math.min(line, rows - 1) * .stride
+                let start = at - Math.min(line, rows - 1) * .stride
+                let bytes = columns * .pixelSize
+                row = .pixels[start until start + bytes]
                 if columns < 8
                 {
-                    let padded = cast([*] u8, edge)
-                    let bytes  = columns * .pixelSize
-                    let last   = bytes - .pixelSize
-                    Memory.copy(padded, row, bytes)
+                    Slice.copy(edge[until bytes], row)
+                    let last = row[bytes - .pixelSize to]
                     for column in columns until 8
                     {
-                        Memory.copy(padded + column * .pixelSize, padded + last, .pixelSize)
+                        Slice.copy(edge[column * .pixelSize until (column + 1) * .pixelSize], last)
                     }
 
-                    row = padded
+                    row = edge
                 }
             }
 
-            let low       = load(row)
-            let high      = load(row + .rightOffset)
+            let low       = Slice.loadAt!{U8x16}(row)
+            let high      = Slice.loadAt!{U8x16}(row, .rightOffset)
             let lowGreen  = cast #bit(S16x8, shuffle(low, greenLanes))
             let highGreen = cast #bit(S16x8, shuffle(high, greenLanesHigh))
 
@@ -96,44 +95,45 @@ impl Encoder
             let y         = pairComponent!{-CoeffYR, -CoeffYB, LumaRounding}(lowPairs, highPairs) + green
             let cb        = pairComponent!{-CoeffCbR, -CoeffCbB, 32_767}(lowPairs, highPairs)
             let cr        = pairComponent!{-CoeffCrR, -CoeffCrB, 32_767}(lowPairs, highPairs)
-            store(luma + pos, y)
-            store(blue + pos, cb)
-            store(red + pos, cr)
+            Slice.storeAt(.duY, pos, y)
+            Slice.storeAt(.duCb, pos, cb)
+            Slice.storeAt(.duCr, pos, cr)
 
             pos += 8
         }
     }
 
     // Reads one block of a grayscale image, repeating the last row and column of a partial one.
-    mtd loadFromGray!{Complete: bool}(source: [*] const u8, columns, rows: u32)
+    mtd loadFromGray!{Complete: bool}(at: u64, columns, rows: u32)
     {
         using Math.Simd
 
-        let samples = cast([*] s16, ref .duY[0])
         for y in 8
         {
             var word: u64
             #static if Complete
             {
-                word = cast([*] const u64, source - y * .stride)[0]
+                word = Slice.loadAt!{u64}(.pixels, at - y * .stride)
             }
             else
             {
-                let row   = source - Math.min(y, rows - 1) * .stride
-                let bytes = cast([*] u8, ref word)
+                let start = at - Math.min(y, rows - 1) * .stride
+                var bytes: [8] u8
                 for x in 8
                 {
-                    bytes[x] = row[Math.min(x, columns - 1)]
+                    bytes[x] = .pixels[start + Math.min(x, columns - 1)]
                 }
+
+                word = Slice.loadAt!{u64}(bytes)
             }
 
             let values = widenLow(cast #bit(U8x16, splat(word)))
-            store(samples + y * 8, cast #bit(S16x8, values) - 128)
+            Slice.storeAt(.duY, y * 8, cast #bit(S16x8, values) - 128)
         }
     }
 
     // Applies one AAN forward transform to each of the vector's four lanes.
-    func transformFourLines(values: [*] Math.Simd.F32x4)
+    func transformFourLines(values: [..] Math.Simd.F32x4)
     {
         let tmp0 = values[0] + values[7]
         let tmp7 = values[0] - values[7]
@@ -174,7 +174,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    func transposeFour(a, b, c, d: Math.Simd.F32x4, destination: [*] Math.Simd.F32x4)
+    func transposeFour!{First: u32}(a, b, c, d: Math.Simd.F32x4, destination: [..] Math.Simd.F32x4)
     {
         let row0  = cast #bit(Math.Simd.U32x4, a)
         let row1  = cast #bit(Math.Simd.U32x4, b)
@@ -184,10 +184,10 @@ impl Encoder
         let high0 = cast #bit(Math.Simd.U64x2, Math.Simd.interleaveHigh(row0, row1))
         let low1  = cast #bit(Math.Simd.U64x2, Math.Simd.interleaveLow(row2, row3))
         let high1 = cast #bit(Math.Simd.U64x2, Math.Simd.interleaveHigh(row2, row3))
-        destination[0] = cast #bit(Math.Simd.F32x4, Math.Simd.interleaveLow(low0, low1))
-        destination[1] = cast #bit(Math.Simd.F32x4, Math.Simd.interleaveHigh(low0, low1))
-        destination[2] = cast #bit(Math.Simd.F32x4, Math.Simd.interleaveLow(high0, high1))
-        destination[3] = cast #bit(Math.Simd.F32x4, Math.Simd.interleaveHigh(high0, high1))
+        destination[First]     = cast #bit(Math.Simd.F32x4, Math.Simd.interleaveLow(low0, low1))
+        destination[First + 1] = cast #bit(Math.Simd.F32x4, Math.Simd.interleaveHigh(low0, low1))
+        destination[First + 2] = cast #bit(Math.Simd.F32x4, Math.Simd.interleaveLow(high0, high1))
+        destination[First + 3] = cast #bit(Math.Simd.F32x4, Math.Simd.interleaveHigh(high0, high1))
     }
 
     // Interleave each biased word with the high half of 2^23, then subtract 2^23 + 32768.
@@ -208,10 +208,11 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    func finishHorizontal!{High: bool}(dc, even4, evenBase, evenMix, odd10, odd11, odd12, odd7: Math.Simd.U16x8, left, right: [*] Math.Simd.F32x4)
+    func finishHorizontal!{High: bool}(dc, even4, evenBase, evenMix, odd10, odd11, odd12, odd7: Math.Simd.U16x8, left, right: [..] Math.Simd.F32x4)
     {
         using Math.Simd
 
+        const First = High ? 4_u32 : 0_u32
         let base = floatSamples!{High}(evenBase)
         let z1   = floatSamples!{High}(evenMix) * 0.707106781_f32
         let o10  = floatSamples!{High}(odd10)
@@ -225,17 +226,21 @@ impl Encoder
         let z11  = tmp7 + z3
         let z13  = tmp7 - z3
 
-        transposeFour(floatSamples!{High}(dc), z11 + z4, base + z1, z13 - z2, left)
-        transposeFour(floatSamples!{High}(even4), z13 + z2, base - z1, z11 - z4, right)
+        transposeFour!{First}(floatSamples!{High}(dc), z11 + z4, base + z1, z13 - z2, left)
+        transposeFour!{First}(floatSamples!{High}(even4), z13 + z2, base - z1, z11 - z4, right)
     }
 
     // The integer part of the horizontal pass fits in signed words for centered byte samples.
     // Only the terms that involve an AAN factor need floating point here.
-    func transformHorizontal(data: [*] const s16, left, right: [*] Math.Simd.F32x4)
+    func transformHorizontal(data: [..] const s16, left, right: [..] Math.Simd.F32x4)
     {
         using Math.Simd
 
-        let input = cast([*] const U16x8, data)
+        var input: [8] U16x8
+        for ref line, i in input
+        {
+            deref line = Slice.loadAt!{U16x8}(data, i * 8)
+        }
 
         // Transpose directly from the source rows into the horizontal butterfly lanes.
         let word0 = interleaveLow(input[0], input[1])
@@ -293,7 +298,7 @@ impl Encoder
         let biased12  = cast #bit(U16x8, odd12) ^ 0x8000_u16
         let biased7   = cast #bit(U16x8, tmp7) ^ 0x8000_u16
         finishHorizontal!{false}(biasedDc, biased4, biased13, biasedMix, biased10, biased11, biased12, biased7, left, right)
-        finishHorizontal!{true}(biasedDc, biased4, biased13, biasedMix, biased10, biased11, biased12, biased7, left + 4, right + 4)
+        finishHorizontal!{true}(biasedDc, biased4, biased13, biasedMix, biased10, biased11, biased12, biased7, left, right)
     }
 
     // Expands a row's inverted occupancy bits to the corresponding entropy-order positions.
@@ -332,7 +337,7 @@ impl Encoder
     const ZigzagToBlock        = #run makeZigzagToBlock()
 
     // Stores eight quantized coefficients at once. Only their occupancy is reordered.
-    func quantization(data: [*] s16, fdtbl: [*] f32, outData: [*] s16)->u64
+    func quantization(data: [..] const s16, fdtbl: [..] const f32, outData: [..] s16)->u64
     {
         var left, right: [8] Math.Simd.F32x4
         transformHorizontal(data, left, right)
@@ -347,12 +352,12 @@ impl Encoder
             let offset = row * 8
 
             // Keep the scalar transform's separate roundings for scaling and bias.
-            let low    = Math.mulAdd(left[row], Math.Simd.load(fdtbl + offset), rounding)
-            let high   = Math.mulAdd(right[row], Math.Simd.load(fdtbl + offset + 4), rounding)
+            let low    = Math.mulAdd(left[row], Slice.loadAt!{Math.Simd.F32x4}(fdtbl, offset), rounding)
+            let high   = Math.mulAdd(right[row], Slice.loadAt!{Math.Simd.F32x4}(fdtbl, offset + 4), rounding)
             let values = Math.Simd.packSigned(Math.Simd.truncateToS32(low) - 16384,
                                               Math.Simd.truncateToS32(high) - 16384)
             let rowMask = Math.Simd.bitmask(values == zero)
-            Math.Simd.store(outData + offset, values)
+            Slice.storeAt(outData, offset, values)
             occupied |= ZigzagOccupancyMasks[row * 256 + rowMask]
         }
 
@@ -372,7 +377,7 @@ impl Encoder
     const ShortAcRuns   = 4
     const ShortAcWidth  = ShortAcRadius * 2
 
-    func makeShortAcCodes(table: [*] const u32)->[ShortAcRuns * ShortAcWidth] u32
+    func makeShortAcCodes(table: [..] const u32)->[ShortAcRuns * ShortAcWidth] u32
     {
         var result: #returntype
         for run in ShortAcRuns
@@ -393,18 +398,17 @@ impl Encoder
     const ShortLumaAcCodes   = #run makeShortAcCodes(LumaAcCodes)
     const ShortChromaAcCodes = #run makeShortAcCodes(ChromaAcCodes)
 
+    // Reads the three colors of the pixel at a position.
     #[Swag.Inline]
-    func rgbWord(source: [*] const u8)->u32
-        where never writes
-    {
-        return cast(u32, cast([*] const u16, source)[0]) | (cast(u32, source[2]) << 16)
-    }
+    mtd const rgbWord(at: u64)->u32
+        where never writes => cast(u32, Slice.loadAt!{u16}(.pixels, at)) | (cast(u32, .pixels[at + 2]) << 16)
 
-    func flatColorBlock(source: [*] const u8, stride: u64, pixelSize, columns, rows: u32)->bool
+    // Tells whether the block at a position has one color.
+    mtd const flatColorBlock(at: u64, columns, rows: u32)->bool
     {
-        let color = rgbWord(source)
-        let last  = (columns - 1) * pixelSize
-        if rgbWord(source + last) != color or rgbWord(source - (rows - 1) * stride + last) != color
+        let color = .rgbWord(at)
+        let last  = (columns - 1) * .pixelSize
+        if .rgbWord(at + last) != color or .rgbWord(at - (rows - 1) * .stride + last) != color
         {
             return false
         }
@@ -413,8 +417,8 @@ impl Encoder
         {
             for y in rows
             {
-                let row = source - y * stride
-                for x in columns where rgbWord(row + x * pixelSize) != color
+                let row = at - y * .stride
+                for x in columns where .rgbWord(row + x * .pixelSize) != color
                 {
                     return false
                 }
@@ -423,15 +427,16 @@ impl Encoder
             return true
         }
 
-        if pixelSize == 4
+        if .pixelSize == 4
         {
             let rgbMask  = Math.Simd.splat(0xFF_FFFF_u32)
             let repeated = Math.Simd.splat(color)
             for y in 8
             {
-                let row = cast([*] const u32, source - y * stride)
-                if Math.Simd.anyTrue(((Math.Simd.load(row) & rgbMask) != repeated) |
-                                     ((Math.Simd.load(row + 4) & rgbMask) != repeated))
+                let start = at - y * .stride
+                let row   = .pixels[start until start + 32]
+                if Math.Simd.anyTrue(((Slice.loadAt!{Math.Simd.U32x4}(row) & rgbMask) != repeated) |
+                                     ((Slice.loadAt!{Math.Simd.U32x4}(row, 16) & rgbMask) != repeated))
                 {
                     return false
                 }
@@ -441,13 +446,14 @@ impl Encoder
         {
             const Head = cast(Math.Simd.U8x16, [0_u8, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0])
             const Tail = cast(Math.Simd.U8x16, [2_u8, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2])
-            let seed = Math.Simd.load(source)
+            let seed = Slice.loadAt!{Math.Simd.U8x16}(.pixels, at)
             let head = Math.Simd.shuffle(seed, Head)
             let tail = Math.Simd.shuffle(seed, Tail)
             for y in 8
             {
-                let row = source - y * stride
-                if Math.Simd.anyTrue((Math.Simd.load(row) != head) | (Math.Simd.load(row + 8) != tail))
+                let start = at - y * .stride
+                let row   = .pixels[start until start + 24]
+                if Math.Simd.anyTrue((Slice.loadAt!{Math.Simd.U8x16}(row) != head) | (Slice.loadAt!{Math.Simd.U8x16}(row, 8) != tail))
                 {
                     return false
                 }
@@ -458,7 +464,8 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    mtd writeDc!{Raw: bool = false}(dc: s16, prior: *s16, table: [*] const u32)
+    mtd writeDc!{Raw: bool = false}(dc: s16, prior: *s16, table: [..] const u32)
+        where ends .stream
     {
         let difference = dc - deref prior
         deref prior = dc
@@ -467,7 +474,8 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    mtd writeFlatComponent!{Raw: bool = false}(sample: s32, scale: f32, prior: *s16, dcTable, acTable: [*] const u32)
+    mtd writeFlatComponent!{Raw: bool = false}(sample: s32, scale: f32, prior: *s16, dcTable, acTable: [..] const u32)
+        where ends .stream
     {
         // A uniform block has one DC term, scaled by eight in each AAN pass.
         let scaled = cast(f32, sample * 64) * scale
@@ -476,7 +484,8 @@ impl Encoder
         .writePackedCode!{Raw}(acTable[0])
     }
 
-    mtd processDU!{Luma: bool, Raw: bool = false}(componentDU: [*] s16, fdtbl: [*] f32, dC: *s16)
+    mtd processDU!{Luma: bool, Raw: bool = false}(componentDU: [..] const s16, fdtbl: [..] const f32, dC: *s16)
+        where ends .stream
     {
         let occupied = quantization(componentDU, fdtbl, .du)
         const DcCodes = Luma ? LumaDcCodes : ChromaDcCodes
@@ -485,7 +494,8 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    mtd writeAc!{Luma: bool, Raw: bool = false}(coefficients: [*] const s16, occupied: u64)
+    mtd writeAc!{Luma: bool, Raw: bool = false}(coefficients: [..] const s16, occupied: u64)
+        where ends .stream
     {
         const AcCodes    = Luma ? LumaAcCodes : ChromaAcCodes
         const ShortCodes = Luma ? ShortLumaAcCodes : ShortChromaAcCodes

@@ -4,12 +4,13 @@
 //! Role: This file owns Huffman table construction and entropy encoding.
 //
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Core
 
-impl Encoder
+impl Writer
 {
-    mtd setQuantTable(basicTable: [*] const u8, newTable: [*] u8)
+    mtd const setQuantTable(basicTable: [..] const u8, newTable: [..] u8)
     {
         for i in 64
         {

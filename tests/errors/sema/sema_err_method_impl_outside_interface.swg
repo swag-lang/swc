@@ -32,6 +32,6 @@ struct MarkedExplicit {}
 
 impl MarkedExplicit
 {
-    func impl value(me)->s32   => 5     // swc-expected-error {{sema_err_method_impl_outside_interface}}
+    mtd impl value()->s32   => 5     // swc-expected-error {{sema_err_method_impl_outside_interface}}
     mtd const impl read()->s32 => 6     // swc-expected-error {{sema_err_method_impl_outside_interface}}
 }

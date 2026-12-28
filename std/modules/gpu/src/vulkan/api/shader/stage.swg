@@ -24,5 +24,5 @@ enum StageFlags: u32
 impl Stage
 {
     // Returns the set that holds only this stage.
-    func toFlags(me)->StageFlags => cast(StageFlags, 1_u32 << cast(u32, me))
+    mtd toFlags()->StageFlags => cast(StageFlags, 1_u32 << cast(u32, me))
 }

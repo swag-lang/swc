@@ -1072,7 +1072,7 @@ impl String
 
 impl Hash.IHash32 for String
 {
-    func impl compute(const me)->u32
+    mtd const impl compute()->u32
     {
         // Same function as the one used for 'string', so a 'String' and the text it
         // holds always hash alike.

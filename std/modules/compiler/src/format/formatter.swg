@@ -74,7 +74,13 @@ impl Formatter
         var edits: Array!{DiagnosticEdit}
         for ref item in .unit.diagnostics.items where item.severity == .Error
         {
-            if item.id != .LexErrLeadingZero and item.id != .LexErrNumberMarkerCase and item.id != .ParserErrStorageBeforeAccess
+            if item.id != .LexErrLeadingZero and item.id != .LexErrNumberMarkerCase and
+               item.id != .ParserErrStorageBeforeAccess and item.id != .ParserErrExplicitReceiver
+            {
+                return false
+            }
+
+            if item.edits.isEmpty()
             {
                 return false
             }

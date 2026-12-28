@@ -527,7 +527,7 @@ impl Image
     // The injected `pixel` value is the address of the current pixel and `index` is
     // its zero-based ordinal in the buffer, bottom row first.
     #[Swag.Macro]
-    func opVisit!{ptr: bool}(me, stmt: #code(var pixel, var index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(var pixel, var index: u64))
     {
         var scan = pixels.buffer
         for idx in width * height

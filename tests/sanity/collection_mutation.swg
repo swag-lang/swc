@@ -55,7 +55,7 @@ impl CollMutVec
     }
 
     #[Macro]
-    func opVisit!{ptr: bool}(me, stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         for idx in me.count
         {

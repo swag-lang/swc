@@ -13,7 +13,7 @@ struct IntUnaryVec3!{T}
 
 impl IntUnaryVec3
 {
-    func opUnary!{op: Swag.Operator}(const me)->IntUnaryVec3!{T}
+    mtd const opUnary!{op: Swag.Operator}()->IntUnaryVec3!{T}
         when op == .Pos or op == .Neg or op == .BitNot
     {
         #static switch op

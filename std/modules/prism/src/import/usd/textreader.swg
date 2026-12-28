@@ -360,7 +360,7 @@ private impl TextReader
     // Reads one path or a list of them, resolved from the absolute path `anchor`. `None` is an empty list.
     mtd readPaths(anchor: string, onlyPrims = false)->Array!{String} fail
     {
-        func readOne(me, anchor: string, onlyPrims: bool)->String fail
+        mtd readOne(anchor: string, onlyPrims: bool)->String fail
         {
             let path   = try .scanner.readPath()
             var result = resolvePath(anchor, path)
@@ -447,7 +447,7 @@ private impl TextReader
     // Reads one reference or payload or a list of them. `None` is an empty list.
     mtd readReferences()->Array!{Reference} fail
     {
-        func readOne(me)->Reference fail
+        mtd readOne()->Reference fail
         {
             var result: #returntype
             let first = try .scanner.peek()
@@ -500,7 +500,7 @@ private impl TextReader
     // Reads `{ <source>: <target>, ... }` as a flat list of pairs. An empty target removes the source.
     mtd readRelocates(anchor: string)->Value fail
     {
-        func readOne(me, anchor: string)->String fail
+        mtd readOne(anchor: string)->String fail
         {
             let path   = try .scanner.readPath()
             var result = path.count ? resolvePath(anchor, path) : String{}

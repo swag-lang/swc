@@ -40,22 +40,22 @@ struct LocalWrap!{T}
 
 impl Sample
 {
-    func pairWith!{U}(const me, other: U)->Pair!{T, U}
+    mtd const pairWith!{U}(other: U)->Pair!{T, U}
     {
         return {first: me.values[0], second: other}
     }
 
-    func makeTriple!{U, V}(const me, other: U, tail: V)->Triple!{T, U, V}
+    mtd const makeTriple!{U, V}(other: U, tail: V)->Triple!{T, U, V}
     {
         return {first: me.values[0], second: other, third: tail}
     }
 
-    func pickPair!{Left: s32, Right: s32}(const me)->IndexedPair!{T, T, Left, Right}
+    mtd const pickPair!{Left: s32, Right: s32}()->IndexedPair!{T, T, Left, Right}
     {
         return {first: me.values[Left], second: me.values[Right], total: Left + Right}
     }
 
-    func makeIndexedTriple!{U, V, Left: s32, Right: s32}(const me, other: U, tail: V)->IndexedTriple!{T, U, V, Left, Right}
+    mtd const makeIndexedTriple!{U, V, Left: s32, Right: s32}(other: U, tail: V)->IndexedTriple!{T, U, V, Left, Right}
     {
         return {first: me.values[Left], second: other, third: tail, total: Left + Right}
     }

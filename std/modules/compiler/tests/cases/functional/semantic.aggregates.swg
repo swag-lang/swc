@@ -449,7 +449,7 @@
             impl P
             {
                 mtd inc() { .x += 1 }
-                func two(me)->s32 => .x * 2
+                mtd two()->s32 => .x * 2
             }
 
             func bump(p: *P)
@@ -1072,7 +1072,7 @@
     let source =
         """
             enum Color: u8 { Red = 3, Green, Blue = 10 }
-            impl Color { func isRed(me)->bool => me == .Red }
+            impl Color { mtd isRed()->bool => me == .Red }
             #main
             {
                 var c = Color.Green

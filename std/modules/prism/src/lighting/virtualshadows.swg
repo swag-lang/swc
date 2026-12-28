@@ -294,6 +294,8 @@ struct VirtualShadowMaps
     pool:          TextureHandle
     poolEntry:     Descriptor
     poolSize:      u32
+    poolRetrySize: u32            // Requested pool size whose allocation was refused.
+    poolRetryAt:   u64            // Earliest millisecond to retry that size.
     staticPool:    TextureHandle     // The depths of the still casters of each page, laid out as the pool, while `layered`.
     staticEntry:   Descriptor
     pages:         u32     // Physical pages of the pool.
@@ -387,6 +389,7 @@ impl VirtualShadowMaps
     const MaxLevels    = Shading.VirtualLevels
     const PagesAcross  = Shading.VirtualPagesAcross
     const PageTexels   = Shading.VirtualPageTexels
+    internal const PoolRetryMs = 500_u64
     const PageBorder   = Shading.VirtualPageBorder
     const PageInterior = Shading.VirtualPageInterior
     const LevelPages   = Shading.VirtualLevelPages
@@ -488,9 +491,12 @@ impl VirtualShadowMaps
             return
         }
 
+        let pool = try device.createTexture({width: size, height: size, format: .Depth32Float, mipmaps: false, renderable: true}, [])
+        defer #fail device.destroyTexture(pool)
+        let entry = try device.createTextureDescriptor(pool)
         .releasePool(device)
-        .pool      = try device.createTexture({width: size, height: size, format: .Depth32Float, mipmaps: false, renderable: true}, [])
-        .poolEntry = try device.createTextureDescriptor(.pool)
+        .pool      = pool
+        .poolEntry = entry
         .poolSize  = size
         .resetPool(columns * columns)
     }
@@ -654,6 +660,8 @@ impl VirtualShadowMaps
     mtd release(device: IDevice)
     {
         .releasePool(device)
+        .poolRetryAt   = 0
+        .poolRetrySize = 0
         .releaseFilters(device)
         for ref frame in .frames
         {

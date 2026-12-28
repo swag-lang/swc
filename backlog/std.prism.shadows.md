@@ -660,19 +660,18 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   unbounded lights as the limit is reached.
 - Related: std.prism.shadows.015, std.prism.validation.029
 
-### std.prism.shadows.019 — Prioritize local shadow coverage by visible light energy
+### std.prism.shadows.019 — Stabilize local shadow coverage by visible light energy
 
 - Tags: #feature #optim #gpu #rendering #3d
-- Next: Move a camera across a wall lit by 1,000 competing points and spots. Compare screen
-  extent with projected contribution, temporal retention and sparse cached cube faces. Track
-  rejected energy and time to refresh moving lights. Respect individual shadow choices and
-  evaluate static reuse before allocating more pages.
+- Next: Move a camera across a wall lit by 1,000 competing points and spots. Compare the current
+  footprint weighted by peak intensity with measured receiver energy, temporal retention and
+  sparse cached cube faces. Track rejected energy and time to refresh moving lights.
 - Evidence: High budgets 48 local views and UltraHigh 96, enough for at most 8 and 16 complete
   point cubes before atlas constraints. Rejected lights retain direct lighting.
 - Done when: Plot unoccluded light leaking through the wall against exhaustive visibility,
   admission churn, memory and p95. Check spot versus cube cost, one-sided panel masks, atlas
   saturation and a dominant lamp crossing the admission boundary. Preserve direct illumination
-  for intentionally unshadowed lights.
+  for intentionally unshadowed lights and respect individual shadow choices (std.prism.shadows.014).
 - Related: std.prism.shadows.007, std.prism.shadows.014, std.prism.validation.029
 
 ### std.prism.shadows.020 — Fit virtual sun shadow pools to memory and refresh budgets
@@ -683,7 +682,9 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   Measure cold coverage and oldest stale depth separately on cuts and stationary frames.
 - Evidence: 4096² and 8192² D32 pools use 64 and 256 MiB each. Layering can double this. Filling
   all 4,096 UltraHigh pages at 256 pages per frame takes at least 16 frames, or 64 for full
-  redraws capped at 64.
+  redraws capped at 64. A refused primary pool allocation leaves its resident size in use, or
+  uses cascades while a cold view waits. The requested size still needs a byte budget that
+  accounts for layering, staging, filters and multiple views.
 - Done when: Publish peak resident bytes and frames to recover for High and UltraHigh with
   static layering on and off. Under pressure retain a valid shadow fallback, avoid resize
   oscillation and meet the moving-scene checks of std.prism.shadows.006.

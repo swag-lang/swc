@@ -155,7 +155,6 @@ struct VulkanDevice
     options:                    VulkanDeviceOptions
     cacheDirectory:             String
     sampleCounts:               u32     // Sample counts both color and depth targets support, one bit each.
-    maxAnisotropy:              f32
     timestampPeriod:            f64
     timestampDomain:            VkTimeDomainKHR     // CPU monotonic domain, or the device domain if unavailable.
     sampleCalibratedTimestamps: maybe PFN_vkGetCalibratedTimestampsKHR
@@ -1046,7 +1045,7 @@ internal impl VulkanDevice
             .blockFormats[family] = usable
         }
 
-        .maxAnisotropy = supported.samplerAnisotropy ? properties.limits.maxSamplerAnisotropy : 1
+        .caps.maxSamplerAnisotropy = supported.samplerAnisotropy ? properties.limits.maxSamplerAnisotropy : 1
 
         var enabled: Array!{maybe [*] const u8}
         enabled.add(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME.buffer)

@@ -56,12 +56,13 @@ func advanceAdaptiveTest(terrain: *TerrainStreaming, camera: OrbitCamera, instan
     let baseBytes = renderer.meshResidentBytes() - small.refinedBytes
     let budget = renderer.meshMemoryBudget
     Swag.require(small.refinedTriangles == 160 and small.refinedBytes > 0)
+    Swag.require(small.refinementTopologyBuilds == 1 and small.refinementTopologyBytes == 1920)
     renderer.setMeshMemoryBudget(baseBytes + small.refinedBytes)
     for 8
     {
         let cut = advanceAdaptiveTest(ref terrain, near, instance)
         Swag.require(cut.refinedPatches == 1 and cut.refinedBytes == small.refinedBytes and cut.refinedTriangles == small.refinedTriangles)
-        Swag.require(not terrain.refinement.ticket.isValid())
+        Swag.require(not terrain.refinement.ticket.isValid() and cut.refinementTopologyBuilds == 1)
     }
 
     renderer.setMeshMemoryBudget(budget)
@@ -72,6 +73,7 @@ func advanceAdaptiveTest(terrain: *TerrainStreaming, camera: OrbitCamera, instan
 
     let large = terrain.streamingStats()
     Swag.require(large.refinedPatches == 1 and large.refinedTriangles == 544 and large.refinedBytes > small.refinedBytes)
+    Swag.require(large.refinementTopologyBuilds == 2 and large.refinementTopologyBytes == 8448)
     for 8
     {
         let cut = advanceAdaptiveTest(ref terrain, boundary, instance)
@@ -118,6 +120,9 @@ func advanceAdaptiveTest(terrain: *TerrainStreaming, camera: OrbitCamera, instan
         Swag.require(not terrain.refinement.ticket.isValid())
     }
 
+    let last = terrain.streamingStats()
+    Swag.require(last.refinementTopologyBuilds == 3 and last.refinementTopologyBytes == 10368)
     terrain.clear()
     Swag.require(renderer.meshResidentBytes() == eager and world.instanceCount() == 0)
+    Swag.require(terrain.streamingStats().refinementTopologyBuilds == 0 and terrain.streamingStats().refinementTopologyBytes == 0)
 }

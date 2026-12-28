@@ -3,6 +3,8 @@
 
 using Core
 
+const MaxSamplerAnisotropy = 16
+
 // Everything the sampler decided before reading texels.
 internal struct Plan
 {
@@ -169,7 +171,7 @@ func makePlan(texture: *const Texture, sampler: *const Sampler, request: SampleR
         let planar = texture.dimension == .Texture2D or texture.dimension == .Array2D
         if sampler.maxAnisotropy >= 2 and planar and rhoMax > 0
         {
-            let cap  = Math.clamp(Math.floorS32(sampler.maxAnisotropy), 1, 16)
+            let cap  = Math.clamp(Math.floorS32(sampler.maxAnisotropy), 1, MaxSamplerAnisotropy)
             var taps = cap
             if rhoMin > 0
             {

@@ -5,6 +5,18 @@ square tiles, compressed independently for range reads. Every level samples the 
 on a shared lattice. The coarsest tiles cover the longest distances. As finer file ranges become
 resident, Prism selects enough geometry for the current view.
 
+## Place local meshes above the ground
+
+Each terrain region covers a complete square and represents a single ground elevation at each
+horizontal position. Add bridge decks, rock arches and other surfaces above that ground as
+regular meshes in the same [[Prism.RenderWorld]]. Leave enough clearance for the ground at the
+coarsest permitted level and for any near-field relief.
+
+For a passage below the surrounding ground, author that section of ground and the opening as
+scene meshes. End the height-field regions at a boundary outside the opening and align the
+mesh border to the neighboring height-field samples. Terrain regions have no per-tile cutout.
+Use the mesh surface as the scatter receiver inside the opening.
+
 ## Cook regions offline
 
 Define a [[Prism.TerrainSampler]] that reads elevations and linear albedo tints in absolute meters.

@@ -92,27 +92,30 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     let at = InstanceTree.HeaderElements + cast(u64, leaf) * 2
     Swag.require(table.tree.elements[at].y + table.tree.elements[at + 1].y >= world.boxes[grid[0].slot].center.y)
     let generation = table.tree.generation
+    let prefix = world.slotCount()
 
     let burst = cast(u32, DrawTable.DenseCullChanges)
     discard addGrid(ref world, 0, cast(u32, world.slotCount()), burst)
     expect table.upload(gpu, ref world, true)
-    Swag.require(not table.hasHierarchy() and not table.treeBuild)
+    Swag.require(table.hasHierarchy() and table.firstFlatSlot() == prefix and not table.treeBuild)
     requireCullMirror(ref device, ref table, ref world)
 
     expect table.upload(gpu, ref world, true)
-    Swag.require(not table.hasHierarchy() and table.treeBuild != null)
+    Swag.require(table.hasHierarchy() and table.treeBuild != null)
     table.treeBuild.work.wait()
     discard addGrid(ref world, 0, cast(u32, world.slotCount()), burst)
     expect table.upload(gpu, ref world, true)
-    Swag.require(not table.hasHierarchy() and not table.treeBuild and table.tree.generation == generation)
+    Swag.require(table.hasHierarchy() and table.firstFlatSlot() == prefix and not table.treeBuild)
+    Swag.require(table.tree.generation == generation)
     requireCullMirror(ref device, ref table, ref world)
 
     expect table.upload(gpu, ref world, true)
-    Swag.require(not table.hasHierarchy() and table.treeBuild != null)
+    Swag.require(table.hasHierarchy() and table.treeBuild != null)
     table.treeBuild.work.wait()
     expect table.upload(gpu, ref world, true)
     Swag.require(table.hasHierarchy() and table.tree.generation == generation + 1)
     Swag.require(table.tree.leafOf.count == world.slotCount() and not table.treeBuild)
+    Swag.require(table.firstFlatSlot() == world.slotCount())
     requireCullMirror(ref device, ref table, ref world)
 
     discard addGrid(ref world, 0, cast(u32, world.slotCount()), 1)

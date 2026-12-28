@@ -32,7 +32,8 @@ struct DrawTable
     cullDirty:      DirtyRecords           // Records of `cullRecords` to write to `cullBuffer`.
     tree:           InstanceTree           // The hierarchy of boxes over the slots of `cullRecords`.
     treeBuild:      maybe *InstanceTreeBuild
-    treeDeferred:   bool                   // GPU culling scans all slots while the hierarchy catches up.
+    treeDeferred:   bool                   // Full hierarchy for the current records is pending.
+    treePrefix:     u64                    // Unchanged prefix covered by the tree while a build is deferred.
     cullRevision:   u64                    // Changes when the CPU culling records change.
     meshCounts:     Array!{u32}            // Live slots that place each mesh undeformed, at `mesh * 2`, plus one when mirrored.
     primitiveBoxes: ElementArray           // Local box of each primitive, center then half extents.
@@ -226,6 +227,7 @@ impl DrawTable
     {
         .abandonTreeBuild()
         .treeDeferred = false
+        .treePrefix   = 0
         .cullBuffer.release(device)
         .tree.release(device)
         .primitiveBoxes.release(device)
@@ -235,8 +237,11 @@ impl DrawTable
         .cullCurrent  = false
     }
 
-    // Reports whether the published tree covers the culling records of the current frame.
-    mtd const hasHierarchy()->bool => not .treeDeferred and .tree.buffer.buffer.isValid()
+    // Reports whether the published tree covers at least the unchanged prefix of the current records.
+    mtd const hasHierarchy()->bool => (not .treeDeferred or .treePrefix != 0) and .tree.buffer.buffer.isValid()
+
+    // First slot outside the tree, when the pass uses it.
+    mtd const firstFlatSlot()->u64 => .treeDeferred ? .treePrefix : .cullRecords.count
 
     private mtd abandonTreeBuild()
     {
@@ -310,7 +315,30 @@ impl DrawTable
             job.work.submit(func|job|() { job.tree.build(job.records.toSlice(), parallelOrder: false) }, .Background)
         }
 
+        .keepTreePrefix(records.count)
         .treeDeferred = true
+    }
+
+    // While only appending or editing the new slots, the old tree can still reject its whole
+    // subtrees. An edit within its prefix makes the pass fall back to scanning every slot.
+    private mtd keepTreePrefix(slots: u64)
+    {
+        if not .treeDeferred
+        {
+            .treePrefix = .tree.leafOf.count
+        }
+
+        if not .treePrefix or .cullDirty.whole or slots < .treePrefix
+        {
+            .treePrefix = 0
+            return
+        }
+
+        for slot in .cullDirty.indices where slot < .treePrefix
+        {
+            .treePrefix = 0
+            return
+        }
     }
 
     // An unchanged result can be used as it is. Small movements can follow the existing

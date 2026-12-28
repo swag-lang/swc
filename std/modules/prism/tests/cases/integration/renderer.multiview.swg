@@ -341,3 +341,56 @@ using Core.Math, Core
     Swag.require(renderer.screenSpace.gtaoPipeline.id == ao and renderer.screenSpace.tracePipelines[0].id == trace)
     Swag.require(device.stats().stateMismatches == 0)
 }
+
+// Presents two views from one device, retaining both original targets while one view resizes.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let left = expect View.openBorrowed(device)
+    defer View.close(left)
+    let right = expect View.openBorrowed(device)
+    defer View.close(right)
+    var camera: OrbitCamera
+    for view in [left, right]
+    {
+        var scene = screenCube()
+        camera.fit(scene.bounds())
+        var settings = cpuRenderSettings()
+        settings.headlight = 1
+        settings.shadows.enabled = false
+        view.setRenderSettings(settings)
+        view.setScene(#move scene)
+    }
+
+    func draw(view: *View, device: *VulkanDevice, camera: OrbitCamera, width, height: u32)->BorrowedViewFrame
+    {
+        let gpu: IDevice = device
+        let serial = view.request(camera, width, height, {0, 0, 0, 1})
+        Swag.require(expect view.drawBorrowedRequest(), view.frameFailure())
+        expect gpu.wait(device.graphicsTicket())
+        discard expect view.drawBorrowedRequest()
+        let result = view.takeBorrowedFrame()
+        Swag.require(result.lease.isValid() and result.serial == serial)
+        return result
+    }
+
+    let oldLeft = draw(left, device, camera, 48, 32)
+    defer discard left.releaseBorrowedFrame(oldLeft.lease)
+    let oldRight = draw(right, device, camera, 48, 32)
+    defer discard right.releaseBorrowedFrame(oldRight.lease)
+    Swag.require(not right.releaseBorrowedFrame(oldLeft.lease))
+    Swag.require(not left.releaseBorrowedFrame(oldRight.lease))
+
+    let resized = draw(left, device, camera, 64, 40)
+    defer discard left.releaseBorrowedFrame(resized.lease)
+    Swag.require(resized.target.id != oldLeft.target.id and resized.target.id != oldRight.target.id)
+    Swag.require((expect gpu.targetDesc(oldLeft.target)).width == 48)
+    Swag.require((expect gpu.targetDesc(oldRight.target)).width == 48)
+    Swag.require((expect gpu.targetDesc(resized.target)).width == 64)
+    Swag.require(left.releaseBorrowedFrame(oldLeft.lease))
+    Swag.require(right.releaseBorrowedFrame(oldRight.lease))
+    Swag.require(left.releaseBorrowedFrame(resized.lease))
+}

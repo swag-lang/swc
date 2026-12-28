@@ -2,7 +2,9 @@
 
 using Core
 
-// Identifies one reservation of a slot in a [[Prism.ViewTargetExchange]].
+private var g_ViewTargetGeneration: u64 = 1
+
+// Identifies one reservation of a slot in the [[Prism.ViewTargetExchange]] that issued it.
 struct ViewTargetLease
 {
     public readonly
@@ -72,7 +74,7 @@ impl ViewTargetExchange
         Sync.scopedLock(ref .lock)
         for ref slot, index in .slots where slot.state == .Idle or (slot.state == .Retired and slot.retirement.value <= graphicsCompleted)
         {
-            slot.generation += 1
+            slot.generation = Atomic.add(ref g_ViewTargetGeneration, 1)
             slot.state      = .Recording
             return {cast(u32, index + 1), slot.generation}
         }

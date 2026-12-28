@@ -1172,28 +1172,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   in frame order.
 - Related: std.prism.streaming.083, std.prism.streaming.109
 
-### std.prism.streaming.115 — Refresh cached virtual shadows when caster textures stream in
-
-- Tags: #bug #gpu #rendering #image #3d #streaming
-- Evidence: `swapImageTextures` replaces bindings for masked
-  and light-filtering materials without notifying the virtual
-  shadow maps. Their cache tracks world changes and streamed
-  geometry. A mapped page can retain the solid footprint of a
-  cutout placeholder after its texture tail opens holes in
-  the visible surface.
-- Next: draw a static masked quad with its image read held
-  until a virtual page is warm. Release the tail and compare
-  the lit receiver before and after a forced page redraw.
-  Route changes in shadow-relevant material bindings to the
-  affected casters in each atlas.
-- Next: Change a cutout from solid to perforated and back while the camera remains still.
-  Compare affected pages with a forced redraw and log invalidations beyond the changed bounds.
-  Repeat for tinted transmission and compare reflected history against std.prism.gi.130.
-- Done when: overlapping depth or filter pages follow the
-  new binding while unrelated pages stay cached, including
-  across eviction to a placeholder.
-- Related: std.prism.streaming.019, std.prism.shadows.006
-
 ### std.prism.streaming.125 — Scope mesh and texture cook progress to its source scene
 
 - Tags: #bug #concurrency #3d #streaming

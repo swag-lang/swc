@@ -460,23 +460,66 @@ impl SceneLights
     private mtd const localVisibility!{IsPunctual: bool, HasFilters: bool}(light: *const LightRecord, surface: *const ShadowSurface, radius: f32)->F32x3
     {
         let away = surface.place - light.position.xyz
-        var view = light.shadow
-        if light.shape() != .Spot
+        let size = Swag.abs(away)
+        let spot = light.shape() == .Spot
+        let mask = spot ? 1_u32 : light.shadows.y
+        var faces = 1_u32
+        var major, start: f32
+        if not spot
         {
-            let size = Swag.abs(away)
-            let face = size.x >= size.y and size.x >= size.z ? (away.x > 0 ? 0_u32 : 1) : size.y >= size.z ? (away.y > 0 ? 2_u32 : 3) : (away.z > 0 ? 4_u32 : 5)
-            let bit  = 1_u32 << face
-            if (light.shadows.y & bit) == 0
+            let axis = size.x >= size.y and size.x >= size.z ? 0_u32 : size.y >= size.z ? 1 : 2
+            let face = axis * 2 + cast(u32, away[axis] <= 0)
+            faces = 1_u32 << face
+            if (mask & faces) == 0
             {
                 return splat3(1)
             }
 
-            view += Swag.countOnes(light.shadows.y & (bit - 1))
+            major = size[axis]
+            let minor = axis == 0 ? Swag.max(size.y, size.z) : axis == 1 ? Swag.max(size.x, size.z) : Swag.max(size.x, size.y)
+
+            // The projections overlap in their filter guards. Blend only the
+            // nearest texels around a join, including both neighbors at a corner.
+            if minor > major * 0.95
+            {
+                let view  = light.shadow + Swag.countOnes(mask & (faces - 1))
+                let width = major * Swag.min(1.5 * .shadowView(view).texelSize, 0.05)
+                start = major - width
+                for other in 3_u32 where other != axis and size[other] > start
+                {
+                    let adjacent = other * 2 + cast(u32, away[other] <= 0)
+                    faces |= mask & (1_u32 << adjacent)
+                }
+            }
         }
 
-        var lit: F32x3
-        let coverage = .viewVisibility!{false, IsPunctual, HasFilters}(view, surface, Swag.sqrt(Swag.vecDot(away, away)), radius, 0, ref lit)
-        return coverage > 0 ? lit : splat3(1)
+        let single   = (faces & (faces - 1)) == 0
+        let distance = Swag.sqrt(Swag.vecDot(away, away))
+        var result: F32x3
+        var weight: f32
+        while faces != 0
+        {
+            let face = Swag.trailingZeros(faces)
+            let bit  = 1_u32 << face
+            let view = light.shadow + Swag.countOnes(mask & (bit - 1))
+            var lit: F32x3
+            let coverage = .viewVisibility!{false, IsPunctual, HasFilters}(view, surface, distance, radius, 0, ref lit)
+            if single
+            {
+                return coverage > 0 ? lit : splat3(1)
+            }
+
+            if coverage > 0
+            {
+                let share = smoothstep(start, major, size[face / 2])
+                result += lit * share
+                weight += share
+            }
+
+            faces ^= bit
+        }
+
+        return weight > 0 ? result / weight : splat3(1)
     }
 
     // Samples opaque directional casters at a projected light entry point. The

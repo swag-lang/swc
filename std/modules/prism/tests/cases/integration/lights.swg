@@ -1307,3 +1307,51 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
         }
     }
 }
+
+// The shadow of a single roof crosses from the -Y to the +X face of the lamp's
+// cube map. Its edge continues across the same ground through that join.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    const Size = 224_u32
+    let lamp: [1] Light = [{kind: .Point, intensity: 22, range: 11}]
+    let place: [1] Matrix4x4 = [Matrix4x4.createTranslation({0, 1.8, 0})]
+    var scene = litGround(lamp, place)
+    var roof  = primitiveOf(0)
+    addQuad(ref roof, {0.55, 0.75, 0.81}, {1.70, 0, 0}, {0, 0, -0.54})
+    scene.meshes[0].primitives.add(#move roof)
+
+    let camera = OrbitCamera{target: {1.77, 0, 0.92}, distance: 4.3, pitch: Angle.fromDegrees(78),
+                             sceneRadius: 14, nearClip: 0.08, verticalFov: Angle.fromDegrees(45)}
+    let view = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let maps = ShadowSettings{atlasSize: 1024, localMaxSize: 128, localMinSize: 128, filterRadius: 2}
+    for radius in [0.0_f32, 0.36_f32]
+    {
+        scene.lights[0].radius = radius
+        let open   = expect renderLinear(gpu, ref scene, camera, shadows: false, size: Size)
+        let shaded = expect renderLinear(gpu, ref scene, camera, size: Size, maps: maps)
+        var jump, highest: f32
+        var lowest = 1.0_f32
+        for i in 32
+        {
+            let at = view.transformPoint({1.8, 0, 1.13 + cast(f32, i) * 0.021})
+            let x = cast(s32, (at.x + 1) * 0.5 * Size + 0.5)
+            let y = cast(s32, (1 - at.y) * 0.5 * Size)
+            let openLeft  = linearRed(open, x - 1, y)
+            let openRight = linearRed(open, x, y)
+            Swag.require(openLeft > 0.05 and openRight > 0.05)
+            let left  = linearRed(shaded, x - 1, y) / openLeft
+            let right = linearRed(shaded, x, y) / openRight
+            let visibility = (left + right) * 0.5
+            jump    = Math.max(jump, Math.abs(left - right))
+            lowest  = Math.min(lowest, visibility)
+            highest = Math.max(highest, visibility)
+        }
+
+        Swag.require(lowest < 0.3 and highest > 0.9, "the roof edge does not cross the cube join")
+        Swag.require(jump < 0.14, Format.toString("local shadow visibility jumps by % at the cube join", jump))
+    }
+}

@@ -83,6 +83,13 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   On lavapipe at 960 × 540, two runs per variant of 24 frames each at 21 m measured
   median frame times of 71.4 and 74.3 ms, and forward times of 58.4 and 58.7 ms.
   The uncapped control captures match pixel for pixel.
+- Evidence: local cube shadows blend across the overlap of their filtered views. In a
+  960 by 540 moving view of a roof with 128 texels per face, the largest adjacent red
+  step across the join fell from 50 to 5 levels for a point source and from 34 to 3
+  for a sphere. The mix covers about one and a half texels on either side. The Vulkan
+  roof test checks continuity through the -Y and +X join for both source sizes.
+  In four alternating lavapipe runs per source, with 24 timed frames per run, median
+  GPU time went from 40.51 to 42.09 ms for a point and from 85.41 to 88.72 ms for a sphere.
 - Evidence: on Vulkan the light data is a storage buffer of the bindless table (set 0, binding
   2) reached through the prelude's `PRISM_BUFFER` macros, and the atlas a `D32_SFLOAT` image drawn
   by depth-only passes clipped to its tiles. `tests/cases/integration/lights.swg` checks the depth

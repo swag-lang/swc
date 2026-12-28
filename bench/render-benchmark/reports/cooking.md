@@ -191,6 +191,22 @@ hierarchy job fell from 51.04 ms to 30.93 ms and the full draw-table job from 68
 44.86 ms. Their parallel p95 values were 95.64 ms and 205.48 ms. Peak reserved device memory
 was 193 MiB in both variants.
 
+A subsequent three-pair Release replay moved dense rebuilds to a background worker.
+Each table holds at most one snapshot of its culling records. The camera and shadow
+passes scan the current slots while the tree is stale. Small changes can refit the
+completed tree before publication, and a superseded snapshot is discarded.
+
+| Arrival CPU job (llvmpipe) | Synchronous p50 / p95 | Deferred p50 / p95 |
+| --- | ---: | ---: |
+| Draw-table upload | 52.90 / 149.36 ms | 13.74 / 103.20 ms |
+| Hierarchy step in the upload | 32.37 / 52.53 ms | <0.01 / 4.27 ms |
+
+The rebuilt tree was published 2–4 frames after retirement. Its upload took
+0.12–0.48 ms. Peak sampled device bytes in use rose from 58.7 to 85.6 MiB, with
+193 MiB reserved in both cases. The arrival p95 remains above the 18 ms budget.
+The replay measures CPU job times. A physical GPU replay is needed to measure the
+cost of scanning the slots during the handoff.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus
@@ -1274,8 +1290,9 @@ and retained the catalogue. The noncontiguous mapping added one four-byte index 
 The slot-reuse route mounts two regions, then opens and replaces the inactive slot while the other
 still supplies the current cut. Across two laps of 32 source files it retains 682 primitive and
 stream rows and two error tables. The combined lower bound is 684,728 bytes with a 105,792-byte
-peak of resident geometry. The test visits the start again and checks the packed source for the
-currently drawn tile. The counts exclude files held by cancelled loader requests until retirement.
+peak of resident geometry. The sealed route rejects extra mounts, cancels a returning root's
+request before reusing its range, and checks the source, elevation and shared material of each
+drawn root. The counts exclude files held by cancelled loader requests until retirement.
 
 ## Paint at forced terrain levels
 

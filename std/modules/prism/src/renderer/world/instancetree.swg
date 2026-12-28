@@ -84,26 +84,30 @@ impl InstanceTree
         where ends .leafOf
         where ends .parents
     {
-        var rebuild = dirty.whole or not .nodeCount or not .resizeSlots(records)
-        if not rebuild
-        {
-            for slot in dirty.indices where .leafOf[slot] == NoNode and holds(records[slot])
-            {
-                rebuild = true
-                break
-            }
-        }
-
-        if not rebuild
-        {
-            .refit(records, dirty.indices.toSlice())
-            rebuild = .area > .builtArea * 2 + 1e-6
-        }
-
-        if rebuild
+        if not .tryRefit(records, dirty)
         {
             .build(records)
         }
+    }
+
+    // Refits this tree when it covers every live slot and its leaf bounds stay compact.
+    // The caller replaces the tree or uses flat culling if this returns false.
+    mtd tryRefit(records: [..] const CullRecord, dirty: *const DirtyRecords)->bool
+        where ends .dirty.indices
+        where ends .leafOf
+    {
+        if dirty.whole or not .nodeCount or not .resizeSlots(records)
+        {
+            return false
+        }
+
+        for slot in dirty.indices where .leafOf[slot] == NoNode and holds(records[slot])
+        {
+            return false
+        }
+
+        .refit(records, dirty.indices.toSlice())
+        return not (.area > .builtArea * 2 + 1e-6)
     }
 
     // Writes what changed to the GPU.
@@ -151,7 +155,7 @@ impl InstanceTree
     }
 
     // Builds the tree of `records` anew.
-    private mtd build(records: [..] const CullRecord)
+    mtd build(records: [..] const CullRecord, parallelOrder = true)
     {
         var items: Array!{InstanceTreeItem}
         .leafOf.clear()
@@ -165,7 +169,14 @@ impl InstanceTree
             }
         }
 
-        orderTree(items.toSlice())
+        if parallelOrder
+        {
+            orderTree(items.toSlice())
+        }
+        else
+        {
+            order(items.toSlice())
+        }
 
         // The nodes of each level, from the leaves up to a single root.
         var sizes: [MaxLevels] u64

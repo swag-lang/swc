@@ -28,7 +28,8 @@ func cookCatalogueRoute(files: *DocumentFiles, scene: *const Scene)->Array!{Stri
         let name = Format.toString("catalogue-%.terrain", i)
         files.names.add(name)
         let path = Path.combine(files.directory, name)
-        expect scene.writeTerrain(path, catalogueOrigin(i), CatalogueLevel, func|i|(_, _) fail => TerrainSample{height: cast(f32, i)})
+        expect scene.writeTerrain(path, catalogueOrigin(i), CatalogueLevel, func|i|(_, _) fail => TerrainSample{height: cast(f32, i)},
+                                  {material: i % 2})
         paths.add(#move path)
     }
 
@@ -138,6 +139,10 @@ func measureReusedCatalogueRoute(scene: *const Scene, paths: [..] const String)
             let previous = slots[slot]
             if index == 2
             {
+                let pending = expect terrain.update(previous, 0.1)
+                Swag.require(pending.newRequests == 1 and not terrain.hasCoverage(previous, CatalogueLevel))
+                discard expect terrain.update(slots[1], 0.1)
+
                 device.holdQueues = true
                 let commands = CommandList{}
                 let lists: [1] *const CommandList = [ref commands]
@@ -171,8 +176,10 @@ func measureReusedCatalogueRoute(scene: *const Scene, paths: [..] const String)
         Swag.require(terrain.trees.capacity == indexCapacity)
         let entry = unwrap terrain.trees.tryFind(destination.id())
         let stream = renderer.streamedPrimitivesOf(entry.value.firstMesh)[0]
-        let file = unwrap renderer.meshStreaming.meshes[stream].file
+        let tile = ref renderer.meshStreaming.meshes[stream]
+        let file = unwrap tile.file
         Swag.require(file.ranges[0].path == paths[index % CatalogueRegions] and file.bounds.max.y == cast(f32, index % CatalogueRegions))
+        Swag.require(renderer.primitives[tile.primitive].material == (index % CatalogueRegions) % 2)
         peakGeometry = Math.max(peakGeometry, renderer.meshStreamingStats().residentBytes)
     }
 
@@ -189,7 +196,9 @@ func measureReusedCatalogueRoute(scene: *const Scene, paths: [..] const String)
 #test
 {
     var files = documentFiles()
-    let scene = Scene{}
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {0.35, 0.40, 0.22, 1}})
+    scene.materials.add(Material{baseColor: {0.40, 0.32, 0.20, 1}})
     let paths = cookCatalogueRoute(ref files, ref scene)
     measureTerrainCatalogueRoute(ref scene, paths.toSlice(), false)
     measureTerrainCatalogueRoute(ref scene, paths.toSlice(), true)

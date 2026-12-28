@@ -171,6 +171,8 @@ struct MeshClusterDag
     groups:    Array!{MeshClusterGroup}
     clusters:  Array!{MeshCluster}
     parents:   Array!{u32}
+    cutIndexBounds:      Array!{u32}   // Immutable index bounds for the GPU cut of this topology.
+    cutIndexBoundsReady: bool          // An empty result can also be ready.
     residency: u64     // Arrival stamp for cached depth. Releasing storage does not change the surface.
 }
 

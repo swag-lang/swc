@@ -896,9 +896,15 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   The next GPU cut rebuilds the catalog's topology and index bounds
   for every previously prepared hierarchy before the new one can draw.
   Staggered cold headers repeat this work on successive frames.
-- Next: deliver one of several equivalent-cost headers per frame.
-  Measure repeated topology and bound construction, then retain
-  per-hierarchy results and prepare new ones off the frame thread.
+- Progress: The streamed header worker prepares immutable GPU cut index bounds for each
+  new hierarchy. Rebuilding the table reuses these words. A hierarchy loaded before GPU
+  cutting is enabled prepares them once on first use.
+- Validation: In 128 paired CPU samples with RecordingDevice, incremental arrivals take
+  a catalog from 48 to 64 hierarchies of 128 groups each. The table rebuild median falls
+  from 26.87 to 0.97 ms and p95 from 43.53 to 1.17 ms. The prepared bounds retain 1 MiB
+  at 64 hierarchies. Prepared and uncached paths write identical topology bytes.
+- Next: Retain the serialized ranges of unchanged hierarchies across header arrivals and
+  avoid uploading their topology again.
 - Done when: an added hierarchy does not rebuild unchanged topology
   and the GPU's addressing and cut results match a full rebuild.
 - Related: std.prism.geometry.006, std.prism.geometry.075

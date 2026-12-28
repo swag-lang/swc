@@ -13,6 +13,19 @@ impl Shading.CutView
     }
 }
 
+impl MeshClusterDag
+{
+    // Prepares the index bounds once for this immutable hierarchy.
+    mtd prepareCutIndexBounds()
+    {
+        if not .cutIndexBoundsReady
+        {
+            .cutIndexBounds = ClusterCutTables.indexBounds(me)
+            .cutIndexBoundsReady = true
+        }
+    }
+}
+
 // Where the page of one cluster lies in the page pool ([[ClusterPagePool]]).
 struct ClusterPlacement
 {
@@ -152,11 +165,18 @@ impl ClusterCutTables
                            cast #bit (u32, cone.x), cast #bit (u32, cone.y), cast #bit (u32, cone.z), cast #bit (u32, cone.w)])
             }
 
-            let bounds = indexBounds(dag)
+            var computed: Array!{u32}
+            var bounds = dag.cutIndexBounds.toSlice()
+            if not dag.cutIndexBoundsReady
+            {
+                computed = indexBounds(dag)
+                bounds = computed.toSlice()
+            }
+
             if bounds.count
             {
                 words[header + 8] = cast(u32, words.count)
-                words.add(bounds.toSlice())
+                words.add(bounds)
             }
 
             discard .setResidency(cast(u32, number), dag, [], trackChanges: false)
@@ -1833,6 +1853,7 @@ impl Renderer
             return false
         }
 
+        streaming.prepareCutBounds = true
         let tables = ref .clusterTables
         var placements: Array!{ClusterPlacement}
         if tables.revision != streaming.clusterRevision or tables.meshes.count != streaming.meshes.count
@@ -1840,6 +1861,7 @@ impl Renderer
             var dags: Array!{*const MeshClusterDag}
             for ref mesh in streaming.meshes
             {
+                mesh.clusters.prepareCutIndexBounds()
                 dags.add(ref mesh.clusters)
             }
 

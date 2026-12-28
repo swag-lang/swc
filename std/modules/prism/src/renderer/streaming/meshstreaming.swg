@@ -413,6 +413,7 @@ internal struct MeshStreaming
     pendingCooks:    u32
     cache:           maybe *Cook.Cache     // Where primitives are cooked; null for none. Borrowed from the renderer.
     prepareBounds:  bool
+    prepareCutBounds: bool
     decodeBudget:    u64 = Cook.DefaultMemoryBudget     // Workspace limit when there is no cook cache.
     onDemand:        bool     // Whether a primitive missing from the cache is cooked, or read whole without cooking.
     untimed:         bool     // Count and byte limits alone bound a frame (FramePacing.Fixed).
@@ -1372,20 +1373,19 @@ internal impl MeshStreaming
     {
         let mesh = ref .meshes[index]
         let indices = mesh.eagerIndices ? mesh.eagerIndices : cast(u32, mesh.file!.indexCount)
+        let request = mesh.head
+        var header = MeshPackHeader{mesh: index, request: request, path: mesh.cookPath, localCook: mesh.localCook,
+                                    cook: mesh.cook, indexCount: indices,
+                                    prepareCutBounds: .prepareCutBounds and mesh.clusters.isEmpty()}
         if let planner = .planner
         {
-            let request = mesh.head
             .owners.remove(request.id())
             mesh.head = {}
             mesh.preparingHead = request
-            planner.headers.waiting.add({mesh: index, request: request, path: mesh.cookPath, localCook: mesh.localCook,
-                                         cook: mesh.cook, indexCount: indices})
+            planner.headers.waiting.add(#move header)
             return
         }
 
-        let request = mesh.head
-        var header  = MeshPackHeader{mesh: index, request: request, path: mesh.cookPath, localCook: mesh.localCook,
-                                     cook: mesh.cook, indexCount: indices}
         let cache = .cache
         let source: Streaming.ISource = .source
         let files = cache ? cache.packFiles(header.path, source) : source
@@ -2718,6 +2718,7 @@ internal impl Renderer
                                                   prepareBounds: .device is VulkanDevice)
             .meshStreaming.untimed  = .fixedFrameSeconds > 0
             .meshStreaming.activity = .activity
+            .meshStreaming.prepareCutBounds = .settings.gpuCulling and .clusterCutFeatures()
         }
 
         return .meshStreaming

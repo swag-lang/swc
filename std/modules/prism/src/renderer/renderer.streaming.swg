@@ -90,6 +90,7 @@ impl Renderer
                meshes.pendingCooks or
                meshes.clusterFeedbackPending or
                not meshes.ready.isEmpty() or
+               not meshes.retryUploads.isEmpty() or
                meshes.hasPendingPackRetirement() or
                not meshes.retiredUploads.isEmpty() or
                .levelFades.fading
@@ -848,6 +849,7 @@ internal impl Renderer
                meshes.pendingCooks or
                meshes.clusterFeedbackPending or
                not meshes.ready.isEmpty() or
+               not meshes.retryUploads.isEmpty() or
                meshes.hasPendingPackRetirement() or
                not meshes.retiredUploads.isEmpty()
             {

@@ -318,6 +318,7 @@ internal impl Renderer
                 }
 
                 // Leave the published level usable until its replacement can be written.
+                .releaseBlockedMeshDelivery(geometry, delivery)
                 blockedBase = blockedBase or upload.urgent
                 continue
             }

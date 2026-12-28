@@ -1152,11 +1152,14 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   before and after this change. The rim still looks uniformly gold and the lid reflection
   lacks detail. Check the masked leaf layer and the normal map separately. Probe rays
   now retain two clear layers (std.prism.materials.014) and still omit caustics.
-- Evidence: `RayScene.place` creates one traced instance per primitive, and `traceGlassExit`
-  requires the exit to have the entry hit's exact instance index. Splitting a watertight shell
-  into two primitives can therefore turn a valid exit into the screen-space fallback even with
-  identical materials. Compare the same shell in one primitive and with its rear faces grouped
-  separately, and check which ray hit supplies the exit.
+- A closed glass placement can use another of its primitives as an exit when it shares
+  the entry material and uses exact geometry. The [Vulkan test](../std/modules/prism/tests/cases/integration/transmission.swg)
+  compares a sphere with split hemispheres, an independent rear placement and an opaque wall.
+  At 640 × 360, the split sphere's mean RGB error against the single-primitive sphere fell
+  from 28.53 to 0 codes in the interior. Two pixels differed by one code in the full frame.
+  In 24 timed frames per version on lavapipe, the split shell's glass pass went from 22.62 to
+  26.45 ms and the full frame from 52.80 to 55.66 ms. The single-primitive control took
+  31.04 and 30.98 ms in the glass pass. The independent rear placement kept its fallback.
 - Done when: both the base and silhouette of the ball approach Cycles without losing the
   amber improvement or showing sky through a wall.
 

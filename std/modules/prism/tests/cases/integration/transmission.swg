@@ -1358,6 +1358,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     var renderer = expect refractionRenderer(gpu, 1, 0.6)
     renderer.settings.headlight = 0
     renderer.settings.samples   = 1
+    renderer.settings.tracedReflections.frontLayer = false
     with ref renderer.settings.screenSpace
     {
         .enabled = true
@@ -1380,6 +1381,45 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     renderer.settings.tracedReflections.enabled = true
     let sky = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(77, 54)
     Swag.require(livePasses(ref renderer, "glass refraction") == 1)
+
+    // Separate the two hemispheres without changing any geometry or material of the volume.
+    let whole = scene.meshes[0].primitives[0]
+    var front = whole
+    var rear  = whole
+    front.indices.clear()
+    rear.indices.clear()
+    for i in whole.triangleCount()
+    {
+        let corners = whole.indices.toSlice()[i * 3 until i * 3 + 3]
+        let side    = whole.positions[corners[0]].z + whole.positions[corners[1]].z + whole.positions[corners[2]].z
+        if side >= 0
+        {
+            front.indices.add(corners)
+        }
+        else
+        {
+            rear.indices.add(corners)
+        }
+    }
+
+    scene.meshes[0].primitives[0] = #move front
+    scene.meshes[0].primitives.add(rear)
+    let split = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(77, 54)
+    Swag.require(Math.abs(cast(s32, split.g) - sky.g) <= 2 and Math.abs(cast(s32, split.r) - sky.r) <= 2,
+                 Format.toString("the split shell changes the exit color from % to %", sky.g, split.g))
+
+    scene.meshes[0].primitives.removeBack()
+    var separate: Array!{Prism.Primitive}
+    separate.add(rear)
+    placeMesh(ref scene, #move separate)
+    scene.nodes[1].translation = scene.nodes[0].translation
+    let unrelated = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(77, 54)
+    Swag.require(cast(s32, unrelated.g) + 40 < split.g, "an unrelated placement supplies the exit wall")
+    scene.roots.removeBack()
+    scene.nodes.removeBack()
+    scene.meshes.removeBack()
+    scene.meshes[0].primitives.add(#move rear)
+
     addSquare(ref scene, 1, -1.5, 1)
     let blocked = (expect drawnFromFront(gpu, ref renderer, ref scene, 128, 128)).pixelColor(77, 54)
 

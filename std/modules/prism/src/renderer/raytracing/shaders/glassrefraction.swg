@@ -54,8 +54,9 @@ private func traceExit!{Mode: TraceMode}(push: *const GlassRefractionPush, pixel
         return splat4(0)
     }
 
-    let info = push.scene.instance(entry.instance).info
-    if (push.scene.materialFlags(push.scene.primitive(info.x).z) & MaterialClosedGlass) == 0 or cast #bit (f32, info.z) > 0
+    let info     = push.scene.instance(entry.instance).info
+    let mediumId = push.scene.primitive(info.x).z
+    if (push.scene.materialFlags(mediumId) & MaterialClosedGlass) == 0 or cast #bit (f32, info.z) > 0
     {
         return splat4(0)
     }
@@ -82,7 +83,18 @@ private func traceExit!{Mode: TraceMode}(push: *const GlassRefractionPush, pixel
         let hit = tracer.closest(traceOffset(position, normal, inside), inside, Far)
         if hit.instance != entry.instance
         {
-            return splat4(0)
+            if not hit.isFound() or info.y == 0
+            {
+                return splat4(0)
+            }
+
+            // Closed glass uses the coverage-seed word for its placement. Require the same
+            // material and exact geometry at the next wall of that shell.
+            let exit = push.scene.instance(hit.instance).info
+            if exit.y != info.y or cast #bit (f32, exit.z) > 0 or push.scene.primitive(exit.x).z != mediumId
+            {
+                return splat4(0)
+            }
         }
 
         let wall = push.scene.surface!{.None}(hit, inside)

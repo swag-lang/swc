@@ -2574,6 +2574,34 @@ public func registerParallelAutoBinaryGridProvider(provider: ParallelBinaryGridT
 internal func __parallelTryAutoBinaryGridTransform(kernel: *const ShaderCode, values: [..] u32, left, right: [..] const u32,
                                                   width, height: u32)->bool
 {
+    return tryAutoBinaryGridMap(kernel, values, left, right, width, height, ref g_ParallelAutoBinaryGridProvider, ref g_ParallelAutoBinaryGridStatus)
+}
+
+private var g_ParallelAutoFloatBinaryGridProvider: maybe ParallelFloatBinaryGridTransformProvider
+private var g_ParallelAutoFloatBinaryGridStatus: maybe ParallelAutoTransformStatus
+
+// Registers an Auto-only binary grid provider and its non-opening pipeline status.
+#[Swag.NoDoc]
+public func registerParallelAutoFloatBinaryGridProvider(provider: ParallelFloatBinaryGridTransformProvider, status: ParallelAutoTransformStatus)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelAutoFloatBinaryGridProvider = provider
+    g_ParallelAutoFloatBinaryGridStatus = status
+}
+
+// Runs a proven total rectangular map on hardware when the cost model selects it.
+// Only a successful provider call publishes a new destination.
+#[Swag.NoDoc]
+internal func __parallelTryAutoFloatBinaryGridTransform(kernel: *const ShaderCode, values: [..] f32, left, right: [..] const f32,
+                                                       width, height: u32)->bool
+{
+    return tryAutoBinaryGridMap(kernel, values, left, right, width, height, ref g_ParallelAutoFloatBinaryGridProvider, ref g_ParallelAutoFloatBinaryGridStatus)
+}
+
+private func tryAutoBinaryGridMap!{T, F, S}(kernel: *const ShaderCode, values: [..] T, left, right: [..] const T,
+                                           width, height: u32, providerSlot: *F, statusSlot: *S)->bool
+{
     let trace = beginParallelPlacementTrace(kernel)
     const Enabled = cast(u32, ParallelProfileMode.Generated)
     if g_ParallelProfileMode.load() != Enabled
@@ -2614,8 +2642,8 @@ internal func __parallelTryAutoBinaryGridTransform(kernel: *const ShaderCode, va
 
     g_ParallelComputeLock.lock()
     let profile = g_ParallelProfile
-    let provider = g_ParallelAutoBinaryGridProvider
-    let status = g_ParallelAutoBinaryGridStatus
+    let provider = deref providerSlot
+    let status = deref statusSlot
     let enabled = g_ParallelProfileMode.load() == Enabled
     g_ParallelComputeLock.unlock()
     if not enabled or not provider or not status
@@ -2624,7 +2652,17 @@ internal func __parallelTryAutoBinaryGridTransform(kernel: *const ShaderCode, va
         return false
     }
 
-    let decision = parallelHardwareDecision(ref profile, status(kernel), count, count * 2 * #sizeof(u32))
+    let bytes = count * 2 * #sizeof(T)
+    #static if T == f32
+    {
+        // Do not probe even the pipeline cache for tiny grids or missing rates.
+        let best = parallelHardwareDecision(ref profile, .PipelineReady, count, bytes)
+        if best.placement != .Gpu
+        {
+            return recordAutoDecision(trace, best)
+        }
+    }
+    let decision = parallelHardwareDecision(ref profile, status(kernel), count, bytes)
     if not recordAutoDecision(trace, decision)
     {
         return false

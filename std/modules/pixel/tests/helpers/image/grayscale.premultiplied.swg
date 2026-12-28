@@ -1,10 +1,10 @@
 using Core
 
-const PremultipliedGrayscaleFormats = [PixelFormat.RGBA8, .BGRA8, .RGBA16]
+const PremultipliedGrayscaleFormats = [PixelFormat.RGBA8, .BGRA8, .RGBA16, .GrayAlpha8, .GrayAlpha16]
 
 internal func premultipliedGrayscaleInput(format: PixelFormat, width, height: s32)->Image
 {
-    if format == .RGBA16
+    if format.bitDepth() == 16
     {
         return packedAlpha16Input(format, width, height)
     }
@@ -13,15 +13,20 @@ internal func premultipliedGrayscaleInput(format: PixelFormat, width, height: s3
     image.setColorEncoding(.Srgb)
     image.metadata.add({tag: "premultiplied grayscale", signature: 23})
     let data = image.pixels.toSlice()
-    for i in image.byteCount / 4
+    let size = cast(u64, image.bytesPerPixel)
+    for i in image.byteCount / size
     {
         let pair = (i * 40503 + 1367) & 65535
         let sample = pair & 255
         let alpha = pair >> 8
-        data[i * 4]     = cast(u8, sample)
-        data[i * 4 + 1] = cast(u8, (sample * 23 + alpha * 31 + 3) & 255)
-        data[i * 4 + 2] = cast(u8, (sample * 157 + alpha * 7 + 11) & 255)
-        data[i * 4 + 3] = cast(u8, alpha)
+        let at = i * size
+        data[at] = cast(u8, sample)
+        if not format.isGrayscale()
+        {
+            data[at + 1] = cast(u8, (sample * 23 + alpha * 31 + 3) & 255)
+            data[at + 2] = cast(u8, (sample * 157 + alpha * 7 + 11) & 255)
+        }
+        data[at + size - 1] = cast(u8, alpha)
     }
 
     return image
@@ -52,7 +57,7 @@ private func verifyPremultipliedGrayscaleImage(input: *const Image, factor: f32,
     native.grayscale(factor)
     try runPremultipliedGrayscale(ref actual, factor, device, hardware)
     let size = cast(u64, input.bytesPerPixel)
-    let alphaBytes = size / 4
+    let alphaBytes = cast(u64, input.pixelFormat.bitDepth() / 8)
     if not Slice.equals(actual.pixels.toSlice(), native.pixels.toSlice())
     {
         for expected, at in native.pixels.toSlice() where expected != actual.pixels[at]
@@ -106,7 +111,7 @@ internal func verifyPremultipliedGrayscale(device: Gpu.IDevice, hardware: maybe 
             try verifyPremultipliedGrayscaleImage(ref input, factor, device, hardware)
         }
 
-        let wide = format == .RGBA16
+        let wide = format.bitDepth() == 16
         // Byte formats cover every pair. The wide sweep covers every alpha, every stored
         // color code in each lane and a Cartesian set of edge code pairs.
         let extent = wide ? 257 : 256
@@ -114,10 +119,23 @@ internal func verifyPremultipliedGrayscale(device: Gpu.IDevice, hardware: maybe 
         try verifyPremultipliedGrayscaleImage(ref sweep, 0.5, device, hardware)
         try verifyPremultipliedGrayscaleImage(ref sweep, 1, device, hardware)
 
-        let straight = wide ? packedAlpha16Input(format, 17, 9, .Straight) : histogramTieInput(format)
+        var straight: Image
+        if wide
+        {
+            straight = packedAlpha16Input(format, 17, 9, .Straight)
+        }
+        else if format.isGrayscale()
+        {
+            straight = Image.create(input.width, input.height, format, input.pixels.toSlice())
+        }
+        else
+        {
+            straight = histogramTieInput(format)
+        }
+
         let associated = straight.convertedAlphaTo(.Premultiplied)
         try verifyPremultipliedGrayscaleImage(ref associated, 0.37, device, hardware)
-        if wide
+        if format == .RGBA16
         {
             let stored: [8] u16 = [65535, 0, 0, 1, 65535, 65535, 65535, 1]
             var bright = Image.create(2, 1, format, Slice.asBytes(stored), .Premultiplied)
@@ -129,14 +147,16 @@ internal func verifyPremultipliedGrayscale(device: Gpu.IDevice, hardware: maybe 
             Swag.require(Slice.equals(native.pixels.toSlice(), Slice.asBytes(expected)))
             Swag.require(Slice.equals(bright.pixels.toSlice(), Slice.asBytes(expected)))
         }
-        else
+        else if not format.isGrayscale()
         {
             let ties = Image.create(straight.width, straight.height, format, straight.pixels.toSlice(), .Premultiplied)
             try verifyPremultipliedGrayscaleImage(ref ties, 1, device, hardware)
         }
 
         let hiddenBytes = [255_u8, 39, 197, 0, 37, 8, 0, 0]
-        var hidden = Image.create(1, 1, format, hiddenBytes[until (wide ? 8 : 4)], .Premultiplied)
+        var hidden = Image.create(1, 1, format, hiddenBytes[until input.bytesPerPixel], .Premultiplied)
+        let alphaBytes = format.bitDepth() / 8
+        Slice.fill(hidden.pixels.toSlice()[hidden.byteCount - alphaBytes to], 0_u8)
         let original = hidden
         try runPremultipliedGrayscale(ref hidden, 0, device, hardware)
         assertExpandedStorage(ref hidden, ref original)
@@ -149,14 +169,14 @@ internal func verifyPremultipliedGrayscale(device: Gpu.IDevice, hardware: maybe 
 }
 
 func premultipliedGrayscaleStorageLimit(format: PixelFormat)->u64
-    => format == .RGBA16 ? 256_u64 * 1024 : 2048_u64
+    => format.bitDepth() == 16 ? 256_u64 * 1024 : 2048_u64
 
 internal func verifyPremultipliedGrayscaleStorageLimit(format: PixelFormat, device: Gpu.IDevice,
                                                        hardware: maybe *Gpu.VulkanDevice = null) fail
     where waits
 {
     // At the selected limit the format's normalization table fits and the image resource fails.
-    let extent = format == .RGBA16 ? 257 : 37
+    let extent = format.bitDepth() == 16 ? 257 : 37
     let source = premultipliedGrayscaleInput(format, extent, extent)
     var image = source
     let storage = image.pixels.buffer

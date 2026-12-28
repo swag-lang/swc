@@ -421,8 +421,9 @@ of simplicity when every useful helper needs an unchecked contract.
   Proven binary rectangular maps also opt in. Their estimate counts both input uploads and the
   output readback. Single- and two-input scalar f32 range maps also opt in when the compiler
   proves same-index reads and strict rounding for addition, subtraction or multiplication.
-  A single-input f32 grid can also use immediate clamp, wrap and mirror reads under the same
-  arithmetic rules. A separate Linux process checks that tiny work leaves Vulkan unmapped and
+  A one- or two-input f32 grid can also use immediate clamp, wrap and mirror reads under the
+  same arithmetic rules. The two-input estimate counts both uploads. A separate Linux process
+  checks that tiny work leaves Vulkan unmapped and
   that a failed selection with no ICD restarts on CPU from the original captures.
   `#cpu` bypasses selection. A bounded scope reuses the device and exact cached pipelines and remembers
   deterministic startup failures. A placement trace reports the reason, an attempted provider and any

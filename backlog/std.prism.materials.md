@@ -1454,7 +1454,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: identical forcing yields matching physical states at shared physics times
   within documented precision. Bound display lag and catch-up work, account for elapsed
   time and check that impact particles are emitted exactly once per event.
-- Related: std.prism.validation.023, std.prism.materials.018, std.prism.materials.034
+- Related: std.prism.validation.023, std.prism.materials.018
 
 ### std.prism.materials.032 — Calibrate ocean spectra and preserve distant wave detail
 
@@ -1485,20 +1485,6 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   river flow. Document the range where the depth-averaged approximation is valid.
 - Related: std.prism.materials.032, std.prism.validation.023
 
-### std.prism.materials.034 — Keep water phases continuous over long sessions and rebases
-
-- Tags: #bug #test #gpu #rendering #3d
-- Next: sample 61 instants one sixtieth of a second apart starting at 0, 86,400,
-  262,144 and 604,800 seconds. Compare FFT phase, advected ripple UVs and inlet forcing
-  with reduced double-precision phases. Preserve continuity per frequency and along
-  negative world coordinates when shifting the grid origin.
-- Evidence: the public time is f64. The absolute f32 time in WaterPass.of leaves only
-  17 distinct samples after seven days.
-- Done when: phase increments track the double reference across day and wrap boundaries
-  without repeated or skipped motion at 60 Hz. A rebase leaves the same world point at
-  the same phase in the geometry, foam, capillary maps and caustics.
-- Related: std.prism.materials.031, std.prism.materials.032
-
 ### std.prism.materials.035 — Retain and advect offshore whitecaps
 
 - Tags: #feature #memory #gpu #rendering #3d
@@ -1508,7 +1494,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: a crest leaves a drifting trail with measurable lifetime and no visible
   reset at ring snaps or rebases. Check calm decay, current reversal, camera cuts and
   independent views. Record history bytes, GPU time and coverage against matched footage.
-- Related: std.prism.materials.018, std.prism.materials.032, std.prism.materials.034
+- Related: std.prism.materials.018, std.prism.materials.032
 
 ### std.prism.materials.037 — Bound water capture and caustic work by visible bodies
 

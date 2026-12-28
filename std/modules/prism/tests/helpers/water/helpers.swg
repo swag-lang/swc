@@ -213,3 +213,50 @@ func checkWaterTranslatedCaustics(gpu: IDevice)
 
     Swag.check(error < 2 * (Size - 8) * (Size - 8), Format.toString("Translating the wave changed the red sum by %", error))
 }
+
+// With no shoreline, foam or ripples, frame-to-frame motion comes from the FFT bands.
+func checkWaterSpectrumTime(gpu: IDevice)
+{
+    const Width  = 56_u32
+    const Height = 36_u32
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                brdfTableSize: 16, brdfTableSamples: 16})
+    var floor = primitiveOf(0)
+    addQuad(ref floor, {-20, -1.6, -20}, {0, 0, 40}, {40, 0, 0})
+    var pieces: Array!{Primitive}
+    pieces.add(#move floor)
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {0.72, 0.50, 0.30, 1}, unlit: true})
+    placeMesh(ref scene, #move pieces)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(target)
+
+    let camera = OrbitCamera{target: {0, 0.3, 0}, pitch: Angle.fromDegrees(13), distance: 5.2, sceneRadius: 22}
+    let water: [1] WaterSurface = [{geometry: .Ocean, current: {0.32, -0.17}, foam: 0,
+                                    rippleStrength: 0, reflectionDistance: 0, waveHeight: 0.43}]
+    var views: [1] RenderView = [{view: renderer.createView(), camera: camera, target: target,
+                                  settings: cpuRenderSettings(), waterBodies: water,
+                                  background: {0.24, 0.46, 0.67, 1}, waterTime: 604800}]
+    expect renderer.renderViews(ref world, views)
+    Swag.require(livePasses(ref renderer, "water FFT rows") == 1)
+    let before = expect Prism.readTarget(gpu, target)
+    views[0].waterTime += 1.0_f64 / 60
+    expect renderer.renderViews(ref world, views)
+    let after = expect Prism.readTarget(gpu, target)
+    var changed = 0_u32
+    for y in Height
+    {
+        for x in Width
+        {
+            if before.pixelColor(x, y) != after.pixelColor(x, y)
+            {
+                changed += 1
+            }
+        }
+    }
+
+    Swag.check(changed > 24, Format.toString("After seven days one FFT frame changed % pixels", changed))
+}

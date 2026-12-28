@@ -2292,7 +2292,7 @@ internal impl Renderer
 
             if d.screenSpace and (me.settings.screenSpace.debugView != .None or me.screenSpace.diagnostics.isValid())
             {
-                let debug = me.screenSpace.declareDebug(ref me.graph, me.settings.screenSpace, d.display, d.outputWidth, d.outputHeight, me.settings.exposure.scale)
+                let debug = me.screenSpace.declareDebug(ref me.graph, me.settings.screenSpace, d.display, d.outputWidth, d.outputHeight, me.settings.exposure.scale, d.background)
                 if debug
                 {
                     recorders.add(debug)

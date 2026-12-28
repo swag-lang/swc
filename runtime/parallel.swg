@@ -1482,3 +1482,46 @@ internal func __parallelKernel(kernel: *const ShaderCode, values: [..] u32, begi
 
     try provider(kernel, values[begin until past], cast(u32, begin))
 }
+
+private alias ParallelTransformProvider = func(*const ShaderCode, [..] u32, [..] const u32, u32) fail
+private var g_ParallelTransformProvider: maybe ParallelTransformProvider
+
+// Registers the optional synchronous provider for a kernel with separate input and output arrays.
+#[Swag.NoDoc]
+public func registerParallelTransformProvider(provider: ParallelTransformProvider)
+{
+    g_ParallelFillLock.lock()
+    defer g_ParallelFillLock.unlock()
+    g_ParallelTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32, begin, end: u64, inclusive: bool) fail
+{
+    let count = values.count < source.count ? values.count : source.count
+    let past = try parallelComputeEnd(count, begin, end, inclusive)
+    if past == begin
+    {
+        return
+    }
+
+    let read  = source[begin until past]
+    let write = values[begin until past]
+    let readAddress  = cast(u64, read.buffer)
+    let writeAddress = cast(u64, write.buffer)
+    let distance = readAddress <= writeAddress ? writeAddress - readAddress : readAddress - writeAddress
+    if distance < (past - begin) * #sizeof(u32)
+    {
+        fail ParallelComputeRangeError{"The parallel compute input and output ranges overlap"}
+    }
+
+    g_ParallelFillLock.lock()
+    let provider = g_ParallelTransformProvider
+    g_ParallelFillLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, write, read, cast(u32, begin))
+}

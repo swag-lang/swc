@@ -70,8 +70,40 @@ func parallelKernelHardware(kernel: *const Swag.Shader.Code, values: [..] u32, f
     try parallelKernelOn(device, kernel, values, first)
 }
 
+private struct ParallelTransformPush
+{
+    values: Canvas.Elements!{u32}
+    count:  u32
+    first:  u32
+    source: Canvas.ConstElements!{u32}
+}
+
+func parallelTransformOn(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] u32,
+                         source: [..] const u32, first: u32) fail
+    where waits
+{
+    let count = cast(u32, values.count)
+    let bind = func|count, first|(source: Canvas.ConstElements!{u32}, target: Canvas.Elements!{u32})->ParallelTransformPush
+    {
+        return {target, count, first, source}
+    }
+
+    var compute: ComputeContext
+    try compute.open(device)
+    defer compute.close()
+    try compute.dispatchTransform(kernel, source, values, bind, count)
+}
+
+func parallelTransformHardware(kernel: *const Swag.Shader.Code, values: [..] u32, source: [..] const u32, first: u32) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    try parallelTransformOn(device, kernel, values, source, first)
+}
+
 #premain
 {
     Swag.registerParallelFillProvider(ref parallelFillHardware)
     Swag.registerParallelKernelProvider(ref parallelKernelHardware)
+    Swag.registerParallelTransformProvider(ref parallelTransformHardware)
 }

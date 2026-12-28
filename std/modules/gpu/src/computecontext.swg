@@ -159,11 +159,58 @@ impl ComputeContext
         let device   = try .openedDevice()
         let features = device.features()
         let groups   = try checkComputeDispatch(features, shader, #sizeof(P), [width, height, depth])
-        let size     = try computeStorageSize(features, bytes.count, 1)
+        discard try computeStorageSize(features, bytes.count, 1)
         let pipeline = try .pipelineOf(shader)
 
-        let buffer = try device.createBuffer({size: size, usage: .Storage | .CopySource}, bytes)
+        try .dispatchOutput(device, pipeline, bytes, bind, groups, preserve: true)
+    }
+
+    // Runs a compute shader with a read-only input buffer and a separate output buffer.
+    //
+    // The device sees a snapshot of the input and starts with a zeroed output. The binding
+    // callback builds the shader's push constants. Readback updates the output only on success.
+    mtd dispatchTransform!{S, T, P}(shader: *const Swag.Shader.Code, source: [..] const S, result: [..] T,
+                                   bind: func||(Canvas.ConstElements!{S}, Canvas.Elements!{T})->P,
+                                   width: u32, height: u32 = 1, depth: u32 = 1) fail
+        where .pipelines keeps shader
+        where waits
+    {
+        if result.count == 0 or width == 0 or height == 0 or depth == 0
+        {
+            return
+        }
+
+        let device   = try .openedDevice()
+        let features = device.features()
+        let groups   = try checkComputeDispatch(features, shader, #sizeof(P), [width, height, depth])
+        let size     = try computeStorageSize(features, source.count, #sizeof(S))
+        discard try computeStorageSize(features, result.count, #sizeof(T))
+        let pipeline = try .pipelineOf(shader)
+
+        let buffer = try device.createBuffer({size: size, usage: .Storage}, Slice.asBytes(source))
+        defer device.destroyBuffer(buffer)
         .counters.uploadBytes += size
+        let entry = try device.createBufferDescriptor(buffer, 0, size)
+        defer device.destroyDescriptor(entry)
+        let input = try Canvas.ConstElements!{S}.fromDescriptor(entry)
+        let bindOutput = func|ref bind, input|(output: Canvas.Elements!{T})->P => bind(input, output)
+        try .dispatchOutput(device, pipeline, Slice.asMutableBytes(result), bindOutput, groups, preserve: false)
+    }
+}
+
+private impl ComputeContext
+{
+    mtd dispatchOutput!{T, P}(device: IDevice, pipeline: PipelineHandle, bytes: [..] u8,
+                              bind: func||(Canvas.Elements!{T})->P, groups: [3] u32, preserve: bool) fail
+        where waits
+    {
+        let size = bytes.count
+        let buffer = try device.createBuffer({size: size, usage: .Storage | .CopySource}, preserve ? bytes : [])
+        if preserve
+        {
+            .counters.uploadBytes += size
+        }
+
         defer device.destroyBuffer(buffer)
         let entry = try device.createBufferDescriptor(buffer, 0, size)
         defer device.destroyDescriptor(entry)
@@ -185,10 +232,7 @@ impl ComputeContext
         Slice.copy(bytes, returned[until size])
         .counters.readbackBytes += size
     }
-}
 
-private impl ComputeContext
-{
     mtd const openedDevice()->IDevice fail
         where result from me
     {

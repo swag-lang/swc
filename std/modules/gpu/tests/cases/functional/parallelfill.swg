@@ -40,3 +40,40 @@ private func maskIndices(push: WordPush)
         Swag.require(value == (index >= 7 and index < 72 ? cast(u32, index) ^ 0x7F_u32 : 0))
     }
 }
+
+private struct TransformPush
+{
+    values: Canvas.Elements!{u32}
+    count:  u32
+    first:  u32
+    source: Canvas.ConstElements!{u32}
+}
+
+#[Swag.Shader.Compute(64)]
+private func transformWords(push: TransformPush)
+{
+    let index = Swag.Shader.globalInvocationId().x
+    if index < push.count
+    {
+        push.values[index] = (push.first + index) ^ push.source[index]
+    }
+}
+
+#test
+{
+    let cpu = expect CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(cpu)
+    var source, values: [73] u32
+    for index in source.count
+    {
+        source[index] = 100 + cast(u32, index)
+    }
+
+    expect parallelTransformOn(cpu, Swag.Shader.of(transformWords), values[7 until 72], source[7 until 72], 7)
+    for value, index in values
+    {
+        let i = cast(u32, index)
+        Swag.require(source[index] == 100 + i)
+        Swag.require(value == (i >= 7 and i < 72 ? i ^ (100 + i) : 0))
+    }
+}

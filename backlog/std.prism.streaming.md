@@ -1202,21 +1202,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   and batches with recorded copies still complete in order.
 - Related: std.prism.streaming.003
 
-### std.prism.streaming.059 — Preserve the mesh upload budget after a failed allocation
-
-- Tags: #bug #optim #memory #3d #streaming
-- Evidence: an unchunked delivery debits the frame's upload
-  budget before allocating geometry. If the first allocation
-  fails, admission retains the debit even though no data was
-  written. With 16 MiB of upload room, a rejected 12 MiB
-  delivery can defer a separate 6 MiB base that fits on the device.
-- Next: inject a budget refusal before the first copy and
-  attempt the fitting base on the same pass. Account for bytes
-  actually recorded, including an error after a partial write.
-- Done when: failed first allocations leave room for other
-  deliveries and recorded copies still count against the budget.
-- Related: std.prism.streaming.058
-
 ### std.prism.streaming.061 — Reuse verified source reads on cold cook misses
 
 - Tags: #optim #3d #streaming
@@ -1275,7 +1260,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: ready transfers can use the allowance left by a
   blocked delivery, and the first actual transfer can still
   exceed the allowance to make progress.
-- Related: std.prism.streaming.059
 
 ### std.prism.streaming.068 — Apply classic mesh eviction under the current budget
 
@@ -1523,7 +1507,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: a fitting mesh advances across the boundary,
   other visible base meshes still get a turn and the hard
   cap remains enforced.
-- Related: std.prism.streaming.059
 
 ### std.prism.streaming.103 — Prepare streamed draw bounds before device publication
 

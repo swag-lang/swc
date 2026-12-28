@@ -35,6 +35,9 @@ private const WideStart       = 8.0_f32
 private const WideFull        = 10.0_f32
 private const MinApertureEdge = 1.25_f32
 private const MaxApertureEdge = 5.0_f32
+private const FocusedBackgroundLimit = 1.35_f32
+private const BackgroundBit          = 1_u32
+private const FocusedBackgroundBit   = 2_u32
 
 private func wideAperture(radius: f32)->f32 => smoothstep(WideStart, WideFull, radius)
 
@@ -153,7 +156,8 @@ private func sumApertureRow(row: s32)
 
         ranges.x = Swag.max(ranges.x, guide.x < WideFull ? guide.x : 0)
         ranges.y = Swag.max(ranges.y, guide.x > WideStart ? guide.x : 0)
-        ranges.z = Swag.max(ranges.z, background)
+        let backgroundKind = background > 0 ? (guide.y < FocusedBackgroundLimit ? 2.0_f32 : 1.0_f32) : 0.0_f32
+        ranges.z = Swag.max(ranges.z, backgroundKind)
         ranges.w = Swag.max(ranges.w, guide.y)
     }
 
@@ -186,10 +190,11 @@ private func storeAperture(push: *const DepthOfFieldPush)
     let coverageEdge = apertureEdge(geometry.xy, geometry.z)
     Swag.Shader.store(imageAt!{.Rgba16F}(push.nearCoverage), tile, [geometry.x, geometry.y, nearEdge, coverageEdge])
 
-    // The sign marks tiles that need wide far gathering. Its magnitude is zero only
-    // when the tile has no background to uncover.
+    // The far edge's sign marks wide far gathering. The near edge's sign marks
+    // tiles with a focused background donor, without a separate guide fetch.
     let farTile = ranges.z > 0 ? (ranges.w > WideStart ? farEdge : -farEdge) : 0
-    Swag.Shader.store(imageAt!{.Rgba16F}(push.tiles), tile, [ranges.x, ranges.y, Swag.max(nearEdge, coverageEdge), farTile])
+    let nearTile = Swag.max(nearEdge, coverageEdge) * (ranges.z > 1 ? -1.0_f32 : 1.0_f32)
+    Swag.Shader.store(imageAt!{.Rgba16F}(push.tiles), tile, [ranges.x, ranges.y, nearTile, farTile])
 }
 
 // Separates the two layers before filtering. Keep each layer's premultiplied scene alpha.
@@ -351,6 +356,59 @@ private func diskTexel(cell: S32x2, offset: F32x2, last: S32x2)->S32x2
     return Swag.min(Swag.max(cell + cast(S32x2, Swag.floor(offset + 0.5)), 0), last)
 }
 
+// A pair of similar focused samples straddling a silhouette can continue an edge
+// through the gap. A shifted or blurred background needs the ordinary disk gather.
+private func focusedPair(push: *const DepthOfFieldPush, cell, offset: S32x2)->ApertureSum
+{
+    let first = cell - offset
+    let last  = cell + offset
+    if Swag.vecAny(first < 0) or Swag.vecAny(last >= push.size.zw)
+    {
+        return {}
+    }
+
+    let donors     = Swag.max(fetchTexel(push.circles, first).yz, fetchTexel(push.circles, last).yz)
+    let visibility = (1 - smoothstep(0.55, FocusedBackgroundLimit, donors.x)) * (1 - smoothstep(0.15, 0.5, donors.y))
+    if visibility <= 0
+    {
+        return {}
+    }
+
+    let a          = fetchTexel(push.farColor, first)
+    let b          = fetchTexel(push.farColor, last)
+    let difference = a.xyz - b.xyz
+    let brightness = a.xyz + b.xyz
+    let variation  = Swag.vecDot(difference, difference) / Swag.max(Swag.vecDot(brightness, brightness), 0.000001)
+    let weight     = visibility * (1 - smoothstep(0.0064, 0.0324, variation)) * (1 - smoothstep(0.05, 0.2, Swag.abs(a.w - b.w)))
+    return {(a + b) * (0.5 * weight), weight}
+}
+
+private func focusedBackground(push: *const DepthOfFieldPush, cell: S32x2, reach: f32, result: *F32x4)->f32
+{
+    // Test the shorter spans first. Their endpoints are more likely to belong to
+    // the same feature. Fixed spacings keep a focus pull from moving the samples.
+    for i in 4_s32
+    {
+        let spacing = 2 + i * 3
+        let support = smoothstep(cast(f32, spacing) - 0.8, cast(f32, spacing) + 0.2, reach)
+        if support <= 0
+        {
+            break
+        }
+
+        let horizontal = focusedPair(push, cell, [spacing, 0])
+        let vertical   = focusedPair(push, cell, [0, spacing])
+        let weight     = horizontal.weight + vertical.weight
+        if weight > 0.0001
+        {
+            deref result = (horizontal.color + vertical.color) / weight
+            return Swag.max(horizontal.weight, vertical.weight) * support
+        }
+    }
+
+    return 0
+}
+
 private func cacheFarAperture(push: *const DepthOfFieldPush, tile: S32x2, index: s32, edge: f32)
 {
     var guide, color: F32x4
@@ -406,7 +464,7 @@ func gatherDefocus(push: DepthOfFieldPush)
             }
 
             // Share the coarse aperture samples across all 64 receivers of this workgroup.
-            if range.y > 0 and range.y + range.z >= distance
+            if range.y > 0 and range.y + Swag.abs(range.z) >= distance
             {
                 discard Swag.Shader.atomicMax(ref ReachableWideNearCircle, cast #bit (u32, range.y))
                 WideFrontGuides[lane] = fetchTexel(push.wideNearGuide, at)
@@ -416,7 +474,8 @@ func gatherDefocus(push: DepthOfFieldPush)
 
             if NeedsBackground != 0 and range.w != 0 and BaseDefocusRadius + 1 >= distance
             {
-                discard Swag.Shader.atomicOr(ref ReachableBackground, 1_u32)
+                let focus = range.z < 0 ? FocusedBackgroundBit : 0_u32
+                discard Swag.Shader.atomicOr(ref ReachableBackground, BackgroundBit | focus)
             }
         }
 
@@ -490,7 +549,14 @@ func gatherDefocus(push: DepthOfFieldPush)
 
     // Sample the far disk at its own radius even beside much wider foreground bokeh.
     let useWideFar = behindForeground ? 0 : wideAperture(farReach)
-    if farReach >= 0.5 and useWideFar < 1 and (not behindForeground or ReachableBackground != 0)
+    var focused: F32x4
+    var focusConfidence: f32
+    if behindForeground and farReach >= 2 and (ReachableBackground & FocusedBackgroundBit) != 0
+    {
+        focusConfidence = focusedBackground(ref push, cell, farReach, ref focused)
+    }
+
+    if focusConfidence < 1 and farReach >= 0.5 and useWideFar < 1 and (not behindForeground or ReachableBackground != 0)
     {
         let stride = diskStride(farReach)
         var background: F32x4
@@ -520,6 +586,11 @@ func gatherDefocus(push: DepthOfFieldPush)
         {
             farResult = background / farWeight
         }
+    }
+
+    if focusConfidence > 0
+    {
+        farResult = farResult.w < 0 ? focused : mix(farResult, focused, focusConfidence)
     }
 
     if useWideFar > 0

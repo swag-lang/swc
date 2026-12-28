@@ -418,6 +418,16 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Evidence: The requested cycle is eight times the pixel ratio rounded up. At 960×540 into 4K the
   64-phase cap halves the nominal 128 phases to four internal samples per output pixel on average
   per cycle.
+- Evidence: native TAA now uses the upscaler's depth and motion test on contrasted receivers
+  uncovered by moving foreground geometry. The moving-bar Vulkan fixture keeps its original
+  per-phase limit and measures mean contrast 0.3770 in fast motion against 0.3789 at rest.
+  In a matched 24-frame grille move at 1.5 pixels a frame and 960 x 540, the lowest contrast
+  ratio against the 3x supersampled frames rises from 65.3% to 84.7%. Mean linear luminance
+  error falls from 17.44 to 7.19 points, with signed mean error changing from +4.37 to -7.12
+  points. The stationary grille and matched camera pan compare pixel for pixel.
+  In four alternating lavapipe runs of 36 timed frames per case, the TAA median goes from
+  32.67 to 36.62 ms while the grille moves and from 24.59 to 26.20 ms at rest. The whole-frame
+  medians are 77.95 to 88.99 ms and 74.12 to 73.91 ms, respectively.
 - Done when: Record coverage holes, frames to converge, shimmer, edge contrast and GPU time at rest
   and during fast turns. Choose phase and minimum-size rules that also bound latency after a scale
   step.

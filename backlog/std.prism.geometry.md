@@ -753,23 +753,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   positions and raster coverage on both paths. Record the page size cost of exact storage.
 - Related: std.prism.geometry.009, std.prism.geometry.043
 
-### std.prism.geometry.033 — Give a view that skipped a batch its own previous deformation
-
-- Tags: #bug #rendering #3d
-- Evidence: the cameras of one `renderViews` batch share the
-  poses of the batch and of the batch before. A view left out
-  of a batch keeps its older camera and transforms, but its
-  next deformed draws still start from the last uploaded poses.
-  Their motion then covers less time than the camera's.
-- Next: draw two views across consecutive poses, leave one out
-  of a batch and draw both again. Either keep the poses a view
-  last drew or treat its deformation as having no history.
-- Done when: a view that rejoins the batch reports motion over
-  one interval for its camera, transforms and poses. Compare velocity with the last
-  image of that view after gaps of 1, 3 and 10 batches. Cover a paused clip, morph-only
-  motion and a reused slot with no valid previous occupant for this view.
-- Related: std.prism.animation.003, std.prism.animation.014
-
 ### std.prism.geometry.035 — Pick with the LOD of the requested presented frame
 
 - Tags: #bug #rendering #api #3d #streaming
@@ -1300,7 +1283,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: Publish peak doubled triangles, shaded area, p95 GPU time, transition delay,
   single-pixel and block changes before and after temporal resolve. Bound starvation and
   verify consistent depth, velocity and selected-frame picks through a reversal.
-- Related: std.prism.geometry.033, std.prism.geometry.035,
+- Related: std.prism.geometry.035,
   std.prism.geometry.037
 
 ### std.prism.geometry.114 — Bound visibility resolve storage at high internal resolutions

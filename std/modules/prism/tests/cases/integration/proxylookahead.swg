@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gpu.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 func queueProxyBuild(gpu: IDevice, scene: *RayTracingScene, primitive: u32, sequence: u64)->AccelerationStructureHandle
 {
@@ -145,4 +145,155 @@ func refuseProxyPool(device: VkDevice, info: maybe *const VkCommandPoolCreateInf
     Swag.require(scene.bottoms[0] == retained and scene.proxyBuilds.isEmpty())
     Swag.require(not scene.proxyInputs[2].positions.isValid() and gpu.accelerationStructureAddress(exhausted) == 0)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+private impl RayScene
+{
+    mtd publishTestPlacements(device: IDevice, world: *const RenderWorld) fail
+    {
+        try .preparePlacements(device, world)
+    }
+}
+
+// The frame must trace both blockers while a software proxy is visible and its native
+// build waits for its inputs. Once the build lands the same rays use the top again.
+#[Swag.TestTag("integration.renderer.vulkan.proxyhandoff")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().rayQuery or not gpu.features().storageTextures or not RayScene.isSupported(gpu)
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeSpheresDocument(ref files, 2, 1)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory.toString()}})
+    renderer.settings.tracedReflections.enabled = true
+    expect renderer.upload(ref scene)
+    let traced = ref renderer.rayScene
+    let native = ref renderer.rayStructures
+    Swag.require(native.isBuilt() and traced.stats().proxies == 0)
+
+    let stage = #run stageOver("compareProxyHits", [SwagCommon, SwagScreenSpace, RayScene.SwagRays], """
+        struct HitPush
+        {
+            scene:  TraceScene
+            tables: U32x4
+            params: U32x4
+        }
+
+        #[Swag.Shader.Compute(2)]
+        func compareProxyHits(push: HitPush)
+        {
+            let lane = Swag.Shader.localInvocationId().x
+            let origin:    F32x3 = [cast(f32, lane) * 10 + 0.25, 0.25, 2]
+            let direction: F32x3 = [0, 0, -1]
+            var frame = Tracer!{TraceMode.Top}{scene: push.scene}
+            var software = Tracer!{TraceMode.None}{scene: push.scene}
+            let actual   = frame.closest(origin, direction, 4)
+            let expected = software.closest(origin, direction, 4)
+            Swag.Shader.store(imageAt!{.Rgba32F}(push.tables.x), [cast(s32, lane), 0],
+                              [actual.distance, expected.distance, 0, 1])
+        }
+        """)
+    let pipeline = expect gpu.createComputePipeline({shaders: {compute: RayVertexStorage.stageOf(stage, gpu.features().maxStorageBufferBytes).toString(), name: "test.proxyHandoff"},
+                                                     pushConstantBytes: cast(u32, #sizeof(TestTracePush))})
+    defer gpu.destroyPipeline(pipeline)
+    let output = expect gpu.createTexture({width: 2, height: 1, format: .Rgba32Float, storage: true}, [])
+    defer gpu.destroyTexture(output)
+    let storage = expect gpu.createStorageTextureDescriptor(output, 0)
+    defer gpu.destroyDescriptor(storage)
+
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    var recorders: Array!{IRenderPass}
+    var probe = {output: output, storage: storage, pipeline: pipeline}
+    let check = func|gpu, traced, native, ref world, ref graph, ref recorders, ref probe|(hardware: bool, second: f32)
+    {
+        expect traced.publishTestPlacements(gpu, ref world)
+        expect native.prepareFrame(gpu, traced)
+        let address = native.frameTopAddress()
+        expect traced.writeFrame(gpu, address)
+        graph.begin()
+        recorders.clear()
+        discard native.declare(ref graph, ref recorders)
+        expect graph.execute(gpu, recorders.toSlice())
+        for ticket in graph.submissions()
+        {
+            expect gpu.wait(ticket)
+        }
+
+        native.submitted()
+        let constants = TestTracePush{scene: traced.tables(), tables: [probe.storage.index, 0, 0, 0]}
+        var commands: CommandList
+        commands.barrier(Barrier.ofTexture(probe.output, .ShaderRead, .ShaderWrite))
+        commands.setPipeline(probe.pipeline)
+        commands.setPushConstants(constants)
+        commands.dispatch(1)
+        commands.barrier(Barrier.ofTexture(probe.output, .ShaderWrite, .ShaderRead))
+        discard expect submitList(gpu, ref commands)
+        let image = expect Prism.readTexture(gpu, {probe.output})
+        let first = texelAt(image, 0, 0)
+        let other = texelAt(image, 1, 0)
+        Console.printf("proxy handoff: top %, first %/% second %/%\n", address != 0, first.x, first.y, other.x, other.y)
+        Swag.require(Math.abs(first.x - 2) < 0.001 and Math.abs(first.y - 2) < 0.001)
+        Swag.require(Math.abs(other.y - second) < 0.001, "the software ray does not show the expected blocker")
+        Swag.require(Math.abs(other.x - other.y) < 0.001, "the selected traversal lost a blocker while its proxy was building")
+        Swag.require((address != 0) == hardware)
+    }
+
+    let stageProxy = func|gpu, traced, native|(primitive: u32, z: f32)
+    {
+        let vertices: [3] Vertex = [{position: {0, 0, z}, normal: {0, 0, 1}},
+                                     {position: {1, 0, z}, normal: {0, 0, 1}},
+                                     {position: {0, 1, z}, normal: {0, 0, 1}}]
+        let indices: [3] u32 = [0, 1, 2]
+        traced.stage(primitive, {vertices: vertices, indices: indices}, 0)
+        traced.awaitStaged()
+        Swag.require(expect traced.update(gpu))
+        expect native.publishProxies(gpu, traced)
+        Swag.require(native.proxyBuilds.count == 1 and not native.bottoms[primitive].isValid())
+    }
+
+    var budget = StreamingFrameBudget{gpuNs: 1_000_000}
+    let build  = func|gpu, device, native, ref budget|(primitive: u32)
+    {
+        device.drainStreamTransfers()
+        expect device.checkStreamTransfers()
+        Swag.require(device.streamDone(native.proxyInputs[primitive].uploadSequence))
+        expect native.submitProxyBuilds(gpu, budget, null)
+        awaitProxyBuilds(gpu, native)
+        Swag.require(native.bottoms[primitive].isValid())
+    }
+
+    stageProxy(0, 0)
+    build(0)
+    check(true, 4)
+
+    // Block admission through the same transfer gate used by an unfinished upload.
+    // Test a new proxy and then a replacement of it while primitive 0 keeps its BLAS.
+    for replacement in 2
+    {
+        let z = cast(f32, replacement) * 0.5
+        stageProxy(1, z)
+        let upload = native.proxyInputs[1].uploadSequence
+        native.proxyInputs[1].uploadSequence = Swag.U64.Max
+        expect native.submitProxyBuilds(gpu, budget, null)
+        Swag.require(native.proxyBuilds.count == 1 and not native.proxyRecording)
+        check(false, 2 - z)
+        native.proxyInputs[1].uploadSequence = upload
+        build(1)
+        check(true, 2 - z)
+    }
+
+    Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
 }

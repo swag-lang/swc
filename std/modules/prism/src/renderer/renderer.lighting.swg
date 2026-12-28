@@ -527,6 +527,7 @@ internal impl Renderer
         return .deferredPipelines and
                .meshStreaming and
                .rayStructures.isBuilt() and
+               not .rayStructures.incompleteProxies and
                not .rayScene.frame.hasTop()
     }
 

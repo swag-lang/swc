@@ -46,6 +46,8 @@ struct RayTracingScene
     pendingProxies:   bool
     placements:       Array!{RayPlacement}     // Instances of the top level of the frame.
     instanceRevision: u64     // Instance table these placements represent.
+    geometryRevision: u64     // Published software geometry checked for this instance table.
+    incompleteProxies: bool   // A placed software proxy has no native bottom level yet.
     instanceBuffer:   BufferHandle             // An AccelerationInstance per placement.
     top:              AccelerationStructureHandle
     topAddress:       u64      // Device address of the top level.
@@ -247,6 +249,7 @@ impl RayTracingScene
         .proxyInputs.clear()
         .building.clear()
         .pendingProxies = false
+        .incompleteProxies = false
         .proxyPace      = {}
         .releaseTop(device)
         device.destroyBuffer(.positions)
@@ -385,6 +388,7 @@ impl RayTracingScene
             .bottoms[primitive] = bottom
             .building.add(primitive)
             .placements.clear()
+            .incompleteProxies = false
         }
     }
 
@@ -443,6 +447,7 @@ impl RayTracingScene
         }
 
         .placements.clear()     // Even a masked placeholder may refer to this bottom.
+        .incompleteProxies = false
         device.destroyAccelerationStructure(.bottoms[primitive])
         var retained = false
         for build in .proxyBuilding where build.bottom == inputs.pending
@@ -533,6 +538,7 @@ impl RayTracingScene
                 .bottoms[build.primitive] = build.bottom
                 inputs.pending = {}
                 .placements.clear()
+                .incompleteProxies = false
             }
             else if current and retry and not build.retried
             {
@@ -667,7 +673,8 @@ impl RayTracingScene
         where ends .placements
     {
         Swag.assert(.isBuilt(), "build the ray tracing scene before preparing a frame")
-        if .placements.count and .instanceRevision == scene.instanceRevision
+        if (.placements.count or .incompleteProxies) and
+           .instanceRevision == scene.instanceRevision and .geometryRevision == scene.revision
         {
             return
         }
@@ -675,6 +682,9 @@ impl RayTracingScene
         .placements.clear()
         defer #fail .placements.clear()
         .rebuild = false
+        .incompleteProxies = false
+        .instanceRevision = scene.instanceRevision
+        .geometryRevision = scene.revision
 
         // The instance record packs its custom index into the 24 bits below the ray mask.
         var limit = 0x1000000_u32
@@ -684,7 +694,7 @@ impl RayTracingScene
         }
 
         // Retain every placement in the software hierarchy when the top level cannot fit.
-        if scene.ordered.isEmpty() or scene.ordered.count > limit
+        if not scene.instances.count or scene.ordered.isEmpty() or scene.ordered.count > limit
         {
             return
         }
@@ -698,14 +708,28 @@ impl RayTracingScene
             break
         }
 
-        if not scene.instances.count or not anyBottom.isValid()
+        let hasBottom = anyBottom.isValid()
+        if hasBottom
         {
-            return
+            .placements.reserve(scene.ordered.count)
         }
 
-        .placements.reserve(scene.ordered.count)
         for instance in scene.ordered
         {
+            // The shader chooses one traversal for the scene. A masked placeholder
+            // can stand for an empty primitive, but hides a published software proxy.
+            if not .bottomOf(instance.primitive).isValid() and scene.primitives[instance.primitive].triangleCount
+            {
+                .placements.clear()
+                .incompleteProxies = true
+                return
+            }
+
+            if not hasBottom
+            {
+                continue
+            }
+
             var placement = RayPlacement{primitive: instance.primitive}
             for row in 3
             {
@@ -717,6 +741,11 @@ impl RayTracingScene
             }
 
             .placements.add(placement)
+        }
+
+        if not hasBottom
+        {
+            return
         }
 
         let count = cast(u32, .placements.count)
@@ -739,7 +768,7 @@ impl RayTracingScene
         placed.reserve(.placements.count)
         for placement, index in .placements
         {
-            let bottom = .bottoms[placement.primitive]
+            let bottom = .bottomOf(placement.primitive)
 
             // traceHardware in tracerays.swg uses bit 0 for rigid instances and bit 1 for the rest pose.
             let mask = bottom.isValid() ? (scene.ordered[index].deforming() ? 2_u32 : 1_u32) : 0
@@ -768,8 +797,12 @@ impl RayTracingScene
         }
 
         try device.writeBuffer(.instanceBuffer, 0, Swag.makeSlice(cast([*] const u8, placed.toSlice().buffer), placed.count * #sizeof(AccelerationInstance)))
-        .instanceRevision = scene.instanceRevision
         .rebuild = true
+    }
+
+    private mtd const bottomOf(primitive: u32)->AccelerationStructureHandle
+    {
+        return primitive < .bottoms.count ? .bottoms[primitive] : AccelerationStructureHandle{}
     }
 
     // Adds pending builds to the graph and imports the top level even when it is reused, so

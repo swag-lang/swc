@@ -1046,24 +1046,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the blocked encode finishes and the cook queue stays bounded.
 - Related: std.prism.streaming.064
 
-### std.prism.streaming.097 — Keep streamed proxies traceable during hardware builds
-
-- Tags: #bug #concurrency #gpu #rendering #3d #streaming
-- Evidence: the renderer publishes the software proxy tables
-  before the matching bottom-level hardware builds complete.
-  A scene with an existing valid bottom level can keep a
-  nonzero hardware top address and give the new proxy a zero
-  ray mask. Rays then miss an already published proxy because
-  they select the hardware traversal for the entire scene.
-- Next: hold one streamed opaque blocker in the hardware
-  build queue after publishing its software tables. Compare
-  the same segment with hardware queries enabled and disabled.
-  Keep a complete traversal available during the handoff.
-- Done when: the blocker stays visible to rays from software
-  publication through hardware completion, and settled scenes
-  still use hardware traversal.
-- Related: std.prism.streaming.003
-
 ### std.prism.streaming.098 — Retry recoverable asynchronous hardware proxy build failures (done)
 
 - Tags: #bug #robustness #gpu #3d #streaming

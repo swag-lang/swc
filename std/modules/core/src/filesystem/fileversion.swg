@@ -76,6 +76,19 @@ impl Version
         .changed[0] == other.changed[0] and
         .changed[1] == other.changed[1]
 
+    // Computes a fingerprint of the observed file version on this host. A default version yields zero.
+    mtd const fingerprint()->u64
+    {
+        if .host == .None
+        {
+            return 0
+        }
+
+        let fields = [cast(u64, .host), .volume, .id[0], .id[1], .sizeBytes,
+                      cast(u64, .modified[0]), cast(u64, .modified[1]), cast(u64, .changed[0]), cast(u64, .changed[1])]
+        return Hash.xxHash64(Slice.asBytes!{u64}(fields[0 to]))
+    }
+
     // Returns a token for equality checks against the same file version on this host.
     //
     // The token may be persisted across application runs. It is empty for the default value.

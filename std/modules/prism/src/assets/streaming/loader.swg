@@ -372,6 +372,7 @@ struct RequestDesc
     cookMemory:   Shared!{Cook.MemoryCharge}
     decodeFile:   Shared!{PrimitiveFile}   // Keeps a replaceable terrain file alive for its decode.
     meshBounds:   MeshBoundsInput
+    stampFile:    bool
 
     // Called once per load under the loader lock, even when several tickets share it.
     queued:  maybe func||()
@@ -432,6 +433,16 @@ impl DecodeContext
 
     // Returns whether every holder released the request: its result will be discarded.
     mtd const isCancelled()->bool => .entry?.cancelled.isRaised() orelse false
+
+    internal mtd const fileStamp()->Cook.SourceStamp
+    {
+        if let entry = .entry
+        {
+            return entry.read.fileStamp
+        }
+
+        return {}
+    }
 }
 
 // Counters of a [[Prism.Streaming.Loader]], as [[Prism.Streaming.Loader.stats]] reports them.
@@ -1270,6 +1281,7 @@ private impl Loader
         entry.read.profileAsset        = desc.profileAsset
         entry.profileStage             = desc.profileStage
         entry.read.profileType         = desc.profileType
+        entry.read.stampFile           = desc.stampFile
         entry.key                      = content ? 0 : desc.key
         entry.state                    = .Queued
         entry.priority                 = desc.priority

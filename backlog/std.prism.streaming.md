@@ -1042,23 +1042,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   documented progress cases.
 - Related: std.prism.streaming.001
 
-### std.prism.streaming.047 — Read replaced source files through current file handles
-
-- Tags: #bug #dataloss #robustness #archive #3d #streaming
-- Evidence: a scene reload clears streamed entries and retains
-  the file source, whose ring and worker lanes reuse open files
-  by path. After an atomic file replacement, that handle can
-  still read the old file. The cooking lookup compares two
-  stable path stamps for the new file and can associate its
-  stamp with bytes from the old handle.
-- Next: keep a renderer alive across replacement of an external
-  image with an equal-length file. Compare the reloaded pixels,
-  with and without cooking, through the ring and threaded paths.
-  Tie the read and its recorded source stamp to the same file.
-- Done when: reloading reads the replacement and the source index
-  cannot record one file's content under another file's stamp.
-- Related: std.prism.streaming.001, std.assets.001
-
 ### std.prism.streaming.061 — Reuse verified source reads on cold cook misses
 
 - Tags: #optim #3d #streaming

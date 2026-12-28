@@ -569,6 +569,48 @@ func sliceVisibility(angle, low, high: f32)->f32
     Swag.require(Math.isEqualEpsilon(sliceVisibility(0.3, 0.3 - halfPi, 0.3 + halfPi), open, 1e-5))
 }
 
+// The sky fills a missing gather. Dark, supported samples behind a roof limit
+// this fill, independently of exposure, coverage premultiplication and GI gain.
+#test
+{
+    let white = Shading.splat3(1)
+    Swag.require(Shading.gatheredSkyVisibility([0, 0, 0, 0], white, 1) == 1)
+    Swag.require(Shading.gatheredSkyVisibility([0, 0, 0, 1], white, 0) == 1)
+    Swag.require(Shading.gatheredSkyVisibility([0, 0, 0, 1], Shading.splat3(0), 1) == 1)
+    Swag.require(Shading.gatheredSkyVisibility([0, 0, 0, 0.125], white, 1) == 0.5)
+    Swag.require(Shading.gatheredSkyVisibility([0, 0, 0, 0.25], white, 1) == 0)
+
+    for exposure in [0.0625_f32, 1, 16]
+    {
+        let sky: Shading.F32x3 = [0.25, 0.5, 1]
+        for gain in [0.125_f32, 1, 4]
+        {
+            for coverage in [0.25_f32, 0.5, 0.75, 1]
+            {
+                var previous = 0.0_f32
+                for step in 65
+                {
+                    let light = cast(f32, step) / 32
+                    let rgb = sky * (exposure * gain * coverage * light)
+                    let sample: Shading.F32x4 = [rgb.x, rgb.y, rgb.z, coverage]
+                    let visible = Shading.gatheredSkyVisibility(sample, sky * exposure, gain)
+                    Swag.require(visible >= previous and visible <= 1)
+                    if light <= 0.25
+                    {
+                        Swag.require(Math.isEqualEpsilon(visible, light, 1e-5))
+                    }
+                    else if light >= 0.5
+                    {
+                        Swag.require(visible == 1)
+                    }
+
+                    previous = visible
+                }
+            }
+        }
+    }
+}
+
 // Multiple bounces add light back in proportion to the albedo, never past full visibility.
 #test
 {

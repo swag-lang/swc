@@ -70,3 +70,18 @@ func versionHandleNative(handle: FileHandle)->Version fail
 
     return result
 }
+
+public impl Version
+{
+    // Returns the observed last write time in UTC, or the default date when unavailable.
+    mtd const lastWriteTime()->Time.DateTime
+    {
+        if .host != .Windows
+        {
+            return {}
+        }
+
+        let ticks = cast(u64, .modified[0])
+        return nativeDateTime({dwLowDateTime: cast(u32, ticks & 0xFFFF_FFFF), dwHighDateTime: cast(u32, ticks >> 32)})
+    }
+}

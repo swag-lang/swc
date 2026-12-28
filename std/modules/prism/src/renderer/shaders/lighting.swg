@@ -668,6 +668,25 @@ struct ThroughLight
 // What the probes of a volume say of a pixel, and the share of it that the environment fills.
 private func skyConfidence(coverage: f32)->f32 => smoothstep(0, 0.02, coverage)
 
+// A final gather samples the entire hemisphere. Its alpha measures support, not
+// a fraction open to the sky. Compare conditional radiance before the material
+// response, and undo the GI gain so it cannot change the measured visibility.
+func gatheredSkyVisibility(indirect: F32x4, sky: F32x3, gain: f32)->f32
+{
+    let reference = Swag.vecDot(sky, Luminance) * indirect.w * gain
+    if reference <= 1e-6
+    {
+        return 1
+    }
+
+    // As with the volume estimate, only a two-to-fourfold excess
+    // distinguishes a blocked sky from normal directional variation.
+    let ratio   = clamp(Swag.vecDot(indirect.xyz, Luminance) / reference, 0.0_f32, 1.0_f32)
+    let excess  = 1 - smoothstep(0.25, 0.5, ratio)
+    let support = smoothstep(0, 0.25, indirect.w)
+    return mix(1.0_f32, ratio, excess * support)
+}
+
 // Returns the diffuse light of a white surface: the one of the probes where they cover it, and the environment for the rest.
 //
 // A probe can see a roof in its first update, before the whole cell converges. This occlusion of the sky applies to the environment too,
@@ -697,10 +716,10 @@ private struct MirrorLobe
 
 // Returns the light that a lobe mirrors. `probes` has what the probes give there. `nearLocal` tells whether the near geometry hides their
 // local light too.
-private func mirroredLight(sky: Sky, lobe: MirrorLobe, probes: *const ProbeLight, nearLocal: bool)->F32x3
+private func mirroredLight(sky: Sky, lobe: MirrorLobe, probes: *const ProbeLight, nearLocal: bool, skyLimit: f32 = 1)->F32x3
 {
     let environment = sky.mirrored(lobe.direction, lobe.roughness)
-    let fallback    = environment * lobe.open
+    let fallback    = environment * Swag.min(lobe.open, skyLimit)
     if probes.coverage == 0
     {
         return fallback
@@ -805,7 +824,9 @@ impl LitSurface
             albedo *= clamp(core.baseColor, splat3(0), splat3(1))
         }
 
-        var diffuse = diffuseLight(sky, .bentNormal, around, core.occlusion) * albedo
+        let incident = diffuseLight(sky, .bentNormal, around, core.occlusion)
+        var diffuse  = incident * albedo
+        var skyLimit = 1.0_f32
         if isBlended and screen.openness < 1
         {
             diffuse *= bounceVisibility(screen.openness, core.baseColor)
@@ -813,7 +834,18 @@ impl LitSurface
 
         if screen.isGathered
         {
-            let open = diffuse * bounceVisibility(.ambientVisibility, core.baseColor)
+            // Where the volume cannot establish sky visibility, filling gaps in
+            // the gather with unoccluded sky puts bright speckles behind walls.
+            // Use the screen until the volume takes over, without applying the
+            // same occlusion twice or attenuating a narrow mirror direction.
+            let confidence = skyConfidence(probes.coverage)
+            if hasProbes and field.volume != 0 and baked.w == 0 and confidence < 1 and sky.intensity() > 0
+            {
+                let visible = gatheredSkyVisibility(screen.indirect, incident, field.constants().params.z)
+                skyLimit = mix(visible, 1.0_f32, confidence)
+            }
+
+            let open = diffuse * Swag.min(bounceVisibility(.ambientVisibility, core.baseColor), splat3(skyLimit))
             diffuse = screen.indirect.xyz * albedo + open * (1 - screen.indirect.w)
             if probes.coverage > 0.25 and screen.uncertainty > 0
             {
@@ -869,9 +901,10 @@ impl LitSurface
             var ambient = mapped.xyz * openness
             if mapped.w < 1
             {
-                let local = localReflection(captures, .place, mirrored, core.roughness)
+                let local    = localReflection(captures, .place, mirrored, core.roughness)
+                let limit    = mix(1.0_f32, skyLimit, smoothstep(0.5, 0.75, core.roughness))
                 let fallback = local.w == 1 ? local.xyz * openness :
-                               mix(mirroredLight(sky, lobe, ref probes, not isBlended), local.xyz * openness, local.w)
+                               mix(mirroredLight(sky, lobe, ref probes, not isBlended, limit), local.xyz * openness, local.w)
                 ambient = mix(fallback, ambient, mapped.w)
             }
             specular += (ambient + screen.emission) * (1 - screen.reflection.w)

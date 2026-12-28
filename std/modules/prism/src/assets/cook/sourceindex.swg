@@ -21,7 +21,7 @@ struct SourceStamp
     {
         size:     u64     // Bytes of the file.
         modified: u64     // Last write time in 100-nanosecond ticks ([[Core.Time.Timestamp]]); zero when unknown.
-        identity: u64     // Identity of the file on its machine ([[Core.File.FileInfo.identity]]); zero when unknown.
+        identity: u64     // Fingerprint of the observed file version; zero when unknown.
     }
 }
 
@@ -41,17 +41,16 @@ struct SourceIndexStats
 // not read again to learn whether it changed.
 //
 // An entry maps a range to the MD5 digest of its bytes, under the stamp the file had when it was
-// hashed: its size, its last write time and its identity (inode on Linux). The digest is trusted
-// only while the file has that same stamp; any difference reads and hashes the range again. The
+// hashed: its size, last write time and version fingerprint, which includes the file's identity
+// and change time. The digest is trusted only while the file has that same stamp. The
 // decision to cook again therefore depends only on content: a file touched without changing keeps
 // its key, after one more hash.
 //
 // A file written shortly before it was hashed could be written again within the precision of its
 // last write time (two seconds on some network and FAT volumes) without changing its stamp. Such
 // an entry is "racy": it is not recorded, and the range is hashed again on its next use, until
-// the file is older than the racy window. A tool that sets a file's write time back to an earlier
-// stamp after changing it, with the same size on the same inode, defeats the index; where that
-// can happen, [[Prism.Cook.CacheOptions.verifySources]] hashes every input each time.
+// the file is older than the racy window. Where the source cannot report all changes through
+// its metadata, [[Prism.Cook.CacheOptions.verifySources]] hashes every input each time.
 //
 // The index is safe to use from several threads. It is saved to a file of its own, normally in
 // the local tier of a [[Prism.Cook.Cache]], through a temporary file and a rename.
@@ -115,7 +114,7 @@ impl SourceIndex
     const Magic = 0x4943525347415753_u64
 
     // Version of the layout of a saved index.
-    const Version = 1_u32
+    const Version = 2_u32
 
     // Bytes read at once while hashing a range.
     const BlockSize = 1024 * 1024_u64
@@ -143,13 +142,25 @@ impl SourceIndex
     // Returns the stamp of the file `path`.
     func stampOf(path: string)->SourceStamp fail
     {
-        let info = try File.info(path)
-        var result: #returntype
-        result.size     = info.size
-        result.identity = info.identity
-        if info.lastWriteTime.isValid()
+        let version = catch File.version(path)
         {
-            result.modified = cast(u64, Time.Timestamp.fromDateTime(info.lastWriteTime).ticks)
+            // Some filesystems provide the length without a stable identity.
+            let info = try File.info(path)
+            return SourceStamp{size: info.size}
+        }
+
+        return stampOf(version)
+    }
+
+    internal func stampOf(version: File.Version)->SourceStamp
+    {
+        let modified = version.lastWriteTime()
+        var result: #returntype
+        result.size = version.size()
+        if modified.isValid()
+        {
+            result.modified = cast(u64, Time.Timestamp.fromDateTime(modified).ticks)
+            result.identity = version.fingerprint()
         }
 
         return result
@@ -211,28 +222,29 @@ impl SourceIndex
     // Fails when the file cannot be read or the range lies outside it.
     mtd digestOf(input: Input, verify = false)->Hash.Md5.Digest fail
     {
-        let stamp = try stampOf(input.path)
         if not verify
         {
-            let known = .find(input, stamp)
+            let known = .find(input, try stampOf(input.path))
             if known.found
             {
                 return known.digest
             }
         }
 
-        return try .digestFile(input, stamp, cast(u64, Time.Timestamp.utcNow().ticks))
+        return try .digestFile(input, cast(u64, Time.Timestamp.utcNow().ticks))
     }
 
-    internal mtd digestFile(input: Input, stamp: SourceStamp, hashedAt: u64)->Hash.Md5.Digest fail
+    internal mtd digestFile(input: Input, hashedAt: u64)->Hash.Md5.Digest fail
     {
-        let digest = try .hash(input, stamp.size)
-
-        // The file may have changed while it was read: record only under the stamp it still has.
-        let after = try stampOf(input.path)
-        if Memory.compare(ref after, ref stamp, #sizeof(SourceStamp)) == 0
+        var stream = try File.openRead(input.path)
+        let opened = catch stampOf(try stream.version()) orelse SourceStamp{}
+        let size   = opened.modified ? opened.size : try stream.size()
+        let digest = try .hash(input, ref stream, size)
+        // A replaced path must still identify the version held by the stream before the read.
+        let after = catch stampOf(input.path) orelse SourceStamp{}
+        if opened.modified and Memory.compare(ref after, ref opened, #sizeof(SourceStamp)) == 0
         {
-            .record(input, stamp, digest, hashedAt)
+            .record(input, opened, digest, hashedAt)
         }
 
         return digest
@@ -400,7 +412,7 @@ private impl SourceIndex
     func nameOf(input: Input)->String => Format.toString("%|%|%", input.path, input.offset, input.size)
 
     // Reads and hashes the bytes of `input` in a file of `fileSize` bytes.
-    mtd hash(input: Input, fileSize: u64)->Hash.Md5.Digest fail
+    mtd hash(input: Input, stream: *File.FileStream, fileSize: u64)->Hash.Md5.Digest fail
     {
         if input.offset > fileSize
         {
@@ -413,7 +425,6 @@ private impl SourceIndex
             fail Errors.InvalidFormatError{"the input range lies outside its file"}
         }
 
-        var stream = try File.openRead(input.path)
         var block: Array!{u8}
         block.resize(Math.min(size, BlockSize))
         var md5: Hash.Md5

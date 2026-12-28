@@ -38,7 +38,8 @@ public impl Image
     // Applies gamma correction with the requested compute placement and returns the placement used.
     //
     // Cpu and Auto use the eager [[Pixel.Image.gamma]] implementation. Gpu requires a compatible
-    // hardware adapter and a valid straight packed integer image within the compute extent limits.
+    // hardware adapter. It supports straight packed integer images and premultiplied
+    // RGBA8, BGRA8 and GrayAlpha8 within the compute extent limits.
     // The operation borrows `device` for the call if supplied. Failure leaves image bytes unchanged.
     mtd gamma(level: f32, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -50,7 +51,7 @@ public impl Image
             return .Cpu
         }
 
-        if not .hasFastByteAdjustment()
+        if not .hasFastByteAdjustment() or .alphaMode == .Premultiplied
         {
             try .adjustPackedOnHardware(.Gamma, level, device)
             return .Gpu
@@ -68,7 +69,7 @@ impl Image
         where lends me
         where waits
     {
-        if not .hasFastByteAdjustment()
+        if not .hasFastByteAdjustment() or .alphaMode == .Premultiplied
         {
             try .adjustPackedGpu(.Gamma, level, device)
             return

@@ -4,11 +4,19 @@ using Core
 
 internal func verifyPackedAdjustments(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
 {
-    for format in [PixelFormat.RGB8, .BGR8, .Gray8, .GrayAlpha8, .Gray16, .GrayAlpha16, .RGB16, .RGBA16]
+    const Cases: [11] struct {format: PixelFormat, alphaMode: AlphaMode} =
+        [{.RGB8, .Straight}, {.BGR8, .Straight}, {.Gray8, .Straight}, {.GrayAlpha8, .Straight},
+         {.Gray16, .Straight}, {.GrayAlpha16, .Straight}, {.RGB16, .Straight}, {.RGBA16, .Straight},
+         {.RGBA8, .Premultiplied}, {.BGRA8, .Premultiplied}, {.GrayAlpha8, .Premultiplied}]
+    for entry in Cases
     {
+        let format = entry.format
+        let alphaMode = entry.alphaMode
         let bits = format.bitDepth()
         let channels = cast(u32, format.channels())
-        var input = Image.create(bits == 8 ? 17 : 257, bits == 8 ? 17 : 257, format)
+        let associated = alphaMode == .Premultiplied
+        let span = bits == 16 or associated ? 257 : 17
+        var input = Image.create(span, span, format, alphaMode: alphaMode)
         input.setColorEncoding(.Srgb)
         input.metadata.add({tag: "curve", signature: 89})
         let bytes = input.pixels.toSlice()
@@ -17,7 +25,7 @@ internal func verifyPackedAdjustments(device: Gpu.IDevice, hardware: maybe *Gpu.
             for channel in channels
             {
                 let index = pixel * channels + channel
-                let value = pixel * 17 + channel * 17791
+                let value = associated and channel + 1 == channels ? pixel >> 8 : pixel * 17 + channel * 17791
                 if bits == 8
                 {
                     bytes[index] = cast #wrap(u8, value)
@@ -31,10 +39,11 @@ internal func verifyPackedAdjustments(device: Gpu.IDevice, hardware: maybe *Gpu.
 
         for adjustment in [PackedAdjustment.Gamma, .Contrast, .Lightness]
         {
-            for factor in [0.57_f32, -0.31, 1.4]
+            for factor in [0.57_f32, -0.31, 1.4] where not associated or factor != 1.4
             {
                 var native = input
                 var gpu = input
+                let pixels = gpu.pixels.buffer
                 switch adjustment
                 {
                 case .Gamma:     native.gamma(factor)
@@ -58,7 +67,8 @@ internal func verifyPackedAdjustments(device: Gpu.IDevice, hardware: maybe *Gpu.
                     try gpu.adjustPackedGpu(adjustment, factor, device)
                 }
                 Swag.require(Slice.equals(gpu.pixels.toSlice(), native.pixels.toSlice()))
-                Swag.require(gpu.metadata[0].signature == 89 and gpu.colorEncoding == .Srgb and gpu.alphaMode == .Straight)
+                Swag.require(gpu.metadata[0].signature == 89 and gpu.colorEncoding == .Srgb and gpu.alphaMode == alphaMode)
+                Swag.require(gpu.pixels.buffer == pixels)
             }
         }
     }

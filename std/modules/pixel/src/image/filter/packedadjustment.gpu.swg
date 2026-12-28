@@ -61,9 +61,27 @@ internal func packedAdjustmentTable(ramp: *const Image, perChannel = false)->Arr
     return table
 }
 
-private func packedAdjustmentCurve(format: PixelFormat, adjustment: PackedAdjustment, factor: f32)->Array!{u32}
+private func associatedAdjustmentRamp(format: PixelFormat)->Image
 {
-    var ramp = packedAdjustmentRamp(format)
+    var ramp = Image.create(256, 256, format, alphaMode: .Premultiplied)
+    let bytes = ramp.pixels.toSlice()
+    let channels = cast(u32, format.channels())
+    for pixel in 256_u32 * 256
+    {
+        let gray = cast(u8, pixel & 255)
+        let at = pixel * channels
+        for channel in channels - 1
+        {
+            bytes[at + channel] = gray
+        }
+        bytes[at + channels - 1] = cast(u8, pixel >> 8)
+    }
+    return #move ramp
+}
+
+private func packedAdjustmentCurve(format: PixelFormat, adjustment: PackedAdjustment, factor: f32, associated: bool)->Array!{u32}
+{
+    var ramp = associated ? associatedAdjustmentRamp(format) : packedAdjustmentRamp(format)
     // Use the ordinary eager implementation for table entries, including the native
     // grayscale luminance and the separate RGB8 truncating path.
     switch adjustment
@@ -73,6 +91,18 @@ private func packedAdjustmentCurve(format: PixelFormat, adjustment: PackedAdjust
     case .Lightness: ramp.lightness(factor)
     }
 
+    if associated
+    {
+        let bytes = ramp.pixels.toSlice()
+        let channels = cast(u32, format.channels())
+        var colors: Array!{u32}
+        colors.resize(256 * 256)
+        for ref value, index in colors
+        {
+            deref value = bytes[index * channels]
+        }
+        return #move colors
+    }
     return packedAdjustmentTable(ref ramp)
 }
 
@@ -80,12 +110,13 @@ internal impl Image
 {
     mtd const hasFastByteAdjustment()->bool => .pixelFormat == .RGBA8 or .pixelFormat == .BGRA8
 
-    mtd const checkPackedAdjustmentGpu() fail
+    mtd const checkPackedAdjustmentGpu(allowAssociated = false) fail
     {
         try .checkPixelMapCompute()
-        if not .pixelFormat.isNormalizedInteger() or .alphaMode != .Straight
+        let associated = allowAssociated and .pixelFormat.bitDepth() == 8 and .pixelFormat.hasAlpha()
+        if not .pixelFormat.isNormalizedInteger() or (.alphaMode != .Straight and not associated)
         {
-            fail ImageProcessingError{"GPU color adjustment requires plain integer samples with straight alpha"}
+            fail ImageProcessingError{"GPU color adjustment does not support this packed format and alpha association"}
         }
     }
 
@@ -93,7 +124,7 @@ internal impl Image
         where lends me
         where waits
     {
-        try .checkPackedAdjustmentGpu()
+        try .checkPackedAdjustmentGpu(true)
         if let borrowed = device
         {
             if not borrowed.hasHardwareCompute()
@@ -113,9 +144,10 @@ internal impl Image
         where lends me
         where waits
     {
-        try .checkPackedAdjustmentGpu()
-        let table = packedAdjustmentCurve(.pixelFormat, adjustment, factor)
-        let adjusted = try .mappedPackedCurveGpu(table.toSlice(), device)
+        try .checkPackedAdjustmentGpu(true)
+        let associated = .alphaMode == .Premultiplied
+        let table = packedAdjustmentCurve(.pixelFormat, adjustment, factor, associated)
+        let adjusted = try .mappedPackedCurveGpu(table.toSlice(), device, byAlpha: associated)
         Slice.copy(.pixels.toSlice(), adjusted.pixels.toSlice())
     }
 }

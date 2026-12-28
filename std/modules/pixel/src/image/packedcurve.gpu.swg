@@ -55,7 +55,7 @@ private struct PackedCurvePush
     target:                 Gpu.Canvas.Elements!{u32}
     samples, gridWidth:     u32
     bits, channels, colors: u32
-    perChannel:             u32
+    perChannel, byAlpha:    u32
 }
 
 #[Swag.Shader.Compute(8, 8)]
@@ -84,10 +84,21 @@ private func packedCurveShader(push: PackedCurvePush)
         let sample    = (original >> shift) & mask
         let channel   = (first + lane) % push.channels
         let isColor   = channel < push.colors
-        let offset    = isColor and push.perChannel != 0 ? channel * (mask + 1) : 0
-        let pair      = push.curve[offset + sample]
-        let converted = isColor ? pair & mask : pair >> 16
-        packed |= converted << shift
+        if push.byAlpha != 0
+        {
+            // The supported two- and four-byte pixels never cross a storage word.
+            let alphaLane = lane + push.channels - 1 - channel
+            let alpha = (original >> (alphaLane * 8)) & 255
+            let converted = isColor ? push.curve[alpha * 256 + sample] : sample
+            packed |= converted << shift
+        }
+        else
+        {
+            let offset = isColor and push.perChannel != 0 ? channel * (mask + 1) : 0
+            let pair = push.curve[offset + sample]
+            let converted = isColor ? pair & mask : pair >> 16
+            packed |= converted << shift
+        }
     }
 
     push.target[word] = packed
@@ -95,7 +106,9 @@ private func packedCurveShader(push: PackedCurvePush)
 
 // One word per input code. The low half is the color result, the high half
 // is the alpha result. One curve is shared by all colors, or the curves
-// follow the packed color order. The first curve always carries the alpha result.
+// follow the packed color order. The first curve carries the alpha result.
+// For an associated byte curve, the table is indexed by stored alpha and color.
+// Its entries replace only color bytes.
 internal impl Image
 {
     mtd applyPackedCurveGpu(table: [..] const u32, device: Gpu.IDevice) fail
@@ -108,15 +121,17 @@ internal impl Image
         .applyWorkingImage(ref image)
     }
 
-    mtd const mappedPackedCurveGpu(table: [..] const u32, device: Gpu.IDevice, perChannel = false)->Image fail
+    mtd const mappedPackedCurveGpu(table: [..] const u32, device: Gpu.IDevice,
+                                   perChannel = false, byAlpha = false)->Image fail
         where waits
     {
         let bits     = .pixelFormat.bitDepth()
         let channels = cast(u32, .pixelFormat.channels())
         let pixels   = .byteCount / .bytesPerPixel
         let colors   = .pixelFormat.isGrayscale() ? 1_u32 : 3_u32
-        let curves   = perChannel ? colors : 1_u32
+        let curves   = byAlpha ? 256_u32 : perChannel ? colors : 1_u32
         Swag.assert((bits == 8 or bits == 16) and table.count == cast(u64, curves) << bits)
+        Swag.assert(not byAlpha or (bits == 8 and channels == colors + 1 and not perChannel))
         let curve = try createImageComputeBuffer(device, table.count * #sizeof(u32), Slice.asBytes(table))
         defer releaseImageComputeBuffer(device, curve)
 
@@ -131,7 +146,7 @@ internal impl Image
                                         curve: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(curve.descriptor),
                                         samples: cast(u32, pixels) * channels,
                                         gridWidth: gridWidth, bits: bits, channels: channels, colors: colors,
-                                        perChannel: perChannel ? 1 : 0}
+                                        perChannel: perChannel ? 1 : 0, byAlpha: byAlpha ? 1 : 0}
         let bind = func|push|(target: Gpu.Canvas.Elements!{u32})->PackedCurvePush
         {
             var args = push
@@ -139,8 +154,7 @@ internal impl Image
             return args
         }
 
-        var image = Image.create(.width, .height, .pixelFormat)
-        image.colorEncoding = .colorEncoding
+        var image = .createSimilar(.width, .height)
         try image.writePackedCompute(Swag.Shader.of!{PackedCurvePush, .Compute}(packedCurveShader), bind, gridWidth, rows, device)
         return #move image
     }

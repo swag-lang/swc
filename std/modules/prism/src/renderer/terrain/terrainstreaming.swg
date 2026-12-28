@@ -120,6 +120,7 @@ struct TerrainStreaming
     active:    HashSet!{u64}
     retiring:  Array!{u64}
     rootReserve: u32
+    catalogSealed: bool
     stats:      TerrainStreamingStats
     refinement: TerrainRefinement
     morph: TerrainMorph
@@ -302,7 +303,7 @@ impl TerrainStreaming
     // Registers a prepared region without reading its geometry or creating tile instances.
     //
     // This operation consumes the region on success. Use [[Prism.TerrainStreaming.mountStep]]
-    // to spread the work over multiple frames.
+    // to spread the work over multiple frames. A sealed catalog rejects additional mounts.
     mtd mount(region: *TerrainRegion) fail
     {
         discard try .mountStep(region, {Swag.U32.Max, Swag.U32.Max, 0})
@@ -314,6 +315,7 @@ impl TerrainStreaming
     // must not already be mounted. Progress and budgets follow [[Prism.WorldStreaming.mountHlodStep]].
     mtd mountStep(region: *TerrainRegion, budget: HlodMountBudget = {})->bool fail
     {
+        try .requireOpenCatalog()
         let key   = region.origin.id()
         let count = terrainTileCount(region.level)
         if region.level != .rootLevel or
@@ -347,6 +349,24 @@ impl TerrainStreaming
         .nextId += count
         discard .trees.add(key, #move tree)
         return true
+    }
+
+    // Fixes the number of registered terrain catalog slots until this controller is dropped.
+    //
+    // Finish the initial mounts before sealing. Continue with
+    // [[Prism.TerrainStreaming.replaceRegion]] to change which regions occupy the slots.
+    // The existing regions remain drawable and other asset controllers can still add assets.
+    mtd sealCatalog()
+    {
+        .catalogSealed = true
+    }
+
+    private mtd const requireOpenCatalog() fail
+    {
+        if .catalogSealed
+        {
+            fail Errors.BadParameterError{"the terrain catalog is sealed"}
+        }
     }
 
     // Replaces an inactive region in its existing catalog slots. The replacement must have
@@ -437,8 +457,18 @@ impl TerrainStreaming
         var replacement = TerrainTree{origin: region.origin, first: .nextId, firstMesh: tree.firstMesh,
                                       meshes: #move tree.meshes, errors: #move region.errors}
         .nextId += count
-        discard .trees.remove(oldKey)
-        discard .trees.add(key, #move replacement)
+
+        // Rehash into the same capacity and drop the evicted area immediately.
+        // Deleted entries would keep error tables and eventually grow the index.
+        var trees: HashTable!{u64, TerrainTree}
+        trees.reserve(.trees.capacity)
+        for ref existingKey, existing in .trees where deref existingKey != oldKey
+        {
+            discard trees.add(deref existingKey, #move deref existing)
+        }
+
+        discard trees.add(key, #move replacement)
+        .trees = #move trees
         region.region.nodes.free()
         region.region.catalog.meshes.free()
         region.region.meshIds.free()
@@ -451,7 +481,12 @@ impl TerrainStreaming
     // Reserves renderer catalog space for `count` terrain tiles before mounting regions.
     //
     // Each tile owns one mesh and primitive. Errors follow [[Prism.WorldStreaming.reserveHlod]].
-    mtd reserveTiles(count: u32) fail => try .cells.reserveHlod(count, count)
+    // A sealed catalog cannot reserve additional slots.
+    mtd reserveTiles(count: u32) fail
+    {
+        try .requireOpenCatalog()
+        try .cells.reserveHlod(count, count)
+    }
 
     // Updates requests and chooses levels by distance from an absolute finest cell.
     //

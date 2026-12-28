@@ -1222,6 +1222,8 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   A painted fixture with a 20 cm displacement checks the vertical position of both
   streamed representations through a handoff, reversal, patch removal and a grid rebase.
   The source heights return when the patch leaves the cut.
+  A native fixture moved 1,000 placements in 97–137 µs per changing step, excluding
+  terrain publication. [Anchor measurement](../bench/render-benchmark/terrain/README.md#align-ground-cover-to-relief)
 - Done when: record and enforce vertical tolerances per object size throughout the route.
   Verify meshes and impostors at cell edges, no position jump on handoff, and unchanged
   placements without compute. Measure update cost for dense cells.

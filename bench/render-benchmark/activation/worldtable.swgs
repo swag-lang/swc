@@ -13,6 +13,7 @@ struct Sample
     frame:       u64
     tableMs:     f64
     hierarchyMs: f64
+    publishMs:   f64
 }
 
 func measure(device: IDevice, vulkan: maybe *VulkanDevice, perFrame: u32) fail
@@ -60,7 +61,8 @@ func measure(device: IDevice, vulkan: maybe *VulkanDevice, perFrame: u32) fail
     renderer.profiler().setEnabled(true)
     renderer.profiler().setFrameObserver(func|profiling|(stats: *const FrameStats)
     {
-        profiling.add({stats.frameIndex, stats.jobMs("draw table upload"), stats.jobMs("draw table hierarchy")})
+        profiling.add({stats.frameIndex, stats.jobMs("draw table upload"), stats.jobMs("draw table hierarchy"),
+                       stats.jobMs("publish draw hierarchy")})
     })
     defer renderer.profiler().setFrameObserver(null)
 
@@ -100,7 +102,7 @@ func measure(device: IDevice, vulkan: maybe *VulkanDevice, perFrame: u32) fail
     let after = vulkan?.stats() orelse VulkanDeviceStats{}
     Console.printf("retire frame=% placements=% device_used=% device_reserved=%\n",
                    frame, world.instanceCount(), after.usedBytes, after.allocatedBytes)
-    for 5
+    for vulkan ? 32 : 5
     {
         try renderer.render(ref world, camera, target, {})
     }
@@ -108,6 +110,11 @@ func measure(device: IDevice, vulkan: maybe *VulkanDevice, perFrame: u32) fail
     for sample in deref profiling where sample.frame >= WarmFrames and sample.frame <= frame
     {
         Console.printf("table frame=% ms=% hierarchy_ms=%\n", sample.frame, sample.tableMs, sample.hierarchyMs)
+    }
+
+    for sample in deref profiling where sample.publishMs > 0
+    {
+        Console.printf("hierarchy_published frame=% ms=%\n", sample.frame, sample.publishMs)
     }
 }
 

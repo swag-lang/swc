@@ -269,6 +269,30 @@ using Core, Core.Math
         Swag.require(write.buffer != renderer.rayScene.lightArray.buffer.id and write.buffer != renderer.rayScene.lightTableArray.buffer.id)
     }
 
+    var moving: LightHandle
+    for i in TracedLightBounds.MinBoundedLights
+    {
+        moving = world.addLight({kind: .Point, intensity: 1, range: 2},
+                                Matrix4x4.createTranslation({cast(f32, i) * 4, 0, 0}))
+    }
+
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    let bounds = renderer.rayScene.punctualBounds.data.buffer
+    Swag.require(bounds.isValid() and renderer.rayScene.frame.punctualBounds != 0)
+    let beforeBounds = cast([*] const Vector4, device.contents[bounds.id - 1].toSlice().buffer)[1]
+    let beforeRepeat = device.bufferWrites.count
+    expect renderer.prepareTracedFrame(ref world, {cameraPosition: [9, 0, 0, 1]}, {0, 1, 0})
+    for write in device.bufferWrites[beforeRepeat until device.bufferWrites.count]
+    {
+        Swag.require(write.buffer != bounds.id, "camera motion rebuilt the world light hierarchy")
+    }
+
+    world.setLightTransform(moving, Matrix4x4.createTranslation({-20, 0, 0}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    let current = renderer.rayScene.punctualBounds.data.buffer
+    let afterBounds = cast([*] const Vector4, device.contents[current.id - 1].toSlice().buffer)[1]
+    Swag.require(beforeBounds.x > -3 and afterBounds.x < -21, "the world hierarchy kept the old light placement")
+
     var other = world
     world.remove(first)
     other.remove(second)

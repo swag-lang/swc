@@ -477,6 +477,7 @@ struct RayScene
     lightArray:            ElementArray = {concurrentRead: true}
     lightTableArray:       ElementArray = {concurrentRead: true}
     punctualArray:         ElementArray = {concurrentRead: true}
+    punctualBounds:        TracedLightBounds
     frameArray:            ElementArray = {concurrentRead: true}
     environmentCube:       Descriptor
     environmentSampler:    Descriptor
@@ -607,6 +608,8 @@ impl RayScene
         .lightArray.release(device)
         .lightTableArray.release(device)
         .punctualArray.release(device)
+        .punctualBounds.data.release(device)
+        .punctualBounds.index = 0
         .punctualReady = false
         .frameArray.release(device)
         device.destroyDescriptor(.environmentCube)
@@ -763,6 +766,7 @@ impl RayScene
 
         try .preparePunctualLights(device, world, headlight, sun)
         .frame.counts = [cast(u32, .lightWeights.count), .punctualCounts[0], .punctualCounts[1], frame.counts[3]]
+        .frame.punctualBounds   = .punctualBounds.index
         if .sparseEmitters and not .lightWeights.isEmpty()
         {
             .frame.counts[3] |= Shading.FrameSparseEmitters
@@ -854,6 +858,7 @@ impl RayScene
         }
 
         try .punctualArray.write(device, elementsOf(.punctual.toSlice()))
+        try .punctualBounds.prepare(device, .punctual.toSlice()[0 until count], directionals)
         .punctualInput  = input
         .punctualCounts = [count, directionals]
         .punctualReady  = true

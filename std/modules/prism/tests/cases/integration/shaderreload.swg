@@ -353,6 +353,10 @@ impl ReloadTrial
 
     let view = expect View.open(shaderFallbacks: false)
     defer View.close(view)
+    // Keep this test on the view's shader watch path with a small first-frame pipeline set.
+    var settings: RenderSettings
+    settings.setQuality(.Reference)
+    view.setRenderSettings(settings)
     var camera: OrbitCamera
     var scene = screenCube()
     camera.fit(scene.bounds())

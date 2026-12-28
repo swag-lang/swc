@@ -3244,8 +3244,11 @@ private impl SyntaxParser
         case .KwdAlias:
             return .parseAlias()
 
-        case .KwdConst, .KwdVar, .KwdLate, .KwdTls, .KwdGroupShared, .KwdGlobal:
+        case .KwdConst, .KwdVar:
             return .parseVar(false)
+
+        case .KwdLate, .KwdTls, .KwdGroupShared, .KwdGlobal:
+            return .parseTopLevelStorage()
 
         default:
             .error(.ParserErrUnexpectedToken, .index, {element: true})
@@ -3295,12 +3298,43 @@ private impl SyntaxParser
             return .parseVar(false)
         }
 
+        let first = .index
         let storage = .parseStorage()
         let saved   = .topLevelStorage
+        let hasAccess = .kind == .KwdPublic or .kind == .KwdPrivate or .kind == .KwdInternal
+        if hasAccess
+        {
+            .reportStorageBeforeAccess(first)
+        }
+
         .topLevelStorage |= storage
-        let result = .kind == .KwdPublic or .kind == .KwdPrivate or .kind == .KwdInternal ? .parseAccess() : .parseDeclaration()
+        let result = hasAccess ? .parseAccess() : .parseDeclaration()
         .topLevelStorage = saved
         return result
+    }
+
+    // Moves the access word to the start, preserving any comments between the words.
+    mtd reportStorageBeforeAccess(first: TokenId)
+    {
+        let access = .index
+        .error(.ParserErrStorageBeforeAccess, access)
+        if .silenced
+        {
+            return
+        }
+
+        let start = .items[access].start
+        var stop  = start + .tokens.lengthOf(access)
+        let next  = .items[access + 1].start
+        let text  = .source.text()
+        while stop < next and (text[stop] == ' ' or text[stop] == '\t')
+        {
+            stop += 1
+        }
+
+        let edits = ref .diagnostics.items.backPtr().edits
+        edits.add({.items[first].start, 0, String.join(.textOf(access), " ")})
+        edits.add({start, stop - start, {}})
     }
 
     mtd parseStorage()->u16

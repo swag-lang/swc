@@ -167,6 +167,8 @@ groupshared var Shared: [4] u32
 /**
 ## Global Variables
 
+Write a visibility modifier before a storage modifier, as in `public global var count: u32`.
+
 A local variable can be marked with `global` to make it global within
 its function’s scope. It behaves similarly to 'static' variables in C/C++,
 retaining its value between function calls.

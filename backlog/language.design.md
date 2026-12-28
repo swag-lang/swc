@@ -645,7 +645,7 @@ propose language declarations where they can express facts that the compiler can
 ### language.design.096 — Keep one spelling per declaration and per loop
 
 - Tags: #refactor #design #language
-- Evidence: `public global var` and `global public var` compile, as do `#[A, B]` and `#[A] #[B]`,
+- Evidence: `#[A, B]` and `#[A] #[B]` compile, as do
   `func g(const me)` and `mtd const g()`, `{x: s32}` and `struct {x: s32}`, `for 3`, `for i in 3` and the C
   form of `for`, `for {}` and `while true`.
 - Proposed contract: one spelling for each, the others reported with the edit that writes it. A public

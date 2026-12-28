@@ -28,7 +28,7 @@ struct Formatter
 
 impl Formatter
 {
-    // Returns the formatted text of `source`, correcting noncanonical number spellings.
+    // Returns the formatted text of `source`, applying canonical spelling and modifier order.
     //
     // Returns null when other syntax errors prevent formatting. Those diagnostics are in [[Compiler.Formatting.Formatter.unit]]. The text
     // stays valid until the next call.
@@ -40,7 +40,7 @@ impl Formatter
         if .unit.diagnostics.hasErrors()
         {
             var text: String
-            if not .correctNumbers(input.text(), ref text)
+            if not .correctSpellings(input.text(), ref text)
             {
                 return null
             }
@@ -68,23 +68,27 @@ impl Formatter
         return Swag.makeString(.output.storage(), .output.count)
     }
 
-    // Applies the lexer's numeric edits in source order before formatting a source with those spellings.
-    private mtd const correctNumbers(source: string, corrected: *String)->bool
+    // Applies unambiguous syntax edits before laying out the corrected source.
+    private mtd const correctSpellings(source: string, corrected: *String)->bool
     {
-        var first = 0_u64
+        var edits: Array!{DiagnosticEdit}
         for ref item in .unit.diagnostics.items where item.severity == .Error
         {
-            if item.id != .LexErrLeadingZero and item.id != .LexErrNumberMarkerCase
+            if item.id != .LexErrLeadingZero and item.id != .LexErrNumberMarkerCase and item.id != .ParserErrStorageBeforeAccess
             {
                 return false
             }
 
-            for ref edit in item.edits
-            {
-                corrected.append(source[first until edit.start])
-                corrected.append(edit.text.toString())
-                first = edit.start + edit.length
-            }
+            edits.add(item.edits.toSlice())
+        }
+
+        edits.sort(func||(a, b) => a.start <=> b.start)
+        var first = 0_u64
+        for ref edit in edits
+        {
+            corrected.append(source[first until edit.start])
+            corrected.append(edit.text.toString())
+            first = edit.start + edit.length
         }
 
         corrected.append(source[first until source.count])

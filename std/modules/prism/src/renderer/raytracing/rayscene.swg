@@ -498,7 +498,7 @@ impl RayScene
 {
     // The files that a shader needs to trace rays, then to know the surfaces that they hit.
     internal const SwagRays    = #run kept(String.join(RayVertexStorage.OneRange, swagFile("tracescene.swg", #include("shaders/tracescene.swg")), swagFile("tracefilms.swg", #include("shaders/tracefilms.swg")), swagFile("tracerays.swg", #include("shaders/tracerays.swg"))))
-    internal const SwagSurface = #run kept(String.join(SwagAuthoredLighting, swagFile("tracesurface.swg", #include("shaders/tracesurface.swg"))))
+    internal const SwagSurface = #run kept(String.join(SwagAuthoredLighting, SwagMaterialData, swagFile("tracesurface.swg", #include("shaders/tracesurface.swg"))))
 
     // Its lights and the reflectance of its surfaces, after [[SwagSurface]].
     internal const SwagLights = #run kept(String.join(SwagReflectance, swagFile("tracelights.swg", #include("shaders/tracelights.swg"))))
@@ -1926,6 +1926,11 @@ private impl RayScene
         result.surface     = {material.metallic, material.roughness, material.normalScale, material.specular.factor}
         result.alphaCutoff = material.alphaCutoff
         result.ior         = material.ior
+        if material.features() & .Specular
+        {
+            result.flags |= Shading.MaterialSpecular
+        }
+
         if not (material.vertexColorChannels & .Rgb)
         {
             result.flags |= Shading.MaterialIgnoresVertexRgb

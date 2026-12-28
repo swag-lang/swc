@@ -1442,7 +1442,7 @@ unit.<span class="SFct">parse</span>(source)
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_Driver_FormatLayouts_options">FormatLayouts.options</a></td><td><p>Returns the options that <a href="#Compiler_Driver_FormatLayouts_find">Compiler.Driver.FormatLayouts.find</a> found.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Compiler_Formatting_Formatter_format">Formatter.format</a></td><td><p>Returns the formatted text of <span class="code-inline">source</span>, or null when it does not parse.</p>
+<tr><td class="code-type"><a href="#Compiler_Formatting_Formatter_format">Formatter.format</a></td><td><p>Returns the formatted text of <span class="code-inline">source</span>, applying canonical spelling and modifier order.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_Interpreter_allowMemory">Interpreter.allowMemory</a></td><td><p>Lets the program access the <span class="code-inline">size</span> bytes of the host at <span class="code-inline">address</span>.</p>
 </td></tr>
@@ -4929,7 +4929,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#Compiler_Formatting_Formatter_format">format</a></td><td><p>Returns the formatted text of <span class="code-inline">source</span>, or null when it does not parse.</p>
+<tr><td class="code-type"><a href="#Compiler_Formatting_Formatter_format">format</a></td><td><p>Returns the formatted text of <span class="code-inline">source</span>, applying canonical spelling and modifier order.</p>
 </td></tr>
 </tbody>
 </table>
@@ -5647,6 +5647,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <tr><td id="Compiler_DiagnosticId_ParserErrReturnValueBeforeClosing" class="code-type">ParserErrReturnValueBeforeClosing</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrSimdExpectedArray" class="code-type">ParserErrSimdExpectedArray</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrStaticControl" class="code-type">ParserErrStaticControl</td><td></td></tr>
+<tr><td id="Compiler_DiagnosticId_ParserErrStorageBeforeAccess" class="code-type">ParserErrStorageBeforeAccess</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrSwagErrRemoved" class="code-type">ParserErrSwagErrRemoved</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrSwitchExpectedCase" class="code-type">ParserErrSwitchExpectedCase</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrSwitchMissingCase" class="code-type">ParserErrSwitchMissingCase</td><td></td></tr>
@@ -10852,8 +10853,8 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Compiler_Formatting_Formatter_format" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Formatter.format</span> <a class="api-item-permalink" href="#Compiler_Formatting_Formatter_format" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/format/formatter.swg#L35">src</a></div>
-<p>Returns the formatted text of <span class="code-inline">source</span>, or null when it does not parse.</p>
-<p>The reasons are then in the diagnostics of <a href="#Compiler_Formatting_Formatter_unit">Compiler.Formatting.Formatter.unit</a>. The text stays valid until the next call.</p>
+<p>Returns the formatted text of <span class="code-inline">source</span>, applying canonical spelling and modifier order.</p>
+<p>Returns null when other syntax errors prevent formatting. Those diagnostics are in <a href="#Compiler_Formatting_Formatter_unit">Compiler.Formatting.Formatter.unit</a>. The text stays valid until the next call.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">format</span>(source: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_SourceFile">SourceFile</a></span>, options: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_Formatting_Options">Options</a></span>)-&gt;<span class="SKwd">maybe</span> <span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
@@ -12428,6 +12429,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.DiagnosticId.ParserErrReturnValueBeforeClosing|Compiler_DiagnosticId_ParserErrReturnValueBeforeClosing|",
 "k|Compiler.DiagnosticId.ParserErrSimdExpectedArray|Compiler_DiagnosticId_ParserErrSimdExpectedArray|",
 "k|Compiler.DiagnosticId.ParserErrStaticControl|Compiler_DiagnosticId_ParserErrStaticControl|",
+"k|Compiler.DiagnosticId.ParserErrStorageBeforeAccess|Compiler_DiagnosticId_ParserErrStorageBeforeAccess|",
 "k|Compiler.DiagnosticId.ParserErrSwagErrRemoved|Compiler_DiagnosticId_ParserErrSwagErrRemoved|",
 "k|Compiler.DiagnosticId.ParserErrSwitchExpectedCase|Compiler_DiagnosticId_ParserErrSwitchExpectedCase|",
 "k|Compiler.DiagnosticId.ParserErrSwitchMissingCase|Compiler_DiagnosticId_ParserErrSwitchMissingCase|",
@@ -14387,7 +14389,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "f|Compiler.Driver.SourceSet.failure|Compiler_Driver_SourceSet_failure|Returns why the source at index could not be read, or nothing when it was.",
 "f|Compiler.Driver.SourceSet.load|Compiler_Driver_SourceSet_load|Reads and parses the sources at paths, replacing the previous content.",
 "f|Compiler.Driver.SourceSet.tokenCount|Compiler_Driver_SourceSet_tokenCount|Returns the number of tokens of every source.",
-"f|Compiler.Formatting.Formatter.format|Compiler_Formatting_Formatter_format|Returns the formatted text of source, or null when it does not parse.",
+"f|Compiler.Formatting.Formatter.format|Compiler_Formatting_Formatter_format|Returns the formatted text of source, applying canonical spelling and modifier order.",
 "f|Compiler.Formatting.Options.keepsSource|Compiler_Formatting_Options_keepsSource|Returns whether these options leave every source as it is, as style = preserve does.",
 "f|Compiler.Formatting.Options.load|Compiler_Formatting_Options_load|Applies the name = value lines of a .swc-format file, given as its text.",
 "f|Compiler.Formatting.Options.of|Compiler_Formatting_Options_of|Returns the options of a named style.",

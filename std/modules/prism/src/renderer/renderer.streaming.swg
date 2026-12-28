@@ -243,7 +243,7 @@ internal impl Renderer
                         defer profiler.endJob(mark)
                         try renderer.refreshShadowBias()
                         try renderer.shadows.prepare(renderer.device, renderer.settings.shadows)
-                        var virtual = try renderer.prepareVirtualShadows(world)
+                        var virtual = try renderer.prepareVirtualShadows(world, frame.fogGrid.tile)
                         virtual.outputHeight  = renderer.settings.resolution.dynamic ? frame.outputHeight : 0
                         prepared.tracesShadow = tracedShadows and
                                                 not world.hasWind() and

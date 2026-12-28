@@ -31,6 +31,7 @@ const NoPremultipliedMixDriver = "--pixel-premultiplied-mix-without-driver"
     }
 }
 
+#[Swag.TestTag("native.only")]
 #test
 {
     if Swag.jit()

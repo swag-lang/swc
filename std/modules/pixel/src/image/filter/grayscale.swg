@@ -40,10 +40,7 @@ public impl Image
             .transformLogicalPixels(ref context)
             {
                 let blend = deref cast(*const f32, unwrap userData)
-                let gray  = logicalGrayscaleLuminance(value.r, value.g, value.b)
-                value.r = Math.lerp(value.r, gray, blend)
-                value.g = Math.lerp(value.g, gray, blend)
-                value.b = Math.lerp(value.b, gray, blend)
+                deref value = blendLogicalGrayscale(deref value, blend)
             }
 
             return
@@ -146,6 +143,21 @@ public impl Image
 #[Swag.Inline]
 internal func logicalGrayscaleLuminance(red, green, blue: f32)->f32
     => red * 0.2126 + green * 0.7152 + blue * 0.0722
+
+#[Swag.Inline]
+internal func blendLogicalGrayscale(value: PixelValue, amount: f32)->PixelValue
+{
+    let gray = logicalGrayscaleLuminance(value.r, value.g, value.b)
+    // The full blend keeps the endpoint exact even when shader lerp lowers
+    // to the interior formula.
+    if amount == 1
+    {
+        return {gray, gray, gray, value.a}
+    }
+
+    return {Math.lerp(value.r, gray, amount), Math.lerp(value.g, gray, amount),
+            Math.lerp(value.b, gray, amount), value.a}
+}
 
 internal func blendPackedGray(sample, gray: u8, amount: f32)->u8
 {

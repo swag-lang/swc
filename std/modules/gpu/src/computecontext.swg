@@ -368,13 +368,10 @@ private impl ComputeContext
         return {buffer, descriptor}
     }
 
-    #[Swag.Trusted("The byte view stays inside the parameter record and is copied before upload.")]
     mtd prepareParameters!{P}(device: IDevice, parameters: *const P)->ComputeInputBinding fail
     {
-        var words: Array!{u32}
-        words.resize((#sizeof(P) + 3) / 4)
-        let bytes = Slice.asMutableBytes(words.toSlice())
-        Slice.copy(bytes, Swag.makeSlice(cast([*] const u8, parameters), #sizeof(P)))
+        let words = computeParameterWords(parameters)
+        let bytes = Slice.asBytes(words.toSlice())
         let binding = try .prepareInput(device, bytes)
         if let trace = .trace
         {
@@ -638,8 +635,19 @@ private func computeOutputWidth(count: u64)->u32 fail
     return cast(u32, count)
 }
 
+// Snapshots a typed parameter block as the words read by the storage-backed shader.
+#[Swag.Trusted("The byte view stays inside the parameter record and is copied before upload.")]
+internal func computeParameterWords!{P}(parameters: *const P)->Array!{u32}
+{
+    var words: Array!{u32}
+    words.resize((#sizeof(P) + 3) / 4)
+    let bytes = Slice.asMutableBytes(words.toSlice())
+    Slice.copy(bytes[until #sizeof(P)], Swag.makeSlice(cast([*] const u8, parameters), #sizeof(P)))
+    return #move words
+}
+
 // Named helpers can use the compiler's equivalent storage-backed code on smaller devices.
-private func selectComputeCode(features: DeviceFeatures, shader: *const Swag.ShaderCode, pushSize: u64,
+internal func selectComputeCode(features: DeviceFeatures, shader: *const Swag.ShaderCode, pushSize: u64,
                                allowParameterBuffer: bool)->*const Swag.ShaderCode fail
     where result from shader
 {

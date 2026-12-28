@@ -21,6 +21,7 @@ MISSING_DRIVER = 'No usable Vulkan driver could create a Vulkan 1.3 instance'
 MISSING_LOADER = 'The Vulkan loader libvulkan.so.1 is unavailable'
 MISSING_HARDWARE = 'Vulkan found no integrated or discrete GPU'
 NATIVE_RUNTIME_ERROR = 102
+GPU_UNAVAILABLE = 'GPU unavailable: '
 
 
 def run_logged(command, log, timeout, environment):
@@ -40,7 +41,7 @@ def run_logged(command, log, timeout, environment):
             return None
 
 
-def run_example(name, output, compiler, timeout, bwrap, *, expect_failure=False,
+def run_example(name, output, compiler, timeout, bwrap, *, unavailable_exit=None,
                 expected_line=None, software_icd=None):
     directory = output / name
     native = directory / 'out' / name
@@ -82,17 +83,16 @@ def run_example(name, output, compiler, timeout, bwrap, *, expect_failure=False,
 
     output_text = log.read_text(errors='replace')
     probed_vulkan = VULKAN_LIBRARY.search(traces[0]) is not None
-    if expect_failure:
-        if code == 0 or 'error[cmd_err_native_artifact_failed]' not in output_text or not probed_vulkan:
-            return report_failure(name, 'expected a native failure after probing Vulkan', log)
-        if software_icd is not None:
-            if f'error: {MISSING_HARDWARE}' not in output_text.splitlines():
-                return report_failure(name, 'expected the hardware-only GPU diagnostic', log)
-            print(f'{name} reported {MISSING_HARDWARE!r} with the software driver')
-        else:
-            if not any(f'error: {message}' in output_text for message in (MISSING_DRIVER, MISSING_LOADER)):
-                return report_failure(name, 'expected the missing Vulkan loader or driver diagnostic', log)
-            print(f'{name} reported unavailable Vulkan after probing the loader')
+    if unavailable_exit is not None:
+        prefix = GPU_UNAVAILABLE if unavailable_exit == 0 else 'error: '
+        messages = (MISSING_HARDWARE,) if software_icd is not None else (MISSING_DRIVER, MISSING_LOADER)
+        status = 'run ok: native' if unavailable_exit == 0 else 'error[cmd_err_native_artifact_failed]'
+        if (code == 0) != (unavailable_exit == 0) or status not in output_text or not probed_vulkan:
+            return report_failure(name, 'unexpected exit status when Vulkan was unavailable', log)
+        diagnostics = tuple(prefix + message for message in messages)
+        if not any(line.startswith(diagnostics) for line in output_text.splitlines()):
+            return report_failure(name, 'expected a Vulkan availability diagnostic', log)
+        print(f'{name} reported unavailable hardware after probing Vulkan')
     else:
         if code != 0 or 'run ok: native' not in output_text:
             return report_failure(name, 'expected a successful native run', log)
@@ -107,11 +107,11 @@ def run_example(name, output, compiler, timeout, bwrap, *, expect_failure=False,
         if expected_line is not None and expected_line not in output_text.splitlines():
             return report_failure(name, f'expected the output line {expected_line!r}', log)
         print(f'{name} passed without probing Vulkan')
-    return bwrap is None or run_without_loader(native, bwrap, timeout, expect_failure=expect_failure,
+    return bwrap is None or run_without_loader(native, bwrap, timeout, unavailable_exit=unavailable_exit,
                                                expected_line=expected_line)
 
 
-def run_without_loader(native, bwrap, timeout, *, expect_failure, expected_line):
+def run_without_loader(native, bwrap, timeout, *, unavailable_exit, expected_line):
     directory = native.parent.parent
     name = native.name
     environment = {key: value for key, value in os.environ.items() if not key.startswith('LD_')}
@@ -138,8 +138,10 @@ def run_without_loader(native, bwrap, timeout, *, expect_failure, expected_line)
     if 'needed by /compute [0]' not in trace:
         return report_failure(name, 'expected a glibc loader trace inside the bubblewrap sandbox', log)
     probed_vulkan = VULKAN_LIBRARY.search(trace) is not None
-    if expect_failure:
-        if code != NATIVE_RUNTIME_ERROR or not probed_vulkan or f'error: {MISSING_LOADER}' not in trace:
+    if unavailable_exit is not None:
+        prefix = GPU_UNAVAILABLE if unavailable_exit == 0 else 'error: '
+        reported = any(line.startswith(prefix + MISSING_LOADER) for line in trace.splitlines())
+        if code != unavailable_exit or not probed_vulkan or not reported:
             return report_failure(name, 'expected the native missing Vulkan loader diagnostic', log)
         print(f'{name} reported the missing Vulkan loader inside bubblewrap (exit {code})')
     else:
@@ -195,18 +197,18 @@ def main():
 
     compiler = args.compiler.resolve() if args.compiler is not None else None
     results = [run_example('parallel-compute', output, compiler, args.timeout, bwrap),
-               run_example('parallel-compute-gpu', output, compiler, args.timeout, bwrap, expect_failure=True),
+               run_example('parallel-compute-gpu', output, compiler, args.timeout, bwrap, unavailable_exit=0),
                run_example('pixel-compute', output, compiler, args.timeout, bwrap),
                run_example('pixel-compute-batch', output, compiler, args.timeout, bwrap,
                            expected_line='placement=ComputePlacement.Cpu pixels=209'),
-               run_example('gpu-compute', output, compiler, args.timeout, bwrap, expect_failure=True)]
+               run_example('gpu-compute', output, compiler, args.timeout, bwrap, unavailable_exit=NATIVE_RUNTIME_ERROR)]
     if software_icd is not None:
         print(f'Software Vulkan ICD {software_icd}', flush=True)
         software_output = output / 'software-vulkan'
         results.append(run_example('gpu-compute', software_output, compiler, args.timeout, None,
                                    software_icd=software_icd))
         results.append(run_example('parallel-compute-gpu', software_output, compiler, args.timeout, None,
-                                   expect_failure=True, software_icd=software_icd))
+                                   unavailable_exit=0, software_icd=software_icd))
     return 0 if all(results) else 1
 
 

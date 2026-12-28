@@ -8,6 +8,7 @@ const Increment = 7_u32
 enum Mode
 {
     Cpu
+    Serial
     SoftGpu
     Vulkan
     Gpu
@@ -30,10 +31,11 @@ func parseOptions()->Options fail
     switch Env.argument(1) orelse "cpu"
     {
     case "cpu":     mode = .Cpu
+    case "serial":  mode = .Serial
     case "softgpu": mode = .SoftGpu
     case "vulkan":  mode = .Vulkan
     case "gpu":     mode = .Gpu
-    default:       fail Errors.BadParameterError{"Use cpu, softgpu, vulkan or gpu"}
+    default:       fail Errors.BadParameterError{"Use cpu, serial, softgpu, vulkan or gpu"}
     }
     let count = try StrConv.toU32(Env.argument(2) orelse "16384")
     let passes = try StrConv.toU32(Env.argument(3) orelse "8")
@@ -54,7 +56,7 @@ func parseOptions()->Options fail
         default: fail Errors.BadParameterError{"Invalid or repeated option. Use timing, sync, samples or check"}
         }
     }
-    if result.sync and mode == .Cpu
+    if result.sync and (mode == .Cpu or mode == .Serial)
     {
         fail Errors.BadParameterError{"The sync path requires a compute device"}
     }
@@ -84,12 +86,14 @@ func shiftAndAddSync(args: SyncTransformPush)
     shiftStencil(args)
 }
 
+func stencilNext!{T}(at, count: T)->T => at + 1 == count ? 0 : at + 1
+
 func shiftStencil!{P}(args: P)
 {
     let at = Swag.Shader.globalInvocationId().x
     if at < args.outputCount
     {
-        let next = at + 1 == args.inputCount ? 0_u32 : at + 1
+        let next = stencilNext(at, args.inputCount)
         var output = args.output
         output[at] = args.input[next] + Increment
     }
@@ -100,8 +104,15 @@ func shiftAndAddCpu(source: [..] const u32, target: [..] u32)
     let count = source.count
     parallel for #cpu |const source, ref target, count| at in count
     {
-        let next = at + 1 == count ? 0_u64 : at + 1
-        target[at] = source[next] + Increment
+        target[at] = source[stencilNext(at, count)] + Increment
+    }
+}
+
+func shiftAndAddSerial(source: [..] const u32, target: [..] u32)
+{
+    for at in source.count
+    {
+        target[at] = source[stencilNext(at, source.count)] + Increment
     }
 }
 
@@ -200,7 +211,7 @@ impl SampleSeries
         Console.printf("request=% actual=% elements=% passes=% startup_ns=% setup_ns=% first_ns=% cold_total_ns=% warm_p50_ns=% warm_p95_ns=% warm_samples=% path=%\n",
                        options.mode, backend, options.count, options.passes, startup, setup, .first, startup + setup + .first,
                        percentile(.warm, 50), percentile(.warm, 95), .warm.count, path)
-        if path != "pool"
+        if path != "pool" and path != "serial"
         {
             reportQueueTiming(.firstTiming, .lastTiming, .warmQueues.toSlice())
         }
@@ -217,6 +228,8 @@ func measureCpu(options: Options, source: [..] const u32)
     b.resize(source.count)
     let setup = elapsed(prepare)
 
+    let serial = options.mode == .Serial
+    let shift = serial ? ref shiftAndAddSerial : ref shiftAndAddCpu
     var series: SampleSeries
     for sample in sampleCount(options)
     {
@@ -226,7 +239,7 @@ func measureCpu(options: Options, source: [..] const u32)
         for pass in options.passes
         {
             let output = pass % 2 == 0 ? a.toSlice() : b.toSlice()
-            shiftAndAddCpu(current, output)
+            shift(current, output)
             current = output
         }
         let duration = elapsed(start)
@@ -234,7 +247,7 @@ func measureCpu(options: Options, source: [..] const u32)
         series.record(options, sample, duration)
     }
 
-    series.report(options, "native-cpu", "pool", 0, setup)
+    series.report(options, "native-cpu", serial ? "serial" : "pool", 0, setup)
     Console.println("source_upload_bytes=0 final_copy_bytes=0 copy_bytes=0 dispatches=0 barriers=0 copies=0 submissions=0 waits=0")
 }
 
@@ -384,7 +397,7 @@ func measureDevice(options: Options, device: IDevice, backend: string, startup: 
         source[index] = (cast(u32, index) * 251 + 19) & 0xFFFF
     }
 
-    if options.mode == .Cpu
+    if options.mode == .Cpu or options.mode == .Serial
     {
         measureCpu(options, source.toSlice())
         return

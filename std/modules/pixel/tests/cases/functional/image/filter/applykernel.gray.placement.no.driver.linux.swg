@@ -32,6 +32,7 @@ const NoGrayKernelDriver = "--pixel-gray-kernel-without-driver"
     }
 }
 
+#[Swag.TestTag("native.only")]
 #test
 {
     if Swag.jit()

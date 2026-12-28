@@ -29,6 +29,7 @@ const NoImageGraphPrefixDriver = "--pixel-image-graph-prefix-without-driver"
     }
 }
 
+#[Swag.TestTag("native.only")]
 #test
 {
     if Swag.jit()

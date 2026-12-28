@@ -55,8 +55,11 @@ The shared GPU architecture and its validation are documented in the [GPU design
 - Named Canvas dispatch can infer the extent of one non-atomic whole output, using the current
   shader resource manifest and the Canvas allocation shape. Explicit extents still support
   subviews, scatter and reduction. The descriptor index resolves within the current Canvas.
-- Next: verify typed examples and parameter-buffer tests on both adapters. Extend oversized
-  bindings to Canvas once their storage can retire with the submitted list.
+  Both named overloads use the compiler-generated storage variant above the push limit. Canvas
+  snapshots arguments into mapped storage for the lifetime of the recorded list. The device
+  retires storage behind accepted submissions. Vulkan software verifies repeated abandoned
+  recordings, replay and replacement before a previous wait without a resource leak.
+- Next: verify typed examples and parameter-buffer tests on both adapters.
 - Accept a named function at dispatch and draw. Infer the domain only from a unique logical output. Keep
   explicit extents for shine, whose star count differs from the output pixels. Generate parameter
   packing, typed views, descriptor allocation, uploads, workgroup rounding and pipeline reuse. Use a

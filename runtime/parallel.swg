@@ -1962,6 +1962,33 @@ internal func __parallelTryAutoTransform(kernel: *const ShaderCode, values: [..]
     return true
 }
 
+private func dispatchBinaryTransform!{T, F}(kernel: *const ShaderCode, values: [..] T, left, right: [..] const T,
+                                           begin, end: u64, inclusive: bool, slot: *F) fail
+{
+    let count = Swag.min(values.count, Swag.min(left.count, right.count))
+    let past = try parallelComputeEnd(count, begin, end, inclusive)
+    if past == begin
+    {
+        return
+    }
+
+    let first = left[begin until past]
+    let second = right[begin until past]
+    let write = values[begin until past]
+    try checkParallelTransform(first, write)
+    try checkParallelTransform(second, write)
+
+    g_ParallelComputeLock.lock()
+    let provider = deref slot
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, write, first, second, cast(u32, begin))
+}
+
 private alias ParallelBinaryTransformProvider = func(*const ShaderCode, [..] u32, [..] const u32, [..] const u32, u32) fail
 private var g_ParallelBinaryTransformProvider: maybe ParallelBinaryTransformProvider
 
@@ -1978,28 +2005,26 @@ public func registerParallelBinaryTransformProvider(provider: ParallelBinaryTran
 internal func __parallelBinaryTransform(kernel: *const ShaderCode, values: [..] u32, left, right: [..] const u32,
                                         begin, end: u64, inclusive: bool) fail
 {
-    let count = Swag.min(values.count, Swag.min(left.count, right.count))
-    let past = try parallelComputeEnd(count, begin, end, inclusive)
-    if past == begin
-    {
-        return
-    }
+    try dispatchBinaryTransform(kernel, values, left, right, begin, end, inclusive, ref g_ParallelBinaryTransformProvider)
+}
 
-    let first = left[begin until past]
-    let second = right[begin until past]
-    let write = values[begin until past]
-    try checkParallelTransform(first, write)
-    try checkParallelTransform(second, write)
+private alias ParallelFloatBinaryTransformProvider = func(*const ShaderCode, [..] f32, [..] const f32, [..] const f32, u32) fail
+private var g_ParallelFloatBinaryTransformProvider: maybe ParallelFloatBinaryTransformProvider
 
+// Registers the optional synchronous provider for a strict f32 kernel with two read-only inputs.
+#[Swag.NoDoc]
+public func registerParallelFloatBinaryTransformProvider(provider: ParallelFloatBinaryTransformProvider)
+{
     g_ParallelComputeLock.lock()
-    let provider = g_ParallelBinaryTransformProvider
-    g_ParallelComputeLock.unlock()
-    if not provider
-    {
-        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
-    }
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelFloatBinaryTransformProvider = provider
+}
 
-    try provider(kernel, write, first, second, cast(u32, begin))
+#[Swag.NoDoc]
+internal func __parallelFloatBinaryTransform(kernel: *const ShaderCode, values: [..] f32, left, right: [..] const f32,
+                                             begin, end: u64, inclusive: bool) fail
+{
+    try dispatchBinaryTransform(kernel, values, left, right, begin, end, inclusive, ref g_ParallelFloatBinaryTransformProvider)
 }
 
 private alias ParallelFloatTransformProvider = func(*const ShaderCode, [..] f32, [..] const f32, u32, f32) fail

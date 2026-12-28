@@ -32,6 +32,7 @@ const NoPremultipliedGraphDriver = "--pixel-premultiplied-graph-without-driver"
     }
 }
 
+#[Swag.TestTag("native.only")]
 #test
 {
     if Swag.jit()

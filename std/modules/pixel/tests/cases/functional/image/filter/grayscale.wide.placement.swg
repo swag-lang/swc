@@ -9,7 +9,7 @@ using Core
     let submissions = device.stats().submissions
     expect verifyGrayscaleIdentity(device)
     Swag.require(device.stats().submissions == submissions)
-    Swag.require(supportsWideGrayscale(device))
+    Swag.require(supportsGrayscaleFloat32(device))
     expect verifyWideGrayscaleDevice(device)
 }
 

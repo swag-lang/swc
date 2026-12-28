@@ -141,7 +141,7 @@ internal func verifyWideGrayscaleDevice(device: Gpu.IDevice, physical: maybe *Gp
     for format in [PixelFormat.RGB16, .RGBA16]
     {
         let odd = wideGrayscaleInput(format, 17, 5)
-        if not supportsWideGrayscale(device)
+        if not supportsGrayscaleFloat32(device)
         {
             var image = odd
             requireError(try checkedGrayscaleDeviceRun(ref image, 0.5, device, physical), ImageProcessingError)

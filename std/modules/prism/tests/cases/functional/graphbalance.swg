@@ -89,6 +89,53 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
     Swag.require(balance.keys[1] == first and balance.keys[2] == second and balance.keys[3] == third)
 }
 
+// Every declaration takes an ordinal, including dead passes, and expiration keeps the retained costs.
+#test
+{
+    const Count = 1024
+    var passes: Array!{GraphPassEntry}
+    var expected: Array!{u64}
+    passes.reserve(Count)
+    expected.resize(Count)
+    for index in Count
+    {
+        passes.add({name: index & 1 ? "shadow" : "opaque", live: index % 3 != 0})
+    }
+
+    var balance: GraphBalance
+    balance.begin(passes.toSlice())
+    let opaque = Hash.xxHash64(cast([..] const u8, "opaque"))
+    let shadow = Hash.xxHash64(cast([..] const u8, "shadow"))
+    expected[0] = opaque
+    expected[1] = shadow
+    for index in Count
+    {
+        if index >= 2
+        {
+            expected[index] = expected[index - 2] * #wrap 0x9E37_79B9_7F4A_7C15 + #wrap 1
+        }
+
+        Swag.require(balance.keys[index] == expected[index])
+        if passes[index].live
+        {
+            let cost = balance.costOf(expected[index])
+            balance.costs[cost].frames = cast(u32, index + 1)
+        }
+    }
+
+    balance.begin([])
+    let last = expected[Count - 2]
+    let retained = balance.costOf(last)
+    Swag.require(balance.costs[retained].frames == Count - 1)
+    balance.frame += GraphBalance.ForgetFrames - 1
+    balance.begin(passes.toSlice())
+    Swag.require(balance.costs.count == 1)
+    Swag.require(balance.costOf(last) == 0 and balance.costs[0].frames == Count - 1)
+    let expired = balance.costOf(expected[1])
+    Swag.require(expired == 1 and balance.costs[expired].frames == 0)
+    Swag.require(balance.keys.toSlice() == expected.toSlice())
+}
+
 // A measured pass is cut where its commands are evenly shared: a slice of the item range whose
 // items record three times the commands receives a third of the items in a part.
 #test

@@ -1,12 +1,22 @@
-// Requires a supported hardware adapter for the explicit GPU placement.
+// Runs the loop on a hardware GPU when Vulkan can open a supported adapter.
 #import("gpu", location: "swag@std")
 
 #main
 {
     var values: [13] u32
-    try parallel for #gpu |ref values| index in values.count
+    catch parallel for #gpu |ref values| index in values.count
     {
         values[index] = 100 + 3 * cast(u32, index)
+    }
+    as error
+    {
+        if error is Gpu.VulkanStartupError
+        {
+            let startup = assume cast(*const Gpu.VulkanStartupError, error)
+            Swag.print("GPU unavailable: ", startup.message orelse "Vulkan could not start", "\n")
+            return
+        }
+        fail error
     }
 
     for value, index in values

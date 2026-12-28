@@ -8,6 +8,7 @@ private struct ColorTablePush
     table:  u32
     width:  u32
     height: u32
+    channelWords: u32
 }
 
 #[Swag.Shader.Compute(8, 8)]
@@ -27,7 +28,7 @@ private func applyColorTableShader(push: ColorTablePush)
     {
         let shift  = 8 * channel
         let sample = (word >> shift) & 255
-        let mapped = (table[sample / 4] >> (8 * (sample % 4))) & 255
+        let mapped = (table[channel * push.channelWords + sample / 4] >> (8 * (sample % 4))) & 255
         result |= mapped << shift
     }
     push.pixels[index] = result
@@ -62,6 +63,13 @@ impl Image
         where lends me
         where waits
     {
+        try .applyColorTableBytesOnHardware(Slice.asBytes(deref table), 0, device)
+    }
+
+    internal mtd applyColorTableBytesOnHardware(table: [..] const u8, channelWords: u32, device: maybe *Gpu.VulkanDevice) fail
+        where lends me
+        where waits
+    {
         try .checkStraightColorCompute()
         if let borrowed = device
         {
@@ -69,13 +77,13 @@ impl Image
             {
                 fail ImageProcessingError{"Image color adjustment needs a hardware compute device"}
             }
-            try .applyColorTableGpu(borrowed, table)
+            try .applyColorTableBytesGpu(borrowed, table, channelWords)
         }
         else
         {
             let owned = try Gpu.VulkanDevice.open({requireHardwareCompute: true})
             defer Gpu.VulkanDevice.close(owned)
-            try .applyColorTableGpu(owned, table)
+            try .applyColorTableBytesGpu(owned, table, channelWords)
         }
     }
 
@@ -83,7 +91,13 @@ impl Image
         where lends me
         where waits
     {
-        let tableBytes = cast([..] const u8, deref table)
+        try .applyColorTableBytesGpu(device, Slice.asBytes(deref table), 0)
+    }
+
+    internal mtd applyColorTableBytesGpu(device: Gpu.IDevice, tableBytes: [..] const u8, channelWords: u32) fail
+        where lends me
+        where waits
+    {
         let buffer = try device.createBuffer({size: tableBytes.count, usage: .Storage}, tableBytes)
         defer device.destroyBuffer(buffer)
         let descriptor = try device.createBufferDescriptor(buffer, 0, tableBytes.count)
@@ -94,8 +108,8 @@ impl Image
         defer compute.close()
         let width  = cast(u32, .width)
         let height = cast(u32, .height)
-        let bind = func|width, height, descriptor|(pixels: Gpu.Canvas.Elements!{u32})->ColorTablePush => {pixels, descriptor.index, width, height}
-        try compute.dispatchBufferBytes(Swag.shaderOf(applyColorTableShader, ColorTablePush), .pixels.toSlice(), bind, width, height)
+        let bind = func|width, height, descriptor, channelWords|(pixels: Gpu.Canvas.Elements!{u32})->ColorTablePush => {pixels, descriptor.index, width, height, channelWords}
+        try compute.dispatchBufferBytes(Swag.Shader.of!{ColorTablePush}(applyColorTableShader), .pixels.toSlice(), bind, width, height)
     }
 }
 
@@ -104,5 +118,5 @@ internal func recordColorTableGpu(commands: *Gpu.CommandList, compute: *Gpu.Comp
     where ends commands.commands
 {
     let elements = try Gpu.Canvas.Elements!{u32}.fromDescriptor(pixels)
-    try compute.dispatch(commands, applyColorTableShader, ColorTablePush{elements, table.index, width, height}, width, height)
+    try compute.dispatch(commands, applyColorTableShader, ColorTablePush{elements, table.index, width, height, 0}, width, height)
 }

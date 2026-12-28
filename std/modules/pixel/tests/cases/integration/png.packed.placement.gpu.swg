@@ -15,7 +15,7 @@ private func assertPackedPngParity(actual, reference: *const Image, route: strin
         {
             let x = (at % stride) / bytes
             let y = cast(u64, reference.height - 1) - at / stride
-            Swag.require(false, Format.toString("% PNG %x%, depth %, indexed %, alpha %, Adam7 %, pixel (%, %), channel %: CPU %, GPU %",
+            Swag.require(false, Format.toString("% PNG width %, height %, depth %, indexed %, alpha %, Adam7 %, pixel (%, %), channel %: CPU %, GPU %",
                                                 route, reference.width, reference.height, depth, indexed, alpha,
                                                 adam7, x, y, at % bytes, value, got[at]).toString())
         }

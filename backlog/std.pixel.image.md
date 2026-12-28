@@ -496,14 +496,15 @@ ships; history lives in Git, not here.
   `DecodeOptions.samplePlacement` selects packed grayscale expansion, 16-bit
   byte order, and exact gray or RGB transparency keys. Tests cover all five predictors, keyed
   and native 16-bit layouts, odd packed tails, metadata and strict failure without a driver.
-  Packed Adam7 gathers the owning pass per pixel and writes entire output words once. The CPU
-  still prepares higher-depth Adam7 sample layouts for the selected conversion.
+  Adam7 gathers the owning pass per pixel and writes each packed output word once. It covers
+  low-depth samples, eight-bit indexed or transparency-keyed samples and all supported sixteen-bit
+  color and alpha layouts. The CPU reconstructs each pass using the native row filters.
 - `DecodeOptions.frameCompositionPlacement` selects exact APNG and WebP Replace for straight
   RGBA8 or BGRA8 and source-over for straight RGBA8 on RGBA8 canvases. One device is opened
   per read or replay. Tests cover every source and destination alpha pair, repeated blending,
   disposal, nonsequential reads, metadata-only probes, unsupported storage and restart after
   a strict failure following an already cached frame.
-- Next: isolate higher-depth Adam7 reconstruction, scanline prediction and disposal. Extend animation
+- Next: isolate dependent scanline prediction and disposal, and extend encoder stages. Extend animation
   composition to more storage formats with the same exact replay contract. The codec stage table in
   `std/modules/pixel/tests/image-processing-coverage.md` tracks
   native predictors, transforms, color conversion, animation and encoding. Measure texture

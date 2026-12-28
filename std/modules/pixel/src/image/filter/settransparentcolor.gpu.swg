@@ -108,8 +108,8 @@ public impl Image
 {
     // Replaces fully transparent pixel colors and returns the compute placement used.
     //
-    // Cpu and Auto use the eager implementation. Gpu accepts RGBA8 and BGRA8 in either alpha
-    // association, plus straight GrayAlpha8, GrayAlpha16, RGBA16, RGBAF16 and RGBAF32.
+    // Cpu and Auto use the eager implementation. Gpu accepts RGBA8, BGRA8 and GrayAlpha8 in either
+    // association, plus straight GrayAlpha16, RGBA16, RGBAF16 and RGBAF32.
     // It uses the native packing and straight-alpha conversion. A supplied hardware compute
     // device is borrowed. Success sets the alpha association to Straight. Failure preserves
     // the input pixels and alpha association.
@@ -162,11 +162,15 @@ impl Image
         }
 
         try .checkPixelMapCompute()
+        if .pixelFormat == .GrayAlpha8
+        {
+            return
+        }
         if .alphaMode == .Straight
         {
             switch .pixelFormat
             {
-            case .GrayAlpha8, .GrayAlpha16, .RGBA16, .RGBAF16, .RGBAF32: return
+            case .GrayAlpha16, .RGBA16, .RGBAF16, .RGBAF32: return
             default: break
             }
         }
@@ -177,6 +181,14 @@ impl Image
         where lends me
         where waits
     {
+        if .pixelFormat == .GrayAlpha8 and .alphaMode == .Premultiplied
+        {
+            var sample: [2] u8
+            writePixelValue(sample, .GrayAlpha8, .sampleValue(color))
+            try .convertGrayAlphaGpu(.Straight, device, ref sample[0])
+            .alphaMode = .Straight
+            return
+        }
         if not .hasFastByteAdjustment()
         {
             try .setTransparentPackedOnDevice(color, device)

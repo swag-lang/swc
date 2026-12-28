@@ -25,6 +25,24 @@ func verifyPackedTransparentColor(device: Gpu.IDevice, hardware: maybe *Gpu.Vulk
     const Formats = [PixelFormat.GrayAlpha8, .GrayAlpha16, .RGBA16, .RGBAF16, .RGBAF32]
     const FloatCodes = [0_u32, 0x80000000, 1, 0x80000001, 0x3F800000, 0x7F800000, 0xFF800000, 0x7FC00001, 0xFF800001]
     let color = Color.fromArgb(19, 231, 7, 149)
+    var gray = Image.create(257, 257, .GrayAlpha8, alphaMode: .Premultiplied)
+    gray.metadata.add({signature: 37})
+    for i in gray.pixels.count / 2
+    {
+        gray.pixels[i * 2] = cast #wrap(u8, i)
+        gray.pixels[i * 2 + 1] = cast #wrap(u8, i / 256)
+    }
+    var expectedGray = gray
+    expectedGray.setTransparentColor(color)
+    if let adapter = hardware
+    {
+        Swag.require((try gray.setTransparentColor(color, .Gpu, adapter)) == .Gpu)
+    }
+    else
+    {
+        try gray.setTransparentColorGpu(color, device)
+    }
+    assertRearrangedImage(ref gray, ref expectedGray)
     for format in Formats
     {
         let bits = format.bitDepth()

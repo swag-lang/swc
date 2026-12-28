@@ -46,9 +46,57 @@ private func convertAlphaImageShader(push: AssociateAlphaPush)
     push.pixels[index] = first | (second << 8) | (third << 16) | (alpha << 24)
 }
 
+// Gray storage applies native luminance after unassociation. Build the map from
+// the same logical read and write, including the native tie rules.
+private func makeStraightGrayAlphaTable()->[65_536] u8
+{
+    var table: #returntype
+    for index in table.count
+    {
+        var pixel = [cast(u8, index % 256), cast(u8, index / 256)]
+        let logical = readLogicalPixelValue(pixel, .GrayAlpha8, .Premultiplied)
+        writeLogicalPixelValue(pixel, .GrayAlpha8, .Straight, logical)
+        table[index] = pixel[0]
+    }
+    return table
+}
+
+private const StraightGrayAlphaTable = #run makeStraightGrayAlphaTable()
+
+private struct AssociateGrayAlphaPush
+{
+    source:                    Gpu.Canvas.ConstElements!{u32}
+    target:                    Gpu.Canvas.Elements!{u32}
+    words, width, table:       u32
+    replaceZero, replacement:  u32
+}
+
+#[Swag.Shader.Compute(8, 8)]
+private func convertGrayAlphaImageShader(push: AssociateGrayAlphaPush)
+{
+    let cell = Swag.Shader.globalInvocationId()
+    let word = cell.y * push.width + cell.x
+    if cell.x >= push.width or word >= push.words
+    {
+        return
+    }
+
+    let source = push.source[word]
+    var target = source & 0xFF00_FF00_u32
+    for lane in 2_u32
+    {
+        let shift = 16 * lane
+        let gray = (source >> shift) & 255
+        let alpha = (source >> (shift + 8)) & 255
+        let result = alpha == 0 and push.replaceZero != 0 ? push.replacement : convertAlphaByte(gray, alpha, push.table)
+        target |= result << shift
+    }
+    push.target[word] = target
+}
+
 public impl Image
 {
-    // Converts alpha association and returns the processor used. Gpu accepts RGBA8 and BGRA8.
+    // Converts alpha association and returns the processor used. Gpu accepts RGBA8, BGRA8 and GrayAlpha8.
     // The alpha sample is preserved. A GPU error leaves the encoding and samples unchanged.
     mtd convertAlphaTo(newMode: AlphaMode, placement: Swag.ComputePlacement,
                        device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
@@ -98,9 +146,9 @@ impl Image
     internal mtd const checkAlphaGpu() fail
     {
         try .checkPixelMapCompute()
-        if (.pixelFormat != .RGBA8 and .pixelFormat != .BGRA8) or .width > 8 * 65535 or .height > 8 * 65535
+        if (not .hasFastByteAdjustment() and .pixelFormat != .GrayAlpha8) or .width > 8 * 65535 or .height > 8 * 65535
         {
-            fail ImageProcessingError{"GPU alpha conversion needs RGBA8 or BGRA8 within the compute extent"}
+            fail ImageProcessingError{"GPU alpha conversion needs RGBA8, BGRA8 or GrayAlpha8 within the compute extent"}
         }
     }
 
@@ -121,6 +169,13 @@ impl Image
             return
         }
 
+        if .pixelFormat == .GrayAlpha8
+        {
+            try .convertGrayAlphaGpu(newMode, device)
+            .alphaMode = newMode
+            return
+        }
+
         var table: ImageComputeBuffer
         defer if table.handle.id { releaseImageComputeBuffer(device, table) }
         if newMode == .Straight
@@ -136,5 +191,36 @@ impl Image
         defer compute.close()
         try compute.dispatchBufferBytes(Swag.Shader.of!{AssociateAlphaPush}(convertAlphaImageShader), .pixels.toSlice(), bind, width, height)
         .alphaMode = newMode
+    }
+
+    internal mtd convertGrayAlphaGpu(newMode: AlphaMode, device: Gpu.IDevice, zeroColor: maybe *const u8 = null) fail
+        where lends me
+        where waits
+    {
+        let input = try uploadPackedComputeSource(device, .pixels.toSlice())
+        defer releaseImageComputeBuffer(device, input)
+        var table: ImageComputeBuffer
+        defer if table.handle.id { releaseImageComputeBuffer(device, table) }
+        if newMode == .Straight
+        {
+            let data = Slice.asBytes(StraightGrayAlphaTable)
+            table = try createImageComputeBuffer(device, data.count, data)
+        }
+
+        let words = cast(u32, (.byteCount + 3) / 4)
+        let width = Math.min(words, 4096_u32)
+        let height = (words + width - 1) / width
+        let replacement = zeroColor ? cast(u32, deref zeroColor) : 0_u32
+        let push = AssociateGrayAlphaPush{source: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
+                                         words: words, width: width, table: table.descriptor.index,
+                                         replaceZero: zeroColor ? 1 : 0, replacement: replacement}
+        let bind = func|push|(target: Gpu.Canvas.Elements!{u32})->AssociateGrayAlphaPush
+        {
+            var parameters = push
+            parameters.target = target
+            return parameters
+        }
+        try .writePackedCompute(Swag.Shader.of!{AssociateGrayAlphaPush, .Compute}(convertGrayAlphaImageShader),
+                               bind, width, height, device)
     }
 }

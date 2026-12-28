@@ -6,19 +6,25 @@ using Core
 {
     let device = expect Gpu.CpuDevice.open({checkShaders: true})
     defer Gpu.CpuDevice.close(device)
-    for format in [PixelFormat.RGBA8, .BGRA8]
+    for format in [PixelFormat.RGBA8, .BGRA8, .GrayAlpha8]
     {
         for association in [AlphaMode.Straight, .Premultiplied]
         {
-            var actual = Image.create(256, 256, format, alphaMode: association)
-            for i in 65_536
+            let gray = format == .GrayAlpha8
+            let size = gray ? 257 : 256
+            let channels = cast(u64, format.channels())
+            var actual = Image.create(size, size, format, alphaMode: association)
+            for i in actual.pixels.count / channels
             {
-                let offset = i * 4
+                let offset = i * channels
                 let sample = cast(u8, i % 256)
                 actual.pixels[offset] = sample
-                actual.pixels[offset + 1] = 255 - sample
-                actual.pixels[offset + 2] = sample ^ 0xA5
-                actual.pixels[offset + 3] = cast(u8, i / 256)
+                if not gray
+                {
+                    actual.pixels[offset + 1] = 255 - sample
+                    actual.pixels[offset + 2] = sample ^ 0xA5
+                }
+                actual.pixels[offset + channels - 1] = cast #wrap(u8, i / 256)
             }
             let newMode: AlphaMode = association == .Premultiplied ? .Straight : .Premultiplied
             let expected = actual.convertedAlphaTo(newMode)

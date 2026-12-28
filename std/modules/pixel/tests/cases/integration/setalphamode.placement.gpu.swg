@@ -5,7 +5,7 @@ func verifyVulkanAlphaConversion(hardware: bool) fail
 {
     let device = try Gpu.VulkanDevice.open({requireHardwareCompute: hardware, validation: not #hastag("Pixel.DisableVulkanValidation")})
     defer Gpu.VulkanDevice.close(device)
-    for format in [PixelFormat.RGBA8, .BGRA8]
+    for format in [PixelFormat.RGBA8, .BGRA8, .GrayAlpha8]
     {
         var image = rearrangeInput(format, 17, 9)
         for association in [AlphaMode.Straight, .Premultiplied]

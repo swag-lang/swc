@@ -1887,8 +1887,11 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Next: in frames with a deforming instance on screen, run `gatherScreenTrace` before the ray query,
   so that the current pose darkens its surroundings.
 - Done when: a skinned box moved away from its bind pose leaves no shadow or bounce there, checked
-  by an integration test.
-- Related: std.prism.gi.023
+  by an integration test. Repeat with a morphing emissive arm beside a mirror and a diffuse
+  wall. Check reflection, occlusion, direct shadows and sampled emitter positions separately
+  against current deformed triangles. Quantify missing contributions when a mask excludes
+  the actor. Compare a refit from cached vertices with rebuild cost on both ray paths.
+- Related: std.prism.gi.023, std.prism.animation.018
 
 ### std.prism.gi.029 — Share a lasting cache of incident light between traced hits
 

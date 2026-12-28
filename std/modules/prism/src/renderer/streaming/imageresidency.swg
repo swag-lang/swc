@@ -535,16 +535,16 @@ internal impl ImageStreaming
             let request  = whole ? image.whole : image.requests[delivery.first]
             let data     = .loader.data(request)
             let mapped   = not whole and image.mapped.count and image.mapped[delivery.first]
-            let payload  = mapped ? data.count : data.count - Math.min(data.count, #sizeof(StreamedLevels))
-            let incoming = payload * copiesOf(image)
+            let head = mapped ? StreamedLevels{format: image.packFormat, colorFirst: colorMipFirst(image.cook.splitColor, delivery.first)} : readLevelsHeader(data)
+            let bytes = whole ? .wholeBytes(image, head.width, head.height, head.format, head.normalZ) : .rangeBytes(image, head.format, delivery.first, delivery.end)
+            let payload = mapped ? data.count : data.count - Math.min(data.count, #sizeof(StreamedLevels))
+            let incoming = head.colorFirst != Swag.U32.Max ? bytes : payload * copiesOf(image)
             if upload and upload + incoming > uploadBudget
             {
                 continue
             }
 
-            let format = mapped ? image.packFormat : levelsFormat(data)
-            let bytes  = whole ? .wholeDeliveryBytes(image, data) : .rangeBytes(image, format, delivery.first, delivery.end)
-            let tail   = delivery.end == image.levels.levelCount
+            let tail = delivery.end == image.levels.levelCount
             if not whole and not tail and gpu + bytes > room
             {
                 continue
@@ -942,12 +942,12 @@ internal func streamedLevelBytes(format: TextureFormat, width, height: u32, norm
     return primary + (normalZ ? TextureFormat.Bc4.byteCount(width, height) : 0)
 }
 
-// Returns the format of the levels a decode delivered.
-internal func levelsFormat(data: [..] const u8)->TextureFormat
+// Returns the metadata of the levels a decode delivered.
+internal func readLevelsHeader(data: [..] const u8)->StreamedLevels
 {
     var head: StreamedLevels
     Memory.copy(ref head, data.buffer, #sizeof(StreamedLevels))
-    return head.format
+    return head
 }
 
 impl Renderer

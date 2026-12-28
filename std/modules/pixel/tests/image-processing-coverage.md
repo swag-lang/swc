@@ -43,6 +43,10 @@ GPU dispatch and wait.
 At `c5da891ef82c1e0d42e65c683c6f98357a42ac10`, all 72 Pixel hardware tests passed on
 both Iris Xe and RTX 4050 on the same Windows host, including packed PNG and Attention.
 
+At `c4c3ac5f3918be0efd8225d64143d7504d8e6af6`, both adapters passed 74 Pixel tests, 33 Gpu
+tests and both offscreen shader tests, including Fluid. These runs used the same Windows
+host and Vulkan validation. Later additions have separate coverage below.
+
 ```text
 python tools/tool.py swc
 python tools/tool.py std test pixel -bc release --test-tag integration.image.compute.hardware --test-file png.packed.placement.gpu

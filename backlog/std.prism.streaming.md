@@ -1611,22 +1611,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   applying the resulting plan preserves priority and residency.
 - Related: std.prism.streaming.003
 
-### std.prism.streaming.118 — Give another visible base a turn after an unsuccessful reserved attempt
-
-- Tags: #bug #3d #streaming
-- Evidence: the expired-window reserve counts a base attempt
-  before checking if it wrote anything. A permanently refused
-  high-coverage mesh stays first in a small ready set and uses
-  every reserve. A smaller drawable base behind it never gets
-  an attempt even though the rejected mesh holds no GPU slot.
-- Next: keep the window expired with two ready meshes. Refuse
-  the larger mesh before destination allocation and allow the
-  smaller one. Bound failed attempts or rotate the next base
-  after a refusal or a zero-progress result.
-- Done when: the smaller base draws within a bounded number
-  of service ticks and successful reserved work stays bounded.
-- Related: std.prism.streaming.099
-
 ### std.prism.streaming.119 — Admit hidden prefetched bases before an HLOD switch
 
 - Tags: #bug #rendering #3d #streaming

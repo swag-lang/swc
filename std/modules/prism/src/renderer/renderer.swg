@@ -220,6 +220,7 @@ struct Renderer
     imageBudgetPending:                  bool     // A changed cap has not reached a published residency plan.
     meshBudgetPending:                   bool
     streamUploads:                       Array!{StreamingUpload}
+    streamReserveNext:                   u64            // Next visible base for an expired window after a stalled attempt.
     streamTrim:                          StreamTrim     // Reclamation still owed after a refused base upload.
     streamVisible:                       Array!{DrawItem}     // Camera draws whose bounds the feedback did not occlude.
     streamDepth:                         PipelineHandle

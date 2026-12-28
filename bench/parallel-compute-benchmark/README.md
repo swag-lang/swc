@@ -122,3 +122,23 @@ run was active on the host. Use these times as indicative measurements.
 
 Every row used 480 × 270 logical cells, one submission, one host wait and zero frame copies.
 At `44ecfef3f3`, the offscreen Vulkan validation fixture and all six scenes passed on both physical devices.
+
+
+## Stable unsigned compaction
+
+The scan probe also measures stable compaction. It keeps every third input starting at
+index one and checks the selected order and the untouched output suffix after each
+sample. Run both placements with the same count in fresh processes.
+
+```text
+swc run -f bench/parallel-compute-benchmark/scan.swgs -e native -bc release --run-arg cpu --run-arg compact --run-arg 1048576
+swc run -f bench/parallel-compute-benchmark/scan.swgs -e native -bc release --run-arg gpu --run-arg compact --run-arg 1048576
+```
+
+The GPU runs the two scan stages and scatters selected values in order. The probe
+supplies output capacity for the whole input, and readback covers that capacity and
+the aggregate count. Host publication writes only the selected prefix.
+
+```text
+python tools/tool.py std test gpu -bc release --test-file compact.gpu.swg --test-tag integration.compute.parallel.hardware
+```

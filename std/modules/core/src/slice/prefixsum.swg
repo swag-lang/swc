@@ -8,8 +8,8 @@ enum PrefixSumMode
     Exclusive    // Includes only earlier elements and starts with zero.
 }
 
-// Observed work for a completed prefix sum.
-struct PrefixSumTrace
+// Observed work for a completed collective.
+struct CollectiveTrace
 {
     public
     {
@@ -24,6 +24,8 @@ struct PrefixSumTrace
         waits:         u64
     }
 }
+
+alias PrefixSumTrace = CollectiveTrace
 
 #[Swag.NoDoc]
 alias PrefixSumProvider = func([..] const u32, [..] u32, PrefixSumMode, maybe *PrefixSumTrace)->u32 fail
@@ -63,15 +65,9 @@ func prefixSum(source: [..] const u32, output: [..] u32, mode = PrefixSumMode.In
         return 0
     }
 
-    #[Swag.Trusted("The address difference tests whether the equal-sized slices overlap without accessing their contents")]
+    if partiallyOverlaps(source, output)
     {
-        let start = cast(u64, source.buffer)
-        let end   = cast(u64, output.buffer)
-        let gap   = start < end ? end - start : start - end
-        if gap != 0 and gap / #sizeof(u32) < source.count
-        {
-            fail Errors.BadParameterError{"Prefix sum input and output partially overlap"}
-        }
+        fail Errors.BadParameterError{"Prefix sum input and output partially overlap"}
     }
 
     if placement == .Gpu
@@ -112,4 +108,22 @@ func prefixSum(source: [..] const u32, output: [..] u32, mode = PrefixSumMode.In
         report.placement = .Cpu
     }
     return total
+}
+
+
+// Checks overlap between two non-identical starts without multiplying their element counts.
+internal func partiallyOverlaps(source: [..] const u32, output: [..] u32)->bool
+{
+    if source.count == 0 or output.count == 0 or source.buffer == output.buffer
+    {
+        return false
+    }
+
+    #[Swag.Trusted("The address difference tests for overlap without accessing the elements")]
+    {
+        let from = cast(u64, source.buffer)
+        let into = cast(u64, output.buffer)
+        return from < into ? (into - from) / #sizeof(u32) < source.count :
+                             (from - into) / #sizeof(u32) < output.count
+    }
 }

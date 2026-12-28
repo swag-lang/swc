@@ -17,8 +17,27 @@ At `4e0e2e0303aaafe7e4b788386787e6f4c1889ef5`, the 22 hardware-tag tests passed 
 Windows 11 build 26300, Intel Iris Xe driver 32.0.101.5768 and NVIDIA RTX 4050 Laptop driver
 32.0.15.5599. Iris Xe executed the strict floating-point weighted resize and cover fixtures.
 RTX 4050 exercised their typed capability rejection. At `7ac94f49e06ed442628d1d524f4082544a1f34c8`,
-both passed 25 hardware-tag tests, with the same weighted capability outcomes. The rows below
-identify later code and formats that still need a physical run.
+both passed 25 hardware-tag tests, with the same weighted capability outcomes.
+
+At `b425ba22efc3fccd5e9bfedc98c24b687d28599a`, both adapters passed 36 Pixel and 17 Gpu
+hardware-tag tests offscreen. The RTX 4050 exercised typed strict-float rejection for weighted
+resize, cover and the image batch. At `0291eff17c96db080ca6e49dd0576e6d6705a55e`, both adapters
+passed 27 Gpu hardware-tag tests and both offscreen shader tests. Pixel stopped on both adapters
+at the BC6H image metadata assertion, before executing the remaining cases. The fix at
+`ab49b7ef5af072773ab3427759b8f0f560c50d09` preserves the KTX2 transfer encoding along the extracted
+compressed-image path. Tests of that fix on software Vulkan are supplemental. Repeat the
+physical run on both adapters from a single pinned build, beginning with BC6H.
+
+```text
+python tools/tool.py swc
+python tools/tool.py std test pixel -bc release --test-tag integration.image.compute.hardware --test-file bc6.blocks.placement.gpu
+python tools/tool.py std test pixel -bc release --test-tag integration.image.compute.hardware
+python tools/tool.py std test gpu -bc release --test-tag integration.compute.parallel.hardware
+```
+
+Set `SWAG_VULKAN_ADAPTER` to select the adapter before each test run. Keep the hardware tag and
+Vulkan validation enabled and record the selected driver, test counts and any capability refusals.
+The rows below identify later code and formats that still need a physical run.
 
 ## Image methods
 

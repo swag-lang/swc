@@ -396,16 +396,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   and verify bounds and motion in both frame slots.
 - Related: std.prism.frame.023, std.prism.frame.029
 
-### std.prism.frame.028 — Avoid copying unchanged light tables through every relay
+### std.prism.frame.028 — Reduce lighting copies when only fog or a few lights change
 
 - Tags: #optim #memory #concurrency #rendering #3d
-- Next: Move one object among 10,000 fixed lights. Count bytes in addTotals, apply and each
-  ViewWorldSlot. Compare revision-gated tables, dirty ranges and immutable blocks.
-- Evidence: Each produced packet copies light records and generations and the receiver copies
-  them again.
-- Done when: Unchanged lighting has bounded transfer cost independent of light count. Verify
-  light-only changes, removals, fog, skipped publications and first use of every packet. Compare
-  against full snapshots and measure p99 with four views.
+- Next: Measure light-only and fog-only edits on a world with 10,000 lights and four
+  view relays. Compare separate revisions, dirty ranges and immutable blocks.
+- Evidence: Light and fog edits share a revision. A delta with a lighting edit still carries
+  both tables through each relay.
+- Done when: Fog-only edits carry no light records, sparse light edits carry work proportional
+  to the changes, and full copies recover after dropped publications. Compare bytes and p99
+  against full snapshots and check removals and first use of every packet.
 - Related: std.prism.frame.002, std.prism.frame.026, std.prism.frame.029
 
 ### std.prism.frame.029 — Bound sparse world storage and replication across game views

@@ -46,6 +46,7 @@ internal struct WorldChanges
     slotCount:         u64
     liveCount:         u64
     deformElements:    u64
+    hasLighting:       bool     // Whether this delta replaces light and fog tables.
     lights:            Array!{RenderLight}
     lightGenerations:  Array!{u32}
     lightCount:        u64
@@ -78,6 +79,8 @@ internal impl WorldChanges
         .full = false
         .records.clear()
         .deformation.clear()
+        .lights.clear()
+        .lightGenerations.clear()
         .log.clear()
     }
 
@@ -101,18 +104,21 @@ internal impl WorldChanges
         .records.add(record)
     }
 
-    // Records what `source` holds as a whole: counts, lights and fog volumes.
-    mtd addTotals(source: *const RenderWorld)
+    // Records the counts and revisions, plus the lighting tables if the delta replaces them.
+    mtd addTotals(source: *const RenderWorld, lightingChanged: bool)
     {
         .slotCount      = source.slotCount()
         .liveCount      = source.liveCount
         .deformElements = source.deformation.count
-        .lights.clear()
-        .lights.add(source.lights.records.toSlice())
-        .lightGenerations.clear()
-        .lightGenerations.add(source.lights.generations.toSlice())
-        .lightCount   = source.lights.liveCount
-        .fogVolumes   = source.fogVolumes
+        .hasLighting    = lightingChanged
+        if .hasLighting
+        {
+            .lights.add(source.lights.records.toSlice())
+            .lightGenerations.add(source.lights.generations.toSlice())
+            .lightCount = source.lights.liveCount
+            .fogVolumes = source.fogVolumes
+        }
+
         .windField    = source.windField
         .windSeconds  = source.windSeconds
         .windOriginX  = source.windOriginX
@@ -162,12 +168,16 @@ internal impl WorldChanges
 
         target.resizeSlots(.slotCount)
         target.liveCount = .liveCount
-        target.lights.records.clear()
-        target.lights.records.add(.lights.toSlice())
-        target.lights.generations.clear()
-        target.lights.generations.add(.lightGenerations.toSlice())
-        target.lights.liveCount = .lightCount
-        target.fogVolumes       = .fogVolumes
+        if .hasLighting
+        {
+            target.lights.records.clear()
+            target.lights.records.add(.lights.toSlice())
+            target.lights.generations.clear()
+            target.lights.generations.add(.lightGenerations.toSlice())
+            target.lights.liveCount = .lightCount
+            target.fogVolumes       = .fogVolumes
+        }
+
         target.windField        = .windField
         target.windSeconds      = .windSeconds
         target.windOriginX      = .windOriginX
@@ -338,8 +348,8 @@ internal impl RenderWorld
 // The thread that updates the source world calls [[Prism.WorldHandoff.publish]] between frames.
 // The render thread calls [[Prism.WorldHandoff.receive]] before drawing its mirror. The hand-off
 // copies the current state of slots named in the source's change log. The first hand-off and
-// any hand-off that can no longer follow that log carry a whole copy. Each publication carries
-// all lights, fog volumes and animated materials.
+// any hand-off that can no longer follow that log carry a whole copy. A delta carries light and
+// fog tables when their revision changes, along with animated material state.
 //
 // Three packets circulate. The writer collects changes when a packet is free, while the reader
 // applies published packets in order. When the reader holds both available packets, a later
@@ -418,7 +428,9 @@ impl WorldHandoff
             packet.logFirst = cursor.serial
         }
 
-        packet.addTotals(source)
+        // A whole snapshot already holds the lighting. For a delta, compare with the last
+        // published revision, since the reader applies every queued packet in order.
+        packet.addTotals(source, lightingChanged: not packet.full and source.lightingRevision != .lightingRevision)
         .cursor           = cursor
         .revision         = source.placementRevision
         .lightingRevision = source.lightingRevision

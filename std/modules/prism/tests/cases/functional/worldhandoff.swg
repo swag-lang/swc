@@ -153,6 +153,54 @@ func requireMirror(mirror, source: *const RenderWorld)
     Swag.require(mirror.changeOrigin == source.changeOrigin and mirror.changeEnd == source.changeEnd)
 }
 
+// A placement update carries no light tables through either hop of the relay.
+#[Swag.TestTag("stress")]
+#test
+{
+    let scene = rowScene(1)
+    var source, mirror, relayed: RenderWorld
+    source.extract(ref scene)
+    var handoff, relay: WorldHandoff
+    let identity = Matrix4x4.createIdentity()
+    let moved = Matrix4x4.createTranslation({2, 0, 0})
+    let light = source.addLight(Light{range: 8}, identity)
+    let fog = source.addFogVolume(FogVolume{density: 0.25}, identity)
+    for _ in 9999
+    {
+        discard source.addLight(Light{}, identity)
+    }
+
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref relayed) == 1)
+    for step in 4
+    {
+        source.setTransform(source.instanceOf(0), Matrix4x4.createTranslation({cast(f32, step + 1), 0, 0}))
+        let outgoing = handoff.writer
+        Swag.require(handoff.publish(ref source))
+        Swag.require(handoff.packets[outgoing].lights.count == 0 and handoff.packets[outgoing].lightGenerations.count == 0)
+        Swag.require(handoff.receive(ref mirror) == 1)
+        let forwarded = relay.writer
+        Swag.require(relay.publish(ref mirror))
+        Swag.require(relay.packets[forwarded].lights.count == 0 and relay.packets[forwarded].lightGenerations.count == 0)
+        Swag.require(relay.receive(ref relayed) == 1)
+        requireMirror(ref relayed, ref source)
+        requireVector(relayed.lightPosition(light), {})
+        Swag.require(relayed.containsFogVolume(fog))
+    }
+
+    source.setLightTransform(light, moved)
+    source.removeFogVolume(fog)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref relayed) == 1)
+    requireVector(relayed.lightPosition(light), {2, 0, 0})
+    Swag.require(not relayed.containsFogVolume(fog))
+
+    source.extract(ref scene)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref relayed) == 1)
+    Swag.require(relayed.lightCount() == 0 and not relayed.containsLight(light))
+}
+
 // Light and fog edits reach the mirror even when geometry has stopped changing.
 #test
 {

@@ -17,8 +17,7 @@ const CpuStructureAlignment = 256_u64
 struct CpuStructure
 {
     live:           bool
-    generation:     u32
-    slot:           u32
+    handleId:       u64
     level:          AccelerationLevel
     geometries:     Array!{AccelerationGeometry}
     instanceBuffer: BufferHandle
@@ -146,14 +145,14 @@ impl CpuDevice
             }
         }
 
-        let result = .structures.take()
+        let result = try .structures.take()
         result.level          = desc.level
         result.allowUpdate    = desc.allowUpdate
         result.instanceBuffer = desc.instanceBuffer
         result.instanceOffset = desc.instanceOffset
         result.maxInstances   = desc.maxInstances
         result.geometries.add(desc.geometries)
-        return {.structures.idOf(result)}
+        return {result.handleId}
     }
 
     // Builds a structure from the content of its buffers, or refits it when `update` is set.

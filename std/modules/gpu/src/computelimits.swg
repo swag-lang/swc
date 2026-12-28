@@ -39,13 +39,13 @@ func storageDescriptorRange(bufferSize, offset, size, limit: u64)->u64 fail
 {
     if offset >= bufferSize or size > bufferSize - offset
     {
-        fail Errors.BadParameterError{"A storage buffer descriptor reaches past its buffer"}
+        fail Errors.BadParameterError{Errors.mkString(Format.toString("a storage descriptor at byte % with size % needs a nonempty range in a buffer of % bytes", offset, size, bufferSize))}
     }
 
     let range = size ? size : bufferSize - offset
     if range > limit
     {
-        fail Errors.BadParameterError{"A storage buffer descriptor exceeds the device storage range"}
+        fail Errors.BadParameterError{Errors.mkString(Format.toString("the storage descriptor at byte % spans % bytes, exceeding the device limit of % bytes", offset, range, limit))}
     }
 
     return range

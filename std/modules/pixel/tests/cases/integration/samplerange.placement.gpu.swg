@@ -23,6 +23,24 @@ func verifyVulkanSampleRange(hardware: bool) fail
             }
         }
     }
+    for format in AssociatedRangeFormats
+    {
+        let image = associatedRangeTestImage(format)
+        for region in SampleRangeRegions[until SampleRangeRegions.count - 1]
+        {
+            let expected = image.sampleRange(region)
+            if hardware
+            {
+                let actual = try image.sampleRange(region, .Gpu, device)
+                Swag.require(actual.placement == .Gpu and actual.minimum == expected.minimum and actual.maximum == expected.maximum)
+            }
+            else
+            {
+                let actual = try image.sampleRangeGpu(region, device)
+                Swag.require(actual.minimum == expected.minimum and actual.maximum == expected.maximum)
+            }
+        }
+    }
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 

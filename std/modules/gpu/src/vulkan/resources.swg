@@ -56,6 +56,7 @@ struct VulkanRetirement
 // A buffer and its memory.
 struct VulkanBuffer
 {
+    handleId:   u64
     buffer:     VkBuffer
     allocation: VulkanAllocation
     size:       u64
@@ -114,6 +115,7 @@ impl VulkanImage
 // views of its levels.
 struct VulkanTexture
 {
+    handleId:     u64
     image:        VulkanImage
     format:       TextureFormat
     dimension:    TextureDimension
@@ -129,6 +131,7 @@ struct VulkanTexture
 // A heap: one dedicated allocation that placed buffers or images share.
 struct VulkanHeap
 {
+    handleId:   u64
     allocation: VulkanAllocation
     typeIndex:  u32
     kind:       HeapKind
@@ -154,6 +157,7 @@ struct VulkanPlacement
 // has several samples, and the depth image.
 struct VulkanTarget
 {
+    handleId:u64
     desc:    TargetDesc
     colors:  [MaxColorImages] VulkanImage
     msaa:    [MaxColorImages] VulkanImage
@@ -166,6 +170,7 @@ struct VulkanTarget
 // its builds read.
 struct VulkanStructure
 {
+    handleId:          u64
     structure:         VkAccelerationStructureKHR
     buffer:            VkBuffer
     allocation:        VulkanAllocation
@@ -243,6 +248,7 @@ struct VulkanEntryPoints
 // A pipeline: its shader modules, its layout, and the variants compiled from them.
 struct VulkanPipeline
 {
+    handleId:         u64
     name:             String     // Debug name shared by the attachment variants.
     live:             bool
     cookError:        Swag.Error     // Failure of a pipeline requested asynchronously.
@@ -271,9 +277,17 @@ struct VulkanPipeline
     dynamicFrontFace: bool
 }
 
+// A sampler whose native value can outlive its handle while submitted work completes.
+struct VulkanSampler
+{
+    handleId: u64
+    sampler:  VkSampler
+}
+
 // A query pool and its size.
 struct VulkanQueryPool
 {
+    handleId:   u64
     pool:       VkQueryPool
     count:      u32
     statistics: bool
@@ -357,61 +371,78 @@ func vulkanFormat(format: TextureFormat)->VkFormat
 
 impl VulkanDevice
 {
-    // Returns a free slot of `table`, growing it, and the handle id naming that slot.
-    func allocate!{T}(table: *Array!{T}, isFree: func(*const T)->bool)->u32
+    // Chooses a table slot and a new identity before mutating either array. The caller sets
+    // the record's handleId when it publishes the native resource.
+    func allocate!{T}(table: *Array!{T}, free: *Array!{u32})->u64 fail
         where ends table
+        where ends free
     {
-        for index in table.count where isFree(ref (unwrap table.buffer)[index])
+        let reused = free.count != 0
+        let slot   = reused ? free[free.count - 1] : table.count + 1
+        let id     = try issueResourceId(slot)
+        if reused
         {
-            return cast(u32, index + 1)
+            discard free.popBack()
+        }
+        else
+        {
+            var fresh: T
+            table.add(fresh)
         }
 
-        var fresh: T
-        table.add(fresh)
-        return cast(u32, table.count)
+        return id
+    }
+
+    func findResource!{T}(table: *Array!{T}, id: u64)->maybe *T
+    {
+        let slot = resourceSlot(id)
+        if not slot or slot > table.count
+        {
+            return null
+        }
+
+        let record = ref table[slot - 1]
+        return record.handleId == id ? record : null
     }
 
     mtd buffer(handle: BufferHandle)->*VulkanBuffer fail
     {
-        if not handle.id or handle.id > .buffers.count or not .buffers[handle.id - 1].live
+        if let record = findResource(ref .buffers, handle.id)
         {
-            fail Errors.BadParameterError{"the buffer handle names no buffer of this device"}
+            return record
         }
 
-        return ref .buffers[handle.id - 1]
+        fail Errors.BadParameterError{"the buffer handle names no buffer of this device"}
     }
 
     mtd heap(handle: HeapHandle, kind: HeapKind)->*VulkanHeap fail
     {
-        if not handle.id or
-           handle.id > .heaps.count or
-           not .heaps[handle.id - 1].live or
-           .heaps[handle.id - 1].kind != kind
+        if let record = findResource(ref .heaps, handle.id) where record.kind == kind
         {
-            fail Errors.BadParameterError{"the heap handle names no heap of this kind on this device"}
+            return record
         }
 
-        return ref .heaps[handle.id - 1]
+        fail Errors.BadParameterError{"the heap handle names no heap of this kind on this device"}
     }
 
     mtd texture(handle: TextureHandle)->*VulkanTexture fail
     {
-        if not handle.id or handle.id > .textures.count or not .textures[handle.id - 1].live
+        if let record = findResource(ref .textures, handle.id)
         {
-            fail Errors.BadParameterError{"the texture handle names no texture of this device"}
+            return record
         }
 
-        return ref .textures[handle.id - 1]
+        fail Errors.BadParameterError{"the texture handle names no texture of this device"}
     }
 
     mtd target(handle: TargetHandle)->*VulkanTarget fail
     {
-        if not handle.id or handle.id > .targets.count or not .targets[handle.id - 1].live
+        if let record = findResource(ref .targets, handle.id)
         {
-            fail Errors.BadParameterError{"the target handle names no target of this device"}
+            return record
         }
 
-        return ref .targets[handle.id - 1]
+        fail Errors.BadParameterError{"the target handle names no target of this device"}
     }
 
     // Reports whether the text stage of a known pipeline refused to cook.
@@ -423,37 +454,33 @@ impl VulkanDevice
 
     mtd pipeline(handle: PipelineHandle)->*VulkanPipeline fail
     {
-        if not handle.id or handle.id > .pipelines.count or not .pipelines[handle.id - 1].live
+        if let record = findResource(ref .pipelines, handle.id)
         {
-            fail Errors.BadParameterError{"the pipeline handle names no pipeline of this device"}
+            return record
         }
 
-        return ref .pipelines[handle.id - 1]
+        fail Errors.BadParameterError{"the pipeline handle names no pipeline of this device"}
     }
 
     // Returns the sampler of `handle`.
     mtd sampler(handle: SamplerHandle)->VkSampler fail
     {
-        if not handle.id or
-           handle.id > .samplers.count or
-           .samplers[handle.id - 1] == cast(VkSampler, 0)
+        if let record = findResource(ref .samplers, handle.id)
         {
-            fail Errors.BadParameterError{"the sampler handle names no sampler of this device"}
+            return record.sampler
         }
 
-        return .samplers[handle.id - 1]
+        fail Errors.BadParameterError{"the sampler handle names no sampler of this device"}
     }
 
     mtd queryPool(handle: QueryPoolHandle)->*VulkanQueryPool fail
     {
-        if not handle.id or
-           handle.id > .queryPools.count or
-           .queryPools[handle.id - 1].pool == cast(VkQueryPool, 0)
+        if let record = findResource(ref .queryPools, handle.id)
         {
-            fail Errors.BadParameterError{"the query pool handle names no query pool of this device"}
+            return record
         }
 
-        return ref .queryPools[handle.id - 1]
+        fail Errors.BadParameterError{"the query pool handle names no query pool of this device"}
     }
 
     // Returns the texture of `view` and the size of its level, checking the level, the face and
@@ -787,6 +814,12 @@ impl VulkanDevice
     // submission retires.
     mtd transient(size, alignment: u64)->VulkanStaging fail
     {
+        // Finish a previously refused batch before assigning staging to a new one.
+        if .uploadsClosed
+        {
+            try .flushUploads()
+        }
+
         for ref chunk in .chunks where chunk.active or not chunk.used
         {
             let offset = (chunk.used + alignment - 1) & ~(alignment - 1)
@@ -873,6 +906,11 @@ impl VulkanDevice
     // Returns the command buffer that collects work recorded outside lists, beginning it.
     mtd uploadCommands()->VkCommandBuffer fail
     {
+        if .uploadsClosed
+        {
+            try .flushUploads()
+        }
+
         if .uploads == cast(VkCommandBuffer, 0)
         {
             .uploads = try .beginCommands(ref .queues[0])
@@ -942,9 +980,18 @@ impl VulkanDevice
             return
         }
 
-        let commands = .uploads
+        if not .uploadsClosed
+        {
+            .uploadsCloseResult = .endCommands(.uploads, true)
+            .uploadsClosed = true
+        }
+
+        // If closing failed, the batch may no longer be executable. Later work must fail too:
+        // it relies on copies and transitions that only this batch records.
+        try check(.uploadsCloseResult, "vkEndCommandBuffer (implicit uploads, device unusable)")
+        .uploadsSubmitted = try .submitCommands(0, [.uploads], [], commandsEnded: true)
         .uploads = cast(VkCommandBuffer, 0)
-        .uploadsSubmitted = try .submitCommands(0, [commands], [])
+        .uploadsClosed = false
 
         // What was released while the uploads were recorded retires with them.
         let retirement = .retirement()
@@ -955,33 +1002,41 @@ impl VulkanDevice
         }
     }
 
+    // Ends a recording. The last buffer in each submission makes writes visible to host
+    // readbacks without coming between the parts of a pass split over several buffers.
+    mtd endCommands(buffer: VkCommandBuffer, last: bool)->VkResult
+    {
+        if last
+        {
+            with var toHost: VkMemoryBarrier2
+            {
+                .srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                .srcAccessMask = .VK_ACCESS_2_MEMORY_WRITE_BIT
+                .dstStageMask  = .VK_PIPELINE_STAGE_2_HOST_BIT
+                .dstAccessMask = .VK_ACCESS_2_HOST_READ_BIT
+            }
+
+            var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref toHost}
+            .vkd.vkCmdPipelineBarrier2(buffer, ref dependency)
+        }
+
+        return .vkd.vkEndCommandBuffer(buffer)
+    }
+
     // Submits command buffers to a queue after its waits, and signals its next timeline value.
     // A window frame can wait for its swapchain image and signal its presentation semaphore.
-    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [], acquire: VkSemaphore = cast(VkSemaphore, 0), present: VkSemaphore = cast(VkSemaphore, 0), lists: [..] const (*const CommandList) = [], operation: string = "transfer", presentTimeline: bool = false)->u64 fail
+    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [], acquire: VkSemaphore = cast(VkSemaphore, 0), present: VkSemaphore = cast(VkSemaphore, 0), lists: [..] const (*const CommandList) = [], operation: string = "transfer", presentTimeline: bool = false, commandsEnded: bool = false)->u64 fail
     {
         let queue = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBufferSubmitInfo}
         buffers.reserve(commands.count)
         for buffer, index in commands
         {
-            // Every submission ends with its writes visible to the host, for readbacks. The barrier
-            // waits for every earlier command of the queue, so the last buffer alone records it,
-            // and nothing comes between the parts of a pass split over several buffers.
-            if index + 1 == commands.count
+            if not commandsEnded
             {
-                with var toHost: VkMemoryBarrier2
-                {
-                    .srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
-                    .srcAccessMask = .VK_ACCESS_2_MEMORY_WRITE_BIT
-                    .dstStageMask  = .VK_PIPELINE_STAGE_2_HOST_BIT
-                    .dstAccessMask = .VK_ACCESS_2_HOST_READ_BIT
-                }
-
-                var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref toHost}
-                .vkd.vkCmdPipelineBarrier2(buffer, ref dependency)
+                try check(.endCommands(buffer, index + 1 == commands.count), "vkEndCommandBuffer")
             }
 
-            try check(.vkd.vkEndCommandBuffer(buffer), "vkEndCommandBuffer")
             buffers.add(VkCommandBufferSubmitInfo{commandBuffer: buffer})
         }
 
@@ -1173,7 +1228,7 @@ impl VulkanDevice
         let range    = VkImageSubresourceRange{aspectMask: image.aspect, levelCount: image.levels, layerCount: image.faces}
         .vkd.vkCmdClearColorImage(commands, image.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, ref clear, 1, ref range)
         try .settleImage(ref image, .ShaderRead)
-        return .addTexture(image, desc)
+        return try .addTexture(ref image, desc)
     }
 
     // Records into the upload commands the barriers that move every subresource of `image` to

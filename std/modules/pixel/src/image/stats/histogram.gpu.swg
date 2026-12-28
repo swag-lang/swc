@@ -138,9 +138,10 @@ public impl Image
     // Counts samples and returns the histogram and the compute placement used.
     //
     // Cpu and Auto use the eager histogram implementation, including its partial count on
-    // cancellation. Gpu supports straight packed RGB8, BGR8, RGBA8, BGRA8 and all four
-    // integer grayscale formats within the compute extent limits. A supplied device is borrowed. Cancellation or
-    // failure of a forced GPU call returns an error before publishing a histogram.
+    // cancellation. Gpu supports straight packed integer formats within the compute extent limits.
+    // RGB16 and RGBA16 require strict float32 controls to count a nonempty region. A supplied device
+    // is borrowed. Cancellation or failure of a forced GPU call returns an error before publishing
+    // a histogram.
     mtd const histogram(options: ImageHistogramOptions, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->struct { histogram: ImageHistogram, placement: Swag.ComputePlacement } fail
         where waits
     {
@@ -185,10 +186,9 @@ impl Image
     private mtd const checkPackedHistogramGpu() fail
     {
         try .checkPixelMapCompute()
-        if not .pixelFormat.isNormalizedInteger() or .alphaMode != .Straight or
-           (not .pixelFormat.isGrayscale() and .pixelFormat.bitDepth() != 8)
+        if not .pixelFormat.isNormalizedInteger() or .alphaMode != .Straight
         {
-            fail ImageProcessingError{"GPU histogram needs straight integer gray or byte RGB samples"}
+            fail ImageProcessingError{"GPU histogram needs straight packed 8- or 16-bit integer samples"}
         }
         if .width > 8 * 65535 or .height > 8 * 65535
         {
@@ -202,6 +202,10 @@ impl Image
         if .pixelFormat.isGrayscale()
         {
             return try .grayHistogramGpu(options, device)
+        }
+        if .pixelFormat.bitDepth() == 16
+        {
+            return try .wideColorHistogramGpu(options, device)
         }
         return try .byteHistogramGpu(options, device)
     }
@@ -314,18 +318,25 @@ internal impl ImageHistogram
 {
     mtd setByteCounts(counters: *const ([ByteHistogramCounterCount] u32), pixelCount: u64)
     {
+        .setPackedColorCounts(deref counters, ByteBinCount, 4, pixelCount)
+    }
+
+    mtd setPackedColorCounts(counters: [..] const u32, bins, luminanceChannel: u32, pixelCount: u64)
+    {
+        let clip = (luminanceChannel + 1) * bins
         .pixelCount      = pixelCount
-        .shadowPixels    = (deref counters)[ByteShadowBin]
-        .highlightPixels = (deref counters)[ByteHighBin]
+        .shadowPixels    = counters[clip]
+        .highlightPixels = counters[clip + 1]
         for ref channel, index in .channels
         {
             if channel.bins.isEmpty()
             {
                 continue
             }
-            for bin in ByteBinCount
+            let start = (index == cast(u32, ImageChannel.Luminance) ? luminanceChannel : index) * bins
+            for bin in bins
             {
-                channel.bins[bin] = (deref counters)[index * ByteBinCount + bin]
+                channel.bins[bin] = counters[start + bin]
             }
             channel.count = pixelCount
         }

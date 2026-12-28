@@ -911,7 +911,7 @@ window samples the scene texture directly. Headless callers can request CPU read
   temporal histories.
 - Done when: a deliberately hung test pass is named in the report, and Swag Scope shows the
   scene again after the device is recreated.
-- Related: std.prism.026, std.prism.gpu.002, std.prism.gpu.003, std.prism.gpu.020
+- Related: std.prism.026, std.prism.gpu.002, std.prism.gpu.020
 
 ### std.prism.058 — Pace frames and bound the latency from input to display
 

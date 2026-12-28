@@ -28,7 +28,7 @@ struct RecordedState
 // One entry of a bindless table of a [[RecordingDevice]]; a zero id is a free entry.
 struct RecordedEntry
 {
-    id:     u32
+    id:     u64
     target: bool
     depth:  bool     // Whether a texture entry names the depth image of a target.
     level:  u32      // Level of a storage texture entry, or color image of a target entry.
@@ -86,7 +86,7 @@ struct RecordingDevice
     contents:           Array!{Array!{u8}}              // Bytes of each buffer, at index id - 1.
     targetDescs:        Array!{Prism.TargetDesc}        // Description of each target, at index id - 1.
     samplers:           Array!{Prism.SamplerDesc}       // Every created sampler, in creation order.
-    samplerIds:         Array!{u32}                     // Id of each created sampler, indexed like `samplers`.
+    samplerIds:         Array!{u64}                     // Id of each created sampler, indexed like `samplers`.
     writes:             Array!{Prism.TextureView}       // Every texture view written, in order.
     bufferWrites:       Array!{RecordedBufferWrite}     // Every range of device memory written, in order.
     targetsCreated:     u32                             // Number of targets created.
@@ -105,7 +105,7 @@ struct RecordingDevice
 // One heap of a [[RecordingDevice]].
 struct RecordedHeap
 {
-    id:   u32     // Id of its handle.
+    id:   u64     // Id of its handle.
     kind: Prism.HeapKind
     size: u64
 }
@@ -114,8 +114,8 @@ struct RecordedHeap
 // resource, whose last accesses still order the next resource placed over it.
 struct RecordedPlacement
 {
-    id:     u32     // Id of the resource.
-    heap:   u32     // Id of the heap.
+    id:     u64     // Id of the resource.
+    heap:   u64     // Id of the heap.
     offset: u64
     size:   u64
     stamp:  u64     // Value of the aliasing clock at the last barrier of the resource.
@@ -124,7 +124,7 @@ struct RecordedPlacement
 // One range of a buffer written by `writeBuffer` on a [[RecordingDevice]].
 struct RecordedBufferWrite
 {
-    buffer: u32     // Id of the buffer.
+    buffer: u64     // Id of the buffer.
     offset: u64     // First byte written.
     size:   u64     // Bytes written.
 }
@@ -132,8 +132,8 @@ struct RecordedBufferWrite
 // One copy of a target into a readback buffer, recorded by a [[RecordingDevice]].
 struct RecordedTargetCopy
 {
-    target:      u32     // Id of the target.
-    buffer:      u32     // Id of the buffer.
+    target:      u64     // Id of the target.
+    buffer:      u64     // Id of the buffer.
     offset:      u64     // First byte written.
     ticket:      Prism.SubmitTicket
     submissions: u32     // Command lists submitted before the copy.
@@ -142,7 +142,7 @@ struct RecordedTargetCopy
 // One acceleration structure created by a [[RecordingDevice]].
 struct RecordedStructure
 {
-    id:           u32     // Id of its handle.
+    id:           u64     // Id of its handle.
     level:        Prism.AccelerationLevel
     geometries:   Array!{Prism.AccelerationGeometry}     // Copy of the geometries of a bottom level.
     instances:    Prism.BufferHandle     // Instance buffer of a top level.
@@ -192,7 +192,7 @@ struct RecordedBatch
 // One pipeline created by a [[RecordingDevice]].
 struct RecordedPipeline
 {
-    id:              u32                 // Id of its handle.
+    id:              u64                 // Id of its handle.
     cullMode:        Prism.CullMode      // Faces it discards.
     frontFace:       Prism.FrontFace     // Winding of its front faces.
     depthTest:       bool                // Whether it tests depth.
@@ -224,7 +224,7 @@ struct RecordedSlot
 // One texture created by a [[RecordingDevice]].
 struct RecordedTexture
 {
-    id:   u32     // Id of its handle.
+    id:   u64     // Id of its handle.
     desc: Prism.TextureDesc     // Description it was created with.
 }
 
@@ -237,7 +237,7 @@ impl RecordingDevice
     const QueryReset = Swag.U64.Max
 
     // Returns the id of a new resource of `kind`, in its resting state.
-    mtd add(kind: RecordedKind)->u32
+    mtd add(kind: RecordedKind)->u64
     {
         .kinds.add(kind)
         switch kind
@@ -249,11 +249,11 @@ impl RecordingDevice
         default:       .states.add(RecordedState{})
         }
 
-        return cast(u32, .kinds.count)
+        return .kinds.count
     }
 
     // Returns the state of the image `aspect` of the resource `id`.
-    mtd const stateOf(id: u32, aspect: Prism.TargetAspect = .Color)->Prism.ResourceState
+    mtd const stateOf(id: u64, aspect: Prism.TargetAspect = .Color)->Prism.ResourceState
     {
         return aspect == .Depth ? .states[id - 1].depth : .states[id - 1].main
     }
@@ -324,7 +324,7 @@ impl RecordingDevice
     }
 
     // Returns the placement of the resource `id`, none when it owns its memory.
-    mtd placementOf(id: u32)->maybe *RecordedPlacement
+    mtd placementOf(id: u64)->maybe *RecordedPlacement
     {
         for ref placement in .placements where placement.id == id
         {
@@ -352,7 +352,7 @@ impl RecordingDevice
 
     // Requires the memory of the resource `id`, when placed, to hold it: no resource over the
     // same range had a barrier since its own.
-    mtd checkResident(id: u32)
+    mtd checkResident(id: u64)
     {
         if let placement = .placementOf(id)
         {
@@ -362,7 +362,7 @@ impl RecordingDevice
 
     // Records a resource of `kind` placed in `heap` at `offset`, with `requirements`, in the
     // undefined state.
-    mtd place(id: u32, heap: Prism.HeapHandle, kind: Prism.HeapKind, offset: u64, requirements: Prism.MemoryRequirements)
+    mtd place(id: u64, heap: Prism.HeapHandle, kind: Prism.HeapKind, offset: u64, requirements: Prism.MemoryRequirements)
     {
         var found = false
         for recorded in .heaps where recorded.id == heap.id
@@ -379,7 +379,7 @@ impl RecordingDevice
     }
 
     // Requires the resource `id` to meet `state` for a command: the list must have moved it there.
-    mtd use(id: u32, aspect: Prism.TargetAspect, state: Prism.ResourceState, message: string)
+    mtd use(id: u64, aspect: Prism.TargetAspect, state: Prism.ResourceState, message: string)
     {
         .checkResident(id)
         let held  = ref .states[id - 1]
@@ -705,7 +705,7 @@ impl RecordingDevice
     }
 
     // Returns the acceleration structure named by `id`.
-    mtd structure(id: u32)->*RecordedStructure
+    mtd structure(id: u64)->*RecordedStructure
     {
         var index = 0_u64
         while index < .structures.count and .structures[index].id != id
@@ -808,7 +808,7 @@ impl RecordingDevice
     }
 
     // Returns the description of the sampler named by `id`.
-    mtd const sampler(id: u32)->Prism.SamplerDesc
+    mtd const sampler(id: u64)->Prism.SamplerDesc
     {
         for samplerId, index in .samplerIds where samplerId == id
         {
@@ -820,7 +820,7 @@ impl RecordingDevice
     }
 
     // Returns the pipeline named by `id`.
-    mtd const pipeline(id: u32)->RecordedPipeline
+    mtd const pipeline(id: u64)->RecordedPipeline
     {
         for pipeline in .pipelines where pipeline.id == id
         {
@@ -832,11 +832,11 @@ impl RecordingDevice
     }
 
     // Reports whether `id` names a live resource of `kind`.
-    mtd const owns(id: u32, kind: RecordedKind)->bool => id != 0 and id <= .kinds.count and .kinds[id - 1] == kind
+    mtd const owns(id: u64, kind: RecordedKind)->bool => id != 0 and id <= .kinds.count and .kinds[id - 1] == kind
 
     // Forgets the live resource `id` of `kind`. As the device contract allows, the invalid id
     // zero is ignored.
-    mtd remove(id: u32, kind: RecordedKind)
+    mtd remove(id: u64, kind: RecordedKind)
     {
         if id == 0
         {
@@ -848,7 +848,7 @@ impl RecordingDevice
     }
 
     // Returns the description of the texture named by `id`.
-    mtd const texture(id: u32)->Prism.TextureDesc
+    mtd const texture(id: u64)->Prism.TextureDesc
     {
         for texture in .textures where texture.id == id
         {

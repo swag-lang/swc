@@ -6,7 +6,7 @@ using Core, Core.Math
 struct CpuVertexSlot
 {
     bound:  bool
-    buffer: u32     // Id of the handle of the buffer.
+    buffer: u64     // Id of the handle of the buffer.
     offset: u64
     stride: u32
 }
@@ -56,7 +56,7 @@ impl SoftGpu.IAttachment for CpuAttachment
 struct CpuPass
 {
     active:     bool
-    target:     u32     // Id of the handle of the target a multisampled pass resolves, zero for none.
+    target:     u64     // Id of the handle of the target a multisampled pass resolves, zero for none.
     width:      u32     // Size of the images drawn into.
     height:     u32
     samples:    u32
@@ -383,7 +383,7 @@ struct CpuEncoder
     pass:         CpuPass
     pipeline:     maybe *CpuPipeline
     slots:        [MaxVertexSlots] CpuVertexSlot
-    indexBuffer:  u32
+    indexBuffer:  u64
     indexOffset:  u64
     indexFormat:  IndexFormat
     push:         [MaxPushConstantBytes] u8

@@ -104,9 +104,9 @@ placement policy. They use the same clamped rectangle on both processors. The co
 returns the image and the placement used. Cropping preserves the encoded samples and metadata.
 
 The fallible overload of [[Pixel.Image.histogram]] returns the histogram and the placement used.
-The forced GPU path counts straight RGB8, BGR8, RGBA8, BGRA8 and all four packed integer gray
-formats with the same luma bins, clipping thresholds and clamped regions as the eager CPU path. A cancelled GPU call returns an error
-without publishing partial counts.
+The forced GPU path counts straight packed integer formats with the same luma bins, clipping
+thresholds and clamped regions as the eager CPU path. RGB16 and RGBA16 require a device with
+strict float32 controls. A cancelled GPU call returns an error before publishing counts.
 
 The fallible [[Pixel.Image.resize]], [[Pixel.Image.resized]] and [[Pixel.Image.resizedInto]]
 overloads support forced GPU placement. A zero width or height derives that dimension from
@@ -163,12 +163,13 @@ The headless `pixel-compute-batch.swgs` example runs this sequence with an expli
 policy and checks it against native processing. Run it in Auto or require compatible hardware.
 
 ```text
-python tools/tool.py scripts run pixel-compute -bc release
-python tools/tool.py scripts run pixel-compute -bc release --run-arg gpu
+python tools/tool.py scripts run pixel-compute-batch -bc release
+python tools/tool.py scripts run pixel-compute-batch -bc release --run-arg gpu
 ```
 
-[[Pixel.Image.sampleRange]] can reduce a region of a straight packed floating-point image on the
-GPU. The two finite extrema include the nominal interval, with the same result for CPU execution.
+[[Pixel.Image.sampleRange]] can reduce a region of a packed floating-point image on the GPU with
+either alpha association. The two finite extrema include the nominal interval. For premultiplied
+images the GPU removes alpha weighting with the same binary32 rounding as the CPU.
 
 [[Pixel.Image.inspected]] can render RGBA8 and BGRA8 on the GPU in channel, composite and opaque
 views with either alpha association. Other packed integer layouts support those views with straight

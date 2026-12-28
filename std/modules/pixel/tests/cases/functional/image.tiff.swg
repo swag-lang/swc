@@ -697,7 +697,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     }
 
     var compressed: Array!{u8}
-    Tiff.packLzw(ref compressed, ref bytes[0], Width)
+    Tiff.packLzw(ref compressed, bytes)
     Swag.require(compressed.count > Width + Width / 8)
     let fixture = buildTiff(false, Width, 1, 1, 1, 5, 1, 8, compressed.toSlice(), null, false)
     let image   = expect decodeTiff(nnBytes(fixture.toSlice()))
@@ -1306,7 +1306,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
 
     var encoded: Array!{u8}
     encoded.add(37_u8)
-    Tiff.packLzw(ref encoded, data, Count)
+    Tiff.packLzw(ref encoded, bytes.toSlice()[until Count])
     Swag.require(encoded[0] == 37 and encoded.count == 134649 + 1)
     let payload = Swag.makeSlice(encoded.storage() + 1, encoded.count - 1)
     Swag.require(Hash.Crc64.compute(payload) == 0x2F3C01CE9052ADE0_u64)

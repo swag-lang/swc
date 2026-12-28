@@ -6,6 +6,7 @@
 //! Role: This file owns IFD and strip emission, sample packing, and top-level encoding.
 //
 #global namespace Tiff
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -32,15 +33,15 @@ public struct EncodeOptions
     public compression: Compression     // Compression applied to image strips; defaults to `.None`.
 }
 
-private func nextPackBitsRun(source: [*] const u8, first, limit, count: u64)->u64
+private func nextPackBitsRun(source: [..] const u8, first, limit: u64)->u64
 {
-    let stop = Math.min(limit, count > 2 ? count - 2 : 0)
+    let stop = Math.min(limit, source.count > 2 ? source.count - 2 : 0)
     var i    = first
     while i + 16 <= stop
     {
-        let values = Math.Simd.load(source + i)
-        let pairs  = values == Math.Simd.load(source + i + 1)
-        let triple = pairs & (values == Math.Simd.load(source + i + 2))
+        let values = Slice.loadAt!{Math.Simd.U8x16}(source, i)
+        let pairs  = values == Slice.loadAt!{Math.Simd.U8x16}(source, i + 1)
+        let triple = pairs & (values == Slice.loadAt!{Math.Simd.U8x16}(source, i + 2))
         let mask   = Math.Simd.bitmask(triple)
         if mask
         {
@@ -63,14 +64,14 @@ private func nextPackBitsRun(source: [*] const u8, first, limit, count: u64)->u6
     return limit
 }
 
-private func countPackBitsRun(source: [*] const u8, start, limit: u64)->u64
+private func countPackBitsRun(source: [..] const u8, start, limit: u64)->u64
 {
     let value = source[start]
     let group = Math.Simd.splat(value)
     var end   = start + 3
     while end + 16 <= limit
     {
-        let mask = Math.Simd.bitmask(Math.Simd.load(source + end) != group)
+        let mask = Math.Simd.bitmask(Slice.loadAt!{Math.Simd.U8x16}(source, end) != group)
         if mask
         {
             return end + Math.trailingZeros(mask) - start
@@ -87,8 +88,10 @@ private func countPackBitsRun(source: [*] const u8, start, limit: u64)->u64
     return end - start
 }
 
-func packBitsRow(result: *Array!{u8}, source: [*] const u8, count: u64)
+func packBitsRow(result: *Array!{u8}, source: [..] const u8)
+    where ends result.buffer
 {
+    let count = source.count
     var index: u64
     while index < count
     {
@@ -104,29 +107,40 @@ func packBitsRow(result: *Array!{u8}, source: [*] const u8, count: u64)
         }
         else
         {
-            let end    = nextPackBitsRun(source, index + 1, limit, count)
+            let end    = nextPackBitsRun(source, index + 1, limit)
             let length = end - index
             result.add(cast(u8, (length - 1)))
-            result.add(Swag.makeSlice(source + index, length))
+            result.add(source[index until end])
             index = end
         }
     }
 }
 
-// The internal rows run bottom to top; TIFF stores them top to bottom in RGB(A) order.
-private func encodeFileRows(image: Image, output: [*] u8, rowBytes: u64)
+// Writes one row of the file, which has the order RGB(A), while the pixels can have the order BGR(A).
+private func encodeFileRow(source: [..] const u8, output: [..] u8, format: PixelFormat)
 {
-    let pixels = image.pixels.storage()
+    switch format
+    {
+    case .BGR8:  PackedPixel.swapRedBlue24(source, output)
+    case .BGRA8: PackedPixel.swapRedBlue32(source, output)
+    default:     Slice.copy(output, source)
+    }
+}
+
+// The internal rows run bottom to top; TIFF stores them top to bottom.
+private func fileRow(pixels: [..] const u8, image: Image, fileY: s32, rowBytes: u64)->[..] const u8
+    where result from pixels
+{
+    let start = cast(u64, image.height - fileY - 1) * cast(u64, image.rowStride)
+    return pixels[start until start + rowBytes]
+}
+
+private func encodeFileRows(image: Image, output: [..] u8, rowBytes: u64)
+{
     for fileY in image.height
     {
-        let source      = pixels + cast(u64, image.height - fileY - 1) * cast(u64, image.rowStride)
-        let destination = output + cast(u64, fileY) * rowBytes
-        switch image.pixelFormat
-        {
-        case .BGR8:  PackedPixel.swapRedBlue24(Swag.makeSlice(source, cast(u64, image.width) * 3), Swag.makeSlice(destination, cast(u64, image.width) * 3))
-        case .BGRA8: PackedPixel.swapRedBlue32(Swag.makeSlice(source, cast(u64, image.width) * 4), Swag.makeSlice(destination, cast(u64, image.width) * 4))
-        default:     Memory.copy(destination, source, rowBytes)
-        }
+        let start = cast(u64, fileY) * rowBytes
+        encodeFileRow(fileRow(image.pixels.toSlice(), image, fileY, rowBytes), output[start until start + rowBytes], image.pixelFormat)
     }
 }
 
@@ -136,30 +150,20 @@ private func encodePackBitsRows(output: *Array!{u8}, image: Image, rowBytes: u64
     var converted: Array!{u8}
     if swizzled
     {
-        converted.reserve(rowBytes)
+        converted.resize(rowBytes)
     }
 
-    let pixels = image.pixels.storage()
     for fileY in image.height
     {
-        let source = pixels + cast(u64, image.height - fileY - 1) * cast(u64, image.rowStride)
+        let source = fileRow(image.pixels.toSlice(), image, fileY, rowBytes)
         if swizzled
         {
-            let destination = converted.storage()
-            if image.pixelFormat == .BGR8
-            {
-                PackedPixel.swapRedBlue24(Swag.makeSlice(source, cast(u64, image.width) * 3), Swag.makeSlice(destination, cast(u64, image.width) * 3))
-            }
-            else
-            {
-                PackedPixel.swapRedBlue32(Swag.makeSlice(source, cast(u64, image.width) * 4), Swag.makeSlice(destination, cast(u64, image.width) * 4))
-            }
-
-            packBitsRow(output, destination, rowBytes)
+            encodeFileRow(source, converted.toSlice(), image.pixelFormat)
+            packBitsRow(output, converted.toSlice())
         }
         else
         {
-            packBitsRow(output, source, rowBytes)
+            packBitsRow(output, source)
         }
     }
 }
@@ -212,32 +216,32 @@ func compressPage(image: Image, options: EncodeOptions)->EncodedPage fail
     if options.compression == .Lzw or options.compression == .Deflate
     {
         var rawData: Array!{u8}
-        rawData.reserve(rawDataLen)
-        let raw = rawData.storage()
+        rawData.resize(rawDataLen)
+        let raw = rawData.toSlice()
         encodeFileRows(image, raw, rowBytes)
         result.predictor = floating ? 3 : 2
         if floating
         {
-            applyFloatPredictor(raw, rowBytes, height, samples, cast(u64, bits) / 8)
+            applyFloatPredictor(raw, rowBytes, samples, cast(u64, bits) / 8)
         }
         else if bits == 16
         {
-            applyWordPredictor(raw, rowBytes, height, samples)
+            applyWordPredictor(raw, rowBytes, samples)
         }
         else
         {
-            applyHorizontalPredictor(raw, rowBytes, height, samples)
+            applyHorizontalPredictor(raw, rowBytes, samples)
         }
 
         if options.compression == .Lzw
         {
-            packLzw(ref result.data, raw, rawDataLen)
+            packLzw(ref result.data, raw)
             result.compressionTag = COMPRESSION_LZW
         }
         else
         {
             var zlib: Compress.ZLib
-            var parts = #move try zlib.compressParallelChunks(Swag.makeSlice(raw, rawDataLen))
+            var parts = #move try zlib.compressParallelChunks(raw)
             result.data = #move parts.moveToArray()
             result.compressionTag = COMPRESSION_ADOBE_DEFLATE
         }
@@ -296,6 +300,7 @@ impl EncodedPage
     // Adds the fields that locate and describe the strip, which starts at `start`.
     mtd const addStorage(fields: *Array!{Exif.Field}, image: Image, start: u64)
         where ends fields
+        where fields apart from me
     {
         let samples   = cast(u32, image.pixelFormat.channels())
         let grayscale = samples <= 2
@@ -352,6 +357,7 @@ impl EncodedPage
     // Appends the strip, the directory and its values, and returns the offset of the field that
     // locates the next directory. `start` is the even file offset of the first appended byte.
     mtd const write(result: *ConcatBuffer, image: Image, start: u64)->u64 fail
+        where ends result.firstBucket
     {
         var values: Array!{u8}
         let ifdOffset = .directoryOffset(start)
@@ -366,7 +372,7 @@ impl EncodedPage
 
         if .compressionTag == COMPRESSION_NONE
         {
-            encodeFileRows(image, result.reserveInPlace(.storedBytes).buffer, .rowBytes)
+            encodeFileRows(image, result.reserveInPlace(.storedBytes), .rowBytes)
         }
         else
         {
@@ -395,6 +401,7 @@ private func metadataBytes(image: Image)->u64
 }
 
 func writeHeader(result: *ConcatBuffer, firstDirectory: u64)
+    where ends result.firstBucket
 {
     result.addNative(0x4949_u16)     // "II" little-endian
     result.addNative(42_u16)         // magic
@@ -407,6 +414,7 @@ internal impl IImageEncoder for Encoder
 
     // Encode a little-endian, single-strip TIFF.
     mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends result.firstBucket
     {
         var userOptions: EncodeOptions
         if options.buffer != null
@@ -416,7 +424,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"TIFF encoder options must be Tiff.EncodeOptions"}
             }
 
-            userOptions = deref cast(*const EncodeOptions, unwrap options.buffer)
+            userOptions = assume cast(EncodeOptions, options)
         }
 
         let page = try compressPage(image, userOptions)

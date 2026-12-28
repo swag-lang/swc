@@ -1887,7 +1887,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   translation track and use a direct placement edit as a control.
 - Done when: the uncovered object's detail can be requested
   immediately and a stationary panel still suppresses demand.
-- Related: std.prism.streaming.087
+- Next: compare requested page IDs with occlusion disabled for the uncovered object.
+  Repeat with a paused neighbor and a recycled slot to catch stale depth after reuse.
+- Related: std.prism.streaming.087, std.prism.animation.005, std.prism.animation.021
 
 ### std.prism.streaming.109 — Avoid queue-wide waits for independent asset uploads
 

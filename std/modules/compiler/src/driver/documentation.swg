@@ -421,7 +421,7 @@ impl DocumentationWriter
         let directory = pageDirectoryOf(.options)
         let named     = .options.styleSheet.length ? .options.styleSheet.toString() : settings.css orelse ""
         let style     = named.count ? named : "style.css"
-        let path      = absolutePath(directory, style)
+        let path      = absolutePath(directory, style, resolveParentLinks: false)
         let isInside  = Utf8.startsWith(cast([..] const u8, path), directory) and
                         path.length > directory.length and
                         Path.isDirectorySeparator(path[directory.length])
@@ -480,7 +480,7 @@ private func pageDirectoryOf(options: *const Options)->String
 {
     if options.pageDirectory.length
     {
-        return absolutePath(options.directory, options.pageDirectory)
+        return absolutePath(options.directory, options.pageDirectory, resolveParentLinks: false)
     }
 
     let place = options.workspace.length ? options.workspace.toString() : options.module.toString()

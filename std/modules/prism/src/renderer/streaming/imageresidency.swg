@@ -524,10 +524,9 @@ internal impl ImageStreaming
             }
         }
 
-        let kept   = .residentBytes - .evictable
-        let room   = memoryBudget > kept ? memoryBudget - kept : 0
-        var upload = 0_u64
-        var gpu    = 0_u64
+        var resident = .residentBytes
+        var upload   = 0_u64
+        var gpu      = 0_u64
         while not .ready.isEmpty()
         {
             let delivery = .ready.pop()
@@ -546,9 +545,16 @@ internal impl ImageStreaming
             }
 
             let tail = delivery.end == image.levels.levelCount
-            if not whole and not tail and gpu + bytes > room
+            let kept = resident - .evictable
+            if not whole and not tail and kept + gpu + bytes > memoryBudget
             {
                 continue
+            }
+
+            // A whole replacement uploads every level and frees the previous allocation on publication.
+            if whole
+            {
+                resident -= image.residentBytes
             }
 
             upload += incoming
@@ -601,7 +607,7 @@ internal impl ImageStreaming
             raise.partCount = cast(u32, .parts.count) - raise.partFirst
         }
 
-        let total = .residentBytes + gpu
+        let total = resident + gpu
         return total > memoryBudget ? total - memoryBudget : 0
     }
 

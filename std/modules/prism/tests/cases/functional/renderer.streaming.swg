@@ -1454,3 +1454,50 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     settle(ref renderer)
     Swag.require((unwrap renderer.imageStreaming).residentBytes == TailBytes + LevelBytes)
 }
+
+// A whole replacement releases its old tail at publication, while the nearby
+// image's fine mip still needs its full upload allowance.
+#test
+{
+    const TailBytes   = 20_u64    // 2x2 and 1x1 RGBA8 levels.
+    const DetailBytes = 64_u64    // A 4x4 RGBA8 level.
+    const FullBytes   = TailBytes + DetailBytes
+    let whole = StreamedLevels{.Rgba8, 4, 4, 3}
+    let mip   = StreamedLevels{.Rgba8, 4, 4, 1}
+    var source: Streaming.MemorySource
+    var bytes: Array!{u8}
+    bytes.add(Swag.makeSlice(cast([*] const u8, cast(*const void, ref whole)), #sizeof(StreamedLevels)))
+    bytes.resize(bytes.count + FullBytes)
+    source.add("repaired chain", bytes.toSlice())
+    bytes.clear()
+    bytes.add(Swag.makeSlice(cast([*] const u8, cast(*const void, ref mip)), #sizeof(StreamedLevels)))
+    bytes.resize(bytes.count + DetailBytes)
+    source.add("other fine mip", bytes.toSlice())
+
+    var streaming: ImageStreaming
+    streaming.loader = Streaming.Loader.create({})
+    let repair = streaming.loader.request({source: ref source, resource: "repaired chain", size: #sizeof(StreamedLevels) + FullBytes})
+    let detail = streaming.loader.request({source: ref source, resource: "other fine mip", size: #sizeof(StreamedLevels) + DetailBytes})
+    streaming.loader.waitFor(repair)
+    streaming.loader.waitFor(detail)
+    var replacement = StreamedImage{stage: .Whole, whole: repair, colorUse: true, residentBytes: TailBytes, demand: 8, coverage: 1}
+    var other = StreamedImage{stage: .Levels, colorUse: true, levels: {width: 4, height: 4, levelCount: 3}, tailFirst: 1,
+                             resident: 1, residentBytes: TailBytes, target: 0, format: .Rgba8, formatKnown: true, demand: 3}
+    other.requests.resize(3)
+    other.requests[0] = detail
+    streaming.images.add(#move replacement)
+    streaming.images.add(#move other)
+    streaming.active.add(0)
+    streaming.active.add(1)
+    streaming.residentBytes = TailBytes * 2
+
+    let needed = streaming.planRaises(Swag.U64.Max, FullBytes + TailBytes)
+    Swag.require(needed == 0 and streaming.raises.count == 1 and streaming.raises[0].image == 0,
+                 "the logical plan still charges the tail that the whole replacement releases")
+    let shortage = streaming.planRaises(Swag.U64.Max, FullBytes + TailBytes - 1)
+    Swag.require(shortage == 1, "the plan must report an actual byte of excess residency")
+    let combined = streaming.planRaises(FullBytes + DetailBytes, FullBytes * 2)
+    Swag.require(combined == 0 and streaming.raises.count == 2, "the second image's fine mip fits after the swap")
+    discard streaming.planRaises(FullBytes + DetailBytes - 1, FullBytes * 2)
+    Swag.require(streaming.raises.count == 1, "the replacement must still upload every byte of its new chain")
+}

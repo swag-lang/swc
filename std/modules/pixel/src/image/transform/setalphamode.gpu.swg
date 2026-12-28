@@ -2,6 +2,12 @@
 
 using Core
 
+internal func createStraightAlphaComputeBuffer(device: Gpu.IDevice)->ImageComputeBuffer fail
+{
+    let data = Slice.asBytes(PackedPixel.StraightAlpha8Table)
+    return try createImageComputeBuffer(device, data.count, data)
+}
+
 private struct AssociateAlphaPush
 {
     pixels:        Gpu.Canvas.Elements!{u32}
@@ -9,7 +15,7 @@ private struct AssociateAlphaPush
     table:         u32
 }
 
-private func convertAlphaByte(sample, alpha: u32, table: u32)->u32
+internal func convertAlphaByte(sample, alpha: u32, table: u32)->u32
 {
     if table == 0
     {
@@ -89,7 +95,7 @@ public impl Image
 
 impl Image
 {
-    private mtd const checkAlphaGpu() fail
+    internal mtd const checkAlphaGpu() fail
     {
         try .checkPixelMapCompute()
         if (.pixelFormat != .RGBA8 and .pixelFormat != .BGRA8) or .width > 8 * 65535 or .height > 8 * 65535
@@ -119,8 +125,7 @@ impl Image
         defer if table.handle.id { releaseImageComputeBuffer(device, table) }
         if newMode == .Straight
         {
-            let data = Slice.asBytes(PackedPixel.StraightAlpha8Table)
-            table = try createImageComputeBuffer(device, data.count, data)
+            table = try createStraightAlphaComputeBuffer(device)
         }
         let width  = cast(u32, .width)
         let height = cast(u32, .height)

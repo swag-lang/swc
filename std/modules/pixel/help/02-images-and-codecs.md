@@ -56,6 +56,10 @@ each source color onto the declared ground-to-foreground axis and multiplies tha
 coverage by the source alpha. The GPU uses native alpha cutoffs to match the CPU's
 byte rounding exactly.
 
+[[Pixel.Image.setTransparentColor]] supports RGBA8 and BGRA8 on the GPU. It uses the
+native conversion to straight alpha for premultiplied images, then assigns the new color
+to zero-alpha pixels. The result matches the CPU byte for byte.
+
 [[Pixel.Image.lightness]] accepts the placement for straight RGBA8 and BGRA8 and uses the
 same signed byte offset as the CPU. [[Pixel.Image.grayscale]] supports full conversion
 and fractional blends for those formats with the same byte weights and rounding as the CPU.

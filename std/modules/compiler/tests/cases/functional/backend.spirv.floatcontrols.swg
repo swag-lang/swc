@@ -5,7 +5,7 @@ using Core
 private func arithmetic(attributes: string)->ShaderReport
 {
     let source = Format.toString("""
-            struct Push { target: u32; factor: f32 }
+            struct Push { target: u32, factor: f32 }
 
             #[Swag.Shader.Compute]
             %

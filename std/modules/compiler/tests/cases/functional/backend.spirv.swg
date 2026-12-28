@@ -9,8 +9,8 @@ private const Header =
         alias F32x3 = #simd [3] f32
         alias F32x4 = #simd [4] f32
         alias U32x3 = #simd [3] u32
-        struct Item { position: F32x3; size: f32; color: F32x3; kind: u32 }
-        struct Push { matrix: [4] F32x4; count, source, target: u32; scale: f32 }
+        struct Item { position: F32x3, size: f32, color: F32x3, kind: u32 }
+        struct Push { matrix: [4] F32x4, count, source, target: u32, scale: f32 }
     """
 
 private func shaders(text: string)->ShaderReport
@@ -464,7 +464,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            struct Nearest { word: u32; pad: u32; nearest: u64 }
+            struct Nearest { word: u32, pad: u32, nearest: u64 }
 
             #[Swag.Shader.Compute]
             func pack(push: Push)
@@ -515,7 +515,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            struct Count { total: u32; lowest: s32; parts: [4] u32 }
+            struct Count { total: u32, lowest: s32, parts: [4] u32 }
             groupshared var Shared: [8] u32
             groupshared var Seen: u32
 
@@ -621,7 +621,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            struct State { planes: [4] F32x4; count: u32; isOpen: bool; low: [3] f32 }
+            struct State { planes: [4] F32x4, count: u32, isOpen: bool, low: [3] f32 }
 
             #[Swag.Shader.Compute]
             func split(push: Push)
@@ -773,7 +773,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            struct Vertex { position: F32x3; #[Swag.Shader.Smooth(5)] weights: [2] f32; kind: u32 }
+            struct Vertex { position: F32x3, #[Swag.Shader.Smooth(5)] weights: [2] f32, kind: u32 }
             struct Varyings
             {
                 #[Swag.Shader.StrictPosition]
@@ -805,7 +805,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                 return [input.ray * light, Shader.fragmentPosition().z * push.scale]
             }
 
-            struct Painted { color: F32x4; #[Swag.Shader.Depth] depth: f32 }
+            struct Painted { color: F32x4, #[Swag.Shader.Depth] depth: f32 }
 
             #[Swag.Shader.Fragment, Swag.Shader.EarlyDepthTest]
             func paintDepth(input: Varyings)->Painted => {color: [input.ray, 1], depth: input.shade}
@@ -864,7 +864,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            struct Varyings { uv: #simd [2] f32; low: f32 }
+            struct Varyings { uv: #simd [2] f32, low: f32 }
 
             #[Swag.Shader.Fragment]
             func paint(#[Swag.Shader.StageInput] input: Varyings, push: Push)->F32x4
@@ -906,7 +906,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            struct Key { flags: u32; scale: f32; mode: u8; isFast: bool; table: [4] f32; tint: F32x3 }
+            struct Key { flags: u32, scale: f32, mode: u8, isFast: bool, table: [4] f32, tint: F32x3 }
 
             #[Swag.Shader.Compute(64)]
             func choose(push: Push, #[Swag.Shader.Specialize] key: Key)
@@ -978,7 +978,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            struct RayPush { scene: u64; target, mask: u32; origin: F32x3; reach: f32; direction: F32x3 }
+            struct RayPush { scene: u64, target, mask: u32, origin: F32x3, reach: f32, direction: F32x3 }
 
             #[Swag.Shader.Compute(8, y: 8)]
             func trace(push: RayPush)
@@ -1066,8 +1066,8 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 {
     let report = shaders("""
             struct Payload { rows: [8] F32x4 }
-            struct Vertex { #[Swag.Shader.Position] place: F32x4; color: F32x3; layer: u32 }
-            struct Primitive { #[Swag.Shader.PrimitiveIndex] number: u32; tint: F32x4 }
+            struct Vertex { #[Swag.Shader.Position] place: F32x4, color: F32x3, layer: u32 }
+            struct Primitive { #[Swag.Shader.PrimitiveIndex] number: u32, tint: F32x4 }
             struct Fragment
             {
                 #[Swag.Shader.Position] place: F32x4
@@ -1166,7 +1166,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 #test
 {
     let report = shaders("""
-            struct State { seed: u32 = 7; total: f32 }
+            struct State { seed: u32 = 7, total: f32 }
             tls var G_State: State
             tls var G_Table: [4] u32 = [3, 5, 7, 9]
 

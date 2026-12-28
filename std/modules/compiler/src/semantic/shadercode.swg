@@ -31,6 +31,17 @@ private struct CodeRecord
 // Evaluates `Swag.shaderOf(function)`, whose record is filled by [[compileShaders]].
 func lowerShaderOf(body: *Body, argument, pushType: NodeId)->Operand
 {
+    let given = pushType == 0 ? Native.Invalid : resolveType(body, pushType)
+    if pushType != 0 and given == Native.Invalid
+    {
+        return Operand.error()
+    }
+
+    return namedShaderCode(body, argument, given, pushType)
+}
+
+private func namedShaderCode(body: *Body, argument: NodeId, given: TypeId, pushType: NodeId)->Operand
+{
     let program  = body.program
     let tree     = body.tree()
     let hasGiven = tree.kindOf(argument) == .GenericArgListExpr
@@ -40,6 +51,30 @@ func lowerShaderOf(body: *Body, argument, pushType: NodeId)->Operand
         return value
     }
 
+    if value.kind == .Code
+    {
+        let captured = body.codes[value.first]
+        if captured.binders != 0 or captured.condition != 0 or captured.isLoop
+        {
+            return body.reject(.SemaErrShaderNotNamed, argument)
+        }
+
+        // Resolve a macro argument in its caller's scope without taking the function's CPU address.
+        let site  = siteOf(body)
+        let views = body.views.count
+        openView(body, captured.site.resume, captured.site.view)
+        let view = body.view
+        enterSite(body, ref captured.site)
+        body.view = view
+        defer
+        {
+            enterSite(body, ref site)
+            body.views.resize(views)
+        }
+
+        return namedShaderCode(body, captured.node, given, given != Native.Invalid ? captured.node : 0)
+    }
+
     if value.kind == .Functions
     {
         let choices = functionsNamed(body, value.first)
@@ -47,11 +82,11 @@ func lowerShaderOf(body: *Body, argument, pushType: NodeId)->Operand
         {
             if not hasGiven and program.function(index).generic == 0
             {
-                return checkedShaderCode(body, index, pushType)
+                return checkedShaderCode(body, index, given, pushType)
             }
 
-            let given    = hasGiven ? tree.childList(argument, Slot.GenericArgListExpr.Arguments) : []
-            let function = specializeAlone(body, index, given, argument)
+            let arguments = hasGiven ? tree.childList(argument, Slot.GenericArgListExpr.Arguments) : []
+            let function = specializeAlone(body, index, arguments, argument)
             if function == NoValue
             {
                 return Operand.error()
@@ -62,7 +97,7 @@ func lowerShaderOf(body: *Body, argument, pushType: NodeId)->Operand
                 return body.reject(.SemaErrShaderRefused, argument, {"what", "a generic argument that is not a number, a boolean or a value of an enumeration"})
             }
 
-            return checkedShaderCode(body, function, pushType)
+            return checkedShaderCode(body, function, given, pushType)
         }
     }
 
@@ -70,17 +105,11 @@ func lowerShaderOf(body: *Body, argument, pushType: NodeId)->Operand
 }
 
 // Optional type checking happens before the signature is erased into a ShaderCode pointer.
-private func checkedShaderCode(body: *Body, index: u32, pushType: NodeId)->Operand
+private func checkedShaderCode(body: *Body, index: u32, given: TypeId, pushType: NodeId)->Operand
 {
     let program = body.program
     if pushType != 0
     {
-        let given = resolveType(body, pushType)
-        if given == Native.Invalid
-        {
-            return Operand.error()
-        }
-
         let expected = shaderPushType(program, index)
         if expected == Native.Invalid
         {

@@ -184,6 +184,11 @@ The GPU uploads the source once, reuses temporary buffers across branches and re
 images after one submission and wait. Auto uses the combined workload when a measured profile
 is supplied. If that device attempt fails, both branches restart from the original source on CPU.
 
+The processor overload of `Image.convertColorEncoding` converts straight GrayF16, GrayAlphaF16,
+RGBF16 and RGBAF16 between linear light and sRGB. GPU transfer preserves the native result for
+every binary16 encoding, including exceptional values and alpha. Auto and changes to the encoding
+label alone use the CPU.
+
 An explicit processor choice on `Image.convertIccToSrgb` and `Image.convertToDisplayColors`
 can apply a grayscale ICC profile to straight Gray8, GrayAlpha8, Gray16 and GrayAlpha16.
 The CPU prepares the native transfer table. The GPU applies the table to the grayscale samples

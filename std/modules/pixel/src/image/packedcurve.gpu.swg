@@ -1,0 +1,93 @@
+#global #[Swag.StrictSafety]
+
+using Core
+
+private struct PackedCurvePush
+{
+    source:                 Gpu.Canvas.ConstElements!{u32}
+    curve:                  Gpu.Canvas.ConstElements!{u32}
+    target:                 Gpu.Canvas.Elements!{u32}
+    samples, gridWidth:     u32
+    bits, channels, colors: u32
+}
+
+#[Swag.Shader.Compute(8, 8)]
+private func packedCurveShader(push: PackedCurvePush)
+{
+    let id = Swag.Shader.globalInvocationId()
+    if id.x >= push.gridWidth
+    {
+        return
+    }
+
+    let word  = id.y * push.gridWidth + id.x
+    let lanes = 32 / push.bits
+    let first = word * lanes
+    if first >= push.samples
+    {
+        return
+    }
+
+    let original = push.source[word]
+    let mask     = (1_u32 << push.bits) - 1
+    var packed: u32
+    for lane in lanes
+    {
+        let shift     = lane * push.bits
+        let sample    = (original >> shift) & mask
+        let pair      = push.curve[sample]
+        let converted = (first + lane) % push.channels < push.colors ? pair & mask : pair >> 16
+        packed |= converted << shift
+    }
+
+    push.target[word] = packed
+}
+
+// One word per input code. The low half is the color result, the high half
+// is the alpha result. The host checks format and counts before dispatch.
+internal impl Image
+{
+    mtd applyPackedCurveGpu(table: [..] const u32, device: Gpu.IDevice) fail
+        where lends me
+        where ends .pixels
+        where ends .workingBuffer
+        where waits
+    {
+        let bits     = .pixelFormat.bitDepth()
+        let channels = cast(u32, .pixelFormat.channels())
+        let pixels   = .byteCount / .bytesPerPixel
+        Swag.assert((bits == 8 or bits == 16) and table.count == 1_u64 << bits)
+        let curve = try createImageComputeBuffer(device, table.count * #sizeof(u32), Slice.asBytes(table))
+        defer releaseImageComputeBuffer(device, curve)
+
+        let source = .pixels.toSlice()
+        let whole  = source.count & ~3_u64
+        let input  = try createImageComputeBuffer(device, (source.count + 3) & ~3_u64, source[until whole])
+        defer releaseImageComputeBuffer(device, input)
+        if whole < source.count
+        {
+            var tail: [4] u8
+            Slice.copy(tail[until source.count - whole], source[whole to])
+            try device.writeBuffer(input.handle, whole, tail)
+        }
+
+        let words     = cast(u32, (source.count + 3) / 4)
+        let gridWidth = Math.min(words, 4096_u32)
+        let rows      = (words + gridWidth - 1) / gridWidth
+        let push      = PackedCurvePush{source: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
+                                        curve: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(curve.descriptor),
+                                        samples: cast(u32, pixels) * channels,
+                                        gridWidth: gridWidth, bits: bits, channels: channels, colors: .pixelFormat.isGrayscale() ? 1 : 3}
+        let bind = func|push|(target: Gpu.Canvas.Elements!{u32})->PackedCurvePush
+        {
+            var args = push
+            args.target = target
+            return args
+        }
+
+        var image = Image.create(.width, .height, .pixelFormat)
+        image.colorEncoding = .colorEncoding
+        try image.writePackedCompute(Swag.Shader.of!{PackedCurvePush, .Compute}(packedCurveShader), bind, gridWidth, rows, device)
+        .applyWorkingImage(ref image)
+    }
+}

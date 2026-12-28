@@ -2378,6 +2378,8 @@ internal impl Renderer
         // valid for the next frame unless it fails, which the next frame's planning reads.
         .recordedDraws         = .capturedDraws()
         .shadows.retainedViews = d.retainShadows ? d.shadowViews : 0
+        // The next frame can stage another pose array while these passes record.
+        let poseUpload = .deformation.frameArray().serial
 
         let passes      = unwrap d.passes
         let recorders   = ref passes.recorders
@@ -2388,7 +2390,7 @@ internal impl Renderer
         if not job.current().isValid()
         {
             try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks)
-            .finishView(world, tracing, keepsTemporal)
+            .finishView(world, tracing, keepsTemporal, poseUpload)
             return
         }
 
@@ -2397,10 +2399,10 @@ internal impl Renderer
         let pieces   = try .beginViewExecution(recorders.toSlice(), profiler)
         let jobs     = FrameJobs{graph: job.graph(), parent: job, executor: .deviceThread}
         let renderer = me
-        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, submission|(_) fail
+        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, poseUpload, submission|(_) fail
         {
             try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission)
-            renderer.finishView(world, tracing, keepsTemporal)
+            renderer.finishView(world, tracing, keepsTemporal, poseUpload)
         })
         let renderGraph = ref .graph
         for index in pieces

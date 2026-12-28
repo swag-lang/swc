@@ -462,7 +462,7 @@ internal impl Renderer
     }
 
     // Ends the frame of a view whose passes are submitted.
-    mtd finishView(world: *const RenderWorld, tracing: bool, keepsTemporal: bool)
+    mtd finishView(world: *const RenderWorld, tracing: bool, keepsTemporal: bool, poseUpload: u64)
     {
         if .gpuCulling.cutDeclared or .gpuCulling.instanceDeclared
         {
@@ -489,10 +489,10 @@ internal impl Renderer
         }
 
         .frameProfiler.endFrame(.device, .graph.submissions())
+        .previousPoseUpload = poseUpload
         if keepsTemporal
         {
             .temporal.finish(world)
-            .previousPoseUpload = .deformation.frameArray().serial
             .temporal.wind = .viewPreparation.frame.wind
             .temporal.meshWindRevision = world.meshWindRevision
         }

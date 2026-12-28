@@ -116,3 +116,13 @@ struct HeldItem
     items.reserve(items.capacity + 1)
     Swag.require(not last.holds(cast(u64, items.storage())) and items.count == 10000 and items[9999] == 9999)
 }
+
+// What a program asks for is its own, even when it starts from the imports that another one
+// lowered: that one, and the strings it passed, may be gone.
+#test
+{
+    var lowering = Lowering{}
+    lowering.startImports([], LoweringOptions{sourceRoot: "first/root"})
+    lowering.startOwn([], LoweringOptions{sourceRoot: "second/root"})
+    Swag.require(lowering.program.sourceRoot == "second/root")
+}

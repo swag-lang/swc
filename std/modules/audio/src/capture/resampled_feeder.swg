@@ -1,6 +1,7 @@
 //! Format: source-clock-corrected capture packet adapter.
 //! Supported: PCM16 or float source packets at 8-192 kHz into a 44.1/48 kHz queue.
 //! Role: This file resamples a device clock to the recording clock without retaining a stream.
+#global #[Swag.StrictSafety]
 
 #global public
 
@@ -20,6 +21,7 @@ struct CaptureResampledFeeder
 {
     private
     {
+        #[Swag.View]
         late queue:     *CaptureQueue
         feeder:         CapturePcmFeeder
         resampler:      Resampler
@@ -119,8 +121,7 @@ impl CaptureResampledFeeder
                 }
             }
 
-            .scratchOutput.clear()
-            try .resampler.addFrames(Swag.makeSlice(ref .scratchInput[0], count * .channels), ref .scratchOutput)
+            try .resample(count)
             try .emit()
             offset += count
         }
@@ -143,7 +144,6 @@ impl CaptureResampledFeeder
         while offset < frames
         {
             let count = Math.min(frames - offset, 1_024_u64)
-            .scratchOutput.clear()
             if .sourceChannels == .channels
             {
                 for index in count * .channels
@@ -151,8 +151,7 @@ impl CaptureResampledFeeder
                     .scratchInput[index] = .zeroNonFinite(samples[offset * .channels + index])
                 }
 
-                try .resampler.addFrames(Swag.makeSlice(ref .scratchInput[0], count * .channels),
-                                         ref .scratchOutput)
+                try .resample(count)
             }
             else
             {
@@ -176,8 +175,7 @@ impl CaptureResampledFeeder
                     }
                 }
 
-                try .resampler.addFrames(Swag.makeSlice(ref .scratchInput[0], count * .channels),
-                                         ref .scratchOutput)
+                try .resample(count)
             }
 
             try .emit()
@@ -204,8 +202,7 @@ impl CaptureResampledFeeder
                 .scratchInput[index] = 0
             }
 
-            .scratchOutput.clear()
-            try .resampler.addFrames(Swag.makeSlice(ref .scratchInput[0], count * .channels), ref .scratchOutput)
+            try .resample(count)
             try .emit()
             offset += count
         }
@@ -256,6 +253,17 @@ impl CaptureResampledFeeder
 
 private impl CaptureResampledFeeder
 {
+    // Converts the first 'count' frames of the input scratch.
+    //
+    // The output leaves its place for the call, so that it is apart from the input.
+    mtd resample(count: u64) fail
+    {
+        var output = #move .scratchOutput
+        output.clear()
+        try .resampler.addFrames(.scratchInput[until count * .channels], ref output)
+        .scratchOutput = #move output
+    }
+
     mtd const zeroNonFinite(sample: f32)->f32 => Math.isFinite(sample) ? sample : 0
 
     mtd beginPacket(firstTick: u64, sourceFrame: u64, discontinuity: bool) fail

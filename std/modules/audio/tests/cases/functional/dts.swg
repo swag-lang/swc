@@ -246,17 +246,19 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
 // Every basis vector exercises the mirrored output order and the transform's scale.
 #test
 {
-    const Stride = 2
+    const Stride       = 2
+    const PairedStride = 2 * Stride
     var bands:        [32 * Stride] f64
-    var pairedBands:  [32 * Stride] Math.Simd.F64x2
+    var pairedBands:  [32 * PairedStride] f64
     var transformed:  [32] f64
     var pairedOutput: [32] Math.Simd.F64x2
     for band in 32
     {
-        bands[band * Stride]       = 1.0
-        pairedBands[band * Stride] = cast(Math.Simd.F64x2, [1.0_f64, -2.0])
-        Dts.synthesisDct(cast([*] const f64, ref bands[0]), Stride, ref transformed)
-        Dts.synthesisDct(cast([*] const Math.Simd.F64x2, ref pairedBands[0]), Stride, ref pairedOutput)
+        bands[band * Stride]                 = 1.0
+        pairedBands[band * PairedStride]     = 1.0
+        pairedBands[band * PairedStride + 1] = -2.0
+        Dts.synthesisDct(bands, Stride, ref transformed)
+        Dts.synthesisDct(pairedBands, PairedStride, ref pairedOutput)
         for output in 32
         {
             let angle    = Math.ConstF64.Pi * (cast(f64, band) + 0.5) * (cast(f64, output) + 0.5) / 32.0
@@ -266,8 +268,9 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
             Swag.require(Math.abs(pairedOutput[output][1] + 2.0 * expected) < 1e-12)
         }
 
-        bands[band * Stride]       = 0.0
-        pairedBands[band * Stride] = Math.Simd.splat(0.0_f64)
+        bands[band * Stride]                 = 0.0
+        pairedBands[band * PairedStride]     = 0.0
+        pairedBands[band * PairedStride + 1] = 0.0
     }
 }
 
@@ -662,7 +665,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
             -13_000_000.0, 25_700_000.0, 2_100_000.0, -37_000_000.0,
             -36_000_000.0, 30_000_000.0, 21_000_000.0]
         var result: [Factor * SampleCount * Stride] s16
-        Dts.synthesisLfe!{Factor, Taps}(ref result[1], Stride, ref history[0], SampleCount)
+        Dts.synthesisLfe!{Factor, Taps}(result[1 to], Stride, history, SampleCount)
         for sample in SampleCount
         {
             for phase in Factor / 2

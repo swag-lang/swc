@@ -43,7 +43,7 @@ func latmElementaryFrame(bytes: [..] const u8)->ElementaryFrame fail
         headerSize: cast(u32, LoasHeaderBytes),
         sampleFrames: 1024}
     let end    = Math.min(bytes.count, result.byteSize)
-    var reader = BitReader.create(bytes.buffer + LoasHeaderBytes, end - LoasHeaderBytes)
+    var reader = BitReader.create(bytes[LoasHeaderBytes until end])
     if not reader.get1()
     {
         var config: LatmConfig
@@ -66,7 +66,7 @@ func latmElementaryConfig(bytes: [..] const u8)->Array!{u8} fail
         fail InvalidFormatError{"LATM element carries no configuration"}
     }
 
-    var reader = BitReader.create(bytes.buffer + LoasHeaderBytes, bytes.count - LoasHeaderBytes)
+    var reader = BitReader.create(bytes[LoasHeaderBytes until])
     discard reader.get1()
     var config: LatmConfig
     try config.parse(ref reader)

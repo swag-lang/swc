@@ -3,6 +3,7 @@
 //! Not supported: Other codecs, which are refused by name, Opus packets that code channels of a surround sound together, padded PCM samples, nonintegral rates, and writing.
 //! Role: Validates the chunks of the file, and exposes the PCM payload or builds the packet index.
 //
+#global #[Swag.StrictSafety]
 #global namespace Caf
 
 using Core, Core.Errors
@@ -78,7 +79,7 @@ private func readDescription(bytes: [..] const u8)->Description fail
 
     var result: Description
     result.sampleRate = cast(u32, rate)
-    Memory.copy(ref result.format, bytes.buffer + 8, 4)
+    Slice.copy(result.format, bytes[8 until 12])
     result.flags           = Math.readBigEndian!{u32}(bytes, 12)
     result.bytesPerPacket  = Math.readBigEndian!{u32}(bytes, 16)
     result.framesPerPacket = Math.readBigEndian!{u32}(bytes, 20)

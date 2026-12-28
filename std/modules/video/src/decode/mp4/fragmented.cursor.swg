@@ -90,7 +90,7 @@ impl FragmentedPacketCursor
 
                 try result.source.seek(box.data)
                 let tracks: IMovieTracks = ref result.layout
-                try tracks.parseMovie(ref result.source, box.end)
+                try tracks.parseMovie(ref result.layout.base, ref result.source, box.end)
                 if not result.layout.hasVideo or
                    not result.layout.track.isAvc or
                    result.layout.audioTracks.count > 4

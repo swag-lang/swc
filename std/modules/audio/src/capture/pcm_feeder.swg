@@ -1,6 +1,7 @@
 //! Format: native capture packet to timestamped PCM16 queue adapter.
 //! Supported: interleaved PCM16, float32, silence, discontinuity, and bounded packet splitting.
 //! Role: This file keeps OS packet conversion separate from device ownership.
+#global #[Swag.StrictSafety]
 
 #global public
 
@@ -18,6 +19,7 @@ struct CapturePcmFeeder
 {
     private
     {
+        #[Swag.View]
         late queue: *CaptureQueue
         scratch:    Array!{s16}
         channels:   u16

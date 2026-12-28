@@ -1033,6 +1033,21 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   fragment interpolation. Field renames and extra vertex outputs are allowed. The typed variant
   also checks push types. Native and JIT fixtures verify interface mismatches and source locations.
   The linked pair feeds pipeline descriptions and Canvas draws, including the named fullscreen draw.
+- Preserve the strict floating-point contract through helpers. Release compilation can contract a
+  permissive helper in `semantic/function.swg` before it is inlined into a `Shader.StrictFloat32`
+  entry. `ir/device.swg` applies `NoContraction` after inlining and cannot recover the rounded
+  product. A release fixture should compile strict and permissive entries that both call the same
+  helper containing `a * b + c`. Inspect the SPIR-V for separate operations and `NoContraction`
+  in the strict entry and preserve the permissible contraction in the other entry. Include nested
+  helpers and an explicit `Swag.fusedMulAdd`, which must remain a fused operation.
+- Before enabling transitive strict propagation, preserve the native oracle for existing shaders.
+  A prototype at `ed2d155159` validated its SPIR-V but changed results in ten Pixel placement
+  fixtures. Those cover gray convolution, float/packed/wide grayscale, wide histograms, 16-bit alpha
+  updates and conversion, pixel format conversion and two weighted image paths. Start with Gray8
+  `GaussianBlur3x3Light` at byte 50 of a 7 by 9 image and the RGBA8 full-strength premultiplied
+  grayscale sweep at byte 72. Move required rounding or fusion into explicit shared expressions.
+  Require the existing CPU and GPU parity fixtures to pass with their original expected values,
+  and verify shader cache compatibility before enabling the new optimizer path.
 - Next: extend known-stage checks to typed attachment formats and task and mesh interfaces, and
   preserve the last working pair through compatible and incompatible graphics reloads.
 - Describe stage, root parameter roles, field offsets, sizes, strides, formats, mutability,

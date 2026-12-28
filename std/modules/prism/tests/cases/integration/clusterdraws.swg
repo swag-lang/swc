@@ -1548,7 +1548,7 @@ func printClusterBin(name: string, frame: RasterizedClusters, bin: VisibilityRas
         Swag.require(stream.meshes.count == 1 and frame.feedbackDemand == stream.meshes[0].clusters.clusters.count)
         let clusters = stream.meshes[0].clusters.clusters.toSlice()
         var missing: Array!{u32}
-        for cluster, index in clusters where words[first + index] and not cluster.resident and not cluster.wanted and not cluster.request.isValid()
+        for cluster, index in clusters where words[first + index] and not cluster.resident and not cluster.isWanted(stream.plans) and not cluster.request.isValid()
         {
             missing.add(cast(u32, index))
         }

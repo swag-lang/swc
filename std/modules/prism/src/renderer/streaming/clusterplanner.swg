@@ -142,7 +142,7 @@ impl Renderer
                    mesh.pack and
                    not mesh.clustersFailed and
                    mesh.priority > 0 and
-                   cluster.wanted
+                   cluster.isWanted(streaming.plans)
                 {
                     .meshClusterUploads.clear()
                     .pumpMeshCluster(streaming, mesh, load, spent)

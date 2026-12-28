@@ -348,10 +348,8 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     pack.open(index, "waves.pack", ref source)
     meshes.hasClusters = true
     meshes.clusterRevision += 1
-    meshes.clusterDemand.add({0, root})
+    meshes.wantCluster(0, root, 1)
     let page = ref mesh.clusters.clusters[root]
-    page.wanted = true
-    page.priority = 1
     meshes.clusterBudget = page.poolBytes()
 
     var spent = 0_u64

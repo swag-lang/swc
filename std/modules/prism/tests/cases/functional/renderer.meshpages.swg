@@ -1381,16 +1381,18 @@ private impl Renderer
     for ref cluster, number in dag.clusters
     {
         cluster.slot     = NoLevel
-        cluster.planned  = true
         cluster.resident = number == 70
-        streaming.previousDemand.add({mesh: 0, cluster: cast(u32, number)})
+        if cluster.resident
+        {
+            streaming.trackCluster({mesh: 0, cluster: cast(u32, number)}, cluster)
+        }
     }
 
     renderer.keepPreviousClustersForTest(streaming)
     Swag.require(streaming.clusterDemand.count == 1 and streaming.clusterDemand[0].cluster == 70)
     for cluster, number in dag.clusters
     {
-        Swag.require(cluster.wanted == (number == 70) and cluster.planned == (number == 70))
+        Swag.require(cluster.isWanted(streaming.plans) == (number == 70) and (cluster.liveIndex != 0) == (number == 70))
     }
 }
 
@@ -1411,23 +1413,28 @@ private impl Renderer
     pages[ColdPages].resident = true
     pages[ColdPages + 1].request = streaming.loader.request({decode: func(_: *Streaming.DecodeContext) {}})
     pages[ColdPages + 2].uploadSequence = 1
+    for page in ColdPages until ColdPages + 3
+    {
+        streaming.trackCluster({0, page}, ref pages[page])
+    }
 
     for page in ColdPages + 3
     {
         streaming.addClusterDemand([MeshClusterDemand{0, page, 1}])
     }
 
-    pages[0].planned = true
     streaming.resetClusterDemand()
-    Swag.require(streaming.previousDemand.count == 3)
-    Swag.require(not pages[0].wanted and not pages[0].planned and pages[0].priority == 0)
+    Swag.require(streaming.liveClusters.count == 3)
+    Swag.require(not pages[0].isWanted(streaming.plans) and pages[0].liveIndex == 0)
+    streaming.wantCluster(0, 0, 0.5)
+    Swag.require(streaming.clusterDemand.count == 1 and pages[0].priority == 0.5)
 
     streaming.resetClusterDemand()
     renderer.keepPreviousClusters(streaming)
     Swag.require(streaming.clusterDemand.count == 3)
-    for load, index in streaming.clusterDemand
+    for load in streaming.clusterDemand
     {
-        Swag.require(load.cluster == ColdPages + index and pages[load.cluster].wanted)
+        Swag.require(load.cluster >= ColdPages and pages[load.cluster].isWanted(streaming.plans))
     }
 }
 
@@ -1451,28 +1458,42 @@ private impl Renderer
     for ref page, index in pages
     {
         page.request = streaming.loader.request({decode: func(_: *Streaming.DecodeContext) {}})
-        streaming.addClusterDemand([MeshClusterDemand{0, cast(u32, index), 1}])
+        streaming.trackCluster({0, cast(u32, index)}, page)
+        streaming.wantCluster(0, cast(u32, index), 1)
     }
 
     streaming.resetClusterDemand()
+    for index in Pages
+    {
+        streaming.wantCluster(0, index, 1)
+    }
+
     renderer.keepPreviousClusters(streaming)
-    Swag.require(streaming.retirementPending and streaming.nextRetiring == 32)
-    Swag.require(not pages[31].holdsResources() and pages[32].holdsResources())
+    Swag.require(not streaming.retirementPending and streaming.retiringCount == 0)
+
+    streaming.resetClusterDemand()
+    renderer.keepPreviousClusters(streaming)
+    Swag.require(streaming.retirementPending and streaming.retiringCount == Pages - 32)
+    Swag.require(not pages[Pages - 32].holdsResources() and pages[Pages - 33].holdsResources())
+
+    // An independent plan can drop one of the pages that the cursor has yet to visit.
+    renderer.dropMeshCluster(streaming, ref mesh.clusters, 100)
+    Swag.require(streaming.retiringCount == Pages - 33 and not pages[100].holdsResources())
 
     for _ in 24
     {
         streaming.resetClusterDemand()
-        streaming.addClusterDemand([MeshClusterDemand{0, Pages - 1, 1}])
+        streaming.wantCluster(0, 0, 1)
         renderer.keepPreviousClusters(streaming)
     }
 
     Swag.require(not streaming.retirementPending)
     for page, index in pages
     {
-        Swag.require(not page.queuedPrevious and page.holdsResources() == (index == Pages - 1))
+        Swag.require(page.holdsResources() == (index == 0) and (page.liveIndex != 0) == (index == 0))
     }
 
-    Swag.require(streaming.clusterDemand.count == 1 and streaming.clusterDemand[0].cluster == Pages - 1)
+    Swag.require(streaming.clusterDemand.count == 1 and streaming.clusterDemand[0].cluster == 0)
 }
 
 // A queued cluster follows new demand while a classic cut keeps its own priority on the same read.

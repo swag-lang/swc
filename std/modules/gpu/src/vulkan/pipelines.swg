@@ -651,6 +651,21 @@ impl VulkanDevice
         .vkd.vkUpdateDescriptorSets(.device, 1, ref write, 0, null)
     }
 
+    // Associates a CPU identity with a shader-visible table entry handed to a caller.
+    mtd takeDescriptor(kind: DescriptorKind)->Descriptor fail
+    {
+        let identity = try issueResourceId(0)
+        let index    = try .takeIndex(kind)
+        let owners   = ref .tableOwners[cast(u32, kind)]
+        if index >= owners.count
+        {
+            owners.resize(cast(u64, index) + 1)
+        }
+
+        owners[index] = identity
+        return {kind, index, identity}
+    }
+
     // Takes a free index of a table.
     mtd takeIndex(kind: DescriptorKind)->u32 fail
     {

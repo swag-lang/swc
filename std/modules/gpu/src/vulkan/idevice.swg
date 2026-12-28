@@ -536,11 +536,11 @@ impl IDevice for VulkanDevice
     mtd impl createTextureDescriptor(texture: TextureHandle)->Descriptor fail
     {
         let owned = try .texture(texture)
-        let index = try .takeIndex(.Texture)
+        let descriptor = try .takeDescriptor(.Texture)
 
         // Storage textures and streamed textures shared with other queues stay in GENERAL.
-        .writeTextureIn(index, owned.image.view, (owned.image.storage or owned.image.sharedRead) ? .VK_IMAGE_LAYOUT_GENERAL : .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-        return {.Texture, index}
+        .writeTextureIn(descriptor.index, owned.image.view, (owned.image.storage or owned.image.sharedRead) ? .VK_IMAGE_LAYOUT_GENERAL : .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+        return descriptor
     }
 
     mtd impl createTargetDescriptor(target: TargetHandle)->Descriptor fail
@@ -551,9 +551,9 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"a descriptor names a target that was not created sampled"}
         }
 
-        let index = try .takeIndex(.Texture)
-        .writeTexture(index, owned.colors[0].view)
-        return {.Texture, index}
+        let descriptor = try .takeDescriptor(.Texture)
+        .writeTexture(descriptor.index, owned.colors[0].view)
+        return descriptor
     }
 
     mtd impl createTargetColorDescriptor(target: TargetHandle, color: u32)->Descriptor fail
@@ -564,9 +564,9 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"a descriptor names a color image of a target that was not created sampled, or that it does not have"}
         }
 
-        let index = try .takeIndex(.Texture)
-        .writeTexture(index, owned.colors[color].view)
-        return {.Texture, index}
+        let descriptor = try .takeDescriptor(.Texture)
+        .writeTexture(descriptor.index, owned.colors[color].view)
+        return descriptor
     }
 
     mtd impl createTargetDepthDescriptor(target: TargetHandle)->Descriptor fail
@@ -577,9 +577,9 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"a descriptor names the depth image of a target that was not created with sampledDepth"}
         }
 
-        let index = try .takeIndex(.Texture)
-        .writeTextureIn(index, owned.depth.view, .VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL)
-        return {.Texture, index}
+        let descriptor = try .takeDescriptor(.Texture)
+        .writeTextureIn(descriptor.index, owned.depth.view, .VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL)
+        return descriptor
     }
 
     mtd impl createStorageTextureDescriptor(texture: TextureHandle, level: u32)->Descriptor fail
@@ -611,9 +611,9 @@ impl IDevice for VulkanDevice
             owned.storageViews[level] = try .createView(owned.image, viewType, level, 1, 0, owned.image.faces)
         }
 
-        let index = try .takeIndex(.StorageTexture)
-        .writeStorageImage(index, owned.storageViews[level])
-        return {.StorageTexture, index}
+        let descriptor = try .takeDescriptor(.StorageTexture)
+        .writeStorageImage(descriptor.index, owned.storageViews[level])
+        return descriptor
     }
 
     mtd impl createAccelerationStructureDescriptor(structure: AccelerationStructureHandle)->Descriptor fail
@@ -624,9 +624,9 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"rays trace top level acceleration structures only"}
         }
 
-        let index = try .takeIndex(.AccelerationStructure)
-        .writeStructure(index, owned.structure)
-        return {.AccelerationStructure, index}
+        let descriptor = try .takeDescriptor(.AccelerationStructure)
+        .writeStructure(descriptor.index, owned.structure)
+        return descriptor
     }
 
     mtd impl createAccelerationStructure(desc: AccelerationStructureDesc)->AccelerationStructureHandle fail
@@ -653,9 +653,9 @@ impl IDevice for VulkanDevice
         }
 
         let owned = try .sampler(sampler)
-        let index = try .takeIndex(.Sampler)
-        .writeSampler(index, owned)
-        return {.Sampler, index}
+        let descriptor = try .takeDescriptor(.Sampler)
+        .writeSampler(descriptor.index, owned)
+        return descriptor
     }
 
     mtd impl createBufferDescriptor(buffer: BufferHandle, offset, size: u64)->Descriptor fail
@@ -670,20 +670,27 @@ impl IDevice for VulkanDevice
                                                                           buffer.id, offset, alignment))}
         }
 
-        let index = try .takeIndex(.Buffer)
-        .writeBuffer(index, owned.buffer, offset, range)
-        return {.Buffer, index}
+        let descriptor = try .takeDescriptor(.Buffer)
+        .writeBuffer(descriptor.index, owned.buffer, offset, range)
+        return descriptor
     }
 
     mtd impl destroyDescriptor(descriptor: Descriptor)
     {
         let table = cast(u32, descriptor.kind)
-        if not descriptor.index or descriptor.index >= .tableNext[table]
+        if not descriptor.identity or table >= DescriptorTableCount
         {
             return
         }
 
-        // The index is reused only once no submitted work can read it.
+        let owners = ref .tableOwners[table]
+        if descriptor.index >= owners.count or owners[descriptor.index] != descriptor.identity
+        {
+            return
+        }
+
+        // Release CPU ownership immediately. The native entry remains readable until retirement.
+        owners[descriptor.index] = 0
         .discardLater(VulkanGarbage{tableKind: table + 1, tableIndex: descriptor.index})
     }
 

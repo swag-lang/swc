@@ -27,6 +27,8 @@ const DescriptorTableCount = 5_u32
 // Index zero of the texture, sampler and buffer tables holds a null entry that reads as zero, so
 // the zero descriptor names nothing and a shader that reads it reads defined values. Index zero of
 // the storage texture and acceleration structure tables is left empty: a shader must not read it.
+// Keep the descriptor returned by creation to release that allocation through
+// [[Gpu.IDevice.destroyDescriptor]]. The shader index can be reused by later allocations.
 struct Descriptor
 {
     public
@@ -34,6 +36,8 @@ struct Descriptor
         kind:  DescriptorKind     // Table of the entry.
         index: u32     // Index shaders read the entry by.
     }
+
+    internal identity: u64
 }
 
 impl Descriptor

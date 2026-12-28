@@ -2323,19 +2323,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   integrated hardware and the configured Vulkan allocation limit remains enforced.
 - Related: std.prism.streaming.166
 
-### std.prism.streaming.169 — Separate evictable detail from fixed scene storage
-
-- Tags: #test #investigate #memory #gpu #3d #streaming
-- Next: Load identical mesh and texture payloads eagerly, deferred and mixed. At equal
-  physical usage compare applyDeviceMemory, meshResidentBytes, uploadedTextureBytes,
-  imageStreaming.residentBytes and the public report. Repeat across scene replacement.
-- Evidence: The budget calculation adds back initial geometry with streamed levels while
-  the reported image total includes initial uploads outside the streamed image term.
-- Done when: Document every fixed and reclaimable category, verify each credit occurs once
-  and explain any budget difference for equivalent visible assets. Correct unintended
-  differences and test an all-fixed scene whose minimum exceeds the available share.
-- Related: std.prism.streaming.022, std.prism.streaming.166
-
 ### std.prism.streaming.170 — Bound aggregate host memory during concurrent asset preparation
 
 - Tags: #optim #memory #concurrency #3d #streaming

@@ -92,6 +92,12 @@ impl ClusterGrid
             box.add(vertex.position)
             largest  = Math.max(largest, Math.max(Math.abs(cast(f64, vertex.position.x)), Math.max(Math.abs(cast(f64, vertex.position.y)), Math.abs(cast(f64, vertex.position.z)))))
             texCoord = Math.max(texCoord, Math.max(Math.abs(cast(f64, vertex.texCoord.x)), Math.abs(cast(f64, vertex.texCoord.y))))
+        }
+
+        // Only the vertices of triangles reach a page: an unused one must not choose its format.
+        for index in view.indices
+        {
+            let vertex = view.vertices[index]
             result.normalLengths  = result.normalLengths or Math.abs(vertex.normal.lengthSquared() - 1) > UnitLengthTolerance
             result.tangentLengths = result.tangentLengths or Math.abs(vertex.tangent.xyz().lengthSquared() - 1) > UnitLengthTolerance
         }

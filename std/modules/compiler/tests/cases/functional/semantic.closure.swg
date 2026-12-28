@@ -8,14 +8,16 @@
             struct S { a: s32 = 3 }
             func byRef(a: s32)->s32
             {
-                let f = func|ref a|()->s32 { a += 1; return a }
+                let f = func|ref a|()->s32 { a += 1
+                    return a }
                 return f() * 10 + f()
             }
 
             func counter(n: s32)->func||()->s32
             {
                 var k = n
-                return func|var k|()->s32 { k += 1; return k }
+                return func|var k|()->s32 { k += 1
+                    return k }
             }
 
             #main
@@ -36,7 +38,8 @@
                 h()
                 let i = func|s.a|()->s32 => a
                 Swag.print(s.a, i(), "\\n")
-                let j = func|var s|()->s32 { s.a += 1; return s.a }
+                let j = func|var s|()->s32 { s.a += 1
+                    return s.a }
                 Swag.print(j(), j(), s.a, "\\n")
                 let p = 3.5
                 let q = "ab"
@@ -169,7 +172,8 @@
                 }
 
                 mtd reader()->func||()->s32 => func|me|() => me.base
-                mtd next()->s32 { base += 1; return base }
+                mtd next()->s32 { base += 1
+                    return base }
             }
 
             func go(f: func||(s32)->s32 fail)->s32 fail => try f(3)
@@ -186,7 +190,8 @@
             {
                 let a = 7
                 Swag.print(expect go(func(x) => x))
-                Swag.print(catch go(func|a|(x) fail { if a == 7 { fail "x" }; return x }) orelse 8, "\\n")
+                Swag.print(catch go(func|a|(x) fail { if a == 7 { fail "x" }
+                    return x }) orelse 8, "\\n")
                 let f = func|a|(n: s32, b = 4)->s32 => n * b + a
                 Swag.print(f(2), " ", f(2, 3), " ", f(b: 1, n: 9), "\\n")
                 let g: func||(s32...)->u64 = func(x) => x.count
@@ -261,27 +266,32 @@
         var small: Small
         var large: Large
         #[Swag.NoInline]
-        func change(x: s32) { small.a += x; large.a += x }
+        func change(x: s32) { small.a += x
+            large.a += x }
         #[Swag.NoInline]
-        func readSmall(x: Small)->s32 { change(1); return x.a }
+        func readSmall(x: Small)->s32 { change(1)
+            return x.a }
         #[Swag.NoInline]
         func readLarge(x: Large)->s32 => x.a + x.b + x.c
         #[Swag.Inline]
         func small1(x: Small)->s32 => readSmall(x)
         #[Swag.Inline]
-        func small2(x: Small)->s32 { change(1); return x.a }
+        func small2(x: Small)->s32 { change(1)
+            return x.a }
         #[Swag.Inline]
         func large1(x: Large)->s32 => readLarge(x) + readLarge(x)
         #[Swag.Inline]
         func once(f: func||()->s32)->s32 => f()
         #[Swag.Inline]
-        func twice(f: func||()->s32)->s32 { discard f(); return f() }
+        func twice(f: func||()->s32)->s32 { discard f()
+            return f() }
 
         #main
         {
         var k = 1
         k += 1
-        let f = func|var k|()->s32 { k += 1; return k }
+        let f = func|var k|()->s32 { k += 1
+            return k }
         Swag.print(once(f), " ", once(f), " ", twice(f), " ", twice(f), " ")
         small.a = 10
         large = {1, 2, 3}

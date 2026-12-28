@@ -21,7 +21,8 @@ const Provider = """
     #[Swag.CallingConvention(.C)]
     {
     func lengthOf(index: s32)->s32 => cast(s32, Names[index].count)
-    func addTo(value: s32)->s32 { total += abs(value); return total }
+    func addTo(value: s32)->s32 { total += abs(value)
+        return total }
     func lowOf(value: f64)->s32 => cast(s32, floor(value))
     }
 
@@ -121,7 +122,8 @@ const Consumer = """
         var total = 5
         var table: [4] s32
 
-        #init { total = 40; table[2] = 2 }
+        #init { total = 40
+            table[2] = 2 }
         #drop { Swag.print("dropped\\n") }
 
         #[Swag.CallingConvention(.C)]
@@ -157,9 +159,12 @@ const Consumer = """
         func getone()
         #[Swag.Foreign("b", link: "two.a", callconv: .C)]
         func gettwo()
-        #main { getone(); gettwo(); Swag.print(" main ") }
+        #main { getone()
+            gettwo()
+            Swag.print(" main ") }
         #[Swag.CallingConvention(.C)]
-        public func use() { getone(); gettwo() }
+        public func use() { getone()
+            gettwo() }
 
         """)
     work.require("build -f both.swg -od out -s", "exit 0\n")

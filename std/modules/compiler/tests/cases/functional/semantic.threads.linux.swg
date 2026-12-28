@@ -13,9 +13,9 @@ private const ThreadText = #raw """
 
     #[Swag.Foreign("libc.so.6", callconv: .C)]
     {
-    func pthread_create(thread: *u64, attributes: maybe *void, start: Start, value: *void)->s32;
-    func pthread_join(thread: u64, result: maybe *void)->s32;
-    func qsort(base: *void, count, size: u64, order: Order);
+    func pthread_create(thread: *u64, attributes: maybe *void, start: Start, value: *void)->s32
+    func pthread_join(thread: u64, result: maybe *void)->s32
+    func qsort(base: *void, count, size: u64, order: Order)
     }
 
     """
@@ -32,7 +32,8 @@ private const ThreadText = #raw """
         tls var point: Point
         tls var wide:  #simd [8] s32
 
-        func read()->u64 { counter += 1; return counter }
+        func read()->u64 { counter += 1
+            return counter }
         const Early = #run read()
 
         #main
@@ -131,7 +132,8 @@ private const ThreadText = #raw """
             impl Owned { mtd opDrop() { .value = 0 } }
             struct Held { tls value: u32 }
             tls var owned: [2] Owned
-            func f() { tls var value: u32; discard value }
+            func f() { tls var value: u32
+                discard value }
             #main { }
             """
     let expected =

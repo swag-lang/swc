@@ -364,7 +364,10 @@
     const Source = """
         func bar(x: bool)
         {
-            if(x) { return; }
+            if(x)
+            {
+                return
+            }
         }
 
         """
@@ -372,7 +375,10 @@
     const Expected = """
         func bar(x: bool)
         {
-            if (x) { return; }
+            if (x)
+            {
+                return
+            }
         }
 
         """
@@ -457,7 +463,10 @@
     const Source = """
         func bar(x: bool)
         {
-            if (x) { return; }
+            if (x)
+            {
+                return
+            }
         }
 
         """
@@ -465,7 +474,10 @@
     const Expected = """
         func bar(x: bool)
         {
-            if(x) { return; }
+            if(x)
+            {
+                return
+            }
         }
 
         """

@@ -81,8 +81,8 @@ private func countOf(text: *const String, part: string)->u32
 #test
 {
     const Bodies: [?] const string = [
-        "#main { handle(); fault(); Swag.print(\"after\") }",
-        "#main { handle(); Swag.print(strlen(Nowhere), \"after\") }",
+        "#main { handle()\n    fault()\n    Swag.print(\"after\") }",
+        "#main { handle()\n    Swag.print(strlen(Nowhere), \"after\") }",
         """
 
             #main
@@ -134,10 +134,10 @@ private func countOf(text: *const String, part: string)->u32
 #test
 {
     var work: DriverWorkspace
-    let tests = outputOf(ref work, "#test { handle(); fault() }\n#test { Swag.print(\"next\") }\n#test { handle(); fault() }\n", "test", "jit", "devmode")
+    let tests = outputOf(ref work, "#test { handle()\n    fault() }\n#test { Swag.print(\"next\") }\n#test { handle()\n    fault() }\n", "test", "jit", "devmode")
     Swag.require(countOf(ref tests, "panic: in the handler") == 2, tests.toString())
     Swag.require(countOf(ref tests, "event=pass") == 1 and countOf(ref tests, "event=fail") == 2, tests.toString())
-    let run = outputOf(ref work, "#run { handle(); fault() }\n#main {}\n", "run", "jit", "devmode")
+    let run = outputOf(ref work, "#run { handle()\n    fault() }\n#main {}\n", "run", "jit", "devmode")
     Swag.require(countOf(ref run, "panic: in the handler") == 1, run.toString())
 }
 

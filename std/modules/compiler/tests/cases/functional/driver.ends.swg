@@ -8,7 +8,9 @@ const Alpha = """
     struct Noisy { public id: s32 }
     impl Noisy { mtd opDrop() { Swag.print("drop ", .id, " ") } }
     var First = Noisy{1}
-    func touch() { First.id += 10; Second.id += 10; Third.id += 10 }
+    func touch() { First.id += 10
+        Second.id += 10
+        Third.id += 10 }
     #init { Swag.print("+a1 ") }
     #drop { Swag.print("-a1 ") }
 
@@ -41,14 +43,16 @@ const Beta = """
     var Two: [2] Noisy = [{6}, {7}]
     #init { Swag.print("+b ") }
     #drop { Swag.print("-b ") }
-    #main { touch(); One.id = 4; Swag.print("main ") }
+    #main { touch()
+        One.id = 4
+        Swag.print("main ") }
 
     """
 
 private func makeWorkspace()->DriverWorkspace
 {
     var work: #returntype
-    work.add("w/modules/alpha/module.swg", "#run { let cfg = unwrap Swag.compiler().getBuildCfg(); cfg.moduleNamespace = \"Alpha\" }\n")
+    work.add("w/modules/alpha/module.swg", "#run { let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.moduleNamespace = \"Alpha\" }\n")
     work.add("w/modules/alpha/src/a.swg", Alpha)
     work.add("w/modules/alpha/src/b.swg", AlphaChosen)
     work.add("w/modules/alpha/src/c.swg", AlphaLast)
@@ -75,7 +79,7 @@ private func makeWorkspace()->DriverWorkspace
 #test
 {
     var work = makeWorkspace()
-    work.add("w/modules/beta/tests/a.swg", "using Alpha\n#test { touch(); Swag.print(\"test \") }\n")
+    work.add("w/modules/beta/tests/a.swg", "using Alpha\n#test { touch()\n    Swag.print(\"test \") }\n")
     for engine in ["jit", "native"]
     {
         let actual = work.run(Format.toString("test --module w/modules/beta -e % -od out", engine))
@@ -107,24 +111,24 @@ private func requireRuns(source, expected: string, loc = #callerlocation)
 // A variable that was moved holds its default value, and one that got another value ends with that one.
 #test
 {
-    requireRuns("var a = M{1}\n#main { let b = #move a; Swag.print(b.x, \" \") }", "1 drop 1 drop 0 ")
-    requireRuns("var a = M{1}\n#main { a = M{2}; Swag.print(\"main \") }", "drop 1 main drop 2 ")
-    requireRuns("var a, b = M{1}\n#main { b.x = 2; Swag.print(\"main \") }", "main drop 2 drop 1 ")
+    requireRuns("var a = M{1}\n#main { let b = #move a\n    Swag.print(b.x, \" \") }", "1 drop 1 drop 0 ")
+    requireRuns("var a = M{1}\n#main { a = M{2}\n    Swag.print(\"main \") }", "drop 1 main drop 2 ")
+    requireRuns("var a, b = M{1}\n#main { b.x = 2\n    Swag.print(\"main \") }", "main drop 2 drop 1 ")
 }
 
 // The variable of a function ends with the program, whether the function ran or not, and once for each of its copies.
 #test
 {
-    requireRuns("func f() { global g = M{5}; g.x += 1 }\n#main { f(); f(); Swag.print(\"main \") }", "main drop 7 ")
-    requireRuns("func f() { global g = M{5}; g.x += 1 }\n#main { Swag.print(\"main \") }", "main drop 5 ")
-    requireRuns("func f!{T}(v: T) { global g = M{5}; g.x += cast(s32, v) }\n#main { f(1_s32); f(2_u8); f(3_s32); Swag.print(\"main \") }", "main drop 7 drop 9 ")
+    requireRuns("func f() { global g = M{5}\n    g.x += 1 }\n#main { f()\n    f()\n    Swag.print(\"main \") }", "main drop 7 ")
+    requireRuns("func f() { global g = M{5}\n    g.x += 1 }\n#main { Swag.print(\"main \") }", "main drop 5 ")
+    requireRuns("func f!{T}(v: T) { global g = M{5}\n    g.x += cast(s32, v) }\n#main { f(1_s32)\n    f(2_u8)\n    f(3_s32)\n    Swag.print(\"main \") }", "main drop 7 drop 9 ")
 }
 
 // The same `global` keeps one value wherever its statement is written.
 #test
 {
-    requireRuns("#[Swag.Inline] func f() { global g = M{5}; g.x += 1 }\n#[Swag.Safety(.All, false)] func h() { f() }\n#main { f(); h(); f(); Swag.print(\"main \") }", "main drop 8 ")
-    requireRuns("func f(isEarly: bool) { defer { global g = M{5}; g.x += 1 }; if isEarly { return; } ; Swag.print(\"end \") }\n#main { f(true); f(false); f(true) }", "end drop 8 ")
+    requireRuns("#[Swag.Inline] func f() { global g = M{5}\n    g.x += 1 }\n#[Swag.Safety(.All, false)] func h() { f() }\n#main { f()\n    h()\n    f()\n    Swag.print(\"main \") }", "main drop 8 ")
+    requireRuns("func f(isEarly: bool) { defer { global g = M{5}\n    g.x += 1 }\n    if isEarly\n{\n    return\n}\n    Swag.print(\"end \") }\n#main { f(true)\n    f(false)\n    f(true) }", "end drop 8 ")
 }
 
 // A constant is no variable: nothing ends it.

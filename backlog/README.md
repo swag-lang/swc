@@ -99,6 +99,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [std.prism.import.md](std.prism.import.md) | Prism scene import and format conformance |
 | [std.prism.materials.md](std.prism.materials.md) | Prism materials and transparency |
 | [std.prism.md](std.prism.md) | Prism renderer, devices, scene, import, and backlog index |
+| [std.prism.particles.md](std.prism.particles.md) | Prism particle simulation and rendering |
 | [std.prism.postprocess.md](std.prism.postprocess.md) | Prism post-processing and display |
 | [std.prism.shaders.md](std.prism.shaders.md) | Prism shaders |
 | [std.prism.shadows.md](std.prism.shadows.md) | Prism shadows and light shapes |

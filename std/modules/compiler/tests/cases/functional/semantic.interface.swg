@@ -282,7 +282,10 @@
             mtd b(list: s32)->bool => true }
             struct S {}
             impl I for S {}
-            #main { var s: S; let i: I = ref s; i.a(1, 2); Swag.print(i.b(2)) }
+            #main { var s: S
+                let i: I = ref s
+                i.a(1, 2)
+                Swag.print(i.b(2)) }
             """
     expectOutput(source, "true")
 }

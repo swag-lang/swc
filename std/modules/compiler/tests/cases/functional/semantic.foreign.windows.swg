@@ -87,7 +87,10 @@ func address(value: *const void)->String => Format.toString("%_u64", cast(u64, v
                 func area(k: s32, p: Two, t: string)->Two => {k, p.y + cast(s32, t.count)}
                 func large(x: Big)->Big => x
             }
-            #main { var a = ref area; var b = ref large; discard a; discard b }
+            #main { var a = ref area
+                var b = ref large
+                discard a
+                discard b }
             """
     let file = SourceFile.fromText("test.swg", source)
     var unit: SyntaxUnit

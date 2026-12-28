@@ -33,7 +33,9 @@ private func manyFunctions(count: u32)->String
             {
             var a = [v, v + 1, v + 2, v + 3]
             var view: maybe *s32
-            scope { var local = v; view = ref local; a[0] += deref view }
+            scope { var local = v
+                view = ref local
+                a[0] += deref view }
             for i in 4 { a[i] += deref work%(ref a[i], v - 1) }
             let steps: [2] func(*s32, s32)->*s32 = [ref work%, ref work%]
             deref p += a[0] + a[1] * a[2] - a[3]
@@ -42,7 +44,9 @@ private func manyFunctions(count: u32)->String
             #[Swag.NoInline]
             func same%(p: *s32)->*s32 => same%(p)
             const Steps%: [1] func(*s32)->*s32 = [ref same%]
-            func later%(v: s32)->*s32 { var own = v; let steps: [..] const func(*s32)->*s32 = Steps%; return steps[0](ref own) }
+            func later%(v: s32)->*s32 { var own = v
+                let steps: [..] const func(*s32)->*s32 = Steps%
+                return steps[0](ref own) }
 
             """,
                                     i,
@@ -58,8 +62,8 @@ private func manyFunctions(count: u32)->String
                                     i))
         if i % 40 == 0
         {
-            text.append(Format.toString("func wrong%(v: s32)->*s32 { var own = v; return same%(ref own) }\n", i, i / 2))
-            text.append(Format.toString("func twice%(p: *s32) { leave(p); discard work%(p, 1); leave(p) }\n", i, i / 4))
+            text.append(Format.toString("func wrong%(v: s32)->*s32 { var own = v\n    return same%(ref own) }\n", i, i / 2))
+            text.append(Format.toString("func twice%(p: *s32) { leave(p)\n    discard work%(p, 1)\n    leave(p) }\n", i, i / 4))
         }
     }
 

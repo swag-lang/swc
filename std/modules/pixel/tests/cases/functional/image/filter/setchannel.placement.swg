@@ -42,6 +42,7 @@ using Core
     let device = expect Gpu.CpuDevice.open({checkShaders: true})
     defer Gpu.CpuDevice.close(device)
     expect verifyFloatChannelWrites(device)
+    expect verifyAssociatedAlphaWrites(device)
 
     var codes = Image.create(17, 965, .RGBAF16)
     let bytes = codes.pixels.toSlice()

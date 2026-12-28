@@ -89,12 +89,9 @@ private func packedCurveShader(push: PackedCurvePush)
             // The supported two- and four-byte pixels never cross a storage word.
             let alphaLane = lane + push.channels - 1 - channel
             let alpha = (original >> (alphaLane * 8)) & 255
-            var converted = sample
-            if isColor
-            {
-                let offset = push.perChannel != 0 ? channel * 65536 : 0
-                converted = push.curve[offset + alpha * 256 + sample]
-            }
+            let offset = isColor and push.perChannel != 0 ? channel * 65536 : 0
+            let pair = push.curve[offset + alpha * 256 + sample]
+            let converted = isColor ? pair & 255 : pair >> 16
             packed |= converted << shift
         }
         else
@@ -112,8 +109,8 @@ private func packedCurveShader(push: PackedCurvePush)
 // One word per input code. The low half is the color result, the high half
 // is the alpha result. One curve is shared by all colors, or the curves
 // follow the packed color order. The first curve carries the alpha result.
-// An associated byte curve uses stored alpha and color to replace only color bytes.
-// Separate curves, when present, are in packed channel order.
+// An associated byte curve uses stored alpha and color. The alpha result must depend
+// only on the input alpha. Separate curves are in packed channel order.
 internal impl Image
 {
     mtd applyPackedCurveGpu(table: [..] const u32, device: Gpu.IDevice) fail

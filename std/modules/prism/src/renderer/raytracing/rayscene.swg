@@ -455,9 +455,14 @@ struct RayScene
     instanceOrder:      Array!{u32}     // Dense instance index of each record in leaf order.
     orderedLocations:   Array!{u32}     // Leaf-order location of each dense instance.
     instanceRevision:   u64     // Changes when the instance records or their leaf order may have changed.
-    placementHash:      u64     // Hash of the geometry, material and instance records used by the probes.
-    placementHashGeometry: u64
-    placementHashKnown: bool
+    placementHash:           u64     // Hash of the geometry, material and instance records used by the probes.
+    placementHashGeometry:   u64
+    placementHashKnown:      bool
+    placementRowsHash:       u64
+    placementBlockHashes:    Array!{u64}
+    placementDirtyBlocks:    Array!{u32}
+    placementMaterialsHash:  u64
+    placementMaterialsKnown: bool
     ordered:            Array!{TracedInstance}     // `instances` in the order of the leaves of `tlasNodes`.
     lights:             Array!{EmissiveTriangle}
     lightWeights:       Array!{f32}
@@ -631,7 +636,8 @@ impl RayScene
         .instanceBoxes.clear()
         .instances.clear()
         .orderedLocations.clear()
-        .placementHashKnown = false
+        .dropPlacementBlocks()
+        .placementMaterialsKnown = false
         .ordered.clear()
         .instanceArray.release(device)
         .irradianceIndices = {}
@@ -957,22 +963,99 @@ impl RayScene
 
 internal impl RayScene
 {
-    // All probe views share these tables. Reuse their hash until one of its inputs changes.
+    private const PlacementBlockRows = 128_u64
+
+    // All probe views share these tables. Recompute only the instance blocks touched by sparse
+    // placement edits. Seeding each block's digest with its index keeps the combined hash
+    // sensitive to block order.
     mtd probePlacementHash()->u64
     {
         if not .placementHashKnown or .placementHashGeometry != .revision
         {
-            let geometry = Swag.makeSlice(cast([*] const u8, ref .revision), #sizeof(u64))
-            let instances = .instances.toSlice()
-            let materials = .materials.toSlice()
-            let instanceBytes = Swag.makeSlice(cast([*] const u8, instances.buffer), instances.count * #sizeof(TracedInstance))
-            let materialBytes = Swag.makeSlice(cast([*] const u8, materials.buffer), materials.count * #sizeof(TracedMaterial))
-            .placementHash = Hash.xxHash64(instanceBytes, Hash.xxHash64(materialBytes, Hash.xxHash64(geometry)))
+            if not .placementMaterialsKnown
+            {
+                let materials = .materials.toSlice()
+                let bytes = Swag.makeSlice(cast([*] const u8, materials.buffer), materials.count * #sizeof(TracedMaterial))
+                .placementMaterialsHash = Hash.xxHash64(bytes)
+                .placementMaterialsKnown = true
+            }
+
+            .refreshPlacementBlocks()
+            let signature = [.revision, .instances.count, .placementRowsHash, .placementMaterialsHash]
+            .placementHash = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref signature), #sizeof(signature)))
             .placementHashGeometry = .revision
             .placementHashKnown = true
         }
 
         return .placementHash
+    }
+
+    private mtd const hashPlacementBlock(block: u64)->u64
+    {
+        let start = block * PlacementBlockRows
+        let instances = .instances.toSlice()
+        let count = Math.min(instances.count - start, PlacementBlockRows)
+        let bytes = Swag.makeSlice(cast([*] const u8, instances.buffer + start), count * #sizeof(TracedInstance))
+        return Hash.xxHash64(bytes, block)
+    }
+
+    private mtd refreshPlacementBlocks()
+        where ends .placementBlockHashes
+    {
+        if .placementBlockHashes.isEmpty()
+        {
+            let count = (.instances.count + PlacementBlockRows - 1) / PlacementBlockRows
+            .placementBlockHashes.resize(count)
+            .placementRowsHash = 0
+            for block in count
+            {
+                let digest = .hashPlacementBlock(block)
+                .placementBlockHashes[block] = digest
+                .placementRowsHash ^= digest
+            }
+        }
+        else
+        {
+            for block in .placementDirtyBlocks
+            {
+                let digest = .hashPlacementBlock(block)
+                .placementRowsHash ^= .placementBlockHashes[block] ^ digest
+                .placementBlockHashes[block] = digest
+            }
+        }
+
+        .placementDirtyBlocks.clear()
+    }
+
+    private mtd dropPlacementBlocks()
+    {
+        .placementBlockHashes.clear()
+        .placementDirtyBlocks.clear()
+        .placementHashKnown = false
+    }
+
+    private mtd markPlacementBlock(row: u64)
+        where ends .placementDirtyBlocks
+    {
+        if .placementBlockHashes.isEmpty()
+        {
+            return
+        }
+
+        let block = cast(u32, row / PlacementBlockRows)
+        if not .placementDirtyBlocks.isEmpty() and .placementDirtyBlocks.back() == block
+        {
+            return
+        }
+
+        if .placementDirtyBlocks.count < .placementBlockHashes.count
+        {
+            .placementDirtyBlocks.add(block)
+        }
+        else
+        {
+            .dropPlacementBlocks()
+        }
     }
 
     private const MinRefitPlacements = 64_u64
@@ -1244,6 +1327,7 @@ internal impl RayScene
                 if not Memory.bytesEqual(ref .instances[index], ref instance)
                 {
                     .instances[index] = instance
+                    .markPlacementBlock(index)
                     let location = .orderedLocations[index]
                     .ordered[location] = instance
                     .instanceDirty.mark(location)
@@ -1499,7 +1583,10 @@ internal impl RayScene
         if changed or rebuild or irradianceChanged
         {
             .instanceRevision += 1
-            .placementHashKnown = false
+            if changed or rebuild
+            {
+                .dropPlacementBlocks()
+            }
         }
 
         reassigned = reassigned or emitters != .lightKeys.count
@@ -1658,6 +1745,7 @@ internal impl RayScene
         .complexProbeMaterials -= cast(u32, needsFullProbe(current))
         .complexProbeMaterials += cast(u32, needsFullProbe(ref material))
         deref current = material
+        .placementMaterialsKnown = false
         .placementHashKnown = false
         .materialsDirty.mark(index)
     }
@@ -1716,6 +1804,7 @@ internal impl RayScene
 
         .complexProbeMaterials -= cast(u32, neededFullProbe)
         .complexProbeMaterials += cast(u32, needsFullProbe(material))
+        .placementMaterialsKnown = false
         .placementHashKnown = false
         .materialsDirty.mark(index)
     }
@@ -2361,6 +2450,7 @@ private impl RayScene
         .metallicBlendMaterials += cast(u32, isMetallicBlend(ref traced))
         .complexProbeMaterials += cast(u32, needsFullProbe(ref traced))
         .materials.add(traced)
+        .placementMaterialsKnown = false
         .placementHashKnown = false
     }
 

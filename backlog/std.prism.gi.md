@@ -2020,8 +2020,13 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   instance records are unchanged. Probe views share the result, and a geometry publish,
   placement rebuild, material edit, texture replacement or scene reload invalidates it.
   In a Release microbenchmark of four views over 1,000,000 instances and 31,250 materials,
-  the unchanged hash work fell from 44.8 ms median and 47.4 ms p95 to below 1 µs. A change still
-  computes the same full hash once.
+  the unchanged hash work fell from 44.8 ms median and 47.4 ms p95 to below 1 µs.
+- Progress: Indexed blocks of 128 instance records let a sparse placement edit update only the
+  affected parts of the probe hash. Geometry and material changes still update the signature, and
+  a full placement build refreshes the instance blocks. In three paired Release runs with one
+  moving instance out of 1,000,000, placement preparation and the hash fell from 10.2 ms median
+  and 12.1 ms p95 to 2.2 µs and 2.5 µs. The first hash took 10.5 ms, up from 10.0 ms, and the block
+  hashes use about 61 KiB of CPU memory.
 - Next: remove deforming instances and texture indices from the hash, except the base color and
   opacity maps of masked and blended materials: these decide which triangles the fixed rays hit.
 - Next: keep one stamp for geometry uploads and pass moved instances as a few boxes, old and new

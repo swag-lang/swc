@@ -1168,6 +1168,18 @@ The 32 mounts took 16.8 ms in one run after opening their indexes. The first roo
 on revisit. Resident geometry peaked at 105,792 bytes and fell to zero on `clear`. All 32
 catalogues stayed mounted until renderer teardown.
 
+A second run used the same 32 packs for both immediate mounts and mounts interleaved in pairs.
+Each interleaved region registered 32 primitives before the other region advanced. The lower
+bound includes the mesh mapping needed when the region's IDs are noncontiguous.
+
+| Mount order | Counted catalogue bytes | Mesh mapping bytes | Peak resident geometry bytes |
+| --- | ---: | ---: | ---: |
+| Contiguous | 10,868,352 | 0 | 105,792 |
+| Interleaved | 10,912,000 | 43,648 | 105,792 |
+
+Both routes drew the first root again on revisit. Clearing released all resident geometry
+and retained the catalogue. The noncontiguous mapping added one four-byte index per tile.
+
 ## Paint at forced terrain levels
 
 The native Release cook used a flat height field and a two-layer paint weight

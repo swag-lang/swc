@@ -519,10 +519,10 @@ private impl Renderer
             }
         }
 
-        if planner and not planner.demandViews.isEmpty()
+        if let streaming = images where planner and not planner.demandViews.isEmpty()
         {
             planner.captureCameraDemand()
-            .applyViewImageDemand(images, planner)
+            .applyViewImageDemand(streaming, planner)
         }
     }
 

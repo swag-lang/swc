@@ -8,6 +8,7 @@ enum Operation
     Exclusive
     Compact
     Sort
+    Histogram
 }
 
 func parsePlacement(text: string)->Swag.ComputePlacement fail
@@ -29,7 +30,8 @@ func parseOperation(text: string)->Operation fail
     case "exclusive": return .Exclusive
     case "compact":   return .Compact
     case "sort":      return .Sort
-    default:          fail Errors.BadParameterError{"Use inclusive, exclusive, compact or sort"}
+    case "histogram": return .Histogram
+    default:          fail Errors.BadParameterError{"Use inclusive, exclusive, compact, sort or histogram"}
     }
 }
 
@@ -48,14 +50,26 @@ func sortKey(index: u32)->u32
         fail Errors.BadParameterError{"Use 1 to 1048576 elements for this benchmark"}
     }
 
+    const HistogramBins = 257_u32
+    let histogram = operation == .Histogram
+    var expectedBins: [HistogramBins] u32
     var source, output: Array!{u32}
     source.resize(count)
-    output.resize(count)
+    output.resize(histogram ? HistogramBins : count)
     var expectedTotal: u32
     for ref value, index in source
     {
-        deref value = 1 + cast(u32, index % 7)
-        expectedTotal += deref value
+        if histogram
+        {
+            let bin = index % 8 <= 5 ? 2_u32 : 1 + cast(u32, index % (HistogramBins - 1))
+            deref value = bin
+            expectedBins[bin] += 1
+        }
+        else
+        {
+            deref value = 1 + cast(u32, index % 7)
+            expectedTotal += deref value
+        }
     }
 
     var mask: Array!{u32}
@@ -95,9 +109,10 @@ func sortKey(index: u32)->u32
         let started = Time.monotonicTicks()
         switch operation
         {
-        case .Sort:    try Slice.stableSortByKey(source.toSlice(), output.toSlice(), placement, ref report)
-        case .Compact: total = try Slice.compact(source.toSlice(), mask.toSlice(), output.toSlice(), placement, ref report)
-        default:       total = try Slice.prefixSum(source.toSlice(), output.toSlice(), mode, placement, ref report)
+        case .Sort:      try Slice.stableSortByKey(source.toSlice(), output.toSlice(), placement, ref report)
+        case .Histogram: try Slice.histogram(source.toSlice(), output.toSlice(), placement, ref report)
+        case .Compact:   total = try Slice.compact(source.toSlice(), mask.toSlice(), output.toSlice(), placement, ref report)
+        default:         total = try Slice.prefixSum(source.toSlice(), output.toSlice(), mode, placement, ref report)
         }
         let elapsed = Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks() - started)
         if sample == 0
@@ -122,6 +137,10 @@ func sortKey(index: u32)->u32
                     Swag.require(previous < key or (previous == key and output[index - 1] < original))
                 }
             }
+        }
+        else if histogram
+        {
+            Swag.require(Slice.equals(output.toSlice(), expectedBins))
         }
         else if compact
         {

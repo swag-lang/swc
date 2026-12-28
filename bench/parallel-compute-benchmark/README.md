@@ -163,3 +163,22 @@ device open and close.
 ```text
 python tools/tool.py std test gpu -bc release --test-file stablesort.gpu.swg --test-tag integration.compute.parallel.hardware
 ```
+
+
+## Exact-bin unsigned histogram
+
+The probe counts into 257 bins with three quarters of its input sent to one bin.
+It verifies every count after each timed call. Auto uses the native implementation.
+
+```text
+swc run -f bench/parallel-compute-benchmark/scan.swgs -e native -bc release --run-arg cpu --run-arg histogram --run-arg 1048576
+swc run -f bench/parallel-compute-benchmark/scan.swgs -e native -bc release --run-arg gpu --run-arg histogram --run-arg 1048576
+```
+
+The Vulkan path uploads four bytes per input, runs one dispatch, performs one atomic
+increment per input, and reads back the 257 counts and one fault word in a single copy.
+GPU samples include device open and close.
+
+```text
+python tools/tool.py std test gpu -bc release --test-file parallelhistogram.gpu.swg --test-tag integration.compute.parallel.hardware
+```

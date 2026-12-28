@@ -1105,18 +1105,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   not prepare a classic draw for each visible placement of its resident fixed level.
 - Related: std.prism.geometry.007, std.prism.streaming.001, std.prism.validation.019
 
-### std.prism.geometry.092 — Measure opt-in spacing in a large forest cook
-
-- Tags: #test #3d #streaming
-- Next: compare [Scatter.cookCell](../std/modules/prism/src/renderer/scatter/cellscatter.swg) with the
-  unspaced canopy from [cookForest](../bench/render-benchmark/jungle/forest.swg) at side 128 and
-  density 1. Hold the receiver and palette fixed while varying the seed and species radii.
-- Evidence: the native unspaced cook after the triangle-order fix produced 447,078 crowns and
-  18,204 pairs under one metre. 1,129 crossed actual cell boundaries. Offset grids crossed
-  between 1,096 and 1,168 pairs, so seam crossings no longer dominate close pairs.
-- Done when: the large cook reports spacing loss separately from budget clipping, and an
-  independent spatial pass finds no pair below its species and scale-dependent clearance.
-
 ### std.prism.geometry.094 — Render dense grass from resident patches
 
 - Tags: #feature #optim #memory #gpu #rendering #3d #streaming
@@ -1129,7 +1117,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   reports blade, fragment and shadow costs per distance band, and preserves ground coverage
   across patch edges, wind animation and origin shifts. Compare frame times and silhouettes
   with the individual baseline on a smaller identical window.
-- Related: std.prism.streaming.158, std.prism.materials.009, std.prism.validation.019
+- Related: std.prism.materials.009, std.prism.validation.019
 
 ### std.prism.geometry.096 — Prioritize terrain detail in the camera's field of view
 
@@ -1185,7 +1173,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: record and enforce vertical tolerances per object size throughout the route.
   Verify meshes and impostors at cell edges, no position jump on handoff, and unchanged
   placements without compute. Measure update cost for dense cells.
-- Related: std.prism.geometry.092, std.prism.materials.026, std.prism.validation.021
+- Related: std.prism.materials.026, std.prism.validation.021
 
 ### std.prism.geometry.100 — Keep relief continuous across terrain patch edges
 

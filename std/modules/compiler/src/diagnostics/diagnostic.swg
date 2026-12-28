@@ -50,7 +50,7 @@ struct DiagnosticEdit
 {
     public start:  u32        // Byte offset of the text to replace
     public length: u32        // Byte length of the text to replace
-    public text:   string     // What replaces it, a constant
+    public text:   String     // Text that replaces the source range
 }
 
 // Holds one sentence of a [[Compiler.Diagnostic]], as a tool shows it on its own line.

@@ -1084,9 +1084,8 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   wind placement. Its paired lavapipe replay without shadows counted up to 7.39 million camera
   triangles and reserved 274 MiB after bounding the raster tail. Measure how this transfers
   to imported vegetation without authored distant geometry and to hardware with shadows.
-- Next: compare identical trees under steady wind in [windvertex](../std/modules/prism/src/renderer/shaders/windvertex.swg).
-  Local vertex phase is shared across copies. Test stable per-plant phase and independent
-  vertex and joint weights for wood, leaves and fronds. Keep branch attachments continuous,
+- Next: test independent vertex and joint weights for wood, leaves and fronds in
+  [windvertex](../std/modules/prism/src/renderer/shaders/windvertex.swg). Keep branch attachments continuous,
   connect strand drag and reduce distant flutter by projected size. Replay a level switch
   and origin shift with motion vectors, raster shadows and reflections from rest-pose rays.
   Measure animated shadow cost, traced proxy error and allocator pressure on hardware.

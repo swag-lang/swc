@@ -335,14 +335,16 @@ export SWAG_PATH="$PWD"
   -instances 1000000 -gpu true -frames 120
 ```
 
-With zero frames, the benchmark measures placement and extraction without writing an image. With
-`-gpu true`, it reports the compute timestamps as `sample_ns` alongside end-to-end `place_us`.
-Read `sample_ns` to isolate the sampling shader. End-to-end time includes pipeline preparation,
-readback and creation of the instance arrays. The placement hash checks that both paths produce
-the same transforms. Compare settled runs on the same driver with the same
-seed, cell size, file, cache state and placement count. The reported resident cluster count shows
-whether the dense meshes reached the paged path. Frame timings from software Vulkan describe the
-software backend.
+With zero frames, the benchmark measures placement and extraction without writing an image.
+The preparation record gives the requested count, cap, emitted count and throughput, along with
+separate CPU timers for planning, device setup, submission, waits, mapping readbacks and building
+transforms. With `-gpu true`, it also reports `sample_ns` from the device and the bytes transferred.
+Use `-cell true` with zero frames to time cell conversion and hash the resulting records.
+Set `-side` and `-density` to vary density at a fixed area. The placement hash checks that both
+paths produce the same transforms. Compare runs with the same seed, file, driver and cache state.
+The optional final image readback runs after all timed frames. Use `-capture false` for an
+image-free timing run. The reported resident cluster count shows whether the dense meshes reached
+the paged path. Frame timings from software Vulkan describe the software backend.
 
 The local Crytek Sponza comparison input runs from the sibling filesamples corpus. From the
 repository root, render its first authored camera after 48 steady frames:

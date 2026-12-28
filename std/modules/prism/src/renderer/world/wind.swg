@@ -110,7 +110,9 @@ internal impl WindField
     mtd const prepareSampleFinite(x, y, z, seconds: f64)->WindSample
     {
         let gust    = .gustSpeed
-        let turning = cast(f32, cycles(seconds * 3.2) * Math.ConstF64.TwoPi)
+        let phaseX  = cycles(x * Shading.LeafWindSpatialX / Math.ConstF64.TwoPi)
+        let phaseZ  = cycles(z * Shading.LeafWindSpatialZ / Math.ConstF64.TwoPi)
+        let turning = cast(f32, cycles(cycles(seconds * 3.2) - phaseX - phaseZ) * Math.ConstF64.TwoPi)
         var values  = Shading.WindSample{mean: [.velocity.x, .velocity.y, .velocity.z, gust], direction: [0, 0, 0, turning]}
         if gust == 0
         {

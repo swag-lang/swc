@@ -2,18 +2,17 @@
 
 using Core, Core.Math
 
-// One mask covers eight cells on each axis. Low bits name current volumes and bit 16
-// rejects history wherever a current or previous volume may affect a cell.
-struct ParticleFogGrid
+// Splits a fog grid into blocks of eight cells on each axis.
+struct FogVolumeGrid
 {
     columns, rows, slices: u32
     near, far: f32
 }
 
-impl ParticleFogGrid
+impl FogVolumeGrid
 {
     const Side    = 8_u32
-    const History = 1_u32 << 16
+    const History = 1_u32 << 16    // Rejects history where current or previous particle media can contribute.
 
     mtd const width()->u32  => (.columns + Side - 1) / Side
     mtd const height()->u32 => (.rows + Side - 1) / Side
@@ -30,18 +29,22 @@ impl ParticleFogGrid
         let center = Vector3{sphere.x, sphere.y, sphere.z}
         let radius = sphere.w
         let depth  = -camera.view.transformPoint(center).z
-        if depth + radius < .near or depth - radius >= .far
+        let box    = WorldBox{center, {radius, radius, radius}}
+        if camera.planes.classify(box) != .Outside
+        {
+            .markBounds(masks, camera.viewProjection, box, depth - radius, depth + radius, bits)
+        }
+    }
+
+    // Marks every block that may overlap the projected box and view-depth interval.
+    mtd const markBounds(masks: [..] u32, viewProjection: Matrix4x4, box: WorldBox, near, far: f32, bits: u32)
+    {
+        if far < .near or near >= .far
         {
             return
         }
 
-        let box = WorldBox{center, {radius, radius, radius}}
-        if camera.planes.classify(box) == .Outside
-        {
-            return
-        }
-
-        let projected = OccludedDrawBounds.of(box, Matrix4x4.createIdentity(), camera.viewProjection)
+        let projected = OccludedDrawBounds.of(box, Matrix4x4.createIdentity(), viewProjection)
         let region    = projected.nearest <= 0 ? TransmissionRegion.full(.columns, .rows)
                         : TransmissionRegion.projected(projected.low, projected.high, .columns, .rows)
         if region.isEmpty()
@@ -51,8 +54,8 @@ impl ParticleFogGrid
 
         let width  = .width()
         let height = .height()
-        let firstZ = .slice(depth - radius)
-        let lastZ  = .slice(depth + radius)
+        let firstZ = .slice(near)
+        let lastZ  = .slice(far)
         let minZ   = (Math.max(firstZ, 1_u32) - 1) / Side
         let maxZ   = Math.min(lastZ + 1, .slices - 1) / Side
         for z in minZ to maxZ
@@ -73,7 +76,7 @@ impl ScreenSpaceLighting
 {
     // Bins only the nearest visible puff candidates in the existing fog grid. A volume
     // listed in several bins uses the same three texels of optical data in all of them.
-    mtd appendParticleFog(camera: *const CameraFrame, grid: ParticleFogGrid, particles: [..] const ParticleVolume, limit: u32)->struct {count: u32, bins: bool}
+    mtd appendParticleFog(camera: *const CameraFrame, grid: FogVolumeGrid, particles: [..] const ParticleVolume, limit: u32)->struct {count: u32, bins: bool}
         where ends .fogVolumeTexels
     {
         let budget = Math.min(limit, ParticleVolume.MaxVisible)
@@ -143,7 +146,7 @@ impl ScreenSpaceLighting
         let masks = Swag.makeSlice(words, maskCount)
         for sphere in .previousParticleFog
         {
-            grid.mark(masks, camera, sphere, ParticleFogGrid.History)
+            grid.mark(masks, camera, sphere, FogVolumeGrid.History)
         }
 
         .previousParticleFog.clear()
@@ -151,7 +154,7 @@ impl ScreenSpaceLighting
         {
             let volume = ref particles[candidate.slot]
             let sphere = Vector4{volume.position.x, volume.position.y, volume.position.z, volume.radius}
-            grid.mark(masks, camera, sphere, ParticleFogGrid.History | (1_u32 << index))
+            grid.mark(masks, camera, sphere, FogVolumeGrid.History | (1_u32 << index))
             .previousParticleFog.add(sphere)
         }
 

@@ -877,9 +877,16 @@ private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId,
     return true
 }
 
+private enum GridBorder: u8
+{
+    Clamp
+    Wrap
+    Mirror
+}
+
 // Only immediate neighbors are available on the device. Both axes have already
 // passed their bounds guards, so stepping only when in range cannot wrap.
-private func neighborAxis(body: *Body, builder: *FunctionBuilder, node: NodeId, position, extent: IrValue)->IrValue
+private func neighborAxis(body: *Body, builder: *FunctionBuilder, node: NodeId, position, extent: IrValue, border: GridBorder)->IrValue
 {
     let tree     = body.tree()
     let negative = tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus
@@ -899,10 +906,26 @@ private func neighborAxis(body: *Body, builder: *FunctionBuilder, node: NodeId, 
 
     let zero    = builder.constant(.I32, 0)
     let one     = builder.constant(.I32, 1)
+    let last    = builder.compute(.Sub, .I32, extent, one)
     let canStep = negative ? builder.compare(.LtU, .I32, zero, position)
-                  : builder.compare(.LtU, .I32, position, builder.compute(.Sub, .I32, extent, one))
+                  : builder.compare(.LtU, .I32, position, last)
     let step = builder.compute(.Select, .I32, one, zero, canStep)
-    return builder.compute(negative ? IrOp.Sub : IrOp.Add, .I32, position, step)
+    let next = builder.compute(negative ? IrOp.Sub : IrOp.Add, .I32, position, step)
+    if border == .Clamp
+    {
+        return next
+    }
+
+    var edge = negative ? last : zero
+    if border == .Mirror
+    {
+        // Do not duplicate the border pixel. Both sides of the select must
+        // remain valid even for a single row or column, where last is zero.
+        let inward = builder.compute(.Select, .I32, one, zero, builder.compare(.LtU, .I32, zero, last))
+        edge = negative ? inward : builder.compute(.Sub, .I32, last, inward)
+    }
+
+    return builder.compute(.Select, .I32, next, edge, canStep)
 }
 
 private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId, inputs: *KernelInputs)->KernelValue
@@ -911,18 +934,28 @@ private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId,
     let callee = tree.child(call, Slot.CallExpr.Callee)
     let args   = tree.childList(call, Slot.CallExpr.Arguments)
     let key    = factKey(inputs.partition, callee)
-    if not gridField(body, callee, inputs.index, "clampedIndex") or
-       args.count != 2 or
-       not body.program.gridReads.contains(key)
+    if tree.kindOf(callee) != .MemberAccessExpr or
+       not named(body, tree.child(callee, Slot.MemberAccessExpr.Left), inputs.index) or
+       tree.kindOf(tree.child(callee, Slot.MemberAccessExpr.Name)) != .Identifier
     {
         return refuseKernel(body, call, "the GridIndex2.clampedIndex method on the loop cell")
     }
 
-    let x = neighborAxis(body, builder, args[0], inputs.x, inputs.width)
-    let y = neighborAxis(body, builder, args[1], inputs.y, inputs.height)
+    let id     = body.nameOf(tree.child(callee, Slot.MemberAccessExpr.Name))
+    let name   = body.program.names.get(id)
+    let method = body.program.gridReads.tryFind(key)
+    if args.count != 2 or method == null or method.value != id
+    {
+        let expected = name == "wrappedIndex" or name == "mirroredIndex" ? name : "clampedIndex"
+        return refuseKernel(body, call, Format.toString("the GridIndex2.% method on the loop cell", expected))
+    }
+
+    let border = name == "wrappedIndex" ? GridBorder.Wrap : name == "mirroredIndex" ? GridBorder.Mirror : GridBorder.Clamp
+    let x      = neighborAxis(body, builder, args[0], inputs.x, inputs.width, border)
+    let y      = neighborAxis(body, builder, args[1], inputs.y, inputs.height, border)
     if x == NoValue or y == NoValue
     {
-        return refuseKernel(body, call, "literal clampedIndex offsets of -1, 0 or 1")
+        return refuseKernel(body, call, Format.toString("literal % offsets of -1, 0 or 1", name))
     }
 
     let local   = builder.compute(.Add, .I32, builder.compute(.Mul, .I32, y, inputs.width), x)

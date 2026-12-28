@@ -33,7 +33,8 @@ func noteCall(body: *const Body, node: NodeId, function: SymbolId)
     {
         let program = body.program
         let symbol  = ref program.symbols[function]
-        if program.names.get(symbol.name) == "clampedIndex" and
+        let name    = program.names.get(symbol.name)
+        if (name == "clampedIndex" or name == "wrappedIndex" or name == "mirroredIndex") and
            moduleOf(program, symbol.unit) == RuntimeModule and
            symbol.kind == .Function and
            program.function(symbol.index).isMethod and
@@ -42,7 +43,7 @@ func noteCall(body: *const Body, node: NodeId, function: SymbolId)
             let key = factKey(body.function, node)
             if not program.gridReads.contains(key)
             {
-                program.gridReads.add(key, true)
+                program.gridReads.add(key, symbol.name)
             }
         }
     }

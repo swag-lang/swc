@@ -44,6 +44,42 @@ impl GridIndex2
         let row    = Swag.min(Swag.max(cast(s64, .y) + dy, 0_s64), cast(s64, .height) - 1)
         return cast(u64, row) * .width + cast(u64, column)
     }
+
+    // Returns a neighbor's row-major index, continuing at the opposite edge.
+    public mtd const wrappedIndex(dx, dy: s32)->u64
+    {
+        Swag.require(.width != 0 and .height != 0, "a neighbor requires a nonempty grid")
+        let column = wrapGridCoordinate(cast(s64, .x) + dx, .width)
+        let row    = wrapGridCoordinate(cast(s64, .y) + dy, .height)
+        return cast(u64, row) * .width + cast(u64, column)
+    }
+
+    // Returns a neighbor's row-major index, reflecting within the edges without repeating them.
+    public mtd const mirroredIndex(dx, dy: s32)->u64
+    {
+        Swag.require(.width != 0 and .height != 0, "a neighbor requires a nonempty grid")
+        let column = mirrorGridCoordinate(cast(s64, .x) + dx, .width)
+        let row    = mirrorGridCoordinate(cast(s64, .y) + dy, .height)
+        return cast(u64, row) * .width + cast(u64, column)
+    }
+}
+
+private func wrapGridCoordinate(coordinate, period: s64)->s64
+{
+    let remainder = coordinate % period
+    return remainder < 0 ? remainder + period : remainder
+}
+
+private func mirrorGridCoordinate(coordinate, extent: s64)->s64
+{
+    if extent == 1
+    {
+        return 0
+    }
+
+    let period = 2 * (extent - 1)
+    let phase  = wrapGridCoordinate(coordinate, period)
+    return phase < extent ? phase : period - phase
 }
 
 // A volume whose columns vary fastest, followed by rows, then layers.

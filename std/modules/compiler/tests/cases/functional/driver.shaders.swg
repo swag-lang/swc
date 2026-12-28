@@ -48,7 +48,7 @@ private const Source =
 #test
 {
     var work: DriverWorkspace
-    work.add("s.swg", String.join(Source, "\nstruct Cell { value: f32 }\nstruct Wide { cells: u32 }\n#[Swag.Shader(.Compute), Swag.Workgroup(4)]\nfunc fold!{Size: u32}(push: Wide) { Swag.Gpu.buffer!{Cell}(0, 2, push.cells)[Size].value = 1; }\n").toString())
+    work.add("s.swg", String.join(Source, "\nstruct Cell { value: f32 }\nstruct Wide { cells: u32 }\n#[Swag.Shader(.Compute), Swag.Workgroup(4)]\nfunc fold!{Size: u32}(push: Wide) { Swag.Gpu.buffer!{Cell}(0, 2, push.cells)[Size].value = 1 }\n").toString())
     discard work.run("sema -f s.swg --shaders-dir all")
     let actual = work.run("sema -f s.swg --shaders-dir some --shader S.fillAll --shader fold:3")
     Swag.require(Utf8.contains(actual, "[swag.shader] stage=0 workgroup=8,1,2 constants=8 specialization=0 structures="), actual.toString())
@@ -57,7 +57,7 @@ private const Source =
     Swag.require(words[0].count > 80 and Slice.equals(words[0].toSlice(), words[1].toSlice()))
 
     // The program around them is not checked, and a wrong name or list of arguments is refused.
-    work.add("w.swg", "#main { let x: u32 = \"no\"; }\nstruct P { a: u32 }\n#[Swag.Shader(.Compute)]\nfunc one(_: P) {}\n")
+    work.add("w.swg", "#main { let x: u32 = \"no\" }\nstruct P { a: u32 }\n#[Swag.Shader(.Compute)]\nfunc one(_: P) {}\n")
     let whole = work.run("sema -f w.swg --shader one")
     Swag.require(Utf8.contains(whole, "constants=4") and Utf8.contains(whole, "exit 0"), whole.toString())
     let wrong = work.run("sema -f w.swg --shader two")
@@ -111,7 +111,7 @@ private const Source =
 {
     var work: DriverWorkspace
     work.add("s.swg", Source)
-    work.add("t.swg", "#assert(#arch != .SpirV)\n#static if #arch == .SpirV { #error(\"a file for the host\"); }\n")
+    work.add("t.swg", "#assert(#arch != .SpirV)\n#static if #arch == .SpirV { #error(\"a file for the host\") }\n")
     let actual = work.run("run -d . -e jit")
     Swag.require(Utf8.contains(actual, "fillAll 8 1 2 8\n") and Utf8.contains(actual, "exit 0"), actual.toString())
 }
@@ -121,8 +121,8 @@ private const Source =
 {
     var work: DriverWorkspace
     work.add("a.swg", "func climb(depth: u32)->u32 => depth == 0 ? 1_u32 : climb(depth - 1) * depth + climb(depth / 2)\n")
-    work.add("b.swg", "struct Push { depth, target: u32 }\n#[Swag.Shader(.Compute)]\nfunc f(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = climb(push.depth); }\n")
-    work.require("sema -d .", "b.swg:3:73-74: error[sema_err_shader_refused]: a shader cannot have a call to a function that is not known when it is compiled, or that calls itself\n    func f(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = climb(push.depth); }\nsema error: 2 files, 91 tokens\ncommand error: sema ., 1 error\nexit 5\n")
+    work.add("b.swg", "struct Push { depth, target: u32 }\n#[Swag.Shader(.Compute)]\nfunc f(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = climb(push.depth) }\n")
+    work.require("sema -d .", "b.swg:3:73-74: error[sema_err_shader_refused]: a shader cannot have a call to a function that is not known when it is compiled, or that calls itself\n    func f(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = climb(push.depth) }\nsema error: 2 files, 90 tokens\ncommand error: sema ., 1 error\nexit 5\n")
 
     work.add("c.swg", "func other() {}\n#main { discard Swag.shaderOf(other) }\n")
     let actual = work.run("sema -f c.swg")
@@ -142,7 +142,7 @@ private const Source =
             func trace!{Count: u32, IsBig: bool, Kind: Pass = .Lit}(push: Push)
             {
                 let target = Swag.Gpu.buffer!{u32}(0, 2, push.target)
-                #static if IsBig { target[1] = Count; }
+                #static if IsBig { target[1] = Count }
                 target[0] = Kind == .Shadow ? 5_u32 : Count
             }
 
@@ -177,20 +177,20 @@ private const Source =
              """
             struct Push { value: #simd [4] f32, target: u32 }
             struct Traits { bits: u32 }
-            impl Traits { mtd const has(bit: u32)->bool => .bits & bit != 0; }
+            impl Traits { mtd const has(bit: u32)->bool => .bits & bit != 0 }
 
             #[Swag.Shader(.Compute)]
             func variant!{Bits: u32}(push: Push)
             {
                 let traits = Traits{Bits}
                 var result = push.value
-                if traits.has(1) { result *= 3; }
-                if traits.has(2) { result *= 3; }
+                if traits.has(1) { result *= 3 }
+                if traits.has(2) { result *= 3 }
                 Swag.Gpu.buffer!{#simd [4] f32}(0, 2, push.target)[0] = result
             }
 
             #[Swag.Shader(.Compute)]
-            func alone(push: Push) { Swag.Gpu.buffer!{#simd [4] f32}(0, 2, push.target)[0] = push.value * 3; }
+            func alone(push: Push) { Swag.Gpu.buffer!{#simd [4] f32}(0, 2, push.target)[0] = push.value * 3 }
 
             #main
             {
@@ -213,7 +213,7 @@ private const Source =
             #print("said once\\n")
 
             #[Swag.Shader(.Compute)]
-            func one(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = 1; }
+            func one(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = 1 }
 
             #main { Swag.print(Swag.shaderOf(one).words[0] == 0x0723_0203) }
             """)
@@ -259,6 +259,6 @@ private const Source =
     }
 
     // A function that a program calls still leaves what its parameter shows to its caller.
-    work.add("s.swg", "struct View { items: [*] s32 }\nfunc fill(view: View) { view.items[0] = 1; }\n")
+    work.add("s.swg", "struct View { items: [*] s32 }\nfunc fill(view: View) { view.items[0] = 1 }\n")
     Swag.require(Utf8.contains(work.run("sema -f s.swg"), "sema_err_assign_to_const"))
 }

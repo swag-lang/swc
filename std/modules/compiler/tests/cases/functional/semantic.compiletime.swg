@@ -85,7 +85,8 @@
 {
     let source =
         """
-            func f(x: s32)->s32 { Swag.assert(x > 3); return x * 2 }
+            func f(x: s32)->s32 { Swag.assert(x > 3)
+                return x * 2 }
             const A = f(1)
             #main { Swag.print(A) }
             """
@@ -99,7 +100,9 @@
 {
     let source =
         """
-            func big(x: u64)->u64 { var buf: [1200000] u8; buf[x % 1200000] = 3; return buf[x % 1200000] }
+            func big(x: u64)->u64 { var buf: [1200000] u8
+                buf[x % 1200000] = 3
+                return buf[x % 1200000] }
             const A = #run { var s: u64
              for i in 1000000_u64 { s ^= i * #wrap 7 }
              return big(s) }
@@ -113,15 +116,19 @@
 {
     let source =
         """
-            func f()->s32 { var a = 0; Swag.check(a == 1); a += 1; Swag.check(a == 2, "again"); return a + 1 }
+            func f()->s32 { var a = 0
+                Swag.check(a == 1)
+                a += 1
+                Swag.check(a == 2, "again")
+                return a + 1 }
             const A = #run f()
             #assert(A == 2)
             #main { Swag.print(A) }
             """
     let expected =
         """
-            1:33 sema_err_check_failed: check does not hold: a == 1
-            1:61 sema_err_check_failed: check does not hold: again
+            2:10 sema_err_check_failed: check does not hold: a == 1
+            4:10 sema_err_check_failed: check does not hold: again
             """
     expectMessages(source, expected)
 }
@@ -130,12 +137,13 @@
 {
     let source =
         """
-            func f(x: s32)->s32 { let y = 0 * x; return 5 / y }
+            func f(x: s32)->s32 { let y = 0 * x
+                return 5 / y }
             const A = f(1)
             #main { Swag.print(A) }
             """
     let expected =
-        """1:47 safety_err_runtime: division by zero"""
+        """2:14 safety_err_runtime: division by zero"""
     expectMessages(source, expected)
 }
 
@@ -190,13 +198,14 @@
 {
     let source =
         """
-            func f()->s32 { Swag.print("ct\\n"); return 1 }
+            func f()->s32 { Swag.print("ct\\n")
+                return 1 }
             const A = f()
             #main { Swag.print(A) }
             """
     let expected =
         """
-            2:11 sema_err_expr_not_const: expression needs a compile-time value
+            3:11 sema_err_expr_not_const: expression needs a compile-time value
             1:28 sema_note_not_constant: this subexpression is not a compile-time constant
             """
     expectMessages(source, expected)
@@ -206,10 +215,12 @@
 {
     let source =
         """
-            func f()->s32 { Swag.print("ct\\n"); return 1 }
+            func f()->s32 { Swag.print("ct\\n")
+                return 1 }
             const A = #run f()
             #[Swag.ConstExpr]
-            func g()->s32 { Swag.print("ct\\n"); return 2 }
+            func g()->s32 { Swag.print("ct\\n")
+                return 2 }
             const B = g()
             #main { Swag.print(A, B) }
             """
@@ -288,12 +299,13 @@
 {
     let source =
         """
-            func f(x: s32)->s32 fail { if x > 3 { fail "no" }; return x * 2 }
+            func f(x: s32)->s32 fail { if x > 3 { fail "no" }
+                return x * 2 }
             const A = try f(1)
             #main { Swag.print(A) }
             """
     let expected =
-        """2:11 sema_err_try_outside_fallible_context: 'try' can only be used in a context that can propagate errors; [help] declare the enclosing function with 'fail', or handle the error here with 'catch' or 'expect'"""
+        """3:11 sema_err_try_outside_fallible_context: 'try' can only be used in a context that can propagate errors; [help] declare the enclosing function with 'fail', or handle the error here with 'catch' or 'expect'"""
     expectMessages(source, expected)
 }
 
@@ -301,7 +313,8 @@
 {
     let source =
         """
-            func f(x: s32)->s32 fail { if x > 3 { fail "no" }; return x * 2 }
+            func f(x: s32)->s32 fail { if x > 3 { fail "no" }
+                return x * 2 }
             const A = catch f(9) orelse 4
             const B = expect f(2)
             #main { Swag.print(A, B) }
@@ -313,12 +326,13 @@
 {
     let source =
         """
-            func f(x: s32)->s32 fail { if x > 3 { fail "no" }; return x * 2 }
+            func f(x: s32)->s32 fail { if x > 3 { fail "no" }
+                return x * 2 }
             const B = expect f(9)
             #main { Swag.print(B) }
             """
     let expected =
-        """2:11 sema_err_compiler_panic: compiler panic: uncaught runtime error [[string]]"""
+        """3:11 sema_err_compiler_panic: compiler panic: uncaught runtime error [[string]]"""
     expectMessages(source, expected)
 }
 
@@ -413,7 +427,9 @@
     let source =
         """
             func at(loc = #callerlocation) { Swag.print(loc.funcName, " ", loc.lineStart, ":", loc.colStart, "-", loc.colEnd, " ") }
-            func pass(a, b: s32, loc = #callerlocation) { discard a; discard b; at(loc) }
+            func pass(a, b: s32, loc = #callerlocation) { discard a
+                discard b
+                at(loc) }
             namespace N { struct S { x: s32 }
             impl S { mtd g() { at() } } }
             #[Swag.Macro] func mac() { at() }
@@ -432,7 +448,7 @@
               at(own)
             }
             """
-    let expected = "#main 11:3-8 N.S.g 4:20-23 inner 6:31-34 mac 5:28-31 own 0:0-0 "
+    let expected = "#main 13:3-8 N.S.g 6:20-23 inner 8:31-34 mac 7:28-31 own 0:0-0 "
     expectOutput(source, expected)
 }
 
@@ -526,8 +542,10 @@
         func triple(n: s32)->s32 => n * 3
         struct Row { name: string, run: func(s32)->s32 }
         const Rows: [2] Row = [{"twice", ref twice}, {"triple", ref triple}]
-        func apply(at: u64, n: s32)->s32 { let row = Rows[at]; return row.run(n) }
-        func pick(at: u64)->Row { let row = Rows[at]; return row }
+        func apply(at: u64, n: s32)->s32 { let row = Rows[at]
+            return row.run(n) }
+        func pick(at: u64)->Row { let row = Rows[at]
+            return row }
         const Applied = #run apply(1, 5)
         const Named   = #run pick(0)
         const IsSame  = #run Rows[0].run == Rows[1].run
@@ -664,8 +682,10 @@
                bytes[i] = 7
             }
             }
-            const Called = #run { let b = swap(7); return seen(ref b) }
-            const Known  = #run { let b = 7_u32; return seen(ref b) }
+            const Called = #run { let b = swap(7)
+                return seen(ref b) }
+            const Known  = #run { let b = 7_u32
+                return seen(ref b) }
             const All = #run
             {
             var pairs: [2] Pair
@@ -689,7 +709,7 @@
             func sum(n: s32)->s32
             {
             var total = Known
-            for i in n { total += Table[i & 1] * Known; }
+            for i in n { total += Table[i & 1] * Known }
             return total[0] + total[3]
             }
             const Sum = #run sum(100)
@@ -729,12 +749,14 @@
             func sum(first, last: IShape)->u64
             {
             var total = 0_u64
-            for i in 200_000_u64 { total += i & 3; }
+            for i in 200_000_u64 { total += i & 3 }
             total += first.area()
-            for i in 200_000_u64 { total += i & 1; }
+            for i in 200_000_u64 { total += i & 1 }
             return total + last.area()
             }
-            const Sum = #run { var a = Square{5}; var b = Disk{7}; return sum(a, b) }
+            const Sum = #run { var a = Square{5}
+                var b = Disk{7}
+                return sum(a, b) }
             #main { Swag.print(Sum, "\n") }
             """
     expectOutput(source, "400040\n")
@@ -751,7 +773,8 @@
             func count(value: const any)->u64
             {
             var total = 0_u64
-            for 100_000 { switch value { case First as found: total += found.value; default: break } }
+            for 100_000 { switch value { case First as found: total += found.value
+                default: break } }
             return total
             }
             func first()->u64 { return count(First{1}) }
@@ -774,11 +797,16 @@
             struct Frame { side: u64 }
             impl IShape for Square { mtd impl area()->u64 => .side * .side
             mtd impl inner()->u64 => .side }
-            impl IShape for Frame { mtd impl area()->u64 { var a = Square{.side}; let i: IShape = a; return i.area() - i.inner(); }
+            impl IShape for Frame { mtd impl area()->u64 { var a = Square{.side}
+                let i: IShape = a
+                return i.area() - i.inner() }
             mtd impl inner()->u64 => 0 }
             func area(shape: IShape)->u64 => shape.area()
-            const Area = #run { var a = Frame{5}; return area(a) }
-            func sideOf(value: const any)->u64 { switch value { case Square as found: return found.side; case Frame as found: return found.side + 100; default: return 0 } }
+            const Area = #run { var a = Frame{5}
+                return area(a) }
+            func sideOf(value: const any)->u64 { switch value { case Square as found: return found.side
+                case Frame as found: return found.side + 100
+                default: return 0 } }
             const Sides = #run { return sideOf(Square{2}) + sideOf(Frame{3}) }
             #main { Swag.print(Area, " ", Sides, "\n") }
             """
@@ -817,7 +845,8 @@
             }
             func sum(many: IMany)->u64 => many.m0() + many.m1() + many.m2() + many.m3() + many.m4() + many.m5() + many.m6() + many.m7() + many.m8() + many.m9() +
             many.m10() + many.m11() + many.m12() + many.m13() + many.m14() + many.m15() + many.m16() + many.m17() + many.m18() + many.m19()
-            const Sum = #run { var a = Many{1000}; return sum(a) }
+            const Sum = #run { var a = Many{1000}
+                return sum(a) }
             #main { Swag.print(Sum, "\n") }
             """
     expectOutput(source, "20190\n")
@@ -838,7 +867,7 @@
             func waste()->u64
             {
             var total = 0_u64
-            for i in 200_000_u64 { total += i & 1; }
+            for i in 200_000_u64 { total += i & 1 }
             return total
             }
             func all()->u64
@@ -848,7 +877,7 @@
             var three: Third
             let steps: [3] IStep = [one, two, three]
             var total = 0_u64
-            for item in steps { total += waste() + item.step(2); }
+            for item in steps { total += waste() + item.step(2) }
             return total
             }
             func make!{T}()->u64

@@ -11,11 +11,6 @@ func arrangeStatements(model: *Model)
         removeConditionParentheses(model)
     }
 
-    if model.options.oneStatementPerLine == .Yes
-    {
-        splitStatements(model)
-    }
-
     joinUsingFields(model)
     if model.options.oneEnumValuePerLine == .Yes or model.options.oneStructFieldPerLine == .Yes
     {
@@ -29,24 +24,6 @@ func arrangeStatements(model: *Model)
     if model.options.removeTrailingCommas == .Yes
     {
         removeTrailingCommas(model)
-    }
-}
-
-// Removes the `;` that ends a line. The lines must have their final shape.
-func removeRedundantSemicolons(model: *Model)
-{
-    if model.options.removeRedundantSemicolons != .Yes
-    {
-        return
-    }
-
-    for i in model.count() where model.pieces[i].kind == .SymSemiColon and model.canEditGap(i)
-    {
-        let next = model.next(i)
-        if next == NoPiece or model.hasBreak(next)
-        {
-            model.pieces[i].removed = true
-        }
     }
 }
 
@@ -86,43 +63,6 @@ private func removeConditionParentheses(model: *Model)
             model.setSpaces(inner, 1)
         }
     }
-}
-
-private func splitStatements(model: *Model)
-{
-    for i in model.count() where model.pieces[i].kind == .SymSemiColon and model.canEditPiece(i)
-    {
-        let next = model.next(i)
-        if next == NoPiece or
-           model.pieces[next].comment != .None or
-           model.hasBreak(next) or
-           model.pieces[next].depth != model.pieces[i].depth
-        {
-            continue
-        }
-
-        if model.pieces[next].has(.StmtStart) and
-           model.canEditGap(next) and
-           not isInOneLineBlock(model, i)
-        {
-            model.setBreak(next, 1, model.indentOf(i))
-            model.pieces[i].removed = true
-        }
-    }
-}
-
-// Returns whether a piece is in a block that stays on one line because the source has it so.
-private func isInOneLineBlock(model: *const Model, piece: u32)->bool
-{
-    for ref block in model.blocks where piece > block.open and piece < block.close
-    {
-        if shortStyleOf(model, block) == .Source and wasOneLine(model, block)
-        {
-            return true
-        }
-    }
-
-    return false
 }
 
 // Puts one value or one field on each line of an aggregate, without the commas between them.

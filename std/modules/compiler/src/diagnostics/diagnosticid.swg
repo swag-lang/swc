@@ -65,6 +65,7 @@ enum DiagnosticId: u16
     ParserErrOrElseReturn
     ParserErrCaseBrace
     ParserErrMemberSemicolon
+    ParserErrStatementSemicolon
     ParserErrMultipleInitializers
     ParserErrElifSpelling
     ParserErrConstParameter
@@ -679,7 +680,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "closing {tok-fam} '{tok}' has no matching '{expect-tok}'; [help] remove it, or add that opener before it"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "{tok-fam} '{tok}' does not belong {because}"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "{tok-fam} '{tok}' does not belong here"},
-    {.ParserErrReturnValueBeforeClosing,           "parser_err_return_value_before_closing",            .Error,   "'return' needs a value or ';' before '}' on the same line; [help] write 'return;' or put '}' on the next line"},
+    {.ParserErrReturnValueBeforeClosing,           "parser_err_return_value_before_closing",            .Error,   "'return' needs a value before '}' on the same line; [help] put '}' on the next line for a bare return"},
     {.ParserErrExpectedToken,                      "parser_err_expected_token",                         .Error,   "expected '{expect-tok}' {because}; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedToken,                      "parser_err_expected_token",                         .Error,   "expected '{expect-tok}'; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedTokenFam,                   "parser_err_expected_token_fam",                     .Error,   "expected {expect-a-tok-fam} {because}; found {tok-fam} '{tok}'"},
@@ -697,7 +698,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrInvalidType,                        "parser_err_invalid_type",                           .Error,   "expected a type {because}; found {tok-fam} '{tok}'; [help] types can start with a builtin type, identifier or qualified name, pointer, array, 'func', 'mtd', 'struct', or 'union'"},
     {.ParserErrInvalidType,                        "parser_err_invalid_type",                           .Error,   "expected a type here; found {tok-fam} '{tok}'; [help] types can start with a builtin type, identifier or qualified name, pointer, array, 'func', 'mtd', 'struct', or 'union'"},
     {.ParserErrExpectedArrayDim,                   "parser_err_expected_array_dim",                     .Error,   "expected an array dimension or array specifier inside '[]'"},
-    {.ParserErrExpectedSepStmt,                    "parser_err_expected_sep_stmt",                      .Error,   "expected ';' to separate statements; [help] insert ';' before the next statement, or move it to a new line"},
+    {.ParserErrExpectedSepStmt,                    "parser_err_expected_sep_stmt",                      .Error,   "a statement needs a line break before the next statement"},
     {.ParserErrEmptyLiteralSuffix,                 "parser_err_empty_literal_suffix",                   .Error,   "empty literal suffix after '_'; [help] remove the '_', or add a suffix such as 's32', 'u64', 'f64', 'bool', or 'rune'"},
     {.ParserErrInvalidLiteralSuffix,               "parser_err_invalid_literal_suffix",                 .Error,   "literal suffix '{tok}' is not supported; [help] use a scalar numeric type, 'bool', or 'rune'"},
     {.ParserErrCstyleLogicalOp,                    "parser_err_cstyle_logical_op",                      .Error,   "C-style boolean operator '{tok}' is not part of Swag; [help] use '{value}' instead"},
@@ -716,6 +717,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrPostfixUpdate,                      "parser_err_postfix_update",                           .Error,   "postfix updates need an assignment; [help] write '{value}' after the destination"},
     {.ParserErrOrElseReturn,                       "parser_err_orelse_return",                            .Error,   "'orelse' needs a fallback expression; [help] test the result in an 'if' statement to return early"},
     {.ParserErrMemberSemicolon,                   "parser_err_member_semicolon",                       .Error,   "declarations in this body need a comma or a line break; [help] replace ';' with ',' or put each declaration on its own line"},
+    {.ParserErrStatementSemicolon,                "parser_err_statement_semicolon",                    .Error,   "';' can only be used in a C-style 'for' header; [help] move the next statement to a new line or remove the trailing ';'"},
     {.ParserErrCaseBrace,                          "parser_err_case_brace",                               .Error,   "a switch label needs ':' before its body; [help] write ': scope { ... }' to keep the block"},
     {.ParserErrMultipleInitializers,               "parser_err_multiple_initializers",                    .Error,   "a declaration with grouped names needs one initializer; [help] declare the variables separately, or write 'var (a, b) = (first, second)'"},
     {.ParserErrElifSpelling,                       "parser_err_elif_spelling",                            .Error,   "'elif' does not continue an 'if' statement; [help] write 'else if'"},

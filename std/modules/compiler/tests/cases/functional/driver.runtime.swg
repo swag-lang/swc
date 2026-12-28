@@ -38,3 +38,21 @@ private func runtimeDirectory()->String
     Swag.require(Utf8.contains(cast([..] const u8, refused), "__tool"), refused.toString())
     Swag.require(Utf8.contains(cast([..] const u8, refused), "exit 5"), refused.toString())
 }
+
+#test
+{
+    const Source = #raw """
+        public struct Pair { x: f64 }
+        public func turn(x: f64)->f64 => Swag.atan(x)
+
+        #main
+        {
+            let input = Pair{1.0}
+            let angle = turn(input.x)
+            Swag.print(angle > 0.78 and angle < 0.79, "\n")
+        }
+        """
+    var work: DriverWorkspace
+    work.add("mathnames.swg", Source)
+    work.require("run -f mathnames.swg --silent", "true\nexit 0\n")
+}

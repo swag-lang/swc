@@ -119,7 +119,8 @@ func moduleName(program: *Program, unit: u32)->String
 
 // Returns whether the code of a source can name a declaration.
 //
-// A module shows its public declarations to those that need it. The compiler sees everything, and shows everything.
+// A module shows its public declarations to those that need it. Compiler-owned sources see only
+// other compiler-owned declarations and synthetic namespaces.
 func isReachable(program: *const Program, unit: u32, id: SymbolId)->bool
 {
     let symbol = ref program.symbols[id]
@@ -128,7 +129,13 @@ func isReachable(program: *const Program, unit: u32, id: SymbolId)->bool
         return true
     }
 
-    let from = program.units[unit].module
+    let source = ref program.units[unit]
+    if source.isOwn and symbol.token != NoToken and not program.units[symbol.unit].isOwn
+    {
+        return false
+    }
+
+    let from = source.module
     if symbol.isPrivate
     {
         return sharesHidden(program, unit, id)

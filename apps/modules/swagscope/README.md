@@ -132,20 +132,26 @@ Swag Scope opens editor Unreal packages directly in the Prism model viewer. Keep
 `Content` directory and its original subdirectories together.
 
 - Open a `.umap` to see the static meshes placed in the map. Scope also reads static mesh
-  components in the matching `__ExternalActors__` directory when present.
+  components in the matching `__ExternalActors__` directory when present. Saved streaming
+  sublevels and Level Instance actors are placed at their authored transforms in the editor
+  preview, including Level Instance actors stored in external actor packages.
 - The map reader also places Landscape heightmap patches, serialized instanced meshes including
   foliage, decal projections and water surfaces. Bounded water uses horizontal static planes from
-  water Blueprints. An Unreal Water Body Ocean supplies a camera-centered ocean at its elevation.
-- Open a static-mesh `.uasset` to inspect that mesh on its own.
+  water Blueprints and planes with a translucent water material. An Unreal Water Body Ocean supplies
+  a camera-centered ocean at its elevation.
+- Landscape paint uses the saved weightmap channels and up to four material layers per tile.
+  When the weightmaps need an unavailable decoder, the map reader can use the authored dominant
+  layer IDs from editor collision data. The import report identifies this approximation.
+- Open a static-mesh or supported skeletal-mesh `.uasset` to inspect it on its own.
 - Open a `.uproject` to see its sole map or, for a project with no map, see its static meshes
   arranged side by side. For a project with several maps, open the desired `.umap` file.
 
 The model viewer opens maps in the free camera. Select a perspective or orthographic camera in the
 camera controls to use its authored placement and field of view or orthographic size.
 
-The native reader handles versioned UE4.25 through UE4.27 editor packages and tested UE5 editor
-package layouts.
-The reader handles unused edge slots in legacy mesh descriptions. Scope assigns materials by mesh
+The reader handles RawMesh source geometry in UE4.20 assets, versioned UE4.25 through UE4.27 editor
+packages, and tested UE5 editor package layouts. It handles unused edge slots in legacy mesh
+descriptions. Scope assigns materials by mesh
 slot, applies placed component overrides and follows inherited material parameters and static switches.
 It reads local texture source pixels and evaluates supported graph
 operations, including color curves, arithmetic, contrast and normal flattening, for Prism’s base
@@ -153,20 +159,41 @@ color, normal, metallic, roughness, occlusion, emission and opacity inputs. Scop
 resolution to fit the preview memory budget. The information bar reports unresolved references
 and materials that required approximation. An approximated material retains the inputs the reader
 can translate and uses representative values where it cannot preserve the original graph.
+The `scope.model.unreal.report` command lists the affected assets and the reason available for
+each missing dependency, source geometry substitution, or material approximation.
+
+If an editor mesh description uses an unsupported format, Scope can recover geometry from a
+single original FBX kept beside the mesh package. The filename and checksum must match Unreal's
+recorded import data. Scope keeps the Unreal material slots and component assignments, and reports
+the source geometry as a substitution. It may differ from the rebuilt mesh in Unreal.
+Scope can also preview saved collision boxes, spheres and indexed convex shapes when editor
+geometry and the original FBX are unavailable. The report names the cause and the fallback.
+
+Supported UE5 skeletal packages open in their reference pose using the saved editor model.
+Placed Skeletal Mesh components keep their authored placement and material assignments.
+The preview displays this pose throughout the scene.
+
+When a placed static mesh component omits its mesh, Scope can recover it from the matching
+Blueprint component template, along with omitted placement and material settings.
+Placed attachments and explicit overrides take precedence.
 
 Scope reads directional, point, spot and rectangle lights, including Blueprint component defaults
 and visibility. It maps skylight intensity, height fog and unbound exposure settings to Prism.
 When the map supplies a skylight and a sun, the daylight panorama follows the imported sun
 direction and uses serialized sky colors where available. The heightmap path uses the landscape's
-base material when available. Painted terrain layers, terrain holes, vegetation generated at
-runtime, water splines, built lighting atlases, reflection captures, custom shaders, Blueprint
-execution and cooked packages are outside the current coverage. Open the versioned editor map.
+base material when available. If a supported UE5 landscape stores editor collision heights,
+those heights can supply a preview when the texture payload uses an unsupported format. The
+import report identifies each terrain patch recovered this way. Scope also reads built lighting
+atlases and reflection captures from supported UE4.26 static lighting packages. Coverage remains
+limited for terrain holes, runtime vegetation, water splines, custom shaders, Blueprint execution
+and cooked packages.
 
-The reader resolves `/Game/` under the project's `Content`, and a named project plugin under
-`Plugins/<Name>/Content` when that folder has `<Name>.uplugin`. Set
+The reader resolves `/Game/` under the project's `Content`, including for maps opened inside a
+plugin. Named plugin mounts use the `Content` beside each `.uplugin` descriptor under the project's
+`Plugins` directory, including nested groups such as `GameFeatures`. Set
 `SWAGSCOPE_UNREAL_ENGINE_CONTENT` to an available `Engine/Content` directory to read `/Engine/`
-packages. When the original package is absent, Scope can show a generic cube, plane or template
-floor at the authored placement. The information bar counts these substitutions separately from
+packages. When the original package is absent, Scope can show a generic cube, plane, sphere or
+template floor at the authored placement. The information bar counts these substitutions separately from
 unresolved mesh references.
 
 Uncompressed and LZ4 UE5 editor payloads work with the Swag Scope executable alone. For Oodle

@@ -6,9 +6,10 @@ using Core, Core.Errors
 const PackageSignature    = 0x9E2A83C1_u32
 const MaximumPackageBytes = 256 * 1024 * 1024_u64
 
-private const PackageOwnerVersion    = 518_u32
-private const NonOuterImportVersion  = 520_u32
-private const LatestUE4ObjectVersion = 522_u32
+private const PackageLocalizationVersion = 516_u32
+private const PackageOwnerVersion         = 518_u32
+private const NonOuterImportVersion      = 520_u32
+private const LatestUE4ObjectVersion     = 522_u32
 
 struct ObjectExport
 {
@@ -37,16 +38,25 @@ struct Property
 
 struct Package
 {
-    data:              Array!{u8}
-    path:              String
-    version:           u32
-    bulkStart:         u64
-    renderingVersion:  s32 = -1
-    reflectionVersion: s32 = -1
-    mobileVersion:     s32 = -1
-    names:             Array!{String}
-    imports:           Array!{ObjectImport}
-    exports:           Array!{ObjectExport}
+    data:                 Array!{u8}
+    path:                 String
+    version:              u32
+    bulkStart:            u64
+    softPathCount:        u32
+    softPathOffset:       u32
+    renderingVersion:     s32 = -1
+    reflectionVersion:    s32 = -1
+    mobileVersion:        s32 = -1
+    editorVersion:        s32 = -1
+    skeletalVersion:      s32 = -1
+    mainStreamVersion:    s32 = -1
+    releaseStreamVersion: s32 = -1
+    fortniteVersion:      s32 = -1
+    frostyVersion:        s32 = -1
+    fortniteRelease:     s32 = -1
+    names:                Array!{String}
+    imports:              Array!{ObjectImport}
+    exports:              Array!{ObjectExport}
 }
 
 impl Package
@@ -81,14 +91,14 @@ impl Package
             fail UnsupportedFormatError{"This Unreal package omits its object version. Open the versioned editor package."}
         }
 
-        if ue4Version < PackageOwnerVersion or ue4Version > LatestUE4ObjectVersion
+        if ue4Version < PackageLocalizationVersion or ue4Version > LatestUE4ObjectVersion
         {
             fail UnsupportedFormatError{"This Unreal object version is outside the preview's supported range."}
         }
 
         result.version = legacy <= -8 ? try reader.number!{u32}() : 0
         let version = result.version
-        if version and (version < 1004 or version > 1018)
+        if version and (version < 1003 or version > 1018)
         {
             fail UnsupportedFormatError{"This UE5 object version is outside the preview's supported range."}
         }
@@ -117,6 +127,34 @@ impl Package
             {
                 result.mobileVersion = revision
             }
+            else if first == 0xF49442E9E4B068ED_u64 and second == 0x2E46BB41A231DA0B_u64
+            {
+                result.editorVersion = revision
+            }
+            else if first == 0xE8584697D78A4A00_u64 and second == 0x487D46B4BAA819B5_u64
+            {
+                result.skeletalVersion = revision
+            }
+            else if first == 0xE64F41AB697DD581_u64 and second == 0xBEB7B628AA4A51EC_u64
+            {
+                result.mainStreamVersion = revision
+            }
+            else if first == 0x24BD4D46D89B5E42_u64 and second == 0xDF6417798412ACA8_u64
+            {
+                result.releaseStreamVersion = revision
+            }
+            else if first == 0xAC644F84601D1886_u64 and second == 0x0DEAC7D6AA16D3DE_u64
+            {
+                result.fortniteVersion = revision
+            }
+            else if first == 0x1232494859DA5D52_u64 and second == 0x70B8E98BB8785978_u64
+            {
+                result.frostyVersion = revision
+            }
+            else if first == 0x6B234C58E7086368_u64 and second == 0x16265E9184391B70_u64
+            {
+                result.fortniteRelease = revision
+            }
         }
 
         if version < 1016
@@ -135,7 +173,8 @@ impl Package
         let nameAt    = try reader.number!{u32}()
         if version >= 1008
         {
-            try reader.skip(8)     // Soft object paths.
+            result.softPathCount  = try reader.count(262144)
+            result.softPathOffset = try reader.number!{u32}()
         }
 
         discard try reader.text()     // Localization id.
@@ -165,10 +204,13 @@ impl Package
             try reader.skip(16)     // Package GUID.
         }
 
-        try reader.skip(16)     // Persistent GUID.
-        if ue4Version < NonOuterImportVersion
+        if ue4Version >= PackageOwnerVersion
         {
-            try reader.skip(16)     // Owner's persistent GUID.
+            try reader.skip(16)     // Persistent GUID.
+            if ue4Version < NonOuterImportVersion
+            {
+                try reader.skip(16)     // Owner's persistent GUID.
+            }
         }
 
         let generations = try reader.count(65536)
@@ -348,6 +390,24 @@ impl Package
         return ""
     }
 
+    mtd const readSoftPackagePaths()->Array!{String} fail
+    {
+        var result: Array!{String}
+        var reader = Archive{bytes: .data.toSlice(), offset: .softPathOffset}
+        for .softPathCount
+        {
+            var path = try .readNumberedName(ref reader)
+            discard try .readName(ref reader)     // Asset name.
+
+            // The subobject string is unused here. Recent packages can omit its terminator.
+            let length = cast(s64, try reader.number!{s32}())
+            try reader.skip(length < 0 ? cast(u64, -length) * 2 : cast(u64, length))
+            result.add(#move path)
+        }
+
+        return #move result
+    }
+
     mtd const beginStructArray(reader: *Archive, maximum: u32)->u32 fail
     {
         let count = try reader.count(maximum)
@@ -465,10 +525,31 @@ impl Package
         try .beginObjectProperties(reader)
         var property = Property{}
         while try .readProperty(reader, ref property) {}
-        if try reader.number!{u32}()
+        try skipObjectGuid(reader)
+    }
+
+    mtd const readSceneComponentHeader(reader: *Archive, savesBounds = false) fail
+    {
+        try skipObjectGuid(reader)
+        // Fortnite release object version 4 moves construction-script edits into the native body.
+        if .fortniteRelease >= 4 and (try reader.number!{u32}()) != 0
         {
-            try reader.skip(16)     // UObject GUID.
+            fail UnsupportedFormatError{"Unreal component carries native construction-script property overrides."}
         }
+
+        // The editor writes an empty static-bounds flag only for components requesting cached bounds.
+        if savesBounds and .frostyVersion >= 2 and (try reader.number!{u32}()) != 0
+        {
+            fail UnsupportedFormatError{"Cooked Unreal scene component bounds are unsupported."}
+        }
+    }
+}
+
+private func skipObjectGuid(reader: *Archive) fail
+{
+    if try reader.number!{u32}()
+    {
+        try reader.skip(16)
     }
 }
 

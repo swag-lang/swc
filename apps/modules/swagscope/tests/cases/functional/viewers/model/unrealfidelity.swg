@@ -91,3 +91,35 @@ using Core, Core.Math, Viewers.Model.Unreal
     let expected = Pixel.linearToSrgbByte(0.5)
     Swag.require(mixed.pixels[0] == expected and mixed.pixels[1] == expected and mixed.pixels[2] == expected)
 }
+
+#test
+{
+    var scene: Prism.Scene
+    scene.materials.add({name: String.from("MI_water_01_Inst"), alphaMode: .Blend})
+    var plane = Prism.Mesh{name: String.from("Plane")}
+    var part  = Prism.Primitive{material: 0}
+    part.positions.add([Vector3{-1, 0, -1}, {-1, 0, 1}, {1, 0, 1}, {1, 0, -1}])
+    part.indices.add([0_u32, 1, 2, 0, 2, 3])
+    plane.primitives.add(#move part)
+    Swag.require(usesWaterMaterial(ref scene, ref plane))
+
+    scene.materials[0].alphaMode = .Opaque
+    Swag.require(not usesWaterMaterial(ref scene, ref plane))
+    scene.materials[0].alphaMode = .Blend
+    scene.materials[0].name = String.from("MI_waterfall_01_Inst")
+    Swag.require(not usesWaterMaterial(ref scene, ref plane))
+}
+
+#test
+{
+    var scene: Prism.Scene
+    scene.nodes.add([Prism.Node{mesh: 0}, {mesh: 0, rotation: Quaternion.fromAxisAngle({0, 1, 0}, 0.5)}])
+    scene.roots.add([0_u32, 1_u32])
+    let bounds = Prism.Bounds{{-1, 0, -1}, {1, 0, 1}}
+    var surfaces: MapSurfaces
+    surfaces.addWater(0, bounds, false, requireAligned: true)
+    surfaces.addWater(1, bounds, false, requireAligned: true)
+    surfaces.finish(ref scene)
+    Swag.require(scene.waterSurfaces.count == 1)
+    Swag.require(scene.nodes[0].mesh == Prism.NoMesh and scene.nodes[1].mesh == 0)
+}

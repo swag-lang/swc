@@ -223,14 +223,20 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 - Tags: #feature #conformance #3d
 - Evidence: Scope resolves `/Game/`, an explicitly supplied `/Engine/` content directory and
-  named project plugin folders. Generic cubes, planes and template floors keep an engine-only
+  named project plugin folders. Generic cubes, planes, spheres and template floors keep an engine-only
   blockout viewable when the packages are absent. The viewer reports the standard substitutes
   separately from unresolved references. Lvl_ObstacleAssault still needs the separately acquired
-  Lower Sector Modular pack, and Lvl_ThirdPerson needs its actor packages and the native decoder.
+  Lower Sector Modular pack. With its external actors present, Lvl_ThirdPerson can place the
+  original cylinder FBX files verified against Unreal's import metadata and the saved convex
+  collision of the cube and ramp.
   [Obstacle Assault package notes](https://github.com/Prasham-Desai/ObstacleAssault/blob/2446f986095ca1e571365ee6d36bceb9d55e6bed/README.md#-required-fab-marketplace-assets)
-- Next: carry unresolved package paths, decoder requirements and incompatible package versions
-  into the viewer's import report. Check plugin descriptors in nested folders when a real fixture
-  needs one. Keep supported placements visible alongside the diagnostics.
+- Evidence: `scope.model.unreal.report` reports package paths, native decoder requirements,
+  approximated materials and substituted geometry for an open Unreal preview.
+- Evidence: a map under `Plugins/GameFeatures` in ExFrameWork uses the same `/Game` mount as
+  the enclosing project. Opened directly, it resolves the project level blocks and the named plugin
+  mount from the local `.uplugin` descriptor.
+  [ExFrameWork editor project](https://github.com/dxerr/SampleProject/tree/eda0f2b18c7657db9a9d8fc26f7539c204aa250d)
+- Next: include more detail about the dependencies that led to a material approximation.
 - Done when: a missing pack names its unresolved mount and an absent Oodle decoder identifies
   the required capability. A partial scene remains navigable and identifies its substitutions.
 - Related: std.prism.import.001, std.prism.validation.017.
@@ -241,17 +247,26 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Evidence: Scope sends Landscape heights to Prism as indexed patches, groups serialized static
   and foliage instances by their component, projects decals and sends horizontal water planes and
   ocean components to the existing water renderer. Action Roguelike exercises Landscape components
-  and decals; Treatment Station supplies Blueprint decal defaults and water planes. A controlled
-  editor package exercises placed foliage instances. The tested game maps have no serialized
-  foliage placements suitable for establishing real-project foliage coverage.
-- Next: use two authored landscape paint layers and a terrain hole to extend the heightmap import.
-  Find an editor map with painted foliage instances and verify its saved transforms. Treat
-  runtime-generated grass and procedural placement as separate inputs. Exercise the outcomes in
-  the repeatable importer corpus (std.prism.validation.017).
+  and decals. Treatment Station supplies Blueprint decal defaults and water planes.
+- Evidence: the UE5.5 Asian Village demo uses older UE4.20 RawMesh geometry. Scope renders 375
+  saved foliage placements from six native instance arrays and restores all 64 terrain tiles from
+  collision heights. Four unavailable texture heightmaps are shared across the tiles.
+  [HybridRPG editor project](https://github.com/FahimKamal/UE5_HybridRPG/tree/e755e25cceb72186b53cf8b177979082cf67d975/HybridRPG/Content/Asian_Village)
+- Evidence: the UE5.8 LSMDemo opens its UE5.6 streaming sublevel and saved Level Instance actors,
+  including actors saved externally. Its sixteen island patches have local editor collision
+  heights that keep the terrain visible without the texture decoder. The shared edges agree at
+  all 64 samples along each edge.
+  [LSMDemo editor project](https://github.com/Dexied/LSMDemo/tree/56e98fabc9217f08ba2576740df3f3b032a4394f)
+- Next: preserve landscape holes, landscape layers that exceed the four-entry tile palette, and
+  procedural layer blending beyond the mapped PBR inputs. Check terrain paint and foliage
+  placements in the repeatable importer corpus
+  (std.prism.validation.017).
 - Next: resolve authored decal fade and water material parameters, and evaluate whether supported
-  spline water can preserve its shoreline through Prism's existing water geometry. Route skeletal
-  meshes or reference poses into the existing skinning path. Action Roguelike's AnimPerfTests has
-  24 skeletal components and produces no scene today.
+  spline water can preserve its shoreline through Prism's existing water geometry.
+- Evidence: Action Roguelike's `AnimPerfTests` renders its 24 placements of `SKM_Manny` in the
+  saved reference pose from the editor LOD0 sections. The shared mesh has 92,178 triangles.
+- Next: evaluate the skeletal bindings Unreal persists separately from the reference geometry
+  before extending coverage to animation.
 - Done when: each supported source component keeps the authored placement, required render
   inputs and coverage in the view, and remaining omissions are reported by type.
 - Related: std.prism.025, std.prism.import.001, std.prism.geometry.002, std.prism.materials.005,

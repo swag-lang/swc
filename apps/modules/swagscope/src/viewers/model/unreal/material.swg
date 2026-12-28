@@ -11,8 +11,11 @@ struct MaterialLibrary
     textures:     HashTable!{String, u32}
     incomplete:   HashSet!{String}
     missing:      HashSet!{String}
+    report:       ImportReport
     textureBytes: u64
     sideLimit:    s32 = 4096
+    landscapes:   HashTable!{String, HashTable!{String, SurfaceSource}}
+    layerNames:   HashTable!{String, String}
 }
 
 private enum ImageUsage
@@ -24,7 +27,7 @@ private enum ImageUsage
 
 impl MaterialLibrary
 {
-    mtd material(scene: *Prism.Scene, root: string, package: *const Package, reference: s32)->u32
+    mtd material(scene: *Prism.Scene, mounts: *ProjectMounts, package: *const Package, reference: s32)->u32
     {
         if reference == 0
         {
@@ -43,6 +46,7 @@ impl MaterialLibrary
         }
 
         var index = Prism.NoMaterial
+        var problem = String.from("The Unreal package has no supported material export.")
         catch
         {
             if reference > 0
@@ -52,31 +56,143 @@ impl MaterialLibrary
                     fail InvalidFormatError{"Invalid Unreal material reference."}
                 }
 
-                index = try .readMaterial(scene, root, package, package.exports[cast(u64, reference - 1)], path)
+                index = try .readMaterial(scene, mounts, package, package.exports[cast(u64, reference - 1)], path)
             }
             else
             {
-                let source = try Package.load(try projectAsset(root, path))
+                let source = try Package.load(try projectAsset(mounts, path))
                 for object in source.exports where isSurfaceClass(source.className(object))
                 {
-                    index = try .readMaterial(scene, root, ref source, object, path)
+                    index = try .readMaterial(scene, mounts, ref source, object, path)
                     break
                 }
             }
+        } as error
+        {
+            problem = String.from(Errors.message(error))
         }
 
         if index == Prism.NoMaterial
         {
             .missing.add(path)
+            .report.add(path, .Material, .Unavailable, problem)
         }
 
         .materials[path] = index
         return index
     }
 
-    private mtd readMaterial(scene: *Prism.Scene, root: string, package: *const Package, object: ObjectExport, path: string)->u32 fail
+    mtd landscapeMaterial(scene: *Prism.Scene, mounts: *ProjectMounts, package: *const Package, reference: s32, layers: [..] const s32)->u32 fail
     {
-        let input    = try readSurface(root, package, object)
+        let source = landscapeObjectKey(package, reference)
+        var key = Format.toString("%/paint", source)
+        for layer in layers where layer
+        {
+            key += Format.toString("/%", landscapeObjectKey(package, layer))
+        }
+
+        if let prior = .materials.tryFind(key)
+        {
+            return prior.value
+        }
+
+        if not .landscapes.tryFind(source)
+        {
+            .landscapes[source] = try loadLandscapeSurfaces(mounts, package, reference)
+        }
+
+        let surfaces = ref (unwrap .landscapes.tryFind(source)).value
+        var material = Prism.Material{name: String.from("Unreal Landscape"), vertexColorChannels: .None}
+        material.terrain.heightBlend = 0
+        for layer, index in layers where layer
+        {
+            let path = landscapeObjectKey(package, layer)
+            if not .layerNames.tryFind(path)
+            {
+                .layerNames[path] = try loadLandscapeLayerName(mounts, package, layer)
+            }
+
+            let name = (unwrap .layerNames.tryFind(path)).value
+            let materialKey = Format.toString("%/layer/%", source, name)
+            if let stored = .materials.tryFind(materialKey)
+            {
+                material.terrain.layers[index] = stored.value
+                continue
+            }
+
+            let authored = surfaces.tryFind(name)
+            if not authored
+            {
+                .materials[key] = Prism.NoMaterial
+                return Prism.NoMaterial
+            }
+
+            let color = ref authored.value.values[cast(u32, SurfaceInput.BaseColor)]
+            let normal = ref authored.value.values[cast(u32, SurfaceInput.Normal)]
+            let roughness = ref authored.value.values[cast(u32, SurfaceInput.Roughness)]
+            let metallic = ref authored.value.values[cast(u32, SurfaceInput.Metallic)]
+            var entry = Prism.Material{name: String.from(name), vertexColorChannels: .None, metallic: 0, roughness: 0.8,
+                                       baseColor: {color.factor.x, color.factor.y, color.factor.z, 1}}
+            var albedo = .texture(scene, mounts, color, .Color)
+            if not color.texture.isEmpty() and not albedo.isPresent()
+            {
+                .materials[key] = Prism.NoMaterial
+                return Prism.NoMaterial
+            }
+
+            var normals = .texture(scene, mounts, normal, .Normal)
+            var approximate = authored.value.approximate or albedo.texCoord != 0 or normals.texCoord != 0
+            albedo.texCoord = 0
+            normals.texCoord = 0
+            entry.setTexture(.BaseColor, albedo)
+            entry.setTexture(.Normal, normals)
+            if normals.isPresent()
+            {
+                entry.normalScale = Math.max(0, normal.factor.x)
+            }
+            if roughness.present
+            {
+                entry.roughness = Math.saturate(channelFactor(roughness))
+            }
+
+            if metallic.present
+            {
+                entry.metallic = Math.saturate(channelFactor(metallic))
+            }
+
+            if not roughness.texture.isEmpty() or not metallic.texture.isEmpty()
+            {
+                var packed = try .roughMetal(scene, mounts, roughness, metallic)
+                approximate = approximate or packed.differentCoordinates or packed.image.texCoord != 0
+                packed.image.texCoord = 0
+                entry.setTexture(.MetallicRoughness, packed.image)
+            }
+
+            if approximate
+            {
+                .report.add(materialKey, .Material, .Approximate, "Used the supported Unreal landscape layer inputs.")
+            }
+
+            let placed = cast(u32, scene.materials.count)
+            .materials[materialKey] = placed
+            material.terrain.layers[index] = placed
+            scene.materials.add(#move entry)
+        }
+
+        var index = material.terrain.layers[0]
+        if material.terrain.layers[1] != Prism.NoMaterial
+        {
+            index = cast(u32, scene.materials.count)
+            scene.materials.add(#move material)
+        }
+
+        .materials[key] = index
+        return index
+    }
+
+    private mtd readMaterial(scene: *Prism.Scene, mounts: *ProjectMounts, package: *const Package, object: ObjectExport, path: string)->u32 fail
+    {
+        let input    = try readSurface(mounts, package, object)
         var material = Prism.Material{name: String.from(package.name(object.nameIndex)), metallic: 0, roughness: 0.5,
                                       vertexColorChannels: .None, alphaMode: input.alphaMode, alphaCutoff: input.cutoff, doubleSided: input.doubleSided, unlit: input.unlit}
         var approximate = input.approximate
@@ -102,19 +218,19 @@ impl MaterialLibrary
         if albedo.present
         {
             material.baseColor = {albedo.factor.x, albedo.factor.y, albedo.factor.z, 1}
-            material.setTexture(.BaseColor, .texture(scene, root, albedo, .Color))
+            material.setTexture(.BaseColor, .texture(scene, mounts, albedo, .Color))
         }
 
         if normal.present and not normal.texture.isEmpty()
         {
             material.normalScale = Math.max(0, normal.factor.x)
-            material.setTexture(.Normal, .texture(scene, root, normal, .Normal))
+            material.setTexture(.Normal, .texture(scene, mounts, normal, .Normal))
         }
 
         if emission.present
         {
             material.emissive = {emission.factor.x, emission.factor.y, emission.factor.z}
-            material.setTexture(.Emissive, .texture(scene, root, emission, .Color))
+            material.setTexture(.Emissive, .texture(scene, mounts, emission, .Color))
         }
 
         if material.alphaMode != .Opaque and coverage.present
@@ -132,13 +248,13 @@ impl MaterialLibrary
             }
 
             material.baseColor.w = Math.saturate(channelFactor(coverage))
-            material.setTexture(.Opacity, try .redChannel(scene, root, coverage))
+            material.setTexture(.Opacity, try .redChannel(scene, mounts, coverage))
         }
 
         if ao.present
         {
             material.occlusionStrength = Math.saturate(channelFactor(ao))
-            material.setTexture(.Occlusion, try .redChannel(scene, root, ao))
+            material.setTexture(.Occlusion, try .redChannel(scene, mounts, ao))
         }
 
         let roughness = ref input.values[cast(u32, SurfaceInput.Roughness)]
@@ -155,7 +271,7 @@ impl MaterialLibrary
 
         if not roughness.texture.isEmpty() or not metallic.texture.isEmpty()
         {
-            let maps = try .roughMetal(scene, root, roughness, metallic)
+            let maps = try .roughMetal(scene, mounts, roughness, metallic)
             if maps.image.isPresent()
             {
                 material.setTexture(.MetallicRoughness, maps.image)
@@ -166,6 +282,7 @@ impl MaterialLibrary
         if approximate
         {
             .incomplete.add(path)
+            .report.add(path, .Material, .Approximate, "Some Unreal material inputs could only be approximated.")
         }
 
         let index = cast(u32, scene.materials.count)
@@ -173,7 +290,7 @@ impl MaterialLibrary
         return index
     }
 
-    private mtd texture(scene: *Prism.Scene, root: string, value: *const SurfaceValue, usage: ImageUsage)->Prism.TextureRef
+    private mtd texture(scene: *Prism.Scene, mounts: *ProjectMounts, value: *const SurfaceValue, usage: ImageUsage)->Prism.TextureRef
     {
         if value.texture.isEmpty()
         {
@@ -184,8 +301,8 @@ impl MaterialLibrary
         var first, second: Prism.TextureRef
         if not value.blend.isEmpty()
         {
-            first  = .texture(scene, root, ref value.blend[0], usage)
-            second = .texture(scene, root, ref value.blend[1], usage)
+            first  = .texture(scene, mounts, ref value.blend[0], usage)
+            second = .texture(scene, mounts, ref value.blend[1], usage)
             if not first.isPresent() and not second.isPresent()
             {
                 return {}
@@ -216,11 +333,12 @@ impl MaterialLibrary
         }
 
         var index = Prism.NoTexture
+        var problem = String.from("The Unreal package has no Texture2D export.")
         catch
         {
             if value.blend.isEmpty()
             {
-                let path    = try projectAsset(root, value.texture)
+                let path    = try projectAsset(mounts, value.texture)
                 let package = try Package.load(path)
                 for object in package.exports where package.className(object) == "Texture2D"
                 {
@@ -241,20 +359,24 @@ impl MaterialLibrary
 
                 index = try .recordTexture(scene, #move texture.image, value.texture)
             }
+        } as error
+        {
+            problem = String.from(Errors.message(error))
         }
 
-        if index == Prism.NoTexture
+        if index == Prism.NoTexture and not .missing.contains(value.texture)
         {
             .missing.add(value.texture)
+            .report.add(value.texture, .Texture, .Unavailable, problem)
         }
 
         .textures[key] = index
         return {texture: index, texCoord: value.coordinate, transform: value.transform}
     }
 
-    private mtd redChannel(scene: *Prism.Scene, root: string, input: *const SurfaceValue)->Prism.TextureRef fail
+    private mtd redChannel(scene: *Prism.Scene, mounts: *ProjectMounts, input: *const SurfaceValue)->Prism.TextureRef fail
     {
-        let original = .texture(scene, root, input, .Data)
+        let original = .texture(scene, mounts, input, .Data)
         if not original.isPresent() or input.channel == 0
         {
             return original
@@ -283,10 +405,10 @@ impl MaterialLibrary
         return {texture: index, texCoord: input.coordinate, transform: input.transform}
     }
 
-    private mtd roughMetal(scene: *Prism.Scene, root: string, roughness, metallic: *const SurfaceValue)->{image: Prism.TextureRef, differentCoordinates: bool} fail
+    private mtd roughMetal(scene: *Prism.Scene, mounts: *ProjectMounts, roughness, metallic: *const SurfaceValue)->{image: Prism.TextureRef, differentCoordinates: bool} fail
     {
-        let rough = .texture(scene, root, roughness, .Data)
-        let metal = .texture(scene, root, metallic, .Data)
+        let rough = .texture(scene, mounts, roughness, .Data)
+        let metal = .texture(scene, mounts, metallic, .Data)
         if not rough.isPresent() and not metal.isPresent()
         {
             return {image: {}, differentCoordinates: false}

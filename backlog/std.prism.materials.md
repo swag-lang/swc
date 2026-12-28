@@ -1086,12 +1086,15 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   wind placement. Its paired lavapipe replay without shadows counted up to 7.39 million camera
   triangles and reserved 274 MiB after bounding the raster tail. Measure how this transfers
   to imported vegetation without authored distant geometry and to hardware with shadows.
-- Next: author independent vertex and joint weights for stiffer trunks and finer branch
-  attachment, connect strand drag, and measure animated shadows, traced proxies and allocator
-  pressure from wider forest views on hardware.
+- Next: compare identical trees under steady wind in [windvertex](../std/modules/prism/src/renderer/shaders/windvertex.swg).
+  Local vertex phase is shared across copies. Test stable per-plant phase and independent
+  vertex and joint weights for wood, leaves and fronds. Keep branch attachments continuous,
+  connect strand drag and reduce distant flutter by projected size. Replay a level switch
+  and origin shift with motion vectors, raster shadows and reflections from rest-pose rays.
+  Measure animated shadow cost, traced proxy error and allocator pressure on hardware.
 - Done when: a forest scene with dense ground cover moves in the wind without temporal smearing,
   shadows and indirect light follow the motion, and the GPU work scales with the visible cut.
-- Related: std.prism.geometry.001, std.prism.025, std.prism.geometry.002
+- Related: std.prism.geometry.001, std.prism.025, std.prism.geometry.002, std.prism.materials.023, std.prism.validation.019
 
 ### std.prism.materials.010 — Extend materials with custom shader code
 
@@ -1329,3 +1332,16 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: the two imported surfaces retain their own recognizable optical properties and
   motion across view changes.
 - Related: app.scope.model.016, std.prism.materials.010, std.prism.materials.019, std.prism.gi.007.
+
+### std.prism.materials.023 — Preserve leaf coverage and shading across imported foliage levels
+
+- Tags: #test #validate #gpu #rendering #3d
+- Next: add an imported alpha-tested crown without authored distant meshes alongside the
+  jungle fixture's opaque two-sided leaves. Film a slow dolly and a grazing sun with wind
+  off, then on. Compare automatic levels, authored proxies and full geometry at equal
+  projected crown area. Sweep mip levels independently of geometric detail.
+- Done when: the replay flags regressions against recorded per-distance tolerances for
+  silhouette overlap, backlit transmission, shadow coverage and temporal flicker.
+  Report shaded fragments per covered pixel and GPU time for camera and shadow passes.
+  Use the failing band to choose between coverage-preserving mips and geometry changes.
+- Related: std.prism.materials.009, std.prism.geometry.003, std.prism.validation.019

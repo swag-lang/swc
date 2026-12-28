@@ -20,9 +20,10 @@ private struct PlacedDecal
 
 private struct PlacedWater
 {
-    node:  u32
-    local: Prism.Bounds
-    ocean: bool
+    node:           u32
+    local:          Prism.Bounds
+    ocean:          bool
+    requireAligned: bool
 }
 
 struct MapSurfaces
@@ -38,9 +39,9 @@ impl MapSurfaces
         .decals.add({node, material, source.order, source.size})
     }
 
-    mtd addWater(node: u32, local: Prism.Bounds, ocean: bool)
+    mtd addWater(node: u32, local: Prism.Bounds, ocean: bool, requireAligned = false)
     {
-        .water.add({node, local, ocean})
+        .water.add({node, local, ocean, requireAligned})
     }
 
     mtd finish(scene: *Prism.Scene)
@@ -71,6 +72,11 @@ impl MapSurfaces
                 continue
             }
 
+            if water.requireAligned and not isAlignedWaterPlane(world)
+            {
+                continue
+            }
+
             let bounds = water.local.transformed(world)
             let size   = bounds.size()
             if size.x <= 0.02 or size.z <= 0.02 or size.y > 0.03
@@ -87,6 +93,15 @@ impl MapSurfaces
             scene.nodes[water.node].mesh = Prism.NoMesh
         }
     }
+}
+
+// The bounded Prism surface uses the world X/Z axes. Keep other placed planes as meshes.
+private func isAlignedWaterPlane(world: Matrix4x4)->bool
+{
+    let x = world.transformDirection({1, 0, 0}).normalized()
+    let z = world.transformDirection({0, 0, 1}).normalized()
+    return (Math.abs(x.x) > 0.99999 and Math.abs(z.z) > 0.99999) or
+           (Math.abs(x.z) > 0.99999 and Math.abs(z.x) > 0.99999)
 }
 
 func readDecal(package: *const Package, object: ObjectExport, result: *DecalSource) fail
@@ -158,4 +173,30 @@ func isWaterPlane(package: *const Package, object: ObjectExport)->bool
 
     let owner = String.toLower(blueprintPath(package, object), .Unicode)
     return Utf8.contains(owner, "water") or Utf8.contains(owner, "ocean")
+}
+
+// Recognizes an ordinary placed plane with an authored translucent water material. A similarly
+// named opaque river bed or a waterfall keeps its original mesh.
+func usesWaterMaterial(scene: *const Prism.Scene, mesh: *const Prism.Mesh)->bool
+{
+    if Latin1.compare(mesh.name, "Plane", ignoreCase: true) or mesh.primitives.count != 1
+    {
+        return false
+    }
+
+    let primitive = ref mesh.primitives[0]
+    if primitive.triangleCount() != 2 or primitive.material >= scene.materials.count
+    {
+        return false
+    }
+
+    let material = ref scene.materials[primitive.material]
+    if material.alphaMode != .Blend
+    {
+        return false
+    }
+
+    let name = String.toLower(material.name, .Unicode)
+    return name == "m_water" or name == "mi_water" or
+           Utf8.startsWith(name, "m_water_") or Utf8.startsWith(name, "mi_water_")
 }

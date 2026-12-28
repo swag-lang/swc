@@ -104,6 +104,15 @@ private func errors(text: string)->String
 
 #test
 {
+    let named = expression("f(a: 1)")
+    Swag.require(expression("f(a:1)") == named)
+    Swag.require(expression("f(a :1)") == named)
+    Swag.require(expression("f(a : 1)") == named)
+    Swag.require(expression("f(c ? a : b, b : 2)") == "(CallExpr f (ConditionalExpr c a b) (NamedArgument 2))")
+}
+
+#test
+{
     // A type constructor applies to all that follows it.
     Swag.require(shape("var x: [4] *const T") == "(SingleVarDecl (ArrayType 4 (QualifiedType (ValuePointerType (NamedType T)))))")
     Swag.require(shape("var x: maybe [..] u8") == "(SingleVarDecl (QualifiedType (SliceType u8)))")
@@ -121,6 +130,20 @@ private func errors(text: string)->String
         """
     let expected = "(FunctionDecl (FunctionParamList (SingleVarDecl s32)) s32 (EmbeddedBlock (IfStmt (RelationalExpr a 0) (EmbeddedBlock (ReturnStmt 1))) (ReturnStmt a)))"
     Swag.require(shape(text) == expected)
+}
+
+#test
+{
+    Swag.require(expression("a is not T") == "(UnaryExpr (IsTypeExpr a T))")
+    Swag.require(errors("const x = a is not T == b") == "parser_err_chained_comparison")
+    Swag.require(errors("const x = a orelse b is not T") == "parser_err_orelse_before_operator")
+    Swag.require(errors("func f() { if a is not T as b {} }") == "parser_err_type_pattern_binding_position")
+}
+
+#test
+{
+    Swag.require(shape("func f()->T{ return {1} }") == shape("func f()->T { return {1} }"))
+    Swag.require(expression("func()->T{ return {1} }") == expression("func()->T { return {1} }"))
 }
 
 #test

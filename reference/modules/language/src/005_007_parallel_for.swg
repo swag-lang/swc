@@ -404,6 +404,18 @@ bounds as for a single input.
 }
 
 /**
+# Calling a Pure Helper from a GPU Loop
+
+A forced unsigned range or grid map can call a function declared in the same file,
+such as 'func masked(value, mask: u32)->u32 => value & mask'. Pass one or two
+positional 'u32' arguments. The helper returns 'u32' from a single expression
+using literals, parameters and the same checked or wrapped operators as the loop.
+The arguments are evaluated once in order. The helper expression can have at most
+32 nodes and the kernel can expand at most 16 calls. A helper body can read only
+its parameters and cannot call another function.
+*/
+
+/**
 # A Four-Lane Unsigned SIMD Map
 
 Use a fixed array of 'Core.Math.Simd.U32x4' values, the alias for

@@ -983,6 +983,9 @@ private struct KernelInputs
     z:          IrValue = NoValue
     floating:   bool
     vector:     bool
+    helper:     bool
+    calls:      u32
+    nodes:      u32
     locals:     HashTable!{NameId, KernelValue}
 }
 
@@ -1209,12 +1212,114 @@ private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId,
     return {value, Swag.U32.Max}
 }
 
+// Bind only calls resolved by normal overload selection in the typed partition.
+// A function value (including a shadowing local), method or macro cannot qualify
+// by sharing a declaration's spelling. No speculative candidate is recorded.
+func noteParallelHelper(body: *Body, site: *const CallSite, index: u32)
+{
+    let program = body.program
+    let info    = program.function(index)
+    if info.unit != body.unit or info.kind != .Normal or info.isMethod or
+       info.isLambda or info.isClosure or info.isFallible or info.isInferred or
+       info.generic != 0 or info.bindings != 0 or info.hasConstraints or
+       info.paramCount == 0 or info.paramCount > 2 or info.paramCount != site.arguments.count or
+       info.attributes.flags & (.Macro | .Mixin | .Compiler | .NoReturn) != .Zero or
+       site.target.isValue() or site.hasReceiver or site.isCommuted or site.calleeNode == 0
+    {
+        return
+    }
+
+    let tree = body.tree()
+    if tree.kindOf(site.calleeNode) != .Identifier or tree.kindOf(site.node) != .CallExpr or
+       tree.kindOf(info.node) != .FunctionDecl or not named(body, site.calleeNode, program.symbols[info.symbol].name)
+    {
+        return
+    }
+
+    for ref param, i in program.paramsOf(index)
+    {
+        if param.type != Native.U32 or param.name == 0 or param.isVariadic or param.init != 0 or
+           param.isMove or param.isForward or site.arguments[i].name != 0
+        {
+            return
+        }
+    }
+
+    let key = factKey(body.function, site.node)
+    if not program.parallelHelpers.contains(key)
+    {
+        program.parallelHelpers.add(key, index)
+    }
+}
+
+// Evaluate arguments once in the caller, even if a parameter is used multiple
+// times. Only the resulting u32 values are visible in the callee. Reusing the
+// scalar proof preserves overflow checks, and forbids globals or nested calls.
+private func kernelHelper(body: *Body, builder: *FunctionBuilder, node: NodeId, inputs: *KernelInputs, depth: u32)->KernelValue
+{
+    let tree      = body.tree()
+    let program   = body.program
+    let found     = program.parallelHelpers.tryFind(factKey(inputs.partition, node))
+    let arguments = tree.childList(node, Slot.CallExpr.Arguments)
+    if found == null or program.function(found.value).unit != body.unit or
+       arguments.count != program.function(found.value).paramCount
+    {
+        return refuseKernel(body, node, "a named helper in the same file with one or two positional u32 arguments and a u32 result")
+    }
+
+    if inputs.calls >= 16
+    {
+        return refuseKernel(body, node, "at most 16 helper calls per kernel")
+    }
+    inputs.calls += 1
+
+    let index = found.value
+    let info = deref program.function(index)
+    var expression = bodyOf(program, info)
+    if expression != 0 and tree.kindOf(expression) == .EmbeddedBlock
+    {
+        let list = tree.childList(expression, Slot.EmbeddedBlock.Children)
+        expression = list.count == 1 and tree.kindOf(list[0]) == .ReturnStmt ? tree.child(list[0], Slot.ReturnStmt.Value) : 0
+    }
+
+    if expression == 0
+    {
+        return refuseKernel(body, node, "a helper with a single return expression")
+    }
+
+    var local = KernelInputs{helper: true}
+    for argument, i in arguments
+    {
+        var value = kernelValue(body, builder, argument, inputs, depth + 1)
+        if value.value == NoValue
+        {
+            return {}
+        }
+        // Parameters are typed values, never literal-only operators.
+        value.literal = false
+        local.locals.add(program.paramsOf(index)[i].name, value)
+    }
+
+    var result = kernelValue(body, builder, expression, ref local, depth + 1)
+    result.literal = false
+    return result
+}
+
 private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, inputs: *KernelInputs, depth: u32)->KernelValue
 {
     let tree = body.tree()
     if depth >= 64
     {
         return refuseKernel(body, node, "an expression with at most 64 levels")
+    }
+
+    if inputs.helper
+    {
+        inputs.nodes += 1
+        if inputs.nodes > 32
+        {
+            return refuseKernel(body, node, "a helper expression of at most 32 nodes")
+        }
     }
 
     var literal: Operand
@@ -1290,6 +1395,11 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         {
             return local.value
         }
+
+        if inputs.helper
+        {
+            return refuseKernel(body, node, "a helper that reads only its u32 parameters")
+        }
     }
 
     if inputs.scalar != 0 and named(body, node, inputs.scalar)
@@ -1306,6 +1416,17 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
        gridField(body, tree.child(node, Slot.CallExpr.Callee), inputs.index, "sampleOr")
     {
         return neighborValue(body, builder, node, inputs, sample: true)
+    }
+
+    if not inputs.vector and not inputs.floating and tree.kindOf(node) == .CallExpr and
+       tree.kindOf(tree.child(node, Slot.CallExpr.Callee)) == .Identifier
+    {
+        if inputs.helper
+        {
+            return refuseKernel(body, node, "a helper expression without calls")
+        }
+
+        return kernelHelper(body, builder, node, inputs, depth)
     }
 
     if tree.kindOf(node) == .IndexExpr and inputs.source != 0

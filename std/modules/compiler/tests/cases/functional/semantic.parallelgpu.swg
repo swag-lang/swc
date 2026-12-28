@@ -363,7 +363,7 @@
     let expected =
         """
             5:52 sema_err_parallel_gpu: 'parallel for #gpu' needs only simple 'let' bindings before the final assignment
-            7:56 sema_err_parallel_gpu: 'parallel for #gpu' needs a u32 literal, the loop index cast to u32 or a supported arithmetic expression
+            7:56 sema_err_parallel_gpu: 'parallel for #gpu' needs a named helper in the same file with one or two positional u32 arguments and a u32 result
             9:48 sema_err_parallel_gpu: 'parallel for #gpu' needs only simple 'let' bindings before the final assignment
             11:52 sema_err_parallel_gpu: 'parallel for #gpu' needs an initialized 'let' binding of type u32
             14:16 sema_err_parallel_gpu: 'parallel for #gpu' needs arithmetic that fits in u32 over the array, or an explicit '#wrap' on this operator

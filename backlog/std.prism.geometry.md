@@ -937,22 +937,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   used for its projected cut.
 - Related: std.prism.geometry.003, std.prism.geometry.006
 
-### std.prism.geometry.056 — Seed resident cluster cuts for mounted HLOD meshes
-
-- Tags: #bug #feature #gpu #rendering #3d #streaming
-- Evidence: the renderer builds its primitive eligibility table
-  at upload. Regional HLOD mounting extends the primitive
-  catalog, but the GPU seed list stays bounded by the original
-  eligibility table. After a new proxy's root pages arrive,
-  its visible placements still need CPU-prepared cut views.
-- Next: mount a region with a dense opaque proxy eligible for
-  paged cooking. Compare seeded and CPU-queued cuts after its
-  root is resident against the same geometry loaded at upload.
-  Extend eligibility and seed updates for appended catalog entries.
-- Done when: both load paths seed the same supported placements
-  on GPU and produce matching pixels and cluster demand.
-- Related: std.prism.geometry.006, std.prism.streaming.078
-
 ### std.prism.geometry.074 — Preserve cooked HLOD alignment when changing the grid origin
 
 - Tags: #bug #rendering #3d #streaming
@@ -1453,7 +1437,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   Reject a proxy that seals a visible opening, exposes a seam or loses coverage while
   mounting. Document when joint reduction is suitable and when to retain source groups.
 - Related: std.prism.geometry.003, std.prism.geometry.031, std.prism.geometry.043,
-  std.prism.geometry.056, std.prism.geometry.074, std.prism.geometry.084
+  std.prism.geometry.074, std.prism.geometry.084
 
 ### std.prism.geometry.119 — Choose the impostor handoff by angular and silhouette error
 

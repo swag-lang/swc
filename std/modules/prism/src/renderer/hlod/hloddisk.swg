@@ -745,6 +745,8 @@ impl WorldStreaming
         reserveBatch(ref renderer.primitives, primitives)
         reserveBatch(ref renderer.deformation.primitives, primitives)
         reserveBatch(ref renderer.meshFirst, meshes)
+        reserveBatch(ref renderer.cullPrimitives, primitives)
+        reserveBatch(ref renderer.cullMeshes, meshes)
         reserveBatch(ref streaming.meshes, primitives)
 
         // An entirely resident scene may have no lookup table yet. Its meshes

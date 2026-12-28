@@ -1854,7 +1854,7 @@ impl Renderer
             set.primitives.add(eligible or set.seeds[primitive])
         }
 
-        // A mesh mounted since the culling lists were built has primitives past them: none is drawn.
+        // The CPU leaves out a mesh only when every primitive has a classic bucket or a seed.
         set.meshes.clear()
         for mesh in Math.max(.meshFirst.count, 1) - 1
         {

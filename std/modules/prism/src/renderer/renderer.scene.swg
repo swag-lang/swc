@@ -548,6 +548,8 @@ impl Renderer
     // Pack meshes use the new materials of the pack. HLOD regions bind to the
     // original scene's material slots and read ordinary file ranges.
     internal mtd appendStreamedMeshes(scene: *const Scene, firstMaterial: u32, materialCount: u64, source: maybe Streaming.ISource, ownedMeshes: [..] Mesh = [])
+        where ends .cullMeshes
+        where ends .cullPrimitives
         where ends .deformation.primitives
         where ends .meshFirst
         where ends .primitives
@@ -573,6 +575,12 @@ impl Renderer
 
         .meshFirst.add(cast(u32, .primitives.count))
         .startMeshStreaming(scene, .streamingProxyBound, firstPrimitive, source, ownedMeshes)
+
+        // Streamed meshes never join the classic GPU instance buckets. Their primitive slots
+        // still need to reach refreshClusterSeeds when a cluster root becomes resident.
+        .cullPrimitives.resize(.primitives.count)
+        .cullMeshes.resize(.meshFirst.count - 1)
+        .cullRevision += 1
         if .rayScene.uploaded
         {
             .rayScene.appendStreamedCatalog(me, scene, firstPrimitive, firstMaterial)

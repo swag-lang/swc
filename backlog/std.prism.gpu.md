@@ -120,9 +120,16 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 ### std.prism.gpu.013 — Batch descriptor reservation, collection and native writes
 
 - Tags: #optim #test #memory #concurrency #gpu
-- Next: Count takeIndex calls, collect(false), timeline samples, scanned retirement entries and
-  vkUpdateDescriptorSets per graph buffer. Reserve a batch, sample once per physical queue,
-  retry on pressure and group compatible writes. Inject failure mid-batch.
+- Progress: An allocation polls for retired entries only when the requested table has indices
+  awaiting retirement and no free index. It keeps immediate reuse once the queue reaches the last
+  reader. A full table refuses a new descriptor while the reader is outstanding.
+- Validation: 64 paired native samples per build on Lavapipe reserve 4,096 buffer descriptors
+  with 4,096 timeline polls before the change and zero after it. The fresh median falls from
+  374 to 212 microseconds. With 512 unrelated sampler indices held by a diagnostic timeline
+  delay, the median falls from 10.35 to 0.20 ms and p95 from 12.42 to
+  0.94 ms. Recycled indices take 119 to 123 microseconds at the median with zero polls.
+- Next: Measure batches with pending entries in the same table and group compatible native
+  writes. Inject failure mid-batch and measure 1 to 4 real views.
 - Evidence: With no recycled indices, 1,024 parts times four fresh descriptors can trigger 4,096
   collections and 12,288 timeline reads on three queues. These are conditional counts.
 - Done when: Compare cold, recycled and saturated runs with 1 to 4 views. Without pressure,

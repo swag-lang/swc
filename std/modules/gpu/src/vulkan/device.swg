@@ -233,6 +233,7 @@ struct VulkanDevice
     tableSizes:   [DescriptorTableCount] u32             // Capacity of each bindless table.
     tableNext:    [DescriptorTableCount] u32             // First never used index of each table.
     tableFree:    [DescriptorTableCount] Array!{u32}     // Released indices of each table.
+    tableRetiring: [DescriptorTableCount] u32           // Released indices still held by queued work.
     tableOwners:  [DescriptorTableCount] Array!{u64}     // CPU identities of live public descriptors.
     pushStages:   VkShaderStageFlags                     // Stages of the push constant range of every layout.
 

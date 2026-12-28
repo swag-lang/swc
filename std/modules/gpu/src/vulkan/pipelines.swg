@@ -670,7 +670,7 @@ impl VulkanDevice
     mtd takeIndex(kind: DescriptorKind)->u32 fail
     {
         let table = cast(u32, kind)
-        if not .tableFree[table].count
+        if not .tableFree[table].count and .tableRetiring[table]
         {
             .collect(false)
         }

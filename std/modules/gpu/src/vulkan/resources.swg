@@ -719,6 +719,11 @@ impl VulkanDevice
             .counters.retiringBytes += allocation.size
         }
 
+        if item.tableKind
+        {
+            .tableRetiring[item.tableKind - 1] += 1
+        }
+
         .garbage.add(#move item)
     }
 
@@ -847,7 +852,9 @@ impl VulkanDevice
 
         if garbage.tableKind
         {
-            .tableFree[garbage.tableKind - 1].add(garbage.tableIndex)
+            let table = garbage.tableKind - 1
+            .tableRetiring[table] -= 1
+            .tableFree[table].add(garbage.tableIndex)
         }
     }
 

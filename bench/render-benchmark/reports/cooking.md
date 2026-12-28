@@ -1151,3 +1151,22 @@ The catalogue column counts occupied primitive, descriptor and error records as 
 The 32 mounts took 16.8 ms in one run after opening their indexes. The first root drew again
 on revisit. Resident geometry peaked at 105,792 bytes and fell to zero on `clear`. All 32
 catalogues stayed mounted until renderer teardown.
+
+## Paint at forced terrain levels
+
+The native Release cook used a flat height field and a two-layer paint weight
+`max(1 - abs(x - peak), 0)`. The two stripe peaks were at 16 and 17 m in X. Integrating the
+interpolated vertex weight on X in [0, 32] yielded the following widths in metres.
+
+| Grid spacing | Peak at 16 m | Peak at 17 m |
+| --- | ---: | ---: |
+| 1 m | 1 | 1 |
+| 2 m | 2 | 0 |
+| 4 m | 4 | 0 |
+| 8 m | 8 | 0 |
+
+All cooked elevation errors were zero. On the [alpine flight packs](../terrain/README.md#continuous-flight-with-layered-terrain),
+the dominant paint layer changed at 606 of 4,096 positions, or 14.79%, between 1 m and 8 m
+uniform cuts. The positions came from Python `Random(91)`, drawing integer X in [0, 1024)
+then Z in [0, 2048). The probe decoded the tile for each point and interpolated paint on
+its cooked triangle diagonal before shading.

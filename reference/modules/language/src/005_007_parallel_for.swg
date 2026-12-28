@@ -67,6 +67,33 @@ The placement spelling also works with the fallible forms.
 }
 
 /**
+# Automatic Placement of an Affine Fill
+
+Without a profile, an unqualified loop runs on the CPU. To let the runtime
+consider a GPU for a numeric range, install measured rates with
+'Swag.setParallelFillProfile(ref profile)'. This copies a 'Swag.ComputeProfile'
+for the whole process. Pass 'null' to return to the default.
+
+The eligible loop captures one fixed array of 'u32' by reference. Its only
+statement assigns 'base + factor * cast(u32, i)' to 'values[i]', with both
+coefficients written as literals. Other bodies continue to run on the CPU.
+The runtime compares the estimated costs, including setup and readback.
+A missing provider or a failed device attempt runs the original CPU loop.
+The range bounds and captures are evaluated only once.
+*/
+#test
+{
+    var values: [8] u32
+    parallel for |ref values| i in 2 until 7
+    {
+        values[i] = 100 + 3 * cast(u32, i)
+    }
+
+    Swag.require(values[1] == 0 and values[2] == 106)
+    Swag.require(values[6] == 118 and values[7] == 0)
+}
+
+/**
 # A Two-Dimensional Grid
 
 'Swag.grid2(width, height)' returns a 'Swag.Grid2'. The loop recognizes the
@@ -212,7 +239,7 @@ Linking the 'Gpu' module installs a hardware provider. A program without it
 can still compile and handle 'Swag.ParallelComputeUnavailable'. A range
 outside the array or a result that overflows the shared kernel reports
 'Swag.ParallelComputeRangeError'. Device errors propagate to the caller.
-The unqualified loop and '#cpu' both keep their CPU behavior.
+Use '#cpu' to run the native loop regardless of any placement profile.
 
 This example runs without the provider. The caller chooses to retry on
 the CPU when the provider is absent.

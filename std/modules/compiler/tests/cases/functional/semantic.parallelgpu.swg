@@ -353,3 +353,69 @@
             """
     expectMessages(source, expected)
 }
+
+#test
+{
+    let source =
+        #raw """
+            #global #[Swag.StrictSafety]
+            #main
+            {
+                var a: [5] u32
+                parallel for |ref a| i in 1 to 3 { a[i] = 2 + 3 * cast(u32, i) }
+                Swag.print(a[0], " ", a[1], " ", a[3], " ", a[4], "\n")
+            }
+            """
+    expectOutput(source, "0 5 11 0\n")
+}
+
+#test
+{
+    let source =
+        #raw """
+            var calls, bounds: u32
+            func provider(values: [..] u32, start, base, factor: u32) fail
+            {
+                calls += 1
+                if base == 99 { values[0] = 777; return; }
+                if base == 13 { fail Swag.BaseError{"device"} }
+                for i in values.count { values[i] = base + factor * (start + cast(u32, i)) }
+            }
+
+            func bound(value: u64)->u64
+            {
+                bounds += 1
+                return value
+            }
+            #main
+            {
+                var a: [80] u32
+                let profile = Swag.ComputeProfile{nativeUnitsPerMs: 1, gpuUnitsPerMs: 10000, downloadBytesPerMs: 10000}
+                Swag.setParallelFillProfile(ref profile)
+                parallel for |ref a| i in 1 until 5 { a[i] = 100 + 3 * cast(u32, i) }
+                Swag.require(a[4] == 112)
+                Swag.setParallelFillProfile(null)
+                Swag.registerParallelFillProvider(ref provider)
+                parallel for |ref a| i in 5 until 10 { a[i] = 100 + 3 * cast(u32, i) }
+                Swag.require(a[9] == 127 and calls == 0)
+                Swag.setParallelFillProfile(ref profile)
+                parallel for #cpu |ref a| i in 10 until 15 { a[i] = 100 + 3 * cast(u32, i) }
+                parallel for |ref a| i in 15 until 20 { a[i] = cast(u32, i) * 2 }
+                parallel for |ref a| i in 4 until 4 { a[i] = 100 + 3 * cast(u32, i) }
+                Swag.require(a[14] == 142 and a[19] == 38 and calls == 0)
+                parallel for |ref a| i in bound(20) to bound(59) { a[i] = 100 + 3 * cast(u32, i) }
+                Swag.print(calls, " ", bounds, " ", a[20], " ", a[59], " ", a[60], "\n")
+                expect parallel for |ref a| i in 60 until 70 { a[i] = 13 + 2 * cast(u32, i) }
+                Swag.print(calls, " ", a[60], " ", a[69], " ", a[70], "\n")
+                parallel for |ref a| i in 1 { a[i] = 99 + 3 * cast(u32, i) }
+                Swag.require(calls == 3 and a[0] == 777)
+                Swag.setParallelFillProfile(null)
+                parallel for |ref a| i in 1 { a[i] = 99 + 3 * cast(u32, i) }
+                Swag.require(calls == 3 and a[0] == 99)
+            }
+            """
+
+    // Auto never probes hardware under the interpreter. In compiled modes the sentinel
+    // verifies that the native closure does not run again after successful publication.
+    expectCompiledOutput(source, "1 2 160 277 0\n2 133 151 0\n")
+}

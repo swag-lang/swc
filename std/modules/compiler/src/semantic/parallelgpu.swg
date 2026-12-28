@@ -58,6 +58,56 @@ private func matchRangeCaptures(body: *Body, lambda: NodeId, captured: [..] cons
     return target.name != 0 and (scalar.name == 0 or source.name != 0)
 }
 
+// Probe exactly the affine form shared with #gpu. An unsupported body or an older
+// runtime keeps the ordinary range without a device diagnostic or any extra reads.
+func tryAutoFill(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand)->IrValue
+{
+    var target, source, scalar: RangeCapture
+    if captured.count != 1 or not matchRangeCaptures(body, lambda, captured, ref target, ref source, ref scalar)
+    {
+        return NoValue
+    }
+
+    let tree       = body.tree()
+    let program    = body.program
+    let block      = tree.child(lambda, Slot.ClosureExpr.Body)
+    let loop       = tree.childList(block, Slot.EmbeddedBlock.Children)[0]
+    let names      = tree.childList(loop, Slot.ForStmt.Names)
+    let inner      = tree.child(loop, Slot.ForStmt.Body)
+    let statements = tree.childList(inner, Slot.EmbeddedBlock.Children)
+    if names.count != 1 or statements.count != 1
+    {
+        return NoValue
+    }
+
+    let iteration = program.nameOf(body.unit, names[0])
+    var base, factor: Operand
+    if not writesElement(body, statements[0], target.name, iteration, false) or
+       not matchFill(body, statements[0], iteration, ref base, ref factor)
+    {
+        return NoValue
+    }
+
+    discard loadContext(program)
+    let symbol = program.find(runtimeScope(program), program.names.intern("__parallelTryAutoFill"))
+    if symbol == 0 or program.symbols[symbol].kind != .Function
+    {
+        return NoValue
+    }
+
+    let index = program.symbols[symbol].index
+    resolveSignature(program, index)
+    let values = convert(body, target.value, program.types.sliceOf(Native.U32), target.node)
+    if values.isError()
+    {
+        return NoValue
+    }
+
+    let inclusive = Operand.constant(Native.Bool, tree.node(node).flags & NodeFlag.ParallelInclusive != 0 ? 1 : 0)
+    let placed    = emitCall(body, .Call, targetOf(program, index), [values, low, high, base, factor, inclusive], Native.Bool, {}, node)
+    return body.scalar(placed)
+}
+
 // The parser wraps the actual iteration in a one-loop range closure. Check that the only
 // write is to this iteration's element or reduction. No expression is evaluated again here.
 func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand, width, height, depth: IrValue)

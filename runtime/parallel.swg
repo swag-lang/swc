@@ -1469,6 +1469,45 @@ public func registerParallelFillProvider(provider: ParallelFillProvider)
     g_ParallelFillProvider = provider
 }
 
+#[Swag.NoDoc]
+public enum ParallelAutoFillState
+{
+    Cold
+    DeviceReady
+    PipelineReady
+    Unavailable
+}
+
+private alias ParallelAutoFillStatus = func()->ParallelAutoFillState
+private var g_ParallelAutoFillProvider: maybe ParallelFillProvider
+private var g_ParallelAutoFillStatus:   maybe ParallelAutoFillStatus
+
+// Supplies an Auto-only fill service and its scheduling state. Reading state must not open a device.
+#[Swag.NoDoc]
+public func registerParallelAutoFillProvider(provider: ParallelFillProvider, status: ParallelAutoFillStatus)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelAutoFillProvider = provider
+    g_ParallelAutoFillStatus = status
+}
+
+private var g_ParallelFillProfile: ComputeProfile
+private var g_ParallelFillProfileEnabled: AtomicValue!{u32}
+
+// Installs a measured profile for automatic placement of independent affine u32 fills.
+// This affects eligible unqualified parallel loops. Pass null to restore the CPU default.
+public func setParallelFillProfile(profile: maybe *const ComputeProfile)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    if let settings = profile
+    {
+        g_ParallelFillProfile = deref settings
+    }
+    g_ParallelFillProfileEnabled.store(profile != null ? 1 : 0)
+}
+
 private func parallelComputeEnd(count, begin, end: u64, inclusive: bool)->u64 fail
 {
     if begin > end or (begin == end and not inclusive)
@@ -1516,6 +1555,65 @@ internal func __parallelFill(values: [..] u32, begin, end: u64, base, factor: u3
     try provider(values[begin until past], cast(u32, begin), base, factor)
 }
 
+
+// Tries the same synthetic shader as the forced fill without changing native error semantics.
+// A provider publishes its output only after success, so the caller may run the native closure
+// if opening the device, allocating resources, submitting or reading back fails.
+#[Swag.NoDoc]
+internal func __parallelTryAutoFill(values: [..] u32, begin, end: u64, base, factor: u32, inclusive: bool)->bool
+{
+    if g_ParallelFillProfileEnabled.load() == 0 or __isInterpreted != 0
+    {
+        return false
+    }
+
+    var boundError: Error
+    let past = catch parallelComputeEnd(values.count, begin, end, inclusive) into boundError orelse begin
+    if not boundError.isEmpty()
+    {
+        return false
+    }
+    if past == begin
+    {
+        return true
+    }
+    if cast(u64, factor) * (past - 1) + cast(u64, base) > U32.Max
+    {
+        return false
+    }
+
+    g_ParallelComputeLock.lock()
+    let profile = g_ParallelFillProfile
+    let provider = g_ParallelAutoFillProvider orelse g_ParallelFillProvider
+    let status = g_ParallelAutoFillStatus
+    let enabled = g_ParallelFillProfileEnabled.load() != 0
+    g_ParallelComputeLock.unlock()
+    if not enabled or not provider
+    {
+        return false
+    }
+
+    let state: ParallelAutoFillState = status ? status() : .Cold
+    if state == .Unavailable
+    {
+        return false
+    }
+
+    let count = past - begin
+    let bytes = count * #sizeof(u32)
+    let work = ComputeWork{nativeUnits: count, gpuUnits: count, downloadBytes: bytes,
+                           deviceBytes: bytes * 2, pipelineMisses: state == .PipelineReady ? 0 : 1,
+                           deviceOpen: state != .Cold, gpuLegal: true}
+    if chooseCompute(.Auto, work, ref profile).placement != .Gpu
+    {
+        return false
+    }
+    catch provider(values[begin until past], cast(u32, begin), base, factor) as error
+    {
+        return false
+    }
+    return true
+}
 
 // Optional entry for compiler-generated kernels. The first three push words are the storage
 // descriptor, logical element count, and first absolute index of the range.

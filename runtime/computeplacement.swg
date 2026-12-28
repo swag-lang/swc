@@ -60,7 +60,7 @@ public func chooseCompute(requested: ComputePlacement, work: ComputeWork,
     if requested == .Gpu { return {.Gpu, .RequestedGpu} }
     if not profile       { return {.Cpu, .NoProfile} }
     if not work.gpuLegal { return {.Cpu, .Unsupported} }
-    if work.uploadBytes != 0 and work.nativeUnits <= profile.smallHostUnits
+    if (work.uploadBytes != 0 or work.downloadBytes != 0) and work.nativeUnits <= profile.smallHostUnits
     {
         return {.Cpu, .SmallHostWork}
     }

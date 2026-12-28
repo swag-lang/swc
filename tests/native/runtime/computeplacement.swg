@@ -9,6 +9,8 @@
     Swag.require(Swag.chooseCompute(.Gpu, tiny).reason == .RequestedGpu)
     Swag.require(Swag.chooseCompute(.Auto, tiny).reason == .NoProfile)
     Swag.require(Swag.chooseCompute(.Auto, tiny, ref profile).reason == .SmallHostWork)
+    let outputOnly = Swag.ComputeWork{nativeUnits: 13, gpuUnits: 13, downloadBytes: 52, gpuLegal: true}
+    Swag.require(Swag.chooseCompute(.Auto, outputOnly, ref profile).reason == .SmallHostWork)
 
     var work = Swag.ComputeWork{nativeUnits: 1_000_000, gpuUnits: 1_000_000, uploadBytes: 4_000_000,
                                 downloadBytes: 4_000_000, deviceBytes: 8_000_000,

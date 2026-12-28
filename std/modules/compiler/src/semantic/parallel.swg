@@ -112,10 +112,31 @@ func lowerParallelFor(body: *Body, node: NodeId)
         return
     }
 
-    let closure = width == NoValue ? evaluateValue(body, lambda) : evaluateLambda(body, lambda, Native.Invalid, gridWidth: width, gridHeight: gridHeight)
+    // Only the unqualified one-dimensional form may opt in to an automatic fill.
+    // Keep the native closure and its original captured place for either outcome.
+    let candidate = dimensions == 0 and
+                    flags & NodeFlag.ParallelCpu == 0 and
+                    tree.childList(lambda, Slot.ClosureExpr.Captures).count == 1
+    var captured: Array!{Operand}
+    let closure = candidate ? evaluateLambda(body, lambda, Native.Invalid, ref captured)
+                  : width == NoValue ? evaluateValue(body, lambda)
+                  : evaluateLambda(body, lambda, Native.Invalid, gridWidth: width, gridHeight: gridHeight)
     if low.isError() or high.isError() or closure.isError()
     {
         return
+    }
+
+    var done = NoValue
+    if candidate
+    {
+        let placed = tryAutoFill(body, node, lambda, low, high, captured.toSlice())
+        if placed != NoValue
+        {
+            let native = body.builder.addBlock()
+            done = body.builder.addBlock()
+            body.builder.branch(placed, done, native)
+            body.builder.begin(native)
+        }
     }
 
     if flags & NodeFlag.ParallelInclusive != 0
@@ -127,6 +148,10 @@ func lowerParallelFor(body: *Body, node: NodeId)
     noteInterpreted(program)
     let state = isFallible ? errorState(body) : NoValue
     discard emitCall(body, .Call, targetOf(program, index), [low, high, closure], Native.Void, {}, node, state)
+    if done != NoValue
+    {
+        body.builder.begin(done)
+    }
 }
 
 // Only the runtime domain carries this contract, including through a type alias.

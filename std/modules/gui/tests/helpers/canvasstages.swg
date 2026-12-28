@@ -77,7 +77,7 @@ func drawCanvasImages(canvas: *Canvas.WindowContext, renderer: Pixel.IRenderer, 
         Swag.require(isNew == (index == 0 or index == 4))
         let isFirst = try canvas.drawing.fitBuffer(ref buffer, 20)
         Swag.require(isFirst == (index == 0))
-        try canvas.drawing.dispatch(Swag.shaderOf(fillCanvas), CanvasPush{frame: canvas.drawing.frame, image: image.texels, buffer: buffer.elements, red: 1}, 4, 5)
+        try canvas.drawing.dispatch(fillCanvas, CanvasPush{frame: canvas.drawing.frame, image: image.texels, buffer: buffer.elements, red: 1}, 4, 5)
         let push = ShownPush{frame: canvas.drawing.frame, image: image.sampled, texels: image.constTexels, buffer: buffer.constElements}
         try canvas.drawing.draw({fragment: Swag.shaderOf(showCanvas)}, push)
         try canvas.drawing.draw({fragment: Swag.shaderOf(addGreen), blend: .Additive}, push)

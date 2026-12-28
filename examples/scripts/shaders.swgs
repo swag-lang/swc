@@ -615,14 +615,14 @@ namespace Fluid
         {
             let speeds = g_Speed.now
             let inks   = g_Ink.now
-            try canvas.dispatch(Swag.shaderOf(splash),
+            try canvas.dispatch(splash,
                                 InkPush{frame: frame,
                                         place: [u * cast(f32, speeds.width), v * cast(f32, speeds.height), radius * cast(f32, speeds.height), 0],
                                         amount: [speedX, speedY, 0, 0],
                                         width: speeds.width, height: speeds.height, target: speeds.texels},
                                 speeds.width,
                                 speeds.height)
-            try canvas.dispatch(Swag.shaderOf(splash),
+            try canvas.dispatch(splash,
                                 InkPush{frame: frame,
                                         place: [u * cast(f32, inks.width), v * cast(f32, inks.height), radius * cast(f32, inks.height), 0],
                                         amount: [color, 0],
@@ -650,7 +650,7 @@ namespace Fluid
         g_Last = pointer
 
         // The fluid carries its own speed.
-        canvas.dispatch(Swag.shaderOf(carry),
+        canvas.dispatch(carry,
                         CarryPush{frame: frame, width: width, height: FlowHeight,
                                   source: g_Speed.now.sampled, speeds: g_Speed.now.sampled, target: g_Speed.next.texels,
                                   keep: 0.998},
@@ -662,33 +662,33 @@ namespace Fluid
         var push = FlowPush{frame: frame, width: width, height: FlowHeight}
         push.source = g_Speed.now.constTexels
         push.target = g_Whirl.texels
-        canvas.dispatch(Swag.shaderOf(turning), push, width, FlowHeight)
+        canvas.dispatch(turning, push, width, FlowHeight)
         push.other  = g_Whirl.constTexels
         push.target = g_Speed.next.texels
-        canvas.dispatch(Swag.shaderOf(whirl), push, width, FlowHeight)
+        canvas.dispatch(whirl, push, width, FlowHeight)
         g_Speed.swap()
 
         // The pressure keeps the amount of fluid of each cell. It starts from the one of the previous image.
         push.source = g_Speed.now.constTexels
         push.target = g_Gain.texels
-        canvas.dispatch(Swag.shaderOf(gain), push, width, FlowHeight)
+        canvas.dispatch(gain, push, width, FlowHeight)
         push.other = g_Gain.constTexels
         for Rounds
         {
             push.source = g_Pressure.now.constTexels
             push.target = g_Pressure.next.texels
-            canvas.dispatch(Swag.shaderOf(press), push, width, FlowHeight)
+            canvas.dispatch(press, push, width, FlowHeight)
             g_Pressure.swap()
         }
 
         push.source = g_Speed.now.constTexels
         push.other  = g_Pressure.now.constTexels
         push.target = g_Speed.next.texels
-        canvas.dispatch(Swag.shaderOf(settle), push, width, FlowHeight)
+        canvas.dispatch(settle, push, width, FlowHeight)
         g_Speed.swap()
 
         // The fluid carries the ink, which fades slowly.
-        canvas.dispatch(Swag.shaderOf(carry),
+        canvas.dispatch(carry,
                         CarryPush{frame: frame, width: inkWidth, height: InkHeight,
                                   source: g_Ink.now.sampled, speeds: g_Speed.now.sampled, target: g_Ink.next.texels,
                                   keep: exp(-frame.delta * 0.28)},
@@ -1042,15 +1042,15 @@ namespace Galaxies
                             centers: [vec4(g_Centers[0], Masses[0]), vec4(g_Centers[1], Masses[1])],
                             drift: vec4(g_Speeds[0], 0),
                             stars: g_Stars.elements}
-        canvas.dispatch(isNew ? Swag.shaderOf(birth) : Swag.shaderOf(fall), push, Stars)
+        canvas.dispatchCode(isNew ? Swag.shaderOf(birth) : Swag.shaderOf(fall), push, Stars)
 
         let distance = 10 * exp(-frame.pointer.w * 0.1)
         let shown    = LightPush{frame: frame,
                                  camera: Camera3.createOrbit(0, distance, g_Yaw - frame.time * 0.04, g_Pitch, 53_deg),
                                  stars: g_Stars.elements,
                                  light: g_Light.elements}
-        canvas.dispatch(Swag.shaderOf(darken), shown, pixels * 3)
-        canvas.dispatch(Swag.shaderOf(shine), shown, Stars)
+        canvas.dispatch(darken, shown, pixels * 3)
+        canvas.dispatch(shine, shown, Stars)
         canvas.draw({fragment: Swag.shaderOf(show)}, GlowPush{frame: frame, light: g_Light.constElements})
     }
 }
@@ -1179,7 +1179,7 @@ namespace Coral
         {
             push.source = g_Grid.now.constTexels
             push.target = g_Grid.next.texels
-            canvas.dispatch(Swag.shaderOf(react), push, width, Rows)
+            canvas.dispatch(react, push, width, Rows)
             g_Grid.swap()
             push.isNew = 0
         }
@@ -1499,7 +1499,7 @@ namespace Glass
 
         g_Camera = camera
         let push = GlassPush{frame: frame, camera: camera, balls: g_Balls.constElements, count: g_Count, image: g_Sum.texels, images: g_Images, focus: away * 0.93}
-        canvas.dispatch(Swag.shaderOf(trace), push, g_Sum.width, g_Sum.height)
+        canvas.dispatch(trace, push, g_Sum.width, g_Sum.height)
         g_Images += 1
         canvas.draw({fragment: Swag.shaderOf(show)}, SumPush{frame: frame, image: g_Sum.sampled})
     }

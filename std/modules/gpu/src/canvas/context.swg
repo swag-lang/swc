@@ -330,11 +330,21 @@ impl Context
         }
     }
 
+    // Runs a named compute shader with its declared push constant type.
+    //
+    // The compiler checks the binding in the caller's scope. Use [[Gpu.Canvas.Context.dispatchCode]]
+    // when the application selects the shader code at run time.
+    #[Swag.Macro]
+    mtd dispatch!{T}(shader: #code, push: T, width: u32, height: u32 = 1, depth: u32 = 1) fail
+    {
+        try .dispatchCode(Swag.shaderOf(shader, T), push, width, height, depth)
+    }
+
     // Runs a compute shader once for each cell of a grid of `width` by `height` by `depth`.
     //
     // `push` holds its push constants. Work groups pass the edges of a grid that they do not divide, so the shader
     // skips the cells outside.
-    mtd dispatch!{T}(shader: *const Swag.ShaderCode, push: T, width: u32, height: u32 = 1, depth: u32 = 1) fail
+    mtd dispatchCode!{T}(shader: *const Swag.ShaderCode, push: T, width: u32, height: u32 = 1, depth: u32 = 1) fail
     {
         if width == 0 or height == 0 or depth == 0
         {

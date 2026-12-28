@@ -61,7 +61,7 @@ func waitForCanvasWindow(app: *Application, surface: *Surface, view: *Gui.Canvas
     {
         discard try canvas.fitImage(ref image, 4, 5)
         discard try canvas.fitBuffer(ref buffer, 20)
-        try canvas.dispatch(Swag.shaderOf(fillCanvas), CanvasPush{frame: canvas.frame, image: image.texels, buffer: buffer.elements, red: 1}, 4, 5)
+        try canvas.dispatch(fillCanvas, CanvasPush{frame: canvas.frame, image: image.texels, buffer: buffer.elements, red: 1}, 4, 5)
         let push = ShownPush{frame: canvas.frame, image: image.sampled, texels: image.constTexels, buffer: buffer.constElements}
         try canvas.draw({fragment: Swag.shaderOf(showCanvas)}, push)
         try canvas.draw({fragment: Swag.shaderOf(addGreen), blend: .Additive}, push)

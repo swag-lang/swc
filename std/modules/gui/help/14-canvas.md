@@ -45,7 +45,8 @@ Give [[Gui.Canvas.run]] a function to compute before drawing. It receives a [[Gp
 steps in their order; each step sees what the previous ones wrote.
 
 - [[Gpu.Canvas.Context.fitImage]] and [[Gpu.Canvas.Context.fitBuffer]] make what the shaders keep between images.
-- [[Gpu.Canvas.Context.dispatch]] runs a compute shader on a grid.
+- [[Gpu.Canvas.Context.dispatch]] runs a named compute shader on a grid and checks its push constant
+  type. [[Gpu.Canvas.Context.dispatchCode]] accepts code selected during execution.
 - [[Gpu.Canvas.Context.draw]] draws triangles in the window or in an image. Without a vertex shader, one triangle
   covers it all.
 - [[Gpu.Canvas.Context.frame]] holds the size, the time, the pointer and the samplers. Put it in the push constants of

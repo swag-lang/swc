@@ -42,6 +42,15 @@ Start with the [device contract](../../../std/modules/gpu/help/01-device-contrac
 [standalone compute example](../../../examples/scripts/gpu-compute.swgs), or the
 [Canvas shader showcase](../../../examples/scripts/shaders.swgs).
 
+The [parallel CPU example](../../../examples/scripts/parallel-compute.swgs) computes the same 13
+integers, `100 + 3*i`, as the standalone Vulkan example and checks the exact output. It uses only
+the runtime and can run without a display or Vulkan installation. The Vulkan example records the
+device commands explicitly and uses a separate invocation.
+
+The [windowless Pixel example](../../../examples/scripts/pixel-compute.swgs) uses the CPU image
+operations to crop, resize, invert and count grayscale samples. It checks both the exact image
+and the histogram, so a change in a stage is visible at the point where host code reads it.
+
 ## Validation
 
 Linux window integration uses Xvfb with lavapipe and the Khronos validation layer. It exercises

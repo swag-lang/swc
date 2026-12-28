@@ -595,8 +595,17 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Tags: #validate #test #gpu #image #rendering #3d
 - Next: Track a focus pull across hair, a fence over a bright sign, glass and small HDR emitters.
   Inspect near and far gathers, the coarse aperture guide and the final composite where radii cross
-  8 to 10 half-resolution pixels. Compare opaque depth, MSAA and reduced internal size.
-- Evidence: A three-plane center-row metric can miss thin occluders and off-axis highlights.
+  8 to 10 half-resolution pixels. Compare opaque depth, MSAA and reduced internal size. Refine the
+  reconstruction of sharp detail when a wide foreground aperture exposes hidden background.
+- Evidence: Near bokeh now gathers foreground opacity around its own footprint, independently of
+  the lighting moments. At 720p, a 50 mm lens at f/1.4 focused at two meters reduces the peak
+  blue-channel loss when a foreground lamp turns on from 4.3 to 2.4 percentage points on a cyan
+  backdrop. Across focus distances of 1.6, 1.8 and 2.0 meters, the previous losses above 2.5
+  points disappear. The aperture reference integrates 80 displaced Prism views.
+- Cost: The coverage guide uses one additional RGBA16F texel per 16 by 16 output tile. With the
+  wide foreground in view, lavapipe's median for the three depth-of-field passes is 60.9 to
+  63.9 ms at 720p and 135.3 to 122.9 ms at 1080p across 14 frames per version. The variation
+  across the runs is larger than these differences.
 - Done when: Bound energy loss, silhouette bleed, temporal popping and foreground coverage error
   across the entire frame against an aperture integral. Record errors on newly revealed background
   separately from the in-focus plane.

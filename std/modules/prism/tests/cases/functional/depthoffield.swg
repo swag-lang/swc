@@ -207,3 +207,49 @@ func apertureLights(camera: OrbitCamera)->Scene
         Swag.require(image.pixelColor(center, 3).r <= 1 and image.pixelColor(center, 61).r <= 1, "light stays inside the disk")
     }
 }
+
+// Adding red light to one of two equal silhouettes must leave the blue background
+// equally visible through both wide apertures.
+#test
+{
+    let camera = OrbitCamera{nearClip: 0.025, verticalFov: Angle.fromDegrees(30)}
+    var scene: Scene
+    var mesh:  Mesh
+    scene.materials.add(Material{baseColor: {0, 0.6, 0.9, 1}, unlit: true})
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, unlit: true})
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, emissive: {40, 0, 0}, visibleEmissionOnly: true})
+    apertureQuad(ref mesh, camera, 0.07, 0, {0, 0, Width, Height})
+    apertureQuad(ref mesh, camera, 0.05, 1, {16, 16, 32, 32})
+    apertureQuad(ref mesh, camera, 0.05, 1, {64, 16, 80, 32})
+    apertureQuad(ref mesh, camera, 0.0499, 2, {28, 28, 32, 32})
+    apertureQuad(ref mesh, camera, 0.0499, 1, {76, 28, 80, 32})
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, brdfTableSize: 16, brdfTableSamples: 32, cook: {enabled: false}})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.depthOfField = {enabled: true, aperture: 1.2, focusDistance: 0.07}
+    expect renderer.upload(ref scene)
+    let display = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(display)
+    expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
+    let image = expect Prism.readTarget(gpu, display)
+    Swag.require(image.pixelColor(30, 30).r > 30 and image.pixelColor(78, 30).r <= 1, "the lamp adds red light")
+    var blueDifference: s32
+    for y in 6_u32 until 43
+    {
+        for x in 12_u32 until 38
+        {
+            let lit  = cast(s32, image.pixelColor(x, y).b)
+            let dark = cast(s32, image.pixelColor(x + 48, y).b)
+            blueDifference = Math.max(blueDifference, Math.abs(lit - dark))
+        }
+    }
+
+    Swag.require(blueDifference <= 2, Format.toString("the lamp moves the aperture's foreground coverage by % blue levels", blueDifference))
+}

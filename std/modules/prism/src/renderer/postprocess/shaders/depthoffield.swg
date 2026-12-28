@@ -21,6 +21,7 @@ struct DepthOfFieldPush
     fullCircles:   u32
     wideNearColor: u32
     wideNearGuide: u32
+    nearCoverage:  u32
     wideFarColor:  u32
     wideFarGuide:  u32
 }
@@ -77,6 +78,15 @@ private struct ApertureFootprint
 private groupshared var NearApertureRows: [ApertureBlock] ApertureFootprint
 private groupshared var FarApertureRows:  [ApertureBlock] ApertureFootprint
 private groupshared var ApertureRanges:   [ApertureBlock] F32x4
+private groupshared var NearCoverageRows: [ApertureBlock] F32x3
+
+// Extended sources cover more of their block than highlights do. Their second
+// moment integrates that footprint at the aperture edge, smoothing the block grid.
+private func apertureEdge(center: F32x2, secondMoment: f32)->f32
+{
+    let variance = Swag.max(secondMoment - Swag.vecDot(center, center), 0)
+    return clamp(Swag.sqrt(variance) * 1.7, MinApertureEdge, MaxApertureEdge)
+}
 
 private impl ApertureFootprint
 {
@@ -112,10 +122,7 @@ private impl ApertureFootprint
         Swag.Shader.store(imageAt!{.Rgba16F}(color), cell, .color * inverse)
         Swag.Shader.store(imageAt!{.Rgba16F}(guide), cell, [.radius * inverse, .area, center.x, center.y])
 
-        // Extended emitters cover more of their block than highlights do. Their second
-        // moment integrates that footprint at the aperture edge, smoothing the block grid.
-        let variance = Swag.max(.secondMoment * inverseLuminance - Swag.vecDot(center, center), 0)
-        return clamp(Swag.sqrt(variance) * 1.7, MinApertureEdge, MaxApertureEdge)
+        return apertureEdge(center, .secondMoment * inverseLuminance)
     }
 }
 
@@ -123,6 +130,7 @@ private func sumApertureRow(row: s32)
 {
     var front, back: ApertureFootprint
     var ranges:      F32x4
+    var coverage:    F32x3
     for x in ApertureBlock
     {
         let lane            = row * ApertureBlock + x
@@ -133,7 +141,9 @@ private func sumApertureRow(row: s32)
         let position: F32x2 = [cast(f32, x), cast(f32, row)]
         if nearArea > 0
         {
-            front.add(ApertureNear[lane], position, guide.x, nearArea)
+            let color = ApertureNear[lane]
+            front.add(color, position, guide.x, nearArea)
+            coverage += cast(F32x3, [position.x, position.y, Swag.vecDot(position, position)]) * (color.w * nearArea)
         }
 
         if farArea > 0
@@ -150,6 +160,7 @@ private func sumApertureRow(row: s32)
     NearApertureRows[row] = front
     FarApertureRows[row]  = back
     ApertureRanges[row]   = ranges
+    NearCoverageRows[row] = coverage
 }
 
 private func storeAperture(push: *const DepthOfFieldPush)
@@ -157,21 +168,28 @@ private func storeAperture(push: *const DepthOfFieldPush)
     var front  = NearApertureRows[0]
     var back   = FarApertureRows[0]
     var ranges = ApertureRanges[0]
+    var coverage = NearCoverageRows[0]
     for i in 1 until ApertureBlock
     {
         front.merge(NearApertureRows[i])
         back.merge(FarApertureRows[i])
         ranges = Swag.max(ranges, ApertureRanges[i])
+        coverage += NearCoverageRows[i]
     }
 
     let tile     = cast(S32x2, Swag.Shader.workgroupId().xy)
     let nearEdge = front.store(tile, push.wideNearColor, push.wideNearGuide)
     let farEdge  = back.store(tile, push.wideFarColor, push.wideFarGuide)
+    // Highlights steer the radiance footprint. Foreground opacity follows the
+    // geometry even when a brighter part of the block changes.
+    let geometry = coverage / Swag.max(front.color.w, 0.0001)
+    let coverageEdge = apertureEdge(geometry.xy, geometry.z)
+    Swag.Shader.store(imageAt!{.Rgba16F}(push.nearCoverage), tile, [geometry.x, geometry.y, nearEdge, coverageEdge])
 
     // The sign marks tiles that need wide far gathering. Its magnitude is zero only
     // when the tile has no background to uncover.
     let farTile = ranges.z > 0 ? (ranges.w > WideStart ? farEdge : -farEdge) : 0
-    Swag.Shader.store(imageAt!{.Rgba16F}(push.tiles), tile, [ranges.x, ranges.y, nearEdge, farTile])
+    Swag.Shader.store(imageAt!{.Rgba16F}(push.tiles), tile, [ranges.x, ranges.y, Swag.max(nearEdge, coverageEdge), farTile])
 }
 
 // Separates the two layers before filtering. Keep each layer's premultiplied scene alpha.
@@ -242,7 +260,7 @@ private groupshared var NeedsBackground:         u32
 private groupshared var NeedsWideFar:            u32
 private groupshared var WideFrontGuides:         [25] F32x4
 private groupshared var WideFrontColors:         [25] F32x4
-private groupshared var WideFrontEdges:          [25] f32
+private groupshared var WideFrontCoverage:       [25] F32x4
 private groupshared var WideBackGuides:           [49] F32x4
 private groupshared var WideBackColors:           [49] F32x4
 private groupshared var WideBackEdges:            [49] f32
@@ -251,6 +269,14 @@ private struct ApertureSum
 {
     color:  F32x4
     weight: f32
+}
+
+private func apertureWeight(offset: F32x2, radius, edge, area: f32)->f32
+{
+    let inner = radius - edge
+    let outer = radius + edge
+    let disk  = 1 - smoothstep(inner * inner, outer * outer, Swag.vecDot(offset, offset))
+    return area * disk / (Pi * (radius * radius + edge * edge))
 }
 
 // Integrate coarse footprints over a disk. Every footprint has a continuous radial
@@ -288,17 +314,29 @@ private func gatherWide!{Foreground: bool}(push: *const DepthOfFieldPush, cell: 
                 continue
             }
 
-            let radius = Foreground ? guide.x : Swag.min(centerRadius, guide.x)
-            let edge   = Swag.min(Foreground ? WideFrontEdges[index] : WideBackEdges[index], radius * 0.75)
-            let offset = cast(F32x2, cell - at * ApertureBlock) - guide.zw
-            let inner  = radius - edge
-            let outer  = radius + edge
-            let disk   = 1 - smoothstep(inner * inner, outer * outer, Swag.vecDot(offset, offset))
-            let weight = guide.y * order * disk / (Pi * (radius * radius + edge * edge))
-            if weight > 0
+            let radius   = Foreground ? guide.x : Swag.min(centerRadius, guide.x)
+            let position = cast(F32x2, cell - at * ApertureBlock)
+            let area     = guide.y * order
+            let edgeCap  = radius * 0.75
+            if Foreground
             {
-                sum.color  += (Foreground ? WideFrontColors[index] : WideBackColors[index]) * weight
-                sum.weight += weight
+                let shape    = WideFrontCoverage[index]
+                let light    = apertureWeight(position - guide.zw, radius, Swag.min(shape.z, edgeCap), area)
+                let coverage = apertureWeight(position - shape.xy, radius, Swag.min(shape.w, edgeCap), area)
+                if light > 0 or coverage > 0
+                {
+                    sum.color  += WideFrontColors[index] * cast(F32x4, [light, light, light, coverage])
+                    sum.weight += coverage
+                }
+            }
+            else
+            {
+                let weight = apertureWeight(position - guide.zw, radius, Swag.min(WideBackEdges[index], edgeCap), area)
+                if weight > 0
+                {
+                    sum.color  += WideBackColors[index] * weight
+                    sum.weight += weight
+                }
             }
         }
     }
@@ -353,6 +391,7 @@ func gatherDefocus(push: DepthOfFieldPush)
     {
         WideFrontGuides[lane] = [0, 0, 0, 0]
         WideFrontColors[lane] = [0, 0, 0, 0]
+        WideFrontCoverage[lane] = [0, 0, 0, 0]
         let offset = cast(S32x2, [lane % 5, lane / 5]) - 2
         let at     = tile + offset
         var range: F32x4
@@ -372,6 +411,7 @@ func gatherDefocus(push: DepthOfFieldPush)
                 discard Swag.Shader.atomicMax(ref ReachableWideNearCircle, cast #bit (u32, range.y))
                 WideFrontGuides[lane] = fetchTexel(push.wideNearGuide, at)
                 WideFrontColors[lane] = fetchTexel(push.wideNearColor, at)
+                WideFrontCoverage[lane] = fetchTexel(push.nearCoverage, at)
             }
 
             if NeedsBackground != 0 and range.w != 0 and BaseDefocusRadius + 1 >= distance
@@ -380,7 +420,6 @@ func gatherDefocus(push: DepthOfFieldPush)
             }
         }
 
-        WideFrontEdges[lane] = range.z
         if NeedsWideFar != 0
         {
             let relative = offset + farCacheRadius

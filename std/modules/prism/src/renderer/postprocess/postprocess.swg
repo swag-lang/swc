@@ -42,6 +42,7 @@ struct PostProcess
     chainTexels:       u64     // Texels in the transient bloom chain.
     levels:            Array!{BloomLevel}
     bloomOffset:       u32     // First texel of the final result.
+    splitBloom:        bool    // The full-size bloom level is in its own storage buffer.
     bloomSpread:       f32     // Weight moved from the finest level to the extra coarsest one.
     histogram:         BufferHandle     // Stripes of counts and weighted offsets, cleared by the resolve.
     histogramEntry:    Descriptor
@@ -81,6 +82,8 @@ impl PostProcess
 
     // Level offset that names the source texture instead of a level of the chain.
     const SourceTexture = Shading.SourceTexture
+
+    const BloomGroup = 8_u32
 
     // Bins of the exposure histogram, the first for black.
     const HistogramBins     = 64_u32
@@ -148,7 +151,8 @@ impl PostProcess
     // stages already available while a deferred pipeline cooks.
     mtd prepareFrame(device: IDevice, width, height: u32, settings: RenderSettings, deferred: maybe *VulkanDevice = null) fail
     {
-        .prepare(width, height, settings.bloom)
+        let limits = device.features()
+        .prepare(width, height, settings.bloom, limits: ref limits)
         let bloom = .levels.count > 1
         let meter = settings.autoExposure.enabled
         if not bloom and not meter
@@ -172,7 +176,7 @@ impl PostProcess
             if not .spreadPipeline.isValid()
             {
                 // Keep the regular bloom while the weighted stage is cooking.
-                .prepare(width, height, settings.bloom, allowSpread: false)
+                .prepare(width, height, settings.bloom, allowSpread: false, limits: ref limits)
             }
         }
 
@@ -268,22 +272,35 @@ impl PostProcess
         }
     }
 
-    // Sizes the bloom chain for a scene color of `width` by `height`.
-    mtd prepare(width, height: u32, bloom: BloomSettings, allowSpread = true)
+    // Sizes the bloom chain for a scene color of `width` by `height`, keeping the half-size
+    // metering source when the device cannot bind or dispatch the bloom.
+    mtd prepare(width, height: u32, bloom: BloomSettings, allowSpread = true, limits: maybe *const DeviceFeatures = null)
         where ends .levels
     {
         const ReferenceHeight = 1080_u32
-        let wanted = bloom.intensity > 0 ? bloom.levels : 1
+        let sourceWidth  = Math.max(width / 2, 1)
+        let sourceHeight = Math.max(height / 2, 1)
+        let finalTexels  = cast(u64, sourceWidth) * sourceHeight
+        let maxTexels    = limits ? limits.maxStorageBufferBytes / #sizeof(Vector4) : Swag.U64.Max
+        let dispatchFits = not limits or ((sourceWidth + BloomGroup - 1) / BloomGroup <= limits.maxDispatchGroups[0] and
+                                         (sourceHeight + BloomGroup - 1) / BloomGroup <= limits.maxDispatchGroups[1] and
+                                         limits.maxDispatchGroups[2] >= 1)
+        let fits   = dispatchFits and finalTexels <= Math.min(maxTexels, cast(u64, Swag.S32.Max))
+        let wanted = bloom.intensity > 0 and fits ? bloom.levels : 1
         let extend = allowSpread and height > ReferenceHeight and wanted > 1 and wanted < 32
         bloomLevels(width, height, wanted + cast(u32, extend), ref .levels)
         .bloomSpread = extend and .levels.count > wanted ? Math.min(Math.log2(cast(f32, height) / ReferenceHeight), 1.0_f32) : 0
         .bloomOffset = 0
         .chainTexels = 0
+        .splitBloom  = false
         if .levels.count > 1
         {
-            let last = .levels.back()
-            .bloomOffset = last.offset + last.width * last.height
-            .chainTexels = .bloomOffset + cast(u64, .levels[0].width) * .levels[0].height
+            let last   = .levels.back()
+            let coarse = last.offset + last.width * last.height
+            // The smaller levels together occupy less than the final one and fit on their own.
+            .splitBloom  = coarse + finalTexels > maxTexels
+            .bloomOffset = .splitBloom ? 0 : coarse
+            .chainTexels = .splitBloom ? cast(u64, coarse) : coarse + finalTexels
         }
     }
 
@@ -338,9 +355,17 @@ impl PostProcess
         if bloom
         {
             let chain = graph.createBuffer("bloom chain", {size: .chainTexels * #sizeof(Vector4), usage: .Storage | .CopySource})
+            var destination: GraphResource
+            if .splitBloom
+            {
+                let bytes = cast(u64, level.width) * level.height * #sizeof(Vector4)
+                destination = graph.createBuffer("bloom output", {size: bytes, usage: .Storage | .CopySource})
+            }
+
             .bloomPass = {pipeline: .bloomPipeline,
                           spreadPipeline: .spreadPipeline,
                           chain: chain,
+                          destination: destination,
                           source: source,
                           levels: .levels.toSlice(),
                           bloomOffset: .bloomOffset,
@@ -348,9 +373,14 @@ impl PostProcess
             let blurred = graph.addPass("bloom", .Compute)
             graph.read(blurred, source)
             graph.write(blurred, chain)
+            if destination.isValid()
+            {
+                graph.write(blurred, destination)
+            }
+
             recorders.add(ref .bloomPass)
 
-            output.bloom = chain
+            output.bloom = destination.isValid() ? destination : chain
             output.constants.bloomLevels = cast(s32, .levels.count) - cast(s32, .bloomSpread > 0)
             output.constants.bloomTexel  = .bloomOffset
             output.constants.post.x      = settings.bloom.intensity
@@ -470,6 +500,7 @@ struct BloomPass
     pipeline:       PipelineHandle
     spreadPipeline: PipelineHandle
     chain:          GraphResource
+    destination:    GraphResource
     source:         GraphResource
     levels:         [..] const BloomLevel = []
     bloomOffset:    u32
@@ -486,7 +517,8 @@ impl IRenderPass for BloomPass
         func step(commands: *CommandList, chain: BufferHandle, constants: Shading.BloomPush, written: BloomLevel, more: bool)
         {
             commands.setPushConstants(constants)
-            commands.dispatch((written.width + 7) / 8, (written.height + 7) / 8)
+            let group = PostProcess.BloomGroup
+            commands.dispatch((written.width + group - 1) / group, (written.height + group - 1) / group)
 
             // The graph supplies the final transition to the output pass.
             if not more
@@ -513,7 +545,7 @@ impl IRenderPass for BloomPass
         }
 
         // The coarsest level enters the first upsample. The finest enters the last one.
-        constants.tables[3] = 1
+        let final = .destination.isValid() ? graph.bufferDescriptor(.destination).index + 1 : 1
         var active = .pipeline
         for index in reversed(last)
         {
@@ -532,6 +564,7 @@ impl IRenderPass for BloomPass
 
             constants.tables[2] = cast #bit (u32, weightCoarser ? .spread : 1.0_f32)
             constants.offsets   = [coarser.offset, destination, written.offset, cast #bit (u32, weightCurrent ? 1 - .spread : 1.0_f32)]
+            constants.tables[3] = index == 0 ? final : 1
             step(commands, chain, constants, written, index != 0)
         }
     }

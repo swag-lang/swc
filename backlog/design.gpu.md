@@ -17,7 +17,7 @@ The shared GPU architecture and its validation are documented in the [GPU design
 - Owners: [compiler](std.compiler.md), [parallel runtime](language.parallelism.md),
   [Pixel operations](std.pixel.md) and [codec stages](std.pixel.image.md).
 - Phase 0: the Fluid stencil fixture and [physical baseline](../bench/parallel-compute-benchmark/README.md)
-  establish reference outputs and access counts. Continue the Pixel inventory in std.pixel.059.
+  establish reference outputs and access counts. Use the Pixel image-processing coverage inventory.
 - Phase 2: complete signature and stage checks in std.compiler.132
   and use them for standalone and Canvas calls in design.gpu.014. Exercise the first Pixel filter without
   creating a window.
@@ -27,7 +27,7 @@ The shared GPU architecture and its validation are documented in the [GPU design
   Pixel work.
 - Phase 5: use language.parallelism.020 to enable measured Auto placement after the failure and parity
   tests. Phase 6: extend reductions and algorithms in language.parallelism.021 and optimize in
-  std.compiler.135. Carry Pixel through std.pixel.059 to std.pixel.064 and std.pixel.image.104, including
+  std.compiler.135. Carry Pixel through std.pixel.060 to std.pixel.064 and std.pixel.image.104, including
   less common formats and global operations.
 - Validation across phases: use design.gpu.016 from the first runnable example. Keep runnable examples,
   coverage matrices, contract documentation and measurements in examples, module tests, docs/design/gpu
@@ -37,7 +37,7 @@ The shared GPU architecture and its validation are documented in the [GPU design
   execution, and traces demonstrate the actual choices, copies and waits. Window presentation retains its
   separate device requirements.
 - Related: design.gpu.014, design.gpu.015, design.gpu.016, language.parallelism.019,
-  std.pixel.059
+  std.pixel.064
 
 ### design.gpu.014 — Dispatch typed Swag functions without a window or manual resource bindings
 
@@ -61,7 +61,7 @@ The shared GPU architecture and its validation are documented in the [GPU design
 - Done when: the 13-value example computes 100 + 3*i through a typed call on CpuDevice and VulkanDevice
   without manual bindings, barriers or mapping. Repeated calls reuse pipelines. Failure injection leaves
   no live handles or premature frees. Canvas uses the same service and still supports explicit commands.
-- Related: std.compiler.132, design.gpu.015, std.pixel.059
+- Related: std.compiler.132, design.gpu.015
 
 ### design.gpu.015 — Schedule only dependent resources and retain intermediates across passes
 

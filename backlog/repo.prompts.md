@@ -1349,7 +1349,7 @@ round. Start these three jobs together.
    and the physical pressure baseline documented under bench/parallel-compute-benchmark.
    Extend the windowless dispatch service in design.gpu.014 and resource tracking in
    design.gpu.015. Measure actual barriers, copies and waits.
-3. Pixel agent. Own std/modules/pixel. Start with std.pixel.059. Build a testable matrix of public
+3. Pixel agent. Own std/modules/pixel. Use tests/image-processing-coverage.md to track public
    operations, formats, alpha modes, regions and destination variants with CPU oracles. Exercise
    Image.invert first. Cover filters, color, transforms, stats, effects, tiled chains and codec
    pixel stages through std.pixel.060 to 064, std.pixel.012, std.pixel.019 and std.pixel.image.104.

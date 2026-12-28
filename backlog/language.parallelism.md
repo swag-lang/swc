@@ -408,7 +408,7 @@ of simplicity when every useful helper needs an unchecked contract.
 - Done when: tests cover absent provider, missing loader, no adapters, software-only driver, unsupported
   operation, OOM, lost device before and after submission, nested loops and abandoned calls. Cpu performs
   no probe, Auto produces valid CPU results without hardware, and Gpu never silently substitutes CPU.
-- Related: language.parallelism.014, language.parallelism.015, std.compiler.133, std.pixel.059
+- Related: language.parallelism.014, language.parallelism.015, std.compiler.133
 
 ### language.parallelism.020 — Select execution by cost and residency without probing user work twice
 

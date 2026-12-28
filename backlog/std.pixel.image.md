@@ -469,4 +469,4 @@ ships; history lives in Git, not here.
 - Done when: the inventory accounts for all codec pixel stages with native and physical-device tests.
   Auto decodes and encodes on CPU-only machines, strict requests are observable, and existing
   malformed-input and resource-bound tests remain effective.
-- Related: std.pixel.image.102, std.pixel.059, std.pixel.060, std.pixel.064
+- Related: std.pixel.image.102, std.pixel.060, std.pixel.064

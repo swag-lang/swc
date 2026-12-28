@@ -7,6 +7,10 @@ and destination forms have parity fixtures and a recorded physical GPU run. A mo
 intentionally runs on the host is labeled host. SoftGpu validates SPIR-V behavior and does
 not supply physical GPU evidence.
 
+The coverage checker verifies the 84 documented Image method names. The inversion fixture also
+runs separate CPU and Auto calls without an ICD on Linux and checks that Vulkan stays unmapped.
+The same call family executes on both physical adapters in the recorded Windows baseline.
+
 ## Physical runs
 
 At `4e0e2e0303aaafe7e4b788386787e6f4c1889ef5`, the 22 hardware-tag tests passed under

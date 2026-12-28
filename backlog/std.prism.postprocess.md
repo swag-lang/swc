@@ -73,6 +73,11 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   `upscale-5` changes 1,604 of 4,096 pixels beyond tolerance, with a maximum channel delta of
   122. The first TAA capture still matches. Review the intended image changes before refreshing
   the references.
+- Validation: The pre-existing five Linux temporal references pass at 650b3dec3f with its
+  pinned 1200 compiler. On current Prism, turning off only the linear-light coverage blend
+  from std.prism.postprocess.042 in a scratch build restores all five images exactly.
+  The current CPU references keep the linear-light result: partial-coverage edges brighten
+  over the fixture's opaque black clear color, and every alpha value stays the same.
 - A lateral move leaves the sky stationary in screen space, even as the foreground
   uncovers it. The upscaler kept thin-feature locks on the empty background. The
   residuals also changed the exposure of the visible objects. Release that history

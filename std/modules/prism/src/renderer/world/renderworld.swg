@@ -345,10 +345,11 @@ struct RenderWorld
     nodeParents:      Array!{u32}
     nodeWorlds:       Array!{Matrix4x4}
     nodeReached:      Array!{bool}
+    hasNodeHierarchy: bool             // Whether an extracted node has any children.
     deformedNodes:    Array!{u32}      // Nodes whose instance is deformed.
     nodeShown:        Array!{bool}     // Whether the node and its ancestors are visible.
-    nodeRefreshes:    Array!{u64}      // Value of `refreshes` when each node was last placed.
-    refreshes:        u64              // Refreshes since the extraction.
+    nodeRefreshes:    Array!{u64}      // Refresh revision when each node was marked or placed.
+    refreshes:        u64              // Revision of the last completed placement pass.
 
     windField:        WindField
     windSeconds:      f64
@@ -441,6 +442,7 @@ impl RenderWorld
             for child in node.children.reversed()
             {
                 .nodeParents[child] = index
+                .hasNodeHierarchy   = true
                 pending.add(child)
             }
         }
@@ -453,25 +455,59 @@ impl RenderWorld
         }
     }
 
-    // Updates the instances and lights of `nodes` and of every node under them after their local
-    // transforms, visibility or baked irradiance assignments changed in `scene`, the scene last
-    // extracted. A node hidden since
-    // loses its instances and its light, and a node shown again gets new ones where it now is.
+    // Refreshes the instances and lights of `nodes` and their descendants.
     //
-    // Only those instances are touched, so the cost follows the number of moved nodes, not the
-    // size of the scene. A change of hierarchy, mesh or node count needs a new
-    // [[Prism.RenderWorld.extract]]. Skins follow the refreshed joints wherever their node is, and
-    // changed morph weights apply to any node. Returns the number of instances updated.
+    // `scene` is the scene last extracted, with updated local transforms, visibility or baked
+    // irradiance assignments. A node hidden since the last refresh loses its instances and light.
+    // A node shown again gets new ones at its current transform.
+    //
+    // Each affected node is placed once, with its affected ancestors placed first. A change of
+    // hierarchy, mesh or node count needs a new [[Prism.RenderWorld.extract]]. Skins follow the
+    // refreshed joints wherever their node is, and changed morph weights apply to any node.
+    // Returns the number of instance placements of the affected nodes.
     #[Swag.Discardable]
     mtd refresh(scene: *const Scene, nodes: [..] const u32)->u64
     {
         Swag.assert(scene.nodes.count == .nodeWorlds.count, "the scene is not the one extracted")
-        var result:  u64
         var pending: Array!{u32}
-        .refreshes += 1
-        for node in nodes where .nodeReached[node]
+        let scheduled = .refreshes + 1
+        .refreshes += 2
+        if nodes.count > 1 and .hasNodeHierarchy
         {
-            pending.add(node)
+            // Mark subtrees before placing them, so even an unlisted parent can cover a request.
+            for node in nodes where .nodeReached[node] and .nodeRefreshes[node] != scheduled
+            {
+                if scene.nodes[node].children.isEmpty()
+                {
+                    continue
+                }
+
+                pending.add(node)
+                while not pending.isEmpty()
+                {
+                    let index = pending.popBack()
+                    if .nodeRefreshes[index] == scheduled
+                    {
+                        continue
+                    }
+
+                    .nodeRefreshes[index] = scheduled
+                    pending.add(scene.nodes[index].children.toSlice())
+                }
+            }
+        }
+
+        var result = 0_u64
+        for node in nodes where .nodeReached[node] and .nodeRefreshes[node] != .refreshes
+        {
+            let parent = .nodeParents[node]
+            if parent != NoNode and .nodeRefreshes[parent] == scheduled
+            {
+                continue
+            }
+
+            result += .placeNode(scene, node)
+            pending.add(scene.nodes[node].children.toSlice())
             while not pending.isEmpty()
             {
                 let index = pending.popBack()
@@ -743,6 +779,7 @@ impl RenderWorld
         .nodeParents.clear()
         .nodeWorlds.clear()
         .nodeReached.clear()
+        .hasNodeHierarchy = false
         .nodeShown.clear()
         .nodeRefreshes.clear()
         .refreshes = 0

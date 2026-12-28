@@ -315,18 +315,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   borrowed inputs until their last reader exits.
 - Related: std.prism.frame.001, std.prism.frame.002, std.prism.frame.007
 
-### std.prism.frame.022 — Visit overlapping dirty subtrees once per refresh
-
-- Tags: #optim #test #3d
-- Next: Pass every node in a 10,000-node chain to RenderWorld.refresh in both orders. Compare
-  minimal dirty roots against a flat forest and direct world matrices from the game.
-- Evidence: Traversing every requested subtree yields 50,005,000 visits in that chain versus
-  10,000 from its root.
-- Done when: Visit each affected node once in parent-first order. Compare transforms,
-  visibility, lights, joints and removals against full extraction for duplicate requests and
-  simultaneous parent and child edits. Measure sparse and dense refresh time.
-- Related: std.prism.frame.002, std.prism.frame.023
-
 ### std.prism.frame.023 — Limit deformation discovery to affected rigs
 
 - Tags: #optim #memory #3d
@@ -337,7 +325,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Done when: Match a serial pose and bounds reference for shared joints, hidden instances and
   weight-only edits. Report joint visits, index memory and crossover for dense animation. Retain
   the cheaper dense path where applicable.
-- Related: std.prism.frame.022, std.prism.frame.027
+- Related: std.prism.frame.027
 
 ### std.prism.frame.024 — Batch effective transform changes from the entity store
 

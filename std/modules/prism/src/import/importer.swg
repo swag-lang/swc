@@ -371,10 +371,37 @@ public impl Scene
         }
 
         let itf   = unwrap Swag.makeInterface(instance, importer.type, ISceneImporter)
-        let scene = try itf.load(bytes, baseDirectory, options)
+        var scene = try itf.load(bytes, baseDirectory, options)
+        scene.limitDeferredImages(options)
 
         // An importer that stops early gives what it has, and that scene is not the one of the file.
         try checkImportCancellation(itf.format().name)
         return #move scene
+    }
+}
+
+internal impl Scene
+{
+    mtd limitDeferredImages(options: ImportOptions)
+    {
+        let pixels = options.maxImagePixels == Swag.U64.Max ? 0 : options.maxImagePixels
+        let bytes  = options.maxImageBytes == Swag.U64.Max ? 0 : options.maxImageBytes
+        if not pixels and not bytes
+        {
+            return
+        }
+
+        for ref file in .imageFiles where not file.path.isEmpty()
+        {
+            if pixels
+            {
+                file.maxPixels = file.maxPixels ? Math.min(file.maxPixels, pixels) : pixels
+            }
+
+            if bytes
+            {
+                file.maxDecodedBytes = file.maxDecodedBytes ? Math.min(file.maxDecodedBytes, bytes) : bytes
+            }
+        }
     }
 }

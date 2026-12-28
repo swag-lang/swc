@@ -25,19 +25,16 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   Each retained scene has an actionable report identifying the source object or resource.
 - Related: app.scope.model.003, app.scope.model.017, std.prism.193, std.prism.194
 
-### std.prism.import.002 — Carry image decode budgets through deferred texture loads
+### std.prism.import.002 — Bound the combined workspace of streamed image decodes
 
 - Tags: #bug #streaming #memory #3d
-- Evidence: the shared `Ply.TextureLoader` used by Maya, Blender and GoZ passes pixel and decoded
-  byte bounds to eager decodes. Under a 16-pixel cap, two 64×64 GoZ maps are omitted by the eager
-  loader and registered by the deferred loader. A Maya case reproduces the same discrepancy.
-  The whole-file streaming decoder calls `Pixel.Image.decode` with its defaults.
-- Next: carry the effective pixel and decoded byte limits into image requests and cache admission.
-  Check the resulting texel footprint, including transcodes and conversions such as GoZ relief.
-  Replay whole files, embedded ranges, warm packs and block transcodes with identical limits.
-  Check combined decoded and temporary bytes across concurrent images.
-- Done when: the same texture under an undersized budget produces the same safe fallback on
-  eager loading, deferred loading and a warm cache. An admitted image renders in all three paths.
+- Evidence: uncached whole-image and KTX2 level decodes share a worker pool. Per-image limits
+  constrain each result, while only texture cooks reserve a process-wide workspace charge.
+- Next: measure decoded buffers, transcode scratch, and temporary conversions across concurrent
+  uncached requests. Apply backpressure when the shared workspace is busy and retry admission
+  when reservations return.
+- Done when: overlapping uncached decodes stay within the shared workspace budget. Images that
+  fit progress after other requests retire, and cancellation or failure releases the reservation.
 
 ### std.prism.import.003 — Bound the cost of importing dense scenes
 

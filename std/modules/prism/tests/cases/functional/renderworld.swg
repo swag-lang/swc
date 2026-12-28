@@ -193,6 +193,46 @@ func frontPlanes()->CullPlanes
     Swag.require(world.refresh(ref scene, unreached) == 0)
 }
 
+// Overlapping requests apply the final parent state once, even when a child is requested first.
+#test
+{
+    var scene = hierarchy()
+    scene.lights.add(Light{kind: .Point, intensity: 1})
+    scene.nodes[1].light = 0
+    var middle: Node
+    middle.children.add(1)
+    scene.nodes[0].children[0] = 4
+    scene.nodes.add(#move middle)
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    let child = world.instanceOf(1)
+    let light = world.lightOf(1)
+
+    scene.nodes[0].translation.x = 4
+    scene.nodes[1].translation.y = 3
+    let updated = world.refresh(ref scene, [1_u32, 3, 0, 1, 0])
+    Swag.require(updated == 1)
+    requireVector(world.transform(child).transformPoint({1, 0, 0}), {3, 3, 0})
+    requireVector(world.lightPosition(light), {4, 3, 0})
+
+    scene.nodes[0].visible = false
+    let removed = world.refresh(ref scene, [1_u32, 0, 2, 1])
+    Swag.require(removed == 2 and world.instanceCount() == 1 and world.lightCount() == 0)
+    Swag.require(not world.contains(child) and not world.containsLight(light))
+
+    scene.nodes[0].visible = true
+    let shown = world.refresh(ref scene, [0_u32, 1, 0])
+    Swag.require(shown == 1 and world.instanceCount() == 2 and world.lightCount() == 1)
+    Swag.require(not world.contains(child) and not world.containsLight(light))
+    requireVector(world.lightPosition(world.lightOf(1)), {4, 3, 0})
+
+    var extracted: RenderWorld
+    extracted.extract(ref scene)
+    requireMatrix(world.transform(world.instanceOf(1)), extracted.transform(extracted.instanceOf(1)))
+    requireVector(world.lightPosition(world.lightOf(1)), extracted.lightPosition(extracted.lightOf(1)))
+}
+
 // A hidden node places no instance, and neither do the nodes under it. Showing it again places
 // new instances where the node is then, and culling keeps them.
 #test
@@ -696,7 +736,7 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     // The parent of the joint moves.
     cursor = world.changeCursor()
     scene.nodes[2].translation.y = 3
-    world.refresh(ref scene, [2_u32])
+    world.refresh(ref scene, [3_u32, 2, 3])
     Swag.require(changedSince(ref world, cursor).toSlice() == [skinned.slot])
     requireExtracted(ref world, ref scene)
 

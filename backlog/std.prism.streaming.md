@@ -1490,11 +1490,16 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Tags: #optim #concurrency #3d #streaming
 - Evidence: the Vulkan cluster planner sorts on a worker.
   Before scheduling it, `pumpClusterPlan` still walks every
-  demanded page and builds two arrays on the frame thread.
+  demanded page and copies its admission state on the frame thread.
   The clock bounds applying an older plan but does not bound
-  this capture. `keepPreviousClusters` also walks the entire
-  previous demand even after its drop quota is exhausted.
-- Next: hold the resident budget fixed while raising the
+  this capture.
+- Progress: reset keeps only pages that own a read, transfer or allocation
+  for retirement. The worker builds the sort keys from captured records.
+  With a fixed 64 KiB budget and 262,144 cold candidates, the median reset
+  and previous-demand time fell from 6.04 to 2.70 ms across 40 warmed
+  samples. Candidate capture still took 4.59 ms on the device thread.
+- Next: measure retirement with a large live working set, then bound it
+  and the remaining candidate capture. Hold the resident budget fixed while raising the
   demanded page count. Time capture and previous-demand
   processing separately from sorting and uploads. Hand off
   an immutable demand batch or capture it in bounded slices

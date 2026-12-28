@@ -27,6 +27,9 @@ struct MeshCluster
 
 impl MeshCluster
 {
+    // A prior demand can need retirement only while it holds a read, transfer or resident page.
+    mtd const holdsResources()->bool => .resident or .request.isValid() or .uploadSequence != 0
+
     // Returns the bytes its page takes in the pool: those it holds there, or at most those it will.
     mtd const poolBytes()->u64 => .resident or .uploadSequence ? .place.bytes : .bytes + ClusterPage.widenedBytes(.indexCount)
 }
@@ -1009,8 +1012,7 @@ private impl Renderer
             }
 
             // Retiring a cluster that holds nothing costs nothing. Kept, it would be read once the budget has room.
-            let live = cluster.resident or cluster.request.isValid() or cluster.uploadSequence != 0
-            if not live
+            if not cluster.holdsResources()
             {
                 cluster.planned = false
                 continue

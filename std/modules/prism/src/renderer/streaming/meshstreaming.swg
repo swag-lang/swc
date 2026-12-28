@@ -1716,13 +1716,30 @@ internal impl MeshStreaming
             }
         }
 
-        for load in .clusterDemand
+        // Keep only pages that can use space or still own a request. Cold demand is
+        // already visited here to reset its priority, and has nothing to retain or retire.
+        var retained = 0_u64
+        for load, index in .clusterDemand
         {
             let cluster = ref .meshes[load.mesh].clusters.clusters[load.cluster]
             cluster.wanted   = false
             cluster.priority = 0
+            if cluster.holdsResources()
+            {
+                if retained != index
+                {
+                    .clusterDemand[retained] = load
+                }
+
+                retained += 1
+            }
+            else
+            {
+                cluster.planned = false
+            }
         }
 
+        .clusterDemand.resize(retained)
         var previous = #move .previousDemand
         .previousDemand = #move .clusterDemand
         .clusterDemand  = #move previous

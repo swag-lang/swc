@@ -119,3 +119,34 @@ using Core
     ready.signal()
     Swag.require(expect task.take())
 }
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    expect verifyTiledConvolution(device)
+
+    var batch: ImageBatch
+    batch.applyKernel(.Laplacian4)
+    let source = byteKernelTestImage(.RGBA8, 17, 17)
+    let original = source
+    let native = expect batch.run(ref source, .Cpu)
+    var failure: Swag.Error
+    discard catch batch.evaluateTiled(ref source, 475, .Gpu, device) into failure
+    Swag.require(failure.value() is ImageProcessingError)
+    let interrupt = func||(completed: u32) fail
+    {
+        if completed == 1
+        {
+            fail ImageProcessingError{"stop after the first stripe"}
+        }
+    }
+    let profile = Swag.ComputeProfile{nativeUnitsPerMs: 1, gpuUnitsPerMs: 100_000,
+                                      uploadBytesPerMs: 100_000, downloadBytesPerMs: 100_000}
+    var trace: ImageBatchTrace
+    let recovered = expect batch.evaluateTiled(ref source, 884, .Auto, device, ref profile, ref trace, progress: interrupt)
+    Swag.require(recovered.placement == .Cpu and trace.decision.reason == .GpuFailed)
+    Swag.require(trace.tileCount == 1 and trace.submissions == 1 and trace.waits == 1)
+    assertRearrangedImage(ref recovered.image, ref native.image)
+    assertRearrangedImage(ref source, ref original)
+}

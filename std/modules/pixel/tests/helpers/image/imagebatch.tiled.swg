@@ -31,3 +31,32 @@ func verifyTiledImageBatch(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevic
         Swag.require(trace.barriers > 0 and trace.copies == 38)
     }
 }
+
+func verifyTiledConvolution(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
+{
+    const Kernels = [Image.Kernel.Laplacian4, .GaussianBlur5x5]
+    const Budgets = [884_u64, 952]
+    const Tiles = [6_u32, 9]
+    const UploadedRows = [27_u32, 48]
+    for format in [PixelFormat.RGBA8, .BGRA8]
+    {
+        let source = byteKernelTestImage(format, 17, 17)
+        let original = source
+        for kernel, i in Kernels
+        {
+            var batch: ImageBatch
+            batch.applyKernel(kernel)
+            let reference = try batch.run(ref source, .Cpu)
+            var trace: ImageBatchTrace
+            let result = hardware ? try batch.runTiled(ref source, Budgets[i], .Gpu, hardware, trace: ref trace) :
+                                    try batch.evaluateTiled(ref source, Budgets[i], .Gpu, device, trace: ref trace)
+            Swag.require(result.placement == .Gpu and result.image.metadata[0].signature == 7)
+            assertByteKernelParity(ref result.image, ref reference.image, ref source, kernel)
+            assertRearrangedImage(ref source, ref original)
+            Swag.require(trace.tileCount == Tiles[i] and trace.imageUploads == Tiles[i])
+            Swag.require(trace.uploadBytes == UploadedRows[i] * 68 and trace.readbackBytes == source.byteCount)
+            Swag.require(trace.peakTileBufferBytes == Budgets[i] and trace.copies == Tiles[i])
+            Swag.require(trace.dispatches == Tiles[i] and trace.submissions == Tiles[i] and trace.waits == Tiles[i])
+        }
+    }
+}

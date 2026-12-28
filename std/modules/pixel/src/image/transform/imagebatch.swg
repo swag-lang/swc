@@ -136,11 +136,12 @@ public impl ImageBatch
     // Runs a batch with a bounded set of GPU buffers. The returned image owns
     // all its pixels. The borrowed source remains unchanged even on failure.
     //
-    // GPU tiles support a nonempty sequence of gamma, contrast and invert on
-    // straight RGBA8 or BGRA8. The budget covers a 256-byte table and three
-    // reusable buffers of equal size, with a minimum of 268 bytes. It excludes
-    // the host images, pipeline and driver allocations. CPU accepts any ordinary
-    // batch. Auto retries the entire sequence natively if the GPU run fails.
+    // Straight RGBA8 and BGRA8 can use GPU tiles for a nonempty sequence of gamma, contrast
+    // and invert, or a single predefined convolution. Color maps need at least 268 bytes for
+    // their table and reusable buffers. Convolution tiles use full rows and include the edge
+    // rows needed by the kernel; they have the same precision as [[Pixel.Image.applyKernel]].
+    // The budget covers all tile buffers and excludes host images, pipelines and driver
+    // allocations. CPU accepts any ordinary batch. Auto retries the whole batch on a GPU failure.
     mtd const runTiled(source: *const Image, budgetBytes: u64, placement = Swag.ComputePlacement.Auto,
                        device: maybe *Gpu.VulkanDevice = null, profile: maybe *const Swag.ComputeProfile = null,
                        trace: maybe *ImageBatchTrace = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
@@ -170,20 +171,26 @@ public impl ImageBatch
             deref trace = {}
         }
         discard try .preflight(source, false, false)
-        let layout = imageTileLayout(source.byteCount, budgetBytes, device)
+        let convolution = .steps.count == 1 and .steps[0].operation == .Convolve
+        let kernel = convolution ? .steps[0].kernel : Image.Kernel.Laplacian4
+        let layout = convolution ? imageConvolutionTileLayout(source, budgetBytes, kernel, device) :
+                     imageTileLayout(source.byteCount, budgetBytes, device)
         var legal = compatible and layout.count != 0 and not .steps.isEmpty() and source.alphaMode == .Straight and
                     (source.pixelFormat == .RGBA8 or source.pixelFormat == .BGRA8)
-        for step in .steps
+        if not convolution
         {
-            if step.operation != .Gamma and step.operation != .Contrast and step.operation != .Invert
+            for step in .steps
             {
-                legal = false
-                break
+                if step.operation != .Gamma and step.operation != .Contrast and step.operation != .Invert
+                {
+                    legal = false
+                    break
+                }
             }
         }
         if placement == .Gpu and not legal
         {
-            fail ImageProcessingError{"Tiled GPU batches require straight RGBA8 or BGRA8, only gamma, contrast or invert, and at least 268 buffer bytes on a compatible device"}
+            fail ImageProcessingError{"Tiled GPU batches need straight RGBA8 or BGRA8, a compatible color map or one convolution, and a budget that fits a tile"}
         }
 
         var decision = imageTileDecision(placement, profile, source.byteCount, .steps.count, layout, legal, device != null)
@@ -192,11 +199,14 @@ public impl ImageBatch
         if decision.placement == .Gpu
         {
             var table: [256] u8
-            for step, i in .steps
+            if not convolution
             {
-                appendBatchColor(ref table, step, i != 0)
+                for step, i in .steps
+                {
+                    appendBatchColor(ref table, step, i != 0)
+                }
             }
-            var image = #move catch executeImageTiles(source, layout, ref table, device, ref stats, trace != null, progress) into failure orelse Image{}
+            var image = #move catch executeImageTiles(source, layout, ref table, device, ref stats, trace != null, progress, kernel) into failure orelse Image{}
             if failure.isEmpty()
             {
                 if trace

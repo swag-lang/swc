@@ -9,6 +9,7 @@ func verifyVulkanTiledImageBatch(hardware: bool) fail
     defer Gpu.VulkanDevice.close(device)
 
     verifyTiledImageBatch(device, hardware ? device : null)
+    try verifyTiledConvolution(device, hardware ? device : null)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 

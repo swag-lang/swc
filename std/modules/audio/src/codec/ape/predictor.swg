@@ -3,6 +3,7 @@
 //! Not supported: The predictors of earlier versions.
 //! Role: This file turns the residuals of one channel into its samples.
 //
+#global #[Swag.StrictSafety]
 #global namespace Ape
 #global internal
 
@@ -43,23 +44,23 @@ private impl Filter
     #[Swag.Safety(.Overflow, false)]
     mtd weigh(residual: s32)->s32
     {
-        let weights = .weights.storage()
-        let inputs  = cast([*] const s16, .inputs.storage() + (.at - .order))
-        let steps   = cast([*] const s16, .steps.storage() + (.at - .order))
+        let weights = .weights.toSlice()
+        let inputs  = .inputs.toSlice()[.at - .order to]
+        let steps   = .steps.toSlice()[.at - .order to]
         var sum     = Math.Simd.splatWide(0_s32)
         var index   = 0_u64
         while index < .order
         {
-            let weight = Math.Simd.loadWide(weights + index)
-            let step   = Math.Simd.loadWide(steps + index)
-            sum += Math.Simd.mulAddPairs(Math.Simd.loadWide(inputs + index), weight)
+            let weight = Slice.loadAt!{Math.Simd.S16x16}(weights, index)
+            let step   = Slice.loadAt!{Math.Simd.S16x16}(steps, index)
+            sum += Math.Simd.mulAddPairs(Slice.loadAt!{Math.Simd.S16x16}(inputs, index), weight)
             if residual > 0
             {
-                Math.Simd.store(weights + index, weight - step)
+                Slice.storeAt(weights, index, weight - step)
             }
             else if residual < 0
             {
-                Math.Simd.store(weights + index, weight + step)
+                Slice.storeAt(weights, index, weight + step)
             }
 
             index += 16
@@ -91,8 +92,8 @@ private impl Filter
         }
 
         .average += (size - .average) / 16
-        let inputs = .inputs.storage()
-        let steps  = .steps.storage()
+        let inputs = .inputs.toSlice()
+        let steps  = .steps.toSlice()
         inputs[.at] = cast(s16, Math.clamp(result, -32_768, 32_767))
         steps[.at]  = cast(s16, step)
         for back in [1_u64, 2, 8]
@@ -103,8 +104,8 @@ private impl Filter
         .at += 1
         if .at == .order + HistoryWindow
         {
-            Memory.copy(inputs, inputs + HistoryWindow, .order * #sizeof(s16))
-            Memory.copy(steps, steps + HistoryWindow, .order * #sizeof(s16))
+            Slice.copy(inputs[until .order], inputs[HistoryWindow until HistoryWindow + .order])
+            Slice.copy(steps[until .order], steps[HistoryWindow until HistoryWindow + .order])
             .at = .order
         }
 
@@ -133,6 +134,7 @@ impl Predictor
 {
     // Sets the state every frame starts from.
     mtd open(level: u32)
+        where ends me
     {
         const Orders: [6, 3] u64 = [[0, 0, 0], [0, 0, 0], [16, 0, 0], [64, 0, 0], [32, 256, 0], [16, 256, 1280]]
         const Shifts: [6, 3] u32 = [[0, 0, 0], [0, 0, 0], [11, 0, 0], [11, 0, 0], [10, 13, 0], [11, 13, 15]]
@@ -144,9 +146,9 @@ impl Predictor
             .filterCount += 1
         }
 
-        Memory.clear(ref .ownPast, #sizeof(.ownPast))
-        Memory.clear(ref .otherPast, #sizeof(.otherPast))
-        Memory.clear(ref .otherWeight, #sizeof(.otherWeight))
+        Slice.clear(Slice.asMutableBytes(.ownPast))
+        Slice.clear(Slice.asMutableBytes(.otherPast))
+        Slice.clear(Slice.asMutableBytes(.otherWeight))
         .ownWeight  = [360, 317, -109, 98]
         .last       = 0
         .lastOutput = 0

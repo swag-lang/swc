@@ -3,6 +3,8 @@
 //! Not supported: The composite lengths a CELT frame uses.
 //! Role: This file owns the lapped transform the transform codecs share and the tables it needs.
 //
+#global #[Swag.StrictSafety]
+
 using Core, Core.Math
 
 // One MDCT of a fixed length, holding the tables and bounded scratch it needs.
@@ -93,33 +95,33 @@ impl Mdct
     }
 
     // Writes the `n` samples the `n / 2` coefficients of `spectrum` reconstruct into `output`.
-    mtd inverse(spectrum: [*] const f32, output: [*] f32)
+    mtd inverse(spectrum: [..] const f32, output: [..] f32)
     {
         let m    = .n / 4
         let half = .n / 2
-        let re   = .real.storage()
-        let im   = .imaginary.storage()
+        let re   = .real.toSlice()
+        let im   = .imaginary.toSlice()
 
         // Pair the coefficients from both ends of the spectrum into complex points, rotate them
         // by an eighth-bin twiddle, and store them bit-reversed for the in-place FFT.
-        let cos   = .twiddleCos.storage()
-        let sin   = .twiddleSin.storage()
-        let order = .reverse.storage()
+        let cos   = .twiddleCos.toSlice()
+        let sin   = .twiddleSin.toSlice()
+        let order = .reverse.toSlice()
         const Reverse = cast(Simd.U32x4, [3_u32, 2, 1, 0])
 
         #[Swag.Inline]
-        func rotate(spectrum, cos, sin: [*] const f32, half, k: u32)->{re, im: Simd.F32x4}
+        func rotate(spectrum, cos, sin: [..] const f32, half, k: u32)->{re, im: Simd.F32x4}
         {
-            let front  = spectrum + 2 * k
-            let back   = spectrum + (half - 2 * k - 8)
-            let front0 = cast #bit(Simd.U32x4, Simd.load(front))
-            let front1 = cast #bit(Simd.U32x4, Simd.load(front + 4))
-            let back0  = cast #bit(Simd.U32x4, Simd.load(back))
-            let back1  = cast #bit(Simd.U32x4, Simd.load(back + 4))
+            let front  = spectrum[2 * k to]
+            let back   = spectrum[(half - 2 * k - 8) to]
+            let front0 = cast #bit(Simd.U32x4, Slice.loadAt!{Simd.F32x4}(front, 0))
+            let front1 = cast #bit(Simd.U32x4, Slice.loadAt!{Simd.F32x4}(front, 4))
+            let back0  = cast #bit(Simd.U32x4, Slice.loadAt!{Simd.F32x4}(back, 0))
+            let back1  = cast #bit(Simd.U32x4, Slice.loadAt!{Simd.F32x4}(back, 4))
             let first  = cast #bit(Simd.F32x4, Simd.deinterleaveEven(front0, front1))
             let second = Simd.permute(cast #bit(Simd.F32x4, Simd.deinterleaveOdd(back0, back1)), Reverse)
-            let c      = Simd.load(cos + k)
-            let s      = Simd.load(sin + k)
+            let c      = Slice.loadAt!{Simd.F32x4}(cos, k)
+            let s      = Slice.loadAt!{Simd.F32x4}(sin, k)
             return {first * c + second * s, second * c - first * s}
         }
 
@@ -128,7 +130,7 @@ impl Mdct
         if fuseFirstStages
         {
             #[Swag.Inline]
-            func storeFourGroups(target: [*] f32, order: [*] const u32, a, b, c, d: Simd.F32x4)
+            func storeFourGroups(target: [..] f32, order: [..] const u32, a, b, c, d: Simd.F32x4)
             {
                 let av     = cast #bit(Simd.U32x4, a)
                 let bv     = cast #bit(Simd.U32x4, b)
@@ -138,10 +140,10 @@ impl Mdct
                 let cdLow  = cast #bit(Simd.U64x2, Simd.interleaveLow(cv, dv))
                 let abHigh = cast #bit(Simd.U64x2, Simd.interleaveHigh(av, bv))
                 let cdHigh = cast #bit(Simd.U64x2, Simd.interleaveHigh(cv, dv))
-                Simd.store(target + order[0], cast #bit(Simd.F32x4, Simd.interleaveLow(abLow, cdLow)))
-                Simd.store(target + order[1], cast #bit(Simd.F32x4, Simd.interleaveHigh(abLow, cdLow)))
-                Simd.store(target + order[2], cast #bit(Simd.F32x4, Simd.interleaveLow(abHigh, cdHigh)))
-                Simd.store(target + order[3], cast #bit(Simd.F32x4, Simd.interleaveHigh(abHigh, cdHigh)))
+                Slice.storeAt(target, order[0], cast #bit(Simd.F32x4, Simd.interleaveLow(abLow, cdLow)))
+                Slice.storeAt(target, order[1], cast #bit(Simd.F32x4, Simd.interleaveHigh(abLow, cdLow)))
+                Slice.storeAt(target, order[2], cast #bit(Simd.F32x4, Simd.interleaveLow(abHigh, cdHigh)))
+                Slice.storeAt(target, order[3], cast #bit(Simd.F32x4, Simd.interleaveHigh(abHigh, cdHigh)))
             }
 
             // Bit reversal puts points from the four quarters into each group in
@@ -170,8 +172,8 @@ impl Mdct
                 let acImag = c.im - d.im
                 let acR    = acReal * quarterCos - acImag * quarterSin
                 let acI    = acReal * quarterSin + acImag * quarterCos
-                storeFourGroups(re, order + k, sumReal + dcR, diffReal + acR, sumReal - dcR, diffReal - acR)
-                storeFourGroups(im, order + k, sumImag + dcI, diffImag + acI, sumImag - dcI, diffImag - acI)
+                storeFourGroups(re, order[k to], sumReal + dcR, diffReal + acR, sumReal - dcR, diffReal - acR)
+                storeFourGroups(im, order[k to], sumImag + dcI, diffImag + acI, sumImag - dcI, diffImag - acI)
                 k += 4
             }
         }
@@ -203,12 +205,12 @@ impl Mdct
         {
             // Unfold both rotations directly to the four quarters of the signal.
             #[Swag.Inline]
-            func storePairs(target: [*] f32, even, odd: Simd.F32x4)
+            func storePairs(target: [..] f32, even, odd: Simd.F32x4)
             {
                 let first  = cast #bit(Simd.U32x4, even)
                 let second = cast #bit(Simd.U32x4, odd)
-                Simd.store(target, cast #bit(Simd.F32x4, Simd.interleaveLow(first, second)))
-                Simd.store(target + 4, cast #bit(Simd.F32x4, Simd.interleaveHigh(first, second)))
+                Slice.storeAt(target, 0, cast #bit(Simd.F32x4, Simd.interleaveLow(first, second)))
+                Slice.storeAt(target, 4, cast #bit(Simd.F32x4, Simd.interleaveHigh(first, second)))
             }
 
             k = 0
@@ -216,24 +218,24 @@ impl Mdct
             {
                 let low      = quarter - k - 4
                 let high     = quarter + k
-                let lowCos   = Simd.load(cos + low)
-                let lowSin   = Simd.load(sin + low)
-                let highCos  = Simd.load(cos + high)
-                let highSin  = Simd.load(sin + high)
-                let lowReal  = Simd.load(re + low)
-                let lowImag  = Simd.load(im + low)
-                let highReal = Simd.load(re + high)
-                let highImag = Simd.load(im + high)
+                let lowCos   = Slice.loadAt!{Simd.F32x4}(cos, low)
+                let lowSin   = Slice.loadAt!{Simd.F32x4}(sin, low)
+                let highCos  = Slice.loadAt!{Simd.F32x4}(cos, high)
+                let highSin  = Slice.loadAt!{Simd.F32x4}(sin, high)
+                let lowReal  = Slice.loadAt!{Simd.F32x4}(re, low)
+                let lowImag  = Slice.loadAt!{Simd.F32x4}(im, low)
+                let highReal = Slice.loadAt!{Simd.F32x4}(re, high)
+                let highImag = Slice.loadAt!{Simd.F32x4}(im, high)
                 let lowR     = lowReal * lowCos + lowImag * lowSin
                 let lowI     = lowImag * lowCos - lowReal * lowSin
                 let highR    = highReal * highCos + highImag * highSin
                 let highI    = highImag * highCos - highReal * highSin
                 let first    = 2 * k
                 let second   = half - first - 8
-                storePairs(output + first, highR, -Simd.permute(lowI, Reverse))
-                storePairs(output + second, lowI, -Simd.permute(highR, Reverse))
-                storePairs(output + half + first, highI, -Simd.permute(lowR, Reverse))
-                storePairs(output + half + second, -lowR, Simd.permute(highI, Reverse))
+                storePairs(output[first to], highR, -Simd.permute(lowI, Reverse))
+                storePairs(output[second to], lowI, -Simd.permute(highR, Reverse))
+                storePairs(output[half + first to], highI, -Simd.permute(lowR, Reverse))
+                storePairs(output[half + second to], -lowR, Simd.permute(highI, Reverse))
                 k += 4
             }
 
@@ -269,15 +271,15 @@ impl Mdct
     //
     // This is the transpose of `inverse`, with no normalization. It computes the defining
     // cosine sum in O(n log n), using the same quarter-length FFT and rotations.
-    mtd forward(input: [*] const f32, spectrum: [*] f32)
+    mtd forward(input: [..] const f32, spectrum: [..] f32)
     {
         let m       = .n / 4
         let quarter = m / 2
-        let re      = .real.storage()
-        let im      = .imaginary.storage()
+        let re      = .real.toSlice()
+        let im      = .imaginary.toSlice()
 
-        let cosine = .twiddleCos.storage()
-        let sine   = .twiddleSin.storage()
+        let cosine = .twiddleCos.toSlice()
+        let sine   = .twiddleSin.toSlice()
 
         // Fold and rotate each complex point directly into its bit-reversed FFT position.
         for point in quarter
@@ -310,28 +312,28 @@ impl Mdct
             const Reverse = cast(Simd.U32x4, [3_u32, 2, 1, 0])
 
             #[Swag.Inline]
-            func expand(output: [*] f32, even, odd: Simd.F32x4)
+            func expand(output: [..] f32, even, odd: Simd.F32x4)
             {
                 let first  = cast #bit(Simd.U32x4, even)
                 let second = cast #bit(Simd.U32x4, Simd.permute(odd, Reverse))
-                Simd.store(output, cast #bit(Simd.F32x4, Simd.interleaveLow(first, second)))
-                Simd.store(output + 4, cast #bit(Simd.F32x4, Simd.interleaveHigh(first, second)))
+                Slice.storeAt(output, 0, cast #bit(Simd.F32x4, Simd.interleaveLow(first, second)))
+                Slice.storeAt(output, 4, cast #bit(Simd.F32x4, Simd.interleaveHigh(first, second)))
             }
 
             var point = 0_u32
             while point < quarter
             {
                 let mirror   = m - 4 - point
-                let lowCos   = Simd.load(cosine + point)
-                let lowSin   = Simd.load(sine + point)
-                let highCos  = Simd.load(cosine + mirror)
-                let highSin  = Simd.load(sine + mirror)
-                let lowReal  = Simd.load(re + point)
-                let lowImag  = Simd.load(im + point)
-                let highReal = Simd.load(re + mirror)
-                let highImag = Simd.load(im + mirror)
-                expand(spectrum + 2 * point, lowReal * lowCos - lowImag * lowSin, highImag * highCos + highReal * highSin)
-                expand(spectrum + 2 * mirror, highReal * highCos - highImag * highSin, lowImag * lowCos + lowReal * lowSin)
+                let lowCos   = Slice.loadAt!{Simd.F32x4}(cosine, point)
+                let lowSin   = Slice.loadAt!{Simd.F32x4}(sine, point)
+                let highCos  = Slice.loadAt!{Simd.F32x4}(cosine, mirror)
+                let highSin  = Slice.loadAt!{Simd.F32x4}(sine, mirror)
+                let lowReal  = Slice.loadAt!{Simd.F32x4}(re, point)
+                let lowImag  = Slice.loadAt!{Simd.F32x4}(im, point)
+                let highReal = Slice.loadAt!{Simd.F32x4}(re, mirror)
+                let highImag = Slice.loadAt!{Simd.F32x4}(im, mirror)
+                expand(spectrum[2 * point to], lowReal * lowCos - lowImag * lowSin, highImag * highCos + highReal * highSin)
+                expand(spectrum[2 * mirror to], highReal * highCos - highImag * highSin, lowImag * lowCos + lowReal * lowSin)
                 point += 4
             }
 
@@ -350,10 +352,10 @@ impl Mdct
     private mtd fft(sign: f32, firstStages = true)
     {
         let m   = .n / 4
-        let re  = .real.storage()
-        let im  = .imaginary.storage()
-        let cos = .fftCos.storage()
-        let sin = .fftSin.storage()
+        let re  = .real.toSlice()
+        let im  = .imaginary.toSlice()
+        let cos = .fftCos.toSlice()
+        let sin = .fftSin.toSlice()
 
         if firstStages
         {
@@ -371,8 +373,8 @@ impl Mdct
             var point      = 0_u32
             while point < m
             {
-                let real      = Simd.load(re + point)
-                let imag      = Simd.load(im + point)
+                let real      = Slice.loadAt!{Simd.F32x4}(re, point)
+                let imag      = Slice.loadAt!{Simd.F32x4}(im, point)
                 let oddReal   = cast #bit(Simd.F32x4, cast #bit(Simd.U32x4, Simd.permute(real, Odd)) ^ NegateOdd)
                 let oddImag   = cast #bit(Simd.F32x4, cast #bit(Simd.U32x4, Simd.permute(imag, Odd)) ^ NegateOdd)
                 let firstReal = Simd.permute(real, Even) + oddReal
@@ -381,8 +383,8 @@ impl Mdct
                 let bi        = Simd.permute(firstImag, HighPair)
                 let tr        = cast #bit(Simd.F32x4, cast #bit(Simd.U32x4, br * wr - bi * wi) ^ NegateHigh)
                 let ti        = cast #bit(Simd.F32x4, cast #bit(Simd.U32x4, br * wi + bi * wr) ^ NegateHigh)
-                Simd.store(re + point, Simd.permute(firstReal, LowPair) + tr)
-                Simd.store(im + point, Simd.permute(firstImag, LowPair) + ti)
+                Slice.storeAt(re, point, Simd.permute(firstReal, LowPair) + tr)
+                Slice.storeAt(im, point, Simd.permute(firstImag, LowPair) + ti)
                 point += 4
             }
         }
@@ -400,20 +402,20 @@ impl Mdct
                 var j = 0_u32
                 while j < halfLength
                 {
-                    let wr = Simd.load(cos + offset + j)
-                    let wi = Simd.load(sin + offset + j) * sign
+                    let wr = Slice.loadAt!{Simd.F32x4}(cos, offset + j)
+                    let wi = Slice.loadAt!{Simd.F32x4}(sin, offset + j) * sign
                     let a  = start + j
                     let b  = a + halfLength
-                    let ar = Simd.load(re + a)
-                    let ai = Simd.load(im + a)
-                    let br = Simd.load(re + b)
-                    let bi = Simd.load(im + b)
+                    let ar = Slice.loadAt!{Simd.F32x4}(re, a)
+                    let ai = Slice.loadAt!{Simd.F32x4}(im, a)
+                    let br = Slice.loadAt!{Simd.F32x4}(re, b)
+                    let bi = Slice.loadAt!{Simd.F32x4}(im, b)
                     let tr = br * wr - bi * wi
                     let ti = br * wi + bi * wr
-                    Simd.store(re + b, ar - tr)
-                    Simd.store(im + b, ai - ti)
-                    Simd.store(re + a, ar + tr)
-                    Simd.store(im + a, ai + ti)
+                    Slice.storeAt(re, b, ar - tr)
+                    Slice.storeAt(im, b, ai - ti)
+                    Slice.storeAt(re, a, ar + tr)
+                    Slice.storeAt(im, a, ai + ti)
                     j += 4
                 }
 

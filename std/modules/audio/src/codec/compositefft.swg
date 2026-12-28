@@ -3,6 +3,7 @@
 //! Not supported: Other lengths, and the inverse direction.
 //! Role: This file owns the transform under the blocks of 120, 240, 480 and 960 samples that Opus and AAC have.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Core.Math
@@ -20,6 +21,7 @@ struct CompositeFft
 impl CompositeFft
 {
     func create(n: u32)->CompositeFft
+        where never locks
     {
         var result: #returntype
         result.n = n
@@ -68,7 +70,7 @@ impl CompositeFft
         => point * cosine + quarterTurn(point) * sine
 
     // The input is already in the digit-reversed order stored in `.order`.
-    mtd const transform(points: [*] Simd.F32x4)
+    mtd const transform(points: [..] Simd.F32x4)
     {
         const Cos72  = 0.30901699437494745_f32
         const Cos144 = -0.80901699437494734_f32
@@ -79,7 +81,7 @@ impl CompositeFft
         // Pair conjugate weights so the two outputs share each sum and difference.
         for group in .n / 5
         {
-            let p      = points + group * 5
+            let p      = points[group * 5 to]
             let sum14  = p[1] + p[4]
             let sum23  = p[2] + p[3]
             let diff14 = p[1] - p[4]
@@ -98,12 +100,12 @@ impl CompositeFft
         }
 
         // Rotate the three five-point transforms into their fifteen-point group.
-        let cosine = .cosine.storage()
-        let sine   = .sine.storage()
+        let cosine = .cosine.toSlice()
+        let sine   = .sine.toSlice()
         let radixThreeGroups = .n / 15
         for group in radixThreeGroups
         {
-            let p = points + group * 15
+            let p = points[group * 15 to]
             for k in 5
             {
                 let index = k * radixThreeGroups
@@ -126,8 +128,8 @@ impl CompositeFft
         {
             for group in groups
             {
-                let even = points + group * 2 * width
-                let odd  = even + width
+                let even = points[group * 2 * width to]
+                let odd  = even[width to]
                 for k in width
                 {
                     let a     = even[k]

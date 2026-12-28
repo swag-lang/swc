@@ -3,6 +3,7 @@
 //! Not supported: Encoding.
 //! Role: This file owns the arithmetic every Opus symbol is pulled through.
 //
+#global #[Swag.StrictSafety]
 #global namespace Opus
 
 using Core
@@ -74,7 +75,8 @@ internal const BitRes = 3_u32
 // back as raw bits.
 internal struct RangeDecoder
 {
-    data:      maybe [*] const u8
+    #[Swag.View]
+    data:      [..] const u8
     storage:   u32
     offset:    u32     // Next byte read from the front.
     endOffset: u32     // Bytes consumed from the back.
@@ -92,9 +94,8 @@ internal impl RangeDecoder
 {
     func create(frame: [..] const u8)->RangeDecoder
     {
-        with var result: #returntype
+        with var result: #returntype = {data: frame}
         {
-            .data      = frame.buffer
             .storage   = cast(u32, frame.count)
             .bitsTotal = 9
             .range     = 1_u32 << CodeExtra
@@ -114,7 +115,7 @@ internal impl RangeDecoder
             return 0
         }
 
-        let byte = cast(u32, .data![.offset])
+        let byte = cast(u32, .data[.offset])
         .offset += 1
         return byte
     }
@@ -128,7 +129,7 @@ internal impl RangeDecoder
         }
 
         .endOffset += 1
-        return cast(u32, .data![.storage - .endOffset])
+        return cast(u32, .data[.storage - .endOffset])
     }
 
     #[Swag.Inline]
@@ -268,8 +269,7 @@ internal impl RangeDecoder
                 let pending = cast(u32, availableBits)
                 let bytes   = (WindowBits - pending) / SymBits
                 let unused  = WindowBits - bytes * SymBits
-                let tail    = (unwrap .data) + .storage - .endOffset
-                let reverse = Swag.byteSwap(cast([*] const u32, tail - 4)[0])
+                let reverse = Math.readBigEndian!{u32}(.data, .storage - .endOffset - 4)
                 window        |= ((reverse << unused) >> unused) << pending
                 .endOffset    += bytes
                 availableBits += cast(s32, bytes * SymBits)

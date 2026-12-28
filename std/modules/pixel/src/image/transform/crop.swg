@@ -2,13 +2,18 @@
 
 using Core
 
+internal func clampedImageCrop(sourceWidth, sourceHeight, x, y, w, h: s32)->{x, y, width, height: s32}
+{
+    let cx = Math.clamp(x, 0, sourceWidth - 1)
+    let cy = Math.clamp(y, 0, sourceHeight - 1)
+    return {cx, cy, Math.min(w, sourceWidth - cx), Math.min(h, sourceHeight - cy)}
+}
+
 impl Image
 {
     internal mtd const cropBounds(x, y, w, h: s32)->{x, y, width, height: s32}
     {
-        let cx = Math.clamp(x, 0, .width - 1)
-        let cy = Math.clamp(y, 0, .height - 1)
-        return {cx, cy, Math.min(w, .width - cx), Math.min(h, .height - cy)}
+        return clampedImageCrop(.width, .height, x, y, w, h)
     }
 
     private mtd const doCrop(destination: *Image, x, y: s32)

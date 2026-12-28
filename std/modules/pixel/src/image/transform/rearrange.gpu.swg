@@ -182,7 +182,7 @@ impl Image
         try .checkPixelMapCompute()
         if colorTable or histogramOptions
         {
-            try .checkStraightColorCompute()
+            try .checkStraightByteColorFormat()
         }
         if histogramOptions and Swag.isCancelled()
         {

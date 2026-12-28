@@ -128,7 +128,7 @@ impl Image
     }
 }
 
-internal func nearestPixelMapOf(sourceWidth, sourceHeight: s32, pixelBytes: u8, width, height: s32)->ImagePixelMap fail
+internal func imageResizeExtent(sourceWidth, sourceHeight, width, height: s32)->{width, height: s32} fail
 {
     if width < 0 or height < 0 or (width == 0 and height == 0)
     {
@@ -137,10 +137,21 @@ internal func nearestPixelMapOf(sourceWidth, sourceHeight: s32, pixelBytes: u8, 
 
     let nw = width != 0 ? cast(s64, width) : scaledImageAspect(sourceWidth, sourceHeight, height)
     let nh = height != 0 ? cast(s64, height) : scaledImageAspect(sourceHeight, sourceWidth, width)
-    if nw > Swag.S32.Max or nh > Swag.S32.Max or cast(u64, nw) * cast(u64, nh) > ImageMapStorageBytes / pixelBytes
+    if nw > Swag.S32.Max or nh > Swag.S32.Max
+    {
+        fail ImageProcessingError{"Resized image exceeds the supported dimensions"}
+    }
+
+    return {cast(s32, nw), cast(s32, nh)}
+}
+
+internal func nearestPixelMapOf(sourceWidth, sourceHeight: s32, pixelBytes: u8, width, height: s32)->ImagePixelMap fail
+{
+    let extent = try imageResizeExtent(sourceWidth, sourceHeight, width, height)
+    if cast(u64, extent.width) * cast(u64, extent.height) > ImageMapStorageBytes / pixelBytes
     {
         fail ImageProcessingError{"Resized image exceeds the compute buffer limit"}
     }
 
-    return {width: cast(s32, nw), height: cast(s32, nh), nearest: true}
+    return {width: extent.width, height: extent.height, nearest: true}
 }

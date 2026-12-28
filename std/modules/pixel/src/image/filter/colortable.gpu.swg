@@ -35,16 +35,21 @@ private func applyColorTableShader(push: ColorTablePush)
 
 impl Image
 {
+    internal mtd const checkStraightByteColorFormat() fail
+    {
+        if .alphaMode != .Straight or (.pixelFormat != .RGBA8 and .pixelFormat != .BGRA8)
+        {
+            fail ImageProcessingError{"This GPU image operation supports straight RGBA8 and BGRA8"}
+        }
+    }
+
     internal mtd const checkStraightColorCompute() fail
     {
         if not .isValid()
         {
             fail ImageProcessingError{"Image compute needs valid packed pixels"}
         }
-        if .alphaMode != .Straight or (.pixelFormat != .RGBA8 and .pixelFormat != .BGRA8)
-        {
-            fail ImageProcessingError{"This GPU image operation supports straight RGBA8 and BGRA8"}
-        }
+        try .checkStraightByteColorFormat()
 
         // Stay within Vulkan's guaranteed minimum storage range and dispatch dimensions.
         if .byteCount > 128_u64 * 1024 * 1024 or .width > 8 * 65535 or .height > 8 * 65535

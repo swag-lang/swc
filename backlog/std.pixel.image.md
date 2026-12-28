@@ -440,10 +440,12 @@ ships; history lives in Git, not here.
   frames and Ktx2Levels.decodeLevel. CompressedTextureSource.decode(placement) selects it for owned
   blocks. KTX2 metadata, block extraction, and zlib or Zstandard decompression stay on the CPU.
   Native regressions cover both row directions, alpha association, separate level storage, typed
-  failures for unsupported compressed formats, and Auto and forced GPU without a driver.
-- Next: extend unsigned BC1–BC5 block placement to the shared KTX/PVR surface decoder. Inventory
-  the remaining block formats, predictors, planar reconstruction, subsampling, transfer, color
-  conversion and compositing. Record physical-device evidence for each implemented stage.
+  failures for unsupported compressed formats, and Auto and forced GPU without a driver. The shared
+  KTX/PVR surface decoder also uses this placement for unsigned BC1–BC5. Both KTX header byte
+  orders and PVR v2 and v3 keep native metadata, orientation and owned-block behavior.
+- Next: extend the decoder to other block formats, beginning with signed BC4 and BC5. Inventory
+  predictors, planar reconstruction, subsampling, transfer, color conversion and compositing.
+  Record physical-device evidence for each implemented stage.
 - Thread the caller’s Auto, Cpu or Gpu policy through internal image operations. Keep file access,
   container parsing, metadata and validation on the host. Distinguish those stages from actual pixel
   processing in traces. Validate dimensions, pitches, offsets, allocation limits and truncated input

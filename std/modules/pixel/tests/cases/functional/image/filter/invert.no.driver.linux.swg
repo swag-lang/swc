@@ -47,6 +47,15 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
         let ownedImage = expect ktxBlocks.decode(.Auto)
         assertExpandedStorage(ref ownedImage, ref cpuBlocks)
 
+        let ktx1 = ktxBcPlacementFixture(0x83F3, 7, 5, payload.toSlice())
+        let pvr = pvrBcPlacementFixture(11, 7, 5, payload.toSlice())
+        let legacyTextures = [{name: "blocks.ktx", bytes: ktx1.toSlice()}, {"blocks.pvr", pvr.toSlice()}]
+        for container in legacyTextures
+        {
+            let decoded = expect Image.decode(container.name, container.bytes, {blockPlacement: .Auto})
+            assertExpandedStorage(ref decoded, ref cpuBlocks)
+        }
+
         let maps = expect File.readAllText("/proc/self/maps")
         Swag.require(Utf8.contains(maps.toString(), "[stack]"))
         Swag.require(not Utf8.contains(maps.toString(), "libvulkan.so"), "CPU processing must leave the Vulkan loader unmapped")
@@ -93,6 +102,12 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
         discard catch ktxBlocks.decode(.Gpu) into codecFailure
         Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
         Swag.require(ktxBlocks.data() == payload.toSlice())
+
+        for container in legacyTextures
+        {
+            discard catch Image.decode(container.name, container.bytes, {blockPlacement: .Gpu}) into codecFailure
+            Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
+        }
 
         Env.exit(0)
     }

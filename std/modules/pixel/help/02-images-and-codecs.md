@@ -178,8 +178,8 @@ validates and unpacks the source rows on the CPU. The default `.Auto` converts t
 without loading a graphics driver. `.Gpu` requires a hardware compute device when decoding
 pixels in either of those formats.
 
-Set `DecodeOptions.blockPlacement` to expand unsigned BC1 through BC5 DDS and KTX2
-textures to RGBA8 on a hardware GPU. `Image.decode`, `ImageReader` and
+Set `DecodeOptions.blockPlacement` to expand unsigned BC1 through BC5 DDS, KTX, KTX2 and
+PVR textures to RGBA8 on a hardware GPU. `Image.decode`, `ImageReader` and
 `Ktx2Levels.decodeLevel` accept it and preserve the CPU decoder's bytes, including clipped
 edge blocks, row orientation and alpha association. Use
 `CompressedTextureSource.decode(.Gpu)` for the same operation on owned blocks.

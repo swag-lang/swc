@@ -121,6 +121,7 @@ internal impl Layout
 
     // Decodes a surface, or only its geometry.
     mtd const decode(bytes: [..] const u8, surface: Surface, options: DecodeOptions)->Image fail
+        where waits
     {
         let format = .pixelFormat()
         try options.checkImage(surface.frame.width, surface.frame.height, format)
@@ -137,6 +138,11 @@ internal impl Layout
             return result
         }
 
+        if .blocks != .None and options.blockPlacement == .Gpu
+        {
+            discard try TextureBlocks.checkBcGpu(ref result, surface.length, .blocks, .footprint)
+        }
+
         result.allocPixels()
         var source = bytes[surface.offset until surface.offset + surface.length]
         var swapped: Array!{u8}
@@ -148,7 +154,7 @@ internal impl Layout
 
         if .blocks != .None
         {
-            try TextureBlocks.decode(ref result, source, .blocks, .topDown, .footprint)
+            discard try TextureBlocks.decode(ref result, source, .blocks, options.blockPlacement, .topDown, .footprint)
         }
         else if .packed != .None
         {

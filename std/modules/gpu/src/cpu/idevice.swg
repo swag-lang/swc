@@ -358,15 +358,6 @@ impl IDevice for CpuDevice
         return try .takeDescriptor(.StorageTexture, {source: .StorageTexture, id: texture.id, index: level})
     }
 
-    mtd impl createStorageTextureDescriptor(texture: TextureHandle, level, firstLayer, layerCount: u32)->Descriptor fail
-    {
-        let owned = try .texture(texture)
-        try checkStorageTextureLayers(owned.desc.dimension, owned.desc.storage, owned.levels, owned.images,
-                                      level, firstLayer, layerCount)
-        return try .takeDescriptor(.StorageTexture, {source: .StorageTexture, id: texture.id, index: level,
-                                                     firstLayer: firstLayer, layerCount: layerCount})
-    }
-
     mtd impl createSamplerDescriptor(sampler: SamplerHandle)->Descriptor fail
     {
         if not sampler.isValid()
@@ -685,5 +676,17 @@ internal impl CpuDevice
         pool.statistics = statistics
         pool.values.resize(count)
         return {pool.handleId}
+    }
+}
+
+impl IStorageTextureLayers for CpuDevice
+{
+    mtd impl createStorageTextureLayers(texture: TextureHandle, level, firstLayer, layerCount: u32)->Descriptor fail
+    {
+        let owned = try .texture(texture)
+        try checkStorageTextureLayers(owned.desc.dimension, owned.desc.storage, owned.levels, owned.images,
+                                      level, firstLayer, layerCount)
+        return try .takeDescriptor(.StorageTexture, {source: .StorageTexture, id: texture.id, index: level,
+                                                     firstLayer: firstLayer, layerCount: layerCount})
     }
 }

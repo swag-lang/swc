@@ -70,6 +70,11 @@ impl ComputeResourceTracker
     internal mtd transitionScopes(commands: *CommandList, accesses: [..] const ComputeAccess, preciseMips: bool)
         where ends commands.commands
     {
+        var promoted: Array!{Barrier}
+        if preciseMips
+        {
+            promoted = .promotedMips(accesses)
+        }
         for use, index in accesses
         {
             var change = use.change
@@ -80,7 +85,7 @@ impl ComputeResourceTracker
 
             if isMip(change)
             {
-                change = preciseMips ? .enclosingScope(change, accesses) : wholeTexture(change)
+                change = preciseMips ? .enclosingScope(change, accesses, promoted.toSlice()) : wholeTexture(change)
             }
 
             var seen = false
@@ -102,7 +107,7 @@ impl ComputeResourceTracker
             }
 
             // Restore narrower writes before transitioning their containing scope as one.
-            let restored = change.resource == .Texture and not isLayer(change) and .restoreNarrower(commands, change)
+            let restored = change.resource == .Texture and not isLayerRange(change) and .restoreNarrower(commands, change)
             var active = .written.count
             for recorded, place in .written where containsScope(change, deref recorded)
             {
@@ -141,9 +146,34 @@ impl ComputeResourceTracker
         }
     }
 
-    private mtd const enclosingScope(change: Barrier, accesses: [..] const ComputeAccess)->Barrier
+    // Discover promotions before recording any dependency. A third range at the same mip
+    // could be disjoint from both overlapping ranges and appear first in the declarations.
+    private mtd const promotedMips(accesses: [..] const ComputeAccess)->Array!{Barrier}
+    {
+        var result: #returntype
+        for use, index in accesses where isLayerRange(use.change)
+        {
+            for later in accesses[index + 1 until accesses.count] where overlappingRanges(use.change, later.change)
+            {
+                result.add(wholeMip(use.change))
+                break
+            }
+            for written in .written where overlappingRanges(use.change, deref written)
+            {
+                result.add(wholeMip(use.change))
+                break
+            }
+        }
+        return result
+    }
+
+    private mtd const enclosingScope(change: Barrier, accesses: [..] const ComputeAccess, promoted: [..] const Barrier)->Barrier
     {
         var covered = change
+        for mip in promoted
+        {
+            covered = enclose(covered, mip)
+        }
         for use in accesses
         {
             covered = enclose(covered, use.change)
@@ -214,7 +244,21 @@ private func sameResource(left, right: Barrier)->bool
 
 private func isMip(change: Barrier)->bool => change.resource == .Texture and change.levelCount == 1
 
-private func isLayer(change: Barrier)->bool => isMip(change) and change.faceCount == 1
+private func isLayerRange(change: Barrier)->bool => isMip(change) and change.faceCount != 0
+
+private func overlappingRanges(left, right: Barrier)->bool
+{
+    return isLayerRange(left) and isLayerRange(right) and sameResource(left, right) and left.level == right.level and
+           (left.face != right.face or left.faceCount != right.faceCount) and
+           left.face < cast(u64, right.face) + right.faceCount and right.face < cast(u64, left.face) + left.faceCount
+}
+
+private func wholeMip(change: Barrier)->Barrier
+{
+    var result = change
+    result.face, result.faceCount = 0
+    return result
+}
 
 private func wholeTexture(change: Barrier)->Barrier
 {
@@ -229,7 +273,7 @@ private func containsScope(primary, other: Barrier)->bool
     return sameResource(primary, other) and
            (not isMip(primary) or
             (isMip(other) and primary.level == other.level and
-             (not isLayer(primary) or (isLayer(other) and primary.face == other.face))))
+             (not isLayerRange(primary) or (primary.face == other.face and primary.faceCount == other.faceCount))))
 }
 
 private func enclose(covered, other: Barrier)->Barrier
@@ -243,7 +287,5 @@ private func enclose(covered, other: Barrier)->Barrier
         return wholeTexture(covered)
     }
 
-    var result = covered
-    result.face, result.faceCount = 0
-    return result
+    return wholeMip(covered)
 }

@@ -100,14 +100,20 @@ The shared GPU architecture and its validation are documented in the [GPU design
   23 and 24 iteration runs. SoftGpu matches native half samples bit for bit. Software Vulkan
   stays within propagated floating-point and half-store bounds. Each run records one batch
   submit and wait with no intermediate copies, plus one distinct terminal texture observation.
-  Physical Coral evidence remains open.
+  The same offscreen fixture passed on Iris Xe and RTX 4050 Laptop at `ca2f473c23`, with 1, 23
+  and 24 dispatches and 2, 46 and 48 texture transitions. Each run uploaded 38,880 bytes once and
+  observed 38,880 terminal bytes. The Vulkan validation runs reported clean completion.
 - Layer-scoped storage views of 2D arrays restrict shader access on Vulkan and SoftGpu.
   `bindLayer` exposes one layer as `Swag.Shader.image2D` with local coordinates. The tracker
   orders hazards at layer scope and restores pending writes before promoting to mip or whole
   texture scope. A three-pass fixture uses three scoped transitions where whole-resource
-  ordering uses four. Raw descriptors also support multi-layer views for array-image SPIR-V.
-- Next: add a typed Swag storage-array image binding to use multi-layer views in named shaders.
-  Verify the layer fixtures on both physical adapters before extending queue ownership tracking.
+  ordering uses four. `Swag.Shader.image2DArray` supports local layer coordinates and view
+  extents in named shaders. `Gpu.createStorageTextureLayers` exposes restricted views through
+  the optional `IStorageTextureLayers` interface. `ResidentCompute.bindLayerRange` tracks
+  identical and disjoint intervals precisely. Partially overlapping ranges promote the
+  dependency to the entire mip before recording the pass.
+- Next: verify the layer fixtures on both physical adapters before extending queue ownership
+  tracking. Reflect shader image dimensions to diagnose a mismatched declared view early.
 - Track last writer, outstanding readers, state, queue and subresource or byte range. Order RAW, WAR and
   WAW hazards, state changes and ownership transfers with release, wait and acquire. Merge compatible
   reads. Use conservative scope for unknown bindless indices. A mutable argument may also read, as in

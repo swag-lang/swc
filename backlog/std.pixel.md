@@ -675,7 +675,7 @@ ships; history lives in Git, not here.
   GPU table maps for every straight packed integer layout. Tests compare all byte and word codes
   including odd rows, color encoding and alpha. Gamma, Contrast and Lightness also map
   premultiplied RGBA8, BGRA8 and GrayAlpha8 through an exact color-by-alpha table. Strict FP32
-  grayscale blends on premultiplied RGBA8 and BGRA8 share native luminance and quantization and
+  grayscale blends on premultiplied RGBA8, BGRA8 and RGBA16 share native luminance and quantization and
   preserve stored alpha. Straight RGBF32 and RGBAF32 grayscale use strict FP32 and match the
   native blend for finite colors in [-1, 1], including opposite signs and subnormals.
   Premultiplied GrayAlpha16 and RGBA16 support exact replacement alpha

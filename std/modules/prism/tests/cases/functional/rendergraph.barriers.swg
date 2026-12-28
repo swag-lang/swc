@@ -437,3 +437,61 @@ impl IRenderPass for TextureDrawPass
     let second = graph.barriersBefore(next)
     Swag.require(second.count == 2 and second[0].before == .AnyRead and second[0].after == .ShaderRead)
 }
+
+// Importing the same buffer for two passes must still carry its producer to the consuming queue.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let desc = BufferDesc{size: 16, usage: .Storage}
+    let buffer = expect gpu.createBuffer(desc, [])
+    defer gpu.destroyBuffer(buffer)
+    let outputBuffer = expect gpu.createBuffer(desc, [])
+    defer gpu.destroyBuffer(outputBuffer)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.begin()
+
+    let producerBuffer = graph.importBuffer("positions to update", buffer)
+    let consumerBuffer = graph.importBuffer("positions to read", buffer)
+    let output = graph.importBuffer("output", outputBuffer)
+    let produce = graph.addPass("prepare", .Compute, .Compute)
+    graph.write(produce, producerBuffer)
+    let consume = graph.addPass("consume", .Compute)
+    graph.read(consume, consumerBuffer)
+    graph.write(consume, output)
+
+    var pass: BarrierPass
+    let recorders: [2] IRenderPass = [ref pass, ref pass]
+    expect graph.execute(gpu, recorders)
+    Swag.require(device.batches.count >= 2)
+    let first = ref device.batches[0]
+    let second = ref device.batches[1]
+    Swag.require(first.queue == .Compute and second.queue == .Graphics)
+    Swag.require(second.waits.count == 1, "the second import lost its producer's queue dependency")
+    Swag.require(second.waits[0].queue == first.queue and second.waits[0].value == first.ticket.value)
+    Swag.require(producerBuffer.id == consumerBuffer.id)
+    Swag.require(device.stateOf(buffer.id) == .AnyRead)
+}
+
+// A physical resource cannot have two initial states in one graph execution.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let buffer = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(buffer)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.begin()
+
+    let first = graph.importBuffer("positions", buffer, .AnyRead)
+    let second = graph.importBuffer("same positions", buffer, .ShaderRead)
+    let pass = graph.addPass("update", .Compute)
+    graph.read(pass, first)
+    graph.write(pass, second)
+    var recorder: BarrierPass
+    let recorders: [1] IRenderPass = [ref recorder]
+    requireError(try graph.execute(gpu, recorders), Errors.BadParameterError, message: "the render graph imports 'positions' with conflicting states or lifetimes")
+    Swag.require(device.batches.isEmpty())
+}

@@ -14,7 +14,7 @@ struct ResidentBuffer!{T}
     count:      u32
 }
 
-// Names a storage mip or a single layer of a storage mip on an open [[Gpu.ResidentCompute]] recorder.
+// Names a storage mip or a range of its layers on an open [[Gpu.ResidentCompute]] recorder.
 // The recorder owns the descriptor. The caller keeps its texture alive through close.
 #[Swag.Opaque]
 struct ResidentMipBinding
@@ -23,8 +23,8 @@ struct ResidentMipBinding
     texture:    TextureHandle
     level:      u32
     descriptor: Descriptor
-    layer:      u32
-    oneLayer:   bool
+    firstLayer: u32
+    layerCount: u32
 }
 
 impl ResidentMipBinding
@@ -43,11 +43,8 @@ impl ResidentMipBinding
         var change = Barrier.ofTexture(.texture, .ShaderRead, state)
         change.level = .level
         change.levelCount = 1
-        if .oneLayer
-        {
-            change.face = .layer
-            change.faceCount = 1
-        }
+        change.face = .firstLayer
+        change.faceCount = .layerCount
         return {change, .descriptor, .generation}
     }
 }
@@ -188,11 +185,22 @@ impl ResidentCompute
     // unless another declaration or a pending write requires a containing scope. The same
     // 128-binding budget, lifetime and shader metadata checks as [[Gpu.ResidentCompute.bindMip]] apply.
     mtd bindLayer(texture: TextureHandle, level, layer: u32)->ResidentMipBinding fail
+        => try .bindLayerRange(texture, level, layer, 1)
+
+    // Binds a nonempty contiguous layer range at one mip of a borrowed storage 2D array.
+    //
+    // A one-layer range is a 2D storage image. Larger ranges are 2D array storage images
+    // whose shader layer zero is `firstLayer`. Use the corresponding image dimension and
+    // texture format in the shader. Dependencies retain their range when disjoint or identical.
+    // Overlapping unequal ranges on the same mip can promote that pass's dependencies to the
+    // whole mip. The same binding budget, lifetime and shader metadata checks as
+    // [[Gpu.ResidentCompute.bindMip]] apply.
+    mtd bindLayerRange(texture: TextureHandle, level, firstLayer, layerCount: u32)->ResidentMipBinding fail
     {
         let device = try .storageBindingDevice()
-        let descriptor = try device.createStorageTextureDescriptor(texture, level, layer, 1)
+        let descriptor = try createStorageTextureLayers(device, texture, level, firstLayer, layerCount)
         .mipBindings.add(descriptor)
-        return {.generation, texture, level, descriptor, layer, true}
+        return {.generation, texture, level, descriptor, firstLayer, layerCount}
     }
 
     private mtd const storageBindingDevice()->IDevice fail

@@ -7,10 +7,10 @@ public impl Image
     // Converts an image to grayscale with the requested placement and returns the processor used.
     //
     // Cpu and Auto use the eager operation. Gpu supports straight RGB8, BGR8, RGBA8 and BGRA8
-    // with the native byte weights and rounding. Nonzero blends on premultiplied RGBA8 and BGRA8
-    // and straight RGB16 and RGBA16 match the native sample codes and require strict float32
-    // controls. Straight RGBF32 and RGBAF32 also match the native values. A nonzero floating-point
-    // blend requires strict float32 controls and color samples in [-1, 1].
+    // with the native byte weights and rounding. Nonzero blends on premultiplied RGBA8, BGRA8 and
+    // RGBA16, or straight RGB16 and RGBA16, match the native sample codes and require strict
+    // float32 controls. Straight RGBF32 and RGBAF32 also match the native values. A nonzero
+    // floating-point blend requires strict float32 controls and color samples in [-1, 1].
     // Straight Gray and GrayAlpha at 8 or 16 bits keep their samples without a dispatch.
     // Alpha samples and metadata are preserved. A zero blend leaves the original samples intact.
     // Gpu requires a hardware compute device. Failure leaves the image unchanged.
@@ -122,10 +122,10 @@ internal impl Image
     {
         let format = .pixelFormat
         let floating = format == .RGBF32 or format == .RGBAF32
-        let premultiplied = .alphaMode == .Premultiplied and .hasFastByteAdjustment()
+        let premultiplied = .alphaMode == .Premultiplied and (.hasFastByteAdjustment() or format == .RGBA16)
         if not (format.isNormalizedInteger() or floating) or (.alphaMode != .Straight and not premultiplied)
         {
-            fail ImageProcessingError{"GPU grayscale requires straight packed integers, RGBF32 or RGBAF32, or premultiplied RGBA8 or BGRA8"}
+            fail ImageProcessingError{"GPU grayscale requires straight packed integers, RGBF32 or RGBAF32, or premultiplied RGBA8, BGRA8 or RGBA16"}
         }
 
         let amount = Math.saturate(factor)

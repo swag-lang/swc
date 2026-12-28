@@ -59,14 +59,31 @@ private func matchRangeCaptures(body: *Body, lambda: NodeId, captured: [..] cons
 }
 
 // The parser wraps the actual iteration in a one-loop range closure. Check that the only
-// write is to the element of this iteration. No expression is evaluated again here.
+// write is to this iteration's element or reduction. No expression is evaluated again here.
 func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand, width, height: IrValue)
 {
-    let program = body.program
-    let tree    = body.tree()
+    let program  = body.program
+    let tree     = body.tree()
     var target, source, scalar: RangeCapture
-    let grid    = width != NoValue
-    let valid   = matchRangeCaptures(body, lambda, captured, ref target, ref source, ref scalar)
+    let grid     = width != NoValue
+    var sum      = false
+    let captures = tree.childList(lambda, Slot.ClosureExpr.Captures)
+    for capture, i in captures where tree.node(capture).flags & NodeFlag.CaptureReduce != 0
+    {
+        if grid or
+           captures.count != 2 or
+           captured.count != 2 or
+           not matchSum(body, captures[i], captured[i], captures[1 - i], captured[1 - i], ref target, ref source)
+        {
+            discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "a numeric range, one 'reduce' u32 sum with '+' and one 'const' u32 array"})
+            return
+        }
+
+        sum = true
+        break
+    }
+
+    let valid = sum or matchRangeCaptures(body, lambda, captured, ref target, ref source, ref scalar)
     if grid and (not valid or source.name != 0)
     {
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' u32 destination array for a grid"})
@@ -84,6 +101,20 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     let names  = tree.childList(loop, Slot.ForStmt.Names)
     let inner  = tree.child(loop, Slot.ForStmt.Body)
     let stores = tree.childList(inner, Slot.EmbeddedBlock.Children)
+    if sum
+    {
+        if names.count != 1 or
+           stores.count != 1 or
+           not joinsElement(body, stores[0], target.name, source.name, program.nameOf(body.unit, names[0]))
+        {
+            discard body.reject(.SemaErrParallelGpu, inner, {"what", "one checked 'sum += input[i]' using the loop index"})
+            return
+        }
+
+        lowerDeviceSum(body, node, low, high, target, source)
+        return
+    }
+
     if names.count != 1 or
        stores.count != 1 or
        not writesElement(body, stores[0], target.name, program.nameOf(body.unit, names[0]), grid)
@@ -146,6 +177,77 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     {
         discard emitCall(body, .Call, targetOf(program, index), [shader, values, low, high, inclusive], Native.Void, {}, node, errorState(body))
     }
+}
+
+// A reduction joins one checked sum to the initial value. Accept only the exact
+// operation implemented by the provider. The order of the two captures is immaterial.
+private func matchSum(body: *Body, reduction: NodeId, total: Operand, input: NodeId, array: Operand, target, source: *RangeCapture)->bool
+{
+    let tree       = body.tree()
+    let sum        = tree.child(reduction, Slot.ClosureArgument.Value)
+    let values     = tree.child(input, Slot.ClosureArgument.Value)
+    let sign       = tree.child(reduction, Slot.ClosureArgument.Alias)
+    let outputName = tree.kindOf(sum) == .MemberAccessExpr ? tree.child(sum, Slot.MemberAccessExpr.Name) : sum
+    let inputName  = tree.kindOf(values) == .MemberAccessExpr ? tree.child(values, Slot.MemberAccessExpr.Name) : values
+    if tree.kindOf(outputName) != .Identifier or
+       total.kind != .Place or
+       total.type != Native.U32 or
+       body.program.tokenKind(body.unit, sign) != .SymPlus or
+       tree.node(input).flags != NodeFlag.CaptureConst or
+       tree.kindOf(inputName) != .Identifier or
+       array.kind != .Place or
+       body.typeOf(array.type).kind != .Array or
+       body.typeOf(array.type).element != Native.U32
+    {
+        return false
+    }
+
+    let aliasToken = tree.child(input, Slot.ClosureArgument.Alias)
+    deref target = {total, sum, body.nameOf(outputName)}
+    deref source = {array, values, aliasToken == NoToken ? body.nameOf(inputName) : body.program.nameOf(body.unit, aliasToken)}
+    return true
+}
+
+private func joinsElement(body: *Body, statement: NodeId, target, source, index: NameId)->bool
+{
+    let tree = body.tree()
+    if tree.kindOf(statement) != .AssignStmt or
+       body.operatorOf(statement) != .SymPlusEqual or
+       tree.node(statement).modifiers != 0 or
+       not named(body, tree.child(statement, Slot.AssignStmt.Left), target)
+    {
+        return false
+    }
+
+    let value = tree.child(statement, Slot.AssignStmt.Right)
+    return tree.kindOf(value) == .IndexExpr and
+           named(body, tree.child(value, Slot.IndexExpr.Value), source) and
+           named(body, tree.child(value, Slot.IndexExpr.Index), index)
+}
+
+private func lowerDeviceSum(body: *Body, node: NodeId, low, high: Operand, target, source: RangeCapture)
+{
+    let program = body.program
+    let tree    = body.tree()
+    let input   = convert(body, source.value, program.types.sliceOf(Native.U32, .Const), source.node)
+    if input.isError()
+    {
+        return
+    }
+
+    discard loadContext(program)
+    let symbol = program.find(runtimeScope(program), program.names.intern("__parallelSum"))
+    if symbol == 0
+    {
+        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "a runtime with device sum support"})
+        return
+    }
+
+    let index = program.symbols[symbol].index
+    resolveSignature(program, index)
+    let total     = Operand.value(program.types.pointerTo(Native.U32), body.addressOf(target.value))
+    let inclusive = Operand.constant(Native.Bool, tree.node(node).flags & NodeFlag.ParallelInclusive != 0 ? 1 : 0)
+    discard emitCall(body, .Call, targetOf(program, index), [total, input, low, high, inclusive], Native.Void, {}, node, errorState(body))
 }
 
 private func gridField(body: *Body, node: NodeId, index: NameId, field: string)->bool

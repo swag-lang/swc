@@ -218,3 +218,83 @@
             """
     expectMessages(source, expected)
 }
+
+#test
+{
+    let source =
+        #raw """
+            union Shared { total: u32; values: [2] u32 }
+            var calls, bounds: u32
+            func provider(input: [..] const u32)->u64 fail
+            {
+                calls += 1
+                if input.count == 1 { fail Swag.BaseError{"provider"} }
+                var subtotal: u64
+                for value in input { subtotal += cast(u64, value) }
+                return subtotal
+            }
+            func bound(value: u64)->u64
+            {
+                bounds += 1
+                return value
+            }
+            #main
+            {
+                var a: [70] u32
+                for i in a.count { a[i] = cast(u32, i) }
+                var total = 7_u32
+                expect parallel for #gpu |const a, reduce total with +| i in 0 { total += a[i] }
+                catch parallel for #gpu |reduce total with +, const a| i in 1 { total += a[i] }
+                as e { Swag.require(e is Swag.ParallelComputeUnavailable); Swag.print("unavailable ") }
+                Swag.require(total == 7)
+                Swag.registerParallelSumProvider(ref provider)
+                expect parallel for #gpu |const a, reduce total with +| i in bound(2) to bound(66) { total += a[i] }
+                Swag.require(bounds == 2 and calls == 1 and total == 2217)
+                expect parallel for #gpu |reduce total with +, const a| i in 67 until 70 { total += a[i] }
+                Swag.require(total == 2421 and calls == 2)
+                a[1] = Swag.U32.Max
+                catch parallel for #gpu |const a, reduce total with +| i in 2 { total += a[i] }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError); Swag.print("overflow ") }
+                Swag.require(total == 2421 and calls == 3)
+                catch parallel for #gpu |const a, reduce total with +| i in 1 { total += a[i] }
+                as e { Swag.require(e is Swag.BaseError); Swag.print("failure ") }
+                Swag.require(total == 2421 and calls == 4)
+                var shared: Shared
+                shared.total = 42
+                catch parallel for #gpu |const shared.values, reduce shared.total with +| i in 2 { total += values[i] }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError); Swag.print("overlap ") }
+                Swag.require(shared.total == 42 and calls == 4)
+                Swag.print(total, "\n")
+            }
+            """
+    expectOutput(source, "unavailable overflow failure overlap 2421\n")
+}
+
+#test
+{
+    let source =
+        #raw """
+            #main
+            {
+                var a: [5] u32
+                var total: u32
+                var wide: u64
+                expect parallel for #gpu |const a, reduce total with +| i in 5 { total += a[i % 5] }
+                expect parallel for #gpu |const a, reduce total with +| i in 5 { total += a[i]; Swag.print(i) }
+                expect parallel for #gpu |const a, reduce total with +| i in 5 { total += #wrap a[i] }
+                expect parallel for #gpu |const a, reduce total with ^| i in 5 { total ^= a[i] }
+                expect parallel for #gpu |const a, reduce wide with +| i in 5 { wide += cast(u64, a[i]) }
+                expect parallel for #gpu |reduce total with +| i in 5 { total += cast(u32, i) }
+            }
+            """
+    let expected =
+        """
+            6:68 sema_err_parallel_gpu: 'parallel for #gpu' needs one checked 'sum += input[i]' using the loop index
+            7:68 sema_err_parallel_gpu: 'parallel for #gpu' needs one checked 'sum += input[i]' using the loop index
+            8:68 sema_err_parallel_gpu: 'parallel for #gpu' needs one checked 'sum += input[i]' using the loop index
+            9:12 sema_err_parallel_gpu: 'parallel for #gpu' needs a numeric range, one 'reduce' u32 sum with '+' and one 'const' u32 array
+            10:12 sema_err_parallel_gpu: 'parallel for #gpu' needs a numeric range, one 'reduce' u32 sum with '+' and one 'const' u32 array
+            11:12 sema_err_parallel_gpu: 'parallel for #gpu' needs a numeric range, one 'reduce' u32 sum with '+' and one 'const' u32 array
+            """
+    expectMessages(source, expected)
+}

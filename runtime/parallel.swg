@@ -1586,3 +1586,50 @@ internal func __parallelGridKernel(kernel: *const ShaderCode, values: [..] u32, 
 
     try provider(kernel, values[until count], width, height)
 }
+
+private alias ParallelSumProvider = func([..] const u32)->u64 fail
+private var g_ParallelSumProvider: maybe ParallelSumProvider
+
+// Registers the optional synchronous provider for a checked unsigned sum.
+#[Swag.NoDoc]
+public func registerParallelSumProvider(provider: ParallelSumProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelSumProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelSum(total: *u32, source: [..] const u32, begin, end: u64, inclusive: bool) fail
+{
+    let past = try parallelComputeEnd(source.count, begin, end, inclusive)
+    if past == begin
+    {
+        return
+    }
+
+    let read = source[begin until past]
+    let start = cast(u64, read.buffer)
+    let destination = cast(u64, total)
+    if destination >= start and destination - start < read.count * #sizeof(u32)
+    {
+        fail ParallelComputeRangeError{"The parallel reduction input overlaps the result"}
+    }
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelSumProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    let initial = deref total
+    let sum = try provider(read)
+    if sum > cast(u64, U32.Max - initial)
+    {
+        fail ParallelComputeRangeError{"The parallel sum exceeds u32"}
+    }
+
+    deref total = initial + cast(u32, sum)
+}

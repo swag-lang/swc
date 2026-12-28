@@ -426,6 +426,40 @@ Write 'with | |' to join with '|' in the last capture.
 }
 
 /**
+For a numeric range, '#gpu' accepts one 'u32' sum and one fixed array of
+'u32' captured with 'const'. The only statement is 'sum += input[i]'.
+Use the loop index directly. Other operators, '#wrap', a second reduction
+or a separate write are compile errors on this target.
+
+An empty range leaves the sum alone. Otherwise, the provider sums the
+selected elements, then the runtime adds the initial value once. A sum
+above 'Swag.U32.Max' or an input range overlapping the result raises
+'Swag.ParallelComputeRangeError'. The result changes only on success.
+
+This example handles a missing device explicitly. The same loop runs on
+the CPU without requiring a device or a GPU module.
+*/
+#test
+{
+    var input: [4] u32 = [1, 2, 3, 4]
+    var sum = 5_u32
+    catch parallel for #gpu |const input, reduce sum with +| i in 1 until 4
+    {
+        sum += input[i]
+    }
+    as error
+    {
+        Swag.require(error is Swag.ParallelComputeUnavailable and sum == 5)
+        parallel for #cpu |const input, reduce sum with +| i in 1 until 4
+        {
+            sum += input[i]
+        }
+    }
+
+    Swag.require(sum == 14)
+}
+
+/**
 # Parts and Orders
 
 'Swag.partsOf' splits a slice into parts of the same size, one for each index.

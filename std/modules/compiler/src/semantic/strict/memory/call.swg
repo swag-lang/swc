@@ -478,7 +478,7 @@ impl MemoryChecker
     {
         let types = ref .program!.types
         place.isHeld = true
-        for MaxDepth
+        for _ in MaxDepth
         {
             if place.type == Native.Invalid or not TypeTable.isAddress(types.storageKind(place.type))
             {

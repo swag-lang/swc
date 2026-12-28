@@ -33,7 +33,7 @@ func splitLaneValues(source: *const IrFunction, result: *IrFunction)
     for type, i in source.values
     {
         splitter.first.add(cast(u32, result.values.count))
-        for 1 until laneCount(type)
+        for _ in 1 until laneCount(type)
         {
             discard result.addValue(laneOf(type))
         }

@@ -143,7 +143,7 @@ func checkCookedLevels(subdivisions: u32)
     // Closer, finer levels: each frame draws its finest resident level within the error allowed.
     var previous = cast(u64, coarsest)
     var camera   = far
-    for 10
+    for _ in 10
     {
         camera.distance    *= 0.5
         camera.sceneRadius = camera.distance
@@ -240,7 +240,7 @@ func checkCookedLevels(subdivisions: u32)
     mesh.stage = .Resident
     renderer.setMeshPriority(0, 0)
     renderer.setMeshLevelError(0)
-    for 8
+    for _ in 8
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -538,7 +538,7 @@ func checkCookedLevels(subdivisions: u32)
     Swag.check(renderer.primitives[0].indexCount == oldView.indices.count and mesh.resident == 0)
     Swag.check(renderer.meshStreamingStats().residentBytes == oldView.byteCount())
 
-    for 16
+    for _ in 16
     {
         if not mesh.request.isValid()
         {
@@ -571,7 +571,7 @@ func checkCookedLevels(subdivisions: u32)
     Swag.check(mesh.request == retry and not streaming.transfer.request.isValid())
 
     device.bufferQuota = Swag.U32.Max
-    for 16
+    for _ in 16
     {
         if not mesh.request.isValid()
         {

@@ -22,7 +22,7 @@ using Swag
     finished.resize(Roots)
     spawned.resize(Roots)
 
-    for 20
+    for _ in 20
     {
         graph.reset()
         clock.store(1)
@@ -37,7 +37,7 @@ using Swag
             nodes.add(graph.add(func|ref clock, ref started, ref finished, ref spawned, index|(job)
             {
                 started[index] = clock.add(1)
-                for index % 5
+                for _ in index % 5
                 {
                     discard job.spawn(func|ref spawned, index|(_) { discard spawned[index].add(1) })
                 }
@@ -45,7 +45,7 @@ using Swag
                 finished[index] = clock.add(1)
             }))
 
-            for rng.nextU32() % 4 where i > 0
+            for _ in rng.nextU32() % 4 where i > 0
             {
                 let before = rng.nextU32() % i
                 graph.precede(nodes[before], nodes[i])

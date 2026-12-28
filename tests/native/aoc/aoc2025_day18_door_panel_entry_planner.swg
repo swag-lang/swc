@@ -124,7 +124,7 @@ func buildPath(outPath: *PathBuffer, fromPos, toPos: KeyPos, directionalPad: boo
         secondCount = horizontalCount
     }
 
-    for firstCount
+    for _ in firstCount
     {
         switch firstMove
         {
@@ -154,7 +154,7 @@ func buildPath(outPath: *PathBuffer, fromPos, toPos: KeyPos, directionalPad: boo
         path.count += 1
     }
 
-    for secondCount
+    for _ in secondCount
     {
         switch secondMove
         {

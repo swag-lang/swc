@@ -332,14 +332,14 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     cb.addNative(100_u8)
     cb.addNative(150_u8)
     cb.addNative(200_u8)
-    for 12
+    for _ in 12
     {
         cb.addNative(0_u8)     // pixels 1-4
     }
 
     cb.addNative(0_u8)     // pad
     // Rows 1-4 all zeros (4 rows x 16 bytes)
-    for 64
+    for _ in 64
     {
         cb.addNative(0_u8)
     }
@@ -928,7 +928,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
                     cb.addNative(packed)
                 }
 
-                for stride - dataBytes
+                for _ in stride - dataBytes
                 {
                     cb.addNative(0xFD_u8)
                 }
@@ -1227,7 +1227,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     bh.biPlanes   = 1_u16
     bh.biBitCount = 8_u16
     cb.addStruct(bh)
-    for 4
+    for _ in 4
     {
         cb.addNative(0_u8)
     }
@@ -1363,7 +1363,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     bh.biBitCount    = 24_u16
     bh.biCompression = 4_u32     // value 4 is not a recognised compression type
     cb.addStruct(bh)
-    for 4
+    for _ in 4
     {
         cb.addNative(0_u8)
     }

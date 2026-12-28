@@ -172,7 +172,7 @@ private impl MelRuns
             {
                 .ends  = true
                 .state -= cast(u32, .state != 0)
-                for exponent
+                for _ in exponent
                 {
                     .zeros = (.zeros << 1) | .bit()
                 }
@@ -201,7 +201,7 @@ private func buildCodeTable(codes: [..] const u32)->[1024] u16
         let entry  = length | (((code >> 18) & 1) << 3) | (((code >> 19) & 15) << 4) |
                      (((code >> 10) & 15) << 8) | (((code >> 14) & 15) << 12)
         var index = ((code >> 23) << 7) | ((code >> 3) & 127)
-        for 1_u32 << (7 - length)
+        for _ in 1_u32 << (7 - length)
         {
             result[index] = cast(u16, entry)
             index         += 1_u32 << length

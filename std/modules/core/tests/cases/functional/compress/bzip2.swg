@@ -19,22 +19,22 @@ func expectedText()->Array!{u8}
 func expectedRuns()->Array!{u8}
 {
     var result: Array!{u8}
-    for 1000
+    for _ in 1000
     {
         result.add('a')
     }
 
-    for 5
+    for _ in 5
     {
         result.add('b')
     }
 
-    for 4
+    for _ in 4
     {
         result.add('c')
     }
 
-    for 259
+    for _ in 259
     {
         result.add('d')
     }

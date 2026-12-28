@@ -27,7 +27,7 @@ func incrementThroughLocal()->u32
 
 #test
 {
-    for 4
+    for _ in 4
     {
         Swag.require(incrementThroughReturn() == 1)
         Swag.require(incrementThroughLocal() == 1)

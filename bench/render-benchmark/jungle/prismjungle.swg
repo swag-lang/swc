@@ -599,7 +599,7 @@ func run(packPath, output: string, options: *const Options) fail
         Swag.require(stream.remove(coordinate(index).id()))
     }
 
-    for 6
+    for _ in 6
     {
         renderer.render(ref world, lastCamera, target, Background)
     }

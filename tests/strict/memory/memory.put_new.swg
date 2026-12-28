@@ -202,7 +202,7 @@ func usesTheOneBefore()->u64
     var pile: Pile
     var last: maybe *Note
     var sum = 0_u64
-    for 3
+    for _ in 3
     {
         if last
         {

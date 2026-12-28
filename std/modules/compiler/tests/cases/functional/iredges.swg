@@ -101,7 +101,7 @@ impl EdgeWriter
         }
 
         b.begin(loop)
-        for 1 + .dice.below(4)
+        for _ in 1 + .dice.below(4)
         {
             const Ops: [4] IrOp = [.LtS, .LeS, .LtU, .LeU]
             let isFirst = .dice.chance(60)

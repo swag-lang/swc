@@ -632,7 +632,7 @@ private impl Builder
         }
 
         let value = try .cornerOf(model, surface.group, look, surface.properties[corner])
-        for count
+        for _ in count
         {
             if look.hasColors
             {

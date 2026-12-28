@@ -62,7 +62,7 @@ func floatText(value: f64, isShort: bool)->String
     if shown < 0
     {
         result.append("0.")
-        for -shown - 1
+        for _ in -shown - 1
         {
             result.append("0")
         }

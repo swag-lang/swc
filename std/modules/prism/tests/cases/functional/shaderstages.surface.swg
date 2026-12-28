@@ -72,7 +72,7 @@ impl StandDeformation
             more.add([Vector4{joint(random), joint(random), joint(random), joint(random)}, Vector4{0.05, 0, 0.1, 0.45 - share * 0.5}])
         }
 
-        for Targets * Vertices * 3
+        for _ in Targets * Vertices * 3
         {
             offsets.add({random.nextF32(-0.2, 0.2), random.nextF32(-0.2, 0.2), random.nextF32(-0.2, 0.2), 0})
         }

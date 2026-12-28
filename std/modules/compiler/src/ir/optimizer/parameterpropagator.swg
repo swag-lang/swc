@@ -53,7 +53,7 @@ impl ParameterPropagator
         {
             let isKnown = function.isLocal and not calls.isLate[i] and not calls.isRecursive[i]
             .first.add(cast(u32, .known.count))
-            for function.paramCount
+            for _ in function.paramCount
             {
                 .known.add({state: isKnown ? ArgumentState.Unseen : .Different})
             }

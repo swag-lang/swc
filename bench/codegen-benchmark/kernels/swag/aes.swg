@@ -120,7 +120,7 @@ func encrypt(b: [..] u32)
     prepare()
     expand([0x2B7E1516, 0x28AED2A6, 0xABF71588, 0x09CF4F3C])
     encrypt(check)
-    for N
+    for _ in N
     {
         for k in 4
         {

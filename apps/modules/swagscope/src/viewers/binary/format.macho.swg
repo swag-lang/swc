@@ -252,7 +252,7 @@ private func reportMachCommands(image: *BinaryImage, report: *Report, imageAt, a
 
     var libraries: Array!{String}
     var scan = at
-    for shown
+    for _ in shown
     {
         if not image.has(scan, 8)
         {

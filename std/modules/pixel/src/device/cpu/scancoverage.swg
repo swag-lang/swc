@@ -366,7 +366,7 @@ internal impl ScanScratch
                     continue
                 }
 
-                for count / 2
+                for _ in count / 2
                 {
                     let left  = edges[0].x
                     let right = edges[1].x

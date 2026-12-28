@@ -84,7 +84,7 @@ func draw(t: Triangle)->s64
 {
     var drawn = 0_s64
     var sum   = 0_u64
-    for 6
+    for _ in 6
     {
         for i in W * H
         {
@@ -92,7 +92,7 @@ func draw(t: Triangle)->s64
             g_Color[i] = 0
         }
 
-        for 6000
+        for _ in 6000
         {
             let size = 10 + next() % 90
             let x    = number(W)

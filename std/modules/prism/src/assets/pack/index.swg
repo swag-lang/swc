@@ -88,25 +88,25 @@ impl Index
         result.key      = header.key
         result.compact  = header.reserved == CompactPackMarker
         var offset = 0_u64
-        for header.sectionCount
+        for _ in header.sectionCount
         {
             result.sections.add(readRaw!{SectionEntry}(index, offset))
             offset += #sizeof(SectionEntry)
         }
 
-        for header.resourceCount
+        for _ in header.resourceCount
         {
             result.resources.add(readRaw!{ResourceEntry}(index, offset))
             offset += #sizeof(ResourceEntry)
         }
 
-        for header.partCount
+        for _ in header.partCount
         {
             result.parts.add(readRaw!{Range}(index, offset))
             offset += #sizeof(Range)
         }
 
-        for header.chunkCount
+        for _ in header.chunkCount
         {
             result.chunks.add(readRaw!{ChunkEntry}(index, offset))
             offset += #sizeof(ChunkEntry)

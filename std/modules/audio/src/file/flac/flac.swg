@@ -24,7 +24,7 @@ private func headerCrc8(bytes: [..] const u8)->u8
     for value in bytes
     {
         crc ^= value
-        for 8
+        for _ in 8
         {
             crc = (crc & 0x80) != 0 ? cast(u8, ((crc << 1) ^ 0x07)) : cast(u8, (crc << 1))
         }
@@ -40,7 +40,7 @@ private const FrameCrcTable: [8, 256] u16 = #run
     for byte in 256
     {
         var checksum = cast(u32, byte) << 8
-        for 8
+        for _ in 8
         {
             checksum = ((checksum << 1) ^ (checksum & 0x8000 ? 0x8005 : 0)) & 0xFFFF
         }
@@ -280,7 +280,7 @@ internal func readQuadSpeakerMask(bytes: [..] const u8)->u32 fail
     let vendor = try reader.readLittleEndian!{u32}()
     reader.advance(vendor)
     let comments = try reader.readLittleEndian!{u32}()
-    for comments
+    for _ in comments
     {
         let size  = try reader.readLittleEndian!{u32}()
         let entry = reader.remainingBytes()

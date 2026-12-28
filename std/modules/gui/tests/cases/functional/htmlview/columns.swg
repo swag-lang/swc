@@ -114,7 +114,7 @@ private func columnBox(view: *HtmlView, id: string)->Math.Rectangle
     var host: Testing.HeadlessHost
     host.setup(520, 180)
     var source: String = "<style>body{margin:0}td{padding:0}</style><table><tr><td id=tall rowspan=80>T</td><td>1</td></tr>"
-    for 78
+    for _ in 78
     {
         source += "<tr><td>n</td></tr>"
     }

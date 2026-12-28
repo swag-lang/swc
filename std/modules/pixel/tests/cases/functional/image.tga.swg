@@ -445,7 +445,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
             if attributeType
             {
                 let extension = cast(u32, cb.count())
-                for 494
+                for _ in 494
                 {
                     cb.addNative(0_u8)
                 }
@@ -1337,7 +1337,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
 
     let bytes  = expect image.encodeToBytes("row-packets.tga", Tga.EncodeOptions{rle: true})
     var offset = 18_u64
-    for Height
+    for _ in Height
     {
         var remaining = cast(u64, Width)
         while remaining

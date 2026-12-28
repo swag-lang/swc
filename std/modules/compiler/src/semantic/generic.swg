@@ -177,7 +177,7 @@ private func isOwnShape(program: *const Program, item: *const GenericInstance, d
 func noteInstances(program: *Program)
 {
     var next = program.instance
-    for ShownRequests
+    for _ in ShownRequests
     {
         if next == 0
         {
@@ -1242,7 +1242,7 @@ func specialize(body: *Body, index: u32, request: *const GenericRequest)->u32
 func specializeAlone(body: *Body, index: u32, arguments: [..] const u32, node: NodeId)->u32
 {
     var request = GenericRequest{node: node, explicit: arguments}
-    for body.program.function(index).paramCount
+    for _ in body.program.function(index).paramCount
     {
         request.order.add(NoValue)
     }

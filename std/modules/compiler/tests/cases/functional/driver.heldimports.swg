@@ -353,7 +353,7 @@ func requireMistake(work: *DriverWorkspace, text: string, id: string, loc = #cal
     discard requireSame(ref work, All)
     let first = requireSame(ref work, String.join(All, "\n"))
     Swag.require(first != Time.DateTime{})
-    for 2
+    for _ in 2
     {
         requireMistake(ref work, "func f()->*s32 { var it: Lib.Box\n    return Lib.open(ref it) }\n#main { discard f() }\n", Escape)
         requireMistake(ref work, "func f()->*s32 { var it: Lib.Pair\n    return Lib.second(ref it) }\n#main { discard f() }\n", Escape)

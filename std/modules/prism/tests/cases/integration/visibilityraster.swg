@@ -110,7 +110,7 @@ func drawModes(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.OrbitCamer
         renderer.settings.softwareRaster   = mode == .Software
 
         // Frames in flight publish their statistics a few frames later.
-        for 3
+        for _ in 3
         {
             expect renderer.render(world, camera, target, background)
         }
@@ -246,7 +246,7 @@ func addFacetedSphere(primitive: *Prism.Primitive, center: Vector3, radius: f32,
                 if index % 3 == 0
                 {
                     let color = Vector4{noise.range(0.05, 1), noise.range(0.05, 1), noise.range(0.05, 1), 1}
-                    for 3
+                    for _ in 3
                     {
                         primitive.colors.add(color)
                     }
@@ -621,7 +621,7 @@ func addTiledGround(primitive: *Prism.Primitive, columns, rows: u32, side: f32)
                 if index % 3 == 0
                 {
                     let color = Vector4{noise.range(0.05, 1), noise.range(0.05, 1), noise.range(0.05, 1), 1}
-                    for 3
+                    for _ in 3
                     {
                         primitive.colors.add(color)
                     }

@@ -280,7 +280,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     discard state.begin(viewProjectionAt({0, 0, 5}), 320, 180, 640, 360, 1, true)
     Swag.require(state.jitterPhases == 32)
     let first = state.jitter
-    for 31
+    for _ in 31
     {
         state.finish(ref world)
         discard state.begin(viewProjectionAt({0, 0, 5}), 320, 180, 640, 360, 1, true)
@@ -641,7 +641,7 @@ func sliceVisibility(angle, low, high: f32)->f32
         camera.fit(scene.bounds())
         let target = expect gpu.createTarget({width: 32, height: 24})
         defer gpu.destroyTarget(target)
-        for 2
+        for _ in 2
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }

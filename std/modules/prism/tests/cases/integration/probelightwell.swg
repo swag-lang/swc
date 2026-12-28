@@ -154,7 +154,7 @@ using Core, Core.Math, Gpu.Vulkan
         }
 
         expect renderer.upload(ref scene)
-        for 48
+        for _ in 48
         {
             expect renderer.render(ref world, camera, target, {})
         }

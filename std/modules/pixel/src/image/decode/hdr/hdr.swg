@@ -432,7 +432,7 @@ private impl ScanlineLayout
         }
 
         cursor += 4
-        for 4
+        for _ in 4
         {
             var written: u64
             while written < .width

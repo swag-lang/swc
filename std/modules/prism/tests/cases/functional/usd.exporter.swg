@@ -431,7 +431,7 @@ func armScene()->Scene
     discard addNode(ref result, Usd.NoNode, Node{name: "Body", mesh: 0, skin: 0, translation: {9, 9, 9}})
 
     var influences: SkinInfluences
-    for 4
+    for _ in 4
     {
         influences.joints.add([0_u16, 1, 0, 0])
         influences.weights.add(Vector4{0.25, 0.75, 0, 0})
@@ -506,7 +506,7 @@ func morphScene()->Scene
     for target in 2
     {
         var offsets: MorphTarget
-        for 4
+        for _ in 4
         {
             offsets.positions.add({0, 0, cast(f32, target + 1)})
         }
@@ -653,7 +653,7 @@ func morphScene()->Scene
 {
     var scene: Scene
     var parent = Usd.NoNode
-    for 1000
+    for _ in 1000
     {
         parent = addNode(ref scene, parent, Node{})
     }

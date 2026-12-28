@@ -219,7 +219,7 @@ impl MeshSource
             {
                 let slot  = .faceMaterial(document, face)
                 let valid = slot < slots ? cast(u32, slot) : 0_u32
-                for cutter.triangles.count / 3
+                for _ in cutter.triangles.count / 3
                 {
                     triangleSlots.add(valid)
                 }

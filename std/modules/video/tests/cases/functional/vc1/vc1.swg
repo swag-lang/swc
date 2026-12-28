@@ -9,7 +9,7 @@ func damage(damaged: *Array!{u8}, bytes: [..] const u8, random: *Random.Generato
 {
     damaged.clear()
     damaged.add(bytes)
-    for count
+    for _ in count
     {
         damaged[first + random.nextU64() % (bytes.count - first)] = cast(u8, random.nextU64() & 255)
     }

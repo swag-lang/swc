@@ -538,7 +538,7 @@ impl Slice
             // A full row is two stores of a record pair and one of four difference pairs.
             let pair = Simd.splat(entry)
             let quad = Simd.splat(diff)
-            for cast(u64, h4)
+            for _ in cast(u64, h4)
             {
                 let context = index & dec.motionContextMask
                 Simd.store(grid + context, pair)
@@ -552,7 +552,7 @@ impl Slice
         {
             let pair  = Simd.splat(entry)
             let twice = cast(u64, diff) | (cast(u64, diff) << 32)
-            for cast(u64, h4)
+            for _ in cast(u64, h4)
             {
                 let context = index & dec.motionContextMask
                 Simd.store(grid + context, pair)
@@ -563,7 +563,7 @@ impl Slice
         }
         else
         {
-            for cast(u64, h4)
+            for _ in cast(u64, h4)
             {
                 let context = index & dec.motionContextMask
                 for column in width
@@ -2720,7 +2720,7 @@ impl Slice
         let colPoc   = frame.colPoc.storage()
         let colShort = frame.colShort.storage()
         var rowIndex = firstBlock
-        for 4
+        for _ in 4
         {
             for column in 4_u64
             {

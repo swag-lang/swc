@@ -291,7 +291,7 @@ private func readRecord(line: string, path, digest: *String, edit: *SourceEdit)-
 
     // The path itself can hold `:`, as after the letter of a drive.
     var name = line[until mark]
-    for 2
+    for _ in 2
     {
         let colon = Utf8.lastIndexOf(cast([..] const u8, name), ":")
         if colon == Swag.U64.Max

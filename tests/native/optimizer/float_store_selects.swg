@@ -110,7 +110,7 @@ func sameBits(a, b: [..] Particle)->bool
         expected[i] = p
     }
 
-    for 20
+    for _ in 20
     {
         bounce(ps)
         bounceRef(expected)
@@ -119,7 +119,7 @@ func sameBits(a, b: [..] Particle)->bool
 
     for k in values
     {
-        for 3
+        for _ in 3
         {
             flip(ps, k)
             flipRef(expected, k)

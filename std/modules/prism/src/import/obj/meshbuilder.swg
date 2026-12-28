@@ -260,7 +260,7 @@ impl MeshBuilder
 
         let head  = .keyHeads[corner.position]
         var index = head
-        for MaxPositionEntries
+        for _ in MaxPositionEntries
         {
             if index == NoIndex
             {
@@ -357,7 +357,7 @@ impl MeshBuilder
     {
         let head  = .smoothHeads[position]
         var index = head
-        for MaxPositionEntries
+        for _ in MaxPositionEntries
         {
             if index == NoIndex
             {

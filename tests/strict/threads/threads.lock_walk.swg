@@ -49,7 +49,7 @@ func leavesEarly(low: *Low, stop: bool)->u32
 // Right: one lock for each turn.
 func oncePerTurn(low: *Low)
 {
-    for 4
+    for _ in 4
     {
         Swag.scopedLock(ref low.lock)
         low.count += 1
@@ -67,7 +67,7 @@ func oncePerTurn(low: *Low)
 
 func afterTheLoop(low: *Low)
 {
-    for 4
+    for _ in 4
     {
         Swag.scopedLock(ref low.lock)
         low.count += 1
@@ -252,7 +252,7 @@ func releasedInALoop(low: *Low)
 {
     Swag.scopedLock(ref low.lock)
     #[Swag.Trusted("Wrong on purpose")]
-    for 4
+    for _ in 4
     {
         low.count += 1
         low.lock.unlock()     // swc-expected-error {{strict_err_unguarded_storage}}

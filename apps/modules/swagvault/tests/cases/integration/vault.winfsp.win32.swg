@@ -687,7 +687,7 @@ namespace Integration
         var chunk    = createPayload(1024 * 1024)
         var stopped  = false
         var written  = 0_u64
-        for 64
+        for _ in 64
         {
             discard catch stream.writeAllAt(written, chunk.toSlice())
             {

@@ -475,7 +475,7 @@ func decode16Row(source: [..] const u8, destination: [..] u8, pixelCount: u64, d
             count -= 16
         }
 
-        for count
+        for _ in count
         {
             let pixel = Slice.loadAt!{u16}(source, from)
             PackedPixel.writeBgr(destination[at to], expandField16(pixel, blue), expandField16(pixel, green), expandField16(pixel, red))
@@ -641,7 +641,7 @@ func decode32(result: *Image, source: [..] const u8, masks: Masks, topDown: bool
             }
         }
 
-        for count
+        for _ in count
         {
             writeMaskedPixel(dst[at to], Slice.loadAt!{u32}(srcPix, at), masks, true)
             at += 4

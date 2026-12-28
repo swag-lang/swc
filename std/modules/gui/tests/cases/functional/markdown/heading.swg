@@ -22,13 +22,13 @@ using Swag, Core
     let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimers()
     }
 
     Swag.require(view.revealHeading(closingOffset))
-    for 1_024 where view.isLoading()
+    for _ in 1_024 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -65,7 +65,7 @@ using Swag, Core
 
     let farOffset = source.length
     source += "The far paragraph the reader stopped on.\n\n"
-    for 40
+    for _ in 40
     {
         source += "A paragraph after the far place.\n\n"
     }
@@ -77,7 +77,7 @@ using Swag, Core
     let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(640, 360)
     view.applyLayout()
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -93,7 +93,7 @@ using Swag, Core
     discard host.render(view)
     Swag.require(view.readingOffset() == farOffset)
     Swag.require(view.blocks.count < 64, "a block jump prepares its viewport, not the preceding document")
-    for 256 where view.isLoading()
+    for _ in 256 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -101,7 +101,7 @@ using Swag, Core
     Swag.require(view.readingOffset() == farOffset)
 
     Swag.require(view.revealBlock(nearOffset))
-    for 256 where view.isLoading()
+    for _ in 256 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -116,14 +116,14 @@ using Swag, Core
 #test
 {
     var source: String = "# Title\n\n"
-    for 30
+    for _ in 30
     {
         source += "A paragraph that gives the document some height.\n\n"
     }
 
     let offset = source.length
     source += "The paragraph to return to.\n\n"
-    for 30
+    for _ in 30
     {
         source += "A paragraph after it.\n\n"
     }
@@ -133,7 +133,7 @@ using Swag, Core
     let view = Markdown.View.createText(ref host.root, source.toString())
     view.resize(640, 360)
     view.applyLayout()
-    for 256 where view.isLoading()
+    for _ in 256 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -158,7 +158,7 @@ using Swag, Core
     Swag.require(short.readingProgress() == 1)
 
     var source: String = "# Title\n\n"
-    for 80
+    for _ in 80
     {
         source += "A paragraph that gives the document some height.\n\n"
     }
@@ -166,7 +166,7 @@ using Swag, Core
     let long = Markdown.View.createText(ref host.root, source.toString())
     long.resize(640, 360)
     long.applyLayout()
-    for 256 where long.isLoading()
+    for _ in 256 where long.isLoading()
     {
         host.fireTimers()
     }

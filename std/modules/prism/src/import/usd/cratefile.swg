@@ -274,7 +274,7 @@ impl CrateFile
         var cursor = section
         let count  = try cursor.count(4)
         .strings.reserve(count)
-        for count
+        for _ in count
         {
             let token = try cursor.read!{u32}()
             if token >= .tokens.count
@@ -313,7 +313,7 @@ impl CrateFile
             const RecordBytes = 16_u64
             var records = CrateCursor{try cursor.take(count * RecordBytes), 0}
             .fields.reserve(count)
-            for count
+            for _ in count
             {
                 discard try records.read!{u32}()
                 let token = try records.read!{u32}()
@@ -538,7 +538,7 @@ impl CrateFile
         else
         {
             let paddingBytes = .version == CrateVersionPaddedRecords ? 4_u64 : 0_u64
-            for count
+            for _ in count
             {
                 discard try cursor.take(paddingBytes)
                 let path     = try cursor.read!{u32}()
@@ -678,7 +678,7 @@ impl CrateFile
         let count = try cursor.count(4)
         try .charge(count * #sizeof(String))
         result.reserve(count)
-        for count
+        for _ in count
         {
             result.add(try .indexedText(try cursor.read!{u32}(), kind))
         }
@@ -792,7 +792,7 @@ impl CrateFile
         case .Relocates:
             var cursor = try .cursorAt(rep)
             let count  = try cursor.count(8)
-            for count * 2
+            for _ in count * 2
             {
                 result.strings.add(try .pathText(try cursor.read!{u32}()))
             }
@@ -869,7 +869,7 @@ impl CrateFile
             let count  = try .arrayCount(ref cursor, 4)
             try .charge(count * #sizeof(String))
             result.strings.reserve(count)
-            for count
+            for _ in count
             {
                 result.strings.add(try .indexedText(try cursor.read!{u32}(), isToken ? .Token : .String))
             }
@@ -1081,7 +1081,7 @@ impl CrateFile
     {
         const EntryBytes = 20_u64
         var result: #returntype
-        for try cursor.count(EntryBytes)
+        for _ in try cursor.count(EntryBytes)
         {
             try .charge(#sizeof(DictionaryEntry))
             var entry: DictionaryEntry
@@ -1104,7 +1104,7 @@ impl CrateFile
     {
         const EntryBytes = 16_u64
         var result: #returntype
-        for try cursor.count(EntryBytes)
+        for _ in try cursor.count(EntryBytes)
         {
             try .charge(#sizeof(DictionaryEntry))
             var entry: DictionaryEntry
@@ -1158,7 +1158,7 @@ impl CrateFile
                 let layout = elementLayout(entry.value.type)
                 if entry.value.type == .Unregistered
                 {
-                    for try cursor.count(16)
+                    for _ in try cursor.count(16)
                     {
                         try cursor.follow()
                         let item = try .value({try cursor.read!{u64}()}, 1)
@@ -1291,7 +1291,7 @@ impl CrateFile
         result.isExplicit = (bits & .Explicit) == .Explicit
         for list in lists where (bits & list.bit) == list.bit
         {
-            for try cursor.count(8)
+            for _ in try cursor.count(8)
             {
                 list.items.add(try .reference(ref cursor, isPayload))
             }
@@ -1332,7 +1332,7 @@ impl CrateFile
         var cursor = try .cursorAt(rep)
         let count  = try cursor.count(#sizeof(LayerOffset))
         try .charge(count * #sizeof(LayerOffset))
-        for count
+        for _ in count
         {
             result.add(try CrateFile.layerOffset(ref cursor))
         }
@@ -1345,7 +1345,7 @@ impl CrateFile
         try .requireType(rep, .VariantSelections)
         var result: #returntype
         var cursor = try .cursorAt(rep)
-        for try cursor.count(8)
+        for _ in try cursor.count(8)
         {
             try .charge(#sizeof(VariantSelection))
             var selection: VariantSelection

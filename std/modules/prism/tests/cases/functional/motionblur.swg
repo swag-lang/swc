@@ -9,7 +9,7 @@ func shutterQuad(bounds: Vector4, depth: f32, material: u32)->Mesh
 {
     var primitive = Primitive{material: material}
     primitive.positions.add([Vector3{bounds.x, bounds.y, depth}, {bounds.z, bounds.y, depth}, {bounds.z, bounds.w, depth}, {bounds.x, bounds.w, depth}])
-    for 4
+    for _ in 4
     {
         primitive.normals.add({0, 0, 1})
     }

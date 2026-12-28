@@ -178,7 +178,7 @@ impl SpectralExtension
                 seams[band] = true
             }
 
-            for size
+            for _ in size
             {
                 if source == .begin
                 {
@@ -221,7 +221,7 @@ impl SpectralExtension
             let size       = .bandSizes[band]
             let signalGain = .signalGain[channel, band]
             let noiseGain  = .noiseGain[channel, band] * Math.sqrt(energies[band] * 3.0 / cast(f64, size)) / 8_388_608.0
-            for size
+            for _ in size
             {
                 coefficients[target] = coefficients[target] * signalGain + noise.get(noiseGain)
                 target += 1

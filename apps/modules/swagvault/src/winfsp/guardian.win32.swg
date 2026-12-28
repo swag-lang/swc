@@ -156,7 +156,7 @@ namespace WinFsp
             fail volumeError(.DriverUnavailable, guardianLaunchCode(e))
         }
 
-        for 1200
+        for _ in 1200
         {
             var readErrorOutcome: Swag.Error
             var status: #decltype(expect File.readAllText(statusPath))

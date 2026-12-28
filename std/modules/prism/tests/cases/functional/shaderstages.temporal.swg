@@ -6,7 +6,7 @@ using Core
 private func signalTexels(random: *Random.Generator, count: u64, isLight: bool)->Array!{Shading.F32x4}
 {
     var result: #returntype
-    for count
+    for _ in count
     {
         if not isLight
         {
@@ -39,12 +39,12 @@ private func signalTexels(random: *Random.Generator, count: u64, isLight: bool)-
         let guide   = guideOf(ref scene, scale)
         var random:       Random.Generator
         var states, hits: Array!{Shading.F32x4}
-        for scene.depth.count
+        for _ in scene.depth.count
         {
             states.add([random.nextF32(0, 64), isLight ? random.nextF32(0, 0.2) : random.nextF32() < 0.5 ? 0.0_f32 : 1.0_f32, random.nextF32(-1, 1), random.nextF32()])
         }
 
-        for guide.count
+        for _ in guide.count
         {
             hits.add([random.nextF32() < 0.2 ? random.nextF32(-3, 0) : random.nextF32(0.5, 3), 0, 0, 0])
         }

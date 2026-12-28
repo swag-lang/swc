@@ -44,56 +44,82 @@ impl TracedLightBounds
         .index = .data.descriptor.index
     }
 
-    // One header, two texels per node, then four lamp indices per texel.
+    // One header, two texels per node, then four lamp indices per texel. The unbounded
+    // lights come first, then any finite lights outside the hierarchy, then its leaves.
     func pack(lights: [..] const TracedLight, directionals: u32)->Array!{Vector4}
     {
         var boxes: Array!{Bounds}
-        var local, unbounded: Array!{u32}
+        var local, unbounded, outside: Array!{u32}
         for index in directionals until lights.count
         {
             let light = ref lights[index]
+            if light.range <= 0
+            {
+                unbounded.add(cast(u32, index))
+                continue
+            }
+
             // Round outward even when a small range is next to a large world coordinate.
             let place = light.position
             let magnitude = Math.max(Math.abs(place.x), Math.max(Math.abs(place.y), Math.abs(place.z)))
             let radius = light.range + Math.max(light.range, magnitude) * 2e-7
             let pad = Vector3{radius, radius, radius}
             let box = Bounds{min: place - pad, max: place + pad}
-            if light.range > 0 and box.min.isFinite() and box.max.isFinite()
+            if box.min.isFinite() and box.max.isFinite()
             {
                 boxes.add(box)
                 local.add(cast(u32, index))
             }
             else
             {
-                unbounded.add(cast(u32, index))
+                outside.add(cast(u32, index))
             }
         }
 
         var result: #returntype
-        if boxes.count < MinBoundedLights
+        let hasTree = boxes.count >= MinBoundedLights
+        if not hasTree and unbounded.count < Shading.MinUnboundedLampSet
         {
             return result
         }
 
         var nodes: Array!{Gpu.BvhNode}
         var order: Array!{u32}
-        discard Gpu.buildBvh(boxes.toSlice(), cast(u32, unbounded.count), ref nodes, ref order)
+        if hasTree
+        {
+            discard Gpu.buildBvh(boxes.toSlice(), cast(u32, unbounded.count + outside.count), ref nodes, ref order)
+        }
+        else
+        {
+            outside.add(local.toSlice())
+        }
+
         let first = 1 + nodes.count * 2
-        let words = unbounded.count + order.count
+        let flat  = unbounded.count + outside.count
+        let words = flat + order.count
         result.resize(first + (words + 3) / 4)
         result[0] = {cast #bit (f32, cast(u32, first * 4)), cast #bit (f32, cast(u32, unbounded.count)),
-                     cast #bit (f32, cast(u32, nodes.count)), 0}
-        var cursor = 0_u32
-        packNode(nodes.toSlice(), 0, result.toSlice(), ref cursor)
+                     cast #bit (f32, cast(u32, nodes.count)), cast #bit (f32, cast(u32, flat))}
+        if hasTree
+        {
+            var cursor = 0_u32
+            packNode(nodes.toSlice(), 0, result.toSlice(), ref cursor)
+        }
+
         let indices = cast([*] u32, ref result[first])
         for light, index in unbounded
         {
             indices[index] = light
         }
 
+        for light, index in outside
+        {
+            indices[unbounded.count + index] = light
+        }
+
         for item, index in order
         {
-            indices[unbounded.count + index] = local[item]
+            indices[flat + index] = local[item]
         }
 
         return result

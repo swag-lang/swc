@@ -213,7 +213,7 @@ private func appendQuoted(commandLine: *String, argument: string)
         // each pair as one backslash; doubling the run is what keeps the pairs balanced.
         if c == '"'
         {
-            for slashes * 2 + 1
+            for _ in slashes * 2 + 1
             {
                 commandLine.append("\\")
             }
@@ -222,7 +222,7 @@ private func appendQuoted(commandLine: *String, argument: string)
         }
         else
         {
-            for slashes
+            for _ in slashes
             {
                 commandLine.append("\\")
             }
@@ -233,7 +233,7 @@ private func appendQuoted(commandLine: *String, argument: string)
         slashes = 0
     }
 
-    for slashes * 2
+    for _ in slashes * 2
     {
         commandLine.append("\\")
     }

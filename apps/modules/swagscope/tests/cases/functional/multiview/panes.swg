@@ -118,7 +118,7 @@ func paneAt(scene: *const ViewerScene, cell: u64)->*ViewerWindow
         window.onlineMovies = false
         window.openFile(scopeTestFixturePath(name), remember: false)
         completeQueuedViewerFile(ref host, window)
-        for 4_096 where window.currentFile.isEmpty() or window.currentCommands == null
+        for _ in 4_096 where window.currentFile.isEmpty() or window.currentCommands == null
         {
             Threading.Thread.sleep(1_ms)
             host.pump()
@@ -359,7 +359,7 @@ func chooseFromAddMenu(host: *Testing.HeadlessHost, anchor: *Wnd, row: u64)
     }
 
     host.clickWnd(anchor)
-    for 4
+    for _ in 4
     {
         host.pump()
     }

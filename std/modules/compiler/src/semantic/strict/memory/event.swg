@@ -3809,7 +3809,7 @@ impl MemoryChecker
         var region = .graph.find(event.place.region)
         var first  = event.place.first
         var size   = event.place.size
-        for 8
+        for _ in 8
         {
             let shown = ref .graph.regions[region]
             if shown.type != Native.Invalid and (shown.isVaried or not .fieldText(shown.type, first, size).isEmpty())

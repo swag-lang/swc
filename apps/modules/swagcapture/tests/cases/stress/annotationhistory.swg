@@ -38,7 +38,7 @@ using Swag, Core, Pixel
 
     Swag.require(capture.canUndo() and not capture.canRedo())
 
-    for 64
+    for _ in 64
     {
         capture.undo()
     }

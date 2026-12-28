@@ -179,7 +179,7 @@ private func catalogDecodeEntry(bytes: [..] const u8)->CatalogEntry fail
     let tagCount = try cursor.readCount(CatalogMaxItems)
 
     entry.info.tags.reserve(tagCount)
-    for tagCount
+    for _ in tagCount
     {
         entry.info.tags.add(try cursor.readString())
     }
@@ -187,7 +187,7 @@ private func catalogDecodeEntry(bytes: [..] const u8)->CatalogEntry fail
     let propertyCount = try cursor.readCount(CatalogMaxItems)
 
     entry.info.properties.reserve(propertyCount)
-    for propertyCount
+    for _ in propertyCount
     {
         var property: IndexedProperty
         property.name = try cursor.readString()
@@ -212,7 +212,7 @@ private func catalogDecodeEntry(bytes: [..] const u8)->CatalogEntry fail
     let referenceCount = try cursor.readCount(CatalogMaxItems)
 
     entry.references.reserve(referenceCount)
-    for referenceCount
+    for _ in referenceCount
     {
         var reference: Reference
         reference.targetId   = try cursor.readGuid()

@@ -111,7 +111,7 @@ using Swag, Core
         for triangle in corners.count / 3
         {
             // Every triangle is there twice.
-            for 2
+            for _ in 2
             {
                 level.addTriangle(corners[triangle * 3], corners[triangle * 3 + 1], corners[triangle * 3 + 2])
             }
@@ -124,11 +124,11 @@ using Swag, Core
     }
 
     var first, last: Array!{[3] f32}
-    for Triangles
+    for _ in Triangles
     {
         let start = point(ref random, 10)
         let end   = point(ref random, 10)
-        for 3
+        for _ in 3
         {
             let shift = point(ref random, 2)
             first.add([start[0] + shift[0], start[1] + shift[1], start[2] + shift[2]])
@@ -161,7 +161,7 @@ using Swag, Core
     }
 
     var hits = 0
-    for 2000
+    for _ in 2000
     {
         let origin    = point(ref random, 30)
         let target    = point(ref random, 10)

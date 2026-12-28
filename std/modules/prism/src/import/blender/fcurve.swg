@@ -230,7 +230,7 @@ private func sampleBezier(left, right: CurveKey, frame: f64)->f64
 
     var low = 0_f64
     var high = 1_f64
-    for 30
+    for _ in 30
     {
         let middle = (low + high) / 2
         if cubic(0, b.frame - a.frame, c.frame - a.frame, width, middle) < frame - a.frame

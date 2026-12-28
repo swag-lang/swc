@@ -190,11 +190,11 @@ func loadDamaged(document: [..] const u8, replacements: string, count: u32)->u32
     let reader:   ISceneImporter = ref importer
     var seed     = 0x2545_F491_u32
     var accepted = 0_u32
-    for count
+    for _ in count
     {
         var bytes: Array!{u8}
         bytes.add(document)
-        for 1 + next(ref seed) % 3
+        for _ in 1 + next(ref seed) % 3
         {
             let byte = next(ref seed) % cast(u32, replacements.count ? replacements.count : 256)
             bytes[next(ref seed) % cast(u32, bytes.count)] = replacements.count ? replacements[byte] : cast(u8, byte)

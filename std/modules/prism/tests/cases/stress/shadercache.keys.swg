@@ -15,7 +15,7 @@ using Core
     cache.open({cook: {tiers: tiers}, compile: false})
 
     var unix, windows: String
-    for 4096
+    for _ in 4096
     {
         const Line = "    color += sampleTexture(material, sampler, place).xyz"
         unix    += Line
@@ -28,7 +28,7 @@ using Core
     cache.unregister(expected)
     var watch: Time.Stopwatch
     watch.start()
-    for 16
+    for _ in 16
     {
         let key = cache.register({text: windows, stage: .Fragment}, 0)
         Swag.require(key == expected)

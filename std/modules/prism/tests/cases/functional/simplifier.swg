@@ -75,7 +75,7 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
 
     var previous = sphere.indices.count
     var error    = 0_f32
-    for 5
+    for _ in 5
     {
         let target = previous / 6 * 3
         Swag.require(simplifier.reduce(target, 0.2), "the sphere did not reach its target")
@@ -398,7 +398,7 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     var reference = MeshSimplifier.withPositions(points)
     reference.initTriangles(indices, locks.toSlice())
     var group = MeshSimplifier.createUnique(points, indices, locks.toSlice())
-    for 2
+    for _ in 2
     {
         let target = reference.triangles().count / 6 * 3
         Swag.require(reference.reduce(target, 0.5))
@@ -494,7 +494,7 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     const Stride = Side + 1
     const Plane  = Stride * Stride
     var points: Array!{Vector3}
-    for 2
+    for _ in 2
     {
         for y in Stride
         {
@@ -613,7 +613,7 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
         for used in copies
         {
             var points: Array!{Vector3}
-            for copies
+            for _ in copies
             {
                 points.add(single.toSlice())
             }

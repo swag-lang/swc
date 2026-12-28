@@ -33,7 +33,7 @@ func rawMeshPackage(faceMaterial: bool)->Package
         payload.writeLittleEndian(value)
     }
 
-    for 3
+    for _ in 3
     {
         for value in [0_f32, 1, 0]
         {
@@ -47,7 +47,7 @@ func rawMeshPackage(faceMaterial: bool)->Package
         payload.writeLittleEndian(value)
     }
 
-    for 7
+    for _ in 7
     {
         payload.writeLittleEndian(0_u32)     // Unused UV channels.
     }
@@ -64,7 +64,7 @@ func rawMeshPackage(faceMaterial: bool)->Package
     stream.writeLittleEndian(0_u64)     // Property terminator.
     stream.writeLittleEndian(0_u32)     // Object GUID flag.
     stream.writeLittleEndian(0_u16)     // Strip flags.
-    for 10
+    for _ in 10
     {
         stream.writeLittleEndian(0_u32)     // Editor mesh header through the socket array count.
     }

@@ -10,7 +10,7 @@ using Swag
     var rng:    Random.MersenneTwister64
     var seeded: Random.MersenneTwister64
     seeded.seedU64(5489)
-    for 3
+    for _ in 3
     {
         Swag.require(rng.nextU64() == seeded.nextU64())
     }
@@ -26,7 +26,7 @@ using Swag
 
     empty.seedU64(emptySeed.toSlice())
     seeded.seedU64(5489)
-    for 3
+    for _ in 3
     {
         Swag.require(empty.nextU64() == seeded.nextU64())
     }

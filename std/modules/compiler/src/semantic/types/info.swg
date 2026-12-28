@@ -556,7 +556,7 @@ private func checksumOf(text: string)->u32
     for byte in text
     {
         result ^= byte
-        for 8
+        for _ in 8
         {
             result = (result >> 1) ^ (result & 1 != 0 ? 0xEDB8_8320_u32 : 0)
         }

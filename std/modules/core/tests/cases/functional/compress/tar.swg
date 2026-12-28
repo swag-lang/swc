@@ -38,7 +38,7 @@ func append(archive: *Array!{u8}, name, content: string, type: u8 = '0', link: s
 
     archive.add(header)
     archive.add(cast([..] const u8, content))
-    for (512 - content.count % 512) % 512
+    for _ in (512 - content.count % 512) % 512
     {
         archive.add(0_u8)
     }
@@ -46,7 +46,7 @@ func append(archive: *Array!{u8}, name, content: string, type: u8 = '0', link: s
 
 func terminate(archive: *Array!{u8})
 {
-    for 1024
+    for _ in 1024
     {
         archive.add(0_u8)
     }

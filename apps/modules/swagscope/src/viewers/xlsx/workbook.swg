@@ -917,7 +917,7 @@ private func addWorksheetDependency(found: *WorksheetRequests, book: *const Work
     var reference = source
 
     // Names may alias other names. Stop at the number of declarations, even on a cycle.
-    for book.definedNames.count + 1
+    for _ in book.definedNames.count + 1
     {
         reference = Latin1.trim(reference)
         if Utf8.startsWith(reference, "=")

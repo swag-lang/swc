@@ -61,7 +61,7 @@ func localForMacroInject(count: s32, contextData: *void, stmt: #code(data: *void
 {
     func doWork(n: s32, ctxData: *void)
     {
-        for n
+        for _ in n
         {
             #inject(stmt, data = ctxData, data2 = ctxData)
         }
@@ -77,7 +77,7 @@ func parallelVisitLike(ctxData: *void, stmt: #code(ctx: *void, ctx2: *void))
 {
     func doWork(payload: *void)
     {
-        for 3
+        for _ in 3
         {
             #inject(stmt, ctx = payload, ctx2 = payload)
         }

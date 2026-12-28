@@ -81,7 +81,7 @@ func buildRandomModule(seed: u64, hasScopes = false)->IrModule
             .name       = Format.toString("f%", i)
             .returnType = i == 0 ? IrType.I64 : dice.pick(AllTypes)
             .paramCount = i == 0 ? 2_u32 : dice.below(4)
-            for .paramCount
+            for _ in .paramCount
             {
                 .values.add(i == 0 ? IrType.I64 : dice.pick(AllTypes))
             }
@@ -126,7 +126,7 @@ impl IrRandomizer
             }
         }
 
-        for 1 + .dice.below(3)
+        for _ in 1 + .dice.below(3)
         {
             let slot = b.slot(SlotSize, 16)
             .slots.add(slot)
@@ -135,7 +135,7 @@ impl IrRandomizer
 
         for type in AllTypes
         {
-            for 1 + .dice.below(2)
+            for _ in 1 + .dice.below(2)
             {
                 let variable = b.value(type)
                 b.copy(variable, .constant(type))
@@ -169,7 +169,7 @@ impl IrRandomizer
     // Returns a value of type `type` that is defined here.
     mtd operand(type: IrType)->u32
     {
-        for 6
+        for _ in 6
         {
             let fromVariables = .temporaries.count == 0 or .dice.chance(40)
             let list          = fromVariables ? ref .variables : ref .temporaries
@@ -189,7 +189,7 @@ impl IrRandomizer
     {
         if .dice.chance(35)
         {
-            for 8
+            for _ in 8
             {
                 let variable = .dice.pick(.variables.toSlice())
                 if .typeOf(variable) == .typeOf(value)
@@ -205,7 +205,7 @@ impl IrRandomizer
 
     mtd writeStatements(depth: u32)
     {
-        for 1 + .dice.below(8)
+        for _ in 1 + .dice.below(8)
         {
             .budget -= 1
             if .budget < 0
@@ -308,7 +308,7 @@ impl IrRandomizer
 
             // A chain of operations with constants, for the rules that combine them.
             var chain = .operand(type)
-            for 2 + .dice.below(3)
+            for _ in 2 + .dice.below(3)
             {
                 let kind = .dice.below(10)
                 if kind < 5

@@ -56,7 +56,7 @@ func join(a, b: u64, length: f32)
         }
     }
 
-    for 100
+    for _ in 100
     {
         // Each knot goes on, and falls.
         for i in W * H
@@ -74,7 +74,7 @@ func join(a, b: u64, length: f32)
             k.old  = old
         }
 
-        for 8
+        for _ in 8
         {
             for i in g_Count
             {

@@ -10,7 +10,7 @@ internal func addSquare(scene: *Prism.Scene, halfSize, z: f32, material: u32, an
     var primitive: Prism.Primitive
     let corners:   [4] Vector3 = [{-halfSize, -halfSize, z}, {halfSize, -halfSize, z}, {halfSize, halfSize, z}, {-halfSize, halfSize, z}]
     primitive.positions.add(corners)
-    for 4
+    for _ in 4
     {
         primitive.normals.add({0, 0, 1})
     }
@@ -838,7 +838,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
         }
     }
 
-    for 2
+    for _ in 2
     {
         scene.roots.removeBack()
     }
@@ -1046,7 +1046,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
         defer Gpu.Diagnostics.setComputeBuilt(device, pending, true)
 
         // Let the trace and material pipelines settle while the spatial filter stays pending.
-        for 6
+        for _ in 6
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
             device.waitForShaderCooks()
@@ -1063,7 +1063,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
         Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
     }
 
-    for 12
+    for _ in 12
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }

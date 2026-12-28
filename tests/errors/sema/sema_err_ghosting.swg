@@ -11,7 +11,7 @@ func shadowed1(value: s32)
 
 func shadowed2(count: s32)
 {
-    for count
+    for _ in count
     {
         var count = true     // swc-expected-error {{sema_err_ghosting}}
     }

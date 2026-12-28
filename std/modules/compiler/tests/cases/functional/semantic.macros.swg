@@ -1077,7 +1077,7 @@
             func mm(v: s32)->s32
             {
                 var r = 0
-                for v { r += 2 }
+                for _ in v { r += 2 }
                 return r
             }
             const A = #run mm(4)

@@ -181,7 +181,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     writer.writeLittleEndian(0_s16)     // Predictor seed.
     writer.writeLittleEndian(89_u8)     // Outside the valid IMA step-index range 0-88.
     writer.writeLittleEndian(0_u8)      // Reserved byte.
-    for 4
+    for _ in 4
     {
         writer.writeLittleEndian(0_u8)
     }

@@ -178,7 +178,7 @@ private impl ArgumentKeeper
 
         reset(ref .places, members.count, NoValue)
         .places[0] = parameter
-        for members.count
+        for _ in members.count
         {
             var isDone = true
             for call in .calls where .places[call.source] != NoValue and .places[call.target] == NoValue

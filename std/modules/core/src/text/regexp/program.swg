@@ -353,7 +353,7 @@ impl Program
             }
 
             var entry = body
-            for current.minCount - 1
+            for _ in current.minCount - 1
             {
                 entry = try .emit(ast, child, entry)
             }
@@ -364,7 +364,7 @@ impl Program
         // A bounded form: the optional copies first, nested so that leaving one leaves them
         // all, then the required ones in front.
         var tail = next
-        for current.maxCount - current.minCount
+        for _ in current.maxCount - current.minCount
         {
             let body  = try .emit(ast, child, tail)
             let split = try .addInst({kind: .Split})
@@ -372,7 +372,7 @@ impl Program
             tail = split
         }
 
-        for current.minCount
+        for _ in current.minCount
         {
             tail = try .emit(ast, child, tail)
         }
@@ -518,7 +518,7 @@ impl Program
         var roots:  Array!{u32}
         roots.add(.start)
 
-        for maxDepth
+        for _ in maxDepth
         {
             let closure = .closeOver(roots.toSlice())
             if closure.hasMatch or closure.hasBackref or closure.reads.isEmpty()

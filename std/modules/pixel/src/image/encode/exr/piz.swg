@@ -175,7 +175,7 @@ private func buildPizCodes(scratch: *PizEncodeScratch, firstSymbol, repeatSymbol
     for node in leaves until nodes
     {
         var weight: u64
-        for 2
+        for _ in 2
         {
             var child: u64
             if leaf < leaves and (inner == node or scratch.weights[leaf] <= scratch.weights[inner])
@@ -248,7 +248,7 @@ private func writePizRun(bits: *PizBitWriter, code, repeatCode: u64, repeats: u6
         return
     }
 
-    for repeats + 1
+    for _ in repeats + 1
     {
         bits.write(code >> CodeLengthBits, width)
     }

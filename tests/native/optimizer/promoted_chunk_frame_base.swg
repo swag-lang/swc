@@ -21,7 +21,7 @@ func mix(a: u64, b: u64)->u64
     var v = cast(#simd [16] u8, la)
     var w = cast(#simd [16] u8, lb)
     v[5] = w[4]
-    for 1
+    for _ in 1
     {
         w = (w + v) ^ Swag.vecSplat(cast #wrap (u8, b))
     }

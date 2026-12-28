@@ -19,7 +19,7 @@ impl Timeline
             var id = .document.firstFlow(.selection, outgoing)
 
             // Bound the overlay for captures that fan out from one event to many.
-            for 32 where id != NoIndex
+            for _ in 32 where id != NoIndex
             {
                 let link        = ref .document.flows.links[id]
                 let source      = .flowAnchor(plot, link.source, atEnd: true)

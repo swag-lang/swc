@@ -405,7 +405,7 @@ impl ExtendedSound
 private func speakerAt(set: ChannelSet, channel: u32, isFirst: bool)->u32
 {
     var rest = set.speakers or not isFirst ? set.speakers : usualSpeakers(set.channels)
-    for channel
+    for _ in channel
     {
         rest &= rest - 1
     }

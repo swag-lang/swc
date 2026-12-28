@@ -245,9 +245,9 @@ Bindings and control-flow replacements live in the same '#inject'.
         // Define a scope label used as the break target
         scope(ScopeTarget)
 
-        for count
+        for _ in count
         {
-            for count
+            for _ in count
             {
                 // Remap 'break' in user code to 'break to ScopeTarget' (outer loop exit)
                 #inject(what, break = break to ScopeTarget)
@@ -281,9 +281,9 @@ Remap both 'break' and 'continue' to influence outer/inner loop flow.
         // Label for controlling the outer loop
         scope(Outer)
 
-        for count
+        for _ in count
         {
-            for count
+            for _ in count
             {
                 // 'break' -> exit outer loop; 'continue' -> skip inner iteration
                 #inject(what, break = break to Outer, continue = break)

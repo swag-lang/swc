@@ -76,7 +76,7 @@ private impl DesktopChooser
 
         // Consume earlier responses with a bound against unsolicited traffic.
         // No callbacks enter application code from this connection.
-        for 64
+        for _ in 64
         {
             if .process(bus, null) <= 0
             {

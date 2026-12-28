@@ -118,7 +118,7 @@
             #[Swag.Macro]
             func call(c: #code->s64)->s64
             {
-                for 3
+                for _ in 3
                 {
                     let result = #inject(c)
                     if result >= 0 { return result }
@@ -183,7 +183,7 @@
                   return
               }
               var q = b
-              for 3 { q = null }
+              for _ in 3 { q = null }
               Swag.print(q.d, "\\n") }
             #main { var b: B
              go(ref b) }
@@ -394,7 +394,7 @@
               if b == null { return 0 }
               var p = b
               var k = 0
-              for n { p += 1
+              for _ in n { p += 1
                   k += cast(s32, deref p) }
               p -= 1
               return k + cast(s32, deref p) }

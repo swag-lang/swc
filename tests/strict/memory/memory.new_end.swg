@@ -136,7 +136,7 @@ impl Node
     {
         var result: u64
         var last: maybe *const Node
-        for count
+        for _ in count
         {
             let copy = Memory.new!{Node}()
             copy.fill()

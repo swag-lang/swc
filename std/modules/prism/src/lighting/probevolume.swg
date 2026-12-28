@@ -71,6 +71,7 @@ struct GlobalIlluminationSettings
         debugView:            ProbeDebugView     // What a debug view shows.
         useRadianceCache:     bool               // Enables the experimental world-space bounce cache.
         retainScrolledProbes: bool               // Reserves atlas slots for returning probes with fixed spacing, when layout and device limits allow.
+        unboundedLightSamples: u32               // Maximum lamps drawn from large sets of unbounded local lights per non-fixed probe hit. Zero evaluates every candidate.
     }
 }
 
@@ -506,7 +507,7 @@ internal impl ProbeVolume
     mtd fitAtlases(limit: u32)->bool
     {
         .atlasColumns = 0
-        for 2
+        for _ in 2
         {
             let irradiance = .atlasSize(IrradianceTexels)
             let visibility = .atlasSize(VisibilityTexels)

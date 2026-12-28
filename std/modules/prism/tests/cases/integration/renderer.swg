@@ -159,7 +159,7 @@ func distance(a, b: Pixel.Color)->s32
     {
         renderer.settings.setQuality(quality)
         expect renderer.upload(ref scene)
-        for 2
+        for _ in 2
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }

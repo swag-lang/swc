@@ -89,6 +89,7 @@ impl TextureCook
         if not .maskCutoffs.isEmpty()
         {
             .maskCutoffs.addToRecipe(ref result)
+            result.addNumber("maskTieOrder", 1)
         }
 
         if .format == .Bc4
@@ -239,7 +240,7 @@ impl TextureCook
                 var next = halve(ref top, curve, topDown: true)
                 if mask and (index != 0 or reduced)
                 {
-                    mask.preserve(ref top)
+                    mask.preserve(ref top, topDown: true)
                 }
 
                 result.levels.add(#move top.pixels)
@@ -248,7 +249,7 @@ impl TextureCook
 
             if mask and (count > 1 or reduced)
             {
-                mask.preserve(ref top)
+                mask.preserve(ref top, topDown: true)
             }
 
             result.levels.add(#move top.pixels)

@@ -283,7 +283,7 @@ impl Document
     {
         var parent = Missing
         var offset = 0_u64
-        for MaxHierarchyDepth + 1
+        for _ in MaxHierarchyDepth + 1
         {
             let remainder = path[offset until]
             let split     = Utf8.indexOf(remainder, '|')

@@ -1303,7 +1303,7 @@ private func decodeSilkPulses(dec: *RangeDecoder, pulses: [..] s32, signalType, 
             for k in ShellCodecFrameLength
             {
                 var value = pulses[base + k]
-                for shifts[i]
+                for _ in shifts[i]
                 {
                     value <<= 1
                     value += cast(s32, dec.decodeIcdf(SilkLsbIcdf, 8))
@@ -1385,7 +1385,7 @@ private func shellDecode(pulses: [..] s32, dec: *RangeDecoder, total: u32)
 private func stabilizeNlsf(nlsfQ15: [..] s32, deltaMinQ15: [..] const s16, order: u32)
 {
     let last = order - 1
-    for MaxLoops
+    for _ in MaxLoops
     {
         var minDiff = nlsfQ15[0] - cast(s32, deltaMinQ15[0])
         var worst   = 0_u32

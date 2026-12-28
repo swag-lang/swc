@@ -309,7 +309,7 @@ private impl FragmentedIndex
     mtd readNumber(bytes: u8)->u32 fail
     {
         var value = 0_u32
-        for bytes
+        for _ in bytes
         {
             value = (value << 8) | try .source.readBigEndian!{u8}()
         }

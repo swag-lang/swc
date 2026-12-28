@@ -146,7 +146,7 @@ using Swag, Core, Pixel
     let lens = lensSetup(ref host)
     lens.addSource(.None, func|chosen = ref chosen|(results) { addViewAsSection(results, chosen) })
     lens.open("center")
-    for 3
+    for _ in 3
     {
         host.keyPress(.Down)
     }
@@ -172,7 +172,7 @@ using Swag, Core, Pixel
 
     let lens = lensSetup(ref host)
     lens.open(">")
-    for 2
+    for _ in 2
     {
         host.keyPress(.Down)
     }
@@ -217,7 +217,7 @@ using Swag, Core, Pixel
     Swag.require(lens.previousPage.isVisible() and not lens.previousPage.isEnabled())
     var image = host.renderSettled(ref host.root)
     Pixel.Testing.assertImageGolden(ref image, light ? "lens.overflow.paper" : "lens.overflow.ink")
-    for 10
+    for _ in 10
     {
         if not lens.nextPage.isEnabled()
         {

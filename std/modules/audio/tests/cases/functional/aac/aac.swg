@@ -463,7 +463,7 @@ private func aacTestSound51()->SoundFile fail
     let path    = audioGetTestFixturePath("aac-lc-stereo-44100.aac")
     let fixture = expect aacTestPackets(path)
     var packets: Array!{SoundPacket}
-    for PacketCount
+    for _ in PacketCount
     {
         packets.add(fixture[10])
     }

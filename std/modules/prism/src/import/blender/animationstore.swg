@@ -303,7 +303,7 @@ impl AnimationStore
         let basis = try .document.pointerIf(key, "refkey")
         let count = try .document.count(key, "totkey", "totkey")
         var pointer = try .document.first(key, "block")
-        for count
+        for _ in count
         {
             let block = try .document.requireBlock(pointer, key.owner)
             let item = try .document.record(block, "KeyBlock")

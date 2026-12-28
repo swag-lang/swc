@@ -95,7 +95,7 @@ impl Decoder
     mtd skipMetadata() fail
     {
         let attributeCount = try .reader.readVarint32()
-        for attributeCount
+        for _ in attributeCount
         {
             discard try .reader.readVarint32()
             try .skipMetadataTree()
@@ -125,7 +125,7 @@ impl Decoder
         }
 
         let entryCount = try .reader.readVarint32()
-        for entryCount
+        for _ in entryCount
         {
             try .reader.skip(cast(u64, try .reader.readU8()))
             let size = try .reader.readVarint32()

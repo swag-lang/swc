@@ -662,7 +662,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
     for turn in 8
     {
         view.resetTransform()
-        for turn % 4
+        for _ in turn % 4
         {
             view.rotateClockwise()
         }
@@ -732,7 +732,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
 
     // Zooming out from a corner brings it back into the view.
     let corner = Math.Point{client.right() - 1, client.bottom() - 1}
-    for 40
+    for _ in 40
     {
         host.mouseWheel(view.localToSurface(corner), -1)
     }

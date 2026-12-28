@@ -16,5 +16,6 @@
     let pipeline = expect lampQueryPipeline(gpu)
     defer gpu.destroyPipeline(pipeline)
     checkLampQuery(gpu, pipeline, 10000)
+    checkSampledLamps(gpu, pipeline)
     Swag.require(device.stats().stateMismatches == 0)
 }

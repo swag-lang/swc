@@ -291,7 +291,7 @@ impl CabacReader
         let range  = cast(u64, .range) << OffsetShift
         var low    = .low
         var result = 0_u32
-        for count
+        for _ in count
         {
             low <<= 1
             if cast #wrap(u32, low) == 0

@@ -95,7 +95,7 @@ impl RollView
     mtd selectTimeNeighbour(direction: s64)
     {
         var at = cast(s64, .selectedNote) + direction
-        for NoteNavigationLimit where at >= 0 and cast(u64, at) < .document.notes.count
+        for _ in NoteNavigationLimit where at >= 0 and cast(u64, at) < .document.notes.count
         {
             if .selectNote(cast(u64, at))
             {

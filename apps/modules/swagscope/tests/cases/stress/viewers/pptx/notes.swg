@@ -7,7 +7,7 @@ using Core, Viewers
 #test
 {
     var source: String = "<p:notes>"
-    for 2049
+    for _ in 2049
     {
         source += "<p:sp><p:nvSpPr><p:nvPr><p:ph type='ftr'/></p:nvPr></p:nvSpPr></p:sp>"
     }
@@ -24,12 +24,12 @@ using Core, Viewers
 #test
 {
     var prose: String
-    for 1025
+    for _ in 1025
     {
         prose += "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
 
-    for 4
+    for _ in 4
     {
         prose += prose
     }

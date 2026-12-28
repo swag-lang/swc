@@ -84,7 +84,7 @@ impl BitWriter
             .b.copy(.values[i], .type == .I64 ? i : .b.emit(.Truncate, .type, .type, i))
         }
 
-        for 14
+        for _ in 14
         {
             .statement()
         }

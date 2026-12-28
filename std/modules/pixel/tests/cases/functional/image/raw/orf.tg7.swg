@@ -44,7 +44,7 @@ func makeTg7OrfSensorFixture()->Array!{u8}
     writer.writeLittleEndian(0_u32)
     const Bayer: [8] u8 = [2, 0, 2, 0, 0, 1, 1, 2]
     writer.writeBytes(Bayer)
-    for 25
+    for _ in 25
     {
         writer.writeLittleEndian(0_u8)
     }

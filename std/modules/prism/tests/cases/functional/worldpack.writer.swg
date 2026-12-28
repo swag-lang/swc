@@ -113,7 +113,7 @@ using Core, Core.Math, Core.Errors
     reader.open(ref pack, 11)
     let request = expect reader.request(Left, 1)
     var finished: Array!{Streaming.Request}
-    for 2000
+    for _ in 2000
     {
         reader.pump(ref finished)
         if finished.count

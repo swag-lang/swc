@@ -41,7 +41,7 @@ internal impl Properties
         .edView.moveLastChildrenTo(insertItemIdx, numAddedChilds)
 
         // Remove all old items and children
-        for item.numChilds
+        for _ in item.numChilds
         {
             .items.destroy(.items[itemIdx + 1])
             .items.removeAtOrdered(itemIdx + 1)

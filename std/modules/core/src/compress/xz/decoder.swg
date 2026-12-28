@@ -137,7 +137,7 @@ private func readFilters(header: [..] const u8)->Array!{Filter} fail
     }
 
     var filters: #returntype
-    for (flags & 3) + 1
+    for _ in (flags & 3) + 1
     {
         let id   = try readVarint(header, ref cursor)
         let size = try readVarint(header, ref cursor)
@@ -241,7 +241,7 @@ public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fa
         // The index lists the blocks, which have been read. It is only skipped, with its CRC-32.
         at += 1
         let records = try readVarint(buffer, ref at)
-        for records * 2
+        for _ in records * 2
         {
             discard try readVarint(buffer, ref at)
         }

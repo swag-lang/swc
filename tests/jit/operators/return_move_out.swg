@@ -317,7 +317,7 @@ func readTemplateInline()->Tracked
 #test
 {
     resetHooks(3)
-    for 8
+    for _ in 8
     {
         var x = makeResource()
         g_sink += x.id

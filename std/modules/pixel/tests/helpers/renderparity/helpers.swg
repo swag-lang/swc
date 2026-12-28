@@ -418,7 +418,7 @@ func assertPlanarOpacity(renderer: IRenderer)
             defer renderer.removeTexture(ref texture)
             let updates    = step % 3
             var hasOpacity = step >= 3
-            for updates
+            for _ in updates
             {
                 hasOpacity = not hasOpacity
                 Swag.require(renderer.updateTexture(texture, hasOpacity ? ref translucent : ref opaque))

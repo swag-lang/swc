@@ -130,7 +130,7 @@ if index < a.count { b.count = 0; a.at(index); }       // 'a' and 'b' are the sa
 ## Origins that come late
 
 ```swag
-for 4
+for _ in 4
 {
     use(a)
     a = b

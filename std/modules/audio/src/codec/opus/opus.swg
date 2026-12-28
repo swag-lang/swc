@@ -831,7 +831,7 @@ internal func isSizedStreams(packet: [..] const u8, channels: u32)->bool
 {
     const StereoFlag = 0x04_u8
     var rest = packet
-    for channels
+    for _ in channels
     {
         let size = rest.count > 2 ? cast(u64, Math.readBigEndian!{u16}(rest, 0)) : 0
         if not size or size > rest.count - 2 or rest[2] & StereoFlag

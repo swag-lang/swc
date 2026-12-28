@@ -57,7 +57,7 @@ func sampleLayeredShadow(gpu: IDevice, virtual: bool, sheets: u32, reverse = fal
     let target = try gpu.createTarget({width: Size, height: Size})
     defer gpu.destroyTarget(target)
     let camera = OrbitCamera{target: {1, 0, 0}, distance: 5, pitch: Angle.fromDegrees(89), sceneRadius: 6}
-    for virtual ? 8 : 1
+    for _ in virtual ? 8 : 1
     {
         try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }

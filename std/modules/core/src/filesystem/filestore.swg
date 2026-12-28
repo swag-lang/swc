@@ -146,7 +146,7 @@ private func encodeReferenceSlot(reference: *const Reference, sequence: u64, sta
     var bytes: Array!{u8}
     bytes.addLittleEndian!{u64}(sequence)
     bytes.add(state)
-    for 7
+    for _ in 7
     {
         bytes.add(0_u8)
     }

@@ -5,7 +5,7 @@ using Core, Pixel
 func readingPositionText()->String
 {
     var result: String = "<html><body><h1>A reading position</h1><p>"
-    for 500
+    for _ in 500
     {
         result += "A long paragraph keeps words together while typography and width change. "
     }

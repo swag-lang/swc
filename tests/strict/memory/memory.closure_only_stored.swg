@@ -160,7 +160,7 @@ func inALoop()
     var name = String.from("a")
     let text = name.toString()
     var bell: Bell
-    for 3
+    for _ in 3
     {
         discard text.count     // swc-expected-error {{strict_err_ended_view}}
         rings(ref bell)

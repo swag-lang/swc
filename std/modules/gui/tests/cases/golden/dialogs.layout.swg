@@ -121,7 +121,7 @@ func renderDialog(host: *Testing.HeadlessHost, dlg: *Dialog)->Image
 func filler(count: u64)->String
 {
     var result: String
-    for count
+    for _ in count
     {
         result += 'x'_u8
     }

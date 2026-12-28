@@ -91,7 +91,7 @@ internal func inALoop(desk: *Desk, leaf: *const Leaf)
     where desk.last keeps leaf
 {
     var first: maybe *Note = null
-    for 3
+    for _ in 3
     {
         let note = Memory.new!{Note}()
         note.leaf = leaf

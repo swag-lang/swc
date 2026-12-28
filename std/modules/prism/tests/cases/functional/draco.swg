@@ -277,7 +277,7 @@ const DracoFixtures: [1] string = ["draco-cube"]
             }
             else
             {
-                for 1 + next(ref state) % 4
+                for _ in 1 + next(ref state) % 4
                 {
                     bytes[next(ref state) % cast(u32, bytes.count)] ^= cast(u8, 1 + next(ref state) % 255)
                 }

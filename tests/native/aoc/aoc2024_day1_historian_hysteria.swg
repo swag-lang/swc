@@ -148,7 +148,7 @@ func computeDistanceFromFrequencies(leftFreq, rightFreq: [..] u32, pairCount: u3
     var rightValue: u32
     var result:     u64
 
-    for pairCount
+    for _ in pairCount
     {
         while leftValue < limit and leftFreq[leftValue] == 0
         {

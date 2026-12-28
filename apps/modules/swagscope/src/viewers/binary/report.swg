@@ -304,7 +304,7 @@ impl Report
 
         for row in .rows
         {
-            for row.level
+            for _ in row.level
             {
                 result += "    "
             }

@@ -1172,7 +1172,7 @@
     let source =
         """
             #main { var n = 0
-             for 4 { n += 1
+             for _ in 4 { n += 1
              #inject(#code { break }, break = continue)
              n += 10 }
              Swag.print(n) }
@@ -4036,7 +4036,7 @@
         """
             struct C { count: u64 }
             impl C { mtd opCount() => me.count }
-            func f(value: C) { for value { Swag.print(1) } }
+            func f(value: C) { for _ in value { Swag.print(1) } }
             #main { f(C{3}) }
             """
     expectOutput(source, "111")
@@ -4298,7 +4298,7 @@
              {
                  return
              }
-             for 3 { Swag.print(cur.k)
+             for _ in 3 { Swag.print(cur.k)
               cur = find(all, 1)
               if not cur
               {
@@ -4376,7 +4376,7 @@
              {
                  return
              }
-             for 3 { Swag.print(cur.k)
+             for _ in 3 { Swag.print(cur.k)
               cur = ref all[1] } }
             """
     expectOutput(source, "000")
@@ -4462,7 +4462,7 @@
              {
                  return
              }
-             for 2 { Swag.print(p.n.k)
+             for _ in 2 { Swag.print(p.n.k)
               p.n = b.n
               if not p.n
               {
@@ -4482,7 +4482,7 @@
              let p = ref a
              let q = p.n orelse p
              var z = p.n
-             for 2 { let c = z orelse q
+             for _ in 2 { let c = z orelse q
               Swag.print(c.k)
               z = null } }
             """
@@ -5535,12 +5535,12 @@
                  return
              }
              var i = 0
-             for i < 3 { i += 1
+             for _ in i < 3 { i += 1
                Swag.print(cur.id) }
              Swag.print(cur.id, "\\n") }
             """
     let expected =
-        """11:6 sema_err_invalid_countof_type: '.count' does not support values of type 'bool'; [help] use an array, slice, string, enum, or unsigned integer"""
+        """11:11 sema_err_invalid_countof_type: '.count' does not support values of type 'bool'; [help] use an array, slice, string, enum, or unsigned integer"""
     expectMessages(source, expected)
 }
 
@@ -5558,7 +5558,7 @@
                  return
              }
              var i = 0
-             for i < 3 { i += 1
+             for _ in i < 3 { i += 1
                Swag.print(cur.id)
                cur = find(all, 0)
                if i == 2 { break }
@@ -5569,7 +5569,7 @@
              Swag.print(cur.id, "\\n") }
             """
     let expected =
-        """11:6 sema_err_invalid_countof_type: '.count' does not support values of type 'bool'; [help] use an array, slice, string, enum, or unsigned integer"""
+        """11:11 sema_err_invalid_countof_type: '.count' does not support values of type 'bool'; [help] use an array, slice, string, enum, or unsigned integer"""
     expectMessages(source, expected)
 }
 
@@ -5948,7 +5948,7 @@
 {
     let source =
         """
-            func e()->s32 { scope(Done) { for 0 { break to Done }
+            func e()->s32 { scope(Done) { for _ in 0 { break to Done }
              var x = 2
              return x } }
             #main { Swag.print(e()) }

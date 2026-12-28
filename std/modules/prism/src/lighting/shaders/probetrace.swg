@@ -20,7 +20,8 @@ struct ProbeTracePush
     data:     u32     // Data of the probes.
     isFixed:  u32     // Not zero for the probes that trace their fixed rays only.
     cache:    u32     // Persistent world-space radiance cache, zero for none.
-    reserved: U32x2
+    unboundedSamples: u32     // Maximum local samples of lights without a range. Zero keeps the exhaustive query.
+    reserved: u32
     hits:     u32     // The hits whose light waits for the second pass, zero for none.
 }
 
@@ -159,6 +160,7 @@ private struct ProbeTracer!{Mode: TraceMode}
     using tracer: Tracer!{Mode}
     field:        ProbeField
     push:         *const ProbeTracePush
+    unboundedSamples: u32
 }
 
 impl ProbeTracer
@@ -200,9 +202,15 @@ impl ProbeTracer
         var lamps: TraceLampCursor
         if not isSky
         {
-            lamps = scene.lampsAt()
+            lamps = scene.lampsAt(.unboundedSamples)
         }
 
+        // Keep lamp sampling independent of the other legs of the probe ray.
+        var lampRandom: TraceRandom
+        if lamps.sampleEnd
+        {
+            lampRandom.state = pcg(random.state ^ 0x79F0A329)
+        }
         var result: ProbeBounce
         var lampVisibility: LampVisibility
         var source = 0_u32
@@ -222,6 +230,7 @@ impl ProbeTracer
             var isMesh     = false
             var isLamp     = false
             var isIndirect = false
+            var inverseProbability = 1.0_f32
             if isSky
             {
                 value  = scene.surroundings(direction)
@@ -277,18 +286,19 @@ impl ProbeTracer
                 }
                 else
                 {
-                    let index = lamps.next(position)
-                    if index == TraceNone
+                    let draw = lamps.draw(position, ref lampRandom)
+                    if draw.index == TraceNone
                     {
                         break
                     }
 
-                    let light = scene.lamp!{true}(index, position)
+                    let light = scene.lamp!{true}(draw.index, position)
                     value     = light.radiance
                     direction = light.direction
                     origin    = traceOffset(position, request.geometric, direction)
                     reach     = cast #bit (f32, cast #bit (u32, Swag.max(light.distance, 1e-8)) - 1)
                     isLamp    = true
+                    inverseProbability = draw.inverseProbability
                 }
 
                 let isFront = Swag.vecDot(request.geometric, direction) > 0
@@ -319,6 +329,7 @@ impl ProbeTracer
             }
 
             value *= share
+            value *= inverseProbability
             if isIndirect
             {
                 result.indirect += value
@@ -786,6 +797,7 @@ func traceProbes!{Mode: TraceMode}(push: ProbeTracePush)
     let hasMesh  = IsRich and push.scene.frame().counts.x != 0
     let isDirect = hasMesh and tracer.field.constants().schedule.z != 0
     let isFixed  = at.x < rays.y
+    tracer.unboundedSamples = isFixed ? 0 : push.unboundedSamples
     let ray      = ProbeRay{
         probe: probe,
         index: at.x,
@@ -834,6 +846,7 @@ func lightProbeHits!{Mode: TraceMode}(push: ProbeTracePush)
         wanted: scatter.w & 31}
     var random  = TraceRandom{scatter.w}
     var tracer  = ProbeTracer!{Mode}.of(ref push)
+    tracer.unboundedSamples = (place.w & HitFixed) != 0 ? 0 : push.unboundedSamples
     let light   = tracer.received(ref request, ref random)
     let sum     = light.direct + light.indirect
     let base    = place.w & ~HitFixed

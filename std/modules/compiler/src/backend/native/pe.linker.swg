@@ -703,7 +703,7 @@ private impl Linker
         // A section can follow another one that follows a third one.
         let sections = ref .objects[object].sections
         var at       = section
-        for sections.count
+        for _ in sections.count
         {
             let it = ref sections[at]
             if it.isLeft or it.selection != .Associative

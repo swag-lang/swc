@@ -385,7 +385,7 @@ impl Sps
         .log2MaxPocLsb = log2MaxPocLsbMinus4 + 4
 
         let subLayerOrdering = reader.bit() != 0
-        for (subLayerOrdering ? 0_u32 : maxSubLayersMinus1) to maxSubLayersMinus1
+        for _ in (subLayerOrdering ? 0_u32 : maxSubLayersMinus1) to maxSubLayersMinus1
         {
             .maxDecPicBuffering        = reader.ue() + 1
             .maxNumReorder             = reader.ue()
@@ -916,7 +916,7 @@ func readProfileTierLevel(reader: *BitReader, maxSubLayersMinus1: u32)->u32 fail
 
     if maxSubLayersMinus1 > 0
     {
-        for maxSubLayersMinus1 until 8_u32
+        for _ in maxSubLayersMinus1 until 8_u32
         {
             discard reader.read(2)
         }
@@ -1319,7 +1319,7 @@ func skipHrdParameters(reader: *BitReader, maxSubLayersMinus1: u32) fail
         discard reader.read(5)
     }
 
-    for maxSubLayersMinus1 + 1
+    for _ in maxSubLayersMinus1 + 1
     {
         let fixedRateGeneral = reader.bit() != 0
         var fixedRateWithin  = fixedRateGeneral
@@ -1356,7 +1356,7 @@ func skipHrdParameters(reader: *BitReader, maxSubLayersMinus1: u32) fail
                 continue
             }
 
-            for cpbCount
+            for _ in cpbCount
             {
                 discard reader.ue()
                 discard reader.ue()

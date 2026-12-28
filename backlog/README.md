@@ -94,11 +94,11 @@ file. Do not add status, dates, or progress summaries to the index.
 | [std.pixel.md](std.pixel.md) | `std/pixel` |
 | [std.prism.animation.md](std.prism.animation.md) | Prism animation, deformation and crowds |
 | [std.prism.atmosphere.md](std.prism.atmosphere.md) | Prism sky, atmosphere and clouds |
-| [std.prism.frame.md](std.prism.frame.md) | Prism frame graph, scheduling and game engine integration |
+| [std.prism.frame.md](std.prism.frame.md) | Prism frame graph, RenderWorld, large worlds, scheduling and game engine integration |
 | [std.prism.geometry.md](std.prism.geometry.md) | Prism virtualized geometry |
 | [std.prism.gi.md](std.prism.gi.md) | Prism global illumination |
 | [std.prism.gpu.md](std.prism.gpu.md) | Prism graphics backend and GPU abstraction |
-| [std.prism.import.md](std.prism.import.md) | Prism scene import and format conformance |
+| [std.prism.import.md](std.prism.import.md) | Prism scene import, reimport and asset cooking |
 | [std.prism.materials.md](std.prism.materials.md) | Prism materials and transparency |
 | [std.prism.md](std.prism.md) | Prism renderer, devices, scene, import, and backlog index |
 | [std.prism.particles.md](std.prism.particles.md) | Prism particle simulation and rendering |

@@ -89,7 +89,7 @@ impl BinaryWriter
 
     mtd addEmpty()
     {
-        for .offsetSize() * 3 + 1
+        for _ in .offsetSize() * 3 + 1
         {
             .bytes.add(0)
         }
@@ -472,7 +472,7 @@ func declaring(count: u32, content: [..] const u8)->Array!{u8} fail
     // Nesting is bounded in both containers.
     var writer = BinaryWriter.create()
     var starts: Array!{u64}
-    for 200
+    for _ in 200
     {
         let start = writer.begin("Nested")
         writer.endValues(start, 0)
@@ -486,7 +486,7 @@ func declaring(count: u32, content: [..] const u8)->Array!{u8} fail
 
     requireLimit(writer.bytes.toSlice())
     var text = String.from("; FBX 7.4.0 project file\n")
-    for 100000
+    for _ in 100000
     {
         text.append("Nested: {\n")
     }

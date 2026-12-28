@@ -59,7 +59,7 @@ impl Encoder
         // The extra leaf reserves the all-ones code for byte-boundary padding.
         weights[Dummy] = 1
         var nodes = 257_u32
-        for leaves - 1
+        for _ in leaves - 1
         {
             var firstIndex, secondIndex: u32
             var firstWeight, secondWeight = 0xFFFF_FFFF_u32
@@ -154,7 +154,7 @@ impl Encoder
         {
             let count = counts[length]
             table.counts[length - 1] = cast(u8, count)
-            for count
+            for _ in count
             {
                 let symbol = table.values[position]
                 var extra  = cast(u32, symbol)

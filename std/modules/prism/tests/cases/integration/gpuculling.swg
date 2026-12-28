@@ -272,7 +272,7 @@ func compareGrowingTree(gpu: Prism.IDevice, occlusion: bool)
     let offscreen = Matrix4x4.createTranslation({5000, 0, 0})
     let established = world.add(0, Matrix4x4.createTranslation({1.5, 0, 0}))
     let moved = world.add(0, offscreen)
-    for Prism.DrawTable.BackgroundTreeSlots
+    for _ in Prism.DrawTable.BackgroundTreeSlots
     {
         discard world.add(0, offscreen)
     }
@@ -301,7 +301,7 @@ func compareGrowingTree(gpu: Prism.IDevice, occlusion: bool)
 
     // Grow the slot history past its old boundary while the tree still covers the same prefix.
     (unwrap renderer.drawTable().treeBuild).work.wait()
-    for Prism.DrawTable.DenseCullChanges
+    for _ in Prism.DrawTable.DenseCullChanges
     {
         discard world.add(0, offscreen)
     }
@@ -350,13 +350,13 @@ func compareGrowingTree(gpu: Prism.IDevice, occlusion: bool)
     var world: Prism.RenderWorld
     world.extract(ref scene)
     let original = Matrix4x4.createTranslation({5000, 0, 0})
-    for 34000
+    for _ in 34000
     {
         discard world.add(0, original)
     }
 
     let moved = world.add(0, original)
-    for 1999
+    for _ in 1999
     {
         discard world.add(0, original)
     }
@@ -365,7 +365,7 @@ func compareGrowingTree(gpu: Prism.IDevice, occlusion: bool)
     let drawBuffer = table.buffer.buffer
     let cullBuffer = table.cullBuffer.buffer
     world.setTransform(moved, Matrix4x4.createTranslation({1, 2, 3}))
-    for 10000
+    for _ in 10000
     {
         discard world.add(1, Matrix4x4.createTranslation({0, 10, 0}))
     }

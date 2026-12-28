@@ -5159,9 +5159,12 @@ private impl SyntaxParser
         else if .kind == .KwdUnnamed and (next == .KwdIn or next == .SymComma)
         {
             discard .consume()
-            flags    = NodeFlag.LoopIndexOnly
-            elements = true
-            .scratch.add(NoToken)
+            if next == .SymComma
+            {
+                flags    = NodeFlag.LoopIndexOnly
+                elements = true
+                .scratch.add(NoToken)
+            }
         }
         else if .kind == .Identifier and (next == .KwdIn or next == .SymComma)
         {
@@ -5191,12 +5194,26 @@ private impl SyntaxParser
             discard .expectToken(.KwdIn, .ParserErrExpectedTokenBefore)
         }
 
+        let first       = .index
+        let diagnostics = .diagnostics.items.count
         .checkRangeStart()
         let header = .headerDepth
         .headerDepth = .depth
         let what       = .parseRange()
         let constraint = .accept(.KwdWhere) ? .parseExpression() : 0_u32
         .headerDepth = header
+
+        if not named and what != 0 and .kind == .SymLeftCurly and .diagnostics.items.count == diagnostics
+        {
+            .error(.ParserErrForMissingBinding, first)
+            if not .silenced
+            {
+                let previous = first - 1
+                let glued = .items[first].start == .items[previous].start + .tokens.lengthOf(previous)
+                .diagnostics.edit(0, glued ? " _ in " : "_ in ")
+            }
+        }
+
         return .tree.addWide(elements ? AstKind.ForeachStmt : AstKind.ForStmt, token, flags, modifiers, names, what, constraint, .parseControlBlock())
     }
 

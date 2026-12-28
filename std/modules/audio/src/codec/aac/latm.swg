@@ -69,7 +69,7 @@ impl LatmConfig
 private func readLatmValue(reader: *BitReader)->u32
 {
     var result = 0_u32
-    for reader.get(2) + 1
+    for _ in reader.get(2) + 1
     {
         result = (result << 8) | reader.get(8)
     }
@@ -155,7 +155,7 @@ func readLatmAccessUnit(element: [..] const u8, stream: *const AudioConfig)->Arr
 
     var result: #returntype
     result.reserve(size)
-    for size
+    for _ in size
     {
         result.add(cast(u8, reader.get(8)))
     }

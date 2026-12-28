@@ -48,7 +48,7 @@ func sonySensorFixture(pixels: [..] const u8, compression = 32767_u32, model = "
     writer.writeBytes(cast([..] const u8, Make))
     writer.writeLittleEndian(0_u8)
     writer.writeBytes(cast([..] const u8, model))
-    for 10 - model.count
+    for _ in 10 - model.count
     {
         writer.writeLittleEndian(0_u8)
     }
@@ -127,7 +127,7 @@ const SonyPackedFixture: [64] u8 = [
 {
     // The asymmetric crop exercises odd Bayer phases and a final partial region.
     var packed: Array!{u8}
-    for 3
+    for _ in 3
     {
         packed.add(SonyPackedFixture)
     }

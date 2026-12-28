@@ -296,7 +296,7 @@ impl Directory
     {
         let table = try layout.entries(offset)
         var field = table.buffer
-        for table.count / layout.entrySize()
+        for _ in table.count / layout.entrySize()
         {
             let tag = rd16(field, layout.littleEndian)
             if tag >= TAG_IMAGE_WIDTH and tag <= TAG_REFERENCE_LEVELS

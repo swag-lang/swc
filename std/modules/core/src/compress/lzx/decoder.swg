@@ -267,7 +267,7 @@ public impl Decoder
                 fail InvalidFormatError{"LZX code lengths run past the tree"}
             }
 
-            for count
+            for _ in count
             {
                 lengths[at] = cast(u8, value)
                 at += 1

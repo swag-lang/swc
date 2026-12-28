@@ -802,7 +802,7 @@ func borrowInvExclusiveBranchesInLoop(grow: bool)->u8
     buf.reserve(4)
     let view = buf.view()
     var total: u8
-    for 4
+    for _ in 4
     {
         if grow
         {
@@ -824,7 +824,7 @@ func borrowInvContinueRebuildsView(grow: bool)->u8
     var buf: BorrowInvBuffer
     buf.reserve(4)
     var total: u8
-    for 4
+    for _ in 4
     {
         let view = buf.view()
         if grow
@@ -846,7 +846,7 @@ func borrowInvContinueKeepsOuterView(grow: bool)->u8
     buf.reserve(4)
     let view = buf.view()
     var total: u8
-    for 4
+    for _ in 4
     {
         if grow
         {
@@ -867,7 +867,7 @@ func borrowInvReadAcrossBackEdge()->u8
     buf.reserve(4)
     let view = buf.view()
     var total: u8
-    for 4
+    for _ in 4
     {
         total += view[0]
         buf.reserve(64)     // swc-expected-error {{sanity_err_borrow_invalidated}}
@@ -882,7 +882,7 @@ func borrowInvBackEdgeLocalView()->u8
     var buf: BorrowInvBuffer
     buf.reserve(4)
     var total: u8
-    for 4
+    for _ in 4
     {
         let view = buf.view()
         total += view[0]
@@ -899,7 +899,7 @@ func borrowInvBackEdgeRebound()->u8
     buf.reserve(4)
     var view = buf.view()
     var total: u8
-    for 4
+    for _ in 4
     {
         view  = buf.view()
         total += view[0]
@@ -916,7 +916,7 @@ func borrowInvBackEdgeExit()->u8
     buf.reserve(4)
     let view = buf.view()
     var total: u8
-    for 4
+    for _ in 4
     {
         total += view[0]
         buf.reserve(64)
@@ -933,10 +933,10 @@ func borrowInvNestedBackEdge()->u8
     buf.reserve(4)
     let view = buf.view()
     var total: u8
-    for 4
+    for _ in 4
     {
         total += view[0]
-        for 2
+        for _ in 2
         {
             buf.reserve(64)     // swc-expected-error {{sanity_err_borrow_invalidated}}
             break

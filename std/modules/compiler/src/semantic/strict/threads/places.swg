@@ -136,7 +136,7 @@ impl ThreadPlaces
         let code   = unwrap .code
         var at     = value
         var offset = 0_u64
-        for MaxSteps
+        for _ in MaxSteps
         {
             if at >= .defined.count or .defined[at] == Many
             {

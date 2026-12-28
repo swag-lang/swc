@@ -50,7 +50,7 @@ private func listParameterSets(kind: PictureKind, config: [..] const u8)->Array!
             offset += size
         }
 
-        for count
+        for _ in count
         {
             if 2 > config.count - offset
             {
@@ -120,7 +120,7 @@ func completeConfiguration(source: *ByteSource, sample: SampleEntry, kind: Pictu
     while offset + lengthSize < bytes.count
     {
         var size = 0_u64
-        for lengthSize
+        for _ in lengthSize
         {
             size   = (size << 8) | bytes[offset]
             offset += 1
@@ -221,7 +221,7 @@ impl Track
     mtd parseLaterDescriptions(source: *ByteSource, count: u32, end: u64) fail
         where ends .laterDescriptions
     {
-        for count
+        for _ in count
         {
             var description: SampleDescription
             if source.position() + BoxHeaderSize <= end

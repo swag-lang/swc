@@ -430,7 +430,7 @@
             #main
             {
                 var row = start()
-                for 3 { row = turn(row) }
+                for _ in 3 { row = turn(row) }
                 Swag.print(row.cells[0], " ", row.cells[19], " ", row.count)
                 var pair: Pair
                 pair.second = row

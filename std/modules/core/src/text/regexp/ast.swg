@@ -738,7 +738,7 @@ impl Ast
         }
         else
         {
-            for 2
+            for _ in 2
             {
                 value = value * 16 + (try .hexDigit(.peek()))
                 .advance()

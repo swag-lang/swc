@@ -315,7 +315,7 @@ private func requireMidiFormatFailure(fileName: string)
     let trackSize = 4 + ShortNotes * 9 + 4 + 4
     bytes.add([0_u8, 0, cast(u8, trackSize >> 8), cast(u8, trackSize & 0xFF)])
     bytes.add([0_u8, 0x90, 60, 100])
-    for ShortNotes
+    for _ in ShortNotes
     {
         bytes.add([0_u8, 0x90, 64, 100, 0x83, 0x60, 0x80, 64, 0])
     }

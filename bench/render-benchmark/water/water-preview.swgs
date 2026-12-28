@@ -409,7 +409,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                     let oneAtATime = shot.closeBreaker or impulsePending
                     let attempts   = oneAtATime ? MaxSubsteps : 1
                     var elapsed    = 1 / CaptureRate
-                    for attempts
+                    for _ in attempts
                     {
                         let start  = clock.elapsedMicroseconds()
                         let before = simulation.time()

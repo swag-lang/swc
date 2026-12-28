@@ -212,7 +212,7 @@ impl SceneReader
 
         // The same coordinates serve every set of the material.
         let bound = try .materials.materialFor(prim)
-        for 1 until bound.texCoordNames.count
+        for _ in 1 until bound.texCoordNames.count
         {
             let coordinates = shape.primitive.texCoordSets[0]
             shape.primitive.texCoordSets.add(coordinates)
@@ -228,7 +228,7 @@ impl SceneReader
             {
                 let color = colors.isPresent() ? Vector3{colors.at(0, 0, 0)[0], colors.at(0, 0, 0)[1], colors.at(0, 0, 0)[2]} : Vector3.One
                 let alpha = opacities.isPresent() ? opacities.at(0, 0, 0)[0] : 1
-                for shape.primitive.positions.count
+                for _ in shape.primitive.positions.count
                 {
                     shape.primitive.colors.add({color.x, color.y, color.z, alpha})
                 }

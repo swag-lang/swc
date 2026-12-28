@@ -146,7 +146,7 @@ func swagSampleSource()->String
     outline.toggle.setChecked(true)
     outline.toggle.sigCheckedChanged.call(outline.toggle)
     window.applyLayout()
-    for 3
+    for _ in 3
     {
         view.sendCommandEvent("scope.code.nextSymbol")
         host.pumpPostedEvents()

@@ -46,7 +46,7 @@ using Core, Core.Math
     for phase in 3
     {
         world.setTransform(pane, phase == 1 ? inPath : clear)
-        for 12
+        for _ in 12
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }

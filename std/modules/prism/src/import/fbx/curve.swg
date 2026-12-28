@@ -531,7 +531,7 @@ impl Curve
         var low     = 0_f64
         var high    = 1_f64
         var at      = factor
-        for 48
+        for _ in 48
         {
             let error = bezier(0, handle1, handle2, 1, at) - factor
             if Math.abs(error) < 1.0e-9
@@ -743,7 +743,7 @@ private impl KeyReader
             fail invalidError("FBX curve % has a tangent of an unknown kind", .graph.idOf(.object))
         }
 
-        for weights
+        for _ in weights
         {
             switch try .letter()
             {

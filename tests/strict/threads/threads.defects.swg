@@ -10,7 +10,7 @@ func barrierInThePool() fail
     var barrier: Swag.Barrier
     barrier.setParticipants(4)
     var group: Swag.TaskGroup
-    for 4
+    for _ in 4
     {
         group.spawn(func|ref barrier|() { discard barrier.arrive() })     // swc-expected-error {{strict_err_unbounded_wait}}
     }

@@ -36,7 +36,7 @@ using Core, Gui
     Swag.require(explorer.footLabel.text() == texts.ui_SearchInvalidRegularExpression)
 
     var oversized: String
-    for 513
+    for _ in 513
     {
         oversized += "a"
     }
@@ -61,7 +61,7 @@ using Core, Gui
     let explorer = unwrap window.explorer
     explorer.entries.add({name: "needle.txt", attempted: true})
     var prefix: String
-    for 32
+    for _ in 32
     {
         prefix += "quiet-"
     }

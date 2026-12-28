@@ -186,7 +186,7 @@ private func readTileExtents(input: *BitInput, count, bits, size: u32)->Array!{u
 {
     var extents: Array!{u32}
     var remaining = size
-    for count - 1
+    for _ in count - 1
     {
         let extent = try input.read(bits)
         if not extent or extent >= remaining
@@ -356,7 +356,7 @@ internal func readStreamHeader(data: [..] const u8)->StreamHeader fail
         }
 
         let packets = columns * rows * (result.frequency ? result.primary.bands : 1)
-        for packets
+        for _ in packets
         {
             result.offsets.add(try input.variable(MissingPacket))
         }

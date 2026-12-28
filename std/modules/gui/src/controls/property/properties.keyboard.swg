@@ -442,7 +442,7 @@ private impl Properties
         let lh    = .isGridLike() ? .gridLineHeight : 40.0
         let viewH = .scrollWnd.clientRect().height
         let count = cast(u32, Math.max(1.0, Math.floor(viewH / Math.max(lh, 1.0))))
-        for count
+        for _ in count
         {
             .moveSel(dir)
         }

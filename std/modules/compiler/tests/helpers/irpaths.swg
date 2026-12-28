@@ -35,12 +35,12 @@ impl PathBuilder
         // The total comes first and the flags last.
         .vars.add(b.value(.I64))
         let type = Types[.random(6)]
-        for 2 + .random(3)
+        for _ in 2 + .random(3)
         {
             .vars.add(b.value(.random(4) ? type : Types[.random(6)]))
         }
 
-        for .random(3)
+        for _ in .random(3)
         {
             .vars.add(b.value(.I8))
         }
@@ -52,7 +52,7 @@ impl PathBuilder
         .assigned.resize(count)
         .assigned.fill(Swag.U64.Max)
         .assigned[0] = 1
-        for 1_u32 until count
+        for _ in 1_u32 until count
         {
             discard b.addBlock()
         }
@@ -66,7 +66,7 @@ impl PathBuilder
                 b.begin(k)
             }
 
-            for .random(4)
+            for _ in .random(4)
             {
                 .write(k)
             }
@@ -133,7 +133,7 @@ impl PathBuilder
     // Returns a variable of `type` that holds something in `block`, or `NoValue`.
     private mtd known(block: u32, type: IrType)->u32
     {
-        for 6
+        for _ in 6
         {
             let i = 1 + .random(cast(u32, .vars.count - 1))
             if .assigned[block] & (1_u64 << i) and .typeOf(.vars[i]) == type

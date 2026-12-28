@@ -8,7 +8,7 @@ func drawFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Pri
 {
     var world: Prism.RenderWorld
     world.extract(scene)
-    for count
+    for _ in count
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -96,7 +96,7 @@ func requireSameFrame(a, b: Pixel.Image)
     let completed = func||(failure: string) { Swag.require(failure == "") }
     let request   = Prism.RenderView{camera: camera, target: target, settings: renderer.settings, background: {0, 0, 1, 1}}
     expect renderer.renderPrepared(ref world, prepare, request, completed, prepareScene: prepare)
-    for 20
+    for _ in 20
     {
         Swag.require(renderer.hasFrameInFlight())
         expect renderer.renderPrepared(ref world, prepare, request, completed)
@@ -516,7 +516,7 @@ func darkerPixels(image, reference: Pixel.Image, size: u32, step: u8)->u32
 
     func frame(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, gpu: Prism.IDevice)->Pixel.Image
     {
-        for 2
+        for _ in 2
         {
             expect renderer.render(world, camera, target, {0, 0, 0, 1})
         }

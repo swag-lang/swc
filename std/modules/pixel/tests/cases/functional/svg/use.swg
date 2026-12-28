@@ -64,7 +64,7 @@ using Swag, Core
     for level in 1 until 12
     {
         levels.append(Format.toString("<g id='g%'>", level))
-        for 10
+        for _ in 10
         {
             levels.append(Format.toString("<use href='#g%'/>", level - 1))
         }

@@ -153,7 +153,7 @@ impl Bits
             remaining -= consumed
         }
 
-        for remaining
+        for _ in remaining
         {
             let branch = cast(s32, .read(1))
             node = cast(s32, CodeTree[node * 2 + branch])
@@ -175,7 +175,7 @@ impl Bits
     mtd unsignedCode()->s32
     {
         var value = 1_s32
-        for 24
+        for _ in 24
         {
             if .read(1)
             {
@@ -212,7 +212,7 @@ impl Bits
 
         if not value
         {
-            for 64
+            for _ in 64
             {
                 let part = cast(s32, .read(8))
                 value += part * 4

@@ -67,7 +67,7 @@ impl CursorWriter
         b.jump(head)
 
         b.begin(head)
-        for 1 + .dice.below(5)
+        for _ in 1 + .dice.below(5)
         {
             .move()
         }
@@ -116,7 +116,7 @@ impl CursorWriter
     // Uses the index before a move, and perhaps the one after.
     mtd spend(old, next: u32)
     {
-        for .dice.below(4)
+        for _ in .dice.below(4)
         {
             if .dice.chance(12)
             {

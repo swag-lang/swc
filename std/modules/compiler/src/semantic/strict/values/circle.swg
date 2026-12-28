@@ -36,7 +36,7 @@ impl CallCircles
         order.resize(count)
         lowest.resize(count)
         .circles.clear()
-        for count
+        for _ in count
         {
             .circles.add(NoValue)
         }

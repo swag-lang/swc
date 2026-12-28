@@ -27,7 +27,7 @@ func encrypt(state: [*] u32)
             x[i] = state[i]
         }
 
-        for 10
+        for _ in 10
         {
             quarter(ref x[0], 0, 4, 8, 12)
             quarter(ref x[0], 1, 5, 9, 13)

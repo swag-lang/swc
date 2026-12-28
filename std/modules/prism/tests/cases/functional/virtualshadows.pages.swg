@@ -928,7 +928,7 @@ func reachesPage(view: Matrix4x4, box: WorldBox)->bool
 {
     var maps: VirtualShadowMaps
     maps.lights[0].windows[0] = {-64, -64}
-    for VirtualShadowMaps.MaxInvalidations
+    for _ in VirtualShadowMaps.MaxInvalidations
     {
         maps.invalidations.add({0, 0, {-64, -64, -63, -63}, false})
     }

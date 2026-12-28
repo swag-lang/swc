@@ -308,10 +308,10 @@ func packB44Block(samples: [16] u16, flat: bool, output: *Array!{u8})
     output.add([cast(u8, anchor >> 8), cast(u8, anchor & 0xFF)])
     var bits = shift
     var index: u64
-    for 4
+    for _ in 4
     {
         // The shift and fifteen differences make four groups of 24 bits.
-        for 3
+        for _ in 3
         {
             bits  = (bits << 6) | differences[index]
             index += 1

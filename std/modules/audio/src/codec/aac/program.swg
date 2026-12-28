@@ -60,7 +60,7 @@ impl Program
         let bass      = reader.get(2)
         let data      = reader.get(3)
         let couplings = reader.get(4)
-        for 2
+        for _ in 2
         {
             if reader.get1()
             {
@@ -78,7 +78,7 @@ impl Program
         var ends: [3] u32
         for group in 3
         {
-            for result.groups[group]
+            for _ in result.groups[group]
             {
                 let kind = reader.get1() ? PairElement : SingleElement
                 try result.addElement(kind, reader.get(TagBits))
@@ -87,23 +87,23 @@ impl Program
             ends[group] = result.elementCount
         }
 
-        for bass
+        for _ in bass
         {
             try result.addElement(BassElement, reader.get(TagBits))
         }
 
-        for data
+        for _ in data
         {
             discard reader.get(TagBits)
         }
 
-        for couplings
+        for _ in couplings
         {
             discard reader.get(1 + TagBits)
         }
 
         discard reader.get(cast(s32, (8 - (aligned - reader.left()) % 8) % 8))
-        for reader.get(8)
+        for _ in reader.get(8)
         {
             discard reader.get(8)
         }

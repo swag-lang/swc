@@ -36,7 +36,7 @@ impl TreeWriter
             .b.copy(.values[i], i)
         }
 
-        for 6
+        for _ in 6
         {
             let type:   IrType = .dice.chance(50) ? .I32 : .I64
             var result: u32
@@ -187,7 +187,7 @@ impl TreeWriter
             b = .b.constant(type, .dice.pick([1_u64, 0x7FFF_FFF0, 0x8000_0001]))
         }
 
-        for 1 + .dice.below(3)
+        for _ in 1 + .dice.below(3)
         {
             let isSum  = .dice.chance(75)
             let source = .dice.chance(50) ? a : .b.value(type)
@@ -265,7 +265,7 @@ impl TreeWriter
         let base = .operand(type)
         var best = .dice.chance(80) ? .b.binary(.Add, type, base, .b.constant(type, .dice.chance(90) ? 1 : 2)) : .operand(type)
         let last = .test()
-        for 1 + .dice.below(3)
+        for _ in 1 + .dice.below(3)
         {
             var truth = .dice.chance(80) ? .test() : last
             if .dice.chance(20)

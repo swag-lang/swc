@@ -400,7 +400,7 @@ func isoLayout(record: [..] const u8, channels: u32)->ChannelLayout
     }
 
     var codes: Array!{u32}
-    for count
+    for _ in count
     {
         let code = cast(u32, catch reader.readByte() orelse 0)
         if code == ExplicitPosition

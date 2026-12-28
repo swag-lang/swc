@@ -480,7 +480,7 @@ internal func decodeDngLinearPreview(bytes: [..] const u8, candidate: *const Dng
     var runs = rects.runs(lanes)
     let own  = runs.take()
     var group: Swag.TaskGroup
-    for 1 until runs.count()
+    for _ in 1 until runs.count()
     {
         let run = runs.take()
         group.spawn(func|candidate, const bytes, run, ref axes|() fail

@@ -140,7 +140,7 @@ using Swag, Core, Core.Errors
 #test
 {
     var source = String.from("/* XPM */\nstatic char * pix[] = {\"2048 1 2 2\",\"aa c #102030\",\"a\\\" c None\",\"")
-    for 2047
+    for _ in 2047
     {
         source += "aa"
     }

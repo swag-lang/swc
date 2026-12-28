@@ -97,7 +97,7 @@ impl LzWindowMatchFinder
                     longPositions[key.slot] = entry
                 }
 
-                for Probes
+                for _ in Probes
                 {
                     if not heads
                     {

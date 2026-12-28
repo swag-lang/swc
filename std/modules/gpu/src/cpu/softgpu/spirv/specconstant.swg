@@ -80,7 +80,7 @@ impl Decoder
         .curSite = NoValue
         try .emitInstruction(0, len - 1, cast(SpvOp, opcode))
         .op(.Terminate)
-        for 4
+        for _ in 4
         {
             .emit(cast(u32, Ins.Nop))
         }

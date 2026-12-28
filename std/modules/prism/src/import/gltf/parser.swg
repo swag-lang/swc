@@ -358,7 +358,7 @@ impl Parser
         where ends .bufferLoaded
         where ends .buffers
     {
-        for .document.buffers.count
+        for _ in .document.buffers.count
         {
             .buffers.add("")
         }
@@ -485,7 +485,7 @@ impl Parser
             }
         }
 
-        for .document.bufferViews.count
+        for _ in .document.bufferViews.count
         {
             .views.add("")
         }

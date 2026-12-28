@@ -132,7 +132,7 @@ private func chunksFit(file: *File.FileStream, offset, formEnd: u64)->bool fail
     // A form holds a handful of chunks. The limit bounds the reads a hostile one asks for.
     const MaxChunks = 1024
     var position = offset
-    for MaxChunks
+    for _ in MaxChunks
     {
         if position == formEnd
         {

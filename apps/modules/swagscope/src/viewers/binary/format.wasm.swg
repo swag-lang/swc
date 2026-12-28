@@ -140,7 +140,7 @@ private func reportWasmImports(image: *BinaryImage, report: *Report, at: u64)->u
     report.beginGroup(texts.shr_Imports, total, "", offset: at, length: 0, open: true)
 
     var scan = header.next
-    for shown
+    for _ in shown
     {
         let module = wasmName(image, scan)
         if not module.length
@@ -178,7 +178,7 @@ private func reportWasmExports(image: *BinaryImage, report: *Report, at: u64)->u
     report.beginGroup(texts.shr_Exports, total, "", offset: at, length: 0, open: true)
 
     var scan = header.next
-    for shown
+    for _ in shown
     {
         let name = wasmName(image, scan)
         if not name.length
@@ -265,7 +265,7 @@ private func wasmLeb(image: *BinaryImage, at: u64)->WasmNumber
     result.next = at
 
     var shift = 0_u64
-    for 10
+    for _ in 10
     {
         if not image.has(result.next, 1)
         {

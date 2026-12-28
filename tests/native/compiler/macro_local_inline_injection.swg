@@ -6,7 +6,7 @@ func inlineLocalMacroInject(count: s32, contextData: *void, stmt: #code(data: *v
     #[Swag.Inline]
     func doWork(n: s32, ctxData: *void)
     {
-        for n
+        for _ in n
         {
             #inject(stmt, data = ctxData)
         }

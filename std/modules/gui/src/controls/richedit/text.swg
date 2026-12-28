@@ -284,7 +284,7 @@ impl RichEditCtrl
         else if c == '\t' and .flags.has(.TabToSpaces)
         {
             let line = unwrap .lines[cp.lineIndex]
-            for .effectiveTabSize()
+            for _ in .effectiveTabSize()
             {
                 let posIns = Math.min(cp.charPosInLine, line.length())
                 line.insertRune(posIns, ' ', txtStyle)

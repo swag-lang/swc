@@ -142,7 +142,7 @@ impl Volume
         }
 
         .metadataPages.reserve(expectedPages)
-        for runCount
+        for _ in runCount
         {
             let first = try reader.readLittleEndian!{u64}()
             let count = try reader.readLittleEndian!{u64}()
@@ -236,7 +236,7 @@ impl Volume
         }
 
         .nodes.reserve(nodeCount)
-        for nodeCount
+        for _ in nodeCount
         {
             let node      = try Node.deserialize(ref reader, .blockCount)
             let nodeIndex = .nodes.count
@@ -407,7 +407,7 @@ impl Volume
         // never writes over a block the previous one still needs.
         var pages: Array!{u64}
         pages.reserve(pageCount)
-        for pageCount
+        for _ in pageCount
         {
             pages.add(try .blocks.allocate())
         }
@@ -753,7 +753,7 @@ impl Volume
         }
 
         var expected = .checkpointAt + 1
-        for JournalCapacity
+        for _ in JournalCapacity
         {
             let slot = expected % JournalCapacity
             #static if #command == Swag.CompilerCommand.Test

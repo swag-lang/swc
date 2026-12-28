@@ -195,7 +195,7 @@ func createGroupedExplorer(host: *Testing.HeadlessHost)->*Explorer
     let second = grid.flow.bands[1].top
     Swag.require(grid.flow.pinned(second - height * 0.5).band == 0 and grid.flow.pinned(second - height * 0.5).bottom == height * 0.5)
     Swag.require(grid.flow.pinned(second).band == 1 and grid.flow.pinned(second).bottom == height)
-    for 8
+    for _ in 8
     {
         host.keyPress(.Up)
         let row = selectedRow(explorer)

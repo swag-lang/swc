@@ -119,7 +119,7 @@ using Core, Core.Math
     let primitive = ref scene.meshes[0].primitives[0]
     var skin:  SkinInfluences
     var morph: MorphTarget
-    for primitive.positions.count
+    for _ in primitive.positions.count
     {
         let joints: [4] u16 = [0, 0, 0, 0]
         skin.joints.add(joints)

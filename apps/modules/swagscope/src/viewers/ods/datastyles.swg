@@ -223,7 +223,7 @@ func spreadsheetSerial(kind, value: string)->String
 private func zeros(count: u64, filler: string)->String
 {
     var result: #returntype
-    for count
+    for _ in count
     {
         result += filler
     }

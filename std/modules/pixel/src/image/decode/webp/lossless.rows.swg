@@ -149,7 +149,7 @@ func losslessInversePredictor(transform: *const LosslessTransform, pixels: *Arra
     work.finished.resize(bands)
     let shared = ref work
     var group: Swag.TaskGroup
-    for 1 until lanes
+    for _ in 1 until lanes
     {
         group.spawn(func|shared|() { shared.run() })
     }

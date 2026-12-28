@@ -60,7 +60,7 @@ const ApplicationId     = "swagvault"
         // The first instance may still be constructing its surface after acquiring presence.
         if launchFile.isEmpty()
         {
-            for 250
+            for _ in 250
             {
                 if Surface.sendCustomMessage(surfaceId, ShowWindowMessage, 0)
                 {

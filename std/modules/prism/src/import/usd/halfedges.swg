@@ -172,7 +172,7 @@ impl HalfEdges
 
         // Turn back to the boundary, if there is one.
         var start = first
-        for count
+        for _ in count
         {
             let twin = .twins[start]
             if twin == NoCorner
@@ -189,7 +189,7 @@ impl HalfEdges
         }
 
         var corner = start
-        for count
+        for _ in count
         {
             ring.corners.add(corner)
             corner = .twins[.previous(corner)]

@@ -101,7 +101,7 @@ using Swag, Core, Core.Errors
     // the quantizer settles where pictures of that complexity fit the budget.
     var control = expect H264.RateControl.create(30_000, 30_000, 30, 10, 51)
     var qp      = control.chooseQp(false, false)
-    for 40
+    for _ in 40
     {
         // Pictures of 1,000 bits at QP 42, for a budget of 1,000 bits each.
         let bits = 1_000 * Math.pow(2.0, (42 - cast(f64, qp)) / 6)
@@ -116,7 +116,7 @@ using Swag, Core, Core.Errors
     // A key picture costs far more than the pictures after it, which are judged by their own kind.
     expect control.observe(1_000, 1, qp, isKeyFrame: true)
     Swag.require(control.chooseQp(false, false) <= qp + 2)
-    for 12
+    for _ in 12
     {
         qp = control.chooseQp(false, false)
         expect control.observe(cast(u64, 125 * Math.pow(2.0, (42 - cast(f64, qp)) / 6)), 1, qp)

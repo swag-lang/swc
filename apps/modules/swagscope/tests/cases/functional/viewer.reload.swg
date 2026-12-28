@@ -33,7 +33,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
     {
         let fileName = Testing.tempFilePath("scope-reload-scroll-", fixture.extension)
         var source: String
-        for 2_000
+        for _ in 2_000
         {
             source += fixture.line
         }
@@ -97,7 +97,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
     {
         let fileName = Testing.tempFilePath("scope-live-", extension)
         var source: String
-        for 2_000
+        for _ in 2_000
         {
             source += extension == ".html" ? "<p>A paragraph in the document before the external edit.</p>\n" : "// A line in the document before the external edit.\n"
         }
@@ -121,7 +121,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
         // Truncate while the progressive viewer still exists, then let the watcher reload it.
         source += extension == ".html" ? "<p>Replacement content.</p>\n" : "// Replacement content.\n"
         writeReloadFile(fileName, source)
-        for 8 where window.pendingFile.isEmpty()
+        for _ in 8 where window.pendingFile.isEmpty()
         {
             pollFileWatch(ref host, window)
         }
@@ -139,7 +139,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
         writeReloadFile(replacement, "Short replacement.\n")
         defer discard catch File.delete(replacement)
         expect File.move(fileName, replacement)
-        for 8 where window.pendingFile.isEmpty()
+        for _ in 8 where window.pendingFile.isEmpty()
         {
             pollFileWatch(ref host, window)
         }
@@ -155,7 +155,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
 {
     let fileName = Testing.tempFilePath("scope-reload-", ".pdf")
     var document = Pdf.Document.create()
-    for 2
+    for _ in 2
     {
         var page = Pdf.Page.create(320, 220)
         document.addPage(#move page)
@@ -182,7 +182,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
     document.addPage(#move page)
     expect document.save(fileName)
     Swag.require(view.pageCount() == 2)
-    for 8 where window.pendingFile.isEmpty()
+    for _ in 8 where window.pendingFile.isEmpty()
     {
         pollFileWatch(ref host, window)
     }
@@ -230,7 +230,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
     }
 
     writeReloadFile(fileName, source)
-    for 8 where window.pendingFile.isEmpty()
+    for _ in 8 where window.pendingFile.isEmpty()
     {
         pollFileWatch(ref host, window)
     }
@@ -269,7 +269,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
     Swag.require(not window.readingState.restoring and not replacement.isLoading())
     let scroll   = assume cast(*ScrollWnd, replacement.children[0])
     let position = scroll.scrollPosition()
-    for 32
+    for _ in 32
     {
         host.fireTimers()
         host.fireTimer(window.fileWatchTimer)
@@ -338,7 +338,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
     expect File.move(hidden, fileName)
     pollFileWatch(ref host, window)
     Swag.require(window.fileWatch.availability == .Present and window.pendingFile.isEmpty())
-    for 8 where window.fileWatch.availability == .Present
+    for _ in 8 where window.fileWatch.availability == .Present
     {
         pollFileWatch(ref host, window)
     }
@@ -347,7 +347,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
     Swag.require(window.currentView == original and window.pendingFile.isEmpty())
     expect File.move(fileName, hidden)
     Swag.require(ViewerFileWatch.sameMetadata(metadata, expect File.info(fileName)))
-    for 8 where window.pendingFile.isEmpty()
+    for _ in 8 where window.pendingFile.isEmpty()
     {
         pollFileWatch(ref host, window)
     }

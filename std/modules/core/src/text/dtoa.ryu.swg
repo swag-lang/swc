@@ -124,7 +124,7 @@ func ryuShortest(d: *DecimalSlice, mant: u64, exp: s64)
         func divisibleByPower5(m: u64, k: s64)->bool
         {
             var v = m
-            for k
+            for _ in k
             {
                 if v % 5 != 0
                 {

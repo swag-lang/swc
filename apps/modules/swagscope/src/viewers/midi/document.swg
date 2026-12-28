@@ -365,7 +365,7 @@ private func readVlq(bytes: [..] const u8, at, end: u64)->Vlq
 {
     var result: #returntype
     result.next = at
-    for 4
+    for _ in 4
     {
         if result.next >= end
         {

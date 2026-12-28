@@ -117,7 +117,7 @@ using Core
 
     // Exercise both allocation reuse and idle retirement while the first mask is still open.
     gpu.bindRenderTarget(ref other)
-    for 5
+    for _ in 5
     {
         painter.begin()
         painter.startClippingRegion()

@@ -56,7 +56,7 @@ impl RangeDecoder
     mtd readWord()->u32
     {
         var result: u32
-        for 4
+        for _ in 4
         {
             result = (result << 8) | .nextByte()
         }

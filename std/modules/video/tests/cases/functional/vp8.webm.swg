@@ -441,7 +441,7 @@ private func checkLargeVp8Picture(reader: *Reader, picture: *PlanarFrame, rank: 
     defer catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
     reader = expect Reader.open(path, pictureOnly: true)
-    for 2
+    for _ in 2
     {
         requireError(try reader.decodeKeyPicture(0.18), InvalidFormatError)
     }

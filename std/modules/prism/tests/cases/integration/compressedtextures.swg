@@ -64,7 +64,7 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     }
 
     var state = 0x9E3779B9_u32
-    for blockSize * 16
+    for _ in blockSize * 16
     {
         state = state * #wrap 1664525 + #wrap 1013904223
         result.add(cast(u8, state >> 24))

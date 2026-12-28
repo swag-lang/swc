@@ -56,7 +56,7 @@ using Swag
 {
     var boxed = expect Parser.RegExp.create(#raw "(\d+)x(\d+)x(\d+)")
 
-    for 256
+    for _ in 256
     {
         Swag.require(boxed.match("2x3x4"))
         Swag.require(boxed.getCapture(1) == "2")
@@ -310,7 +310,7 @@ using Swag
     Swag.require(repeated.getCapture(1) == "abc")
     Swag.require(not repeated.match("abc-ab"))
 
-    for 256
+    for _ in 256
     {
         Swag.require(repeated.match("xyz-xyz"))
         Swag.require(repeated.getCapture(1) == "xyz")
@@ -571,7 +571,7 @@ using Swag
 {
     var anchored = expect Parser.RegExp.create(#raw "^(\d+)")
 
-    for 256
+    for _ in 256
     {
         let prefix = anchored.partialMatch("789xyz")
         Swag.require(prefix != null)
@@ -605,7 +605,7 @@ using Swag
 {
     var captures = expect Parser.RegExp.create(#raw "(\d+)")
 
-    for 256
+    for _ in 256
     {
         let first = captures.grep("a12")
         Swag.require(first != null)
@@ -1422,7 +1422,7 @@ using Swag
 #test
 {
     var subject: String
-    for 1000
+    for _ in 1000
     {
         subject.append('a'_u8)
     }
@@ -1471,7 +1471,7 @@ using Swag
     // The search engines have to agree: what a scan finds must be what the simulation reports,
     // including when a subject holds many candidate starts.
     var subject: String
-    for 200
+    for _ in 200
     {
         subject.append("filler needle text x1 a@b ")
     }
@@ -1615,7 +1615,7 @@ func buildSubject(rng: *Rng)->String
     var subject: String
     var compared = 0_u32
 
-    for 400
+    for _ in 400
     {
         var body = buildPattern(ref rng, 2)
 
@@ -1641,7 +1641,7 @@ func buildSubject(rng: *Rng)->String
         let program = expect Parser.Regex.Program.compile(ref ast, false)
         var vm:    Parser.Regex.PikeVm
 
-        for 12
+        for _ in 12
         {
             subject = buildSubject(ref rng)
             let hay = subject.toSlice()
@@ -1777,7 +1777,7 @@ func buildSubject(rng: *Rng)->String
 #test
 {
     var subject: String
-    for 5000
+    for _ in 5000
     {
         subject += 'a'
     }
@@ -1913,7 +1913,7 @@ func buildSubject(rng: *Rng)->String
     for testCase in [["x.*y", "x"], [".+@\\d", "@"], ["[a-z]+q[a-z]*7", "q"]]
     {
         var subject: String
-        for 200_000
+        for _ in 200_000
         {
             subject.append(testCase[1])
         }

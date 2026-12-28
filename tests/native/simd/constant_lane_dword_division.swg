@@ -104,7 +104,7 @@ func checkSigned(values: [8] s32)
     checkSigned([-2_147_483_648, 2_147_483_647, -2_147_483_648, 0, 1, -1, -2_147_483_648, -65_538])
 
     var bits = 0xA6BFE452_u32
-    for 65_536
+    for _ in 65_536
     {
         var unsigned: [8] u32
         var signed:   [8] s32

@@ -1045,7 +1045,8 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Tags: #bug #rendering #image #3d #streaming
 - Evidence: The texture cook selects the nearest attainable coverage at each fixed material
   cutoff. One cutoff uses alpha rescaling. Several cutoffs share an ordered remap of filtered
-  alpha that keeps equal alpha values together and clear padding at zero. The cook uses RGBA8
+  alpha. An image-space pattern splits ties when needed, offset per tile to resist aliasing
+  as the view moves. Zero padding stays clear. The cook uses RGBA8
   if BC7 changes which texels pass any cutoff. The recipe keys the set of cutoffs separately
   from ordinary opacity, including for two images of the same source.
   Animated material opacity and alpha cutoff use coverage targets across the byte range,
@@ -1053,11 +1054,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   materials use ordinary alpha filtering.
   Eagerly uploaded decoded images use the same coverage adjustment when on-demand texture
   cooking is enabled. Supplied block-compressed chains retain their authored mip levels.
-- Next: Sweep cutoffs 0.25, 0.5 and 0.75 on leaves, fences and hair cards. Track visible area
-  over a repeating chart, shadow maps and ray hits through animated mip transitions. Compare
-  temporally stable stochastic testing where ties between equal alpha texels limit coverage.
-  Include atlas padding. Target under two
-  percentage points of mean drift where the alpha distribution can represent the coverage.
+  The Vulkan moving chart stays within two percentage points of 25% authored coverage with
+  point sampling inside each mip, including when adjacent mips are blended.
+- Next: Recover coverage with trilinear and anisotropic sampling. On the moving chart these
+  can still remove almost all of the cutout near a mip transition. Sweep cutoffs 0.25, 0.5
+  and 0.75 on leaves, fences and hair cards, and measure visible area, shadows and ray hits.
+  Include atlas padding and target under two percentage points of mean coverage drift.
 - Done when: masked silhouettes retain representative coverage as
   mips change and blended materials preserve their intended opacity.
 - Related: std.prism.streaming.001, std.prism.materials.003

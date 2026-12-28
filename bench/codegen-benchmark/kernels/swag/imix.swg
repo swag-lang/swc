@@ -13,7 +13,7 @@ var g_C: [N] u32
     }
 
     var s = 0_u64
-    for 20000
+    for _ in 20000
     {
         for i in N
         {

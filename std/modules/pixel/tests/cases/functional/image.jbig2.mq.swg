@@ -12,7 +12,7 @@ using Swag
     let firstContext = context.state
     let accepted     = grouped.readEightZeros(ref context)
     Swag.require(accepted)
-    for 8
+    for _ in 8
     {
         let bit = scalar.read(ref context)
         Swag.require(bit == 0)

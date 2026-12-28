@@ -65,10 +65,10 @@ func failLate() fail
     withScratch()
     {
         let installed = Swag.getContext().allocator
-        for 200
+        for _ in 200
         {
             var group: Swag.TaskGroup
-            for 3
+            for _ in 3
             {
                 group.spawn(func|ref wrong|()
                 {
@@ -143,7 +143,7 @@ func failLate() fail
         let installed = Swag.getContext().allocator
         for count in [1_u64, 2, 500]
         {
-            for 20
+            for _ in 20
             {
                 parallel for |ref wrong| _ in count
                 {

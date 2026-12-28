@@ -7,7 +7,7 @@ using Core, Viewers
 #test
 {
     var source: String = "<presentation:notes>"
-    for 2049
+    for _ in 2049
     {
         source += "<draw:frame presentation:class='page-number'/>"
     }

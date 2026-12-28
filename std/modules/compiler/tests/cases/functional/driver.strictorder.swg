@@ -78,7 +78,7 @@ const Sources = 12_u32
     var known: String
     for threads in [1_u32, 2, 4]
     {
-        for 3
+        for _ in 3
         {
             let result = work.run(Format.toString("sema --module m --rebuild -j %", threads).toString())
             var errors: String

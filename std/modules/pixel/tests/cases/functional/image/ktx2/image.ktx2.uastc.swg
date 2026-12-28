@@ -87,7 +87,7 @@ func uastcSolidBlock(red, green, blue, alpha: u8)->[16] u8
 #test
 {
     var blocks: ConcatBuffer
-    for 4
+    for _ in 4
     {
         blocks.addBytes(uastcSolidBlock(10, 200, 30, 128))
     }

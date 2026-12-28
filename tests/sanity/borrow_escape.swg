@@ -1393,7 +1393,7 @@ func borrowEscapePairForwardGlobal()
 func borrowEscapePairOuterScope()
 {
     var c: BorrowEscapeContainer
-    for 3
+    for _ in 3
     {
         var v: s32
         c.add(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}
@@ -1478,7 +1478,7 @@ impl BorrowEscapeHeapBox
 func borrowEscapeHeapDirect()
 {
     var box: BorrowEscapeHeapBox
-    for 3
+    for _ in 3
     {
         var v: s32
         box.addDirect(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}
@@ -1488,7 +1488,7 @@ func borrowEscapeHeapDirect()
 func borrowEscapeHeapThroughLocal()
 {
     var box: BorrowEscapeHeapBox
-    for 3
+    for _ in 3
     {
         var v: s32
         box.addThroughLocal(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}
@@ -1498,7 +1498,7 @@ func borrowEscapeHeapThroughLocal()
 func borrowEscapeHeapThroughAccessor()
 {
     var box: BorrowEscapeHeapBox
-    for 3
+    for _ in 3
     {
         var v: s32
         box.addThroughAccessor(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}

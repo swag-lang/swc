@@ -174,7 +174,7 @@ func runTimeCommand(window: *ViewerWindow, id: string, argument: string = "")
     host.pumpPostedEvents()
     completeTextReads(ref host, view)
     Swag.require(events.rows.count == 4 and events.range.end - events.range.start == 2 * 60 * 1000)
-    for 8 where events.canZoom() or histogram.selected.isEmpty()
+    for _ in 8 where events.canZoom() or histogram.selected.isEmpty()
     {
         let start = PlainText.logTimeText(events.view.logNavigation.index.events[events.rows[0]].time)
         let time  = Format.toString("time: %", start)

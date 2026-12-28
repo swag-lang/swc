@@ -178,7 +178,7 @@ impl LightPages
                 continue
             }
 
-            for TableTexels
+            for _ in TableTexels
             {
                 var words: [4] u32
                 for i in words.count

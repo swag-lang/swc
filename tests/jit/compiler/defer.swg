@@ -98,7 +98,7 @@ func macroRun(stmt: #code)
     func runInjectedLoopScope()->s64
     {
         resetDeferTrace()
-        for 3
+        for _ in 3
         {
             macroRun(#code {
                 defer appendDeferTrace(8)

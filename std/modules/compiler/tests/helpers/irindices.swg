@@ -88,7 +88,7 @@ private impl IrIndexRandomizer
             let after = b.addBlock()
             .loop(ref .inner, after)
             {
-                for .dice.below(3) + 1
+                for _ in .dice.below(3) + 1
                 {
                     .statement()
                 }

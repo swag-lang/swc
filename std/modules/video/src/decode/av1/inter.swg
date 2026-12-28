@@ -233,7 +233,7 @@ private func filterColumnBytes!{D, Final: bool, Count: u32}(destination: [*] D, 
         }
 
         var output = destination + column
-        for height / 2
+        for _ in height / 2
         {
             let first  = Simd.load(line + sourceStride)
             let second = Simd.load(line + 2 * sourceStride)
@@ -301,7 +301,7 @@ private func filterColumnWords!{D, Count: u32}(destination: [*] D, stride: u32, 
         }
 
         var output = destination + column
-        for height / 2
+        for _ in height / 2
         {
             let first  = Simd.loadWide(line + sourceStride)
             let second = Simd.loadWide(line + 2 * sourceStride)

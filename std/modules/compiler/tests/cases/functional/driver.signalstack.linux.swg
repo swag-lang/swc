@@ -50,7 +50,7 @@ private const Source = """
     discard sigaltstack(ref stack, null)
     let action = Action{handler: cast(*const void, ref onSignal), flags: OnOtherStack}
     discard sigaction(UserSignal, ref action, null)
-    for 3 { discard raise(UserSignal) }
+    for _ in 3 { discard raise(UserSignal) }
     Swag.print("sum ", g_Sum, " ", depthOf(1000), "\\n")
     Swag.print(depthOf(1_000_000_000))
     }

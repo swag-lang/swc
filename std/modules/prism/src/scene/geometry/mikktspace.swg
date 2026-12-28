@@ -238,7 +238,7 @@ private func runPieces(pieces, lanes: u64, body: func||(u64))
     }
 
     var group: Swag.TaskGroup
-    for 1 until Math.min(pieces, lanes)
+    for _ in 1 until Math.min(pieces, lanes)
     {
         group.spawn(work)
     }

@@ -313,7 +313,7 @@ func updateTagBinDocumentLengthAndChecksum(document: *Array!{u8})
 
     var overflow = bytes
     overflow[secondField] = 0x80
-    for 8
+    for _ in 8
     {
         overflow.insertAt(secondField + 1, 0x80)
     }

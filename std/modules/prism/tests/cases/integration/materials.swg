@@ -10,7 +10,7 @@ func square(material: Prism.Material)->Prism.Scene
     var primitive: Prism.Primitive
     let corners:   [4] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}]
     primitive.positions.add(corners)
-    for 4
+    for _ in 4
     {
         primitive.normals.add({0, 0, 1})
     }
@@ -195,7 +195,7 @@ func whiteFurnace()->Pixel.Image
     // A mirror tilted by a normal map still reflects the white environment at
     // 30 degrees. At 75 degrees its reflection points back into the surface.
     var mapped = square(Prism.Material{metallic: 1, roughness: 0.1})
-    for 4
+    for _ in 4
     {
         mapped.meshes[0].primitives[0].tangents.add({1, 0, 0, 1})
     }
@@ -329,7 +329,7 @@ func whiteFurnace()->Pixel.Image
     renderer.settings.toneMapper = .Clamp
 
     var scene = square(Prism.Material{baseColor: {1, 1, 0, 1}, unlit: true})
-    for 4
+    for _ in 4
     {
         scene.meshes[0].primitives[0].colors.add({0, 1, 1, 1})
     }
@@ -351,12 +351,12 @@ func fold(flat: bool)->Prism.Scene
     {
         primitive.positions.add(left)
         primitive.positions.add(right)
-        for 4
+        for _ in 4
         {
             primitive.normals.add(Vector3{-1, 0, 1}.normalized())
         }
 
-        for 4
+        for _ in 4
         {
             primitive.normals.add(Vector3{1, 0, 1}.normalized())
         }
@@ -429,7 +429,7 @@ func fold(flat: bool)->Prism.Scene
     {
         var scene = square(Prism.Material{metallic: 0, roughness: 0.7})
         let sign  = i == 0 ? 1.0_f32 : -1.0_f32
-        for 4
+        for _ in 4
         {
             scene.meshes[0].primitives[0].tangents.add({1, 0, 0, sign})
         }
@@ -592,7 +592,7 @@ func fold(flat: bool)->Prism.Scene
     {
         let sign  = orientation == 0 ? 1.0_f32 : -1.0_f32
         var scene = square(Material{alphaMode: .Mask, doubleSided: true})
-        for 4
+        for _ in 4
         {
             scene.meshes[0].primitives[0].tangents.add({1, 0, 0, sign})
         }

@@ -22,7 +22,7 @@ using Swag, Core
     let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -48,7 +48,7 @@ using Swag, Core
         Swag.require(view.scroll.scrollPosition().y + viewport.height <= view.contentHeight + 1)
         Swag.require(view.blocks.count < 64)
         let position = view.scroll.scrollPosition()
-        for 64 where view.isLoading()
+        for _ in 64 where view.isLoading()
         {
             host.fireTimers()
         }

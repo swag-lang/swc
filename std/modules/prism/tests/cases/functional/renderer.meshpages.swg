@@ -24,7 +24,7 @@ func clusterDemandMet(renderer: *Renderer)->bool
 // the demand of the previous frame is met.
 func settleClusters(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)
 {
-    for 100
+    for _ in 100
     {
         drawMeshesUntil(renderer, world, camera, target, ref clusterDemandMet)
         let before = renderer.meshStreamingStats()
@@ -732,7 +732,7 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
     var before, after, holding: Array!{f32}
     var held   = 0_u64
     dag.cut(ref before, clusterViewOf(camera, 64, 1))
-    for 8
+    for _ in 8
     {
         camera.target.x += 0.02
         let next = clusterViewOf(camera, 64, 1)
@@ -963,7 +963,7 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
             let meshes  = unwrap renderer.meshStreaming
             let cluster = ref meshes.meshes[0].clusters.clusters[number]
             Swag.require(not cluster.resident)
-            for 100 where not cluster.request.isValid()
+            for _ in 100 where not cluster.request.isValid()
             {
                 expect renderer.render(world, camera, target, {0, 0, 0, 1})
             }
@@ -1003,7 +1003,7 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
         renderer.setMeshPriority(0, 0)
         for camera in [near, far, near]
         {
-            for 6
+            for _ in 6
             {
                 expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
             }
@@ -1014,7 +1014,7 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
         Swag.require(paused.residentRegions == running.residentRegions and paused.loader.bytesRead == running.loader.bytesRead)
         var elsewhere = near
         elsewhere.target.x = 0.8
-        for 6
+        for _ in 6
         {
             expect renderer.render(ref world, elsewhere, target, {0, 0, 0, 1})
         }

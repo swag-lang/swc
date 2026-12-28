@@ -108,7 +108,7 @@ private func scaled(factor: f32)->Array!{Vector4}
     const Height = 33_u32
     const Center = Width / 2 + Width * (Height / 2)
     var radiance: Array!{Shading.F32x4}
-    for Width * Height
+    for _ in Width * Height
     {
         radiance.add([0.5, 0.5, 0.5, 1])
     }
@@ -142,7 +142,7 @@ private func scaled(factor: f32)->Array!{Vector4}
     const Edge   = 60_u32
     const Amount = 8.0_f32
     var radiance: Array!{Shading.F32x4}
-    for Height
+    for _ in Height
     {
         for x in Width
         {
@@ -187,7 +187,7 @@ private func scaled(factor: f32)->Array!{Vector4}
     const Width  = 64_u32
     const Height = 32_u32
     var radiance: Array!{Shading.F32x4}
-    for Height
+    for _ in Height
     {
         for x in Width
         {

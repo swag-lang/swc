@@ -158,7 +158,7 @@ func audioStartNoSoundEngine()
     Swag.require(not handle.isPlaying)
 
     discard expect voice.play(.Loop)
-    for 4
+    for _ in 4
     {
         discard expect voice.pause()
         Swag.require(not voice.isPlaying() and not handle.isPlaying)
@@ -303,7 +303,7 @@ func audioStartNoSoundEngine()
     let voice  = expect Voice.create(ref file)
     let handle = cast(*NoSoundVoice, unwrap voice.handle)
     var buses: Array!{*Bus}
-    for 17
+    for _ in 17
     {
         buses.add(expect Bus.create(2))
     }

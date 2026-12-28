@@ -331,7 +331,7 @@ func crossingsOf(sound: *const SoundFile, channel: u64)->u32
         {
             var damaged: Array!{u8}
             damaged.add(bytes.toSlice()[until turn % 5 ? bytes.count : random.nextU64() % bytes.count + 1])
-            for 1 + turn % 16
+            for _ in 1 + turn % 16
             {
                 // The header metadata takes the first eight kilobytes, and only a part of the file.
                 let range = turn & 1 ? Math.min(damaged.count, 8192) : damaged.count

@@ -29,7 +29,7 @@ func addFourteenBitWords(stored: *Array!{u8}, core: [..] const u8)
     var bits:  u32
     var count: u32
     var at:    u64
-    for (frame.count * 8 + 13) / 14
+    for _ in (frame.count * 8 + 13) / 14
     {
         while count < 14
         {
@@ -180,7 +180,7 @@ func requireSameSound(actual, expected: *const SoundFile)
 
     // Sync words with no frame behind them.
     var words: Array!{u8}
-    for 8_192
+    for _ in 8_192
     {
         words.add([0x72_u8, 0xF8, 0x1F, 0x4E, 0xFE, 0x7F, 0x01, 0x80])
     }

@@ -57,7 +57,7 @@ func readChapterStarts(source: *ByteSource, end: u64)->Array!{ChapterStart} fail
             }
 
             var title: [255] u8
-            for count
+            for _ in count
             {
                 let ticks  = try source.readBigEndian!{u64}()
                 let length = try source.readByte()

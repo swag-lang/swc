@@ -1629,7 +1629,7 @@ impl ViewerHome
     {
         var result: #returntype
         var path = Path.directoryName(file) orelse ""
-        for levels
+        for _ in levels
         {
             let name = Path.fileName(path) orelse ""
             if not name.count

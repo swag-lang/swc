@@ -207,7 +207,7 @@ impl PrivateRecording
     r.f.main.sendCommandEvent(ActionFile.CopyImage)
     r.waitFrameRequest()
     let timer = r.f.main.mediaExportTimer
-    for 3
+    for _ in 3
     {
         r.f.gui.tickTimer(timer)
         Swag.require(r.f.main.mediaExportTimer == timer)

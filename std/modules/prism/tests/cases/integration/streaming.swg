@@ -313,7 +313,7 @@ struct ImagePlanGate
 
     renderer.setImagePriority(0, 0)
     let paused = drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.loader.reading == 0 and stats.loader.decoding == 0 and stats.loader.queued == 0)
-    for 20
+    for _ in 20
     {
         discard drawFrame(gpu, ref renderer, ref scene, target)
     }

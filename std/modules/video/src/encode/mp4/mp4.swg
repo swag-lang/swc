@@ -230,7 +230,7 @@ private impl Encoder
         writeU32(sink, 0)
         writeU32(sink, 0)
         writeIdentityMatrix(sink)
-        for 6
+        for _ in 6
         {
             writeU32(sink, 0)
         }
@@ -382,7 +382,7 @@ private impl Encoder
         const Compressor = "Swag Motion JPEG"
         writeU8(sink, cast(u8, Compressor.count))
         sink.writeText(Compressor)
-        for 31 - Compressor.count
+        for _ in 31 - Compressor.count
         {
             writeU8(sink, 0)
         }

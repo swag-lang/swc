@@ -51,7 +51,7 @@ impl FieldWriter
         .b.jump(body)
         .b.enter(body)
         .base = .b.binary(.Add, .I64, .memory, index)
-        for 1 + .dice.below(3)
+        for _ in 1 + .dice.below(3)
         {
             .group()
         }

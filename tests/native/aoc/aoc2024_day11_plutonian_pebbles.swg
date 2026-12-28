@@ -120,7 +120,7 @@ func mapProbe(m: *StoneMap, key: u64)->u32
     var idx   = cast(u32, (h % cast(u64, MapCap)))
     let alive = unwrap m.alive
     let keys  = unwrap m.keys
-    for MapCap
+    for _ in MapCap
     {
         if not alive[idx] or keys[idx] == key
         {

@@ -237,7 +237,7 @@ private func readChartRow(scan: *Package.Scanner, columns: u64)->Array!{ChartCel
         let repeat = try chartRepeat(ref token, "number-columns-repeated", columns - result.count)
         let value  = catch StrConv.toF64(token.attribute("value") orelse "") orelse Swag.F64.NaN
         let text   = try chartText(scan, ref token)
-        for repeat
+        for _ in repeat
         {
             result.add(ChartCell{text, value})
         }
@@ -282,7 +282,7 @@ private func readChartCache(scan: *Package.Scanner, chart: *Xlsx.WorksheetChart)
             else
             {
                 let category = row.count ? chart.retainText(row[0].text) : ""
-                for repeat
+                for _ in repeat
                 {
                     chart.categories.add(category)
                     for ref series, index in chart.series

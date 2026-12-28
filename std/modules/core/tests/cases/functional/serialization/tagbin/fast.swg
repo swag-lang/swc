@@ -673,7 +673,7 @@ func encodeBorrowed(value: *const FastBorrowed, fast: bool, failed: *bool)->Arra
 
     // Decoding twice into the same value replaces the owners instead of accumulating them.
     var decoded = FastBorrowed{name: ""}
-    for 2
+    for _ in 2
     {
         var failure: Swag.Error
         discard catch Serialization.TagBin.decodeTyped(fast.toSlice(), ref decoded, #typeof(FastBorrowed)) into failure
@@ -784,7 +784,7 @@ func encodeBorrowed(value: *const FastBorrowed, fast: bool, failed: *bool)->Arra
     {
         var decoded = FastBorrowed{name: ""}
         Serialization.TagBin.setFastPathEnabled(fast == 1)
-        for 4
+        for _ in 4
         {
             var failure: Swag.Error
             discard catch Serialization.TagBin.decodeTyped(document.toSlice(), ref decoded, #typeof(FastBorrowed)) into failure

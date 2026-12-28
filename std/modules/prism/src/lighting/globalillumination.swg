@@ -64,6 +64,7 @@ struct GlobalIllumination
     geometryFrame:    u32            // Last batch, pending a sweep without another arrival.
     placementHash:    u64            // Rigid geometry, instance transforms and material coverage used by the fixed rays.
     placementFrame:   u32            // First frame that can supply a current placement for that geometry.
+    unboundedLightSamples: u32       // Lamp samples per non-fixed probe hit, zero for exhaustive lighting.
 }
 
 enum ProbeTraceVariant
@@ -122,7 +123,8 @@ impl IRenderPass for ProbePass
 
             // The second dispatch is that of the probes that trace their fixed rays only.
             var constants = Shading.ProbeTracePush{scene: probes.scene, volume: push.volume, rays: push.rays, data: push.data,
-                                                   cache: probes.cache.descriptor.index, hits: probes.defersLight ? probes.hitsEntry.index : 0}
+                                                   cache: probes.cache.descriptor.index, hits: probes.defersLight ? probes.hitsEntry.index : 0,
+                                                   unboundedSamples: probes.unboundedLightSamples}
             commands.setPushConstants(constants)
             commands.dispatchIndirect(probes.schedule, 0)
             constants.isFixed = 1
@@ -130,7 +132,8 @@ impl IRenderPass for ProbePass
             commands.dispatchIndirect(probes.schedule, ArgumentBytes)
 
         case .Light:
-            commands.setPushConstants(Shading.ProbeTracePush{scene: probes.scene, volume: push.volume, rays: push.rays, data: push.data, hits: probes.hitsEntry.index})
+            commands.setPushConstants(Shading.ProbeTracePush{scene: probes.scene, volume: push.volume, rays: push.rays, data: push.data,
+                                                           hits: probes.hitsEntry.index, unboundedSamples: probes.unboundedLightSamples})
             commands.dispatchIndirect(probes.hits, 0)
 
         case .Cache:
@@ -502,6 +505,7 @@ impl GlobalIllumination
     // Places the cascades using the scene bounds and eye, then counts the frame.
     mtd beginFrame(settings: GlobalIlluminationSettings, eye: Vector3, bounds: Bounds = {})
     {
+        .unboundedLightSamples = settings.unboundedLightSamples
         .volume.follow(eye, bounds)
         .volume.frame += 1
 

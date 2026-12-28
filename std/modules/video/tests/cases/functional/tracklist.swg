@@ -92,7 +92,7 @@ func withTempFile(name, extension: string, bytes: [..] const u8)->String
         Swag.require(track.isPlayable == (track.kind == .Sound))
     }
 
-    for 2
+    for _ in 2
     {
         let position = Slice.findSubslice(bytes.toSlice(), "A_OPUS")
         Swag.require(position != Swag.U64.Max)
@@ -251,7 +251,7 @@ func withTempFile(name, extension: string, bytes: [..] const u8)->String
     tag.addBigEndian(SoundSize + 11)
     var bytes: Array!{u8}
     bytes.add(film.toSlice()[until HeaderSize])
-    for SoundCount
+    for _ in SoundCount
     {
         bytes.add(tag.toSlice())
     }

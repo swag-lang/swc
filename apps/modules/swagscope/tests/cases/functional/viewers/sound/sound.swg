@@ -867,7 +867,7 @@ func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
 
     Swag.require(view.playbackRate == 1 and not Utf8.contains(view.details.toString(), "×"))
 
-    for 9
+    for _ in 9
     {
         view.sendEvent(ref faster)
     }

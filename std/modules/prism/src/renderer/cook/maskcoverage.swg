@@ -147,24 +147,153 @@ impl MaskCoverage
         }
     }
 
-    mtd const preserve(image: *Pixel.Image)
+    // Find the alpha band of this texel's descending rank and keep its filtered
+    // value as close as possible within that band.
+    private mtd const rankedAlpha(alpha: u8, rank: u64, coverage: [*] const u64)->u8
+    {
+        var first = 0_u64
+        var last = .targets.count
+        while first < last
+        {
+            let middle = (first + last) / 2
+            if rank < coverage[middle]
+            {
+                first = middle + 1
+            }
+            else
+            {
+                last = middle
+            }
+        }
+
+        let lower = first ? .targets[first - 1].cutoff : 0
+        let upper = first < .targets.count ? .targets[first].cutoff - 1 : 255
+        return cast(u8, Math.clamp(cast(u32, alpha), lower, upper))
+    }
+
+    // When equal filtered values straddle a coverage target, rank them in an
+    // ordered 8x8 pattern anchored to the image. Shift the pattern in each tile
+    // so the screen's sampling grid cannot lock onto a single repeating phase.
+    private mtd const distributeTies(image: *Pixel.Image, table: [*] u8, passing: [*] const u64, topDown: bool)->bool
+    {
+        var coverage: [255] u64
+        var nextRank: [256] u64
+        var tied = false
+        var code = 1_u32
+        var below, above: u8
+        for target, index in .targets
+        {
+            let wanted = Math.min(cast(u64, Math.round(target.fraction * cast(f64, passing[0]))), passing[1])
+            coverage[index] = wanted
+            while code < 256 and passing[code + 1] >= wanted
+            {
+                code += 1
+            }
+
+            if passing[code] != wanted
+            {
+                nextRank[code] = passing[code + 1] + 1
+                tied = true
+                if .targets.count == 1
+                {
+                    // Opposite classifications cross close to equal weight when
+                    // point samples from adjacent mips are interpolated.
+                    let alpha = cast(s32, table[code])
+                    let center = cast(s32, target.cutoff * 2 - 1)
+                    let distance = cast(u32, (Math.abs(alpha * 2 - center) + 1) / 2)
+                    let reach = Math.min(distance, Math.min(target.cutoff, 256 - target.cutoff))
+                    below = cast(u8, target.cutoff - reach)
+                    above = cast(u8, target.cutoff + reach - 1)
+                }
+            }
+        }
+
+        if not tied
+        {
+            return false
+        }
+
+        for code in 1 until 256_u32 where nextRank[code] == 0 and passing[code] != passing[code + 1]
+        {
+            table[code] = .rankedAlpha(table[code], passing[code + 1], coverage.buffer)
+        }
+
+        let width  = cast(u32, image.width)
+        let height = cast(u32, image.height)
+        let tilesWide = (width + 7) / 8
+        let tilesHigh = (height + 7) / 8
+        let pixels = image.pixels.toSlice()
+        for phase in 64_u32
+        {
+            var xPhase, yPhase: u32
+            for bit in 3_u32
+            {
+                let pair = (phase >> (2 * (2 - bit))) & 3
+                xPhase |= (((pair + 1) / 2) & 1) << bit
+                yPhase |= (pair & 1) << bit
+            }
+
+            for tileY in tilesHigh
+            {
+                for tileX in tilesWide
+                {
+                    let shift = Shading.mixBits(tileY * tilesWide + tileX)
+                    let x = tileX * 8 + ((xPhase + (shift & 7)) & 7)
+                    let y = tileY * 8 + ((yPhase + ((shift >> 3) & 7)) & 7)
+                    if x >= width or y >= height
+                    {
+                        continue
+                    }
+
+                    let row = cast(u64, topDown ? y : height - 1 - y) * width
+                    let at = (row + x) * 4 + 3
+                    let alpha = pixels[at]
+                    let rank  = nextRank[alpha]
+                    if not rank
+                    {
+                        pixels[at] = table[alpha]
+                        continue
+                    }
+
+                    pixels[at] = .targets.count == 1 ? (rank <= coverage[0] ? above : below) : .rankedAlpha(table[alpha], rank - 1, coverage.buffer)
+                    nextRank[alpha] = rank + 1
+                }
+            }
+        }
+
+        return true
+    }
+
+    mtd const preserve(image: *Pixel.Image, topDown = false)
     {
         let passing = passingCounts(image)
         var table: [256] u8
+        var remapped = true
         if .targets.count == 1
         {
             let target = .targets[0]
             let best = closestCutoff(passing.buffer, target)
-            if best == target.cutoff
+            remapped = best != target.cutoff
+            if remapped
             {
-                return
+                scaleAlpha(table.buffer, passing.buffer, best, target.cutoff)
             }
-
-            scaleAlpha(table.buffer, passing.buffer, best, target.cutoff)
+            else
+            {
+                for code in table.count
+                {
+                    table[code] = cast(u8, code)
+                }
+            }
         }
         else
         {
             .remapAlpha(table.buffer, passing.buffer)
+        }
+
+        if .distributeTies(image, table.buffer, passing.buffer, topDown) or not remapped
+        {
+            return
         }
 
         let pixels = image.pixels.toSlice()

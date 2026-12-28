@@ -35,7 +35,7 @@ func next(state: u64)->u64 => (state * #wrap 6364136223846793005) + #wrap 144269
 func sinPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.sin(argument64(state))))
@@ -49,7 +49,7 @@ func sinPrint(count: u64)->u64
 func cosPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.cos(argument64(state))))
@@ -63,7 +63,7 @@ func cosPrint(count: u64)->u64
 func tanPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.tan(argument64(state))))
@@ -77,7 +77,7 @@ func tanPrint(count: u64)->u64
 func sinhPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.sinh(argument64(state))))
@@ -91,7 +91,7 @@ func sinhPrint(count: u64)->u64
 func coshPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.cosh(argument64(state))))
@@ -105,7 +105,7 @@ func coshPrint(count: u64)->u64
 func tanhPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.tanh(argument64(state))))
@@ -119,7 +119,7 @@ func tanhPrint(count: u64)->u64
 func asinPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.asin(argument64(state))))
@@ -133,7 +133,7 @@ func asinPrint(count: u64)->u64
 func acosPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.acos(argument64(state))))
@@ -147,7 +147,7 @@ func acosPrint(count: u64)->u64
 func atanPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.atan(argument64(state))))
@@ -161,7 +161,7 @@ func atanPrint(count: u64)->u64
 func logPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.log(argument64(state))))
@@ -175,7 +175,7 @@ func logPrint(count: u64)->u64
 func log2Print(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.log2(argument64(state))))
@@ -189,7 +189,7 @@ func log2Print(count: u64)->u64
 func log10Print(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.log10(argument64(state))))
@@ -203,7 +203,7 @@ func log10Print(count: u64)->u64
 func expPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.exp(argument64(state))))
@@ -217,7 +217,7 @@ func expPrint(count: u64)->u64
 func exp2Print(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.exp2(argument64(state))))
@@ -231,7 +231,7 @@ func exp2Print(count: u64)->u64
 func powPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.pow(argument64(state), argument64(state * #wrap 31))))
@@ -245,7 +245,7 @@ func powPrint(count: u64)->u64
 func atan2Print(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.atan2(argument64(state), argument64(state * #wrap 31))))
@@ -259,7 +259,7 @@ func atan2Print(count: u64)->u64
 func asinhPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.asinh(argument64(state))))
@@ -273,7 +273,7 @@ func asinhPrint(count: u64)->u64
 func acoshPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.acosh(argument64(state))))
@@ -287,7 +287,7 @@ func acoshPrint(count: u64)->u64
 func atanhPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.atanh(argument64(state))))
@@ -301,7 +301,7 @@ func atanhPrint(count: u64)->u64
 func expm1Print(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.expm1(argument64(state))))
@@ -315,7 +315,7 @@ func expm1Print(count: u64)->u64
 func log1pPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.log1p(argument64(state))))
@@ -329,7 +329,7 @@ func log1pPrint(count: u64)->u64
 func cbrtPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.cbrt(argument64(state))))
@@ -343,7 +343,7 @@ func cbrtPrint(count: u64)->u64
 func hypotPrint(count: u64)->u64
 {
     var hash, state = 1_u64
-    for count
+    for _ in count
     {
         state = next(state)
         hash  = mix(hash, cast #bit (u64, Swag.hypot(argument64(state), argument64(state * #wrap 31))))

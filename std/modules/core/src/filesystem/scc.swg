@@ -1411,7 +1411,7 @@ impl Writer
         // u64-varint widths. In the slowest cascade one value crosses per pass,
         // followed by a final stable pass.
         let maxIterations = (.chunks.count + 1) * 9 + 1
-        for maxIterations
+        for _ in maxIterations
         {
             let encoded = try tagBinEncodeHeader(ref .header)
             if encoded.count > .limits.maxHeaderSize

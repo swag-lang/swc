@@ -1,6 +1,6 @@
-# Prism scene import
+# Prism scene import and asset cooking
 
-Coverage work for Autodesk Maya ASCII and Binary, Blender, and ZBrush GoZ. Use FBX, glTF and USD
+Import fidelity, project dependencies, incremental builds and delivery. Use FBX, glTF and USD
 fixtures as controls for equivalent Prism scene data. Use saved native files and measurements from
 the authoring application for rules specific to each format. GoZ transfers an individual sculpt
 mesh. Multi-subtool ZBrush documents require a separate format decision.
@@ -19,6 +19,8 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   need attributed reasons. [Unreal reporting work](app.scope.model.md#appscopemodel017--report-visible-omissions-and-their-causes-in-unreal-previews)
 - Next: mark each of those supported fallbacks or rejected features at the point that detects it,
   distinguish visible omissions from irrelevant editor metadata, and keep the remaining scene.
+  Expose severity, source location, replacement and visible effect through a shared host report.
+  Compare permissive preview and strict build policies on missing rigs and materials.
 - Done when: fixtures exercise one unsupported feature and one missing dependency per codec.
   Each retained scene has an actionable report identifying the source object or resource.
 - Related: app.scope.model.003, app.scope.model.017, std.prism.193, std.prism.194
@@ -32,6 +34,8 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   The whole-file streaming decoder calls `Pixel.Image.decode` with its defaults.
 - Next: carry the effective pixel and decoded byte limits into image requests and cache admission.
   Check the resulting texel footprint, including transcodes and conversions such as GoZ relief.
+  Replay whole files, embedded ranges, warm packs and block transcodes with identical limits.
+  Check combined decoded and temporary bytes across concurrent images.
 - Done when: the same texture under an undersized budget produces the same safe fallback on
   eager loading, deferred loading and a warm cache. An admitted image renders in all three paths.
 
@@ -45,6 +49,9 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Next: measure parsing, tessellation, partitioning and depth/texture preparation separately.
   Extend budget and cancellation checks to expensive loops that precede output checks.
   Evaluate deferred buffers or an incremental cook where the source provides stable ranges.
+  Include parser, archive expansion, geometry snapshots, simplification and pack writes in the
+  process peak. Measure cancellation latency within one mesh containing thousands of primitives
+  and time until reservations return without another frame.
 - Done when: a reproducible density series measures time and peak RSS for raw and compressed
   inputs, shared placements and image sidecars. Over-budget imports and cancellations leave
   no partial scene. Repeat the dense-scene checks in Scope on a supported renderer.
@@ -59,6 +66,9 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Next: record source provenance, versions, use rights, reference counts and sampled transforms.
   Select Maya FOR4 and FOR8 scenes with different topology and attribute layouts, Blender files
   with old and current SDNA schemas and compression, and GoZ transfers from multiple exporter versions.
+  Add paired Khronos glTF, composed OpenUSD and evaluated FBX controls for axes, pivots, UVs,
+  instances, skin weights and animated morphs. Cover OBJ, COLLADA, 3DS, STL, PLY and 3MF units,
+  colors and dependencies with small fixtures.
 - Done when: small focused cases exercise each supported representation and limit. Larger
   production and generated scenes can be reproduced or loaded from a local corpus, with
   triangle, attribute, material, pose and resource-cost checks. Keep large files outside Git.
@@ -368,7 +378,190 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Next: compare identical decoded and deferred masked meshes and material variants. Verify
   texture alpha, shading and shadows before using a common admission rule. Cancel and reopen
   large native scenes during the successive stages in Scope.
+  Exercise 1,535, 1,536 and 1,537 triangles through immediate, deferred and recooked paths.
+  Compare picking IDs, page choice, coverage per sample and shadows after a variant switch.
 - Done when: eligible inputs preserve matching surfaces and use cluster packs whether decoded
   or deferred. Reloads reclaim the abandoned cook workspace and fall back or restore the
   correct cached levels under a bounded GPU and CPU budget.
 - Related: std.prism.import.003, std.prism.geometry.001, std.prism.geometry.051, app.scope.model.003
+
+## Import scale, project dependencies and asset delivery
+
+### std.prism.import.030 — Scale deferred glTF preparation with referenced attributes
+
+- Tags: #optim #test #memory #3d #streaming
+- Next: Generate GLB and external glTF grids of 1k, 10k and 50k separate triangles with distinct
+  position, normal, UV and index views. Force deferMeshBuffers. Compare local pairs or
+  generation-stamped scratch against document-wide remaps in deferPrimitive.
+- Evidence: Two fresh u32 tables per eligible primitive initialize 4P(A+V) bytes cumulatively.
+  At 50k primitives and four accessors and views each, that models 74.5 GiB of initialization,
+  independent of peak RSS.
+- Done when: Report initialized slots, allocations, RSS and time against merged and instanced
+  controls. Scale with references touched. Preserve recipe identity and output for shared views,
+  meshopt, Draco, fallback and cancellation.
+- Related: std.prism.import.003, std.prism.006
+
+### std.prism.import.031 — Decide GLB range loading before reading the entire root
+
+- Tags: #optim #test #memory #3d #streaming
+- Next: Compare Scene.load with only deferExternalAboveBytes against explicit deferral on a
+  small JSON chunk with a large referenced BIN chunk. Test just below, at and above threshold
+  with maxInputBytes between JSON and file size.
+- Evidence: The range branch checks explicit flags before File.readAllBytes. Scope separately
+  checks the root size before calling Prism.
+- Done when: The threshold alone selects partial reads when eligible. Track actual bytes and
+  verify identical diagnostics, bounds and final content for path, memory and mixed external
+  dependencies. Charge all required eager data.
+- Related: std.prism.import.030, std.assets.016
+
+### std.prism.import.032 — Expose triangulation fallbacks that can change a surface
+
+- Tags: #test #conformance #robustness #3d
+- Next: Drive polygon.clipEars past MaxEarTests with concave faces. Include collinear, repeated,
+  reversed and self-intersecting contours. Record which source face reached addFan.
+- Evidence: A fan used after an impasse can fill the exterior of a concave polygon.
+- Done when: Compare signed area, winding, per-corner seams and coverage against a trusted
+  tessellation for simple polygons. Diagnose ambiguous geometry and allow strict cooks to reject
+  lossy recovery.
+- Related: std.prism.import.001, std.prism.import.004
+
+### std.prism.import.033 — Preserve game references when reimporting a scene
+
+- Tags: #feature #test #api #3d
+- Next: Persist a mapping from logical asset and source subobject to stable host identity.
+  Prefer authored IDs. Exercise duplicate and empty names, reordered nodes, rename, mesh splits,
+  deletion and changed material slots.
+- Evidence: Node.sourceIndex follows the imported document and Node.name can be empty.
+- Done when: Unaffected placements, animation bindings and game overrides survive reimport and
+  restart. Report ambiguous matches and removals explicitly. Never attach an old override to a
+  different object by index.
+- Related: std.prism.import.001, std.prism.import.034
+
+### std.prism.import.034 — Resolve source dependencies through the game host
+
+- Tags: #feature #test #api #3d #streaming
+- Next: Define relative resolution, logical origin, revision, size, range reads and cancellation
+  for a mounted project. Start with a glTF document in memory, external buffers and textures,
+  then MTL, USD layers and GoZ maps.
+- Evidence: Scene.decode takes a base directory for sidecars. Deferred requests can outlive
+  initial parsing.
+- Done when: Disk, archive and memory mounts yield equivalent scenes. Identical relative names
+  in two roots stay distinct. Track missing optional resources so adding one invalidates
+  affected results. Reject obsolete reads after remount.
+- Related: std.prism.import.033, std.prism.import.037
+
+### std.prism.import.035 — Include decoder compatibility in derived geometry keys
+
+- Tags: #test #robustness #3d #streaming
+- Next: Register Draco decoder A and then B for the same byte ranges. Give them different
+  observable output under identical layouts. Exercise replacement between import and delayed
+  decode and across cache restarts.
+- Evidence: The glTF recipe identity records Draco presence. A registered decoder can replace
+  the built-in implementation.
+- Done when: Name the implementation and compatibility version in cook diagnostics. Incompatible
+  outputs never share a hit. Unversioned extensions use an explicit safe policy. Verify local
+  and shared tiers against a clean decode.
+- Related: std.prism.import.034, std.assets.001
+
+### std.prism.import.036 — Scale reverse dependency queries for shared project assets
+
+- Tags: #optim #test #memory #3d #streaming
+- Next: Benchmark ReverseIndex.build and affectedBy separately for stars, diamonds and deep
+  chains at 1k, 10k and 100k readers. Compare indexed membership and an iterative worklist with
+  addUnique and recursive collect.
+- Evidence: For 10k distinct readers of one file the linear duplicate checks can each incur
+  49,995,000 name comparisons per phase.
+- Done when: Report build, update, query and memory costs. Return each affected asset once in
+  stable order without quadratic scans or stack growth on deep chains. Verify edge removal and
+  renamed inputs.
+- Related: std.prism.import.037, std.assets.001
+
+### std.prism.import.037 — Reconstruct the exact dependency closure of an imported zone
+
+- Tags: #feature #test #3d #streaming
+- Next: Trace one edit through model, external maps, skeleton, clips, material variants, shader
+  stages, proxies and HLOD. Reconcile declared and discovered graph edges with renderer-specific
+  mesh and texture cooks.
+- Evidence: Cook.Graph records discovered dependencies but the renderer also produces assets
+  through separate paths.
+- Done when: For each edit compare incremental output with an independent clean build. Explain
+  every invalidation. Test a new optional file, removed dependency, cycle and two equal-content
+  assets with distinct provenance. Preserve both readers after deduplication.
+- Related: std.prism.import.034, std.prism.import.036, std.prism.shaders.094
+
+### std.prism.import.038 — Keep source revisions consistent through publication
+
+- Tags: #test #robustness #concurrency #3d #streaming
+- Next: Pause after SourceIndex lookup and before CookContext.read. Replace one sidecar, change
+  a range during decode and repeat with equal sizes and preserved modification times. Use
+  verifySources and a clean build as controls.
+- Evidence: Source metadata lookup, digest calculation and consumption occur at different
+  points.
+- Done when: A published key always corresponds to the consumed revision. Retry or abandon stale
+  work without exposing partial results. Confirm recovery after restart and concurrent edits on
+  another worker.
+- Related: std.prism.import.034, std.prism.import.037, std.prism.streaming.061
+
+### std.prism.import.039 — Reproduce cooked outputs across build workers
+
+- Tags: #test #validate #build #3d #streaming
+- Next: Vary buildIdentity, cooker version, simplifier, target format and decoder independently
+  on Linux and Windows. Audit raw structure bytes for padding, byte order and floating point
+  differences. Compare 1, 2, 4 and 8 workers.
+- Evidence: Mesh and texture recipes include the SWC build. Several mesh parameters use the
+  bytes of native records.
+- Done when: Report the changed key component and byte differences per product. Require
+  identical artifacts within a declared compatibility class or isolate incompatible outputs.
+  Measure unnecessary rebuilds and verify two publishers converge after a worker stops.
+- Related: std.prism.import.035, std.prism.import.038, std.assets.015
+
+### std.prism.import.040 — Bound pack construction and measure incremental patch cost
+
+- Tags: #optim #test #memory #archive #3d #streaming
+- Next: Compare Graph pack.finish with sequential publication for large outputs. Record peak
+  RSS, temporary disk, index, aligned padding and payload for local, compacted, shared and
+  shipped packs.
+- Evidence: Chunks start at 4 KiB boundaries. A 1 KiB stored chunk uses a quarter of its stride
+  before the next aligned chunk.
+- Done when: Preserve descriptors and independent reads across cancellation and restart. Measure
+  regrouping by zone against random reads and teleport latency. Publish changed, transferred and
+  installed bytes after editing one material and one cell.
+- Related: std.prism.import.039, std.assets.006
+
+### std.prism.import.041 — Install and play a zone without authoring inputs
+
+- Tags: #feature #test #build #3d #streaming
+- Next: Build a per-target zone manifest of mandatory assets, approved fallbacks, ranges and
+  versions. Install only that output, disconnect the share, remove access to sources and
+  writable caches and disable on-demand cooking.
+- Evidence: Standalone HLOD exports exist. The deferred catalog workflow also allows reads from
+  the original files.
+- Done when: Traverse, teleport, animate and switch material variants without missing
+  dependencies, source reads or unexpected cooks. Verify textures, meshes, proxies and shaders
+  after eviction, interrupted patch and rollback. Diagnose one intentionally missing required
+  asset.
+- Related: std.prism.import.037, std.prism.import.040, std.prism.shaders.097
+
+### std.prism.import.042 — Publish reimported resources as a coherent game revision
+
+- Tags: #feature #test #concurrency #gpu #api #3d #streaming
+- Next: Replace a mesh, skeleton and material together while two views draw and a cell streams.
+  Cancel during decode, cache publication and upload. Save again while old work is pending.
+- Evidence: Independent asynchronous completions can belong to different project revisions.
+- Done when: Expose metadata, proxy, faithful image and final residency milestones. Reject stale
+  completions and preserve the previous compatible set on failure. Release CPU and GPU leases
+  after their final uses even if no new frame arrives.
+- Related: std.prism.import.033, std.prism.import.041, std.prism.frame.002, std.prism.gpu.016
+
+### std.prism.import.043 — Compare target cooks at equivalent visual quality
+
+- Tags: #optim #validate #rendering #image #3d #streaming
+- Next: Compare matched meshoptimizer and Prism outputs on identical seams and error limits.
+  Compare BC, RGBA and KTX2 transcodes for one image reused as color, data, normal and mask at
+  multiple cutoffs. Include mirrored UVs and MikkTSpace seams.
+- Evidence: Transfer function, texture usage and compression profile change the correct derived
+  data for the same input bytes.
+- Done when: Report vertex reuse, overdraw, projected error, normal angle, alpha coverage per
+  mip and motion flicker alongside build time, bytes, upload, transient memory and GPU duration.
+  Select per-target defaults only at equal quality.
+- Related: std.prism.import.029, std.prism.geometry.117, std.prism.streaming.018

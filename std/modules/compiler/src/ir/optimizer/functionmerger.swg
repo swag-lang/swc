@@ -34,7 +34,7 @@ internal func mergeFunctions(module: *IrModule, names: *ModuleNames, comparesPla
     var search = FunctionMerger{module: module, comparesPlaces: comparesPlaces}
     search.read(names)
     var count = 0_u32
-    for MaxRounds
+    for _ in MaxRounds
     {
         let merged = search.merge()
         if merged == 0

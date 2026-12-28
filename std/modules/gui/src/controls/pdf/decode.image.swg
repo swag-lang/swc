@@ -810,7 +810,7 @@ private func remapDeviceSamples8!{Channels: u64}(target: [..] u8, source: [..] c
         let blue   = buildSampleDecodeTable!{256}(low[2], high[2])
         var input  = source.buffer
         var output = target.buffer
-        for source.count / 3
+        for _ in source.count / 3
         {
             output[0] = red[input[0]]
             output[1] = green[input[1]]
@@ -838,7 +838,7 @@ private func remapRgb16(target: [*] u8, source: [*] const u8, count: u64, low, h
     let blue   = buildSampleDecodeTable!{65536}(low[2], high[2])
     var input  = cast([*] const u16, source)
     var output = target
-    for count
+    for _ in count
     {
         output[0] = red[Math.bigEndianToNative(input[0])]
         output[1] = green[Math.bigEndianToNative(input[1])]
@@ -1266,7 +1266,7 @@ private func expandLab8(destination: [*] u8, source: [*] const u8, count: u64, l
     let b     = labSampleLevels(low[2], high[2])
     var src   = source
     var dst   = destination
-    for count
+    for _ in count
     {
         labToRgb(light[src[0]], a[src[1]], b[src[2]], Swag.makeSlice(dst, 3))
         src += 3
@@ -2688,7 +2688,7 @@ private func applyJpegDecode(parser: *PdfParser, decodeId: u32, raw: [..] const 
 
     // The JPEG decoder stores three-component pixels in BGR order.
     var pixel = pixels
-    for image.byteCount / 3
+    for _ in image.byteCount / 3
     {
         pixel[0] = maps[2][pixel[0]]
         pixel[1] = maps[1][pixel[1]]
@@ -3219,7 +3219,7 @@ private const MatteDivision = #run buildMatteDivisionTable()
 private func removeMattePixels!{Black: bool, WhiteTransparent: bool}(image: *Image, colors: [3] u8)
 {
     var pixel = image.pixels.storage()
-    for cast(u64, image.width) * cast(u64, image.height)
+    for _ in cast(u64, image.width) * cast(u64, image.height)
     {
         #static if WhiteTransparent
         {
@@ -3446,7 +3446,7 @@ private func planeToImage(plane: *const SamplePlane, fill: maybe *const Color)->
         var out       = pixels + (height - y - 1) * cast(u64, result.rowStride)
         var component = source + y * width * 3
         var coverage  = plane.alphaRow(y)
-        for width
+        for _ in width
         {
             out[0]    = component[0]
             out[1]    = component[1]
@@ -3603,7 +3603,7 @@ private func resolveJpegDeviceName(parser: *PdfParser, name: string, resourcesId
     }
 
     var current = name
-    for 8
+    for _ in 8
     {
         switch current
         {
@@ -4775,7 +4775,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                 continue
             }
 
-            for cast(u64, decoded.width)
+            for _ in cast(u64, decoded.width)
             {
                 out[0] = sample[swapRedBlue ? 2 : 0]
                 out[1] = sample[1]

@@ -54,7 +54,7 @@ func semaTest002()
 func semaTest003()
 {
     var value = 0
-    for 1
+    for _ in 1
     {
         macroInject(#code {
             defer value += 1

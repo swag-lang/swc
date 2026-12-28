@@ -234,7 +234,7 @@ func hadamardDeep4x4(block: [*] s32)
     var r1 = Simd.load(block + 4)
     var r2 = Simd.load(block + 8)
     var r3 = Simd.load(block + 12)
-    for 2
+    for _ in 2
     {
         let e0 = r0 + r2
         let e1 = r0 - r2

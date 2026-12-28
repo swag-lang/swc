@@ -44,7 +44,7 @@ func desktopChooserPeer() fail
     discard try chooserControl("Complete")
 
     // Pending requests must survive the return from openFileWith.
-    for 8
+    for _ in 8
     {
         let repeatedRequest = Env.openFileWith(document)
         Swag.require(repeatedRequest)

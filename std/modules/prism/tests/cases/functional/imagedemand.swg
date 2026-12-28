@@ -31,7 +31,7 @@ using Core
     func measure(renderer: *Renderer, streaming: *ImageStreaming, primitive: u32, draws: u32 = 1)->ImageDemand
     {
         streaming.resetDemand()
-        for draws
+        for _ in draws
         {
             renderer.addImageDemand(streaming, primitive, scale: 8, coverage: 0.25)
         }

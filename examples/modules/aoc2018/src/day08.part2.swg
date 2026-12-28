@@ -46,7 +46,7 @@ func day8B()
         }
 
         var children: Array!{u32}
-        for nc
+        for _ in nc
         {
             var sum: u32
             {nStart: start, sum} = read(n, start)

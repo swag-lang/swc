@@ -120,7 +120,7 @@ func assertDeblockVerticalCase(seed: u64, indexA: s32, strengths: *const H264.Ed
     for segment in 4_u64
     {
         let bs = strengths.bs[segment]
-        for 4
+        for _ in 4
         {
             if bs != 0
             {
@@ -139,7 +139,7 @@ func assertDeblockVerticalCase(seed: u64, indexA: s32, strengths: *const H264.Ed
     for segment in 4_u64
     {
         let bs = strengths.bs[segment]
-        for 2
+        for _ in 2
         {
             if bs != 0
             {

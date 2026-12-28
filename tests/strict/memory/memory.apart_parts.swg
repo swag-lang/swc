@@ -85,7 +85,7 @@ func laterList(tree: *Tree)->u32
     where ends tree.left
 {
     var leaf = ref tree.right[0]
-    for 2
+    for _ in 2
     {
         leaf = ref tree.left[0]
     }

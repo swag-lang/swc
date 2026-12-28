@@ -132,14 +132,14 @@ func addDc8x8Quad(destination: [*] u8, stride: u64, dc0, dc1, dc2, dc3: s32)
     let top    = cast #bit(Simd.S16x8, Simd.interleaveLow(cast #bit(Simd.U64x2, dcLanes(dc0)), cast #bit(Simd.U64x2, dcLanes(dc1))))
     let bottom = cast #bit(Simd.S16x8, Simd.interleaveLow(cast #bit(Simd.U64x2, dcLanes(dc2)), cast #bit(Simd.U64x2, dcLanes(dc3))))
     var row    = destination
-    for 4
+    for _ in 4
     {
         let sum = cast #bit(Simd.S16x8, Simd.widenLow(Simd.load(row))) + top
         Simd.storeLow8(row, Simd.packUnsigned(sum, sum))
         row += stride
     }
 
-    for 4
+    for _ in 4
     {
         let sum = cast #bit(Simd.S16x8, Simd.widenLow(Simd.load(row))) + bottom
         Simd.storeLow8(row, Simd.packUnsigned(sum, sum))

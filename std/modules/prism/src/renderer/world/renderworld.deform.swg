@@ -170,7 +170,7 @@ internal impl RenderWorld
         }
 
         var element = .deformFirst[slot]
-        for jointCount
+        for _ in jointCount
         {
             .deformation[element]     = {1, 0, 0, 0}
             .deformation[element + 1] = {0, 1, 0, 0}

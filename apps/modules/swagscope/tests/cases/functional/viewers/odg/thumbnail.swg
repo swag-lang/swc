@@ -100,7 +100,7 @@ using Core, Gui, Viewers
 {
     var pages: StrConv.StringBuilder
     pages.appendString("""<draw:page><draw:rect><text:p>First label</text:p></draw:rect></draw:page><draw:page>""")
-    for 2049
+    for _ in 2049
     {
         pages.appendString("""<draw:rect svg:width="1cm" svg:height="1cm"/>""")
     }

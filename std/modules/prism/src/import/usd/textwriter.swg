@@ -158,7 +158,7 @@ private impl TextWriter
     // Starts a line at nesting `depth`.
     mtd indent(depth: u32)
     {
-        for depth
+        for _ in depth
         {
             .put("    ")
         }

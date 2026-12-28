@@ -460,7 +460,7 @@ func shadeEmissive!{Mode: TraceMode}(push: EmissivePush)
         let kept      = Reservoir.unpack(bufferAt!{U32x4}(push.tables.z)[index])
         var reservoir = Reservoir{light: TraceNone}
         discard reservoir.add(kept.light, kept.weights, kept.target * kept.share * kept.count, kept.count, kept.target, ref random)
-        for Neighbors
+        for _ in Neighbors
         {
             let angle  = random.next() * 2 * Pi
             let radius = 2 + random.next() * 14

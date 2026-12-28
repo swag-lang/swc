@@ -227,7 +227,7 @@ func bfs(g: *Grid)->s32
     queue[1] = 0
     tail     = 2
 
-    for MaxQ
+    for _ in MaxQ
     {
         if head >= tail
         {
@@ -275,7 +275,7 @@ func findBlockingByte(g: *Grid, bl: *ByteList)->u32
     var lo: u32 = 0
     var hi      = bl.count
 
-    for bl.count
+    for _ in bl.count
     {
         if lo >= hi
         {

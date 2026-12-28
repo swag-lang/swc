@@ -66,7 +66,7 @@ func day8A()
 
         case expect re.match(#raw "rotate column x=(\d+) by (\d+)", deref l):
             let x = expect StrConv.toS32(re[1])
-            for expect StrConv.toS32(re[2])
+            for _ in expect StrConv.toS32(re[2])
             {
                 for i in H
                 {
@@ -78,7 +78,7 @@ func day8A()
 
         case expect re.match(#raw "rotate row y=(\d+) by (\d+)", deref l):
             let y = expect StrConv.toS32(re[1])
-            for expect StrConv.toS32(re[2])
+            for _ in expect StrConv.toS32(re[2])
             {
                 for i in W
                 {

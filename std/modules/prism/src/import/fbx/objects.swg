@@ -311,7 +311,7 @@ impl ObjectGraph
     mtd const findProperty(properties: u32, name: string, compare = Utf8.ComparisonType.Latin1)->u32
     {
         var element = .document.firstProperty(properties)
-        for MaxPropertiesScanned
+        for _ in MaxPropertiesScanned
         {
             if element == Missing or Utf8.compare(.document.text(element), name, compare) == 0
             {

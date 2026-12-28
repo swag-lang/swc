@@ -14,7 +14,7 @@ func compute()->f64
     var values: [3] f64
     initialize(values)
     var result: f64 = 0
-    for 2
+    for _ in 2
     {
         let first  = values[0] - values[1]
         let second = values[0] - values[2]

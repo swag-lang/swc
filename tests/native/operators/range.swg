@@ -3,7 +3,7 @@
 #test
 {
     var countSingle = 0
-    for 4 to 4 { countSingle += 1 }
+    for _ in 4 to 4 { countSingle += 1 }
     Swag.require(countSingle == 1)
 }
 

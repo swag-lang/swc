@@ -199,7 +199,7 @@ internal func hasAnymapHeader(bytes: [..] const u8)->bool
     }
 
     let fieldCount = kind == '1' or kind == '4' ? 2 : 3
-    for fieldCount
+    for _ in fieldCount
     {
         let value = input.readWord()
         if not value.count or input.offset == bytes.count

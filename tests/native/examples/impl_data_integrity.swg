@@ -164,7 +164,7 @@ impl Adler32
 
             while i + NMax <= count
             {
-                for n
+                for _ in n
                 {
                     for j in 16_u64
                     {

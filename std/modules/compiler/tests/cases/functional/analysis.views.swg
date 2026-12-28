@@ -712,7 +712,7 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
         #main
         {
           clear(null)
-          for 3 { let p = take()
+          for _ in 3 { let p = take()
               deref p = 1
               give(p) }
           var p = take()
@@ -740,7 +740,7 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
         """, [])
     expectReleases("""
         #main { var p = take()
-            for 3 { let t = p
+            for _ in 3 { let t = p
             p = t }
             give(p) }
         """, [])

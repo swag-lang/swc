@@ -107,7 +107,7 @@ func clearDynamicArray(arrayPointer: maybe *void, elementType: maybe typeinfo)
     if hasDrop(elementType)
     {
         var scan = arrayView.buffer
-        for arrayView.count
+        for _ in arrayView.count
         {
             Memory.dropType(scan, elementType)
             scan += elementType.sizeof

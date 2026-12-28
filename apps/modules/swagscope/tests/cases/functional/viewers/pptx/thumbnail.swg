@@ -69,7 +69,7 @@ func presentationPart(name, source: string)->StoredZipFile => {name, cast([..] c
         <draw:page draw:name="Later">
 
         """
-    for 2049
+    for _ in 2049
     {
         content += """<draw:rect svg:width="1cm" svg:height="1cm"/>"""
     }

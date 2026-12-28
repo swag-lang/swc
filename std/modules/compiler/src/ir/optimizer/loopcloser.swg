@@ -266,7 +266,7 @@ private impl LoopCloser
         const MaxBlocks = 8
 
         var at = entry
-        for MaxBlocks
+        for _ in MaxBlocks
         {
             let block = function.blocks[at]
             for i in block.first until block.first + block.count

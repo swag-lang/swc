@@ -170,7 +170,7 @@ impl Texture
             let width  = Math.max(desc.width >> level, 1)
             let height = Math.max(desc.height >> level, 1)
             let depth  = Math.max(desc.depth >> level, 1)
-            for result.layers
+            for _ in result.layers
             {
                 var slot: ImageSlot = {offset: dataBytes, decodedOffset: decodedCount, width: width, height: height, depth: depth}
                 result.slots.add(slot)

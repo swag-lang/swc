@@ -1028,7 +1028,7 @@ public impl Poly1305
         // advances the running accumulator by r^TileBlocks, then adds the tile.
         let key: [..] const u64 = .r
         var advance = .r
-        for TileBlockBits
+        for _ in TileBlockBits
         {
             advance = poly1305MultiplyReduced(advance, advance)
         }

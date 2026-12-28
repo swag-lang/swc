@@ -96,7 +96,7 @@ using Core
     pack.open(index, "last", ref files, localCook: false, directLocalRead: false)
     header.pack     = pack
     mesh.proxyBound = 0
-    for 3
+    for _ in 3
     {
         header.levels.add({part: index.part(index.find(MeshCook.Resource), 0), indexCount: 3, bytes: 4})
     }

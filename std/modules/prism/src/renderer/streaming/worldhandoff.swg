@@ -444,7 +444,7 @@ impl WorldHandoff
 
         // The producer can refill each slot we free. Bound this call by the number of slots
         // it can have ready at once, with one slot reserved for writing.
-        for .states.count - 1
+        for _ in .states.count - 1
         {
             var next = 3_u32
             for index in 3_u32 where Swag.atomicLoad(ref .states[index]) == PacketReady

@@ -226,7 +226,7 @@ func supplyText(view: *HtmlView, url: string, text: string)
     var host: Testing.HeadlessHost
     var log:  RequestLog
     var source = String.from("<body style='margin: 0'><link rel=stylesheet href=style.css><div id=box></div>")
-    for 20_000
+    for _ in 20_000
     {
         source += "<p>filler text</p>"
     }

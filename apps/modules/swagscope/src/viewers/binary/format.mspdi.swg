@@ -147,7 +147,7 @@ private func reportProjectTasks(document: *const XmlTree.Document, report: *Repo
         reportProjectTask(document, report, child, ref openLevels, shown)
     }
 
-    for openLevels
+    for _ in openLevels
     {
         report.endGroup()
     }

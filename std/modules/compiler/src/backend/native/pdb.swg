@@ -500,7 +500,7 @@ private impl PdbWriter
         let bytes = .part(.Publics)
         bytes.addLittleEndian(cast(u32, hashes.count))
         bytes.addLittleEndian(cast(u32, .publics.count * 4))
-        for 5
+        for _ in 5
         {
             bytes.addLittleEndian(0_u32)
         }
@@ -644,7 +644,7 @@ private impl PdbWriter
 
         func place(blocks: *Array!{u32}, size: u64, block: *u64)
         {
-            for blocksOf(size)
+            for _ in blocksOf(size)
             {
                 blocks.add(cast(u32, next(block)))
             }
@@ -731,7 +731,7 @@ func checkOf(bytes: [..] const u8)->u32
     for byte in bytes
     {
         result ^= byte
-        for 8
+        for _ in 8
         {
             result = (result >> 1) ^ (result & 1 ? 0xEDB8_8320_u32 : 0)
         }

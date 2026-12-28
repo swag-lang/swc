@@ -95,7 +95,7 @@ private func viewSample(host: *Testing.HeadlessHost, view: *PdfView, x, y: f32)-
                     cast([..] const u8, "0 0 1 rg 0 0 2600 4 re f"))
     addObject(ref extra, 6, "<< /Type /ExtGState /ca .75 >>")
     var content: String = "/Long Do q /Partial gs\n"
-    for 257
+    for _ in 257
     {
         content += "/Long Do\n"
     }

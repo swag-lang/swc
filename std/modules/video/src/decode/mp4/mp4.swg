@@ -233,7 +233,7 @@ private func readDescriptor(source: *ByteSource, parentEnd: u64)->Descriptor fai
     let tag  = try source.readByte()
     var size = 0_u64
     var complete: bool
-    for 4
+    for _ in 4
     {
         if source.position() >= parentEnd
         {
@@ -1015,7 +1015,7 @@ impl Track
         var index  = 0_u64
         for entry in .times
         {
-            for entry.sampleCount
+            for _ in entry.sampleCount
             {
                 if index >= times.count
                 {

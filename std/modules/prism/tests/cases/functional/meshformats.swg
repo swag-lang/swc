@@ -121,7 +121,7 @@ private func putFacet(bytes: *Array!{u8}, a, b, c: Vector3, normal: Vector3)
             write32(ref bytes, cast #bit(u32, value), big)
         }
 
-        for 8
+        for _ in 8
         {
             bytes.add(0)
         }

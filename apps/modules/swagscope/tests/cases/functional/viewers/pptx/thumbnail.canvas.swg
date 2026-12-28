@@ -26,7 +26,7 @@ func storePreviewCanvas(content: string, inheritBackground = false, hiddenSlides
 
         """
     var order: String = "<p:presentation><p:sldIdLst>"
-    for hiddenSlides
+    for _ in hiddenSlides
     {
         order += """<p:sldId r:id="draft"/>"""
     }

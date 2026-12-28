@@ -133,7 +133,7 @@ func runLogCommand(window: *ViewerWindow, title, id: string)
     let sample  = sampleLog()
     let fatalAt = sample.indexOf(FatalLine)
     var filler: String
-    for 1600
+    for _ in 1600
     {
         filler += "2015-10-18 18:01:46,123 INFO ordinary record between two seek targets\r\n"
     }

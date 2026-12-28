@@ -63,7 +63,7 @@ using Core, Core.Math
     view.wake.init()
     view.settings.autoExposure = {enabled: true, compensation: 0.5, colorGain: {2, 1, 1}}
     view.sceneMetering = {enabled: true, minEv100: 2, maxEv100: 9, compensation: -1, colorGain: {0.5, 1, 2}}
-    for 2
+    for _ in 2
     {
         let serial = view.request({}, 16, 16, {})
         let auto = view.wanted.settings.autoExposure

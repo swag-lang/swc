@@ -34,7 +34,7 @@ func prepareImage(device: *VulkanDevice)->struct {ready, budget, native: bool}
     }
 
     var result: #returntype
-    for 2
+    for _ in 2
     {
         job.work.wait()
         catch { result.ready = try device.advanceStreamedImage(job) } as error

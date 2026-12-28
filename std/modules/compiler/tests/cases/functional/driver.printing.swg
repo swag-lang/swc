@@ -43,7 +43,7 @@ using Core
     work.add("compiler", "1")
     work.options.cacheDirectory = Path.combine(work.directory, "cache")
     work.options.compiler       = Path.combine(work.directory, "compiler")
-    for 2
+    for _ in 2
     {
         work.require("a.swgs", "f\n1\nexit 0\n")
     }

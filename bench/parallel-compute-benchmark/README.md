@@ -78,3 +78,30 @@ Run the separate permanent correctness fixtures with `SWAG_TEST_FLUID_VULKAN=1` 
 ```text
 swc test -f examples/scripts/shaders.swgs -e native -bc release
 ```
+
+
+## Unsigned prefix sums
+
+The scan probe measures a checked serial CPU implementation and the three-pass GPU
+implementation through host publication. It verifies every prefix and the exact total after
+each sample. The arguments select the processor, inclusive or exclusive scan, and the number
+of elements. Use a fresh process for each configuration and the same count for both targets.
+
+```text
+swc run -f bench/parallel-compute-benchmark/scan.swgs -e native -bc release --run-arg cpu --run-arg exclusive --run-arg 1048576
+swc run -f bench/parallel-compute-benchmark/scan.swgs -e native -bc release --run-arg gpu --run-arg exclusive --run-arg 1048576
+swc run -f bench/parallel-compute-benchmark/scan.swgs -e native -bc release --run-arg auto --run-arg inclusive --run-arg 1048576
+```
+
+Auto uses the native scan. The GPU measurements include the device open and close, input
+upload, all three compute passes, and publication after the single wait. The copied result
+includes eight bytes for the exact aggregate. The row reports first-call time, warm p50 and
+p95, actual placement, transfers, and recorded commands. Use the separate `startup` command
+above to measure device opening alone.
+
+Run the GPU correctness fixture on a selected physical adapter with the Khronos validation
+layer installed.
+
+```text
+python tools/tool.py std test gpu -bc release --test-file prefixsum.gpu.swg --test-tag integration.compute.parallel.hardware
+```

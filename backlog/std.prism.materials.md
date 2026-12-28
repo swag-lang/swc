@@ -1547,7 +1547,11 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   pair against supersampled GGX.
 - Evidence: At unit scale, roughness 0.1 and zero geometric variation, mean length 0.9 gives
   about 0.566 filtered roughness. Reconstructing Z from zero mean XY gives length 1 and
-  roughness 0.1. The source encoding determines which information survives.
+  roughness 0.1. The source encoding determines which information survives. Traced hits now
+  use the raster slope-variance kernel on the same filtered normal. The CPU shader fixture
+  reads roughness 0.566 for RGB and an independent Z plane, 0.401 at half normal scale, and
+  0.1 for XY alone or the original unit normals. The fixture isolates channel data before
+  quantization. Measure the errors of the actual BC and KTX2 encodings next.
 - Done when: Measure angular error, highlight width, integrated energy and motion residual at
   each mip. Select a variance representation that limits shimmer without widening a constant
   normal. Check base, coat, visibility and traced receivers.

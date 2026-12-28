@@ -91,3 +91,36 @@ private func runTransform(shader: *const Swag.ShaderCode, values: [..] u32, sour
         Swag.require(value == expected[i])
     }
 }
+
+private func runGrid(shader: *const Swag.ShaderCode, values: [..] u32, width, height: u32) fail
+{
+    let cpu = try CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(cpu)
+    try parallelGridOn(cpu, shader, values, width, height)
+}
+
+// Exercise a partial workgroup on both axes with a bounded output view. The extra lanes
+// of one row must never overwrite the first columns of the next row.
+#test
+{
+    Swag.registerParallelGridProvider(ref runGrid)
+    defer Swag.registerParallelGridProvider(ref parallelGridHardware)
+    var pixels, expected: [128] u32
+    for shape in [Swag.grid2(1, 1), Swag.grid2(7, 9), Swag.grid2(8, 8), Swag.grid2(9, 11)]
+    {
+        parallel for #cpu |ref expected| at in Swag.grid2(shape.width, shape.height)
+        {
+            expected[at.index] = 1 + 100 * at.y + at.x + cast(u32, at.index)
+        }
+
+        expect parallel for #gpu |ref pixels| at in Swag.grid2(shape.width, shape.height)
+        {
+            pixels[at.index] = 1 + 100 * at.y + at.x + cast(u32, at.index)
+        }
+
+        for value, i in pixels
+        {
+            Swag.require(value == expected[i])
+        }
+    }
+}

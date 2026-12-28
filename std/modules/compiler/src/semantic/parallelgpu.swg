@@ -60,12 +60,20 @@ private func matchRangeCaptures(body: *Body, lambda: NodeId, captured: [..] cons
 
 // The parser wraps the actual iteration in a one-loop range closure. Check that the only
 // write is to the element of this iteration. No expression is evaluated again here.
-func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand)
+func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand, width, height: IrValue)
 {
     let program = body.program
     let tree    = body.tree()
     var target, source, scalar: RangeCapture
-    if not matchRangeCaptures(body, lambda, captured, ref target, ref source, ref scalar)
+    let grid    = width != NoValue
+    let valid   = matchRangeCaptures(body, lambda, captured, ref target, ref source, ref scalar)
+    if grid and (not valid or source.name != 0)
+    {
+        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' u32 destination array for a grid"})
+        return
+    }
+
+    if not valid
     {
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' u32 array, optionally a 'const' u32 input and one u32 value with that input"})
         return
@@ -78,16 +86,16 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     let stores = tree.childList(inner, Slot.EmbeddedBlock.Children)
     if names.count != 1 or
        stores.count != 1 or
-       not writesElement(body, stores[0], target.name, program.nameOf(body.unit, names[0]))
+       not writesElement(body, stores[0], target.name, program.nameOf(body.unit, names[0]), grid)
     {
-        discard body.reject(.SemaErrParallelGpu, inner, {"what", "one assignment to the captured array at the loop index"})
+        discard body.reject(.SemaErrParallelGpu, inner, {"what", grid ? "one assignment to the captured array at cell.index" : "one assignment to the captured array at the loop index"})
         return
     }
 
     // The shared affine shader can check its result against the actual end at run time.
     var base, factor: Operand
     let iteration = program.nameOf(body.unit, names[0])
-    let affine    = source.name == 0 and matchFill(body, stores[0], iteration, ref base, ref factor)
+    let affine    = not grid and source.name == 0 and matchFill(body, stores[0], iteration, ref base, ref factor)
     let values    = convert(body, target.value, program.types.sliceOf(Native.U32), target.node)
     if values.isError()
     {
@@ -95,7 +103,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 
     discard loadContext(program)
-    let entry  = affine ? "__parallelFill" : source.name != 0 ? "__parallelTransform" : "__parallelKernel"
+    let entry  = grid ? "__parallelGridKernel" : affine ? "__parallelFill" : source.name != 0 ? "__parallelTransform" : "__parallelKernel"
     let symbol = program.find(runtimeScope(program), program.names.intern(entry))
     if symbol == 0
     {
@@ -113,13 +121,19 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 
     let expression = tree.child(stores[0], Slot.AssignStmt.Right)
-    let shader     = rangeKernel(body, expression, iteration, body.typeOf(target.value.type).count, source.name, scalar.name)
+    let shader     = rangeKernel(body, expression, iteration, body.typeOf(target.value.type).count, source.name, scalar.name, grid)
     if shader.isError()
     {
         return
     }
 
-    if source.name != 0
+    if grid
+    {
+        let columns = Operand.value(Native.U32, width)
+        let rows    = Operand.value(Native.U32, height)
+        discard emitCall(body, .Call, targetOf(program, index), [shader, values, columns, rows], Native.Void, {}, node, errorState(body))
+    }
+    else if source.name != 0
     {
         let input = convert(body, source.value, program.types.sliceOf(Native.U32, .Const), source.node)
         if not input.isError()
@@ -134,7 +148,20 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 }
 
-private func writesElement(body: *Body, store: NodeId, target, index: NameId)->bool
+private func gridField(body: *Body, node: NodeId, index: NameId, field: string)->bool
+{
+    let tree = body.tree()
+    return tree.kindOf(node) == .MemberAccessExpr and
+           named(body, tree.child(node, Slot.MemberAccessExpr.Left), index) and
+           named(body, tree.child(node, Slot.MemberAccessExpr.Name), body.program.names.intern(field))
+}
+
+private func flatIndex(body: *Body, node: NodeId, index: NameId, grid: bool)->bool
+{
+    return grid ? gridField(body, node, index, "index") : named(body, node, index)
+}
+
+private func writesElement(body: *Body, store: NodeId, target, index: NameId, grid: bool)->bool
 {
     let tree = body.tree()
     if tree.kindOf(store) != .AssignStmt or
@@ -147,7 +174,7 @@ private func writesElement(body: *Body, store: NodeId, target, index: NameId)->b
     let left = tree.child(store, Slot.AssignStmt.Left)
     return tree.kindOf(left) == .IndexExpr and
            named(body, tree.child(left, Slot.IndexExpr.Value), target) and
-           named(body, tree.child(left, Slot.IndexExpr.Index), index)
+           flatIndex(body, tree.child(left, Slot.IndexExpr.Index), index, grid)
 }
 
 private func matchFill(body: *Body, store: NodeId, index: NameId, base, factor: *Operand)->bool
@@ -219,16 +246,16 @@ private func coefficient(body: *Body, node: NodeId, value: *Operand)->bool
 
 // Generate a real shader entry point over the runtime's sliced output view. The extra lanes
 // of the final workgroup never compute an address or run the user's arithmetic.
-private func rangeKernel(body: *Body, node: NodeId, index: NameId, count: u64, source, scalar: NameId)->Operand
+private func rangeKernel(body: *Body, node: NodeId, index: NameId, count: u64, source, scalar: NameId, grid: bool)->Operand
 {
     var module = IrModule{arch: .SpirV}
     let device = ref module.device
     device.layouts.add(IrLayout{kind: .Scalar, type: .I32, size: 4})
     let words = scalar != 0 ? 5_u32 : source != 0 ? 4_u32 : 3_u32
-    device.layouts.add(IrLayout{kind: .Structure, size: words * 4, count: words, name: scalar != 0 ? "ParallelTransformScalarPush" : source != 0 ? "ParallelTransformPush" : "ParallelKernelPush"})
+    device.layouts.add(IrLayout{kind: .Structure, size: words * 4, count: words, name: grid ? "ParallelGridPush" : scalar != 0 ? "ParallelTransformScalarPush" : source != 0 ? "ParallelTransformPush" : "ParallelKernelPush"})
     device.members.add(IrLayoutMember{"values", 0, 0})
-    device.members.add(IrLayoutMember{"count", 4, 0})
-    device.members.add(IrLayoutMember{"first", 8, 0})
+    device.members.add(IrLayoutMember{grid ? "width" : "count", 4, 0})
+    device.members.add(IrLayoutMember{grid ? "height" : "first", 8, 0})
     device.resources.add(IrResource{kind: .Buffer, set: 0, binding: 2, layout: 0})
     if source != 0
     {
@@ -242,6 +269,11 @@ private func rangeKernel(body: *Body, node: NodeId, index: NameId, count: u64, s
     }
 
     var shader = IrShader{stage: .Compute, workgroup: [64, 1, 1]}
+    if grid
+    {
+        shader.workgroup = [8, 8, 1]
+    }
+
     shader.parameters.add(IrShaderParameter{.Constants, 1, 0})
     device.shaders.add(#move shader)
 
@@ -253,16 +285,35 @@ private func rangeKernel(body: *Body, node: NodeId, index: NameId, count: u64, s
     builder.emit({op: .Compute, type: .I32x3, dst: ids, a: NoValue, detail: cast(u8, IrDeviceCall.GlobalInvocationId)})
     let x = builder.newValue(.I32)
     builder.emit({op: .Extract, type: .I32, dst: x, a: ids, b: NoValue})
-    let run  = builder.addBlock()
-    let done = builder.addBlock()
-    builder.branch(builder.compare(.LtU, .I32, x, builder.load(.I32, push, 4)), run, done)
+    let run   = builder.addBlock()
+    let done  = builder.addBlock()
+    let width = builder.load(.I32, push, 4)
+    builder.branch(builder.compare(.LtU, .I32, x, width), run, done)
     builder.begin(run)
 
-    // The host checked that first + count - 1 fits in a u32.
-    let id     = builder.compute(.Add, .I32, builder.load(.I32, push, 8), x)
     let last   = Math.min(count == 0 ? 0_u64 : count - 1, cast(u64, Swag.U32.Max))
-    let offset = builder.compute(.Mul, .I64, builder.compute(.ExtendU, .I64, x), builder.constant(.I64, 4))
-    var inputs = KernelInputs{index, id, last, source}
+    var inputs = KernelInputs{index, NoValue, last, source}
+    let upper  = builder.load(.I32, push, 8)
+    if grid
+    {
+        // Guard each axis before flattening so an extra column can never reach the next row.
+        let y = builder.newValue(.I32)
+        builder.emit({op: .Extract, type: .I32, dst: y, a: ids, b: NoValue, detail: 1})
+        let cell = builder.addBlock()
+        builder.branch(builder.compare(.LtU, .I32, y, upper), cell, done)
+        builder.begin(cell)
+        inputs.x  = x
+        inputs.y  = y
+        inputs.id = builder.compute(.Add, .I32, builder.compute(.Mul, .I32, y, width), x)
+    }
+    else
+    {
+        // The host checked that first + count - 1 fits in a u32.
+        inputs.id = builder.compute(.Add, .I32, upper, x)
+    }
+
+    let local  = grid ? inputs.id : x
+    let offset = builder.compute(.Mul, .I64, builder.compute(.ExtendU, .I64, local), builder.constant(.I64, 4))
     if source != 0
     {
         let address = elementAddress(ref builder, push, offset, 1, 12)
@@ -314,6 +365,8 @@ private struct KernelInputs
     used:      bool
     scalar:    NameId
     parameter: IrValue = NoValue
+    x:         IrValue = NoValue
+    y:         IrValue = NoValue
 }
 
 // A typed u32 computation, with a conservative upper bound for every legal iteration.
@@ -349,9 +402,23 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         let type = tree.child(node, Slot.CastExpr.Type)
         if tree.kindOf(type) == .BuiltinType and
            body.operatorOf(type) == .TypeU32 and
-           named(body, tree.child(node, Slot.CastExpr.Value), inputs.index)
+           flatIndex(body, tree.child(node, Slot.CastExpr.Value), inputs.index, inputs.y != NoValue)
         {
             return {inputs.id, inputs.last}
+        }
+    }
+
+    if inputs.y != NoValue and tree.kindOf(node) == .MemberAccessExpr
+    {
+        // Both coordinates are below the cell count of a non-empty grid.
+        if gridField(body, node, inputs.index, "x")
+        {
+            return {inputs.x, inputs.last}
+        }
+
+        if gridField(body, node, inputs.index, "y")
+        {
+            return {inputs.y, inputs.last}
         }
     }
 

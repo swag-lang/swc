@@ -32,29 +32,23 @@ private const RangeText = """
 // Lowers a `parallel for`. The parser has made its body a closure that runs the iterations between two bounds.
 func lowerParallelFor(body: *Body, node: NodeId)
 {
-    let tree       = body.tree()
-    let program    = body.program
-    let flags      = tree.node(node).flags
-    let isFallible = flags & NodeFlag.ParallelFallible != 0
-    let lowNode    = tree.child(node, Slot.ParallelForStmt.Low)
-    let low        = lowNode == 0 ? Operand.constant(Native.U64, 0) : bound(body, lowNode)
-    let upper      = tree.child(node, Slot.ParallelForStmt.High)
-    let domain     = evaluateValue(body, upper)
-    let lambda     = tree.child(node, Slot.ParallelForStmt.Closure)
-    var width      = NoValue
+    let tree          = body.tree()
+    let program       = body.program
+    let flags         = tree.node(node).flags
+    let isFallible    = flags & NodeFlag.ParallelFallible != 0
+    let lowNode       = tree.child(node, Slot.ParallelForStmt.Low)
+    let low           = lowNode == 0 ? Operand.constant(Native.U64, 0) : bound(body, lowNode)
+    let upper         = tree.child(node, Slot.ParallelForStmt.High)
+    let domain        = evaluateValue(body, upper)
+    let lambda        = tree.child(node, Slot.ParallelForStmt.Closure)
+    var width, height = NoValue
     var high: Operand
     if lowNode == 0 and not domain.isError() and isGrid2(program, domain.type)
     {
-        if flags & NodeFlag.ParallelGpu != 0
-        {
-            discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "a one-dimensional range"})
-            return
-        }
-
         // Snapshot both extents before evaluating captures. The product of two u32 fits in u64.
         let address = body.addressOf(domain)
-        width = body.builder.load(.I32, address)
-        let height  = body.builder.load(.I32, address, 4)
+        width  = body.builder.load(.I32, address)
+        height = body.builder.load(.I32, address, 4)
         let columns = body.builder.compute(.ExtendU, .I64, width)
         let rows    = body.builder.compute(.ExtendU, .I64, height)
         high = Operand.value(Native.U64, body.builder.compute(.Mul, .I64, columns, rows))
@@ -74,10 +68,16 @@ func lowerParallelFor(body: *Body, node: NodeId)
 
         // Check the ordinary body even though the device runs a specialized kernel.
         var captures: Array!{Operand}
-        let closure = evaluateLambda(body, lambda, Native.Invalid, ref captures)
+        let closure = evaluateLambda(body, lambda, Native.Invalid, ref captures, width)
         if not low.isError() and not high.isError() and not closure.isError()
         {
-            lowerDeviceRange(body, node, lambda, low, high, captures.toSlice())
+            // The final anonymous field carries the width for the CPU partition only.
+            if width != NoValue
+            {
+                discard captures.popBack()
+            }
+
+            lowerDeviceRange(body, node, lambda, low, high, captures.toSlice(), width, height)
         }
 
         return

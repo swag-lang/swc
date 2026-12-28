@@ -82,6 +82,13 @@ same column appears in every row.
 
 CPU execution uses the ordinary range scheduler. The partition closure
 stores the width in four bytes after its other captures, aligned to four.
+
+With '#gpu', capture one fixed array of 'u32' by reference. Write to
+'pixels[cell.index]' and compute with 'cell.x', 'cell.y' or
+'cast(u32, cell.index)'. The compiler generates 8 by 8 workgroups and
+checks both coordinates before computing the flat address. The number of
+cells must fit in 'u32' and in the destination array. A zero width or
+height succeeds even without a device.
 */
 #test
 {
@@ -94,6 +101,10 @@ stores the width in four bytes after its other captures, aligned to four.
 
     Swag.require(pixels[4] == 4 and pixels[5] == 100)
     Swag.require(pixels[14] == 204)
+    expect parallel for #gpu |ref pixels| cell in Swag.grid2(5, 0)
+    {
+        pixels[cell.index] = 100 * cell.y + cell.x
+    }
 }
 
 /**
@@ -103,7 +114,7 @@ stores the width in four bytes after its other captures, aligned to four.
 failure with 'try', 'catch', 'expect' or 'assume'. An empty range always
 succeeds without opening a device.
 
-The body writes one element of a fixed array of 'u32' captured by reference.
+For a numeric range, the body writes one element of a fixed array of 'u32' captured by reference.
 Use 'a[i]' as the destination and 'cast(u32, i)' to compute with the index.
 The index is absolute, even when the range starts above zero.
 

@@ -94,7 +94,7 @@
     let expected =
         """
             5:27 sema_err_cannot_cast: cannot cast from 'Grid2' to 'u64'
-            6:12 sema_err_parallel_gpu: 'parallel for #gpu' needs a one-dimensional range
+            6:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' u32 destination array for a grid
             7:46 sema_err_field_readonly: field 'x' of 'GridIndex2' is read-only outside the type that declares it; [help] read it here, and write it from an 'impl GridIndex2' or through a public method
             """
     expectMessages(source, expected)
@@ -118,6 +118,55 @@
     let expected =
         """
             7:17 strict_err_shared_write: 'a' is not reached in the same way by each access of a turn, so that two turns can meet; [help] use only the element of the index, or 'index * step + k' with 'k' below 'step'
+            """
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        #raw """
+            func observe(kernel: *const Swag.ShaderCode, values: [..] u32, width, height: u32) fail
+            {
+                Swag.require(kernel.workgroup[0] == 8 and kernel.workgroup[1] == 8 and kernel.workgroup[2] == 1)
+                Swag.require(kernel.constantSize == 12 and kernel.hasResourceInfo and kernel.resources.count == 1)
+                Swag.print(width, " ", height, " ", values.count, "\n")
+            }
+
+            #main
+            {
+                var pixels: [100] u32
+                expect parallel for #gpu |ref pixels| cell in Swag.grid2(0, 7) { pixels[cell.index] = cell.x }
+                catch parallel for #gpu |ref pixels| cell in Swag.grid2(1, 1) { pixels[cell.index] = cell.y }
+                as error { Swag.require(error is Swag.ParallelComputeUnavailable); Swag.print("unavailable\n") }
+                Swag.registerParallelGridProvider(ref observe)
+                let grid = Swag.grid2(9, 7)
+                expect parallel for #gpu |ref pixels| cell in grid
+                {
+                    pixels[cell.index] = 100 * cell.y + cell.x + cast(u32, cell.index)
+                }
+                catch parallel for #gpu |ref pixels| cell in Swag.grid2(65536, 65536) { pixels[cell.index] = cell.x }
+                as error { Swag.require(error is Swag.ParallelComputeRangeError); Swag.print("range\n") }
+            }
+            """
+    expectOutput(source, "unavailable\n9 7 63\nrange\n")
+}
+
+#test
+{
+    let source =
+        #raw """
+            #main
+            {
+                var a: [128] u32
+                expect parallel for #gpu |ref a| at in Swag.grid2(9, 7) { a[at.x] = at.y }
+                expect parallel for #gpu |ref a| at in Swag.grid2(9, 7) { a[at.index] = at.x * 4294967295 }
+            }
+            """
+    let expected =
+        """
+            4:61 sema_err_parallel_gpu: 'parallel for #gpu' needs one assignment to the captured array at cell.index
+            5:77 sema_err_parallel_gpu: 'parallel for #gpu' needs arithmetic that fits in u32 over the array, or an explicit '#wrap' on this operator
             """
     expectMessages(source, expected)
 }

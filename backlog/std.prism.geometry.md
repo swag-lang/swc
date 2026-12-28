@@ -1214,9 +1214,10 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: profile topology creation and upload bytes during sustained travel after adaptive
   subdivision. If topology churn remains material, prototype one camera-centred clipmap
   ring with shared indices over the existing far quadtree. Keep parent coverage on misses.
-- Evidence: the flight reports the number of GPU topology builds and generated index bytes
-  separately from peak patch residency. A native factor-two to four to two transition writes
-  10,368 index bytes in three builds. Stationary and budget-blocked updates build no topology.
+- Evidence: patches with matching lattice and factor share GPU indices through their last
+  reader. Two factor-four patches with four source quads per side generate one 6,528-byte
+  index buffer and both fit the corresponding residency budget. The flight reports topology
+  generation separately from patch residency.
 - Done when: record the adoption decision from a matched comparison of update p95, upload
   volume, residency, silhouette error and seams on flat and alpine routes. Require stable
   joins to the far cut through negative coordinates, origin shifts and teleports.

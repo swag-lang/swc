@@ -101,9 +101,12 @@ The shared GPU architecture and its validation are documented in the [GPU design
   shader's source, adapter, stage and per-call transfer and command counts. Eligible portable loops
   expose their cost choice and typed fallback error through `Swag.traceParallelPlacement`. The image
   benchmark includes native Windows inversion and resident-chain measurements.
-- Next: include kernel source, device capabilities, per-resource barriers and the stage timing in a
-  trace shared by the synchronous and resident paths. Expose runtime inspection through typed
-  Core.Commands operations.
+- The shared `Gpu.ComputeCommandTrace` owns adapter identity and capabilities, recorded shader
+  source including the actual parameter variant, per-resource barriers and command counts. Details
+  are bounded with explicit omission counts. SoftGpu and Vulkan software checks distinguish
+  dependencies from unrelated reads and verify pipeline reuse preserves each dispatch's source.
+- Next: include execution timings when timestamps are supported and expose trace inspection through
+  typed Core.Commands operations.
 - For deterministic fixtures compare native CPU with SoftGpu running the emitted SPIR-V and with physical
   Vulkan. Report first differing index or pixel, channel, inputs, expected and actual values, tolerance
   and seed. Never report a software ICD as hardware. Keep no-driver tests mandatory in the normal

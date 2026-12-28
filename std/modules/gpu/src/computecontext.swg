@@ -45,12 +45,12 @@ enum ComputeDispatchStage
     Preflight     // The context or dispatch parameters are invalid.
     Pipeline      // Creating or finding the pipeline failed.
     Allocation    // A temporary resource or descriptor could not be allocated.
-    Submission    // A recorded list could not be submitted.
+    Submission    // Submission of a recorded list was attempted.
     Wait          // The submitted list did not complete successfully.
     Readback      // Completion succeeded but preparing host readback failed.
     Empty         // The dispatch had no work.
     Recorded      // The list is ready for the caller to submit.
-    Complete      // Synchronous dispatch and host publication succeeded.
+    Complete      // The requested work and any host observation succeeded.
 }
 
 // One optional record of a compute call on a borrowed device.
@@ -71,6 +71,7 @@ struct ComputeDispatchTrace
         copies:       u64               // Recorded buffer-copy commands.
         parameterBytes: u64             // Bytes uploaded for an oversized named parameter record.
         elapsedNs:    u64               // Host time through cleanup, including any wait.
+        commands:     ComputeCommandTrace
     }
 }
 
@@ -174,8 +175,14 @@ impl ComputeContext
         let groups = try checkComputeDispatch(device.features(), shader, #sizeof(T), [width, height, depth])
         .tracePipeline(groups)
         let pipeline = try .pipelineOf(shader)
+        let first = commands.commands.count
         recordComputeDispatch(commands, pipeline, push, groups)
         .counters.recordedDispatches += 1
+        if let trace = .trace
+        {
+            trace.commands.addKernel(shader, trace.extent, groups, commands.commands.count - 1)
+            trace.commands.capture(commands, first)
+        }
         .traceStage(.Recorded)
     }
 
@@ -346,7 +353,7 @@ private impl ComputeContext
         let lhs = try Canvas.ConstElements!{L}.fromDescriptor(leftInput.descriptor)
         let rhs = try Canvas.ConstElements!{R}.fromDescriptor(rightInput.descriptor)
         let bindOutput = func|ref bind, lhs, rhs|(output: Canvas.Elements!{T})->P => bind(lhs, rhs, output)
-        try .dispatchOutput(device, pipeline, Slice.asMutableBytes(result), bindOutput, groups, preserve: false,
+        try .dispatchOutput(device, code, pipeline, Slice.asMutableBytes(result), bindOutput, groups, preserve: false,
                             useParameterBuffer: code != shader)
     }
     mtd prepareInput(device: IDevice, bytes: [..] const u8)->ComputeInputBinding fail
@@ -404,7 +411,7 @@ private impl ComputeContext
         let pipeline = try .pipelineOf(code)
         .traceStage(.Allocation)
 
-        try .dispatchOutput(device, pipeline, bytes, bind, groups, preserve, useParameterBuffer: code != shader)
+        try .dispatchOutput(device, code, pipeline, bytes, bind, groups, preserve, useParameterBuffer: code != shader)
     }
 
     mtd runTransform!{S, T, P, Source, Output}(shader: *const Swag.Shader.Code, source: [..] const Source, result: [..] Output,
@@ -453,11 +460,11 @@ private impl ComputeContext
         defer sourceInput.release(device)
         let input = try Canvas.ConstElements!{S}.fromDescriptor(sourceInput.descriptor)
         let bindOutput = func|ref bind, input|(output: Canvas.Elements!{T})->P => bind(input, output)
-        try .dispatchOutput(device, pipeline, Slice.asMutableBytes(result), bindOutput, groups, preserve: false,
+        try .dispatchOutput(device, code, pipeline, Slice.asMutableBytes(result), bindOutput, groups, preserve: false,
                             useParameterBuffer: code != shader)
     }
 
-    mtd dispatchOutput!{T, P}(device: IDevice, pipeline: PipelineHandle, bytes: [..] u8,
+    mtd dispatchOutput!{T, P}(device: IDevice, shader: *const Swag.Shader.Code, pipeline: PipelineHandle, bytes: [..] u8,
                               bind: func||(Canvas.Elements!{T})->P, groups: [3] u32, preserve, useParameterBuffer: bool) fail
         where waits
     {
@@ -489,22 +496,18 @@ private impl ComputeContext
             recordComputeDispatch(ref commands, pipeline, parameters, groups)
         }
         .counters.recordedDispatches += 1
+        if let trace = .trace
+        {
+            trace.commands.addKernel(shader, trace.extent, groups, commands.commands.count - 1, useParameterBuffer)
+        }
         commands.barrier(Barrier.ofBuffer(buffer, .ShaderWrite, .CopySource))
         commands.copyBuffer(buffer, 0, readback, 0, size)
         if let trace = .trace
         {
             trace.stage = .Submission
-            for command in commands.commands
-            {
-                if command.kind == .Barrier
-                {
-                    trace.barriers += commands.barriersOf(deref command).count
-                }
-                else if command.kind == .CopyBuffer
-                {
-                    trace.copies += 1
-                }
-            }
+            trace.commands.capture(ref commands)
+            trace.barriers = trace.commands.barriers
+            trace.copies   = trace.commands.copies
         }
 
         let ticket = try device.submit({lists: [ref commands]})
@@ -528,7 +531,9 @@ private impl ComputeContext
                        sourceLine: shader.sourceLine, sourceColumn: shader.sourceColumn, extent: extent}
         if let device = .device
         {
-            trace.device = device.features().name
+            let features = device.features()
+            trace.device = features.name
+            trace.commands.setup(features)
         }
         return start
     }
@@ -543,6 +548,7 @@ private impl ComputeContext
                        readbackBytes:      .counters.readbackBytes - start.counters.readbackBytes,
                        submissions:        .counters.submissions - start.counters.submissions,
                        waits:              .counters.waits - start.counters.waits}
+        trace.commands.advance(trace.stage, trace.stats.submissions, trace.stats.waits)
     }
 
     #[Swag.Inline]

@@ -48,14 +48,23 @@ struct ResidentCompute
     buffers:            Array!{CollectiveBuffer}
     generation:         u64
     maxBuffers:         u32
+    trace:              maybe *ComputeCommandTrace
 }
 
 impl ResidentCompute
 {
     // Borrows the device. Pass and access limits apply per recording; the buffer limit applies until close.
-    mtd open(device: IDevice, maxPasses = 128_u32, maxAccessesPerPass = 16_u32, maxBuffers = 64_u32) fail
+    //
+    // An optional trace must live through close. Each recording replaces it when its first pass
+    // or observation is added. Kernel entries are visible while recording; submission snapshots
+    // the complete command list before releasing it, including on failure. The submission stage
+    // has one successful submission while its ticket is pending, or zero when submission fails.
+    // Waiting updates that snapshot in place. Copy the trace to retain it across another recording.
+    mtd open(device: IDevice, maxPasses = 128_u32, maxAccessesPerPass = 16_u32, maxBuffers = 64_u32,
+             trace: maybe *ComputeCommandTrace = null) fail
         where .device keeps device
         where .context keeps device
+        where .trace keeps trace
     {
         if .device
         {
@@ -68,6 +77,11 @@ impl ResidentCompute
         .maxAccessesPerPass = maxAccessesPerPass
         .maxBuffers = maxBuffers
         .generation = generation
+        .trace = trace
+        if let report = trace
+        {
+            report.setup(device.features())
+        }
     }
 
     // Copies a nonempty host slice into a new typed buffer.
@@ -142,7 +156,7 @@ impl ResidentCompute
                          width: u32, height: u32 = 1, depth: u32 = 1) fail
         where .context keeps shader
     {
-        discard try .recordingDevice()
+        let device = try .recordingDevice()
         if width == 0 or height == 0 or depth == 0
         {
             return
@@ -152,18 +166,27 @@ impl ResidentCompute
             fail Errors.BadParameterError{"The resident compute recording exceeds its pass or dependency limit"}
         }
 
+        .beginRecordingTrace(device)
         defer #fail .clear()
         .tracker.transition(ref .commands, accesses)
         try .context.dispatchCode(ref .commands, shader, push, width, height, depth)
         .passes += 1
+        if let report = .trace
+        {
+            let last = .commands.commands.count - 1
+            report.addKernel(shader, [width, height, depth], .commands.commands[last].groups, last)
+            report.advance(.Recorded)
+        }
     }
 
-    // Discards pending passes. A submitted ticket still belongs to this recorder.
+    // Discards pending passes and their trace. A submitted ticket still belongs to this recorder.
     mtd clear()
     {
-        .tracker.clear()
-        .commands.clear()
-        .passes = 0
+        if let report = .trace where not .commands.isEmpty()
+        {
+            report.setup((unwrap .device).features())
+        }
+        .clearRecording()
     }
 
     // Submits the recorded passes and returns the ticket without waiting.
@@ -184,8 +207,16 @@ impl ResidentCompute
         if .ticket.isValid()
         {
             let device = unwrap .device
+            if let report = .trace
+            {
+                report.advance(.Wait, waits: 1)
+            }
             try device.wait(.ticket)
             .ticket = {}
+            if let report = .trace
+            {
+                report.advance(.Complete)
+            }
         }
     }
 
@@ -211,6 +242,7 @@ impl ResidentCompute
 
         let readback = try device.createBuffer({size: output.count, usage: .CopyDest, memory: .Readback}, [])
         defer device.destroyBuffer(readback)
+        .beginRecordingTrace(device)
         .tracker.transition(ref .commands, [ComputeAccess.read(source)])
         .commands.barrier(Barrier.ofBuffer(source, .AnyRead, .CopySource))
         .commands.copyBuffer(source, offset, readback, 0, output.count)
@@ -218,6 +250,10 @@ impl ResidentCompute
 
         discard try .submitOn(device)
         try .wait()
+        if let report = .trace
+        {
+            report.advance(.Readback)
+        }
         try device.invalidateBuffer(readback, 0, output.count)
         let returned = try device.mapBuffer(readback)
         if returned.count < output.count
@@ -225,13 +261,18 @@ impl ResidentCompute
             fail Errors.InvalidFormatError{"The resident compute readback is incomplete"}
         }
         Slice.copy(output, returned[until output.count])
+        if let report = .trace
+        {
+            report.advance(.Complete)
+        }
     }
 
     // Discards unsubmitted work and retires any ticket before releasing the cached pipelines.
-    // The device remains owned by the caller.
+    // The device remains owned by the caller. A submitted snapshot survives close.
     mtd close() fail
         where waits
     {
+        .clear()
         defer
         {
             if let device = .device
@@ -308,6 +349,21 @@ private impl ResidentCompute
         fail Errors.BadParameterError{"The resident compute recorder is closed"}
     }
 
+    mtd beginRecordingTrace(device: IDevice)
+    {
+        if let report = .trace where .commands.isEmpty()
+        {
+            report.setup(device.features())
+        }
+    }
+
+    mtd clearRecording()
+    {
+        .tracker.clear()
+        .commands.clear()
+        .passes = 0
+    }
+
     mtd submitOn(device: IDevice)->SubmitTicket fail
     {
         if .commands.isEmpty()
@@ -315,8 +371,17 @@ private impl ResidentCompute
             return {}
         }
         .tracker.restore(ref .commands)
-        defer .clear()
+        defer .clearRecording()
+        if let report = .trace
+        {
+            report.capture(ref .commands)
+            report.advance(.Submission)
+        }
         .ticket = try device.submit({lists: [ref .commands]})
+        if let report = .trace
+        {
+            report.advance(.Submission, submissions: 1)
+        }
         return .ticket
     }
 }

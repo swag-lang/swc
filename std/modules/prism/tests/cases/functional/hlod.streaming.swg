@@ -644,6 +644,7 @@ using Core, Core.Math
     expect cells.setGridOrigin({}, 128)
     expect cells.reserveHlod(6, 12)
     let capacity = renderer.primitives.capacity
+    let eligibilityCapacity = renderer.cullPrimitives.capacity
     let traced   = renderer.rayScene.primitives.capacity
     Swag.require(renderer.rayScene.uploaded and traced >= 13)
     var a = expect HlodRegion.open(path.toString(), 128)
@@ -653,6 +654,8 @@ using Core, Core.Math
     Swag.require(world.meshBoxes.count == 1)
     let first = expect cells.mountHlodStep(ref a, {1, 1, 0})
     Swag.require(first.isEmpty() and a.remainingPrimitives() == 4 and a.remainingNodes() == 4)
+    Swag.require(renderer.cullPrimitives.toSlice() == [true, false, false] and renderer.cullMeshes.toSlice() == [true, false],
+                 "partial HLOD mount did not extend the culling catalog")
     scope
     {
         var other = expect WorldStreaming.create(ref renderer, ref world)
@@ -674,6 +677,12 @@ using Core, Core.Math
     Swag.require(left[0].placements[0].mesh == 1 and left[1].placements[0].mesh == 3)
     Swag.require(left[2].placements[0].mesh == 4 and left[3].placements[0].mesh == 1)
     Swag.require(renderer.primitives.capacity == capacity and renderer.primitives.count == 13)
+    Swag.require(renderer.cullPrimitives.capacity == eligibilityCapacity and renderer.cullPrimitives.count == 13)
+    Swag.require(renderer.cullMeshes.count == 7)
+    for eligible in renderer.cullPrimitives.toSlice()[1 until 13]
+    {
+        Swag.require(not eligible)
+    }
     Swag.require(renderer.rayScene.primitives.capacity == traced and renderer.rayScene.primitives.count == 13)
     Swag.require(world.contains(original) and not renderer.meshStreamingStats().active)
 }

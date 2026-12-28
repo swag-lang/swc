@@ -74,7 +74,9 @@ func drawScatteredCut(gpu: IDevice, renderer: *Renderer, world: *const RenderWor
     expect stream.prefetchCell(cell, #move placements)
     Swag.require(stream.setVisible(cell.id(), true))
 
-    let target = expect gpu.createTarget({width: 128, height: 96})
+    // A narrow viewport clips enough of the prototype for the cut to beat its classic level.
+    // Keep the height, and thus the projected size of its triangles, fixed.
+    let target = expect gpu.createTarget({width: 48, height: 96})
     defer gpu.destroyTarget(target)
     let camera = OrbitCamera{target: {-0.3, 0, -0.3}, distance: 3.8, sceneRadius: 4, pitch: Angle.fromDegrees(75)}
     let draws  = drawScatteredCut(gpu, ref renderer, ref world, camera, target)

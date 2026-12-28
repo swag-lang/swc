@@ -244,45 +244,7 @@ public impl ImageBatch
         where waits
         where ends trace
     {
-        if let report = trace
-        {
-            deref report = {}
-        }
-        if placement == .Gpu
-        {
-            let decision = Swag.chooseCompute(placement, {})
-            return try .evaluatePairHardware(source, other, device, placement, decision, trace)
-        }
-
-        let estimate = placement == .Auto and profile != null
-        let first = try .preflight(source, false, false, estimate)
-        let second = try other.preflight(source, false, false, estimate)
-        let work = pairedImageWork(first.work, second.work, source.byteCount, device)
-        var decision = Swag.chooseCompute(placement, work, profile)
-        var hardwareError: Swag.Error
-        if decision.placement == .Gpu
-        {
-            var accelerated = #move catch .evaluatePairHardware(source, other, device, placement, decision, trace) into hardwareError orelse
-                {Image{}, Image{}, Swag.ComputePlacement.Cpu}
-            if hardwareError.isEmpty()
-            {
-                return #move accelerated
-            }
-            if Swag.isCancelled()
-            {
-                try hardwareError.raise()
-            }
-            decision.placement = .Cpu
-            decision.reason = .GpuFailed
-        }
-
-        var left = .executeNative(source)
-        var right = other.executeNative(source)
-        if let report = trace
-        {
-            deref report = {requested: placement, decision: decision, fallbackError: #move hardwareError}
-        }
-        return {#move left, #move right, .Cpu}
+        return try .evaluatePair(source, other, placement, device, profile, trace, null)
     }
 
     // Runs the sequence and counts the final image using the same placement.
@@ -372,9 +334,63 @@ impl ImageBatch
         return #move image
     }
 
+    internal mtd const evaluatePair(source: *const Image, other: *const ImageBatch, placement: Swag.ComputePlacement,
+                                    device: maybe *Gpu.VulkanDevice, profile: maybe *const Swag.ComputeProfile,
+                                    trace: maybe *ImageBatchTrace, join: maybe *const ImageCopyJoin)
+        ->struct { first: Image, second: Image, placement: Swag.ComputePlacement } fail
+        where waits
+        where ends trace
+    {
+        if let report = trace
+        {
+            deref report = {}
+        }
+        if placement == .Gpu
+        {
+            let decision = Swag.chooseCompute(placement, {})
+            return try .evaluatePairHardware(source, other, device, placement, decision, trace, join)
+        }
+
+        let estimate = placement == .Auto and profile != null
+        let first = try .preflight(source, false, false, estimate)
+        let second = try other.preflight(source, false, false, estimate)
+        let work = pairedImageWork(first.work, second.work, source.byteCount, source.bytesPerPixel, device, join != null)
+        var decision = Swag.chooseCompute(placement, work, profile)
+        var hardwareError: Swag.Error
+        if decision.placement == .Gpu
+        {
+            var accelerated = #move catch .evaluatePairHardware(source, other, device, placement, decision, trace, join) into hardwareError orelse
+                {Image{}, Image{}, Swag.ComputePlacement.Cpu}
+            if hardwareError.isEmpty()
+            {
+                return #move accelerated
+            }
+            if Swag.isCancelled()
+            {
+                try hardwareError.raise()
+            }
+            decision.placement = .Cpu
+            decision.reason = .GpuFailed
+        }
+
+        var left = .executeNative(source)
+        var right = other.executeNative(source)
+        if let report = trace
+        {
+            deref report = {requested: placement, decision: decision, fallbackError: #move hardwareError}
+        }
+        if let copy = join
+        {
+            return {left.mixed(right, copy.x, copy.y), Image{}, .Cpu}
+        }
+
+        return {#move left, #move right, .Cpu}
+    }
+
     private mtd const evaluatePairHardware(source: *const Image, other: *const ImageBatch, device: maybe *Gpu.VulkanDevice,
                                            requested: Swag.ComputePlacement, decision: Swag.ComputeDecision,
-                                           trace: maybe *ImageBatchTrace)->struct { first: Image, second: Image, placement: Swag.ComputePlacement } fail
+                                           trace: maybe *ImageBatchTrace, join: maybe *const ImageCopyJoin)
+        ->struct { first: Image, second: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         let first  = try .preflight(source, true, false)
@@ -385,22 +401,22 @@ impl ImageBatch
             {
                 fail ImageProcessingError{"Image processing batch needs a hardware compute device"}
             }
-            return try executeImageBatchPairPlans(ref first, ref second, source, borrowed, requested, decision, trace)
+            return try executeImageBatchPairPlans(ref first, ref second, source, borrowed, requested, decision, trace, join)
         }
 
         let owned = try Gpu.VulkanDevice.open({requireHardwareCompute: true})
         defer Gpu.VulkanDevice.close(owned)
-        return try executeImageBatchPairPlans(ref first, ref second, source, owned, requested, decision, trace)
+        return try executeImageBatchPairPlans(ref first, ref second, source, owned, requested, decision, trace, join)
     }
 
     internal mtd const evaluatePairOnComputeDevice(source: *const Image, other: *const ImageBatch, device: Gpu.IDevice,
-                                                    trace: maybe *ImageBatchTrace = null)
+                                                    trace: maybe *ImageBatchTrace = null, join: maybe *const ImageCopyJoin = null)
         ->struct { first: Image, second: Image, placement: Swag.ComputePlacement } fail
         where ends trace
     {
         let first  = try .preflight(source, true, false)
         let second = try other.preflight(source, true, false)
-        return try executeImageBatchPairPlans(ref first, ref second, source, device, trace: trace)
+        return try executeImageBatchPairPlans(ref first, ref second, source, device, trace: trace, join: join)
     }
 
     private mtd const evaluateHardware(source: *const Image, device: maybe *Gpu.VulkanDevice,
@@ -732,8 +748,8 @@ private func executeImageBatchPlan(plan: *const ImageBatchPlan, source: *const I
 }
 
 
-private func pairedImageWork(first, second: Swag.ComputeWork, sourceBytes: u64,
-                             device: maybe *Gpu.VulkanDevice)->Swag.ComputeWork
+private func pairedImageWork(first, second: Swag.ComputeWork, sourceBytes: u64, pixelBytes: u8,
+                             device: maybe *Gpu.VulkanDevice, joined: bool)->Swag.ComputeWork
 {
     if not first.gpuLegal or not second.gpuLegal
     {
@@ -748,20 +764,33 @@ private func pairedImageWork(first, second: Swag.ComputeWork, sourceBytes: u64,
 
     // The branch estimates already include their scratch slots and auxiliary data.
     // Include a separate shared input as an upper bound on paired residency.
-    return {nativeUnits: first.nativeUnits + second.nativeUnits, gpuUnits: first.gpuUnits + second.gpuUnits,
-            uploadBytes: first.uploadBytes + second.uploadBytes - input,
-            downloadBytes: first.downloadBytes + second.downloadBytes,
-            deviceBytes: input + first.deviceBytes + second.deviceBytes,
-            pipelineMisses: first.pipelineMisses + second.pipelineMisses, deviceOpen: device != null, gpuLegal: legal}
+    var work = Swag.ComputeWork{nativeUnits: first.nativeUnits + second.nativeUnits, gpuUnits: first.gpuUnits + second.gpuUnits,
+                                uploadBytes: first.uploadBytes + second.uploadBytes - input,
+                                downloadBytes: first.downloadBytes + second.downloadBytes,
+                                deviceBytes: input + first.deviceBytes + second.deviceBytes,
+                                pipelineMisses: first.pipelineMisses + second.pipelineMisses, deviceOpen: device != null, gpuLegal: legal}
+    if joined
+    {
+        let pixels = first.downloadBytes / pixelBytes
+        work.nativeUnits += pixels
+        work.gpuUnits += pixels
+        work.downloadBytes = first.downloadBytes
+        work.pipelineMisses += 1
+        // The discarded right readback leaves the pair's device estimate
+        // conservative. Also allow a distinct target for the join.
+        work.deviceBytes += first.downloadBytes
+    }
+
+    return work
 }
 
 private func executeImageBatchPairPlans(first, second: *const ImageBatchPlan, source: *const Image, device: Gpu.IDevice,
                                         requested = Swag.ComputePlacement.Gpu,
                                         decision = Swag.ComputeDecision{.Gpu, .RequestedGpu},
-                                        trace: maybe *ImageBatchTrace = null)
+                                        trace: maybe *ImageBatchTrace = null, join: maybe *const ImageCopyJoin = null)
     ->struct { first: Image, second: Image, placement: Swag.ComputePlacement } fail
 {
-    var result = try source.executeImagePassPairGpu(first.passes.toSlice(), second.passes.toSlice(), device, trace != null)
+    var result = try source.executeImagePassPairGpu(first.passes.toSlice(), second.passes.toSlice(), device, trace != null, join)
     if let report = trace
     {
         deref report = {requested: requested, decision: decision, deviceName: String.from(device.features().name),

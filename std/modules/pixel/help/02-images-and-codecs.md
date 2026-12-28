@@ -195,6 +195,11 @@ The GPU uploads the source once, reuses temporary buffers across branches and re
 images after one submission and wait. Auto uses the combined workload when a measured profile
 is supplied. If that device attempt fails, both branches restart from the original source on CPU.
 
+Use `ImageGraph.copy(base, overlay, x, y).run(ref image, .Auto)` to run two batches and copy
+the overlay result onto the base. The graph owns both recipes. On GPU the branches share the input,
+keep their intermediate pixels on device and download only the joined image. Auto can run the
+entire graph on CPU.
+
 The processor overload of `Image.convertColorEncoding` converts straight GrayF16, GrayAlphaF16,
 RGBF16 and RGBAF16 between linear light and sRGB. GPU transfer preserves the native result for
 every binary16 encoding, including exceptional values and alpha. Auto and changes to the encoding

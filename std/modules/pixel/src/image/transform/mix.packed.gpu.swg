@@ -61,6 +61,29 @@ private func copyPackedMixRectangle(push: PackedMixPush)
     push.target[word] = result
 }
 
+private func packedMixCopyPush(base, overlay: ImageComputeBuffer, region: ImageMixRegion,
+                               width, overlayWidth: s32, pixelBytes: u8, byteCount: u64)->PackedMixPush fail
+{
+    let words = cast(u32, (byteCount + 3) / 4)
+    return {base: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(base.descriptor),
+            overlay: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(overlay.descriptor),
+            width: cast(u32, width), overlayWidth: cast(u32, overlayWidth), region: region,
+            pixelBytes: pixelBytes, byteCount: cast(u32, byteCount), gridWidth: Math.min(words, 4096_u32)}
+}
+
+private func packedMixCopyRows(push: PackedMixPush)->u32
+    => ((push.byteCount + 3) / 4 + push.gridWidth - 1) / push.gridWidth
+
+internal func recordPackedMixCopyGpu(commands: *Gpu.CommandList, compute: *Gpu.ComputeContext,
+                                    base, overlay, target: ImageComputeBuffer, region: ImageMixRegion,
+                                    width, overlayWidth: s32, pixelBytes: u8, byteCount: u64) fail
+    where ends commands.commands
+{
+    var push = try packedMixCopyPush(base, overlay, region, width, overlayWidth, pixelBytes, byteCount)
+    push.target = try Gpu.Canvas.Elements!{u32}.fromDescriptor(target.descriptor)
+    try compute.dispatch(commands, copyPackedMixRectangle, push, push.gridWidth, packedMixCopyRows(push))
+}
+
 internal impl Image
 {
     mtd const mixedPackedCopyGpu(source: *const Image, region: ImageMixRegion, device: Gpu.IDevice)->Image fail
@@ -71,13 +94,7 @@ internal impl Image
         let overlay = try uploadPackedComputeSource(device, source.pixels.toSlice())
         defer releaseImageComputeBuffer(device, overlay)
 
-        let words = cast(u32, (.byteCount + 3) / 4)
-        let gridWidth = Math.min(words, 4096_u32)
-        let rows = (words + gridWidth - 1) / gridWidth
-        let push = PackedMixPush{base: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(base.descriptor),
-                                 overlay: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(overlay.descriptor),
-                                 width: cast(u32, .width), overlayWidth: cast(u32, source.width), region: region,
-                                 pixelBytes: .bytesPerPixel, byteCount: cast(u32, .byteCount), gridWidth: gridWidth}
+        let push = try packedMixCopyPush(base, overlay, region, .width, source.width, .bytesPerPixel, .byteCount)
         let bind = func|push|(target: Gpu.Canvas.Elements!{u32})->PackedMixPush
         {
             var args = push
@@ -86,7 +103,7 @@ internal impl Image
         }
 
         var result = .createSimilar(.width, .height)
-        try result.writePackedCompute(Swag.Shader.of!{PackedMixPush, .Compute}(copyPackedMixRectangle), bind, gridWidth, rows, device)
+        try result.writePackedCompute(Swag.Shader.of!{PackedMixPush, .Compute}(copyPackedMixRectangle), bind, push.gridWidth, packedMixCopyRows(push), device)
         return #move result
     }
 }

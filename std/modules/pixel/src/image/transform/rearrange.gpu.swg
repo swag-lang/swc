@@ -566,7 +566,7 @@ impl Image
     }
 
     internal mtd const executeImagePassPairGpu(first, second: [..] const ImageComputePass, device: Gpu.IDevice,
-                                              trace = false)->ImageBatchPairReadback fail
+                                              trace = false, join: maybe *const ImageCopyJoin = null)->ImageBatchPairReadback fail
     {
         try .checkPixelMapCompute()
         let left  = try planImagePasses(me, first, device, true)
@@ -574,7 +574,14 @@ impl Image
         let inputBytes = (.byteCount + 3) & ~3_u64
         let leftBytes  = (left.outputBytes + 3) & ~3_u64
         let rightBytes = (right.outputBytes + 3) & ~3_u64
-        let download   = leftBytes + rightBytes
+        let download   = join ? leftBytes : leftBytes + rightBytes
+        var region: ImageMixRegion
+        if let copy = join
+        {
+            region = clipImageMix(left.width, left.height, right.width, right.height, copy.x, copy.y)
+        }
+        let mix = region.width != 0
+        let lastLeftSlot = left.slots.nextIndex ^ 1
 
         var buffers: Array!{ImageComputeBuffer}
         defer releaseImageComputeBuffers(device, buffers.toSlice())
@@ -590,13 +597,27 @@ impl Image
             Slice.copy(padded.toSlice()[until .byteCount], .pixels.toSlice())
             input = try keepImageComputeBuffer(device, ref buffers, inputBytes, padded.toSlice())
         }
-        var writable: [2] ImageComputeBuffer
+        var leftSlots, rightSlots: [2] ImageComputeBuffer
         for slot in 2
         {
-            let capacity = Math.max(left.slots.capacity[slot], right.slots.capacity[slot])
-            if capacity != 0
+            let leftCapacity = left.slots.capacity[slot]
+            let rightCapacity = right.slots.capacity[slot]
+            let usage = Gpu.BufferUsage.Storage | .CopySource | .CopyDest
+            if mix and slot == lastLeftSlot and leftCapacity and rightCapacity
             {
-                writable[slot] = try keepImageComputeBuffer(device, ref buffers, capacity, usage: .Storage | .CopySource | .CopyDest)
+                // The join reads the last result of each branch simultaneously.
+                // Keep the left result alive and reuse the other slot as usual.
+                leftSlots[slot] = try keepImageComputeBuffer(device, ref buffers, leftCapacity, usage: usage)
+                rightSlots[slot] = try keepImageComputeBuffer(device, ref buffers, rightCapacity, usage: usage)
+            }
+            else
+            {
+                let capacity = Math.max(leftCapacity, rightCapacity)
+                if capacity
+                {
+                    leftSlots[slot] = try keepImageComputeBuffer(device, ref buffers, capacity, usage: usage)
+                    rightSlots[slot] = leftSlots[slot]
+                }
             }
         }
 
@@ -608,11 +629,38 @@ impl Image
         var tracker: Gpu.ComputeResourceTracker
         var commands: Gpu.CommandList
 
-        let storage = ImagePassStorage{input, writable, true}
-        let firstResult = try recordImagePasses(me, first, storage, device, ref compute, ref tracker, ref commands, ref buffers)
-        recordPairOutput(ref commands, ref tracker, firstResult.buffer.handle, readback, 0, leftBytes)
-        let secondResult = try recordImagePasses(me, second, storage, device, ref compute, ref tracker, ref commands, ref buffers)
-        recordPairOutput(ref commands, ref tracker, secondResult.buffer.handle, readback, leftBytes, rightBytes)
+        let firstResult = try recordImagePasses(me, first, ImagePassStorage{input, leftSlots, true},
+                                                device, ref compute, ref tracker, ref commands, ref buffers)
+        if not mix
+        {
+            recordPairOutput(ref commands, ref tracker, firstResult.buffer.handle, readback, 0, leftBytes)
+        }
+        else
+        {
+            // A leading color adjustment on the right copies the shared input
+            // using a raw buffer barrier before its first compute dispatch.
+            tracker.restore(ref commands)
+        }
+        let secondResult = try recordImagePasses(me, second, ImagePassStorage{input, rightSlots, true},
+                                                 device, ref compute, ref tracker, ref commands, ref buffers)
+        if mix
+        {
+            let target = try keepImageComputeBuffer(device, ref buffers, leftBytes)
+            tracker.transition(ref commands, [Gpu.ComputeAccess.read(firstResult.buffer.handle),
+                                               Gpu.ComputeAccess.read(secondResult.buffer.handle),
+                                               Gpu.ComputeAccess.write(target.handle)])
+            try recordPackedMixCopyGpu(ref commands, ref compute, firstResult.buffer, secondResult.buffer,
+                                       target, region, left.width, right.width, .bytesPerPixel, left.outputBytes)
+            recordPairOutput(ref commands, ref tracker, target.handle, readback, 0, leftBytes)
+        }
+        else if not join
+        {
+            recordPairOutput(ref commands, ref tracker, secondResult.buffer.handle, readback, leftBytes, rightBytes)
+        }
+        else
+        {
+            tracker.restore(ref commands)
+        }
         let observed = observeImageCommands(device, ref commands, trace)
 
         try device.wait(try device.submit({lists: [ref commands]}))
@@ -622,12 +670,17 @@ impl Image
         {
             fail ImageProcessingError{"The paired image readback is incomplete"}
         }
-        var leftImage  = .createSimilar(left.width, left.height)
-        var rightImage = .createSimilar(right.width, right.height)
+        var leftImage = .createSimilar(left.width, left.height)
         Slice.copy(leftImage.pixels.toSlice(), mapped[until left.outputBytes])
-        Slice.copy(rightImage.pixels.toSlice(), mapped[leftBytes until leftBytes + right.outputBytes])
         leftImage.metadata = .metadata
-        rightImage.metadata = .metadata
+
+        var rightImage: Image
+        if not join
+        {
+            rightImage = .createSimilar(right.width, right.height)
+            Slice.copy(rightImage.pixels.toSlice(), mapped[leftBytes until leftBytes + right.outputBytes])
+            rightImage.metadata = .metadata
+        }
 
         return {first: #move leftImage, second: #move rightImage,
                 uploadedBytes: inputBytes + firstResult.tableBytes + secondResult.tableBytes, downloadedBytes: download,

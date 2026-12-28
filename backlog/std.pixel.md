@@ -737,11 +737,15 @@ ships; history lives in Git, not here.
   convolution and terminal histogram resident. Two alternating buffers bound memory for long map
   chains. Optional Auto profiles use measured costs and can recover an unpublished image on device
   failure. A trace reports placement and actual device work.
-- Next: implement graph branches and versioned host and device observations. Keep single eager calls
-  synchronous.
+- Next: extend graph joins to blend modes and keep track of host and device versions. Keep single
+  eager calls synchronous.
 - An explicit `ImageBatch.runPair` now records two branches from one immutable upload, reuses their
   alternate image slots and publishes both results after a single submit, readback and wait. CPU,
   software Vulkan and a no-driver Auto retry validate the shared-source contract.
+- `ImageGraph.copy` owns two batches and records their Copy join on the same device. The branches
+  share the upload, retain the first result until the join, and publish only the final image.
+  SoftGpu and software Vulkan cover clipped RGB8, RGBA8 and Gray16 plus aliased branches.
+  The missing-driver Auto fixture verifies whole-graph retry.
 - `ImageBatch.runTiled` bounds upload, storage, readback and table bytes for straight RGBA8/BGRA8
   gamma, contrast and invert chains. A single convolution uses row stripes with the required
   neighboring rows, observes only each stripe's interior and preserves native edge behavior.

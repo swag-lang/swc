@@ -1,0 +1,140 @@
+#global public
+
+using Core
+
+// Describes a compute pass's read or write of a whole buffer or texture.
+#[Swag.Opaque]
+struct ComputeAccess
+{
+    change: Barrier
+}
+
+impl ComputeAccess
+{
+    // Reads a buffer through the shader without writing it.
+    func read(buffer: BufferHandle)->ComputeAccess
+    {
+        return {Barrier.ofBuffer(buffer, .AnyRead, .AnyRead)}
+    }
+
+    // Writes a buffer through the shader. The same pass may also read it.
+    func write(buffer: BufferHandle)->ComputeAccess
+    {
+        return {Barrier.ofBuffer(buffer, .AnyRead, .ShaderWrite)}
+    }
+
+    // Reads a texture through the shader without writing it.
+    func read(texture: TextureHandle)->ComputeAccess
+    {
+        return {Barrier.ofTexture(texture, .ShaderRead, .ShaderRead)}
+    }
+
+    // Writes a texture through the shader. The same pass may also read it.
+    func write(texture: TextureHandle)->ComputeAccess
+    {
+        return {Barrier.ofTexture(texture, .ShaderRead, .ShaderWrite)}
+    }
+}
+
+// Orders consecutive compute passes in one graphics-queue command list.
+//
+// Supply all buffer and texture accesses of each pass, in pass order. Resources initially have
+// their resting state, `AnyRead` for buffers and `ShaderRead` for textures. Describe the entire
+// resource. Use explicit [[Gpu.Barrier]] commands for overlapping heap allocations, subresources,
+// resources already in other states and queue ownership transfers.
+//
+// Record the barriers immediately before each pass. Call [[Gpu.ComputeResourceTracker.restore]]
+// before unrelated commands or submission. Keep resources alive through completion of the list.
+#[Swag.Opaque, Swag.NoCopy]
+struct ComputeResourceTracker
+{
+    // A restoration for each resource that is still in ShaderWrite.
+    written: Array!{Barrier}
+}
+
+impl ComputeResourceTracker
+{
+    // Orders the resources before the compute pass. Multiple uses of a resource in one pass merge.
+    //
+    // Consecutive reads in the resting state add no barrier. A write is ordered after any earlier
+    // use, and a read after a write returns the resource to its resting state.
+    mtd transition(commands: *CommandList, accesses: [..] const ComputeAccess)
+        where ends commands.commands
+    {
+        for use, index in accesses
+        {
+            var change = use.change
+            if change.resourceId() == 0
+            {
+                continue
+            }
+
+            var seen   = false
+            for earlier in accesses[until index] where sameResource(change, earlier.change)
+            {
+                seen = true
+                break
+            }
+
+            if seen
+            {
+                continue
+            }
+
+            for later in accesses[index + 1 until accesses.count] where sameResource(change, later.change) and later.change.after.isWrite()
+            {
+                change.after = later.change.after
+                break
+            }
+
+            var active = .written.count
+            for recorded, place in .written where sameResource(change, deref recorded)
+            {
+                active = place
+                break
+            }
+
+            if change.after.isWrite()
+            {
+                if active < .written.count
+                {
+                    change.before = .ShaderWrite
+                }
+                else
+                {
+                    var restore    = change
+                    restore.before = change.after
+                    restore.after  = change.before
+                    .written.add(restore)
+                }
+
+                commands.barrier(change)
+            }
+            else if active < .written.count
+            {
+                commands.barrier(.written[active])
+                .written.removeAt(active)
+            }
+        }
+    }
+
+    // Restores written resources to their resting read states and forgets the recorded accesses.
+    mtd restore(commands: *CommandList)
+        where ends commands.commands
+    {
+        for barrier in .written
+        {
+            commands.barrier(deref barrier)
+        }
+
+        .written.clear()
+    }
+
+    // Forgets a recording that will be discarded without submitting it.
+    mtd clear() => .written.clear()
+}
+
+private func sameResource(left, right: Barrier)->bool
+{
+    return left.resource == right.resource and left.resourceId() == right.resourceId()
+}

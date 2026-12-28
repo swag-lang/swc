@@ -118,6 +118,8 @@ struct Context
 
     device:             maybe IDevice
     commands:           CommandList
+    computeResources:   ComputeResourceTracker
+    computeAccesses:    Array!{ComputeAccess}
     images:             Array!{PlainImage}
     buffers:            Array!{BufferStorage}
     samplers:           [3] SamplerHandle
@@ -324,6 +326,7 @@ impl Context
         .isOpen             = false
         .targetToShaderRead = toShaderRead
         .commands.clear()
+        .computeResources.clear()
         if fromShaderRead
         {
             .commands.barrier(Barrier.ofTarget(target, .Color, .ShaderRead, .ColorTarget))
@@ -355,9 +358,18 @@ impl Context
         try checkComputeDispatch(code, #sizeof(T))
         let pipeline = try .pipelineOf({compute: shader})
         .endWindow()
-        .order(.ShaderRead, .AnyRead, .ShaderWrite)
-        recordComputeDispatch(ref .commands, pipeline, code, push, width, height, depth)
-        .order(.ShaderWrite, .ShaderWrite, .ShaderRead)
+        if .resolveComputeAccesses(code, ref push)
+        {
+            .computeResources.transition(ref .commands, .computeAccesses.toSlice())
+            recordComputeDispatch(ref .commands, pipeline, code, push, width, height, depth)
+        }
+        else
+        {
+            .computeResources.restore(ref .commands)
+            .order(.ShaderRead, .AnyRead, .ShaderWrite)
+            recordComputeDispatch(ref .commands, pipeline, code, push, width, height, depth)
+            .order(.ShaderWrite, .ShaderWrite, .ShaderRead)
+        }
     }
 
     // Draws a named fragment shader over the current target with its declared push constant type.
@@ -384,6 +396,7 @@ impl Context
                                         format: into ? into.format : .targetFormat,
                                         texture: into != null,
                                         samples: into ? 1 : .targetSamples})
+        .computeResources.restore(ref .commands)
         if into
         {
             .endWindow()
@@ -410,6 +423,7 @@ impl Context
     // The list remains valid until `begin` or `close`.
     mtd finish()->*const CommandList
     {
+        .computeResources.restore(ref .commands)
         if not .isDrawn
         {
             .beginWindow({0, 0, 0, 1})
@@ -511,6 +525,78 @@ private impl Context
             .commands.endPass()
             .isOpen = false
         }
+    }
+
+    // Resolves descriptor indices in the current argument block to whole canvas resources.
+    mtd resolveComputeAccesses!{T}(code: *const Swag.Shader.Code, push: *const T)->bool
+    {
+        .computeAccesses.clear()
+        if not code.hasResourceInfo
+        {
+            return false
+        }
+
+        let bytes = Swag.makeSlice(cast([*] const u8, push), #sizeof(T))
+        for resource in code.resources
+        {
+            let offset = cast(u64, resource.descriptorOffset)
+            if resource.set != 0 or offset + 4 > code.constantSize or offset + 4 > bytes.count
+            {
+                return false
+            }
+
+            let descriptor = Slice.loadAt!{u32}(bytes, offset)
+            let writes = (resource.access & (Swag.Shader.Access.Write | .Atomic)) != 0
+            switch resource.kind
+            {
+            case .Sampler:
+                if resource.binding != 1
+                {
+                    return false
+                }
+
+            case .Buffer, .ReadBuffer, .CoherentBuffer:
+                if resource.binding != 2 or not .useComputeBuffer(descriptor, writes)
+                {
+                    return false
+                }
+
+            case .Texture, .Image:
+                let storage = resource.kind == .Image
+                if resource.binding != (storage ? 3 : 0) or not .useComputeImage(descriptor, storage, writes)
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
+
+    mtd useComputeBuffer(descriptor: u32, writes: bool)->bool
+    {
+        for buffer in .buffers where buffer.entry.index == descriptor
+        {
+            .computeAccesses.add(writes ? ComputeAccess.write(buffer.buffer) : ComputeAccess.read(buffer.buffer))
+            return true
+        }
+
+        return false
+    }
+
+    mtd useComputeImage(descriptor: u32, storage, writes: bool)->bool
+    {
+        for image in .images
+        {
+            let entry = storage ? image.storedEntry : image.sampledEntry
+            if entry.index == descriptor
+            {
+                .computeAccesses.add(writes ? ComputeAccess.write(image.texture) : ComputeAccess.read(image.texture))
+                return true
+            }
+        }
+
+        return false
     }
 
     // Moves every image and buffer of the canvas between two steps, so that no shader says what it uses.

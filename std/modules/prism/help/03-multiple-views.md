@@ -85,6 +85,12 @@ let views: [1] Prism.RenderView = [{view: hostView, explicitCamera: ref camera,
 try renderer.renderViews(ref world, views)
 ```
 
+An infinite perspective keeps its open far boundary for geometry culling and picking.
+Set [[Prism.RenderCamera.effectsDistance]] to bound the work of light clusters, shadow
+cascades and ocean geometry. The distance defaults to 1000 scene units and must be larger
+than the near distance. An authored [[Prism.Camera]] with no far distance produces an
+infinite perspective matrix.
+
 Use the same explicit camera with [[Prism.Renderer.renderPicking]] to reconstruct picked
 surfaces from the unjittered projection.
 

@@ -88,6 +88,13 @@ struct Grid
 
 private impl Grid
 {
+    // Unprojects a clip coordinate at infinity into a ray per unit of view depth.
+    func infiniteRay(inverse: Matrix4x4, x, y: f32)->Vector3
+    {
+        let at = inverse.transformVector({x, y, 1, 1})
+        return {at.x, at.y, at.z}
+    }
+
     // Replaces the rays of the uniforms by the ground points themselves, which move linearly over
     // the screen of an orthographic view, as their depth does. Returns false for a horizontal view.
     mtd followParallelRays(context: *const OverlayContext, planeHeight: f32)->bool
@@ -171,14 +178,15 @@ impl IRenderOverlay for Grid
         // Orbit cameras have no roll. A ground ray's Y component depends on the
         // viewport row alone, so the horizon and both depth limits cut horizontal strips.
         let inverse      = context.inverseViewProjection
-        let center       = inverse.transformPoint({0, 0, 1})
-        let rayCenter    = (center - context.eye) / context.farPlane
-        let rayStepX     = (inverse.transformPoint({1, 0, 1}) - center) / context.farPlane
-        let rayStepY     = (inverse.transformPoint({0, 1, 1}) - center) / context.farPlane
+        let infinite     = context.hasInfiniteFarPlane()
+        let center       = infinite ? infiniteRay(inverse, 0, 0) : inverse.transformPoint({0, 0, 1})
+        let rayCenter    = infinite ? center : (center - context.eye) / context.farPlane
+        let rayStepX     = infinite ? infiniteRay(inverse, 1, 0) - center : (inverse.transformPoint({1, 0, 1}) - center) / context.farPlane
+        let rayStepY     = infinite ? infiniteRay(inverse, 0, 1) - center : (inverse.transformPoint({0, 1, 1}) - center) / context.farPlane
         let towardGround = (planeHeight < 0) == (rayStepY.y < 0) ? 1_f32 : -1_f32
         let slope        = Math.abs(rayStepY.y) < 1e-7 ? (rayStepY.y < 0 ? -1e-7 : 1e-7) : rayStepY.y
         let horizon      = Math.clamp(-rayCenter.y / slope, -1, 1)
-        let farEdge      = Math.clamp((planeHeight / context.farPlane - rayCenter.y) / slope, -1, 1)
+        let farEdge      = infinite ? horizon : Math.clamp((planeHeight / context.farPlane - rayCenter.y) / slope, -1, 1)
         let nearEdge     = Math.clamp((planeHeight / context.nearPlane - rayCenter.y) / slope, -1, 1)
         if horizon == towardGround and not orthographic
         {
@@ -187,7 +195,7 @@ impl IRenderOverlay for Grid
 
         let majorInterval = cast(f32, valid.majorEvery)
         let logInterval   = Math.log2(majorInterval)
-        let depthScale    = context.farPlane / (context.farPlane - context.nearPlane)
+        let depthScale    = infinite ? 1 : context.farPlane / (context.farPlane - context.nearPlane)
         .uniforms.camera     = [context.eye.x, context.eye.y, context.eye.z, planeHeight]
         .uniforms.rayCenter  = [rayCenter.x, rayCenter.y, rayCenter.z, 0]
         .uniforms.rayStepX   = [rayStepX.x, 0, rayStepX.z, 0]

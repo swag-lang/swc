@@ -2,6 +2,17 @@
 
 using Core, Core.Math
 
+// Infinite perspective keeps a finite sky sample behind every surface depth.
+#test
+{
+    var record: Shading.ScreenView
+    record.projection = [2, 2, -1, -0.5]
+    Swag.require(record.linearDepth(0) == 0.25 and record.linearDepth(0.75) == 1)
+    let last  = record.linearDepth(cast #bit (f32, 0x3F7F_FFFF_u32))
+    let clear = record.linearDepth(1)
+    Swag.require(Math.isFinite(clear) and clear > last)
+}
+
 // The stored view reconstructs the same position as the jittered projection, including its lens shift.
 #test
 {

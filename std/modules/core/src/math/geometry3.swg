@@ -102,6 +102,12 @@ private func frustumPlane(worldToClip: Matrix4x4, axis: u32, side: f32)->Plane3
     }
 
     let normal = Vector3{coefficients[0], coefficients[1], coefficients[2]}
+    // With infinite perspective, W - Z is a positive constant over all finite points.
+    if axis == 2 and side == -1 and normal.isZero() and coefficients[3] > 0
+    {
+        return Plane3{{}, -1}
+    }
+
     let length = normal.length()
     Swag.assert(length > 0)
     return Plane3{normal / length, -coefficients[3] / length}
@@ -374,7 +380,9 @@ impl Bounds3
     }
 }
 
-// A view frustum represented by six inward-facing normalized planes.
+// A view frustum represented by six inward-facing planes.
+// A projection with no far boundary has a zero far normal and a negative far distance.
+// The other planes have unit normals.
 struct Frustum3
 {
     public left, right, bottom, top, near, far: Plane3     // Clip boundary planes; their positive side is inside.

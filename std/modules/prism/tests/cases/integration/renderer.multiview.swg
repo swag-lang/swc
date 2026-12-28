@@ -88,27 +88,39 @@ using Core.Math, Core
     renderer.settings.samples = 1
     renderer.settings.screenSpace.enabled = true
     renderer.settings.screenSpace.temporal.jitter = true
-    let authored = Camera{verticalFov: Angle.fromDegrees(52), aspect: 1.5, nearPlane: 0.1, farPlane: 80, xShift: 0.4, yShift: -0.3}
-    let host = RenderCamera{view: Matrix4x4.createLookAt({0, 0, 4}, {}, {1, 0, 0}), projection: authored.projectionMatrix(1)}
-    let requests: [1] RenderView = [{view: view, target: target, explicitCamera: ref host, settings: renderer.settings}]
-    for _ in 2
+    for far in [80.0_f32, 0]
     {
-        expect renderer.renderViews(ref world, requests)
+        expect renderer.resetView(view)
+        let authored = Camera{verticalFov: Angle.fromDegrees(52), aspect: 1.5, nearPlane: 0.1, farPlane: far, xShift: 0.4, yShift: -0.3}
+        let host = RenderCamera{view: Matrix4x4.createLookAt({0, 0, 4}, {}, {1, 0, 0}),
+                                projection: authored.projectionMatrix(1), effectsDistance: 2}
+        var settings = renderer.settings
+        if far == 0
+        {
+            settings.volumetricFog = {enabled: true, density: 0.02, ambient: 0, maxDistance: 3, horizon: 10, slices: 16}
+        }
+
+        let requests: [1] RenderView = [{view: view, target: target, explicitCamera: ref host, settings: settings}]
+        for _ in 2
+        {
+            expect renderer.renderViews(ref world, requests)
+        }
+
+        let frame = ref renderer.cameraFrames[0]
+        Swag.require(frame.usesGBuffer() and not frame.jitter.isZero() and (unwrap renderer.stateOf(view)).temporal.valid)
+        let optical = frame.outputProjection.transformPoint({0, 0, 0.5})
+        let x = cast(u32, (1 + optical.x) * Width * 0.5)
+        let y = cast(u32, (1 - optical.y) * Height * 0.5)
+        let image = expect Prism.readTarget(gpu, target)
+        let color = image.pixelColor(cast(s32, x), cast(s32, y))
+        let opposite = image.pixelColor(cast(s32, x), cast(s32, Height - y - 1))
+        Swag.require(color.r > 80 and opposite.r < 20)
+
+        let picking = expect renderer.renderPicking(ref world, host, target, {})
+        let hit = picking.hit(x, y)
+        Swag.require(hit.isValid() and world.contains(hit.instance) and Math.abs(hit.position.z - 0.5) < 1e-4)
     }
 
-    let frame = ref renderer.cameraFrames[0]
-    Swag.require(frame.usesGBuffer() and not frame.jitter.isZero() and (unwrap renderer.stateOf(view)).temporal.valid)
-    let optical = frame.outputProjection.transformPoint({0, 0, 0.5})
-    let x = cast(u32, (1 + optical.x) * Width * 0.5)
-    let y = cast(u32, (1 - optical.y) * Height * 0.5)
-    let image = expect Prism.readTarget(gpu, target)
-    let color = image.pixelColor(cast(s32, x), cast(s32, y))
-    let opposite = image.pixelColor(cast(s32, x), cast(s32, Height - y - 1))
-    Swag.require(color.r > 80 and opposite.r < 20)
-
-    let picking = expect renderer.renderPicking(ref world, host, target, {})
-    let hit = picking.hit(x, y)
-    Swag.require(hit.isValid() and world.contains(hit.instance) and Math.abs(hit.position.z - 0.5) < 1e-4)
     Swag.require(device.stats().stateMismatches == 0)
 }
 

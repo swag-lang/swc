@@ -58,6 +58,41 @@ using Core, Core.Math
     }
 }
 
+// An infinite camera culls by its sides and near plane, and can render and pick beyond the effects range.
+#test
+{
+    var rig = expect GoldenRig.open()
+    defer rig.close()
+    let scene = screenCube()
+    expect rig.renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect rig.gpu.createTarget({width: 80, height: 80})
+    defer rig.gpu.destroyTarget(target)
+    let handle = rig.renderer.createView()
+    defer rig.renderer.destroyView(handle)
+    let author = Camera{nearPlane: 0.25, xShift: 0.4, yShift: -0.3}
+    let pose = Matrix4x4.createLookAt({0, 0, 18}, {}, Vector3.UnitY)
+    let camera = RenderCamera{view: pose, projection: author.projectionMatrix(1), effectsDistance: 8}
+    let views: [1] RenderView = [{view: handle, target: target, settings: rig.renderer.settings, explicitCamera: ref camera}]
+    expect rig.renderer.renderViews(ref world, views)
+    let frame = ref rig.renderer.cameraFrames[0]
+    let expected = pose.multiplied(camera.projection)
+    requireMatrix(frame.outputProjection, expected, 0)
+    Swag.require(frame.farPlane == 8 and frame.view.transformPoint({}).z < -frame.farPlane)
+    Swag.require(frame.planes.classify(world.boxes[0]) != .Outside)
+    let center = expected.transformPoint({0, 0, 0.5})
+    let x = cast(u32, (1 + center.x) * 40)
+    let y = cast(u32, (1 - center.y) * 40)
+    let image = expect Prism.readTarget(rig.gpu, target)
+    Swag.require(image.pixelColor(cast(s32, x), cast(s32, y)).r > 150)
+
+    let picking = expect rig.renderer.renderPicking(ref world, camera, target, {})
+    let hit = picking.hit(x, y)
+    Swag.require(hit.isValid() and world.contains(hit.instance))
+    Swag.require(Math.abs(hit.position.z - 0.5) < 0.001)
+}
+
 // Invalid host projections are rejected before any view in the batch can submit.
 #test
 {
@@ -83,6 +118,9 @@ using Core, Core.Math
     requireError(try renderer.renderViews(ref world, views, submissions), Errors.BadParameterError)
     host.projection = projection
     host.projection.m[2, 0] = cast #bit (f32, 0x7F80_0000_u32)
+    requireError(try renderer.renderViews(ref world, views, submissions), Errors.BadParameterError)
+    host.projection = Camera{nearPlane: 0.25}.projectionMatrix(1)
+    host.effectsDistance = 0.25
     requireError(try renderer.renderViews(ref world, views, submissions), Errors.BadParameterError)
     Swag.require(device.batches.count == before and submissions[0].status == .Skipped and submissions[1].status == .Skipped)
 }

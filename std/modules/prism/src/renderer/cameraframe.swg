@@ -42,7 +42,8 @@ struct CameraFrame
     outputProjection:  Matrix4x4
     viewProjection:    Matrix4x4
     eye, forward, right: Vector3
-    nearPlane, farPlane: f32
+    nearPlane:         f32
+    farPlane:          f32         // Far clip distance, or the finite effects distance of an infinite projection.
     lodPixels:         f32         // Output pixels per scene unit at depth one.
     explicitCamera:    bool        // Whether the projection came directly from the host.
     lens:              Vector2     // Near plane and depth range of an orthographic projection, zero in perspective.

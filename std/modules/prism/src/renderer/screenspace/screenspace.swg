@@ -900,7 +900,7 @@ impl ScreenSpaceLighting
         record.lens                   = [temporal.lens.x, temporal.lens.y, temporal.previousLens.x, temporal.previousLens.y]
         record.shift                  = [temporal.shift.x, temporal.shift.y, temporal.previousShift.x, temporal.previousShift.y]
         try device.writeBuffer(.views, 0, Swag.makeSlice(cast([*] const u8, ref record), #sizeof(Shading.ScreenView)))
-        .clearDepth = temporal.lens.y != 0 ? temporal.lens.x + temporal.lens.y : record.projection.w / (1 + record.projection.z)
+        .clearDepth = record.linearDepth(1)
     }
 
     // Returns the guide of the signals of `size`, adding its dispatch to `dispatches` the first

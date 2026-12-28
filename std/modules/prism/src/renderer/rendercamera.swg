@@ -5,16 +5,18 @@ using Core, Core.Math
 // A camera supplied by the host for a [[Prism.RenderView]].
 //
 // Both matrices transform row vectors. The view looks along negative Z with positive Y up in
-// camera space. Supply a rigid, right-handed view and an unjittered, finite perspective or
-// orthographic projection with clip depth in [-1, 1]. Prism uses the projection as supplied,
-// including its aspect and lens shift, and applies temporal jitter and history independently.
+// camera space. Supply a rigid, right-handed view and an unjittered perspective or orthographic
+// projection with clip depth in [-1, 1]. Prism uses the authored aspect, lens shift and clipping
+// planes, and applies temporal jitter and history independently. An infinite perspective needs a
+// finite [[Prism.RenderCamera.effectsDistance]] for passes that work over a bounded range.
 // Call [[Prism.Renderer.resetView]] after a cut that should discard a view's previous frame.
 struct RenderCamera
 {
     public
     {
-        view:       Matrix4x4     // Rigid transform from world space to camera space.
-        projection: Matrix4x4     // Finite transform from camera space to clip space with a positive near distance.
+        view:            Matrix4x4        // Rigid transform from world space to camera space.
+        projection:      Matrix4x4        // Transform from camera space to clip space with a positive near distance.
+        effectsDistance: f32       = 1000  // For infinite perspective, the distance used to bound light clusters, shadow cascades and ocean geometry.
     }
 }
 
@@ -45,20 +47,21 @@ internal impl RenderCamera
         let common = projection.m[0, 0] > 0 and projection.m[1, 1] > 0 and
                      projection.m[0, 1] == 0 and projection.m[0, 2] == 0 and projection.m[0, 3] == 0 and
                      projection.m[1, 0] == 0 and projection.m[1, 2] == 0 and projection.m[1, 3] == 0
-        let depth = projection.m[2, 2]
-        let offset = projection.m[3, 2]
+        let depth    = projection.m[2, 2]
+        let offset   = projection.m[3, 2]
+        let infinite = not orthographic and depth == -1
         let validDepth = orthographic ? projection.m[3, 3] == 1 and depth < 0 and projection.m[2, 0] == 0 and projection.m[2, 1] == 0 :
-                                        projection.m[2, 3] == -1 and projection.m[3, 3] == 0 and depth < -1 and projection.m[3, 0] == 0 and projection.m[3, 1] == 0
+                                        projection.m[2, 3] == -1 and projection.m[3, 3] == 0 and depth <= -1 and projection.m[3, 0] == 0 and projection.m[3, 1] == 0
         if not common or not validDepth
         {
-            fail Errors.BadParameterError{"a host camera needs a finite right-handed perspective or orthographic projection"}
+            fail Errors.BadParameterError{"a host camera needs a right-handed perspective or orthographic projection"}
         }
 
         let nearPlane = orthographic ? (offset + 1) / depth : offset / (depth - 1)
-        let farPlane  = orthographic ? (offset - 1) / depth : offset / (depth + 1)
+        let farPlane  = orthographic ? (offset - 1) / depth : infinite ? .effectsDistance : offset / (depth + 1)
         if nearPlane <= 0 or farPlane <= nearPlane or not Math.isFinite(farPlane / nearPlane)
         {
-            fail Errors.BadParameterError{"a host camera needs positive near and far distances with a finite depth ratio"}
+            fail Errors.BadParameterError{"a host camera needs a positive near distance and a larger finite far or effects distance"}
         }
 
         let output = view.multiplied(projection)

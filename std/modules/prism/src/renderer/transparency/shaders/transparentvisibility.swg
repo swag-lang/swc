@@ -424,7 +424,7 @@ func traceTransparentVisibility!{Mode: TraceMode}(push: TransparentVisibilityPus
         let size      = cast(F32x2, push.size)
         let at        = cast(F32x2, cell) + 0.5
         let origin    = frame.unproject(at, size, -1)
-        let direction = normalize(frame.unproject(at, size, 1) - origin)
+        let direction = frame.rayDirection(at, size, origin)
         let ray       = TraceRay.of(origin, direction)
         var tracer    = Tracer!{Mode}{scene: push.scene}
         let seen      = tracer.receivers(ref ray, 1e27)

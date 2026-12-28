@@ -8,7 +8,7 @@ private const MaximumSceneTextureBytes = 512 * 1024 * 1024_u64
 struct MaterialLibrary
 {
     materials:    HashTable!{String, u32}
-    textures:     HashTable!{String, u32}
+    textures:     HashTable!{String, MaterialTextureLoad}
     incomplete:   HashSet!{String}
     missing:      HashSet!{String}
     report:       ImportReport
@@ -16,6 +16,13 @@ struct MaterialLibrary
     sideLimit:    s32 = 4096
     landscapes:   HashTable!{String, HashTable!{String, SurfaceSource}}
     layerNames:   HashTable!{String, String}
+    landscapeFailures: HashTable!{String, String}
+}
+
+private struct MaterialTextureLoad
+{
+    index:  u32 = Prism.NoTexture
+    reason: String
 }
 
 private enum ImageUsage
@@ -91,6 +98,11 @@ impl MaterialLibrary
             key += Format.toString("/%", landscapeObjectKey(package, layer))
         }
 
+        if let previous = .landscapeFailures.tryFind(key)
+        {
+            fail UnsupportedFormatError{Errors.mkString(previous.value)}
+        }
+
         if let prior = .materials.tryFind(key)
         {
             return prior.value
@@ -123,8 +135,9 @@ impl MaterialLibrary
             let authored = surfaces.tryFind(name)
             if not authored
             {
-                .materials[key] = Prism.NoMaterial
-                return Prism.NoMaterial
+                let reason = Format.toString("Landscape material '%' has no supported inputs for layer '%'.", source, name)
+                .landscapeFailures[key] = reason
+                fail UnsupportedFormatError{Errors.mkString(reason)}
             }
 
             let color = ref authored.value.values[cast(u32, SurfaceInput.BaseColor)]
@@ -133,11 +146,14 @@ impl MaterialLibrary
             let metallic = ref authored.value.values[cast(u32, SurfaceInput.Metallic)]
             var entry = Prism.Material{name: String.from(name), vertexColorChannels: .None, metallic: 0, roughness: 0.8,
                                        baseColor: {color.factor.x, color.factor.y, color.factor.z, 1}}
-            var albedo = .texture(scene, mounts, color, .Color)
+            var colorFailure: String
+            var albedo = .texture(scene, mounts, color, .Color, ref colorFailure)
             if not color.texture.isEmpty() and not albedo.isPresent()
             {
-                .materials[key] = Prism.NoMaterial
-                return Prism.NoMaterial
+                let reason = Format.toString("Layer '%' of landscape material '%' needs its base color texture. %",
+                                             name, source, colorFailure)
+                .landscapeFailures[key] = reason
+                fail UnsupportedFormatError{Errors.mkString(reason)}
             }
 
             var normals = .texture(scene, mounts, normal, .Normal)
@@ -290,7 +306,8 @@ impl MaterialLibrary
         return index
     }
 
-    private mtd texture(scene: *Prism.Scene, mounts: *ProjectMounts, value: *const SurfaceValue, usage: ImageUsage)->Prism.TextureRef
+    private mtd texture(scene: *Prism.Scene, mounts: *ProjectMounts, value: *const SurfaceValue, usage: ImageUsage,
+                        failure: maybe *String = null)->Prism.TextureRef
     {
         if value.texture.isEmpty()
         {
@@ -301,10 +318,16 @@ impl MaterialLibrary
         var first, second: Prism.TextureRef
         if not value.blend.isEmpty()
         {
-            first  = .texture(scene, mounts, ref value.blend[0], usage)
-            second = .texture(scene, mounts, ref value.blend[1], usage)
+            var firstFailure, secondFailure: String
+            first  = .texture(scene, mounts, ref value.blend[0], usage, ref firstFailure)
+            second = .texture(scene, mounts, ref value.blend[1], usage, ref secondFailure)
             if not first.isPresent() and not second.isPresent()
             {
+                if failure
+                {
+                    deref failure = firstFailure.isEmpty() ? secondFailure : firstFailure
+                }
+
                 return {}
             }
 
@@ -329,7 +352,12 @@ impl MaterialLibrary
 
         if let cached = .textures.tryFind(key)
         {
-            return {texture: cached.value, texCoord: value.coordinate, transform: value.transform}
+            if failure and cached.value.index == Prism.NoTexture
+            {
+                deref failure = cached.value.reason
+            }
+
+            return {texture: cached.value.index, texCoord: value.coordinate, transform: value.transform}
         }
 
         var index = Prism.NoTexture
@@ -364,13 +392,23 @@ impl MaterialLibrary
             problem = String.from(Errors.message(error))
         }
 
-        if index == Prism.NoTexture and not .missing.contains(value.texture)
+        var loaded = MaterialTextureLoad{index: index}
+        if index == Prism.NoTexture
         {
-            .missing.add(value.texture)
-            .report.add(value.texture, .Texture, .Unavailable, problem)
+            if not .missing.contains(value.texture)
+            {
+                .missing.add(value.texture)
+                .report.add(value.texture, .Texture, .Unavailable, problem)
+            }
+
+            loaded.reason = Format.toString("Texture '%' is unavailable. %", value.texture, problem)
+            if failure
+            {
+                deref failure = loaded.reason
+            }
         }
 
-        .textures[key] = index
+        .textures[key] = #move loaded
         return {texture: index, texCoord: value.coordinate, transform: value.transform}
     }
 
@@ -385,7 +423,7 @@ impl MaterialLibrary
         let key = Format.toString("texture%#red%", original.texture, input.channel)
         if let known = .textures.tryFind(key)
         {
-            return {texture: known.value, texCoord: input.coordinate, transform: input.transform}
+            return {texture: known.value.index, texCoord: input.coordinate, transform: input.transform}
         }
 
         let source = ref scene.images[scene.imageOf(original)]
@@ -401,7 +439,7 @@ impl MaterialLibrary
         }
 
         let index = try .recordTexture(scene, #move result, key)
-        .textures[key] = index
+        .textures[key] = {index: index}
         return {texture: index, texCoord: input.coordinate, transform: input.transform}
     }
 
@@ -428,7 +466,7 @@ impl MaterialLibrary
 
         if let found = .textures.tryFind(key)
         {
-            return {{texture: found.value, texCoord: layout.texCoord, transform: layout.transform}, differentCoordinates}
+            return {{texture: found.value.index, texCoord: layout.texCoord, transform: layout.transform}, differentCoordinates}
         }
 
         let roughImage = rough.isPresent() ? ref scene.images[scene.imageOf(rough)] : null
@@ -448,7 +486,7 @@ impl MaterialLibrary
         }
 
         let index = try .recordTexture(scene, #move combined, key)
-        .textures[key] = index
+        .textures[key] = {index: index}
         return {{texture: index, texCoord: layout.texCoord, transform: layout.transform}, differentCoordinates}
     }
 

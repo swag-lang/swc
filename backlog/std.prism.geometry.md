@@ -1105,21 +1105,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   not prepare a classic draw for each visible placement of its resident fixed level.
 - Related: std.prism.geometry.007, std.prism.streaming.001, std.prism.validation.019
 
-### std.prism.geometry.091 — Remove triangle-order bias from terrain scatter
-
-- Tags: #bug #test #3d
-- Next: build a flat 128 by 128 grid with two consecutive equal-area triangles per square.
-  Count placements by diagonal half per run at 0.5, 1, 1.1, 2 and 3 samples per square.
-  Reverse faces, flip diagonals and shuffle the input. Compare a spatially scrambled allocation
-  keyed by stable face identity with the shared prefix in [Plan.create](../std/modules/prism/src/renderer/scatter/plan.swg).
-- Evidence: a Python reproduction at one sample per square put every sample on the same
-  local half in each of 32 phases (i + 0.5) / 32. The chosen half changes with phase.
-  The within-face R2 sequence cannot change which faces receive a sample.
-- Done when: each one-per-square run splits the two halves within 45–55%, preserves the
-  requested total under the cap, respects zero masks and slope filters, and repeats on CPU
-  and compute with the same seed. Check weighted area on uneven terrain separately.
-- Related: std.prism.geometry.092, std.prism.validation.018
-
 ### std.prism.geometry.092 — Enforce species spacing across scatter cell boundaries
 
 - Tags: #feature #test #3d #streaming
@@ -1134,7 +1119,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: no prohibited pair survives within or across cells, independent cooks agree with
   a combined region in any load order, and reports separate density loss from budget clipping.
   Keep overlap available for compatible layers.
-- Related: std.prism.geometry.091, std.prism.geometry.093
+- Related: std.prism.geometry.093
 
 ### std.prism.geometry.093 — Place vegetation from continuous habitat masks
 

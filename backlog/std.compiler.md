@@ -921,15 +921,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   the receiver of a method.
 - Done when: each of these shapes takes about twice the time for twice as many items.
 
-### std.compiler.111 — Print floats identically at compile time and in executables
-
-- Tags: #bug #dedup #conformance #language #compiler
-- Next: make `semantic/printedtext.swg` follow `runtime/print.swg`, and add a parity test over
-  rounding and scientific thresholds.
-- Done when: `swc run`, `#run` and a built executable print the same text.
-- Evidence: the algorithms differ: 0.125000005 and 5e-9 should diverge (computed outside `swc`, to
-  reproduce first).
-
 ### std.compiler.112 — Compile the runtime files instead of copying them
 
 - Tags: #refactor #dedup #compiler

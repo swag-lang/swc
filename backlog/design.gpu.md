@@ -84,6 +84,11 @@ The shared GPU architecture and its validation are documented in the [GPU design
   orders hazards at mip scope. Whole-resource declarations keep conservative behavior. SoftGpu
   and Vulkan software show three mip transitions replacing four whole-texture transitions for
   write mip0, read mip1, write mip0, with identical texels and one copy, submission and wait.
+- Coral shares the rendered reaction recorder with an offscreen fixture for independent 1,
+  23 and 24 iteration runs. SoftGpu matches native half samples bit for bit. Software Vulkan
+  stays within propagated floating-point and half-store bounds. Each run records one batch
+  submit and wait with no intermediate copies, plus one distinct terminal texture observation.
+  Physical Coral evidence remains open.
 - Next: Apply `Gpu.ComputeResourceTracker` to a windowless resident pipeline, beginning with
   the crop/resize/filter chain in `examples/scripts/pixel-compute-batch.swgs`. Track versions and host
   observation before extending the existing whole-resource graphics-queue contract to subresources

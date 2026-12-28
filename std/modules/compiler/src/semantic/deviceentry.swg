@@ -228,6 +228,13 @@ private func readShader(program: *Program, index: u32, result: *IrShader)->strin
     return result.stage == .Vertex and info.returnType == Native.Void ? "a vertex entry point that gives no position" : ""
 }
 
+// Uses the same resolved stage attribute as readShader, including for a specialization.
+func shaderStageName(program: *Program, index: u32)->string
+{
+    let stage = shaderStage(program, program.function(index).attributes.uses)
+    return stage == 0 ? "" : deviceAttribute(program, program.attributeUses[stage - 1])
+}
+
 // Returns the host type of the push constants declared by an entry point.
 func shaderPushType(program: *Program, index: u32)->TypeId
 {

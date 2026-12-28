@@ -38,7 +38,7 @@ private struct CodeRecord
 }
 
 // Evaluates `Swag.shaderOf(function)`, whose record is filled by [[compileShaders]].
-func lowerShaderOf(body: *Body, argument, pushType: NodeId)->Operand
+func lowerShaderOf(body: *Body, argument, pushType, stage: NodeId)->Operand
 {
     let given = pushType == 0 ? Native.Invalid : resolveType(body, pushType)
     if pushType != 0 and given == Native.Invalid
@@ -46,10 +46,29 @@ func lowerShaderOf(body: *Body, argument, pushType: NodeId)->Operand
         return Operand.error()
     }
 
-    return namedShaderCode(body, argument, given, pushType)
+    var wanted = ""
+    if stage != 0
+    {
+        let value = evaluateConstant(body, stage, runtimeType(body.program, "ShaderStage"), 0)
+        if value.isError()
+        {
+            return Operand.error()
+        }
+
+        // ShaderCode.stage stores the ordinal of IrStage. Do not truncate a
+        // forged enum value before checking it against the available stages.
+        if value.bits >= #typeof(IrStage).values.count
+        {
+            return body.reject(.SemaErrShaderRefused, stage, {"what", "a stage outside Swag.Shader.Stage"})
+        }
+
+        wanted = unwrap #typeof(IrStage).values[value.bits].name
+    }
+
+    return namedShaderCode(body, argument, given, pushType, wanted)
 }
 
-private func namedShaderCode(body: *Body, argument: NodeId, given: TypeId, pushType: NodeId)->Operand
+private func namedShaderCode(body: *Body, argument: NodeId, given: TypeId, pushType: NodeId, wanted: string)->Operand
 {
     let program  = body.program
     let tree     = body.tree()
@@ -81,7 +100,7 @@ private func namedShaderCode(body: *Body, argument: NodeId, given: TypeId, pushT
             body.views.resize(views)
         }
 
-        return namedShaderCode(body, captured.node, given, given != Native.Invalid ? captured.node : 0)
+        return namedShaderCode(body, captured.node, given, given != Native.Invalid ? captured.node : 0, wanted)
     }
 
     if value.kind == .Functions
@@ -91,7 +110,7 @@ private func namedShaderCode(body: *Body, argument: NodeId, given: TypeId, pushT
         {
             if not hasGiven and program.function(index).generic == 0
             {
-                return checkedShaderCode(body, index, given, pushType)
+                return checkedShaderCode(body, index, argument, given, pushType, wanted)
             }
 
             let arguments = hasGiven ? tree.childList(argument, Slot.GenericArgListExpr.Arguments) : []
@@ -106,7 +125,7 @@ private func namedShaderCode(body: *Body, argument: NodeId, given: TypeId, pushT
                 return body.reject(.SemaErrShaderRefused, argument, {"what", "a generic argument that is not a number, a boolean or a value of an enumeration"})
             }
 
-            return checkedShaderCode(body, function, given, pushType)
+            return checkedShaderCode(body, function, argument, given, pushType, wanted)
         }
     }
 
@@ -114,7 +133,7 @@ private func namedShaderCode(body: *Body, argument: NodeId, given: TypeId, pushT
 }
 
 // Optional type checking happens before the signature is erased into a ShaderCode pointer.
-private func checkedShaderCode(body: *Body, index: u32, given: TypeId, pushType: NodeId)->Operand
+private func checkedShaderCode(body: *Body, index: u32, argument: NodeId, given: TypeId, pushType: NodeId, wanted: string)->Operand
 {
     let program = body.program
     if pushType != 0
@@ -128,6 +147,15 @@ private func checkedShaderCode(body: *Body, index: u32, given: TypeId, pushType:
         if given != expected
         {
             return body.reject(.SemaErrShaderPushType, pushType, {"type", program.typeName(given)}, {"requested-type", program.typeName(expected)})
+        }
+    }
+
+    if wanted.count != 0
+    {
+        let actual = shaderStageName(program, index)
+        if actual != wanted
+        {
+            return body.reject(.SemaErrShaderStage, argument, {"what", actual}, {"expected", wanted})
         }
     }
 

@@ -26,6 +26,13 @@ public func of!{Push}(entry: #code)->*const Code
     return Swag.shaderOf(entry, Push)
 }
 
+// Also verifies the stage before a typed binding records the command.
+#[Swag.Macro]
+public func of!{Push, Wanted: Stage}(entry: #code)->*const Code
+{
+    return Swag.shaderOf(entry, Push, Wanted)
+}
+
 // Runs a compute shader in workgroups of `x` by `y` by `z` invocations. Each shader stage compiles to SPIR-V.
 //
 // Its parameters are structures, each one there or not: what the previous stage gives, which [[Swag.Shader.StageInput]] or a

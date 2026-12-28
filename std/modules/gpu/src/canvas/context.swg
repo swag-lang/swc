@@ -346,7 +346,7 @@ impl Context
     #[Swag.Macro]
     mtd dispatch!{T}(shader: #code, push: T, width: u32, height: u32 = 1, depth: u32 = 1) fail
     {
-        try .dispatchCode(Swag.shaderOf(shader, T), push, width, height, depth)
+        try .dispatchCode(Swag.Shader.of!{T, .Compute}(shader), push, width, height, depth)
     }
 
     // Runs a compute shader once for each cell of a grid of `width` by `height` by `depth`.
@@ -386,7 +386,7 @@ impl Context
     mtd draw!{T}(fragment: #code, push: T, blend = BlendMode.Opaque, into: maybe *const PlainImage = null,
                  clear: Vector4 = {0, 0, 0, 1}) fail
     {
-        try .drawCode({fragment: Swag.Shader.of!{T}(fragment), blend: blend, into: into, clear: clear}, push)
+        try .drawCode({fragment: Swag.Shader.of!{T, .Fragment}(fragment), blend: blend, into: into, clear: clear}, push)
     }
 
     // Draws triangles in the target or in an image, with `push` as the push constants of both stages.

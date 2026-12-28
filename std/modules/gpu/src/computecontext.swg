@@ -148,7 +148,7 @@ impl ComputeContext
     #[Swag.Macro]
     mtd dispatch!{T}(commands: *CommandList, entry: #code, push: T, width: u32, height: u32 = 1, depth: u32 = 1) fail
     {
-        try .dispatchCode(commands, Swag.shaderOf(entry, T), push, width, height, depth)
+        try .dispatchCode(commands, Swag.Shader.of!{T, .Compute}(entry), push, width, height, depth)
     }
 
     // Records a shader to run over the given number of invocations in each dimension.
@@ -199,7 +199,7 @@ impl ComputeContext
                                 bind: func||(Canvas.Elements!{T})->P,
                                 width: u32, height: u32 = 1, depth: u32 = 1) fail
     {
-        try .runBufferBytes(Swag.Shader.of!{P}(entry), Slice.asMutableBytes(values), bind,
+        try .runBufferBytes(Swag.Shader.of!{P, .Compute}(entry), Slice.asMutableBytes(values), bind,
                             width, height, depth, preserve: true, allowParameterBuffer: true)
     }
 
@@ -255,7 +255,7 @@ impl ComputeContext
     mtd transformBuffer!{S, T, P}(entry: #code, source: [..] const S, result: [..] T,
                                  bind: func||(Canvas.ConstElements!{S}, Canvas.Elements!{T})->P) fail
     {
-        try .runTransform(Swag.Shader.of!{P}(entry), source, result, bind, try computeOutputWidth(result.count),
+        try .runTransform(Swag.Shader.of!{P, .Compute}(entry), source, result, bind, try computeOutputWidth(result.count),
                           1, 1, allowParameterBuffer: true)
     }
 
@@ -293,7 +293,7 @@ impl ComputeContext
     mtd transformBuffer!{L, R, T, P}(entry: #code, left: [..] const L, right: [..] const R, result: [..] T,
                                     bind: func||(Canvas.ConstElements!{L}, Canvas.ConstElements!{R}, Canvas.Elements!{T})->P) fail
     {
-        try .runBinaryTransform(Swag.Shader.of!{P}(entry), left, right, result, bind, try computeOutputWidth(result.count),
+        try .runBinaryTransform(Swag.Shader.of!{P, .Compute}(entry), left, right, result, bind, try computeOutputWidth(result.count),
                                 1, 1, allowParameterBuffer: true)
     }
 

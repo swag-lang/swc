@@ -3448,8 +3448,13 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   above its last full build triggers a rebuild. A fixture translating one cube among 1,000,000
   placements measured 477 to 92 ms median and 623 to 125 ms p95, and at most 640 bytes of node
   updates. A Vulkan regression compares the complete uploaded hierarchy after several refits.
-- Next: Use generation-checked dirty placements to avoid the full scan, refit only their ancestors
-  and coalesce changed instance rows. Compare 1%, 10% and 100% motion and measure traversal cost.
+- Progress: A reverse leaf-order index keeps sparse instance edits in their existing GPU rows.
+  The one-cube translation now uploads 112 instance bytes instead of 106.8 MiB at 1,000,000
+  placements. The index takes 3.8 MiB. Three paired Release runs put median placement preparation
+  at 107 ms before and 72 ms after. Dense changes still coalesce into one whole-table upload,
+  and a baked-irradiance edit only updates its own table.
+- Next: Use generation-checked dirty placements to avoid the full scan and refit only their
+  ancestors. Compare 1%, 10% and 100% motion and measure traversal cost.
 - Done when: A single rigid edit on fixed topology avoids a full scan and upload. Compare hits,
   coverage seeds, emitter IDs and irradiance slots after holes, handle reuse and rebuild. Record CPU
   p95/p99, bytes and node visits to set the rebuild threshold.

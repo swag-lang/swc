@@ -707,13 +707,14 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
 private func openCaptures(body: *Body, info: FunctionInfo, address: IrValue)
 {
     body.reductions.clear()
-    body.gridPoint = NoValue
+    body.gridPoint   = NoValue
     body.gridCounter = NoValue
-    body.gridWidth = NoValue
-    body.gridHeight = NoValue
+    body.gridWidth   = NoValue
+    body.gridHeight  = NoValue
+    body.gridVolume  = false
     for i in info.captureCount
     {
-        let item  = body.program.closureCaptures[info.firstCapture + i]
+        let item = body.program.closureCaptures[info.firstCapture + i]
         if item.token == NoToken
         {
             let extent = body.builder.compute(.ExtendU, .I64, body.builder.load(.I32, address, item.offset))
@@ -724,6 +725,7 @@ private func openCaptures(body: *Body, info: FunctionInfo, address: IrValue)
             else
             {
                 body.gridHeight = extent
+                body.gridVolume = item.isVolume
             }
 
             continue

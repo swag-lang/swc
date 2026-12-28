@@ -26,9 +26,23 @@ public struct GridIndex2
 {
     public readonly
     {
-        x:     u32     // Zero-based column.
-        y:     u32     // Zero-based row.
-        index: u64     // Row-major index, which is y times the width plus x.
+        x:      u32     // Zero-based column.
+        y:      u32     // Zero-based row.
+        index:  u64     // Row-major index, which is y times the width plus x.
+        width:  u32     // Number of columns in this domain.
+        height: u32     // Number of rows in this domain.
+    }
+}
+
+impl GridIndex2
+{
+    // Returns a neighbor's row-major index, repeating the closest edge outside the grid.
+    public mtd const clampedIndex(dx, dy: s32)->u64
+    {
+        Swag.require(.width != 0 and .height != 0, "a neighbor requires a nonempty grid")
+        let column = Swag.min(Swag.max(cast(s64, .x) + dx, 0_s64), cast(s64, .width) - 1)
+        let row    = Swag.min(Swag.max(cast(s64, .y) + dy, 0_s64), cast(s64, .height) - 1)
+        return cast(u64, row) * .width + cast(u64, column)
     }
 }
 

@@ -103,12 +103,14 @@ the number of cells in 'u64'. A zero width or height gives no iterations.
 
 The read-only 'Swag.GridIndex2' of a turn carries the column 'x' and the
 row 'y' as zero-based 'u32' coordinates. Its 'u64' field 'index' is the
-row-major position, equal to 'y' times the width plus 'x'. Iterations
-can run in any order. Use 'index' when writing a flat array, since the
-same column appears in every row.
+row-major position, equal to 'y' times the width plus 'x'. The fields
+'width' and 'height' hold the original dimensions. Iterations can run
+in any order. Use 'index' when writing a flat array, since the same
+column appears in every row.
 
 CPU execution uses the ordinary range scheduler. The partition closure
-stores the width in four bytes after its other captures, aligned to four.
+stores both dimensions in eight bytes after its other captures, aligned
+to four. This leaves up to 56 bytes for the user captures.
 
 With '#gpu', capture one fixed array of 'u32' by reference. Write to
 'pixels[cell.index]' and compute with 'cell.x', 'cell.y' or
@@ -117,8 +119,8 @@ checks both coordinates before computing the flat address. The number of
 cells must fit in 'u32' and in the destination array. A zero width or
 height succeeds even without a device.
 
-To transform a grid, add one 'const' input array of 'u32'. Use 'cell.index'
-for every read and for the single output write. The two views must cover
+To transform a grid, add one 'const' input array of 'u32'. Read the same
+cell or a neighbor and write once to 'output[cell.index]'. Both views must cover
 the grid and their active regions must be disjoint. With an input, one
 additional 'u32' value can be captured. It is evaluated once on the host.
 The same arithmetic checks as for numeric ranges apply.
@@ -164,6 +166,38 @@ The same arithmetic checks as for numeric ranges apply.
     }
 
     Swag.require(output[14] == 7 and input[14] == 257)
+}
+
+/**
+# Reading Neighboring Cells
+
+'input[cell.clampedIndex(dx, dy)]' reads the cell shifted by the given
+column and row offsets. Each axis stops at its closest edge. For example,
+the left neighbor of a cell in column zero is the cell itself, even on a
+one-column grid.
+
+CPU code accepts any 's32' offsets. A generated GPU kernel accepts the
+literal offsets '-1', '0' and '1' on each axis for reads of the immutable
+input. Each turn still writes only its own cell, so no synchronization
+between neighboring turns is needed.
+*/
+#test
+{
+    var input, output: [6] u32
+    input[2] = 10
+    input[3] = 20
+    input[4] = 30
+    let shape = Swag.grid2(3, 2)
+    parallel for #cpu |const input, ref output| cell in shape
+    {
+        output[cell.index] = input[cell.clampedIndex(-1, 0)]
+    }
+
+    Swag.require(output[3] == 20 and output[4] == 20 and output[5] == 30)
+    expect parallel for #gpu |const input, ref output| cell in Swag.grid2(0, 2)
+    {
+        output[cell.index] = input[cell.clampedIndex(-1, 0)]
+    }
 }
 
 /**

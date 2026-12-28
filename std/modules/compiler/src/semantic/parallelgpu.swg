@@ -111,7 +111,7 @@ func tryAutoFill(body: *Body, node, lambda: NodeId, low, high: Operand, captured
 
 // The parser wraps the actual iteration in a one-loop range closure. Check that the only
 // write is to this iteration's element or reduction. No expression is evaluated again here.
-func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand, width, height, depth: IrValue)
+func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand, width, height, depth: IrValue, partition: u32)
 {
     let program   = body.program
     let tree      = body.tree()
@@ -236,7 +236,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     let expression = tree.child(statements[statements.count - 1], Slot.AssignStmt.Right)
     let bindings   = statements[until statements.count - 1]
     let count      = body.typeOf(target.value.type).count
-    var inputs     = KernelInputs{index: iteration, source: source.name, second: second.name, scalar: scalar.name, floating: floating}
+    var inputs     = KernelInputs{partition: partition, index: iteration, source: source.name, second: second.name, scalar: scalar.name, floating: floating}
     inputs.last = Math.min(count == 0 ? 0_u64 : count - 1, cast(u64, Swag.U32.Max))
     let shader = rangeKernel(body, expression, bindings, target.name, ref inputs, grid, volume)
     if shader.isError()
@@ -559,8 +559,11 @@ private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId,
         let cell = builder.addBlock()
         builder.branch(builder.compare(.LtU, .I32, y, upper), cell, done)
         builder.begin(cell)
-        inputs.x = x
-        inputs.y = y
+        inputs.push   = push
+        inputs.width  = width
+        inputs.height = upper
+        inputs.x      = x
+        inputs.y      = y
         var row = y
         if volume
         {
@@ -645,6 +648,10 @@ private func elementAddress(builder: *FunctionBuilder, push, offset: IrValue, re
 
 private struct KernelInputs
 {
+    partition:  u32
+    push:       IrValue = NoValue
+    width:      IrValue = NoValue
+    height:     IrValue = NoValue
     index:      NameId
     id:         IrValue
     last:       u64
@@ -722,6 +729,61 @@ private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId,
 
     inputs.locals.add(name, value)
     return true
+}
+
+// Only immediate neighbors are available on the device. Both axes have already
+// passed their bounds guards, so stepping only when in range cannot wrap.
+private func neighborAxis(body: *Body, builder: *FunctionBuilder, node: NodeId, position, extent: IrValue)->IrValue
+{
+    let tree     = body.tree()
+    let negative = tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus
+    let amount   = negative ? tree.child(node, Slot.UnaryExpr.Value) : node
+    var value: Operand
+    if tree.kindOf(amount) != .IntegerLiteral or
+       not coefficient(body, amount, ref value) or
+       value.bits > 1
+    {
+        return NoValue
+    }
+
+    if value.bits == 0
+    {
+        return position
+    }
+
+    let zero    = builder.constant(.I32, 0)
+    let one     = builder.constant(.I32, 1)
+    let canStep = negative ? builder.compare(.LtU, .I32, zero, position)
+                  : builder.compare(.LtU, .I32, position, builder.compute(.Sub, .I32, extent, one))
+    let step = builder.compute(.Select, .I32, one, zero, canStep)
+    return builder.compute(negative ? IrOp.Sub : IrOp.Add, .I32, position, step)
+}
+
+private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId, inputs: *KernelInputs)->KernelValue
+{
+    let tree   = body.tree()
+    let callee = tree.child(call, Slot.CallExpr.Callee)
+    let args   = tree.childList(call, Slot.CallExpr.Arguments)
+    let key    = factKey(inputs.partition, callee)
+    if not gridField(body, callee, inputs.index, "clampedIndex") or
+       args.count != 2 or
+       not body.program.gridReads.contains(key)
+    {
+        return refuseKernel(body, call, "the GridIndex2.clampedIndex method on the loop cell")
+    }
+
+    let x = neighborAxis(body, builder, args[0], inputs.x, inputs.width)
+    let y = neighborAxis(body, builder, args[1], inputs.y, inputs.height)
+    if x == NoValue or y == NoValue
+    {
+        return refuseKernel(body, call, "literal clampedIndex offsets of -1, 0 or 1")
+    }
+
+    let local   = builder.compute(.Add, .I32, builder.compute(.Mul, .I32, y, inputs.width), x)
+    let offset  = builder.compute(.Mul, .I64, builder.compute(.ExtendU, .I64, local), builder.constant(.I64, 4))
+    let address = elementAddress(builder, inputs.push, offset, 1, 12)
+    inputs.used = true
+    return {builder.load(.I32, address), Swag.U32.Max}
 }
 
 private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, inputs: *KernelInputs, depth: u32)->KernelValue
@@ -812,10 +874,19 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
 
     if tree.kindOf(node) == .IndexExpr and inputs.source != 0
     {
-        let array  = tree.child(node, Slot.IndexExpr.Value)
+        let array = tree.child(node, Slot.IndexExpr.Value)
+        let index = tree.child(node, Slot.IndexExpr.Index)
+        if inputs.y != NoValue and
+           inputs.z == NoValue and
+           named(body, array, inputs.source) and
+           tree.kindOf(index) == .CallExpr
+        {
+            return neighborValue(body, builder, index, inputs)
+        }
+
         let second = inputs.second != 0 and named(body, array, inputs.second)
         if (not second and not named(body, array, inputs.source)) or
-           not flatIndex(body, tree.child(node, Slot.IndexExpr.Index), inputs.index, inputs.y != NoValue)
+           not flatIndex(body, index, inputs.index, inputs.y != NoValue)
         {
             return refuseKernel(body, node, inputs.y != NoValue ? "an access to the captured input at cell.index" : "an access to the captured input at the loop index")
         }

@@ -85,7 +85,6 @@ func lowerParallelFor(body: *Body, node: NodeId)
         high = body.detach(convert(body, domain, Native.U64, upper))
     }
 
-    let gridHeight = dimensions == 3 ? height : NoValue
     if flags & NodeFlag.ParallelGpu != 0
     {
         if not isFallible
@@ -95,22 +94,19 @@ func lowerParallelFor(body: *Body, node: NodeId)
         }
 
         // Check the ordinary body even though the device runs a specialized kernel.
-        var captures: Array!{Operand}
-        let closure = evaluateLambda(body, lambda, Native.Invalid, ref captures, width, gridHeight)
+        var captures:  Array!{Operand}
+        var partition: u32
+        let closure = evaluateLambda(body, lambda, Native.Invalid, ref captures, width, height, dimensions == 3, ref partition)
         if not low.isError() and not high.isError() and not closure.isError()
         {
             // The final anonymous extents serve only the CPU partition.
-            if depth != NoValue
-            {
-                discard captures.popBack()
-            }
-
             if width != NoValue
             {
                 discard captures.popBack()
+                discard captures.popBack()
             }
 
-            lowerDeviceRange(body, node, lambda, low, high, captures.toSlice(), width, height, depth)
+            lowerDeviceRange(body, node, lambda, low, high, captures.toSlice(), width, height, depth, partition)
         }
 
         return
@@ -124,7 +120,7 @@ func lowerParallelFor(body: *Body, node: NodeId)
     var captured: Array!{Operand}
     let closure = candidate ? evaluateLambda(body, lambda, Native.Invalid, ref captured)
                   : width == NoValue ? evaluateValue(body, lambda)
-                  : evaluateLambda(body, lambda, Native.Invalid, gridWidth: width, gridHeight: gridHeight)
+                  : evaluateLambda(body, lambda, Native.Invalid, gridWidth: width, gridHeight: height, isVolume: dimensions == 3)
     if low.isError() or high.isError() or closure.isError()
     {
         return
@@ -183,7 +179,7 @@ private func gridDimensions(program: *Program, type: TypeId)->u32
 func gridPoint(body: *Body, counter: Operand)->Operand
 {
     let builder = ref body.builder
-    let volume  = body.gridHeight != NoValue
+    let volume  = body.gridVolume
     let type    = runtimeType(body.program, volume ? "GridIndex3" : "GridIndex2")
     var point   = body.addStorage(type)
     let index   = body.scalar(counter)
@@ -194,6 +190,11 @@ func gridPoint(body: *Body, counter: Operand)->Operand
     {
         let z = builder.compute(.DivU, .I64, row, body.gridHeight)
         builder.store(.I32, point.first, point.bits + 8, builder.compute(.Truncate, .I32, z))
+    }
+    else
+    {
+        builder.store(.I32, point.first, point.bits + 16, builder.compute(.Truncate, .I32, body.gridWidth))
+        builder.store(.I32, point.first, point.bits + 20, builder.compute(.Truncate, .I32, body.gridHeight))
     }
 
     builder.store(.I32, point.first, point.bits, builder.compute(.Truncate, .I32, x))

@@ -276,6 +276,7 @@ struct Program
     closureCaptures: Array!{ClosureCapture}             // Values that the closures capture
     closureData:     HashTable!{u32, u32}               // Closure made from each function without captures, plus one
     noClosure:       u64                                // Data of a null closure plus one, or zero
+    gridReads:       HashTable!{u64, bool}              // Checked GridIndex2.clampedIndex callees by partition function and node
     lambdaPlaces:    HashTable!{u64, u32}               // Last one made from each node, plus one
     expansionCalls:  Array!{ExpansionCall}              // Calls replaced by the code of a macro, by number
     genericParams:   Array!{GenericParam}               // Parameters of every generic declaration

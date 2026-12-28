@@ -394,3 +394,46 @@ internal func verifyBinaryTransform() fail
         Swag.require(right[i] == ((cast(u32, i) * 37) ^ 31))
     }
 }
+
+private func checkNeighbors(width, height: u32)
+{
+    var input, expected, actual: [105] u32
+    for i in input.count
+    {
+        input[i]    = cast(u32, i) * 12169 + 1
+        expected[i] = Swag.U32.Max
+        actual[i]   = Swag.U32.Max
+    }
+
+    let shape = Swag.grid2(width, height)
+    parallel for #cpu |ref expected, const input| at in shape
+    {
+        let left = input[at.clampedIndex(-1, 0)]
+        let down = input[at.clampedIndex(1, 1)]
+        expected[at.index] = left ^ down ^ input[at.clampedIndex(0, -1)] ^ input[at.index]
+    }
+
+    expect parallel for #gpu |ref actual, const input| at in shape
+    {
+        let left = input[at.clampedIndex(-1, 0)]
+        let down = input[at.clampedIndex(1, 1)]
+        actual[at.index] = left ^ down ^ input[at.clampedIndex(0, -1)] ^ input[at.index]
+    }
+
+    for value, i in actual
+    {
+        Swag.require(value == expected[i])
+    }
+}
+
+#test
+{
+    Swag.registerParallelGridTransformProvider(ref runGridTransform)
+    defer Swag.registerParallelGridTransformProvider(ref parallelGridTransformHardware)
+    checkNeighbors(0, 3)
+    checkNeighbors(1, 1)
+    checkNeighbors(1, 11)
+    checkNeighbors(9, 1)
+    checkNeighbors(8, 8)
+    checkNeighbors(9, 11)
+}

@@ -28,6 +28,7 @@ struct ClosureCapture
     isOwned:   bool             // Captured with `#move`: the closure releases it
     reduction: ReductionOp      // Captured with `reduce`: the operator that joins its parts, or `Invalid`
     flags:     OperandFlags     // What the closure can do with it
+    isVolume:  bool             // The captured height belongs to a volume
     isFixed:   bool             // The name itself cannot be written, although its fields can
     uses:      u32              // Attributes of the captured variable, in a strict source
 }
@@ -47,7 +48,7 @@ func resultNodeOf(program: *const Program, info: FunctionInfo)->NodeId
 }
 
 // Evaluates `func(x) => x + 1`, whose parameters and result can come from the expected type.
-func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe *Array!{Operand} = null, gridWidth = NoValue, gridHeight = NoValue)->Operand
+func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe *Array!{Operand} = null, gridWidth = NoValue, gridHeight = NoValue, isVolume = false, partition: maybe *u32 = null)->Operand
 {
     let program   = body.program
     let tree      = body.tree()
@@ -62,7 +63,7 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe
     var captures: Array!{ClosureCapture}
     var values:   Array!{Operand}
     body.destination = {}
-    if isClosure and not gatherCaptures(body, tree.childList(node, Slot.ClosureExpr.Captures), flags & NodeFlag.FuncParallelBody != 0, ref captures, ref values, gridWidth, gridHeight)
+    if isClosure and not gatherCaptures(body, tree.childList(node, Slot.ClosureExpr.Captures), flags & NodeFlag.FuncParallelBody != 0, ref captures, ref values, gridWidth, gridHeight, isVolume)
     {
         return Operand.error()
     }
@@ -109,7 +110,12 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe
     let isFallible = flags & NodeFlag.FuncFallible != 0
     let known      = typeOfParams(program, params.toSlice(), Native.Invalid, isFallible, body)
     let index      = lambdaFor(body, node, params.toSlice(), isInferred ? Native.Invalid : result, isInferred, isFallible, known, captures.toSlice(), isClosure or wanted.kind == .Closure)
-    let returned   = returnTypeOf(body, index, node)
+    if partition != null
+    {
+        deref partition = index
+    }
+
+    let returned = returnTypeOf(body, index, node)
     if returned == Native.Invalid
     {
         return Operand.error()
@@ -166,7 +172,7 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe
 }
 
 // Evaluates what a closure captures, and gives a place to each value.
-private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartition: bool, captures: *Array!{ClosureCapture}, values: *Array!{Operand}, gridWidth, gridHeight: IrValue)->bool
+private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartition: bool, captures: *Array!{ClosureCapture}, values: *Array!{Operand}, gridWidth, gridHeight: IrValue, isVolume: bool)->bool
 {
     let program = body.program
     let tree    = body.tree()
@@ -255,18 +261,15 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartitio
     {
         // Append anonymous extents, keeping every user capture at its ordinary offset.
         let offset = (end + 3) & ~3_u64
-        if offset + (gridHeight == NoValue ? 4 : 8) > ClosureCaptureSize
+        if offset + 8 > ClosureCaptureSize
         {
             return not body.rejectToken(.SemaErrClosureCaptureTooLarge, children[children.count - 1], {"type", "u32"}, {"value", Format.toString("%", ClosureCaptureSize)}).isError()
         }
 
         captures.add(ClosureCapture{token: NoToken, type: Native.U32, offset: offset, isFixed: true})
         values.add(Operand.value(Native.U32, gridWidth))
-        if gridHeight != NoValue
-        {
-            captures.add(ClosureCapture{token: NoToken, type: Native.U32, offset: offset + 4, isFixed: true})
-            values.add(Operand.value(Native.U32, gridHeight))
-        }
+        captures.add(ClosureCapture{token: NoToken, type: Native.U32, offset: offset + 4, isFixed: true, isVolume: isVolume})
+        values.add(Operand.value(Native.U32, gridHeight))
     }
 
     return isRight

@@ -331,3 +331,84 @@
             """
     expectMessages(source, expected)
 }
+
+#test
+{
+    let source =
+        #raw """
+            #main
+            {
+                var a, b, c, d, e, f, g: u64
+                var result: [6] u64
+                parallel for #cpu |ref result, a, b, c, d, e, f| at in Swag.grid2(3, 2)
+                {
+                    let low  = at.clampedIndex(Swag.S32.Min, Swag.S32.Min)
+                    let high = at.clampedIndex(Swag.S32.Max, Swag.S32.Max)
+                    result[at.index] = a + b + c + d + e + f + low + 100 * high + at.clampedIndex(-1, 1)
+                }
+                parallel for |ref result, a, b, c, d, e, g| at in Swag.grid3(1, 2, 3)
+                {
+                    result[at.index] += a + b + c + d + e + g + 10 * at.z
+                }
+                Swag.print(result[0], " ", result[2], " ", result[5], "\n")
+            }
+            """
+    expectOutput(source, "503 514 524\n")
+}
+
+#test
+{
+    let source =
+        #raw """
+            #main
+            {
+                var input, output: [4] u32
+                let shape = Swag.grid2(2, 2)
+                expect parallel for #gpu |ref output, const input| at in shape
+                {
+                    output[at.index] = input[at.clampedIndex(-2, 1)]
+                }
+                expect parallel for #gpu |ref output, const input| at in shape
+                {
+                    output[at.index] = input[at.clampedIndex(cast(s32, at.x), 0)]
+                }
+                expect parallel for #gpu |ref output, const input| at in shape
+                {
+                    output[at.clampedIndex(1, 0)] = input[at.index]
+                }
+                var a, b, c, d, e, f, g: u64
+                var extra = 1_u32
+                parallel for |a, b, c, d, e, f, g, extra| at in shape { discard at }
+            }
+            """
+    let expected =
+        """
+            7:34 sema_err_parallel_gpu: 'parallel for #gpu' needs literal clampedIndex offsets of -1, 0 or 1
+            11:34 sema_err_parallel_gpu: 'parallel for #gpu' needs literal clampedIndex offsets of -1, 0 or 1
+            14:5 sema_err_parallel_gpu: 'parallel for #gpu' needs one assignment to the captured array at cell.index
+            19:40 sema_err_closure_capture_too_large: closure capture of type 'u32' exceeds the fixed capture buffer size of 64 bytes
+            """
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        #raw """
+            impl Swag.GridIndex2 { public mtd const clampedIndex(_, _: s64)->u64 => 1 }
+            #main
+            {
+                var input, output: [4] u32
+                let shape = Swag.grid2(2, 2)
+                expect parallel for #gpu |ref output, const input| at in shape
+                {
+                    output[at.index] = input[at.clampedIndex(-1_s64, 1_s64)]
+                }
+            }
+            """
+    let expected =
+        """
+            8:34 sema_err_parallel_gpu: 'parallel for #gpu' needs the GridIndex2.clampedIndex method on the loop cell
+            """
+    expectMessages(source, expected)
+}

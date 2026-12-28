@@ -142,3 +142,24 @@ the aggregate count. Host publication writes only the selected prefix.
 ```text
 python tools/tool.py std test gpu -bc release --test-file compact.gpu.swg --test-tag integration.compute.parallel.hardware
 ```
+
+
+## Stable unsigned key/value sorting
+
+The collective probe generates unsigned keys across the full range and uses the original
+index as the value. It verifies ascending keys and increasing original indices on ties
+after each timed sort. Auto runs the native implementation.
+
+```text
+swc run -f bench/parallel-compute-benchmark/scan.swgs -e native -bc release --run-arg cpu --run-arg sort --run-arg 1048576
+swc run -f bench/parallel-compute-benchmark/scan.swgs -e native -bc release --run-arg gpu --run-arg sort --run-arg 1048576
+```
+
+The Vulkan path uploads and reads back one array of pairs, eight bytes per element in
+each direction. Its 32 stable radix partitions record 128 dispatches and share reusable
+device buffers. Only the final order is copied back to the host. GPU samples include
+device open and close.
+
+```text
+python tools/tool.py std test gpu -bc release --test-file stablesort.gpu.swg --test-tag integration.compute.parallel.hardware
+```

@@ -7,6 +7,7 @@ enum Operation
     Inclusive
     Exclusive
     Compact
+    Sort
 }
 
 func parsePlacement(text: string)->Swag.ComputePlacement fail
@@ -16,7 +17,7 @@ func parsePlacement(text: string)->Swag.ComputePlacement fail
     case "cpu":  return .Cpu
     case "gpu":  return .Gpu
     case "auto": return .Auto
-    default:    fail Errors.BadParameterError{"Use cpu, gpu or auto for prefix sum placement"}
+    default:    fail Errors.BadParameterError{"Use cpu, gpu or auto for placement"}
     }
 }
 
@@ -27,8 +28,14 @@ func parseOperation(text: string)->Operation fail
     case "inclusive": return .Inclusive
     case "exclusive": return .Exclusive
     case "compact":   return .Compact
-    default:          fail Errors.BadParameterError{"Use inclusive, exclusive or compact"}
+    case "sort":      return .Sort
+    default:          fail Errors.BadParameterError{"Use inclusive, exclusive, compact or sort"}
     }
+}
+
+func sortKey(index: u32)->u32
+{
+    return (index % 4096) * #wrap 0x9E37_79B9_u32
 }
 
 #main
@@ -53,6 +60,7 @@ func parseOperation(text: string)->Operation fail
 
     var mask: Array!{u32}
     let compact = operation == .Compact
+    let sortPairs = operation == .Sort
     let selected = (count + 1) / 3
     if compact
     {
@@ -70,10 +78,27 @@ func parseOperation(text: string)->Operation fail
     var report: Slice.CollectiveTrace
     for sample in Samples + 1
     {
-        Slice.fill(output.toSlice(), Swag.U32.Max)
+        if sortPairs
+        {
+            for index in count
+            {
+                source[index] = sortKey(index)
+                output[index] = index
+            }
+        }
+        else
+        {
+            Slice.fill(output.toSlice(), Swag.U32.Max)
+        }
+
+        var total: u64
         let started = Time.monotonicTicks()
-        let total   = compact ? try Slice.compact(source.toSlice(), mask.toSlice(), output.toSlice(), placement, ref report)
-                              : cast(u64, try Slice.prefixSum(source.toSlice(), output.toSlice(), mode, placement, ref report))
+        switch operation
+        {
+        case .Sort:    try Slice.stableSortByKey(source.toSlice(), output.toSlice(), placement, ref report)
+        case .Compact: total = try Slice.compact(source.toSlice(), mask.toSlice(), output.toSlice(), placement, ref report)
+        default:       total = try Slice.prefixSum(source.toSlice(), output.toSlice(), mode, placement, ref report)
+        }
         let elapsed = Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks() - started)
         if sample == 0
         {
@@ -84,7 +109,21 @@ func parseOperation(text: string)->Operation fail
             samples[sample - 1] = elapsed
         }
 
-        if compact
+        if sortPairs
+        {
+            for index in count
+            {
+                let key = source[index]
+                let original = output[index]
+                Swag.require(original < count and key == sortKey(original))
+                if index != 0
+                {
+                    let previous = source[index - 1]
+                    Swag.require(previous < key or (previous == key and output[index - 1] < original))
+                }
+            }
+        }
+        else if compact
         {
             Swag.require(total == selected)
             let result = output.toSlice()

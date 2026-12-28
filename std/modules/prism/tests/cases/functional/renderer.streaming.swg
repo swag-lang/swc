@@ -1338,28 +1338,17 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     expect renderer.upload(ref scene)
 
+    // A mesh pack is written in the background, and streaming acknowledges it in a later step, so
+    // the loaders being idle does not say that the streaming is done: step it until it is.
     func settle(renderer: *Renderer)
     {
-        for 200
+        Threading.waitUntil("the streaming settles", func|renderer|()->bool
         {
-            if not (expect renderer.serviceStreaming())
-            {
-                Swag.require(not renderer.streamingNeedsService() and not (expect renderer.serviceStreaming()))
-                return
-            }
+            discard Swag.drainWork()
+            return not (expect renderer.serviceStreaming())
+        })
 
-            if let images = renderer.imageStreaming
-            {
-                waitForStreamLoader(ref images.loader)
-            }
-
-            if let meshes = renderer.meshStreaming
-            {
-                waitForStreamLoader(ref meshes.loader)
-            }
-        }
-
-        Swag.require(false, "the streaming never settles")
+        Swag.require(not renderer.streamingNeedsService() and not (expect renderer.serviceStreaming()))
     }
 
     Swag.require(renderer.imageStreaming != null, "no image streams")

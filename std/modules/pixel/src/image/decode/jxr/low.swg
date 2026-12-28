@@ -1,5 +1,6 @@
 //! Lowpass coding and reconstruction for grayscale and full-resolution components.
 #global namespace Jxr
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -566,6 +567,19 @@ private struct TargetParts
     lowpass: [PlaneCount] Swag.Rects!{s64}
 }
 
+private impl TargetParts
+{
+    // Returns what the tile of an index fills. The tiles are apart, so that several workers can fill theirs at the same time.
+    mtd const at(index: u64)->TileOutput
+        where result from me
+    {
+        return {
+            .pixels[index],
+            [.samples[0][index], .samples[1][index], .samples[2][index], .samples[3][index], .samples[4][index]],
+            [.lowpass[0][index], .lowpass[1][index], .lowpass[2][index], .lowpass[3][index], .lowpass[4][index]]}
+    }
+}
+
 private impl PlaneTarget
 {
     // Returns the parts of `values` that `places` cover, which are empty when the frame has no such samples. A macroblock has `columns` by `rows` samples there.
@@ -836,24 +850,26 @@ private impl TileReader
             next += count
         }
 
-        let owned = try target.split(shape, places.toSlice())
-        let parts = ref owned
-        let runs  = places.toSlice()
-        let area  = ref tile
-        try parallel for |parts, shape, steps, area, batch, runs| index in runs.count
+        let parts = try target.split(shape, places.toSlice())
+        var outputs: Array!{TileOutput}
+        outputs.reserve(places.count)
+        for index in places.count
         {
-            let output = TileOutput{
-                parts.pixels[index],
-                [parts.samples[0][index], parts.samples[1][index], parts.samples[2][index], parts.samples[3][index], parts.samples[4][index]],
-                [parts.lowpass[0][index], parts.lowpass[1][index], parts.lowpass[2][index], parts.lowpass[3][index], parts.lowpass[4][index]]}
+            outputs.add(parts.at(index))
+        }
 
-            let place = runs[index]
-            let start = (place.top - area.top) * area.width + place.left - area.left - batch.first
+        let runs = places.toSlice()
+        let area = ref tile
+        try parallel for |ref outputs, shape, steps, area, batch, runs| index in runs.count
+        {
+            let output = ref outputs[index]
+            let place  = runs[index]
+            let start  = (place.top - area.top) * area.width + place.left - area.left - batch.first
             for x in place.width
             {
                 let block   = ref batch.blocks[start + x]
                 let opacity = shape.stream.alphaPlane ? ref batch.opacity[start + x] : block
-                try shape.store(ref output, steps, block, opacity, x, 0)
+                try shape.store(output, steps, block, opacity, x, 0)
             }
         }
     }
@@ -1022,20 +1038,21 @@ private func decodeTiles(shape: *const FrameShape, target: *const FrameTarget) f
        allocator and
        Swag.kindOf(allocator) == defaultAllocator
     {
-        let owned  = try target.split(shape, tiles.toSlice())
-        let parts  = ref owned
+        let parts  = try target.split(shape, tiles.toSlice())
         let places = tiles.toSlice()
+        var outputs: Array!{TileOutput}
+        outputs.reserve(places.count)
+        for index in places.count
+        {
+            outputs.add(parts.at(index))
+        }
+
         var error: Swag.Error
         catch
         {
-            try parallel for |parts, shape, places| index in places.count
+            try parallel for |ref outputs, shape, places| index in places.count
             {
-                let output = TileOutput{
-                    parts.pixels[index],
-                    [parts.samples[0][index], parts.samples[1][index], parts.samples[2][index], parts.samples[3][index], parts.samples[4][index]],
-                    [parts.lowpass[0][index], parts.lowpass[1][index], parts.lowpass[2][index], parts.lowpass[3][index], parts.lowpass[4][index]]}
-
-                try decodeTile(shape, null, index, places[index], ref output)
+                try decodeTile(shape, null, index, places[index], ref outputs[index])
             }
         } into error
         if error.value() == null
@@ -1055,11 +1072,7 @@ private func decodeTiles(shape: *const FrameShape, target: *const FrameTarget) f
         }
 
         let parts  = try target.split(shape, [tile])
-        let output = TileOutput{
-            parts.pixels[0],
-            [parts.samples[0][0], parts.samples[1][0], parts.samples[2][0], parts.samples[3][0], parts.samples[4][0]],
-            [parts.lowpass[0][0], parts.lowpass[1][0], parts.lowpass[2][0], parts.lowpass[3][0], parts.lowpass[4][0]]}
-
+        let output = parts.at(0)
         try decodeTile(shape, null, index, tile, ref output)
     }
 }

@@ -101,6 +101,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   switch scenes while the old target is still borrowed. Stop requests before draining.
 - Evidence: The exchange uses a graphics ticket and a lease. An asynchronous frame can
   finish its CPU work while external readers still hold the output.
+- Check: Hold all three exchange slots with distinct graphics tickets. Return completions
+  out of publication order where allowed and verify take selects the newest completed serial.
+  Resize while an old presenter holds a lease. Reject stale generations on release.
 - Done when: Trace reservation, publication, borrowing, final use and release per generation.
   Unsubmitted work frees its inputs, partial submissions retire against every issued ticket
   and failed frames publish no partial history. Device loss wakes waiters with an error.
@@ -233,6 +236,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   shared tables. Retain producer order for true dependencies and define cycle handling.
 - Evidence: renderViews schedules camera work independently but serializes entry through
   the previous submission. Repeated overlays also disable the shared frame slot.
+- Check: Sweep 1, 2, 4 and 8 views first at equal total pixels, then at equal per-view size.
+  Compare independent branches with a chain, reverse independent inputs and repeat with a
+  shared overlay. Separate queue overlap from CPU submission order. Record CPU and GPU
+  p50/p95/p99, descriptor churn, shadow redraws, persistent histories and transient peaks.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe
@@ -523,3 +530,92 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   mirrored views, minimaps, editor picking and elevation against local references. Report memory
   per view, projected error and additional shader or upload time.
 - Related: std.prism.frame.016, std.prism.frame.029, std.prism.frame.031, std.prism.frame.034
+
+### std.prism.frame.038 — Render an explicit host camera without losing its projection
+
+- Tags: #feature #gpu #rendering #api #3d
+- Next: Accept a rigid pose and explicit projection alongside OrbitCamera. Specify handedness,
+  depth range, current and previous matrices, jitter ownership and cuts. Reject non-finite
+  and singular inputs before submitting. Test roll, vertical views, shifted lenses, infinite
+  perspective, independent orthographic extents and portrait resize.
+- Evidence: OrbitCamera.lookThrough clamps pitch to 89 degrees and retains world Y as up.
+  Camera.xShift of 0.1 changes the optical center by 96 pixels at width 1920. RenderView
+  derives its aspect from the target and the orbit conversion loses this shift.
+- Done when: Compare projected corners and interior points against the authored matrices
+  within 0.25 pixel without jitter in a local fixture. Verify culling, picking, LOD, depth
+  reconstruction, shadows, fog and motion vectors under jitter and resolution changes.
+- Related: std.prism.frame.032, std.prism.frame.037
+
+### std.prism.frame.039 — Report partial view batch submission to the host
+
+- Tags: #design #test #robustness #gpu #rendering #api #3d
+- Next: Preflight handles, target generations, capabilities, producer order and resource
+  bindings for A feeding B feeding C. Fail B first with unsupported GPU sprite composition
+  and then during recording after A submits. Include self reads and a stale source target.
+- Evidence: validateViews checks order and destination uniqueness. renderViews can fail
+  after earlier draws submit. A single batch error cannot describe each output's validity.
+- Done when: Predictable failures submit nothing. Later failures expose per-view status,
+  issued tickets and usable outputs. C never samples incomplete B. Retrying preserves
+  A's history and advances simulation exactly once per host tick.
+- Related: std.prism.frame.007, std.prism.frame.016, std.prism.particles.001
+
+### std.prism.frame.040 — Budget secondary views by cadence and output age
+
+- Tags: #optim #memory #gpu #rendering #3d
+- Next: Replay a 60 Hz main camera, four staggered 15 Hz monitors and a 5 Hz map. Suspend
+  one feed for 120 frames, then cut to a different room. Compare full-rate rendering with
+  deadlines, visibility priorities and explicit maximum ages per consumer.
+- Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
+  camera demand and caller-bound textures exclude static shadow atlas retention.
+- Done when: Report missed deadlines, sampled image age, main-view residency and LOD changes,
+  bytes retained and probe recovery. Define history reset and memory reclamation for paused
+  feeds. A dormant view cannot indefinitely evict visible main-camera assets.
+- Related: std.prism.frame.016, std.prism.gi.149
+
+### std.prism.frame.041 — Distinguish display feeds from linear scene captures
+
+- Tags: #feature #gpu #rendering #api #3d
+- Next: Define linear HDR capture before tone mapping with pre-exposure, depth convention
+  and validity alongside sampled RGBA8 display feeds. Render patches at 0.18, 1, 4 and 16
+  through opposing camera exposures. Check overlapping display rectangles and odd sizes.
+- Evidence: ViewTexture accepts sampled RGBA8 in BaseColor or Emissive. Decoding sRGB
+  cannot recover highlights lost during display mapping.
+- Done when: Preserve linear ratios within format tolerance, apply display mapping once
+  and reject incompatible bindings before recording. Verify raster and traced consumers
+  and restore bindings after failed draws. Measure copy traffic and descriptor lifetime.
+- Related: std.prism.frame.039, std.prism.gi.148
+
+### std.prism.frame.042 — Render a clipped planar mirror from a reflected camera
+
+- Tags: #feature #gpu #rendering #3d
+- Next: Reflect the camera basis and position, correct winding and tangent parity and
+  compare oblique projection with clip distances. Project the capture into the mirror
+  aperture at grazing angles. Put a blocker between the virtual camera and plane.
+- Done when: Compare asymmetric text, normal maps and moving objects with a reflected
+  scene reference. No wrong-side geometry, edge leakage or temporal trail after a cut.
+  Report shaded pixels, extra shadow cost and GPU time against a full auxiliary view.
+- Related: std.prism.frame.038, std.prism.frame.041, std.prism.frame.044
+
+### std.prism.frame.043 — Transport a camera and depth through linked portals
+
+- Tags: #feature #gpu #rendering #3d
+- Next: Define entry and exit frame orientation, crop the child frustum to the aperture,
+  clip at the exit and composite with depth or stencil. Test a rotated exit, foreground
+  occluder, moving object straddling the opening and camera crossing the plane.
+- Done when: Pixels outside the aperture match a control. Verify inside depth, occlusion,
+  projected landmarks, picking and history continuity or explicit reset at crossing.
+  Compare cropped and full captures for seams and GPU cost.
+- Related: std.prism.frame.038, std.prism.frame.041, std.prism.frame.044
+
+### std.prism.frame.044 — Bound recursive captures and break view feedback cycles
+
+- Tags: #design #test #memory #gpu #rendering #3d
+- Next: Schedule leaves before parents and use separate completed generations for feedback.
+  Cap depth, view count, pixels and time independently. Rank openings by visible contribution
+  with hysteresis. Test opposing mirrors and two visible portals per level to depth four.
+- Evidence: That binary tree has 31 views even when halving both dimensions per level keeps
+  total pixels below twice the root. Same-batch consumers can only read earlier outputs.
+- Done when: Record peak live targets, actual view count, image age, rejected work and
+  frame p99 per budget. Verify deterministic fallback on the first frame, during resize
+  and after cancellation. No read-write alias or reuse before the final reader completes.
+- Related: std.prism.frame.007, std.prism.frame.039, std.prism.frame.040

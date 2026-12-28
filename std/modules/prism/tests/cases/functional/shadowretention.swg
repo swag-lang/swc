@@ -286,3 +286,31 @@ func drawRelayedShadows(renderer: *Renderer, worlds: *ViewWorlds, view: *View, r
     Swag.require(demand.held(101 + 2 * CasterDemand.Plans) == 3)
     Swag.require(demand.held(101 + 4 * CasterDemand.Plans) == 0)
 }
+
+// Cached virtual pages can go quiet before a classic caster's finer level arrives.
+#test
+{
+    let streaming = MeshStreaming.create(null, false)
+    defer MeshStreaming.close(streaming)
+    streaming.meshes.resize(1)
+    streaming.active.add(0)
+    streaming.plans = 100
+    let mesh = ref streaming.meshes[0]
+    mesh.levels.add(StreamedMeshLevel{error: 0.02})
+    mesh.levels.add(StreamedMeshLevel{error: 0.2})
+    mesh.noteCasterDemand(80, streaming.plans, paged: false)
+    mesh.noteCasterDemand(20, streaming.plans, paged: true)
+    Swag.require(mesh.shadow == 80)
+
+    streaming.plans += 16
+    streaming.resetDrawDemand(holdCasters: false, holdPagedCasters: true)
+    Swag.require(mesh.shadow == 20 and streaming.wantedLevel(mesh) == 0)
+    streaming.resetDrawDemand(holdCasters: true, holdPagedCasters: false)
+    Swag.require(mesh.shadow == 80)
+    streaming.resetDrawDemand(holdCasters: false, holdPagedCasters: false)
+    Swag.require(mesh.shadow == 0 and streaming.wantedLevel(mesh) == 1)
+
+    streaming.plans += 2 * CasterDemand.Plans
+    streaming.resetDrawDemand(holdCasters: true, holdPagedCasters: true)
+    Swag.require(mesh.shadow == 0 and streaming.wantedLevel(mesh) == 1)
+}

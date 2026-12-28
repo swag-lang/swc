@@ -487,6 +487,12 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   Deferring residency invalidations for up to three updates left 325 differences. Using
   the classic tolerance for the cut cost test left only one level drawing clusters. Both
   experiments were discarded. Keep the classic fallback tolerance separate from the cut cost.
+- Cached pages could stop drawing before the requested classic caster level reached the GPU.
+  The upload plan then forgot the demand and the waves settled with 660 pixels shadowed and
+  587 differences from cascades on Vulkan lavapipe. Keep recent classic caster demand across
+  page redraws, including demand from GPU cut feedback, with the same bounded history as
+  atlas casters. Memory pressure bypasses the history. The original wave fixture now has
+  1022 pixels shadowed and 49 differences, with 1098 pixels shadowed by cascades.
 - The page raster still repeats indirect draws. Empty page slots, coarse fallback coverage,
   soft redraws and global resets are distinct costs. Inspect `prism.view.virtualShadows`
   and `prism.view.memory` alongside `prism.view.frameStats`. Subtract stale from waiting

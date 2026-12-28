@@ -362,7 +362,8 @@ internal struct StreamedMesh
     requested:        f32                              // Priority its whole load or header was last given.
     scale:            f32                              // Maximum screen pixels per local unit in the current view batch.
     shadow:           f32                              // Shadow texels one local unit covers at the nearest point of its casters in the last frame.
-    casters:          CasterDemand                     // What `shadow` was in the recent frames that drew it in a view of the shadow atlas.
+    casters:          CasterDemand                     // Recent classic caster demand from shadow atlas views.
+    pagedCasters:     CasterDemand                     // Recent classic caster demand from virtual shadow pages.
     coverage:         f32                              // Share of the screen the boxes of its draws covered.
     seen:             bool                             // Whether a camera draw of the current view batch shows it.
     drawn:            u32                              // Finest level a draw or a caster of the last frame drew; `NoLevel` for none.
@@ -381,6 +382,23 @@ internal struct StreamedMesh
     clusterFailures:    u32                              // Reads of clusters that failed since one of the cluster `clusterFailed` arrived.
     clusterFailed:      u32                              // The last cluster whose read failed.
     clusterRetry:       u32                              // Plan that reads the clusters again, zero for none.
+}
+
+internal impl StreamedMesh
+{
+    // A cached page or atlas view can stop drawing while a requested level is still loading.
+    mtd noteCasterDemand(texels: f32, plan: u32, paged: bool)
+    {
+        .shadow = Math.max(.shadow, texels)
+        if paged
+        {
+            .pagedCasters.add(texels, plan)
+        }
+        else
+        {
+            .casters.add(texels, plan)
+        }
+    }
 }
 
 // One delivery waiting for a frame with room in the upload budget: a level of a primitive, or
@@ -1915,15 +1933,16 @@ internal impl MeshStreaming
         return false
     }
 
-    // Keep the last draws until after planning, so a fading level can survive a view change. With
-    // `holdCasters`, the levels the recent casters needed stay asked for while the shadow views
-    // that drew them are retained.
-    mtd resetDrawDemand(holdCasters: bool)
+    // Keep the last draws until after planning, so a fading level can survive a view change.
+    // Renew recent classic caster demand between draws of retained atlas views or cached pages.
+    mtd resetDrawDemand(holdCasters, holdPagedCasters: bool)
     {
         for index in .active.items
         {
             let streamed = ref .meshes[index]
-            streamed.shadow = holdCasters ? streamed.casters.held(.plans) : 0
+            let atlas    = holdCasters ? streamed.casters.held(.plans) : 0
+            let paged    = holdPagedCasters ? streamed.pagedCasters.held(.plans) : 0
+            streamed.shadow = Math.max(atlas, paged)
             streamed.drawn  = NoLevel
         }
     }
@@ -2598,6 +2617,7 @@ impl Renderer
                 streamed.scale       = 0
                 streamed.shadow      = 0
                 streamed.casters     = {}
+                streamed.pagedCasters = {}
                 streamed.coverage    = 0
                 streamed.seen        = false
                 streamed.drawn       = NoLevel
@@ -2986,11 +3006,7 @@ internal impl Renderer
             if primitive < streaming.byPrimitive.count and streaming.byPrimitive[primitive] != MeshStreaming.NotStreamed
             {
                 let streamed = ref streaming.meshes[streaming.byPrimitive[primitive]]
-                streamed.shadow = Math.max(streamed.shadow, measure.texels)
-                if not view.paged
-                {
-                    streamed.casters.add(measure.texels, streaming.plans)
-                }
+                streamed.noteCasterDemand(measure.texels, streaming.plans, view.paged)
             }
         }
 

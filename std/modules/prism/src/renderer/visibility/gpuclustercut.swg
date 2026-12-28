@@ -3228,7 +3228,6 @@ impl Renderer
             shortCamera = culling.cameraPool.observeShare(header[GpuClusterCut.CameraPoolWord], last.gatedPool, last.poolFull)
         }
 
-        let atlas = .shadows.viewCount != 0 and not .shadows.views[0].paged
         if last.casterPoolFull and (not last.retainsShadows or header[GpuClusterCut.CasterPoolWord] > last.casterPoolWords)
         {
             shortShadow = culling.casterPool.observeShare(header[GpuClusterCut.CasterPoolWord], last.casterPoolWords, last.casterPoolFull)
@@ -3332,11 +3331,7 @@ impl Renderer
             }
             else
             {
-                streamed.shadow = Math.max(streamed.shadow, cast #bit (f32, feedback.texels))
-                if atlas
-                {
-                    streamed.casters.add(cast #bit (f32, feedback.texels), streaming.plans)
-                }
+                streamed.noteCasterDemand(cast #bit (f32, feedback.texels), streaming.plans, caster.paged)
             }
         }
 

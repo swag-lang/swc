@@ -1079,6 +1079,11 @@ internal impl Renderer
         }
 
         profiler.endJob(traced)
-        .meshStreaming?.resetDrawDemand(holdCasters: .retainShadowAtlas and not .isMeshMemoryTight())
+        if let streaming = .meshStreaming
+        {
+            let virtual = .settings.shadows.enabled and .settings.shadows.virtual.enabled
+            let hold    = (.retainShadowAtlas or virtual) and not .isMeshMemoryTight()
+            streaming.resetDrawDemand(holdCasters: hold and .retainShadowAtlas, holdPagedCasters: hold and virtual)
+        }
     }
 }

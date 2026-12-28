@@ -95,6 +95,13 @@ using Core
         Swag.require(binary.compute.submissions == 9 and binary.compute.waits == 9)
         Swag.require(binary.compute.uploadBytes - after.compute.uploadBytes == 2 * bytes)
         Swag.require(binary.compute.readbackBytes - after.compute.readbackBytes == bytes)
+
+        autoFloatBorderFixture(false)
+        autoFloatBorderFixture(true)
+        let borders = parallelAutoComputeStats()
+        Swag.require(borders.compute.submissions == 11 and borders.compute.waits == 11)
+        Swag.require(borders.compute.uploadBytes - binary.compute.uploadBytes == 3 * 17 * 13 * 4)
+        Swag.require(borders.compute.readbackBytes - binary.compute.readbackBytes == 2 * 17 * 13 * 4)
     }
 
     expect withParallelAutoScope(acquire, run)

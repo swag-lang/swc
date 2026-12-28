@@ -184,3 +184,42 @@ func aliasingBarrier(graph: *const RenderGraph, pass: GraphPass, texture: Textur
     Swag.require(memory.resources == 2 and memory.placed == 1 and graph.heapCount() == 1)
     Swag.require(device.placementOf(graph.texture(local).id) != null and device.placementOf(graph.texture(shared).id) == null)
 }
+
+// Peak memory spans passes that do not use a resource and includes a transient used just once.
+// A culled producer contributes nothing, and repeated accesses in one pass count once.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let outputBuffer = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(outputBuffer)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.begin()
+
+    let heldDesc = BufferDesc{size: 256, usage: .Storage}
+    let scratchDesc = BufferDesc{size: 512, usage: .Storage}
+    let held = graph.createBuffer("held across passes", heldDesc)
+    let scratch = graph.createBuffer("scratch for a single pass", scratchDesc)
+    let unused = graph.createBuffer("unused", {size: 8192, usage: .Storage})
+    let output = graph.importBuffer("result", outputBuffer)
+    let prepare = graph.addPass("prepare held state", .Compute)
+    graph.write(prepare, held)
+    let work = graph.addPass("independent work", .Compute)
+    graph.write(work, scratch)
+    graph.read(work, scratch)
+    graph.write(work, output)
+    let dead = graph.addPass("unused work", .Compute)
+    graph.write(dead, unused)
+    let consume = graph.addPass("consume held state", .Compute)
+    graph.read(consume, held)
+    graph.write(consume, output)
+
+    var recorder: GraphBarrierPass
+    let recorders: [4] IRenderPass = [ref recorder, ref recorder, ref recorder, ref recorder]
+    expect graph.execute(gpu, recorders)
+    Swag.require(not graph.isLive(dead))
+    let bytes = (expect gpu.bufferMemory(heldDesc)).size + (expect gpu.bufferMemory(scratchDesc)).size
+    let memory = graph.memoryStats()
+    Swag.require(memory.resources == 2 and memory.resourceBytes == bytes and memory.peakBytes == bytes)
+}

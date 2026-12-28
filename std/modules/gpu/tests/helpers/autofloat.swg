@@ -96,3 +96,36 @@ internal func autoFloatBinaryGridFixture(width, height: u32)
     }
     Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
 }
+
+internal func autoFloatBorderFixture(binary: bool)
+{
+    var a, b, native, target: [226] f32
+    for i in a.count
+    {
+        a[i]      = cast(f32, i) - 13
+        b[i]      = cast(f32, i) + 1
+        native[i] = 81
+        target[i] = 81
+    }
+    a[0] = cast #bit(f32, 1_u32)
+    let grid = Swag.grid2(17, 13)
+    if binary
+    {
+        parallel for #cpu |ref native, const a, const b| at in grid
+        {
+            native[at.index] = at.sampleOr(a, -1, 0, -0.0_f32) * at.sampleOr(b, 0, -1, 2.0_f32)
+        }
+        parallel for |const b, ref target, const a| at in grid
+        {
+            target[at.index] = at.sampleOr(a, -1, 0, -0.0_f32) * at.sampleOr(b, 0, -1, 2.0_f32)
+        }
+    }
+    else
+    {
+        parallel for #cpu |ref native, const a| at in grid { native[at.index] = at.sampleOr(a, -1, 0, -0.0_f32) }
+        parallel for |ref target, const a| at in grid { target[at.index] = at.sampleOr(a, -1, 0, -0.0_f32) }
+    }
+    Swag.require(cast #bit(u32, target[0]) == 0x8000_0000_u32)
+    Swag.require(cast #bit(u32, target[1]) == (binary ? 2_u32 : 1_u32))
+    Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
+}

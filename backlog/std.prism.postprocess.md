@@ -537,14 +537,20 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.036 — Keep bloom spread stable across resolution and motion
 
 - Tags: #validate #design #gpu #image #rendering #3d
-- Next: Move isolated HDR impulses across pixel boundaries, corners and the image center. Repeat
-  with signs and a small sun at fixed field of view from 1080p through 4K. Compare the normalized
-  pyramid with a reference point spread convolution in linear light.
-- Evidence: Equal level weights preserve uniform brightness but do not by themselves guarantee a
-  fixed angular spread.
-- Done when: Plot radial energy, angular radius, peak flicker and dark-field lift by level count and
-  intensity. Define a resolution policy that preserves a constant field and bounds variation on
-  moving emitters. Price a cinematic convolution separately.
+- Evidence: Between 1080p and 2160p, the pyramid shifts weight from its finest level to one
+  coarser level in proportion to the change in log2 height. The 1080p sign render is identical.
+  In Vulkan captures of a fixed HDR impulse at intensity 0.025, the 60–110 equivalent 1080p pixel
+  ring held 28 percent of the 1080p halo energy at 2160p before the change, and 100 percent after.
+  At 1440p it improves from 66 to 86 percent. A painted-impulse test checks energy and angular
+  spread at all three heights.
+  The added 30 by 16 level costs 7.5 KiB at 3840 by 2160. The regular shader handles the unweighted
+  steps. In an alternating lavapipe run, the bloom pass median went from 21.1 to 19.8 ms at 1080p
+  and from 98.5 to 79.5 ms at 2160p, with substantial run-to-run variation (12 frames per build
+  at each height).
+- Next: Measure peak flicker and dark-field lift on moving emitters crossing the image edge.
+  Compare different fields of view and reproduce the timing on hardware.
+- Done when: Moving emitters retain a stable angular halo through resizes and camera motion, and
+  measurements bound energy near the edges at every preset.
 - Related: std.prism.postprocess.022, std.prism.postprocess.035
 
 ### std.prism.postprocess.037 — Preserve shutter travel and opposing motion at high resolution

@@ -59,14 +59,15 @@ impl Exposure
 // The frame is blurred by a chain of halvings and widening upsamples (Jimenez 2014, the bloom of
 // Call of Duty: Advanced Warfare), every level of which keeps the average of its source, and the
 // result replaces `intensity` of the frame: energy moves from bright pixels to their surroundings
-// and none is added. Zero in `Reference`, as in the reference glTF renderers; every other level
+// and none is added. The spread set at 1080 lines is preserved as the view approaches 2160 lines.
+// Zero in `Reference`, as in the reference glTF renderers; every other level
 // sets a subtle 0.025.
 struct BloomSettings
 {
     public
     {
         intensity: f32         // Share of the frame replaced by its blur, from 0 (off) to 1; about 0.04 looks like a clean lens.
-        levels:    u32 = 6     // Levels of the blur chain from half resolution down; each one doubles the glow's reach.
+        levels:    u32 = 6     // Levels from half resolution down at 1080 lines. Each additional level doubles the glow's reach.
     }
 }
 

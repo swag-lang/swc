@@ -18,10 +18,10 @@ struct BloomLevel
 //
 // A graphics pass halves the resolved scene color into a transient texture, the post
 // source, with the 13-tap filter of Jimenez 2014. Bloom runs the rest of his chain as compute
-// dispatches over one storage buffer: downsamples to `BloomSettings.levels` levels, then
-// upsamples from the coarsest, each adding the tent-filtered coarser result to its own level, so
-// the upsampled level zero holds the sum of every level blurred to its own width. The output
-// pass divides it by the level count, which keeps the energy of the frame, and mixes it in.
+// dispatches over one storage buffer. It downsamples, then upsamples the weighted levels
+// with a tent filter. Above 1080 lines, weight moves from the finest level to one additional
+// coarsest level to keep the glow's spread across the view. The output pass divides by the
+// total weight to keep the energy of the frame.
 // Exposure metering counts the post source into a center and highlight-weighted 64-bin
 // log-luminance histogram, then one workgroup turns it into the exposure of the frame, kept in a
 // small buffer that the output pass reads and the next frame adapts from; the GPU never waits for
@@ -33,6 +33,7 @@ struct PostProcess
 {
     sourcePipeline:    PipelineHandle     // Halves the scene color into `source`.
     bloomPipeline:     PipelineHandle
+    spreadPipeline:    PipelineHandle
     histogramPipeline: PipelineHandle
     localPipeline:     PipelineHandle
     resolvePipeline:   PipelineHandle
@@ -41,6 +42,7 @@ struct PostProcess
     chainTexels:       u64     // Texels in the transient bloom chain.
     levels:            Array!{BloomLevel}
     bloomOffset:       u32     // First texel of the final result.
+    bloomSpread:       f32     // Weight moved from the finest level to the extra coarsest one.
     histogram:         BufferHandle     // Stripes of counts and weighted offsets, cleared by the resolve.
     histogramEntry:    Descriptor
     exposure:          BufferHandle     // EV100, exposure scale and the global log-luminance average.
@@ -64,6 +66,9 @@ impl PostProcess
     const BloomShaders = ShaderSources{
         compute: #run swagShader("spreadBloom", "bloom.swg", #include("shaders/bloom.swg")),
         name: "bloom.comp"}
+    const BloomSpreadShaders = ShaderSources{
+        compute: #run swagShader("spreadBloomWeighted", "bloom.swg", #include("shaders/bloom.swg")),
+        name: "bloom.weighted.comp"}
     const HistogramShaders = ShaderSources{
         compute: #run swagShader("countExposure", "exposure.histogram.swg", #include("shaders/exposure.histogram.swg")),
         name: "exposure.histogram.comp"}
@@ -161,6 +166,16 @@ impl PostProcess
             .bloomPipeline = try requestCompute(device, deferred, BloomShaders, cast(u32, #sizeof(Shading.BloomPush)))
         }
 
+        if .bloomSpread > 0 and not .spreadPipeline.isValid()
+        {
+            .spreadPipeline = try requestCompute(device, deferred, BloomSpreadShaders, cast(u32, #sizeof(Shading.BloomPush)))
+            if not .spreadPipeline.isValid()
+            {
+                // Keep the regular bloom while the weighted stage is cooking.
+                .prepare(width, height, settings.bloom, allowSpread: false)
+            }
+        }
+
         if meter
         {
             if not .histogramPipeline.isValid()
@@ -216,6 +231,7 @@ impl PostProcess
         device.destroyBuffer(.exposure)
         device.destroyPipeline(.sourcePipeline)
         device.destroyPipeline(.bloomPipeline)
+        device.destroyPipeline(.spreadPipeline)
         device.destroyPipeline(.histogramPipeline)
         device.destroyPipeline(.localPipeline)
         device.destroyPipeline(.resolvePipeline)
@@ -227,6 +243,7 @@ impl PostProcess
         .exposure          = {}
         .sourcePipeline    = {}
         .bloomPipeline     = {}
+        .spreadPipeline    = {}
         .histogramPipeline = {}
         .localPipeline     = {}
         .resolvePipeline   = {}
@@ -252,10 +269,14 @@ impl PostProcess
     }
 
     // Sizes the bloom chain for a scene color of `width` by `height`.
-    mtd prepare(width, height: u32, bloom: BloomSettings)
+    mtd prepare(width, height: u32, bloom: BloomSettings, allowSpread = true)
         where ends .levels
     {
-        bloomLevels(width, height, bloom.intensity > 0 ? bloom.levels : 1, ref .levels)
+        const ReferenceHeight = 1080_u32
+        let wanted = bloom.intensity > 0 ? bloom.levels : 1
+        let extend = allowSpread and height > ReferenceHeight and wanted > 1 and wanted < 32
+        bloomLevels(width, height, wanted + cast(u32, extend), ref .levels)
+        .bloomSpread = extend and .levels.count > wanted ? Math.min(Math.log2(cast(f32, height) / ReferenceHeight), 1.0_f32) : 0
         .bloomOffset = 0
         .chainTexels = 0
         if .levels.count > 1
@@ -318,18 +339,19 @@ impl PostProcess
         {
             let chain = graph.createBuffer("bloom chain", {size: .chainTexels * #sizeof(Vector4), usage: .Storage | .CopySource})
             .bloomPass = {pipeline: .bloomPipeline,
+                          spreadPipeline: .spreadPipeline,
                           chain: chain,
                           source: source,
-                          sampler: .samplerEntry,
                           levels: .levels.toSlice(),
-                          bloomOffset: .bloomOffset}
+                          bloomOffset: .bloomOffset,
+                          spread: .bloomSpread}
             let blurred = graph.addPass("bloom", .Compute)
             graph.read(blurred, source)
             graph.write(blurred, chain)
             recorders.add(ref .bloomPass)
 
             output.bloom = chain
-            output.constants.bloomLevels = cast(s32, .levels.count)
+            output.constants.bloomLevels = cast(s32, .levels.count) - cast(s32, .bloomSpread > 0)
             output.constants.bloomTexel  = .bloomOffset
             output.constants.post.x      = settings.bloom.intensity
         }
@@ -445,12 +467,13 @@ impl IRenderPass for PostSourcePass
 // Runs the downsamples, then the upsamples, of the bloom chain.
 struct BloomPass
 {
-    pipeline:    PipelineHandle
-    chain:       GraphResource
-    source:      GraphResource
-    sampler:     Descriptor
-    levels:      [..] const BloomLevel = []
-    bloomOffset: u32
+    pipeline:       PipelineHandle
+    spreadPipeline: PipelineHandle
+    chain:          GraphResource
+    source:         GraphResource
+    levels:         [..] const BloomLevel = []
+    bloomOffset:    u32
+    spread:         f32
 }
 
 impl IRenderPass for BloomPass
@@ -478,7 +501,7 @@ impl IRenderPass for BloomPass
         }
 
         var constants: Shading.BloomPush
-        constants.tables = [graph.bufferDescriptor(.chain).index, graph.textureDescriptor(.source).index, .sampler.index, 0]
+        constants.tables = [graph.bufferDescriptor(.chain).index, graph.textureDescriptor(.source).index, 0, 0]
         commands.setPipeline(.pipeline)
         for index in 1 to last
         {
@@ -489,15 +512,26 @@ impl IRenderPass for BloomPass
             step(commands, chain, constants, written, true)
         }
 
-        // The coarsest level is its own upsampled result; each finer one adds the coarser one.
+        // The coarsest level enters the first upsample. The finest enters the last one.
         constants.tables[3] = 1
+        var active = .pipeline
         for index in reversed(last)
         {
             let coarser     = .levels[index + 1]
             let written     = .levels[index]
             let destination = index == 0 ? .bloomOffset : written.offset
             constants.sizes   = [cast(s32, coarser.width), cast(s32, coarser.height), cast(s32, written.width), cast(s32, written.height)]
-            constants.offsets = [coarser.offset, destination, written.offset, 0]
+            let weightCoarser = index + 1 == last and .spread > 0
+            let weightCurrent = index == 0 and .spread > 0
+            let pipeline      = weightCoarser or weightCurrent ? .spreadPipeline : .pipeline
+            if active != pipeline
+            {
+                commands.setPipeline(pipeline)
+                active = pipeline
+            }
+
+            constants.tables[2] = cast #bit (u32, weightCoarser ? .spread : 1.0_f32)
+            constants.offsets   = [coarser.offset, destination, written.offset, cast #bit (u32, weightCurrent ? 1 - .spread : 1.0_f32)]
             step(commands, chain, constants, written, index != 0)
         }
     }

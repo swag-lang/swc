@@ -298,6 +298,62 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     Swag.require(Math.abs(cast(s32, kept.pixelColor(32, 32).r) - srgbCode(0.8 * 0.96 + 0.04 * srgbValue(image.pixelColor(32, 32).r))) <= 2)
 }
 
+// The tail of a fixed angular light stays at the same distance at 1080p and at 2160p.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let pipeline = paintPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    const Levels = 6_u32
+    let settings = RenderSettings{bloom: {intensity: 1, levels: Levels}}
+
+    var tails: [3] f64
+    for size, index in [1080_u32, 1440, 2160]
+    {
+        let display = expect gpu.createTarget({width: size, height: size})
+        defer gpu.destroyTarget(display)
+        var graph: RenderGraph
+        defer graph.release(gpu)
+        let center = cast(f32, size) * 0.5
+        let half   = cast(f32, size) * (6.0_f32 / 1080)
+        let paint  = PaintPass{pipeline: pipeline, constants: {inside: {1, 1, 1, 1}, rect: {center - half, center - half, center + half, center + half}}}
+        showPainted(gpu, ref renderer, ref graph, display, paint, settings, size)
+
+        let post = ref renderer.post
+        let side = post.levels[0].width
+        let data = readFloats(gpu, graph.buffer(post.bloomPass.chain), cast(u64, post.bloomOffset) * #sizeof(Vector4), side * side * 4)
+        let radius = cast(f64, side) * (50.0_f64 / 1080)
+        var total, tail: f64
+        for y in side
+        {
+            let dy = cast(f64, y) + 0.5 - cast(f64, side) / 2
+            for x in side
+            {
+                let dx    = cast(f64, x) + 0.5 - cast(f64, side) / 2
+                let value = data[(y * side + x) * 4]
+                total += value
+                if dx * dx + dy * dy > radius * radius
+                {
+                    tail += value
+                }
+            }
+        }
+
+        let painted = cast(f64, half * 2) * (half * 2)
+        Swag.check(Math.abs(total * 4 / Levels - painted) < painted * 0.005, "the weighted bloom changes the painted energy")
+        tails[index] = tail / total
+    }
+
+    Swag.check(Math.abs(tails[2] - tails[0]) < tails[0] * 0.12,
+               Format.toString("the angular bloom tail at 2160p differs from 1080p: % and %", tails[2], tails[0]))
+    Swag.check(Math.abs(tails[1] - tails[0]) < tails[0] * 0.20,
+               Format.toString("the angular bloom tail at 1440p differs from 1080p: % and %", tails[1], tails[0]))
+}
+
 // Metered exposure weights the half-resolution source into the histogram as
 // its shader does on the CPU, then resolves the EV100 that its shader gives there;
 // the output pass applies the matching scale. Without adaptation, a second frame of another

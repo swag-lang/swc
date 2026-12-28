@@ -672,6 +672,9 @@ ships; history lives in Git, not here.
   float32 transfer and premultiplied coverage. Gamma, contrast, lightness and fade provide exact
   GPU table maps for every straight packed integer layout. Tests compare all byte and word codes
   including odd rows, color encoding and alpha. Keep premultiplied and float adjustments open.
+  Planar PQ and HLG display conversion uses native coded rows and strict device transfer, gamut
+  conversion and packing. Alpha is exact and a per-pixel check bounds RGB to one byte before
+  publishing. Chroma reconstruction and native Auto remain available on a machine without Vulkan.
 - Cover setAlphaMode, setPixelFormat, packed rows, color transfer, ICC transforms, HDR, display range and
   planar YUV conversion using the existing CPU definitions. Preserve channel order, premultiplication at
   zero alpha, clipping, rounding, out-of-range floats and padded rows. Define seed and coordinate mapping
@@ -713,9 +716,10 @@ ships; history lives in Git, not here.
   resamples straight RGBA8 and BGRA8 and keeps the full decomposition resident until one final
   coefficient observation. Its native and SoftGpu fixtures compare all coefficients and count the
   actual submissions and copies. The device path requires strict float32 controls.
-- Next: cover more histogram storage formats, association modes, marked and floating luminance,
-  and content-aware crop stages. Reuse native merge and tie rules. Keep counter overflow and
-  cancellation failures transactional.
+- Next: cover more histogram storage formats, association modes, color luminance with clipping
+  marks and in wide integer and float formats, and content-aware crop stages. Grayscale float
+  luminance uses inverse native display and clipping tables, exact for every binary16 code and
+  the tested binary32 display boundaries. Keep counter overflow and cancellation failures transactional.
 - Use deterministic merge and tie rules. Keep exact bin counts, thresholds, channel masks and crop
   coordinates. Check counter overflow, flat images, all samples in one bin, empty or clipped regions,
   floats, odd dimensions and identical scores at different coordinates. Define pass boundaries for

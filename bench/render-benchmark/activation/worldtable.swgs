@@ -1,0 +1,138 @@
+// Measures the draw-table job while a dense replacement joins and its old cells retire.
+#import("core", location: "swag@std")
+#import("prism", location: "swag@std")
+
+using Core, Core.Math, Prism
+
+const Cells = 100_u32
+const Placements = 1000_u32
+const WarmFrames = 5_u32
+
+struct Sample
+{
+    frame:       u64
+    tableMs:     f64
+    hierarchyMs: f64
+}
+
+func measure(device: IDevice, vulkan: maybe *VulkanDevice, perFrame: u32) fail
+{
+    var scene: Scene
+    var mesh: Mesh
+    var triangle: Primitive
+    triangle.positions.add([Vector3{0, 0, 0}, {0, 1, 0}, {1, 0, 0}])
+    triangle.indices.add([0_u32, 1, 2])
+    mesh.primitives.add(#move triangle)
+    scene.meshes.add(#move mesh)
+    var renderer = try Renderer.create(device, {quality: .Reference, streamOnUpload: false, pacing: .Fixed})
+    renderer.settings.gpuCulling = vulkan != null
+    renderer.settings.shadows.enabled = false
+    renderer.settings.samples = 1
+    let target = try device.createTarget({width: 16, height: 16})
+    defer device.destroyTarget(target)
+    try renderer.upload(ref scene)
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    discard world.add(0, Matrix4x4.createIdentity())
+    var cells = try WorldStreaming.create(ref renderer, ref world)
+    let camera = OrbitCamera{target: {0.5, 0.5, 0}, distance: 4, halfHeight: 1, sceneRadius: 2}
+
+    var positions: Array!{StreamCellPlacement}
+    positions.reserve(Placements)
+    for index in Placements
+    {
+        positions.add({0, Matrix4x4.createTranslation({5000 + cast(f32, index % 20), 0, cast(f32, index / 20)})})
+    }
+
+    for cell in Cells * 2
+    {
+        let coordinate = WorldCell{cast(s32, cell), 0}
+        try cells.prefetchCell(coordinate, positions.toSlice())
+        if cell < Cells
+        {
+            Swag.require(cells.setVisible(coordinate.id(), true))
+        }
+    }
+
+    let profiling = Memory.new!{Array!{Sample}}()
+    defer Memory.delete(profiling)
+    renderer.profiler().setEnabled(true)
+    renderer.profiler().setFrameObserver(func|profiling|(stats: *const FrameStats)
+    {
+        profiling.add({stats.frameIndex, stats.jobMs("draw table upload"), stats.jobMs("draw table hierarchy")})
+    })
+    defer renderer.profiler().setFrameObserver(null)
+
+    for WarmFrames
+    {
+        try renderer.render(ref world, camera, target, {})
+    }
+
+    var frame = WarmFrames
+    var cell: u32
+    while cell < Cells
+    {
+        let end = cell + Math.min(perFrame, Cells - cell)
+        for index in cell until end
+        {
+            let id = (WorldCell{cast(s32, Cells + index), 0}).id()
+            var budget = WorldCellActivationBudget{Placements, Swag.U64.Max}
+            Swag.require(cells.prepareActivation(id, ref budget) and cells.setVisible(id, true))
+        }
+
+        cell = end
+        Swag.require(world.instanceCount() == 1 + (Cells + cell) * Placements)
+        try renderer.render(ref world, camera, target, {})
+        let memory = vulkan?.stats() orelse VulkanDeviceStats{}
+        Console.printf("arrival frame=% placements=% device_used=% device_reserved=%\n",
+                       frame, world.instanceCount(), memory.usedBytes, memory.allocatedBytes)
+        frame += 1
+    }
+
+    for index in Cells
+    {
+        Swag.require(cells.remove((WorldCell{cast(s32, index), 0}).id()))
+    }
+
+    Swag.require(world.instanceCount() == 1 + Cells * Placements)
+    try renderer.render(ref world, camera, target, {})
+    let after = vulkan?.stats() orelse VulkanDeviceStats{}
+    Console.printf("retire frame=% placements=% device_used=% device_reserved=%\n",
+                   frame, world.instanceCount(), after.usedBytes, after.allocatedBytes)
+    for 5
+    {
+        try renderer.render(ref world, camera, target, {})
+    }
+
+    for sample in deref profiling where sample.frame >= WarmFrames and sample.frame <= frame
+    {
+        Console.printf("table frame=% ms=% hierarchy_ms=%\n", sample.frame, sample.tableMs, sample.hierarchyMs)
+    }
+}
+
+#main
+{
+    let args = Env.arguments()
+    if args.count < 3 or args.count > 4 or (args[1] != "cpu" and args[1] != "vulkan")
+    {
+        Console.println("usage worldtable cpu|vulkan CELLS_PER_FRAME [SHADER_CACHE]")
+        Env.exit(2)
+    }
+
+    let perFrame = expect StrConv.toU32(args[2])
+    Swag.require(perFrame and perFrame <= Cells)
+    if args[1] == "vulkan"
+    {
+        let cache = args.count == 4 ? args[3] : ""
+        let vulkan = expect Prism.openVulkanDevice({shaderFallbacks: false, cacheDirectory: cache})
+        defer VulkanDevice.close(vulkan)
+        expect measure(vulkan, vulkan, perFrame)
+    }
+    else
+    {
+        let device: IDevice = expect Prism.openCpuDevice()
+        defer closeDevice(device)
+        expect measure(device, null, perFrame)
+    }
+}

@@ -21,7 +21,8 @@ impl ElementArray
     const SnapshotHeadroom = 4 * 1024 * 1024 / #sizeof(Vector4)
 
     // Copies `elements` to the GPU, creating the storage or growing it when it is too small.
-    mtd write(device: IDevice, elements: [..] const Vector4) fail
+    // A growing array can reserve up to `headroom` extra elements, subject to the device budget.
+    mtd write(device: IDevice, elements: [..] const Vector4, headroom = 0_u64) fail
     {
         if not elements.count
         {
@@ -31,7 +32,8 @@ impl ElementArray
         let bytes = Swag.makeSlice(cast([*] const u8, elements.buffer), elements.count * #sizeof(Vector4))
         if elements.count > .count
         {
-            try .replace(device, elements.count, bytes)
+            let extra = Math.min(headroom, elements.count / 4)
+            try .replace(device, elements.count + extra, bytes, minimumCapacity: elements.count)
             return
         }
 
@@ -213,7 +215,7 @@ impl DirtyRecords
     // Writes the changed records of `elements`, each `stride` elements long, to `array`: every
     // run of consecutive marked records as one range, or the whole array when it was marked
     // whole or does not hold `elements` yet. Clears the marks.
-    mtd write(device: IDevice, array: *ElementArray, elements: [..] const Vector4, stride: u64) fail
+    mtd write(device: IDevice, array: *ElementArray, elements: [..] const Vector4, stride: u64, headroom = 0_u64) fail
         where ends .runs
     {
         if .isClean()
@@ -223,13 +225,16 @@ impl DirtyRecords
 
         if .whole or elements.count > array.count
         {
-            try array.write(device, elements)
+            try array.write(device, elements, headroom)
             .whole = false
             .indices.clear()
             return
         }
 
-        Slice.sort(.indices.toSlice())
+        if not Slice.isSorted(.indices.toSlice())
+        {
+            Slice.sort(.indices.toSlice())
+        }
         .runs.clear()
         var index = 0_u64
         while index < .indices.count

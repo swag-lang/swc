@@ -1118,22 +1118,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   demand while shared classic-cut consumers keep their own priority.
 - Related: std.prism.streaming.001, std.prism.geometry.006
 
-### std.prism.streaming.045 — Apply cluster residency plans against the current trim budget
-
-- Tags: #bug #memory #concurrency #3d #streaming
-- Evidence: the asynchronous cluster plan snapshots the space
-  left for pages, but validates only the hierarchy revision before
-  applying retirements. A zero-room trim plan can drop usable
-  pages after room has returned. An earlier permissive plan can
-  also publish a finished page after admission switches to zero
-  room, because publication precedes the room check.
-- Next: keep a cluster plan in flight while switching into and
-  out of trim. Revalidate its budget before retirement and
-  publication, and reclaim superseded transfers after their fence.
-- Done when: budget changes take effect at application, retained
-  pages survive an abandoned trim and already queued transfers
-  preserve correct ownership until they finish.
-
 ### std.prism.streaming.047 — Read replaced source files through current file handles
 
 - Tags: #bug #dataloss #robustness #archive #3d #streaming

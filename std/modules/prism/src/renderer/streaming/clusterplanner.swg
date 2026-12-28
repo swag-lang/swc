@@ -18,6 +18,9 @@ struct ClusterPlanner
     entries:  Array!{ClusterPlanEntry}
     order:    Array!{u64}
     revision: u64
+    room:     u64
+    budget:   u64
+    used:     u64
     running:  bool
     kept:     u64
     drop:     u64
@@ -82,8 +85,12 @@ impl Renderer
             return
         }
 
-        if planner.running and planner.revision == streaming.clusterRevision
+        // The worker can finish after a trim, a budget edit or another geometry
+        // admission. Apply its retirements and uploads only to the same budget.
+        if planner.running and planner.revision == streaming.clusterRevision and
+           planner.room == room and planner.budget == .meshMemoryBudget and planner.used == .meshAdmissionBytes()
         {
+            defer planner.used = .meshAdmissionBytes()
             var clock: Time.Stopwatch
             if not streaming.untimed
             {
@@ -180,8 +187,11 @@ impl Renderer
                                       resident: cluster.resident, needsDrop: cluster.holdsResources(), rank: key}
         }
 
-        let alreadyUsed = .meshAdmissionBytes() - candidateBytes
-        let capacity = alreadyUsed < .meshMemoryBudget ? Math.min(room, .meshMemoryBudget - alreadyUsed) : 0
+        planner.room     = room
+        planner.budget   = .meshMemoryBudget
+        planner.used     = .meshAdmissionBytes()
+        let alreadyUsed = planner.used - candidateBytes
+        let capacity = alreadyUsed < planner.budget ? Math.min(room, planner.budget - alreadyUsed) : 0
         planner.revision = streaming.clusterRevision
         planner.running  = true
         scheduler.submit(ref planner.work, func|planner, scheduler, capacity|()

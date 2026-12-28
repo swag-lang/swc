@@ -734,7 +734,7 @@ internal impl ImageStreaming
         {
             for primitive in mesh.primitives
             {
-                .texelScales.add([coordinateScale(primitive, 0), coordinateScale(primitive, 1)])
+                .texelScales.add(coordinateScales(primitive))
             }
         }
     }
@@ -872,20 +872,32 @@ impl ImageStreaming
     }
 }
 
-// Returns how many units of coordinate set `set` one unit of local space spans on `primitive`,
-// as the square root of the ratio of their areas over its triangles; zero when it has no such
-// set or no area.
-internal func coordinateScale(primitive: *const Primitive, set: u32)->f32
+// Measures each uploaded UV set from its triangle area relative to local surface area.
+// Missing and degenerate sets have zero density.
+internal func coordinateScales(primitive: *const Primitive)->[4] f32
 {
-    let coordinates = primitive.texCoords(set)
-    if coordinates.count != primitive.positions.count
+    var result: #returntype
+    let vertices = primitive.positions.count
+    if not vertices
     {
-        return 0
+        return result
     }
 
-    var area     = 0_f64
-    var mapped   = 0_f64
-    let vertices = primitive.positions.count
+    let coordinates = [primitive.texCoords(), primitive.texCoords(1), primitive.texCoords(2), primitive.texCoords(3)]
+    let first       = coordinates[0].count == vertices ? 0_u32 : 1_u32
+    var end         = 1_u32
+    while end < coordinates.count and coordinates[end].count == vertices
+    {
+        end += 1
+    }
+
+    if first == end
+    {
+        return result
+    }
+
+    var area   = 0_f64
+    var mapped = [0_f64, 0, 0, 0]
     for triangle in primitive.triangleCount()
     {
         let a = primitive.indices[triangle * 3]
@@ -898,12 +910,24 @@ internal func coordinateScale(primitive: *const Primitive, set: u32)->f32
 
         let p = primitive.positions[a]
         area += (primitive.positions[b] - p).cross(primitive.positions[c] - p).length()
-        let u = coordinates[b] - coordinates[a]
-        let v = coordinates[c] - coordinates[a]
-        mapped += Math.abs(u.x * v.y - u.y * v.x)
+        for set in first until end
+        {
+            let uv = coordinates[set]
+            let u = uv[b] - uv[a]
+            let v = uv[c] - uv[a]
+            mapped[set] += Math.abs(u.x * v.y - u.y * v.x)
+        }
     }
 
-    return area > 0 and mapped > 0 ? cast(f32, Math.sqrt(mapped / area)) : 0
+    if area > 0
+    {
+        for set in first until end
+        {
+            result[set] = cast(f32, Math.sqrt(mapped[set] / area))
+        }
+    }
+
+    return result
 }
 
 // Bounds affine stretch by the Gram row sums as in visibility/shaders/lod.swg.
@@ -1027,7 +1051,7 @@ internal impl Renderer
             let width    = projection.boxToWorld.transformDirection({0, 0, 2}).length()
             let height   = projection.boxToWorld.transformDirection({0, 2, 0}).length()
             let scale    = pixels * Math.max(width, height) / distance
-            .addMaterialDemand(streaming, projection.material, [1, 1], scale, coverage * weight)
+            .addMaterialDemand(streaming, projection.material, [1, 1, 1, 1], scale, coverage * weight)
         }
     }
 
@@ -1039,7 +1063,7 @@ internal impl Renderer
     // Raises the demand of the streamed images of a material where one
     // local unit covers `scale` screen pixels, and adds `coverage` to the share of the screen they
     // cover, but for the textures the view binds itself.
-    mtd addMaterialDemand(streaming: *ImageStreaming, material: u32, scales: [2] f32, scale, coverage: f32)
+    mtd addMaterialDemand(streaming: *ImageStreaming, material: u32, scales: [4] f32, scale, coverage: f32)
     {
         if material + 1 >= streaming.useFirst.count
         {
@@ -1062,7 +1086,7 @@ internal impl Renderer
                     continue
                 }
 
-                let texels = Math.max(scales[Math.min(use.texCoord, 1)], use.projection) * use.scale
+                let texels = Math.max(scales[Math.min(use.texCoord, 3)], use.projection) * use.scale
                 let level  = use.baseOnly ? BaseLevelDemand : Math.clamp(Math.log2(scale / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
                 demand = Math.max(demand, level)
             }
@@ -1109,7 +1133,7 @@ internal impl Renderer
                     continue
                 }
 
-                let density = map.set < 2 and primitive < streaming.texelScales.count ? streaming.texelScales[primitive][map.set] : 0
+                let density = map.set < 4 and primitive < streaming.texelScales.count ? streaming.texelScales[primitive][map.set] : 0
                 let texels  = map.scale * (density > 0 ? density : 1)
                 let level   = Math.clamp(Math.log2(view.scale / Math.max(texels, 1e-8)), MinDemand, MaxDemand)
                 demand = Math.max(demand, level)

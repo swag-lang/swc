@@ -158,7 +158,7 @@ private func expectChanges(body: string, ids: [..] const DiagnosticId, guardsVal
 #test
 {
     expectChanges("""
-        struct Shown { items: [..] const s32; count: s32 }
+        struct Shown { items: [..] const s32, count: s32 }
         #[Swag.NoInline]
         func total(shown: Shown)->s32 => shown.count
         func work(list: *List)->s32

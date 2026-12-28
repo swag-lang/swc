@@ -267,7 +267,7 @@
     expectOutput("""
 
         struct Base { a: s32 }
-        struct Derived!{T} { using base: Base; b: T }
+        struct Derived!{T} { using base: Base, b: T }
         struct Holder { inner: maybe *Derived!{s32} }
         func take(p: *Base, n: s32)->s32 => p.a + n
         func take(p: *Base, s: string)->s32 => p.a + cast(s32, s.count)

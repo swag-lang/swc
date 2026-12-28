@@ -185,13 +185,13 @@
              else if not .second { .second = fn }
              else { .third = fn } }
             }
-            struct Wnd { id: s32; sig: Sig!{func||(*Wnd)} }
+            struct Wnd { id: s32, sig: Sig!{func||(*Wnd)} }
             impl Wnd { mtd press() { if .first() { .first()!(me) }
              if .sig.second { .sig.second(me) }
              if .sig.third { .sig.third(me) } }
              mtd first()->maybe func||(*Wnd) => .sig.first }
-            struct Button { using wnd: Wnd; size: s32 = 3 }
-            struct Icon { using button: Button; icon: s32 = 9 }
+            struct Button { using wnd: Wnd, size: s32 = 3 }
+            struct Icon { using button: Button, icon: s32 = 9 }
             func every(w: *Wnd) { Swag.print("w", w.id) }
             func mid(b: *Button) { Swag.print("b", b.size) }
             impl Icon { mtd init() { .sig += func(i) { Swag.print("i", i.icon) } } }
@@ -214,9 +214,9 @@
             #[Swag.Signal]
             struct Sig { first: maybe func||(*Wnd) }
             impl Sig { mtd opAssign!{op: Swag.Operator}(fn: func||(*Wnd)) { .first = fn } }
-            struct Wnd { id: s32; sig: Sig }
-            struct Button { using wnd: Wnd; size: s32 = 3 }
-            struct Icon { using wnd: Wnd; icon: s32 = 9 }
+            struct Wnd { id: s32, sig: Sig }
+            struct Button { using wnd: Wnd, size: s32 = 3 }
+            struct Icon { using wnd: Wnd, icon: s32 = 9 }
             func mid(b: *Button) { discard b }
             #main
             {

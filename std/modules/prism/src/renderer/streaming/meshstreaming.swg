@@ -130,11 +130,11 @@ internal struct StreamedGeometry
     flatNormals: bool
     padding:     u16         // Written as zero, ignored when reading older packs.
     center:      Vector3     // Center of the box of the positions.
-    texelScales: [2] f32     // Units per local unit of the first two coordinate sets, for the image demand.
+    texelScales: [4] f32     // Units per local unit of each UV set. Older payloads zero the last two values.
     tailPadding: u32
 }
 
-#assert(#sizeof(StreamedGeometry) == 56)
+#assert(#sizeof(StreamedGeometry) == 64)
 
 // The device buffers of a complete geometry or of a transfer still filling them.
 internal struct GeometryBuffers
@@ -1974,7 +1974,6 @@ internal func encodeGeometry(output: *Array!{u8}, head: StreamedGeometry, view: 
     {
         // The streams overwrite the entire record except its alignment gaps.
         let start = output.emplaceAddress(cast(u32, size))
-        Memory.set(start + #sizeof(StreamedGeometry), 0, vertexStart - #sizeof(StreamedGeometry))
         Memory.set(start + vertexStart + vertexBytes, 0, extraStart - vertexStart - vertexBytes)
         Memory.set(start + extraStart + extraBytes, 0, indexStart - extraStart - extraBytes)
     }

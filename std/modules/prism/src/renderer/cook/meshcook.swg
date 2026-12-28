@@ -100,6 +100,11 @@ impl MeshCook
             result.addNumber("layout", MeshPageCook.LayoutVersion)
         }
 
+        if file.streamLayout().extraSets >= 2
+        {
+            result.addNumber("texel density sets", 4)
+        }
+
         result.addNumber("simplifier", MeshSimplifier.CookVersion)
         result.addNumber("recipe", file.decodeIdentity(0))
         result.addNumber("vertices", file.vertexCount)
@@ -341,10 +346,9 @@ impl MeshCook
 
 // Returns the head of the streamed geometry of `primitive`, built as `streams`.
 func geometryHead(primitive: *const Primitive, streams: GeometryStreams)->StreamedGeometry
-    => geometryHead(streams.view(primitive.indices.toSlice()), primitive.bounds().center(),
-                    [coordinateScale(primitive, 0), coordinateScale(primitive, 1)])
+    => geometryHead(streams.view(primitive.indices.toSlice()), primitive.bounds().center(), coordinateScales(primitive))
 
-func geometryHead(geometry: GeometryView, center: Vector3, texelScales: [2] f32)->StreamedGeometry
+func geometryHead(geometry: GeometryView, center: Vector3, texelScales: [4] f32)->StreamedGeometry
     => {vertexCount: geometry.vertices.count, extraCount: geometry.extras.count, indexCount: geometry.indices.count,
         extraSets: geometry.extraSets, hasColors: geometry.hasColors, flatNormals: geometry.flatNormals,
         center, texelScales}

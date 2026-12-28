@@ -233,6 +233,39 @@ func requireSharedTerrainEdge(fine, coarse: *const TessellatedTestTile, fineEdge
     requireSharedTerrainEdge(ref southeast, ref northeast, {0, 1}, {20, 1})
 }
 
+// Subdivision changes the samples along the ramp, but the authored grid
+// determines its width. Shared sample locations retain the same elevation.
+#test
+{
+    const Amount = 0.2_f32
+    let original = tessellatedTestTile(0)
+    for materialHeight in [false, true]
+    {
+        let fine = tessellatedTestTile(Amount, materialHeight)
+        let coarse = tessellatedTestTile(Amount, materialHeight, factor: 2)
+        var innerLift: f32
+        for z in 5
+        {
+            for x in 5
+            {
+                let index = 2 * z * 9 + 2 * x
+                let height = fine.vertices[index].position.y
+                Swag.require(Math.abs(height - coarse.vertices[z * 5 + x].position.y) < 1e-6)
+                innerLift = Math.max(innerLift, height - original.vertices[index].position.y)
+            }
+        }
+
+        Swag.require(innerLift > 0.01)
+        for i in 1 until 8
+        {
+            Swag.require(fine.vertices[9 + i].position == original.vertices[9 + i].position)
+            Swag.require(fine.vertices[63 + i].position == original.vertices[63 + i].position)
+            Swag.require(fine.vertices[i * 9 + 1].position == original.vertices[i * 9 + 1].position)
+            Swag.require(fine.vertices[i * 9 + 7].position == original.vertices[i * 9 + 7].position)
+        }
+    }
+}
+
 func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: OrbitCamera, target: TargetHandle)
 {
     let height = 9_u32

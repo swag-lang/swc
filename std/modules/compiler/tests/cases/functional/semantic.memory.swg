@@ -284,7 +284,7 @@ using Core
     let source =
         """
             struct E {}
-            struct F { a: E; b: s32 }
+            struct F { a: E, b: s32 }
             #main { Swag.print(#sizeof(E), " ", #sizeof(F), " ", #offsetof(F.b), " ", #sizeof([3] E), "\\n") }
             """
     expectOutput(source, "1 8 4 3\n")
@@ -344,8 +344,8 @@ using Core
 {
     let source =
         """
-            struct Zeros { a: u8; b: u16; c: [3] u8 }
-            struct Others { a: u8; b: u16 = 0x1234 }
+            struct Zeros { a: u8, b: u16, c: [3] u8 }
+            struct Others { a: u8, b: u16 = 0x1234 }
             #[Swag.NoInline] func clear(place: [*] u8, count: u64) { Swag.init(place, count) }
             #[Swag.NoInline] func clearZeros(place: [*] Zeros, count: u64) { Swag.init(place, count) }
             #[Swag.NoInline] func clearOthers(place: [*] Others, count: u64) { Swag.init(place, count) }

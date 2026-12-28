@@ -50,7 +50,7 @@ private const Shelves =
       interface IReader
       {
           mtd reads(page: *const Page, shelf: *Shelf)->u64
-              where ends any Shelf.all;
+              where ends any Shelf.all,
       }
 
       """

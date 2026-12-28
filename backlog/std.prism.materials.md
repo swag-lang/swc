@@ -1587,4 +1587,4 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: Publish a cost and error crossover against a dense reference on integrated and
   discrete GPUs. Preserve authored nearest and base-only filters. Track edge drift and motion
   shimmer as the grazing fade or internal resolution changes.
-- Related: std.prism.streaming.006, std.prism.streaming.051, std.prism.validation.033
+- Related: std.prism.streaming.051, std.prism.validation.033

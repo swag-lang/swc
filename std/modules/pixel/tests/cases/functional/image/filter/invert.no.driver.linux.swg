@@ -10,6 +10,19 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
     if Env.hasArgument(NoImageComputeDriverPeer)
     {
         const Input = [9_u8, 41_u8, 88_u8, 3_u8, 255_u8, 127_u8, 0_u8, 0_u8]
+        const Expected = [246_u8, 214_u8, 167_u8, 3_u8, 0_u8, 128_u8, 255_u8, 0_u8]
+        for placement in [Swag.ComputePlacement.Cpu, .Auto]
+        {
+            var image = Image.create(2, 1, .RGBA8, Input)
+            let actual = expect image.invert(placement)
+            Swag.require(actual == .Cpu)
+            Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
+        }
+
+        let maps = expect File.readAllText("/proc/self/maps")
+        Swag.require(Utf8.contains(maps.toString(), "[stack]"))
+        Swag.require(not Utf8.contains(maps.toString(), "libvulkan.so"), "CPU processing must leave the Vulkan loader unmapped")
+
         var image = Image.create(2, 1, .RGBA8, Input)
         var failure: Swag.Error
         discard catch image.invert(.Gpu) into failure
@@ -23,10 +36,6 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
         }
         Swag.require(Slice.equals(image.pixels.toSlice(), Input))
 
-        let actual = expect image.invert(.Auto)
-        Swag.require(actual == .Cpu)
-        const Expected = [246_u8, 214_u8, 167_u8, 3_u8, 0_u8, 128_u8, 255_u8, 0_u8]
-        Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
         Env.exit(0)
     }
 }

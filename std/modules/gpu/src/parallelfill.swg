@@ -156,6 +156,21 @@ func parallelFloatTransformHardware(kernel: *const Swag.Shader.Code, values: [..
     try parallelFloatTransformOn(device, kernel, values, source, first, scalar)
 }
 
+func parallelSignedTransformOn(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] s32,
+                              source: [..] const s32, first: u32, scalar: s32) fail
+    where waits
+{
+    try parallelTransformTyped(device, kernel, values, source, first, scalar)
+}
+
+func parallelSignedTransformHardware(kernel: *const Swag.Shader.Code, values: [..] s32,
+                                    source: [..] const s32, first: u32, scalar: s32) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    try parallelSignedTransformOn(device, kernel, values, source, first, scalar)
+}
+
 func parallelU32x2TransformOn(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] Math.Simd.U32x2,
                               source: [..] const Math.Simd.U32x2, first: u32, scalar: Math.Simd.U32x2) fail
     where waits
@@ -288,6 +303,14 @@ func parallelBinaryTransformHardware(kernel: *const Swag.Shader.Code, values: [.
 
 func parallelFloatBinaryTransformHardware(kernel: *const Swag.Shader.Code, values: [..] f32,
                                           left, right: [..] const f32, first: u32) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    try parallelBinaryTransformOn(device, kernel, values, left, right, first)
+}
+
+func parallelSignedBinaryTransformHardware(kernel: *const Swag.Shader.Code, values: [..] s32,
+                                          left, right: [..] const s32, first: u32) fail
 {
     let device = try VulkanDevice.open({requireHardwareCompute: true})
     defer VulkanDevice.close(device)
@@ -622,7 +645,9 @@ func parallelSumHardware(source: [..] const u32)->u64 fail
     Swag.registerParallelAutoTransformProvider(ref parallelAutoTransform, ref parallelAutoTransformState)
     Swag.registerParallelBinaryTransformProvider(ref parallelBinaryTransformHardware)
     Swag.registerParallelFloatBinaryTransformProvider(ref parallelFloatBinaryTransformHardware)
+    Swag.registerParallelSignedBinaryTransformProvider(ref parallelSignedBinaryTransformHardware)
     Swag.registerParallelFloatTransformProvider(ref parallelFloatTransformHardware)
+    Swag.registerParallelSignedTransformProvider(ref parallelSignedTransformHardware)
     Swag.registerParallelU32x2TransformProvider(ref parallelU32x2TransformHardware)
     Swag.registerParallelF32x2TransformProvider(ref parallelF32x2TransformHardware)
     Swag.registerParallelU32x3TransformProvider(ref parallelU32x3TransformHardware)

@@ -428,7 +428,10 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 
     let vector  = lanes != 1
-    let lane    = floating ? Native.F32 : Native.U32
+    let signedWord = not grid and not vector and reduction == .Invalid and captured.count != 0 and
+                     (captured[0].type == Native.S32 or
+                      (body.typeOf(captured[0].type).kind == .Array and body.typeOf(captured[0].type).element == Native.S32))
+    let lane    = floating ? Native.F32 : signedWord ? Native.S32 : Native.U32
     let element = vector ? program.types.arrayOf(lane, lanes, .Simd) : lane
     let valid   = reduction != .Invalid or matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar, element)
     if vector and (not valid or source.name == 0 or second.name != 0)
@@ -436,6 +439,12 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         let what = floating ? Format.toString("one 'ref' and one 'const' array of '#simd [%] f32' and optionally one vector of that type", lanes)
                    : Format.toString("one 'ref' and one 'const' array of '#simd [%] u32' and optionally one mask of that type", lanes)
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", what})
+        return
+    }
+
+    if signedWord and (not valid or source.name == 0)
+    {
+        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' s32 array and either two 'const' s32 inputs or one input and an optional s32 value"})
         return
     }
 
@@ -506,7 +515,9 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
 
     discard loadContext(program)
     let transform      = source.name != 0
-    let transformEntry = second.name != 0 and floating ? "__parallelFloatBinaryTransform"
+    let transformEntry = signedWord and second.name != 0 ? "__parallelSignedBinaryTransform"
+                         : signedWord ? "__parallelSignedTransform"
+                         : second.name != 0 and floating ? "__parallelFloatBinaryTransform"
                          : second.name != 0 ? "__parallelBinaryTransform"
                          : lanes == 2 and floating ? "__parallelF32x2Transform"
                          : lanes == 2 ? "__parallelU32x2Transform"
@@ -541,7 +552,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     let expression = tree.child(statements[statements.count - 1], Slot.AssignStmt.Right)
     let bindings   = statements[until statements.count - 1]
     let count      = body.typeOf(target.value.type).count
-    var inputs     = KernelInputs{owner: partition, index: iteration, source: source.name, second: second.name, scalar: scalar.name, floating: floating, lanes: lanes}
+    var inputs     = KernelInputs{owner: partition, index: iteration, source: source.name, second: second.name, scalar: scalar.name, floating: floating, signedWord: signedWord, lanes: lanes}
     inputs.last = Math.min(count == 0 ? 0_u64 : count - 1, cast(u64, Swag.U32.Max))
     let shader = rangeKernel(body, node, expression, bindings, target.name, ref inputs, grid, volume)
     if shader.isError()
@@ -828,7 +839,10 @@ private func rangeKernel(body: *Body, loop, node: NodeId, bindings: [..] const N
     let gridPush        = scalar != 0 ? "ParallelGridTransformScalarPush" : source != 0 ? "ParallelGridTransformPush" : "ParallelGridPush"
     let floatVolumePush = scalar != 0 ? "ParallelFloatVolumeTransformScalarPush" : "ParallelFloatVolumeTransformPush"
     let volumePush      = scalar != 0 ? "ParallelVolumeTransformScalarPush" : source != 0 ? "ParallelVolumeTransformPush" : "ParallelVolumePush"
-    let name            = binary and grid and floating ? "ParallelFloatBinaryGridTransformPush"
+    let signedPush      = scalar != 0 ? "ParallelSignedTransformScalarPush" : "ParallelSignedTransformPush"
+    let name            = inputs.signedWord and binary ? "ParallelSignedBinaryTransformPush"
+                          : inputs.signedWord ? signedPush
+                          : binary and grid and floating ? "ParallelFloatBinaryGridTransformPush"
                           : binary and grid ? "ParallelBinaryGridTransformPush"
                           : binary and floating ? "ParallelFloatBinaryTransformPush"
                           : binary ? "ParallelBinaryTransformPush"
@@ -1039,6 +1053,7 @@ private struct KernelInputs
     y:          IrValue = NoValue
     z:          IrValue = NoValue
     floating:   bool
+    signedWord: bool
     lanes:      u32 = 1
     active:     [4] u32     // Callee indices on this path, after evaluating actual arguments.
     level:      u32
@@ -1080,10 +1095,12 @@ private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId,
         return false
     }
 
-    let scalarType = inputs.floating ? TokenKind.TypeF32 : TokenKind.TypeU32
+    let scalarType = inputs.floating ? TokenKind.TypeF32 : inputs.signedWord ? TokenKind.TypeS32 : TokenKind.TypeU32
     if init == 0 or (type != 0 and (tree.kindOf(type) != .BuiltinType or body.operatorOf(type) != scalarType))
     {
-        discard refuseKernel(body, node, inputs.floating ? "an initialized 'let' binding of type f32" : "an initialized 'let' binding of type u32")
+        discard refuseKernel(body, node, inputs.floating ? "an initialized 'let' binding of type f32"
+                             : inputs.signedWord ? "an initialized 'let' binding of type s32"
+                             : "an initialized 'let' binding of type u32")
         return false
     }
 
@@ -1503,7 +1520,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
             return refuseKernel(body, node, "an f32 literal")
         }
     }
-    else if inputs.lanes == 1 and coefficient(body, node, ref literal)
+    else if not inputs.signedWord and inputs.lanes == 1 and coefficient(body, node, ref literal)
     {
         return {builder.constant(.I32, literal.bits), literal.bits, true}
     }
@@ -1514,7 +1531,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
     }
 
     if inputs.lanes == 1 and
-       not inputs.floating and
+       not inputs.floating and not inputs.signedWord and
        tree.kindOf(node) == .CastExpr and
        tree.node(node).modifiers == 0
     {
@@ -1575,7 +1592,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         return neighborValue(body, builder, node, inputs, sample: true)
     }
 
-    if inputs.lanes == 1 and tree.kindOf(node) == .CallExpr and
+    if not inputs.signedWord and inputs.lanes == 1 and tree.kindOf(node) == .CallExpr and
        tree.kindOf(tree.child(node, Slot.CallExpr.Callee)) == .Identifier
     {
         return kernelHelper(body, builder, node, inputs, depth)
@@ -1608,6 +1625,23 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
     }
 
     let modifiers = tree.node(node).modifiers
+    // Signed and unsigned words have the same low bits for these operations.
+    // Never use the unsigned range proof to remove a signed overflow check.
+    if inputs.signedWord
+    {
+        let operator = tree.kindOf(node) == .BinaryExpr ? body.operatorOf(node) : TokenKind.Invalid
+        let bits = operator == .SymAmpersand or operator == .SymPipe or operator == .SymCircumflex
+        let math = operator == .SymPlus or operator == .SymMinus or operator == .SymAsterisk
+        if math and modifiers != NodeModifier.Wrap
+        {
+            return refuseKernel(body, node, "an explicit '#wrap' on each s32 arithmetic operator")
+        }
+        if not math and (not bits or modifiers != 0)
+        {
+            return refuseKernel(body, node, "s32 input elements, a captured s32 value, bitwise '&', '|' or '^', or wrapped '+', '-' or '*'")
+        }
+    }
+
     if inputs.lanes > 1 and
        not inputs.floating and
        (tree.kindOf(node) != .BinaryExpr or

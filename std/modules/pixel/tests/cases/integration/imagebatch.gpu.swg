@@ -12,7 +12,9 @@ func verifyVulkanImageBatch(hardware: bool) fail
     batch.gamma(0.35)
     batch.crop(2, 1, 12, 7)
     batch.resize(19, 11)
+    batch.invert()
     batch.gamma(2.2)
+    batch.contrast(0.35)
 
     let input = colorTableInput(.BGRA8)
     let options = ImageHistogramOptions{thresholds: {0.25, 0.75}}

@@ -50,7 +50,7 @@ public impl Image
             return .Cpu
         }
 
-        let table = contrastColorTable(imageContrastLevel(factor))
+        let table = imageContrastColorTable(factor)
         try .applyColorTableOnHardware(ref table, device)
         return .Gpu
     }
@@ -62,10 +62,12 @@ impl Image
         where lends me
         where waits
     {
-        let table = contrastColorTable(imageContrastLevel(factor))
+        let table = imageContrastColorTable(factor)
         try .applyColorTableGpu(device, ref table)
     }
 }
+
+internal func imageContrastColorTable(factor: f32)->[256] u8 => contrastColorTable(imageContrastLevel(factor))
 
 private func imageContrastLevel(factor: f32)->f32 => Math.clamp(factor, -1.0, 1.0) + 1.0
 

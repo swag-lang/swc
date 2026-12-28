@@ -7,6 +7,8 @@ private enum ImageBatchOperation
     Crop
     Resize
     Gamma
+    Contrast
+    Invert
 }
 
 private struct ImageBatchStep
@@ -20,8 +22,8 @@ private struct ImageBatchStep
 private struct ImageBatchPlan
 {
     maps:       Array!{ImagePixelMap}
-    gammaTable: [256] u8
-    hasGamma:   bool
+    colorTable: [256] u8
+    hasColor:   bool
     work:       Swag.ComputeWork
 }
 
@@ -81,6 +83,20 @@ public impl ImageBatch
         .steps.add({operation: .Gamma, level: level})
     }
 
+    // Appends contrast adjustment as in [[Pixel.Image.contrast]].
+    mtd contrast(factor: f32)
+        where ends .steps
+    {
+        .steps.add({operation: .Contrast, level: factor})
+    }
+
+    // Appends color inversion with unchanged alpha.
+    mtd invert()
+        where ends .steps
+    {
+        .steps.add({operation: .Invert})
+    }
+
     // Removes every step from the batch.
     mtd clear()
         where ends .steps
@@ -92,7 +108,7 @@ public impl ImageBatch
     //
     // Auto uses native execution unless a supplied profile predicts a faster GPU run. Work
     // units for the profile are visited pixels. Gpu requires a compatible hardware
-    // device. Crop and nearest resize accept packed images. Batches that contain gamma require
+    // device. Crop and nearest resize accept packed images. GPU color adjustments require
     // straight RGBA8 or BGRA8.
     // The input is borrowed for this call and keeps its original pixels and metadata.
     // A supplied device is borrowed. Otherwise Gpu opens a device for the call.
@@ -168,7 +184,9 @@ impl ImageBatch
             {
             case .Crop:   image.crop(step.x, step.y, step.width, step.height)
             case .Resize: image.resize(step.width, step.height, step.mode)
-            case .Gamma:  image.gamma(step.level)
+            case .Gamma:    image.gamma(step.level)
+            case .Contrast: image.contrast(step.level)
+            case .Invert:   image.invert()
             }
         }
 
@@ -227,7 +245,7 @@ impl ImageBatch
         var plan: ImageBatchPlan
         var width  = source.width
         var height = source.height
-        var hasGamma = false
+        var hasColor = false
         var hasMap = false
         var work: Swag.ComputeWork
         var slots: ImageMapSlots
@@ -285,26 +303,26 @@ impl ImageBatch
                     height = extent.height
                 }
 
-            case .Gamma:
-                hasGamma = true
+            case .Gamma, .Contrast, .Invert:
+                hasColor = true
                 if not Math.isFinite(step.level)
                 {
-                    fail ImageProcessingError{Errors.mkString(Format.toString("Image batch gamma % needs a finite level", index + 1))}
+                    fail ImageProcessingError{Errors.mkString(Format.toString("Image batch color step % needs a finite level", index + 1))}
                 }
                 if gpu
                 {
-                    let table = imageGammaColorTable(step.level)
-                    if plan.hasGamma
+                    let table = batchColorTable(step)
+                    if plan.hasColor
                     {
-                        for i in plan.gammaTable.count
+                        for i in plan.colorTable.count
                         {
-                            plan.gammaTable[i] = table[plan.gammaTable[i]]
+                            plan.colorTable[i] = table[plan.colorTable[i]]
                         }
                     }
                     else
                     {
-                        plan.gammaTable = table
-                        plan.hasGamma   = true
+                        plan.colorTable = table
+                        plan.hasColor   = true
                     }
                 }
             }
@@ -319,7 +337,7 @@ impl ImageBatch
                     continue
                 }
                 work.nativeUnits += pixels
-                if step.operation != .Gamma
+                if step.operation == .Crop or step.operation == .Resize
                 {
                     hasMap = true
                     work.gpuUnits += pixels
@@ -328,7 +346,7 @@ impl ImageBatch
             }
         }
 
-        if gpu and (plan.hasGamma or histogram)
+        if gpu and (plan.hasColor or histogram)
         {
             try source.checkStraightByteColorFormat()
             if width > 8 * 65535 or height > 8 * 65535
@@ -341,12 +359,12 @@ impl ImageBatch
         {
             let pixels = cast(u64, width) * cast(u64, height)
             work.downloadBytes = (pixels * source.bytesPerPixel + 3) & ~3_u64
-            if hasGamma or histogram
+            if hasColor or histogram
             {
                 work.gpuLegal = (source.pixelFormat == .RGBA8 or source.pixelFormat == .BGRA8) and
                                 source.alphaMode == .Straight and width <= 8 * 65535 and height <= 8 * 65535
             }
-            if hasGamma
+            if hasColor
             {
                 work.gpuUnits += pixels
                 work.uploadBytes += 256
@@ -369,8 +387,25 @@ impl ImageBatch
         }
 
         // Every spatial GPU step selects one input pixel. A byte lookup can move after
-        // these steps while preserving the ordered, quantized output of each gamma call.
+        // these steps while preserving the ordered, quantized output of each color operation.
         return #move plan
+    }
+}
+
+private func batchColorTable(step: ImageBatchStep)->[256] u8
+{
+    switch step.operation
+    {
+    case .Gamma: return imageGammaColorTable(step.level)
+    case .Contrast: return imageContrastColorTable(step.level)
+    case .Invert:
+        var table: #returntype
+        for i in table.count
+        {
+            table[i] = cast(u8, 255 - i)
+        }
+        return table
+    default: unreachable
     }
 }
 
@@ -380,9 +415,9 @@ private func executeImageBatchPlan(plan: *const ImageBatchPlan, source: *const I
                                    trace: maybe *ImageBatchTrace = null)->{image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
 {
     var result: ImageBatchReadback
-    if plan.hasGamma
+    if plan.hasColor
     {
-        let table = plan.gammaTable
+        let table = plan.colorTable
         result = try source.rearrangedBatchGpu(plan.maps.toSlice(), device, ref table, options, trace != null)
     }
     else

@@ -362,7 +362,7 @@ struct RenderWorld
     // [[ChangeCursor]] and read the slots changed since with `changedSlots`.
     changeRing:   Array!{u32}
     changeOrigin: u64      // Names this log among every world and copy; zero before the first slot.
-    changeStart:  u64      // First serial the log answers for, since a clear or a ring growth.
+    changeStart:  u64      // First serial the log can still answer for after a restart or growth.
     changeEnd:    u64      // Serial of the next entry, raised atomically by parallel writers.
     extracting:   bool     // Whether `extract` fills the world, which logs nothing until done.
 }
@@ -884,8 +884,9 @@ internal impl RenderWorld
     // Appends to `slots` the slots changed since `cursor`, in the order of the changes and maybe
     // several times, and returns true; or returns false when the log no longer answers for them:
     // the cursor reads another world or a copy, the world was cleared or its catalog grew since,
-    // or more changes happened than the ring keeps. A reader then compares every slot. A world
-    // that never had a slot answers every cursor that names no log.
+    // or more changes happened than the ring keeps. Ring growth preserves its available history.
+    // A reader without usable history compares every slot. A world that never had a slot answers
+    // every cursor that names no log.
     //
     // Call it while nothing changes the world; readers may call it together.
     mtd const changedSlots(cursor: ChangeCursor, slots: *Array!{u32})->bool
@@ -949,24 +950,46 @@ internal impl RenderWorld
         .changeStart  = .changeEnd
     }
 
-    // Grows the ring to at least four entries per slot. A grown ring starts a new log.
+    // Grows the ring to at least four entries per slot while keeping the serials it still holds.
     mtd reserveChanges()
         where ends .changeRing
     {
-        let needed = Math.max(.meshes.count * 4, 1024)
-        if .changeRing.count >= needed
+        let oldSize = .changeRing.count
+        let needed  = Math.max(.meshes.count * 4, 1024)
+        if oldSize >= needed
         {
             return
         }
 
-        var size = Math.max(.changeRing.count, 1024)
+        var size = Math.max(oldSize, 1024)
         while size < needed
         {
             size *= 2
         }
 
         .changeRing.resize(size)
-        .restartChanges()
+        if not oldSize
+        {
+            .restartChanges()
+            return
+        }
+
+        // Old serials already overwritten cannot be recovered by increasing the capacity.
+        .changeStart = Math.max(.changeStart, .changeEnd - Math.min(.changeEnd, oldSize))
+        var serial = .changeStart
+        while serial < .changeEnd
+        {
+            let oldOffset = serial & (oldSize - 1)
+            let newOffset = serial & (size - 1)
+            let count     = Math.min(.changeEnd - serial, oldSize - oldOffset)
+            if newOffset != oldOffset
+            {
+                // Both capacities are powers of two. A moved run lands beyond the old ring.
+                Memory.copy(ref .changeRing[newOffset], ref .changeRing[oldOffset], count * #sizeof(u32))
+            }
+
+            serial += count
+        }
     }
 
     // Adds `slot` to the free slots, a binary heap whose first entry is the lowest, so that new

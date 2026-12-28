@@ -1880,6 +1880,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Evidence: Cook limits estimated work across participants to the smallest configured
   allowance and sampled host headroom. Mesh and image loaders each default to a separate
   256 MiB staging allowance. These are limits on distinct operations.
+- Progress: two 64 MiB staging reservations and a 96 MiB cook held 224 MiB
+  concurrently in a native replay. Inactive mesh and image loaders now release
+  free staging immediately and return borrowed blocks when cancellation completes.
+  The replay's reusable staging fell from 128 MiB to zero after release, and RSS
+  fell from 301,596 to 203,284 KiB. A Vulkan world-unload regression frees the
+  10,551,296 image staging bytes formerly retained. Active admission still has
+  separate budgets.
 - Done when: Enforce a declared shared admission policy with bounded progress for a single
   oversized request. Report private committed bytes, RSS or PSS, page faults and admission
   wait p99 under pressure. Release one consumer mid-decode and verify no deadlock, double

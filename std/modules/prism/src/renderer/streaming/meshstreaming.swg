@@ -2398,6 +2398,11 @@ impl Renderer
 
             if active and streamed.stage == .Dormant
             {
+                if streaming.active.items.isEmpty()
+                {
+                    streaming.loader.setStagingReuse(true)
+                }
+
                 streaming.active.add(index)
                 if streamed.priority > 0
                 {
@@ -2412,6 +2417,11 @@ impl Renderer
             {
                 streaming.stop(index)
                 streaming.active.remove(index)
+                if streaming.active.items.isEmpty()
+                {
+                    streaming.loader.setStagingReuse(false)
+                }
+
                 .retireMeshClusters(streaming, index)
                 .releaseLevels(streamed.primitive)
                 let gpu = ref .primitives[streamed.primitive]

@@ -1043,20 +1043,15 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.019 — Preserve cutout coverage in cooked mask mips
 
 - Tags: #bug #rendering #image #3d #streaming
-- Evidence: `TextureCook` averages alpha without knowing the mask
-  cutoff. At a cutoff of 0.5, a footprint with one opaque and three
-  transparent texels becomes alpha 0.25 and loses all covered area.
-  Texture usage metadata groups masked and blended base color under
-  the same alpha flag.
-- Next: measure surviving coverage across mips of a foliage card with
-  varying density. Compare coverage-preserving mask mips with plain
-  averaging, including a blended control and a shared image with
-  multiple cutoffs.
+- Evidence: For a fixed, shared cutoff the streamed texture cook selects the nearest coverage
+  attainable by rescaling filtered alpha at each level. It checks BC7 against that cutoff and
+  uses RGBA8 when compression changes which texels pass. The cooked recipe carries the cutoff
+  separately from ordinary opacity, including for two images of the same source.
 - Next: Sweep cutoffs 0.25, 0.5 and 0.75 on leaves, fences and hair cards. Track visible area
-  over a large repeating chart, shadow maps and ray hits through animated mip transitions.
-  Compare per-level coverage correction and temporally stable stochastic testing. Target under
-  two percentage points of mean coverage drift where representable. Check atlas padding for
-  transparent edge color bleed.
+  over a repeating chart, shadow maps and ray hits through animated mip transitions. Compare
+  temporally stable stochastic testing where ties between equal alpha texels limit coverage.
+  Include eager upload, mixed cutoffs, animated opacity and atlas padding. Target under two
+  percentage points of mean drift where the alpha distribution can represent the coverage.
 - Done when: masked silhouettes retain representative coverage as
   mips change and blended materials preserve their intended opacity.
 - Related: std.prism.streaming.001, std.prism.materials.003
@@ -2276,9 +2271,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Evidence: growing the Vulkan draw buffers now copies their unchanged prefix on the GPU.
   The paired arrival p95 fell from 102.48 ms to 42.57 ms. The median time to write draw
   records on growth frames fell from 25.62 ms to 0.20 ms.
-- Next: keep the world change history across ring growth and reduce CPU mirror preparation
-  peaks to bring publication within 18 ms. Measure culling during the fallback, GPU handoff
-  and residency on a camera teleport on a physical GPU.
+- Evidence: retaining the change log through growth and preallocating the CPU mirrors reduced
+  the paired arrival p95 from 74.82 ms to 20.50 ms. The median arrival with log growth fell
+  from 50.99 ms to 2.29 ms.
+- Next: avoid taking a hierarchy snapshot at the start of a dense burst and measure the
+  remaining preparation peaks against 18 ms. Measure fallback culling, GPU handoff and
+  residency on a camera teleport on a physical GPU.
 - Done when: a burst, reversal, cancellation and teleport respect the configured preparation
   budget per frame, never expose a partial cell or a hole, and release all abandoned handles.
   Report activation p95/p99, time to visibility and peak overlapping bytes before and after.

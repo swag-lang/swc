@@ -34,6 +34,7 @@ private struct CodeRecord
     sourceFile:           string
     sourceLine:           u32
     sourceColumn:         u32
+    parameterVariant:     maybe *const CodeRecord
 }
 
 // Evaluates `Swag.shaderOf(function)`, whose record is filled by [[compileShaders]].
@@ -243,11 +244,38 @@ func compileShaders(program: *Program, sources: [..] const LoweringSource, optio
         else if use.place != NoData
         {
             let entry = program.function(use.function)
-            writeCode(program, use, code, lowered.module.device.shaders[i], entry.unit, entry.node)
+            let shader = lowered.module.device.shaders[i]
+            writeCode(program, use, code, shader, entry.unit, entry.node)
+            if shader.stage == .Compute and code.constantSize > PortablePushBytes
+            {
+                writeParameterVariant(program, use, code, ref lowered.module, cast(u32, i))
+            }
         }
 
         program.shaderCode.add(#move code)
     }
+}
+
+// A separate physical entry preserves the original SPIR-V, layout and resource
+// offsets for explicit pipelines. It comes from the same optimized function.
+private func writeParameterVariant(program: *Program, use: ShaderUse, logical: *const SpirvShader, module: *IrModule, index: u32)
+{
+    let size = program.types.sizeOf(runtimeType(program, "ShaderCode"))
+    if size < #sizeof(CodeRecord)
+    {
+        return
+    }
+
+    let physical = compileParameterShader(module, index, logical)
+    if physical.words.isEmpty()
+    {
+        return
+    }
+
+    let place = program.addData(size, 8, isVariable: true)
+    let entry = program.function(use.function)
+    writeCode(program, {use.function, place}, ref physical, module.device.shaders[index], entry.unit, entry.node)
+    program.relocate(use.place + #offsetof(CodeRecord.parameterVariant), place)
 }
 
 // Optimizes a module made for a device, and compiles each of its shaders.
@@ -390,7 +418,7 @@ private func writeCode(program: *Program, use: ShaderUse, code: *const SpirvShad
     writeVaryings(program, place + #offsetof(CodeRecord.outputs), code.outputs.toSlice())
 
     // These optional trailing fields do not participate in shader identity or layout checks.
-    if program.types.sizeOf(runtimeType(program, "ShaderCode")) >= #sizeof(CodeRecord)
+    if program.types.sizeOf(runtimeType(program, "ShaderCode")) >= #offsetof(CodeRecord.parameterVariant)
     {
         let file     = program.units[unit].source
         let offset   = positionOf(program, unit, node) - program.units[unit].base

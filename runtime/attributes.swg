@@ -704,6 +704,11 @@ namespace Swag
         sourceFile:   string = ""    // Relative to the compilation directory, or just the file name outside it.
         sourceLine:   u32 = 0        // One-based line.
         sourceColumn: u32 = 0        // One-based byte column.
+
+        // Optional physical entry for large compute arguments. Its sole push word selects the
+        // read-only parameter buffer at set 0, binding 2. This record retains the logical layout.
+        #[Swag.View]
+        parameterVariant: maybe *const ShaderCode = null
     }
 
     // Sets the alignment of a struct or a struct field, in bytes.

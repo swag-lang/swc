@@ -63,7 +63,7 @@ private struct Meeting
 
 impl SpirvWriter
 {
-    mtd run(module: *IrModule, index: u32)->SpirvShader
+    mtd run(module: *IrModule, index: u32, parameterBuffer = false)->SpirvShader
     {
         let shader   = ref module.device.shaders[index]
         let function = ref module.functions[shader.function]
@@ -100,7 +100,7 @@ impl SpirvWriter
         .hasUnknown = false
         .words.clear()
         .stage.start(module, shader, ref .words)
-        .memory.start(module, shader, function, ref .stage, ref .words)
+        .memory.start(module, shader, function, ref .stage, ref .words, parameterBuffer)
         .images.start(module, ref .words)
         .rays.start(ref .words)
         .graph.forgetValues()

@@ -55,6 +55,14 @@ or the 'parallel' keyword of a generated kernel. The line and byte column start 
 The compiler records a path relative to the compilation directory, falling back to the file
 name outside it. A shader loaded from words alone has an empty name for the source and
 zero coordinates. These fields have no effect on shader layout or compatibility.
+
+A compute argument block larger than the portable 128-byte push budget can have a second
+entry in 'code.parameterVariant'. The original record still describes the declared block,
+including all field offsets and padding. Explicit pipelines keep using its original words.
+The second entry reads the same bytes from a read-only storage buffer at set zero, binding
+two. Its only push word is the descriptor index. Keep the buffer alive until the dispatch
+finishes and round the storage size up to a whole word. Check for an absent variant when
+loading external code or using a different descriptor layout.
 */
 #test
 {

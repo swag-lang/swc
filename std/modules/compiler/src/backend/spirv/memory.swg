@@ -137,7 +137,8 @@ struct SpirvMemory
         groupIds:   Array!{u32}     // Variable of the workgroup that each table gives, or zero
         tables:     Array!{DataTable}
         constants:  u32             // Variable of the push constants, or zero
-        constantsAsWords: bool      // The host layout is incompatible with a typed Vulkan block.
+        constantsAsWords: bool      // Access the host layout by words instead of typed fields.
+        parameterBuffer:  bool      // The sole physical push word indexes the logical arguments.
         payload:    u32             // Variable of what a task gives to its meshes, or zero
         choices:    Array!{u32}     // Constant of each word of the specialization, or zero
         choiceList: u32             // Variable with all of them, or zero
@@ -183,7 +184,7 @@ private struct KnownRecord
 impl SpirvMemory
 {
     // Starts a shader, whose entry point is `function`.
-    mtd start(module: *const IrModule, shader: *const IrShader, function: *IrFunction, stage: *SpirvStage, words: *SpirvWords)
+    mtd start(module: *const IrModule, shader: *const IrShader, function: *IrFunction, stage: *SpirvStage, words: *SpirvWords, parameterBuffer: bool)
         where .module keeps module
         where .shader keeps shader
         where .function keeps function
@@ -201,7 +202,13 @@ impl SpirvMemory
         .layouts      = module.device.layouts
         .constants    = 0
         let constants = shader.layoutOf(.Constants)
-        .constantsAsWords = constants != NoValue and not .validBlockLayout(constants)
+        .parameterBuffer  = parameterBuffer
+        // A large logical argument can include byte fields, which a typed block omits.
+        // Its physical variant reads exactly the same host words from storage.
+        .constantsAsWords = parameterBuffer or
+                            constants != NoValue and
+                            (not .validBlockLayout(constants) or
+                             shader.stage == .Compute and .layouts[constants].size > PortablePushBytes and not .isWhole(constants))
         .payload      = 0
         .choiceList   = 0
         let choices = shader.layoutOf(.Specialization)
@@ -791,7 +798,11 @@ private impl SpirvMemory
     // Returns the variable that a table of descriptors gives with elements of layout `layout`.
     mtd viewOf(table, layout: u32)->u32
     {
-        let resource = .module!.device.resources[table]
+        return .resourceView(.module!.device.resources[table], layout)
+    }
+
+    mtd resourceView(resource: IrResource, layout: u32)->u32
+    {
         for view, i in .views where view.kind == resource.kind and
                                     view.set == resource.set and
                                     view.binding == resource.binding and
@@ -821,7 +832,12 @@ private impl SpirvMemory
             let words   = unwrap .words
             let layout  = .shader!.layoutOf(.Constants)
             var type: u32
-            if .constantsAsWords
+            if .parameterBuffer
+            {
+                type = words.newType(.TypeStruct, [words.uintType()])
+                words.decorateMember(type, 0, .Offset, [0])
+            }
+            else if .constantsAsWords
             {
                 let count = (.layouts[layout].size + 3) / 4
                 let array = words.newType(.TypeArray, [words.uintType(), words.uint(count)])
@@ -1308,6 +1324,16 @@ private impl SpirvMemory
         let words = unwrap .words
         if place.root == .Constants and .constantsAsWords
         {
+            if .parameterBuffer
+            {
+                // Keep the index calculation in logical host bytes, including any padding.
+                let pointer = .chain(.PushConstant, .constantsId(), [words.uint(0)], words.uintType(), true)
+                let index   = words.compute(.Load, words.uintType(), [pointer])
+                let view    = .resourceView({kind: .ReadBuffer, set: 0, binding: 2}, .wordLayout())
+                let address = .chain(.StorageBuffer, .views[view].id, [index, words.uint(0), .wordOf(place)], words.uintType(), true)
+                return words.compute(.Load, words.uintType(), [address])
+            }
+
             let pointer = .chain(.PushConstant, .constantsId(), [words.uint(0), .wordOf(place)], words.uintType(), true)
             return words.compute(.Load, words.uintType(), [pointer])
         }

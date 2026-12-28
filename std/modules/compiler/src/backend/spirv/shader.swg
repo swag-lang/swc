@@ -63,6 +63,9 @@ struct SpirvShader
     public statistics:        SpirvStatistics         // What it costs
 }
 
+// Every Vulkan device supports at least this many push bytes.
+internal const PortablePushBytes = 128_u32
+
 // Compiles entry point `index` of [[Compiler.IrDevice.shaders]] to a module of SPIR-V 1.6 for Vulkan 1.3.
 //
 // `module` must be made for [[Compiler.CodeArch.SpirV]] and optimized, since a function that still calls another one is
@@ -93,6 +96,37 @@ func compileShader(module: *IrModule, index: u32)->SpirvShader
     }
 
     return result
+}
+
+// Builds a second compute entry with just the descriptor of its arguments in push
+// memory. Explicit bindings can reserve this slot for another kind of resource.
+internal func compileParameterShader(module: *IrModule, index: u32, logical: *const SpirvShader)->SpirvShader
+{
+    for resource in logical.resources where resource.set == 0 and resource.binding == 2
+    {
+        if resource.kind != .ReadBuffer and resource.kind != .Buffer and resource.kind != .CoherentBuffer
+        {
+            return {}
+        }
+    }
+
+    var writer: SpirvWriter
+    var physical = writer.run(module, index, parameterBuffer: true)
+    if physical.failure.count != 0
+    {
+        return physical
+    }
+
+    physical.constantSize = 4
+    physical.specializationSize = logical.specializationSize
+    physical.specializationLayout = logical.specializationLayout
+
+    // The logical resources are now indirect. Only the buffer holding the
+    // arguments has a descriptor offset in the physical push block.
+    physical.hasResourceInfo = false
+    physical.resources.clear()
+    physical.resources.add({set: 0, binding: 2, descriptorOffset: 0, stride: 4, kind: .ReadBuffer, access: .Read})
+    return physical
 }
 
 // Records the interface locations from the same layout the writer uses for the stage variables.

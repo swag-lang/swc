@@ -100,7 +100,7 @@ func compileShaders(text: string)->ShaderReport
             Swag.assert(false, shader.failure.toString())
         }
 
-        requireValid(shader)
+        requireValidSpirv(shader)
     }
 
     return result
@@ -127,7 +127,7 @@ func lowerShaderText(text: string)->ShaderReport
     return result
 }
 
-private func requireValid(shader: *const SpirvShader)
+func requireValidSpirv(shader: *const SpirvShader)
 {
     let configured = Env.variable("SWAG_SPIRV_VAL")
     let validator  = configured.count ? configured.toString() : "/usr/bin/spirv-val"

@@ -427,6 +427,8 @@ impl LiveShaders
                 live.code.sourceFile   = ""
                 live.code.sourceLine   = 0
                 live.code.sourceColumn = 0
+                // The old companion entry still executes the previous shader.
+                live.code.parameterVariant = null
                 live.inputs                = #move next.inputs
                 live.outputs               = #move next.outputs
                 live.code.inputs           = live.inputs.toSlice()

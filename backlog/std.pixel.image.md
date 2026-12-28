@@ -429,7 +429,9 @@ ships; history lives in Git, not here.
 - Tags: #feature #test #conformance #security #gpu #image
 - Evidence: DecodeOptions.orientationPlacement selects the packed orientation pass for TIFF and JPEG XL
   through Image.decode and ImageReader. The tests cover round-tripped frames, metadata-only reads,
-  bounded or tiled decoding, and Auto and forced GPU without a driver.
+  bounded or tiled decoding, and Auto and forced GPU without a driver. DecodeOptions.yuvPlacement
+  reuses YuvPlanarView for byte-exact DDS YUY2/UYVY upsampling and RGB conversion. DDS parsing, row
+  unpacking and metadata probes remain on the host. Fixtures exercise both byte orders and odd widths.
 - Next: inventory and implement the other pixel-producing and pixel-consuming stages, including block
   expansion, predictors, planar reconstruction, subsampling, transfer, color conversion and compositing.
   Pick a packed block or tile conversion with identical native decoded bytes for the next physical test.

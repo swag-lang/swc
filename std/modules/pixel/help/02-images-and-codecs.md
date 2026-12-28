@@ -166,6 +166,12 @@ JPEG XL frames upright. The default runs on CPU. `.Gpu` uses the packed permutat
 codec has validated and decoded the frame. Metadata-only reads, frames already upright and
 native TIFF region decoding do not start a GPU operation.
 
+Set `DecodeOptions.yuvPlacement` to select the processor for DDS YUY2 and UYVY chroma
+upsampling and conversion to RGB. Both `Image.decode` and `ImageReader` accept it. The decoder
+validates and unpacks the source rows on the CPU. The default `.Auto` converts them on the CPU
+without loading a graphics driver. `.Gpu` requires a hardware compute device when decoding
+pixels in either of those formats.
+
 The filename extension selects the decoder or encoder. Built-in decoding covers BMP,
 DDS, EXR, GIF, ICO, JPEG, KTX2, PNG, PSD, QOI, TGA, TIFF, WebP, and camera RAW
 previews. PSD and camera RAW have no built-in encoders.

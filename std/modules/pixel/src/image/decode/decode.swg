@@ -270,6 +270,9 @@ public struct DecodeOptions
         // Metadata-only reads and frames already upright do not need a device.
         orientationPlacement = Swag.ComputePlacement.Auto
 
+        // Selects the processor for converting DDS YUY2 and UYVY samples to RGB.
+        yuvPlacement = Swag.ComputePlacement.Auto
+
         // Block format that [[Pixel.ImageReader.readCompressedTexture]] transcodes BasisLZ (ETC1S)
         // and UASTC textures to.
         transcodeTarget = CompressedTextureTarget.BC7

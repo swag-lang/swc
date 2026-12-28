@@ -1095,8 +1095,9 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   constant boundaries. Native code accepts general offsets. The generated kernel guards each output
   coordinate and restricts neighbor reads to the disjoint immutable input. Tests cover partial
   workgroups, singleton axes and proof-based barrier divergence through helpers. Strict scalar f32
-  transforms support a direct read or immediate clamp, wrap and mirror reads in forced GPU mode.
-  Their fixtures compare native and SoftGpu bits and verify Vulkan capability rejection. Forced
+  transforms support a direct read or immediate clamp, wrap, mirror and constant reads in forced
+  GPU mode. The constant can be a literal or value capture and preserves the sign of zero.
+  Fixtures compare native and SoftGpu bits and verify Vulkan capability rejection. Forced
   u32 Grid2 maps also support two immutable inputs with separate border rules. Input views may
   overlap each other. The runtime guards both against overlap with the output and checks the
   extents before probing a device.

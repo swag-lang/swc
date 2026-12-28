@@ -55,6 +55,17 @@ internal func verifyFloatGridDevice(device: IDevice)->bool
         if count != 0 and not strict
         {
             Swag.require(rejected.value() is Errors.BadParameterError)
+            // Even a pure border copy needs strict signed-zero and subnormal support.
+            var border: Swag.Error
+            catch parallel for #gpu |const source, ref target| cell in grid
+            {
+                target[cell.index] = cell.sampleOr(source, -1, 0, -0.0_f32)
+            }
+            as error
+            {
+                border.capture(error)
+            }
+            Swag.require(border.value() is Errors.BadParameterError)
             for value in target
             {
                 Swag.require(value == 77)
@@ -69,7 +80,42 @@ internal func verifyFloatGridDevice(device: IDevice)->bool
             Swag.require(cast #bit(u32, target[0]) == 0xB400_0000_u32)
         }
 
+        // A literal border must retain its sign even at a corner. The first
+        // source element is an exact subnormal for an interior sample.
         source[0] = cast #bit(f32, 1_u32)
+        parallel for #cpu |const source, ref native| cell in grid
+        {
+            native[cell.index] = cell.sampleOr(source, -1, -1, -0.0_f32)
+        }
+        expect parallel for #gpu |const source, ref target| cell in grid
+        {
+            target[cell.index] = cell.sampleOr(source, -1, -1, -0.0_f32)
+        }
+        Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
+        if count != 0
+        {
+            Swag.require(cast #bit(u32, target[0]) == 0x8000_0000)
+        }
+        if shape[0] > 1 and shape[1] > 1
+        {
+            Swag.require(cast #bit(u32, target[shape[0] + 1]) == 1)
+        }
+
+        let outside = cast #bit(f32, 0x8000_0001_u32)
+        parallel for #cpu |const source, ref native, outside| cell in grid
+        {
+            native[cell.index] = cell.sampleOr(source, 1, 1, outside)
+        }
+        expect parallel for #gpu |const source, ref target, outside| cell in grid
+        {
+            target[cell.index] = cell.sampleOr(source, 1, 1, outside)
+        }
+        Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
+        if count != 0
+        {
+            Swag.require(cast #bit(u32, target[count - 1]) == 0x8000_0001)
+        }
+
         parallel for #cpu |const source, ref native| cell in grid
         {
             native[cell.index] = source[cell.mirroredIndex(1, -1)]

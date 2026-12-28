@@ -1124,6 +1124,32 @@ private func neighborAxis(body: *Body, builder: *FunctionBuilder, node: NodeId, 
     return builder.compute(.Select, .I32, next, edge, canStep)
 }
 
+private func floatLiteralBits(body: *Body, node: NodeId, bits: *u32)->bool
+{
+    let tree = body.tree()
+    var number = node
+    if tree.kindOf(node) == .SuffixLiteral
+    {
+        let suffix = tree.child(node, Slot.SuffixLiteral.Suffix)
+        if tree.kindOf(suffix) != .BuiltinType or body.operatorOf(suffix) != .TypeF32
+        {
+            return false
+        }
+
+        number = tree.child(node, Slot.SuffixLiteral.Literal)
+    }
+
+    var value: f64
+    if tree.kindOf(number) != .FloatLiteral or
+       not parseFloat(body.program.tokenText(body.unit, tree.node(number).token), ref value)
+    {
+        return false
+    }
+
+    deref bits = narrowBits(value)
+    return true
+}
+
 private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId, inputs: *KernelInputs, sample = false, right = false)->KernelValue
 {
     let tree   = body.tree()
@@ -1156,13 +1182,26 @@ private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId,
         }
 
         var literal: Operand
-        if coefficient(body, args[3], ref literal)
-        {
-            outside = builder.constant(.I32, literal.bits)
-        }
-        else if inputs.scalar != 0 and named(body, args[3], inputs.scalar)
+        if inputs.scalar != 0 and named(body, args[3], inputs.scalar)
         {
             outside = inputs.parameter
+        }
+        else if inputs.floating
+        {
+            let negative = tree.kindOf(args[3]) == .UnaryExpr and body.operatorOf(args[3]) == .SymMinus
+            let amount   = negative ? tree.child(args[3], Slot.UnaryExpr.Value) : args[3]
+            var bits: u32
+            if not floatLiteralBits(body, amount, ref bits)
+            {
+                return refuseKernel(body, call, "an f32 literal or captured scalar for the sampleOr fallback")
+            }
+
+            // Preserve a negative zero without subtracting from zero.
+            outside = builder.constant(.F32, bits ^ (negative ? 0x8000_0000_u32 : 0_u32))
+        }
+        else if coefficient(body, args[3], ref literal)
+        {
+            outside = builder.constant(.I32, literal.bits)
         }
         else
         {
@@ -1201,15 +1240,16 @@ private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId,
 
     // A select evaluates both operands. Load from the already clamped position
     // and only then substitute the fallback for an out-of-bounds offset.
-    var value = builder.load(inputs.floating ? IrType.F32 : IrType.I32, address)
+    let type = inputs.floating ? IrType.F32 : IrType.I32
+    var value = builder.load(type, address)
     if sample and insideX != NoValue
     {
-        value = builder.compute(.Select, .I32, value, outside, insideX)
+        value = builder.compute(.Select, type, value, outside, insideX)
     }
 
     if sample and insideY != NoValue
     {
-        value = builder.compute(.Select, .I32, value, outside, insideY)
+        value = builder.compute(.Select, type, value, outside, insideY)
     }
 
     return {value, Swag.U32.Max}
@@ -1352,25 +1392,15 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
     var literal: Operand
     if inputs.floating and not inputs.vector
     {
-        var number = node
-        if tree.kindOf(node) == .SuffixLiteral
+        var bits: u32
+        if floatLiteralBits(body, node, ref bits)
         {
-            let suffix = tree.child(node, Slot.SuffixLiteral.Suffix)
-            if tree.kindOf(suffix) != .BuiltinType or body.operatorOf(suffix) != .TypeF32
-            {
-                return refuseKernel(body, node, "an f32 literal")
-            }
-
-            number = tree.child(node, Slot.SuffixLiteral.Literal)
+            return {builder.constant(.F32, bits), 0, true}
         }
 
-        if tree.kindOf(number) == .FloatLiteral
+        if tree.kindOf(node) == .SuffixLiteral
         {
-            var value: f64
-            if parseFloat(body.program.tokenText(body.unit, tree.node(number).token), ref value)
-            {
-                return {builder.constant(.F32, narrowBits(value)), 0, true}
-            }
+            return refuseKernel(body, node, "an f32 literal")
         }
     }
     else if not inputs.vector and coefficient(body, node, ref literal)
@@ -1436,8 +1466,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         return {inputs.parameter, Swag.U32.Max}
     }
 
-    if not inputs.floating and
-       inputs.source != 0 and
+    if inputs.source != 0 and
        inputs.y != NoValue and
        inputs.z == NoValue and
        tree.kindOf(node) == .CallExpr and

@@ -66,16 +66,30 @@ impl GridIndex2
     // Reads a shifted cell or returns a constant when either coordinate crosses an edge.
     public mtd const sampleOr(source: [..] const u32, dx, dy: s32, outside: u32)->u32
     {
+        let offset = .sampleOffset(source.count, dx, dy)
+        return offset == source.count ? outside : source[offset]
+    }
+
+    // Preserves the selected f32 value, including the sign of zero.
+    public mtd const sampleOr(source: [..] const f32, dx, dy: s32, outside: f32)->f32
+    {
+        let offset = .sampleOffset(source.count, dx, dy)
+        return offset == source.count ? outside : source[offset]
+    }
+
+    // An offset equal to count denotes the border and must never be read.
+    private mtd const sampleOffset(count: u64, dx, dy: s32)->u64
+    {
         Swag.require(.width != 0 and .height != 0, "a neighbor requires a nonempty grid")
-        Swag.require(source.count >= cast(u64, .width) * .height, "the input must cover the grid")
+        Swag.require(count >= cast(u64, .width) * .height, "the input must cover the grid")
         let column = cast(s64, .x) + dx
         let row    = cast(s64, .y) + dy
         if column < 0 or column >= .width or row < 0 or row >= .height
         {
-            return outside
+            return count
         }
 
-        return source[cast(u64, row) * .width + cast(u64, column)]
+        return cast(u64, row) * .width + cast(u64, column)
     }
 }
 

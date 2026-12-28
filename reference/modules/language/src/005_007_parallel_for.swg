@@ -143,8 +143,8 @@ Use a literal 'u32' fallback in 'sampleOr' when there are two inputs. The
 immutable inputs may overlap, and each must be disjoint from the output.
 
 With '#gpu', a transform can also use two 'f32' arrays and one optional 'f32'
-value capture. Read the cell, an immediate clamped or wrapped neighbor, or
-its mirror. Copy values or combine them using addition, subtraction and
+value capture. Read the cell or an immediate neighbor with clamp, wrap, mirror
+or a constant fallback. Copy values or combine them using addition, subtraction and
 multiplication. This uses the strict floating-point controls of the
 numeric-range form.
 */
@@ -203,9 +203,10 @@ Use 'wrappedIndex' to continue at the opposite edge. 'mirroredIndex' reflects
 inside each edge without repeating the edge cell. On a column or row of size
 one, both policies select its only coordinate.
 
-'cell.sampleOr(input, dx, dy, outside)' reads a 'u32' array, using 'outside'
-when either axis is out of bounds. A GPU kernel can pass a 'u32' literal or
-the optional scalar capture as the fallback. The input must cover the grid.
+'cell.sampleOr(input, dx, dy, outside)' reads a 'u32' or strict 'f32' array,
+using 'outside' when either axis is out of bounds. A GPU kernel can pass a
+literal of the element type or the optional scalar capture as the fallback.
+The input must cover the grid.
 
 CPU code accepts any 's32' offsets. A generated GPU kernel accepts the
 literal offsets '-1', '0' and '1' on each axis for reads of the immutable

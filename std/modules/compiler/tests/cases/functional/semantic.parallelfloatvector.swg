@@ -415,3 +415,76 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
             """
     expectMessages(source, expected)
 }
+
+// Both forms of sampleOr keep the normal strict float modes, even for
+// a single cell. An ordinary loop continues to use the native method.
+#test
+{
+    let source =
+        #raw """
+            #main
+            {
+                var input, output: [117] f32
+                let outside = 0.125_f32
+                expect parallel for #gpu |const input, ref output, outside| at in Swag.grid2(13, 9)
+                {
+                    let a = at.sampleOr(input, -1, 0, outside)
+                    let b = at.sampleOr(input, 0, 1, -2.0_f32)
+                    output[at.index] = a + b
+                }
+                expect parallel for #gpu |const input, ref output| at in Swag.grid2(1, 1)
+                {
+                    output[at.index] = at.sampleOr(input, 1, -1, -0.0_f32)
+                }
+                parallel for |const input, ref output| at in Swag.grid2(1, 1)
+                {
+                    output[at.index] = at.sampleOr(input, 2, -3, -0.0_f32)
+                }
+            }
+            """
+    var parsed  = ParsedSources.from([source])
+    var program = lowerSources(parsed.sources.toSlice())
+    Swag.require(program.errorCount == 0 and program.shaders.count == 2)
+    checkFloatOps(ref program.shaders[0], 1, 0)
+    checkFloatOps(ref program.shaders[1], 0, 0)
+}
+
+#test
+{
+    let source =
+        #raw """
+            impl Swag.GridIndex2
+            {
+                public mtd const sampleOr(_: [..] const f32, _, _: s64, _: f64)->f32 => 1
+            }
+            #main
+            {
+                var input, output: [4] f32
+                let shape = Swag.grid2(2, 2)
+                expect parallel for #gpu |ref output, const input| at in shape
+                {
+                    output[at.index] = at.sampleOr(input, 1, -2, 8.0_f32)
+                }
+                expect parallel for #gpu |ref output, const input| at in shape
+                {
+                    output[at.index] = at.sampleOr(input, 0, 1, input[at.index])
+                }
+                expect parallel for #gpu |ref output, const input| at in shape
+                {
+                    output[at.index] = at.sampleOr(output, -1, 0, 5.0_f32) + input[at.index]
+                }
+                expect parallel for #gpu |ref output, const input| at in shape
+                {
+                    output[at.index] = at.sampleOr(input, 1_s64, 0_s64, 7.0_f64)
+                }
+            }
+            """
+    let expected =
+        """
+            11:28 sema_err_parallel_gpu: 'parallel for #gpu' needs literal sampleOr offsets of -1, 0 or 1
+            15:28 sema_err_parallel_gpu: 'parallel for #gpu' needs an f32 literal or captured scalar for the sampleOr fallback
+            19:28 sema_err_parallel_gpu: 'parallel for #gpu' needs the captured input as the first argument of sampleOr
+            23:28 sema_err_parallel_gpu: 'parallel for #gpu' needs the GridIndex2.sampleOr method on the loop cell
+            """
+    expectMessages(source, expected)
+}

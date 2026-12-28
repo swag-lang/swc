@@ -218,12 +218,19 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.013 — Start GPU work when a complete independent prefix is ready
 
 - Tags: #optim #validate #robustness #concurrency #gpu #rendering #3d
-- Next: Delay a late independent post-process recorder in renderer.drawview.swg. Trace
-  compile end, first ready list, final recorder, first submit and GPU start. If this leaves
-  the GPU idle, compare one bounded early submission with the existing all-pieces join.
-  Include required waits, signals and flushes for the prefix.
-- Evidence: Every recording piece precedes the device submission job. Dependencies within
-  submit can let an independent prefix run only once that job has started.
+- Next: Compare using an existing cross-queue batch boundary with a single added graphics
+  submission. Measure which recorder occupies the submitting thread when the prefix misses
+  its window. Test record overflow, rejected submission and cancellation with a live prefix.
+- Evidence: A borrowed Vulkan view alternating an immediate screen pass and a 20 ms recorder
+  delay is reproducible with `integration.renderer.vulkan.earlyprefix`. In five paired
+  warm Lavapipe runs, the delayed case prepared its first list 25 µs after compiling and
+  started GPU work 21.10 ms after compiling. A scratch split on the single graphics queue
+  moved the median GPU start to 0.60 ms and the last GPU pass from 24.09 to 21.11 ms.
+  The GPU extent grew from 3.00 to 20.30 ms, including the idle gap before the screen pass.
+  The median of per-run p95 GPU starts remained 21.14 ms with the split, versus 22.33 ms
+  with the join. The immediate case added 0.16 ms of CPU submission time in the median
+  and changed from one submission to two, with similar GPU start. Use the existing join
+  in production while testing when a split pays off.
 - Done when: Quantify idle time removed, extra submissions, CPU overhead and full GPU span.
   Preserve draw order, query pairing and resource lifetimes on one and multiple queues.
   Inject an error after the prefix and retire its resources without publishing incomplete

@@ -1871,12 +1871,10 @@ private func losslessAddFromLeft(row: [..] u32, start, end: u64)
     }
 }
 
-// Predicts the pixels of row `y` from column `first` until column `last`.
-//
-// The row above must be complete through column `last`.
 // Decodes the pixels of row `y` from column `first` until column `last`. `row` and `top`, the row above, start at column `origin`.
 //
-// The pixel above and to the right of the last one of the row is `wrapped`, the first pixel of the row.
+// The row above must be complete through column `last`. The pixel above and to the right of the last one of the row is `wrapped`,
+// the first pixel of the row once decoded.
 func losslessPredictSpan(transform: *const LosslessTransform, row: [..] u32, top: [..] const u32, origin, y, first, last: s32, wrapped: u32)
 {
     using Math.Simd

@@ -71,7 +71,8 @@ func losslessInversePredictor(transform: *const LosslessTransform, pixels: *Arra
         {
             let start = cast(u64, y) * stride
             let row   = data[start until start + stride]
-            losslessPredictSpan(transform, row, data[start - stride until start], 0, y, 0, width, row[0])
+            let above = data[start - stride until start]
+            losslessPredictSpan(transform, row, above, 0, y, 0, width, losslessAddPixel(row[0], above[0]))
         }
 
         return

@@ -336,6 +336,167 @@ struct ImagePlanGate
     Swag.require(renderer.imageStreamingStats().images == 0)
 }
 
+// Reversing demand after a replacement acquires a ticket leaves the published tail drawable.
+func checkAbandonedImage(pausing: bool)
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let path = writeLevelsFile()
+    defer catch File.delete(path.toString())
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.toneMapper = .Clamp
+    renderer.setImageUploadBudget(1)
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var scene = texturedSquare({magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
+    let size = expect File.info(path.toString())
+    scene.images.add(Pixel.Image{})
+    scene.imageFiles.add(Prism.ImageFile{path, 0, size.size})
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+    var views: [1] Prism.RenderView = [{view: renderer.createView(), camera: camera, target: target,
+                                        settings: renderer.settings, background: {0, 0, 0, 1}}]
+    defer renderer.destroyView(views[0].view)
+    let draw = func|renderer = ref renderer, world = ref world, views = ref views|()
+    {
+        expect renderer.renderViews(world, deref views)
+        (unwrap renderer.imageStreaming!.planner).work.wait()
+    }
+
+    Threading.waitUntil("the original tail is drawable", func|draw = ref draw, renderer = ref renderer|()->bool
+    {
+        (deref draw)()
+        return renderer.imageStreamingStats().drawable == 1
+    })
+    let tail = expect Prism.readTarget(gpu, target)
+    Swag.require(centerDistance(tail, levelColor(1)) <= 2)
+    let published = renderer.colorTextures[0]
+    let publishedEntry = renderer.colorEntries[0]
+
+    var gate: ImagePlanGate
+    gate.release.init()
+    var blocker: Swag.Work
+    let waiting = ref gate
+    Gpu.Diagnostics.submitTransferWork(device, ref blocker, func|waiting|() { waiting.release.wait() })
+    defer
+    {
+        gate.release.signal()
+        blocker.wait()
+    }
+
+    let budget = renderer.imageMemoryBudget
+    let streaming = unwrap renderer.imageStreaming
+    let image = ref streaming.images[0]
+    var candidates: [2] Prism.TextureHandle
+    var sequences: [2] u64
+    for reversal in 2
+    {
+        Threading.waitUntil("a finer replacement owns a Vulkan transfer", func|draw = ref draw, image|()->bool
+        {
+            (deref draw)()
+            return image.transfer.sequence != 0
+        })
+        let sequence = image.transfer.sequence
+        let candidate = image.transfer.textures[0].texture
+        Swag.require(image.transfer.first == 0 and candidate.isValid() and candidate.id != published.id and not device.streamDone(sequence))
+        sequences[reversal] = sequence
+        candidates[reversal] = candidate
+        if reversal and not pausing
+        {
+            let format = image.transfer.format == .Bc7 ? Prism.TextureFormat.Rgba8 : Prism.TextureFormat.Bc7
+            var replacements: [2] Prism.ImageReplacement
+            Swag.require(not expect renderer.takeImageTransfer(image, 0, false, format, false, ref replacements))
+            Swag.require(not image.transfer.sequence, "the old format still owns a transfer")
+        }
+
+        if pausing
+        {
+            renderer.setImagePriority(0, 0)
+        }
+        else
+        {
+            renderer.setImageMemoryBudget(image.residentBytes)
+        }
+
+        Threading.waitUntil("the finer replacement is abandoned", func|draw = ref draw, image, pausing|()->bool
+        {
+            (deref draw)()
+            let coarse = pausing ? image.stage == .Paused : image.target == image.resident
+            return coarse and not image.transfer.sequence
+        })
+        requireSameFrame(tail, expect Prism.readTarget(gpu, target))
+        Swag.require(not device.streamDone(sequence))
+        if not reversal
+        {
+            let previous = views[0].view
+            views[0].view = renderer.createView()
+            renderer.destroyView(previous)
+            renderer.setImageMemoryBudget(budget)
+            renderer.setImagePriority(0, 1)
+        }
+    }
+
+    Swag.require(sequences[1] > sequences[0] and candidates[0].id != candidates[1].id)
+    Swag.require(not device.streamDone(sequences[0]))
+    let before = device.stats().usedBytes
+    gate.release.signal()
+    blocker.wait()
+    Threading.waitUntil("Vulkan retires both finer transfers", func|draw = ref draw, device, last = sequences[1]|()->bool
+    {
+        (deref draw)()
+        return device.streamDone(last)
+    })
+    for _ in 3
+    {
+        draw()
+        requireSameFrame(tail, expect Prism.readTarget(gpu, target))
+    }
+
+    Swag.require(renderer.colorTextures[0].id == published.id and renderer.colorEntries[0].index == publishedEntry.index)
+    let after = device.stats().usedBytes
+    Console.printf("abandoned image: paused %, two transfers, Vulkan used bytes % to %\n", pausing, before, after)
+    Swag.require(not image.transfer.sequence)
+    for candidate in candidates
+    {
+        var error: Swag.Error
+        let entry = catch gpu.createTextureDescriptor(candidate) into error orelse Prism.Descriptor{}
+        gpu.destroyDescriptor(entry)
+        Swag.require(error.value() != null)
+    }
+
+    Swag.require(after < before)
+    renderer.setImageMemoryBudget(budget)
+    renderer.setImagePriority(0, 1)
+    Threading.waitUntil("the finer mip is needed again", func|draw = ref draw, renderer = ref renderer|()->bool
+    {
+        (deref draw)()
+        return renderer.imageStreamingStats().complete == 1
+    })
+    let full = expect Prism.readTarget(gpu, target)
+    Swag.require(centerDistance(full, levelColor(0)) <= 2)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    checkAbandonedImage(true)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    checkAbandonedImage(false)
+}
+
 // Requires each level of the color texture of image `image` to hold the codes of the color of
 // the file level it comes from: `first` is the file level of its level zero.
 func requireLevels(gpu: Prism.IDevice, renderer: *Prism.Renderer, image, first, tint: u32)

@@ -136,7 +136,34 @@ struct ImageTransfer
     from:     u32
     first:    u32
     dropping: bool
+    source:   Streaming.Request
+    format:   TextureFormat
     textures: [2] ImageReplacement
+}
+
+impl ImageTransfer
+{
+    mtd const serves(image: *const StreamedImage)->bool
+    {
+        if .from != image.resident
+        {
+            return false
+        }
+
+        if .dropping
+        {
+            return .first == image.dropTo and .format == image.format and
+                   .textures[1].normalZ.texture.isValid() == image.normalZ.texture.isValid()
+        }
+
+        if image.stage == .Whole
+        {
+            return .source == image.whole
+        }
+
+        return image.stage == .Levels and .first >= image.target and .first < image.requests.count and
+               .source == image.requests[.first]
+    }
 }
 
 impl Renderer
@@ -150,7 +177,8 @@ impl Renderer
         }
     }
 
-    mtd takeImageTransfer(image: *StreamedImage, first: u32, dropping: bool, result: *[2] ImageReplacement)->bool fail
+    mtd takeImageTransfer(image: *StreamedImage, first: u32, dropping: bool, format: TextureFormat, normalZ: bool,
+                          result: *[2] ImageReplacement)->bool fail
     {
         let pending = ref image.transfer
         if not pending.sequence
@@ -158,7 +186,8 @@ impl Renderer
             return false
         }
 
-        if pending.from != image.resident or pending.first != first or pending.dropping != dropping
+        if not pending.serves(image) or pending.first != first or pending.dropping != dropping or
+           pending.format != format or pending.textures[1].normalZ.texture.isValid() != normalZ
         {
             .discardImageTransfer(image)
             return false

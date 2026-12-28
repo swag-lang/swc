@@ -74,6 +74,7 @@ struct ImagePlanner
     uploads:        Array!{StreamingUpload}
     baseReady:      bool
     cancelled:      Array!{*Gpu.VulkanImagePreparation}
+    abandoned:      Array!{u32}     // Transfers that no longer serve the worker's plan.
     stats:          ImageStreamingStats
     nextStats:      ImageStreamingStats
 }
@@ -320,6 +321,7 @@ impl ImageStreaming
         defer planner.planning = false
         planner.mapped.clear()
         planner.drops.clear()
+        planner.abandoned.clear()
         for index in .active.items
         {
             let image  = ref .images[index]
@@ -387,6 +389,12 @@ impl Renderer
             .setImageActivity(images, edit.image, edit.enabled)
         case .Priority:
             images.setPriority(edit.image, edit.priority)
+            let image = ref images.images[edit.image]
+            if edit.priority <= 0 and image.transfer.sequence and not image.transfer.dropping and
+               not image.transfer.serves(image)
+            {
+                .discardImageTransfer(image)
+            }
         case .Handoff:
             let image = ref images.images[edit.image]
             image.handoffRefs = edit.enabled ? image.handoffRefs + 1 : image.handoffRefs - 1
@@ -466,6 +474,15 @@ impl Renderer
             planner.baseReady   = false
             images.dropsPending = false
             return false
+        }
+
+        for index in planner.abandoned
+        {
+            let image = ref images.images[index]
+            if image.transfer.sequence and not image.transfer.serves(image)
+            {
+                .discardImageTransfer(image)
+            }
         }
 
         images.requestsMade    = 0

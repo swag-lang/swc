@@ -951,25 +951,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   geometry under the existing mandatory-tail rules.
 - Related: std.prism.geometry.001, std.prism.streaming.001
 
-### std.prism.streaming.015 — Retire superseded asynchronous image replacements
-
-- Tags: #bug #memory #gpu #image #3d #streaming
-- Evidence: a Vulkan mip upgrade stores the new textures in
-  `image.transfer` until a later admission publishes them. Cancelling
-  the finer requests or pausing the image leaves this transfer intact.
-  If no new raise or drop follows, the finished replacement still owns
-  GPU memory outside the image's reported resident bytes.
-- Next: pause an image and reverse its requested mip while an upgrade is
-  in flight. Retire replacements that no longer serve the current target
-  after their tickets complete, keeping the published texture available.
-  Delay the original transfer through a second reversal, a format change and view
-  destruction. Trace each candidate handle, descriptor generation and last reader.
-  Check old frames still sample their original image and each abandoned handle retires once.
-- Done when: both cases recover the replacement memory at the device
-  boundary and the old texture remains drawable until a valid new
-  residency is published.
-- Related: std.prism.streaming.001, std.prism.streaming.003
-
 ### std.prism.streaming.018 — Measure separate residency for color and data uses
 
 - Tags: #optim #rendering #image #3d #streaming

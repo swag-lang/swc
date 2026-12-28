@@ -16,6 +16,8 @@ enum DiagnosticId: u16
     LexErrStringIndent
     LexErrConsecutiveNumSep
     LexErrLeadingNumSep
+    LexErrLeadingZero
+    LexErrNumberMarkerCase
     LexErrTrailingNumSep
     LexErrMissingHexDigit
     LexErrMissingBinDigit
@@ -655,10 +657,12 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.LexErrStringIndent,                          "lex_err_string_indent",                             .Error,   "line does not start with the indentation of the closing '\"\"\"'; [help] indent the line, or move the closing quotes left"},
     {.LexErrConsecutiveNumSep,                     "lex_err_consecutive_num_sep",                       .Error,   "consecutive '_' separators in numeric literal; [help] use at most one '_' between digits"},
     {.LexErrLeadingNumSep,                         "lex_err_leading_num_sep",                           .Error,   "leading '_' before the exponent digits; [help] place '_' only between digits"},
+    {.LexErrLeadingZero,                            "lex_err_leading_zero",                             .Error,   "decimal literal has redundant leading zeros; [help] remove the leading zeros"},
+    {.LexErrNumberMarkerCase,                      "lex_err_number_marker_case",                       .Error,   "numeric literal marker '{tok}' needs lowercase; [help] write '{value}'"},
     {.LexErrTrailingNumSep,                        "lex_err_trailing_num_sep",                          .Error,   "trailing '_' in numeric literal; [help] remove it, or place it between two digits"},
     {.LexErrMissingHexDigit,                       "lex_err_missing_hex_digit",                         .Error,   "hexadecimal literal '0x' has no digits; [help] add at least one digit in 0-9, a-f, or A-F"},
     {.LexErrMissingBinDigit,                       "lex_err_missing_bin_digit",                         .Error,   "binary literal '0b' has no digits; [help] add at least one binary digit (0 or 1)"},
-    {.LexErrMissingExponent,                       "lex_err_missing_exponent",                          .Error,   "exponent has no digits; [help] write the exponent as 'e' or 'E' followed by an optional sign and one or more digits, e.g. '1e10' or '2.5E-3'"},
+    {.LexErrMissingExponent,                       "lex_err_missing_exponent",                          .Error,   "exponent has no digits; [help] write the exponent as 'e' followed by an optional sign and one or more digits, as in '1e10' or '2.5e-3'"},
     {.LexErrInvalidBinDigit,                       "lex_err_invalid_bin_digit",                         .Error,   "digit '{tok}' does not belong in a binary literal; [help] use only '0' or '1'"},
     {.LexErrInvalidEscape,                         "lex_err_invalid_escape",                            .Error,   "escape sequence '{tok}' is not recognized; [help] use '{value}' instead"},
     {.LexErrInvalidEscape,                         "lex_err_invalid_escape",                            .Error,   "escape sequence '{tok}' is not recognized; [help] after a backslash, use one of: 0 a b f n r t v x u U or the literal characters backslash, single-quote, or double-quote"},

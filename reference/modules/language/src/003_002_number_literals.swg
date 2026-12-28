@@ -6,6 +6,9 @@
 Integers can be written in multiple formats: *decimal*, *hexadecimal*, or *binary*.
 These representations allow you to express numbers in the format that best fits
 your use case or domain requirements.
+
+Write base prefixes as `0x` and `0b`. Start the integer part of a decimal
+literal with its first nonzero digit, or write one zero when that part is zero.
 */
 #test
 {
@@ -96,7 +99,8 @@ time, you can use '#assert' to verify their values during compilation.
 # Floating-Point Values
 
 A decimal point in a numeric literal needs a digit immediately after it. Write
-`1.0` and `2.0e3` for values with a decimal point. A dot followed by a name
+`1.0` for a value with a decimal point and use lowercase `e` for an exponent,
+as in `2.0e3`. A dot followed by a name
 starts member access, as in `1.limit(2)`.
 */
 #test

@@ -17,9 +17,14 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Evidence: a display-referred SDR `.cube` look blends with the tone-mapped scene before grain
   and display dithering. A 3D texture supplies one trilinear sample at texel-centered coordinates
   in the existing output pass. A cube test covers edge colors, channel order and blend strength.
-- Next: compare local strengths on the noon and afternoon Sponza views with exposure compensation
-  fixed; tune the bilateral radius and luminance range to preserve highlight and shadow detail
-  without halos, then measure the pass on GPU.
+- Evidence: With local strength 0.25, the Gaussian range weights and fallback to the global meter
+  reduce the peak fringe on a matched two-stop edge from 1.74 to 0.23 display levels. The Vulkan
+  painted-edge test bounds the fringe on both sides while preserving the local exposure controls.
+  At 1080p on lavapipe, the local map median is 0.65 ms before and 0.63 ms after. The local map and
+  output pass together have pooled medians of 31.1 and 27.0 ms across 44 frames per version, with
+  variation between runs greater than the difference between medians.
+- Next: Compare local strengths on the noon and afternoon Sponza views with exposure compensation
+  fixed. Measure residual halos, contrast and GPU timing on a hardware device.
 - Next: Save linear scene color, exposed HDR and display output on an interior-to-court walk.
   Sweep local strength 0, 0.125 and 0.25 with bloom off and on. Compare PBR Neutral, ACES and
   AgX at fixed input before enabling metering. Record clipped fraction, chroma shift, halo

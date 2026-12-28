@@ -413,6 +413,28 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     showPainted(gpu, ref renderer, ref graph, display, split, settings, Size)
     let remetered = requireMetered(gpu, ref renderer, ref graph, settings.autoExposure)
     Swag.require(Math.abs(remetered - splitScale) < 0.0001)
+
+    // A two-stop boundary through a coarse grid cell must not draw a fringe on either flat field.
+    let edge = PaintPass{pipeline: pipeline, constants: {inside: {0.64, 0.64, 0.64, 1}, outside: {0.16, 0.16, 0.16, 1}, rect: {65, 0, Size, Size}}}
+    settings.autoExposure.localStrength = 0.5
+    showPainted(gpu, ref renderer, ref graph, display, edge, settings, Size)
+    let edgeImage = expect Prism.readTarget(gpu, display)
+
+    func meanColumn(image: *const Pixel.Image, x: s32)->f32
+    {
+        var total: f32
+        for y in 48_s32 until 80
+        {
+            total += image.pixelColor(x, y).r
+        }
+
+        return total / 32
+    }
+
+    let darkFringe   = Math.abs(meanColumn(ref edgeImage, 64) - meanColumn(ref edgeImage, 20))
+    let brightFringe = Math.abs(meanColumn(ref edgeImage, 65) - meanColumn(ref edgeImage, 111))
+    Swag.check(darkFringe < 0.75 and brightFringe < 0.75,
+               Format.toString("the local exposure fringe spans % display levels in shade and % on the lit side", darkFringe, brightFringe))
 }
 
 // Read every histogram bin before the exposure resolve. An odd source gives clipped tiles

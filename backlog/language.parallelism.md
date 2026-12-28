@@ -390,10 +390,9 @@ of simplicity when every useful helper needs an unchecked contract.
 ### language.parallelism.019 — Specify portable placement and recovery for parallel for
 
 - Tags: #feature #design #robustness #memory #concurrency #gpu #language
-- Next: Extend reference/modules/language/src/005_007_parallel_for.swg and runtime/parallel.swg with one
-  execution policy shared by Pixel. Prototype parallel for #cpu and try parallel for #gpu with the
-  existing explicit captures. Check the contextual meaning of the existing #cpu directive, try syntax and
-  formatter round trips.
+- Next: Extend the optional provider in `runtime/parallel.swg` beyond the first array-fill
+  ABI so one invocation can bind separate read and write captures safely. Keep the CPU and forced GPU
+  meanings in the reference. Verify checked fallback before enabling portable Auto placement.
 - Cpu runs natively and never initializes Vulkan. Gpu requires a compatible hardware adapter, gives a
   compile diagnostic for an illegal body and a typed runtime failure for unavailable hardware, capability
   or submission. Preserve a distinct explicit SoftGpu validation path. Auto chooses only legal variants.

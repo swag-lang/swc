@@ -649,10 +649,10 @@ ships; history lives in Git, not here.
 ### std.pixel.059 — Make all Pixel image processing selectable independently of the renderer
 
 - Tags: #feature #design #test #robustness #gpu #api #image
-- Next: Inventory public Image operations and overloads from std/modules/pixel/src/image, module API
-  docs, painter consumers and tests/cases/functional/image. Check in a coverage matrix keyed by
-  operation, mode, accepted format, alpha, color encoding, region and in-place or destination form. Begin
-  with Image.invert on straight RGBA8 and a headless integration test.
+- Next: Extend the matrix in `std/modules/pixel/tests/image-processing-coverage.md` from documented
+  names to all modes and format variants, starting with the remaining pointwise filters. Use one
+  placement contract in eager and resident calls. Keep the coverage checker and GPU evidence aligned
+  with every overload added.
 - Expose one typed processing policy with Auto by default, Cpu and Gpu on a bounded operation or batch
   context. Keep current eager calls source compatible and synchronous. Provide a fallible entry for
   strict Gpu. Do not duplicate every method or install mutable process-global state. Accept a borrowed
@@ -695,10 +695,10 @@ ships; history lives in Git, not here.
 ### std.pixel.061 — Run geometric transforms, resampling and spatial kernels on either processor
 
 - Tags: #feature #test #memory #gpu #image
-- Next: Start from src/image/transform/resize.swg and its resize, resized and resizedInto forms. Reuse
-  contribution generation and compare horizontal and vertical passes. Port crop, expand, fit, flip,
-  mirror, orientation, turn, half-size, mix and src/image/filter/applykernel.swg including all supported
-  modes.
+- Next: Port the separable weighted resize passes in `src/image/transform/resize.swg` to reuse
+  the existing contribution table, retaining the exact nearest implementation. Start with bilinear
+  straight RGBA8 and RGBAF32, compare host/device rounding and test all three resize forms. Apply
+  the same bounds and ownership rules to the remaining transforms and spatial kernels.
 - Use logical grids and immutable neighborhood sources. Stage overlapping results before publishing.
   Respect current edge policies, kernel weights, signed offsets, normalization, alpha and destination
   reuse. Cover canvas copies, region clipping and composition. Combine with the shared graph for blur and
@@ -714,9 +714,10 @@ ships; history lives in Git, not here.
 ### std.pixel.062 — Process global statistics and content-aware crops on CPU and GPU
 
 - Tags: #feature #test #concurrency #gpu #image
-- Next: Use src/image/stats/histogram.swg to compare per-tile counts and merges with the histogram
-  behavior in the source. Include regional accumulation into an existing histogram. Port sample ranges,
-  inspection, Haar passes, smartCropRect and smartCrop including maps and selection.
+- Next: Extend the exact byte histogram in `src/image/stats/histogram.gpu.swg` to regional
+  accumulation and additional supported color and storage formats. Reuse its native merge and
+  summary contracts. Keep counter overflow and cancellation failures transactional. Port Haar,
+  sample ranges, inspection and smart crop after the shared reductions are in place.
 - Use deterministic merge and tie rules. Keep exact bin counts, thresholds, channel masks and crop
   coordinates. Check counter overflow, flat images, all samples in one bin, empty or clipped regions,
   floats, odd dimensions and identical scores at different coordinates. Define pass boundaries for

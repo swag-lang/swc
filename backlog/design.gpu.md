@@ -56,9 +56,10 @@ The shared GPU architecture and its validation are documented in the [GPU design
 ### design.gpu.014 — Dispatch typed Swag functions without a window or manual resource bindings
 
 - Tags: #feature #refactor #robustness #memory #gpu #api
-- Next: Extract compute services from std/modules/gpu/src/canvas/context.swg and canvas/resources.swg so
-  recording needs neither Frame nor Target. Start with the typed descriptor from std.compiler.132 and a
-  borrowed IDevice. Support a lazily owned standalone device and keep GUI ownership unchanged.
+- Next: Extend the one-buffer `Gpu.ComputeContext.dispatchToBuffer` path to typed input and output
+  bindings in a single call. Infer extents only when the output uniquely defines the domain.
+  Add failure-injection tests for descriptor allocation, submission and readback. Run
+  `examples/scripts/gpu-compute-typed.swgs` with `hardware` on Vulkan.
 - Accept a named function at dispatch and draw. Infer the domain only from a unique logical output. Keep
   explicit extents for shine, whose star count differs from the output pixels. Generate parameter
   packing, typed views, descriptor allocation, uploads, workgroup rounding and pipeline reuse. Use a
@@ -76,9 +77,10 @@ The shared GPU architecture and its validation are documented in the [GPU design
 ### design.gpu.015 — Schedule only dependent resources and retain intermediates across passes
 
 - Tags: #optim #safety #robustness #memory #concurrency #gpu
-- Next: Replace both full sweeps of Canvas.Context.order in std/modules/gpu/src/canvas/context.swg with a
-  tracker shared with standalone compute. Resolve per-entry accesses from std.compiler.132 against actual
-  handles and aliases. Compare the Prism graph rules in std/modules/gpu/help/01-device-contract.md.
+- Next: Apply `Gpu.ComputeResourceTracker` to a windowless resident pipeline, beginning with
+  the crop/resize/filter chain in `examples/scripts/pixel-compute.swgs`. Track versions and host
+  observation before extending the existing whole-resource graphics-queue contract to subresources
+  and multiple queues. Exercise resource aliases and the conservative fallback.
 - Track last writer, outstanding readers, state, queue and subresource or byte range. Order RAW, WAR and
   WAW hazards, state changes and ownership transfers with release, wait and acquire. Merge compatible
   reads. Use conservative scope for unknown bindless indices. A mutable argument may also read, as in
@@ -98,9 +100,10 @@ The shared GPU architecture and its validation are documented in the [GPU design
 
 - Tags: #feature #test #validate #robustness #gpu #tooling
 - Next: Extend the shader statistics and source locations documented in docs/design/shaders/README.md.
-  Add a machine-readable trace for requested and actual target, reason, source location, kernel, device
-  capabilities, cache hit, upload and download bytes, barriers by resource, submissions, waits and
-  timing. Expose runtime inspection via typed Core.Commands operations.
+  Combine `ComputeContext.stats` with actual placement and reasons, then expose a stable trace for
+  both the synchronous and resident pipelines. Include requested and actual target, reason, source
+  location, kernel, device capabilities, cache hit, upload and download bytes, barriers by resource,
+  submissions, waits and timing. Expose runtime inspection via typed Core.Commands operations.
 - For deterministic fixtures compare native CPU with SoftGpu running the emitted SPIR-V and with physical
   Vulkan. Report first differing index or pixel, channel, inputs, expected and actual values, tolerance
   and seed. Never report a software ICD as hardware. Keep no-driver tests mandatory in the normal

@@ -10,6 +10,11 @@ the body.
 
 Unlike in C/C++, the condition in an `if` statement does not need parentheses.
 They can be used for clarity or grouping, but they are not required.
+
+A body brace can touch the preceding token. In an `if`, `while`, `for`, or
+`switch` header, a typed initializer at the same delimiter depth needs
+parentheses, as in `if (Point{1, 2}).x == 1 { ... }`. Inside a call or
+another pair of delimiters, the initializer already has its own depth.
 */
 
 #test
@@ -214,3 +219,42 @@ A false guard continues to the next branch. `else if` accepts the same binding f
 
     Swag.require(storage == 42)
 }
+
+#test
+{
+    var running = true
+    if running{
+        while running{
+            running = false
+        }
+    }
+
+    let count = 2
+    var total = 0
+    for i in count{
+        total += i
+    }
+
+    for var i = 0; i < count; i += count{
+        total += 2
+    }
+
+    let point = (HeaderPoint{total})
+    switch point.x{
+    case 3:
+        Swag.require(not running)
+    default:
+        Swag.require(false)
+    }
+
+    if (HeaderPoint{total}).x == 3{
+        with var p = HeaderPoint{4}
+        {
+            total += .x
+        }
+    }
+
+    Swag.require(total == 7)
+}
+
+private struct HeaderPoint { x: s32 }

@@ -450,7 +450,6 @@ internal struct MeshStreaming
     clusterFeedbackPending: bool                  // Readback consumed by service and not yet captured in a residency plan.
     clusterDemand:   Array!{MeshClusterLoad}       // Clusters the views of the last batch need.
     shadowClusters:  Array!{MeshClusterDemand}     // Clusters the shadow views of the last frame need, for the next plan.
-    cutClusters:     Array!{MeshClusterDemand}     // Clusters the cuts of the GPU read back since the last plan need ([[GpuClusterCut]]).
     previousDemand:  Array!{MeshClusterLoad}       // Clusters planned for the previous batch.
     clusterBudget:   u64                           // Bytes the classic level plan leaves for clusters.
     plans:           u32                           // Plans of cluster demand since the upload.
@@ -646,7 +645,6 @@ internal impl MeshStreaming
         .clusterDemand.clear()
         .previousDemand.clear()
         .shadowClusters.clear()
-        .cutClusters.clear()
         .bytes           = 0
         .wholeBytes      = 0
         .reservedBytes   = 0
@@ -1732,12 +1730,9 @@ internal impl MeshStreaming
         .plans += 1
         .retryClusters()
 
-        // The clusters the shadow views of the last frame and the GPU's cuts needed stream beside
-        // those the camera measures.
+        // Shadow views stream beside the clusters the camera measures.
         .addClusterDemand(.shadowClusters.toSlice())
-        .addClusterDemand(.cutClusters.toSlice())
         .shadowClusters.clear()
-        .cutClusters.clear()
     }
 
     // Adds `demands` to the clusters the plan to come needs.

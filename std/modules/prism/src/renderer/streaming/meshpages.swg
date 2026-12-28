@@ -1068,7 +1068,11 @@ private impl Renderer
 
         forget(ref streaming.clusterDemand, index)
         forget(ref streaming.previousDemand, index)
-        forget(ref streaming.cutClusters, index)
+        forget(ref .viewState.gpuCulling.cut.demand, index)
+        for view in .views where view.state
+        {
+            forget(ref view.state!.gpuCulling.cut.demand, index)
+        }
         forget(ref streaming.shadowClusters, index)
         streaming.clusterActivity += 1
         if let planner = streaming.planner

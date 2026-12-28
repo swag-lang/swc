@@ -377,6 +377,8 @@ struct GpuCulling
     measured:            bool
     seedsMeasured:       bool
 
+    demandView:        StreamingDemandView
+    sampledDemandView: StreamingDemandView
     demandBatch:       u64
     demandWeight:      f32
     imageDemandSlots:  Array!{u64}     // Material slots overridden by the view that measured demand.
@@ -420,6 +422,7 @@ struct GpuCullBuffer
     samples:            Array!{CullDemand}
     sampleBytes:        u64
     measuredCount:      u64
+    demandView:         StreamingDemandView
     demandRevision:   u64      // Revision of the culling filter of that frame.
     imageDemand:      bool     // Whether that frame measured for the streamed images,
     seedDemand:       bool     // and for the meshes of the instances it seeded the cut's views of ([[ClusterSeeding]]).
@@ -514,9 +517,33 @@ impl GpuCulling
         .history              = false
     }
 
-    // Reads the streaming demand the last frame recorded in frame slot `slot` copied back, whose
-    // work is complete, into `demand`, when that frame measured the `primitives` primitives of the
-    // culling filter of revision `revision`; `measured` tells whether it did.
+    // Discards obsolete measurements of this view before building the next demand batch.
+    mtd updateDemandView(frame: *const CameraFrame, camera: OrbitCamera)
+    {
+        var view = StreamingDemandView{camera, frame.outputProjection, frame.outputWidth, frame.outputHeight,
+                                       frame.explicitCamera, .demandView.generation}
+        if not view.matches(ref .demandView)
+        {
+            view.generation += 1
+        }
+
+        .demandView = view
+        if not view.matches(ref .sampledDemandView)
+        {
+            .measured = false
+            .seedsMeasured = false
+        }
+    }
+
+    mtd resetDemandView()
+    {
+        .demandView.generation += 1
+        .measured = false
+        .seedsMeasured = false
+        .finalDemandSample = false
+    }
+
+    // Reads one completed slot whose culling filter and producing view are still current.
     mtd readDemand(device: IDevice, slot: u32, revision, primitives: u64) fail
         where ends .demand
     {
@@ -531,7 +558,8 @@ impl GpuCulling
         let buffer = ref .buffers[slot]
         let count  = buffer.demandPrimitives
         defer buffer.demandPrimitives = 0
-        if not count or count != primitives or buffer.demandRevision != revision
+        if not count or count != primitives or buffer.demandRevision != revision or
+           not .demandView.matches(ref buffer.demandView)
         {
             return
         }
@@ -539,6 +567,7 @@ impl GpuCulling
         try buffer.sampleDemand(device)
         swap(ref .demand, ref buffer.samples)
         .demandReadbackBytes = buffer.sampleBytes
+        .sampledDemandView = buffer.demandView
 
         .measured      = buffer.imageDemand
         .seedsMeasured = buffer.seedDemand
@@ -1559,6 +1588,7 @@ impl Renderer
             let compact = sparse and try .prepareCompactInstanceDemand()
             try buffer.reserveReadback(.device, compact ? compactWords : demandWords, compact)
             buffer.demandPrimitives = .primitives.count
+            buffer.demandView       = culling.demandView
             buffer.demandRevision   = .cullRevision
             buffer.imageDemand      = images
             buffer.seedDemand       = seeding

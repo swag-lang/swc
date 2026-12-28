@@ -716,3 +716,161 @@ func pixelDifference(a, b: Pixel.Image)->struct {pixels: u32, largest: s32}
 
     return result
 }
+
+// A camera that jumps to another part of the world cannot reuse its former demand.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var scene = texturedSquares(3, {magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .Nearest})
+    for image in 3
+    {
+        addImageFile(ref scene, writeLevelsFile(cast(u32, image)))
+    }
+    defer
+    {
+        for file in scene.imageFiles
+        {
+            catch File.delete(file.path.toString())
+        }
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let first  = expect gpu.createTarget({width: 64, height: 64})
+    let second = expect gpu.createTarget({width: 64, height: 64})
+    let larger = expect gpu.createTarget({width: 256, height: 256})
+    defer gpu.destroyTarget(larger)
+    defer gpu.destroyTarget(second)
+    defer gpu.destroyTarget(first)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var renderer = streamingRenderer(gpu, ref scene, true, false)
+    renderer.settings.samples = 1
+    var requests: [2] Prism.RenderView = [
+        {view: renderer.createView(), target: first,  settings: renderer.settings},
+        {view: renderer.createView(), target: second, settings: renderer.settings}]
+    requests[0].camera.fit(squareBounds(0))
+    requests[1].camera.fit(squareBounds(1))
+    let plan = unwrap (unwrap renderer.imageStreaming).planner
+    Threading.waitUntil("both views have GPU image demand", func|renderer = ref renderer, world = ref world, requests = ref requests, plan|()->bool
+    {
+        expect renderer.renderViews(world, deref requests)
+        return plan.demand[0].frame == plan.demandFrame and plan.demand[1].frame == plan.demandFrame
+    })
+
+    // Fill each readback slot with the old pose.
+    for _ in renderer.frames.count() + 1
+    {
+        expect renderer.renderViews(ref world, requests)
+    }
+    requests[0].camera.fit(squareBounds(2))
+    expect renderer.renderViews(ref world, requests)
+    Console.printf("cut image coverage: old %, fixed %, new %\n",
+                   plan.demand[0].frame == plan.demandFrame ? plan.demand[0].coverage : 0,
+                   plan.demand[1].frame == plan.demandFrame ? plan.demand[1].coverage : 0,
+                   plan.demand[2].frame == plan.demandFrame ? plan.demand[2].coverage : 0)
+    Swag.require(plan.demand[1].frame == plan.demandFrame, "the fixed camera lost its valid demand")
+    Swag.require(plan.demand[0].frame != plan.demandFrame, "the cut camera replayed demand from its old pose")
+
+    // The last submission can refresh both cameras without having to draw again.
+    renderer.finishFrames()
+    Threading.waitUntil("idle service reads the new pose", func|renderer = ref renderer, plan|()->bool
+    {
+        discard expect renderer.serviceStreaming(true)
+        let demand = plan.sampleFrame == plan.demandFrame ? plan.sample.toSlice() : plan.demand.toSlice()
+        return demand[2].frame == plan.demandFrame
+    })
+    let afterCut = plan.sampleFrame == plan.demandFrame ? plan.sample.toSlice() : plan.demand.toSlice()
+    Swag.require(afterCut[1].frame == plan.demandFrame and afterCut[0].frame != plan.demandFrame)
+    let beforeResize = afterCut[2].scale
+
+    for _ in renderer.frames.count() + 1
+    {
+        expect renderer.renderViews(ref world, requests)
+    }
+    requests[0].target = larger
+    expect renderer.renderViews(ref world, requests)
+    Swag.require(plan.demand[2].frame != plan.demandFrame, "the resized view replayed its small-target demand")
+    Swag.require(plan.demand[1].frame == plan.demandFrame, "resizing one view discarded its neighbor")
+
+    renderer.finishFrames()
+    Threading.waitUntil("idle service reads the larger extent", func|renderer = ref renderer, plan|()->bool
+    {
+        discard expect renderer.serviceStreaming(true)
+        let demand = plan.sampleFrame == plan.demandFrame ? plan.sample.toSlice() : plan.demand.toSlice()
+        return demand[2].frame == plan.demandFrame
+    })
+    let resized = plan.sampleFrame == plan.demandFrame ? plan.sample.toSlice() : plan.demand.toSlice()
+    Console.printf("resized image log2 scale: % to %\n", beforeResize, resized[2].scale)
+    Swag.require(Math.abs(resized[2].scale - beforeResize - 2) < 0.001 and resized[1].frame == plan.demandFrame)
+}
+
+// Out-of-date page feedback is discarded only for the camera that moved.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().indirectCount
+    {
+        return
+    }
+
+    var files = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = writeWavesDocument(ref files, 144, 0.025)
+    var scene = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
+    let prototype = scene.meshes[0]
+    scene.meshes.add(prototype)
+
+    let first  = expect gpu.createTarget({width: 96, height: 96})
+    let second = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(second)
+    defer gpu.destroyTarget(first)
+    scene.nodes.clear()
+    scene.roots.clear()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    discard world.add(0, Matrix4x4.createTranslation({}))
+    discard world.add(1, Matrix4x4.createTranslation({40, 0, 0}))
+
+    var renderer = wavesRenderer(gpu, ref scene, directory.toString(), true)
+    renderer.settings.samples = 1
+    let a = Prism.OrbitCamera{target: {0, 0, 0}, distance: 0.12, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+    var b = a
+    b.target.x = 40
+    var requests: [2] Prism.RenderView = [
+        {view: renderer.createView(), camera: a, target: first,  settings: renderer.settings},
+        {view: renderer.createView(), camera: b, target: second, settings: renderer.settings}]
+    let left  = unwrap renderer.stateOf(requests[0].view)
+    let right = unwrap renderer.stateOf(requests[1].view)
+    let streaming = unwrap renderer.meshStreaming
+    Threading.waitUntil("both cameras measure GPU page demand", func|renderer = ref renderer, world = ref world, requests = ref requests, left, right, streaming|()->bool
+    {
+        expect renderer.renderViews(world, deref requests)
+        var mask = 0_u32
+        for load in streaming.clusterDemand
+        {
+            mask |= 1_u32 << load.mesh
+        }
+        return mask == 3 and left.gpuCulling.cutDeclared and right.gpuCulling.cutDeclared
+    })
+
+    for _ in renderer.frames.count() + 1
+    {
+        expect renderer.renderViews(ref world, requests)
+    }
+    requests[0].camera.target.x = -40
+    expect renderer.renderViews(ref world, requests)
+    var oldPages, fixedPages: u32
+    for load in streaming.clusterDemand
+    {
+        oldPages += load.mesh == 0 ? 1 : 0
+        fixedPages += load.mesh == 1 ? 1 : 0
+    }
+    Console.printf("cluster page demand after cut: % former-view pages, % fixed-view pages\n", oldPages, fixedPages)
+    Swag.require(oldPages == 0 and fixedPages > 0, "the cluster feedback does not follow the producing view")
+}

@@ -46,6 +46,7 @@ struct TemporalState
     previousGenerations:    Array!{u32}           // Generation of each slot in the previous frame, zero for none.
     previousCursor:         ChangeCursor          // Change log of the world of the snapshot, read up to here.
     previousChanges:        Array!{u32}           // Slots changed since `previousCursor`.
+    previousChangeMasks:    Array!{u64}           // Marks used to copy large edits once, in slot order.
 }
 
 impl TemporalState
@@ -189,6 +190,7 @@ impl TemporalState
     // change log names are copied, unless the log does not answer for the snapshot.
     mtd finish(world: *const RenderWorld)
         where ends .previousChanges
+        where ends .previousChangeMasks
         where ends .previousGenerations
         where ends .previousTransforms
     {
@@ -203,11 +205,7 @@ impl TemporalState
             .previousGenerations.resize(slots)
             if known
             {
-                for slot in .previousChanges where slot < kept
-                {
-                    .previousTransforms[slot]  = world.transforms[slot]
-                    .previousGenerations[slot] = world.generations[slot]
-                }
+                .rememberChangedTransforms(world, kept)
             }
 
             let first = known ? kept : 0
@@ -223,6 +221,47 @@ impl TemporalState
         }
 
         .finished = true
+    }
+
+    // A dense journal can revisit a slot many times. Collect its affected slots before copying
+    // their latest transforms, and visit them in slot order to keep the copies local.
+    private mtd rememberChangedTransforms(world: *const RenderWorld, kept: u64)
+        where ends .previousChangeMasks
+    {
+        let words = (kept + 63) / 64
+        if .previousChanges.count < Math.max(512, words * 8)
+        {
+            for slot in .previousChanges where slot < kept
+            {
+                .rememberTransform(world, slot)
+            }
+
+            return
+        }
+
+        .previousChangeMasks.resize(words)
+        Slice.fill(.previousChangeMasks.toSlice(), 0_u64)
+        for slot in .previousChanges where slot < kept
+        {
+            .previousChangeMasks[slot >> 6] |= 1_u64 << (slot & 63)
+        }
+
+        for mask, index in .previousChangeMasks where mask
+        {
+            var bits = mask
+            while bits
+            {
+                .rememberTransform(world, index * 64 + Math.trailingZeros(bits))
+                bits &= bits - 1
+            }
+        }
+    }
+
+    #[Swag.Inline]
+    private mtd rememberTransform(world: *const RenderWorld, slot: u64)
+    {
+        .previousTransforms[slot]  = world.transforms[slot]
+        .previousGenerations[slot] = world.generations[slot]
     }
 
     // Forgets the previous frame, as after a cut: the next frame starts every history over.

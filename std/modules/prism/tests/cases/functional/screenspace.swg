@@ -393,6 +393,56 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     requireMatrix(state.previousTransform(ref world, replacement.slot), before, 0)
 }
 
+// Large temporal updates keep each slot's latest transform and generation across repeated edits,
+// reuse and growth. A later update starts with no marks from the earlier one.
+#test
+{
+    var world = oneMeshWorld()
+    var instances: [2049] InstanceHandle
+    for ref instance, index in instances
+    {
+        deref instance = world.add(0, Matrix4x4.createTranslation({cast(f32, index), 0, 0}))
+    }
+
+    var state: TemporalState
+    state.finish(ref world)
+    let cursor = world.changeCursor()
+    let previousSlots = world.slotCount()
+    for edit in 1024
+    {
+        let slot = 2048 - ((edit % 256) * 8)
+        world.setTransform(instances[slot], Matrix4x4.createTranslation({1, cast(f32, edit + 1), 0}))
+    }
+
+    let removed = instances[63]
+    let oldModel = world.transforms[removed.slot]
+    world.remove(removed)
+    let replacement = world.add(0, oldModel)
+    Swag.require(replacement.slot == removed.slot and replacement.generation != removed.generation)
+    let appended = world.add(0, Matrix4x4.createTranslation({4, 5, 6}))
+    Swag.require(appended.slot == previousSlots and world.changeCursor().serial - cursor.serial > 512)
+
+    state.finish(ref world)
+    Swag.require(state.previousTransforms.count == world.slotCount())
+    for slot in world.slotCount()
+    {
+        requireMatrix(state.previousTransforms[slot], world.transforms[slot], 0)
+        Swag.require(state.previousGenerations[slot] == world.generations[slot])
+    }
+
+    for edit in 1024
+    {
+        world.setTransform(instances[64], Matrix4x4.createTranslation({cast(f32, edit), 0, 2}))
+    }
+
+    state.finish(ref world)
+    let editedSlot = instances[64].slot
+    let untouchedSlot = instances[2048].slot
+    requireMatrix(state.previousTransforms[editedSlot], world.transforms[editedSlot], 0)
+    requireMatrix(state.previousTransforms[untouchedSlot], world.transforms[untouchedSlot], 0)
+    Swag.require(state.previousCursor.serial == world.changeCursor().serial)
+}
+
 // The hierarchical depth starts at half the next power of two, halves exactly, and ends at one
 // texel along the longer axis.
 #test

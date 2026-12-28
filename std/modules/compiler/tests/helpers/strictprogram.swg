@@ -80,16 +80,16 @@ private const StrictSecond = """
         drawer: *Drawer
     }
 
-    func stash(drawer: *Drawer)% { drawer.names.add(String.from("uv")); }
+    func stash(drawer: *Drawer)% { drawer.names.add(String.from("uv")) }
 
-    func stashIn(stand: *Stand)% { stand.drawer.names.add(String.from("uv")); }
+    func stashIn(stand: *Stand)% { stand.drawer.names.add(String.from("uv")) }
 
-    func unstash(drawer: *Drawer)% { drawer.names.clear(); }
+    func unstash(drawer: *Drawer)% { drawer.names.clear() }
 
     func counted(drawer: *const Drawer)->u64
         where never writes => drawer.names.count
 
-    func runs(what: func||()) { what(); }
+    func runs(what: func||()) { what() }
 
     struct Bell
     {
@@ -97,11 +97,11 @@ private const StrictSecond = """
     }
 
     func hang(bell: *Bell, what: func||())%
-        where bell keeps what { bell.all.add(what); }
+        where bell keeps what { bell.all.add(what) }
 
     func ring(bell: *Bell)
     {
-        for i in bell.all.count { bell.all[i](); }
+        for i in bell.all.count { bell.all[i]() }
     }
     """
 
@@ -840,8 +840,8 @@ impl StrictWriter
         }
 
         .open()
-        .line("other.spawn(func||() { use(1); })")
-        .line("group.spawn(func|one, two|() { deref one += #wrap 1; deref two += #wrap 1; })")
+        .line("other.spawn(func||() { use(1) })")
+        .line("group.spawn(func|one, two|() { deref one += #wrap 1\n    deref two += #wrap 1 })")
         if isJoined
         {
             .line("try group.join()")
@@ -870,15 +870,15 @@ impl StrictWriter
     private mtd many(number: u32)
     {
         const Said = ["", "    where lends work", "    where lends work", "    where lends work", "    where lends work to group"]
-        const Runs = ["let shown = ref work\ngroup.spawn(func|shown|() { (deref shown)(); })\ngroup.spawn(func|shown|() { (deref shown)(); })",
-                      "let shown = ref work\ngroup.spawn(func|shown|() { (deref shown)(); })\n(deref shown)()",
-                      "let shown = ref work\nparallel for |shown| at in 2_u64 { use(cast(u32, at)); (deref shown)(); }",
+        const Runs = ["let shown = ref work\ngroup.spawn(func|shown|() { (deref shown)() })\ngroup.spawn(func|shown|() { (deref shown)() })",
+                      "let shown = ref work\ngroup.spawn(func|shown|() { (deref shown)() })\n(deref shown)()",
+                      "let shown = ref work\nparallel for |shown| at in 2_u64 { use(cast(u32, at))\n    (deref shown)() }",
                       "group.spawn(work)\ngroup.spawn(work)",
                       "group.spawn(work)"]
-        const Bodies = ["ref one|() { one += #wrap 1; }",
-                        "ref one|() { use(one); }",
-                        "ref all|() { discard all.add(1); }",
-                        "var one|() { one += #wrap 1; }"]
+        const Bodies = ["ref one|() { one += #wrap 1 }",
+                        "ref one|() { use(one) }",
+                        "ref all|() { discard all.add(1) }",
+                        "var one|() { one += #wrap 1 }"]
         let said = Said[.dice.below(cast(u32, Said.count))]
         let isIn = .dice.chance(50)
         .indent = 0
@@ -889,7 +889,7 @@ impl StrictWriter
         }
 
         .open()
-        .line(isIn ? "var group: Swag.TaskGroup" : "group.spawn(func||() { use(1); })")
+        .line(isIn ? "var group: Swag.TaskGroup" : "group.spawn(func||() { use(1) })")
 
         .line(Runs[.dice.below(cast(u32, Runs.count))])
         if isIn or .dice.chance(40)
@@ -1333,23 +1333,23 @@ impl StrictWriter
         switch kind
         {
         case .Number:         .line(Format.toString("use(%)", place))
-        case .Name:           .line(Format.toString("if %.length { use(%.toString()[0]); }", place, place))
-        case .Numbers, .Some: .line(Format.toString("if %.count { use(%[0]); }", place, place))
-        case .Names:          .line(Format.toString("if %.count { use(cast(u32, %[0].length)); }", place, place))
+        case .Name:           .line(Format.toString("if %.length { use(%.toString()[0]) }", place, place))
+        case .Numbers, .Some: .line(Format.toString("if %.count { use(%[0]) }", place, place))
+        case .Names:          .line(Format.toString("if %.count { use(cast(u32, %[0].length)) }", place, place))
         case .Box:            .line(Format.toString("use(cast(u32, %.numbers.count))", place))
-        case .Text:           .line(Format.toString("if %.count { use(%[0]); }", place, place))
+        case .Text:           .line(Format.toString("if %.count { use(%[0]) }", place, place))
         case .One:            .line(Format.toString("use(deref %)", place))
         case .Row:            .line(Format.toString("use(cast(u32, %.length))", place))
-        case .Item:           .line(Format.toString("if %.name.length { use(%.name.toString()[0]); }", place, place))
+        case .Item:           .line(Format.toString("if %.name.length { use(%.name.toString()[0]) }", place, place))
         case .Drawer:         .line(Format.toString("use(cast(u32, counted(ref %)))", place))
         case .Seen:           .line(Format.toString("use(cast(u32, %.size()))", place))
         case .Tree, .Node:    .line(Format.toString("use(cast(u32, %.name.length + %.nodes.count))", place, place))
         case .Found:          .line(Format.toString("use(cast(u32, %.name.length))", place))
-        case .Registry:       .line(Format.toString("if let found = %.find(%h) { use(cast(u32, found.name.length)); }", place, place))
+        case .Registry:       .line(Format.toString("if let found = %.find(%h) { use(cast(u32, found.name.length)) }", place, place))
         case .Shared:         .guarded(place)
         case .Link:           .line(Format.toString("use(cast(u32, %.box.numbers.count))", place))
         case .Fork:           .line(Format.toString("use(cast(u32, %.left.box.name.length + %.right.box.name.length))", place, place))
-        case .Shown:          .line(Format.toString("if %.text.count { use(%.text[0]); }", place, place))
+        case .Shown:          .line(Format.toString("if %.text.count { use(%.text[0]) }", place, place))
         }
     }
 
@@ -1376,8 +1376,8 @@ impl StrictWriter
             {
             case 0:  .line(Format.toString("%.clear()", place))
             case 1:  .line(Format.toString("grow(ref %)", place))
-            case 2:  .line(Format.toString("if %.count { %.removeAt(0); }", place, place))
-            case 3:  .line(Format.toString("if %.count { %[0] += 1; }", place, place))
+            case 2:  .line(Format.toString("if %.count { %.removeAt(0) }", place, place))
+            case 3:  .line(Format.toString("if %.count { %[0] += 1 }", place, place))
             default: .line(Format.toString("%.add(2)", place))
             }
 
@@ -1385,8 +1385,8 @@ impl StrictWriter
             switch choice
             {
             case 0:  .line(Format.toString("%.clear()", place))
-            case 1:  .line(Format.toString("if %.count { %[0].append(\"z\"); }", place, place))
-            case 2:  .line(Format.toString("if %.count { %.removeAt(0); }", place, place))
+            case 1:  .line(Format.toString("if %.count { %[0].append(\"z\") }", place, place))
+            case 2:  .line(Format.toString("if %.count { %.removeAt(0) }", place, place))
             default: .line(Format.toString("%.add(String.from(\"ij\"))", place))
             }
 
@@ -1403,7 +1403,7 @@ impl StrictWriter
                 .line(Format.toString("unstash(ref %)", place))
 
             case 1:
-                .line(Format.toString("runs(func|ref %|() { stash(ref %); })", place, place))
+                .line(Format.toString("runs(func|ref %|() { stash(ref %) })", place, place))
 
             case 2:
                 let stand = .newName()
@@ -1415,7 +1415,7 @@ impl StrictWriter
             }
 
         case .Registry:
-            .line(Format.toString(.dice.chance(50) ? "%.release(%h)" : "discard %.create(\"st\"); discard %h", place, place))
+            .line(Format.toString(.dice.chance(50) ? "%.release(%h)" : "discard %.create(\"st\")\ndiscard %h", place, place))
 
         case .Shared:
             .guarded(place)
@@ -1439,7 +1439,7 @@ impl StrictWriter
             .line(Format.toString("deref % += 1", place))
 
         case .Some:
-            .line(Format.toString("if %.count { %[0] += 1; }", place, place))
+            .line(Format.toString("if %.count { %[0] += 1 }", place, place))
 
         case .Link:
             let box = .find(.Box)
@@ -1755,7 +1755,7 @@ impl StrictWriter
         .statement()
         if .dice.chance(40)
         {
-            .line(.dice.chance(50) ? Format.toString("ring(ref %)", bell) : Format.toString("for i in %.all.count { %.all[i](); }", bell, bell))
+            .line(.dice.chance(50) ? Format.toString("ring(ref %)", bell) : Format.toString("for i in %.all.count { %.all[i]() }", bell, bell))
         }
     }
 
@@ -1785,14 +1785,14 @@ impl StrictWriter
         let name = .newName()
         if not text.isEmpty() and .kindOf(text) == .Text and .dice.chance(50)
         {
-            .line(Format.toString("let % = func|ref %, ref %|() { % = %.toString(); }", name, text, base, text, owner))
+            .line(Format.toString("let % = func|ref %, ref %|() { % = %.toString() }", name, text, base, text, owner))
             .line(Format.toString("%()", name))
             .read(text, .Text)
             return
         }
 
         let given = .newName()
-        .line(Format.toString("let % = func|ref %|()->string { return %.toString(); }", name, base, owner))
+        .line(Format.toString("let % = func|ref %|()->string { return %.toString() }", name, base, owner))
         .line(Format.toString("var % = %()", given, name))
         .add(given, .Text)
         .read(given, .Text)
@@ -1894,7 +1894,7 @@ impl StrictWriter
             .line(Format.toString("let %p = Swag.partsOf(%c.%, 1)", name, name, form == 4 ? "before" : "after"))
             .line(Format.toString(form == 7 ? "let %r = %k" : "let %r = %c.before", name, name))
             captured = Format.toString("%r, const %p", name, name)
-            body     = Format.toString("let own = %p[at]; own[0] = %r.count > 3 ? %r[3 - at] : 1", name, name, name)
+            body     = Format.toString("let own = %p[at]\nown[0] = %r.count > 3 ? %r[3 - at] : 1", name, name, name)
         }
 
         .line(Format.toString("%parallel for |%| at in 4_u64", way == 0 or way == 1 ? "" : way == 2 ? "try " : "catch ", captured))
@@ -1908,7 +1908,7 @@ impl StrictWriter
         .close()
         if way == 3
         {
-            .line("as e { discard e; }")
+            .line("as e { discard e }")
         }
 
         if isIn

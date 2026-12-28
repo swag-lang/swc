@@ -2206,9 +2206,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   The forest replay shares the budget across incoming cells and keeps the outgoing level until
   its replacement is ready. The 100,000-placement steady replay brought the median peak down
   from 17.25 ms to 6.26 ms, with a staged p95 of 15.70 ms and p99 of 29.34 ms.
-- Next: bring cold allocation and the final atomic slot publication within the frame budget.
-  Measure renderer table uploads and overlapping GPU residency during the handoff independently
-  of preparation, including a teleport with many arrivals and retirements.
+- Evidence: a follow-up paired replay reduced median slot publication from 5.13 ms to 3.68 ms
+  with partitioned copies. Its four cold allocations finished in 10.17–13.49 ms. The warm
+  publication p99 stayed near 39 ms in that replay.
+- Next: bring the final publication tail within the frame budget. Measure renderer table uploads
+  and overlapping GPU residency during the handoff independently of preparation, including a
+  teleport with many arrivals and retirements.
 - Done when: a burst, reversal, cancellation and teleport respect the configured preparation
   budget per frame, never expose a partial cell or a hole, and release all abandoned handles.
   Report activation p95/p99, time to visibility and peak overlapping bytes before and after.

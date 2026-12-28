@@ -37,7 +37,8 @@ impl GlassReflectionLights
         var indices: Array!{u32}
         for light, index in lights
         {
-            if light.kind == cast(u32, LightKind.Point) or light.kind == cast(u32, LightKind.Spot)
+            let kind = light.kind & Shading.LampKindMask
+            if kind == cast(u32, LightKind.Point) or kind == cast(u32, LightKind.Spot)
             {
                 boxes.add(Bounds{min: light.position, max: light.position})
                 indices.add(cast(u32, index))

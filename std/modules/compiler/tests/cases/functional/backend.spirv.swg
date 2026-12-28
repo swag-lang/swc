@@ -142,7 +142,10 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                 let index = Gpu.globalInvocationId().x
                 let items = Gpu.buffer!{Item}(0, 2, push.source)
                 let first = firstOf(items, push.count, index)
-                if first == push.count { return; }
+                if first == push.count
+                {
+                    return
+                }
                 let value = depthOf(items[first].size, push.count) + choose(items[first].kind, push.scale)
                 Gpu.buffer!{f32}(0, 2, push.target)[index] = value
             }
@@ -569,10 +572,10 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                 let source = Gpu.buffer!{u32}(0, 2, push.source)
                 let target = Gpu.buffer!{u32}(0, 2, push.target)
                 var result = 0_u32
-                if source[index] < 4 and source[index + 1] > 5 { result = source[7]; }
-                else { result = source[8] * 3; }
-                if (source[index + 2] == 0 or source[index + 3] == 3) and source[index + 4] == 5 { result += source[9]; }
-                while result < push.count and target[result] != 0 { result += 1; }
+                if source[index] < 4 and source[index + 1] > 5 { result = source[7] }
+                else { result = source[8] * 3 }
+                if (source[index + 2] == 0 or source[index + 3] == 3) and source[index + 4] == 5 { result += source[9] }
+                while result < push.count and target[result] != 0 { result += 1 }
                 target[index] = result
             }
         """)
@@ -624,7 +627,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                 let index  = Gpu.globalInvocationId().x
                 let target = Gpu.buffer!{F32x4}(0, 2, push.target)
                 var state: State
-                for i in 4_u32 { state.planes[i] = target[i]; }
+                for i in 4_u32 { state.planes[i] = target[i] }
                 state.count  = push.count
                 state.isOpen = push.count > 3
                 state.low[0] = cast(f32, index)
@@ -646,11 +649,17 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
             {
                 let index  = Gpu.globalInvocationId().x
                 let target = Gpu.buffer!{u32}(0, 2, push.target)
-                if target[index] == 0 { return; }
+                if target[index] == 0
+                {
+                    return
+                }
                 if push.count > 2
                 {
                     target[index] = 3
-                    if target[index + 1] == 4 { return; }
+                    if target[index + 1] == 4
+                    {
+                        return
+                    }
                     target[index + 1] = 5
                 }
 
@@ -667,12 +676,12 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     let report = shaders("""
             func search(items: [*] const u32, count, wanted: u32)->u32
             {
-                if count == 0 { return 7; }
+                if count == 0 { return 7 }
                 var sum = 0_u32
                 for i in count
                 {
-                    if items[i] == wanted { return sum; }
-                    if items[i] == 1 { continue; }
+                    if items[i] == wanted { return sum }
+                    if items[i] == 1 { continue }
                     sum += items[i] * i
                 }
 
@@ -700,13 +709,13 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                 var x = a
                 for i in b & 3
                 {
-                    if x & 7 == i { return x + 1; }
+                    if x & 7 == i { return x + 1 }
                     if x & 1 == 0
                     {
-                        if x & 4 == 0 { return x; }
+                        if x & 4 == 0 { return x }
                         x += 3
                     }
-                    else if x & 2 == 0 { break; }
+                    else if x & 2 == 0 { break }
 
                     x = x * 5 + i
                 }
@@ -720,13 +729,13 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                 if a & 1 == 0
                 {
                     y = inner(a, y)
-                    if y & 3 == 1 { return y; }
+                    if y & 3 == 1 { return y }
                     y += inner(y, a)
                 }
-                else if a & 6 == 2 { y += 9; }
+                else if a & 6 == 2 { y += 9 }
 
                 y *= 3
-                if y & 5 == 0 { return y ^ a; }
+                if y & 5 == 0 { return y ^ a }
                 return y + inner(y, b)
             }
 
@@ -755,7 +764,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                 for i in 6_u32
                 {
                     let plane = source[index + i]
-                    if Swag.vecDot(plane, source[index]) < -Swag.abs(plane.w) { isIn = false; }
+                    if Swag.vecDot(plane, source[index]) < -Swag.abs(plane.w) { isIn = false }
                 }
 
                 target[index] = isIn ? 1 : 0
@@ -1040,7 +1049,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                     var at     = cast(u32, row.w)
                     if push.scale > 0
                     {
-                        for % { at = cast(u32, values[at]); }
+                        for % { at = cast(u32, values[at]) }
                     }
 
                     if at != 0
@@ -1202,8 +1211,8 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     for it in [
         ("#[Swag.Shader(.Compute)] func f()->u32 { return 1 }", "a shader cannot have a compute entry point that returns a value"),
         ("#[Swag.Shader(.Compute)] func f(x: u32) { discard x }", "a shader cannot have a parameter that is not a structure in its entry point"),
-        ("struct P { x: u32 }\n#[Swag.Shader(.Compute)] func f(a, b: P) { discard a; discard b }", "a shader cannot have two parameters for its push constants"),
-        ("struct P { x: u32 }\n#[Swag.Shader(.Compute)] func f(#[Swag.Specialize] a: P, #[Swag.Specialize] b: P) { discard a; discard b }", "a shader cannot have two parameters for its specialization"),
+        ("struct P { x: u32 }\n#[Swag.Shader(.Compute)] func f(a, b: P) { discard a\n    discard b }", "a shader cannot have two parameters for its push constants"),
+        ("struct P { x: u32 }\n#[Swag.Shader(.Compute)] func f(#[Swag.Specialize] a: P, #[Swag.Specialize] b: P) { discard a\n    discard b }", "a shader cannot have two parameters for its specialization"),
         ("struct P { x: *u32 }\n#[Swag.Shader(.Compute)] func f(#[Swag.Specialize] a: P) { discard a }", "a shader cannot have a specialization with something else than numbers, vectors, arrays and structures"),
         ("struct P { x: u32 }\n#[Swag.Shader(.Compute)] func f(#[Swag.StageInput] a: P) { discard a }", "a shader cannot have what a previous stage gives, since nothing comes before a compute entry point"),
         ("struct P { x: u32 }\n#[Swag.Shader(.Vertex)] func f()->P => {1}", "a shader cannot have a vertex entry point that gives no position"),
@@ -1214,8 +1223,8 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
         ("#[Swag.Shader(.Mesh)] func f(x: *u32) { discard x }", "a shader cannot have a pointer to something else than an array in what a mesh entry point gives"),
         ("#[Swag.Shader(.Mesh)] func f(x: *[4] #simd [3] u32) { discard x }", "a shader cannot have a mesh entry point without a parameter for its vertices and one for its triangles"),
         ("#[Swag.Shader(.Mesh)] func f(x: *[4] #simd [2] u32) { discard x }", "a shader cannot have triangles that are not vectors of three integers"),
-        ("#[Swag.Shader(.Mesh)] func f(x, y: *[4] #simd [3] u32) { discard x; discard y }", "a shader cannot have two parameters for the same thing that a stage gives to the next one"),
-        ("struct V { #[Swag.ShaderField(.Position)] p: #simd [4] f32 }\nstruct P { x: f32 }\n#[Swag.Shader(.Mesh)] func f(v: *[4] V, t: *[2] #simd [3] u32, p: *[4] P) { discard v; discard t; discard p }", "a shader cannot have two arrays of different lengths for the triangles of a mesh"),
+        ("#[Swag.Shader(.Mesh)] func f(x, y: *[4] #simd [3] u32) { discard x\n    discard y }", "a shader cannot have two parameters for the same thing that a stage gives to the next one"),
+        ("struct V { #[Swag.ShaderField(.Position)] p: #simd [4] f32 }\nstruct P { x: f32 }\n#[Swag.Shader(.Mesh)] func f(v: *[4] V, t: *[2] #simd [3] u32, p: *[4] P) { discard v\n    discard t\n    discard p }", "a shader cannot have two arrays of different lengths for the triangles of a mesh"),
         ("struct P { x: f64 }\n#[Swag.Shader(.Fragment)] func f(#[Swag.StageInput] a: P) { discard a }", "a shader cannot have a field that goes from a stage to another one and is not a number of 32 bits, a vector or an array of them")]
     {
         let report = lowerShaderText(it.item0)
@@ -1226,14 +1235,14 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
         ("Gpu.store(Gpu.image2D(0, 3, 0, push.count == 0 ? Swag.Gpu.ImageFormat.R32F : .Rgba8), [1, 2], [1, 2, 3, 4])", "a shader cannot have an image whose format is not a constant"),
         ("Gpu.buffer!{F32x4}(0, 2, 0)[0] = Gpu.gather(Gpu.texture2D(0, 0, 0), Gpu.sampler(0, 1, 0), [0, 0], push.count)", "a channel that is not a constant"),
         ("Gpu.memoryBarrier(cast(Swag.Gpu.MemoryKind, push.count))", "a barrier whose memories are not a constant"),
-        ("var x = 1_u32; Gpu.atomicAdd(ref x, push.count)", "an atomic on something else than a buffer or a 'groupshared' variable"),
-        ("var ray: Gpu.RayQuery; Gpu.startRay(ref ray, 0, .None, 1, [0, 0, 0], 0, [0, 0, 1], push.scale); Gpu.buffer!{f32}(0, 2, 0)[0] = Gpu.hitDistance(ref ray, push.count == 0 ? Swag.Gpu.RayHit.Candidate : .Committed)", "a hit that is not a constant"),
-        ("var rays: [2] Gpu.RayQuery; Gpu.startRay(ref rays[push.count], 0, .None, 1, [0, 0, 0], 0, [0, 0, 1], push.scale)", "a ray that is not in a variable of its own"),
-        ("discard push; Gpu.discardFragment()", "a function of 'Swag.Gpu' that its stage does not have"),
+        ("var x = 1_u32\nGpu.atomicAdd(ref x, push.count)", "an atomic on something else than a buffer or a 'groupshared' variable"),
+        ("var ray: Gpu.RayQuery\nGpu.startRay(ref ray, 0, .None, 1, [0, 0, 0], 0, [0, 0, 1], push.scale)\nGpu.buffer!{f32}(0, 2, 0)[0] = Gpu.hitDistance(ref ray, push.count == 0 ? Swag.Gpu.RayHit.Candidate : .Committed)", "a hit that is not a constant"),
+        ("var rays: [2] Gpu.RayQuery\nGpu.startRay(ref rays[push.count], 0, .None, 1, [0, 0, 0], 0, [0, 0, 1], push.scale)", "a ray that is not in a variable of its own"),
+        ("discard push\nGpu.discardFragment()", "a function of 'Swag.Gpu' that its stage does not have"),
         ("Gpu.buffer!{f32}(0, 2, 0)[0] = Gpu.dFdx(push.scale)", "a function of 'Swag.Gpu' that its stage does not have"),
         ("Local = \"a\"", "a shader cannot have a 'tls' variable with something else than numbers, vectors, arrays and structures")]
     {
-        let text   = Format.toString("%\ntls var Local: string = \"b\"\n#[Swag.Shader(.Compute)] func f(push: Push) { %; }", Header, it.item0)
+        let text   = Format.toString("%\ntls var Local: string = \"b\"\n#[Swag.Shader(.Compute)] func f(push: Push) { % }", Header, it.item0)
         let report = lowerShaderText(text.toString())
         let told   = report.shaders.isEmpty() ? report.message.toString() : report.shaders[0].failure.toString()
         Swag.require(told == it.item1, told)
@@ -1246,7 +1255,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
             struct Push { depth, target: u32 }
             func climb(depth: u32)->u32 => depth == 0 ? 1_u32 : climb(depth - 1) * depth + climb(depth / 2)
             #[Swag.Shader(.Compute)]
-            func f(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = climb(push.depth); }
+            func f(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = climb(push.depth) }
         """)
     Swag.require(report.shaders[0].failure == "a call to a function that is not known when it is compiled, or that calls itself")
 }

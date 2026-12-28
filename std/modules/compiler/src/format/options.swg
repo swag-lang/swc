@@ -302,10 +302,8 @@ struct Options
         uniformClosureBodies:  AlignMode = .AcrossBlanks     // Give sibling closures one body layout: all on one line, or all expanded
         uniformFunctionBodies: AlignMode = .None             // Put sibling single-statement functions on one line when some already are
 
-        removeRedundantSemicolons:  Toggle = .Yes     // Drop `;` at end of line (same-line separators stay)
         removeTrailingCommas:       Toggle = .Yes     // Drop a `,` sitting directly before its closing bracket
         removeConditionParentheses: Toggle = .Yes     // Drop `( ... )` wrapping a whole control condition
-        oneStatementPerLine:        Toggle = .Yes     // Split independent statements separated by `;`
         oneEnumValuePerLine:        Toggle = .Yes     // Put every value of a multi-value enum on its own line
         oneStructFieldPerLine:      Toggle = .Yes     // Put every field declaration of a multi-field struct on its own line
         inlineAccessModifiers:      Toggle = .Yes     // Join an unbraced access modifier to the declaration it governs

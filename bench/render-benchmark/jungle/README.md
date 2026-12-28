@@ -201,6 +201,8 @@ camera and the shadow passes.
 
 The first drawable data of a pending replacement gets priority within the upload budget. A tile
 holds its place in the canopy quadtree until its replacement is drawable and its fade completes.
+Ready foreground cells share a preparation budget per frame. A tile holds its current coverage
+until all the placements of the incoming view or level are prepared.
 Retiring tiles restore their canopy before they can merge into a coarser node. When the angle
 changes, the tile requests another set only if the placements select different capture views.
 The two sets overlap for a short ordered-dither fade after the replacement is ready.
@@ -214,11 +216,18 @@ python3 bench/render-benchmark/jungle/horizon.py \
 The report verifies coverage on every frame, foreground turnover, and release at the panorama.
 It records placement payload bytes, geometry and texture reads, peak residency, transition
 frames, camera and shadow triangles, and Vulkan render timings for each leg. It also reports
-render and world-update times for the frames in which the camera moves. The foreground report
-includes distributions for planning time, visited and ranked tiles across both camera views,
-capture direction selections and bytes reserved by the capture caches. Wind and shadows are
+render and world-update times for the frames in which the camera moves. Use `--no-captures` to
+skip image readback during validation. The foreground report records prepared placements per
+frame and checks the 4,096-placement limit. It includes distributions for planning time, visited
+and ranked tiles across both camera views, capture direction selections and bytes reserved by
+the capture caches. Wind and shadows are
 enabled by default. For a software replay, use `--allow-software --forward` and set a lower
 resolution and density as needed.
+
+A 192-frame software Vulkan replay covered all 1,024 cells on every frame. It promoted and
+retired 16 tiles, refreshed seven directional sets and observed a preparation peak of 4,096
+placements. The detailed junction kept coverage while revealing all 2,728 placements in its
+16 child cells.
 
 ## Bake and check mesh impostors
 

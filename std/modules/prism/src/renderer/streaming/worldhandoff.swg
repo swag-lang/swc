@@ -198,14 +198,31 @@ internal impl WorldChanges
 internal impl RenderWorld
 {
     // Sizes the live slot arrays. Generations and palette reservations never shrink.
-    mtd resizeSlots(count: u64)
+    // With `writeNewSlots`, the caller writes every new mesh, transform and box before
+    // any world reader runs. The other columns keep their normal initialization.
+    mtd resizeSlots(count: u64, writeNewSlots = false)
     {
+        func resizeColumn!{T}(column: *Array!{T}, count: u64, writeNewSlots: bool)
+        {
+            if writeNewSlots and count > column.count
+            {
+                #[Swag.Trusted("the placement publisher writes the new entries before readers can see them")]
+                {
+                    column.resizeUninitialized(count)
+                }
+            }
+            else
+            {
+                column.resize(count)
+            }
+        }
+
         if count == .meshes.count
         {
             return
         }
 
-        if count > .meshes.count
+        if count > .meshes.count and not writeNewSlots
         {
             let first = .meshes.count
             .meshes.resize(count)
@@ -216,17 +233,17 @@ internal impl RenderWorld
         }
         else
         {
-            .meshes.resize(count)
+            resizeColumn(ref .meshes, count, writeNewSlots)
         }
 
-        .transforms.resize(count)
-        .normalMatrices.resize(count)
-        .boxes.resize(count)
+        resizeColumn(ref .transforms, count, writeNewSlots)
+        resizeColumn(ref .normalMatrices, count, writeNewSlots)
+        resizeColumn(ref .boxes, count, writeNewSlots)
         .mirrored.resize(count)
         .singular.resize(count)
         .moving.resize(count)
         .cellFades.resize(count)
-        .localBoxes.resize(count)
+        resizeColumn(ref .localBoxes, count, writeNewSlots)
         if .deformFirst.count < count
         {
             .deformFirst.resize(count)

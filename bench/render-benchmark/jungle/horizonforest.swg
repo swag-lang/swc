@@ -50,6 +50,7 @@ struct HorizonForest
     displayed:      HashSet!{u32}
     promotions, retirements, refreshes, geometryEntries: u32
     placementBytes: u64
+    preparedPlacements: u64
     rankVisits, ranked, viewSelections: u64
     planUs:         u64
 }
@@ -337,6 +338,7 @@ impl HorizonForest
         counts.readUs += clock.elapsedMicroseconds()
         let eye = camera.position()
         var queued: u32
+        var activation: WorldCellActivationBudget
         for index in .planned
         {
             let tile = ref .tiles[index]
@@ -411,6 +413,12 @@ impl HorizonForest
                 continue
             }
 
+            // The outgoing tier stays fully visible while the incoming tile is prepared.
+            if not tile.fading and tile.next != .Canopy and not cut.stream.prepareActivation(tile.nextKey, ref activation)
+            {
+                continue
+            }
+
             let previous       = tile.shownKey ? tile.shownKey : canopy
             let child: [1] u64 = [tile.nextKey]
             tile.fading = true
@@ -456,6 +464,8 @@ impl HorizonForest
             tile.nextViews  = #move oldViews
             tile.nextViews.clear()
         }
+
+        .preparedPlacements = WorldCellActivationBudget{}.placements - activation.placements
     }
 
     mtd const report(cut: *const HorizonCut, frame: u32, actual: u64)
@@ -540,7 +550,7 @@ impl HorizonForest
         Swag.require(cut.covered == cut.side * cut.side and actual == instances,
                      "the forest cut does not match the visible world")
         Swag.require(meshes <= 1, "the forest exceeded its detailed tile budget")
-        Console.printf("forest_cut frame=% covered=% instances=% impostor_tiles=% geometry_tiles=% fading=% pending=% visited=% promotions=% retirements=% angular_updates=% geometry_entries=% placement_bytes=% loading=% staged=% ready=% eligible=% rank_visits=% ranked=% view_selections=% view_cache_bytes=% plan_us=%\n",
+        Console.printf("forest_cut frame=% covered=% instances=% impostor_tiles=% geometry_tiles=% fading=% pending=% visited=% promotions=% retirements=% angular_updates=% geometry_entries=% placement_bytes=% loading=% staged=% ready=% eligible=% rank_visits=% ranked=% view_selections=% view_cache_bytes=% plan_us=% activation_placements=%\n",
                        frame,
                        cut.covered,
                        actual,
@@ -562,7 +572,8 @@ impl HorizonForest
                        .ranked,
                        .viewSelections,
                        viewBytes,
-                       .planUs)
+                       .planUs,
+                       .preparedPlacements)
     }
 }
 

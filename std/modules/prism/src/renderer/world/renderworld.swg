@@ -777,50 +777,66 @@ internal impl RenderWorld
         }
 
         Swag.assert(placements.count == count and handles.isEmpty())
-        handles.reserve(count)
-        var tail = .meshes.count
-        for ref pose, index in prepared
+        handles.resize(count)
+        var reused: u64
+        while reused < count
         {
-            var slot: u32
-            if tail == .meshes.count
+            let slot = .popFreeSlot()
+            if slot == NoSlot
             {
-                slot = .popFreeSlot()
-                if slot == NoSlot
-                {
-                    // Grow all columns once after the last reusable slot.
-                    .resizeSlots(tail + count - index)
-                }
+                break
             }
 
-            if tail < .meshes.count
-            {
-                slot = cast(u32, tail)
-                tail += 1
-            }
-
-            let placement = ref placements[index]
-            let mesh      = placement.mesh
-            .meshes[slot]         = mesh
-            .transforms[slot]     = placement.translated(offset)
-            .normalMatrices[slot] = pose.normalMatrix
-            .boxes[slot]          = pose.box
-            .localBoxes[slot]     = .meshBoxes[mesh]
-            .mirrored[slot]       = pose.mirrored
-            .singular[slot]       = pose.singular
-            .moving[slot]         = false
-            .jointCounts[slot]    = 0
-            .jointSkins[slot]     = NoSkin
-            .weightCounts[slot]   = 0
-            handles.add({slot, .generations[slot] + 1})
-            .generations[slot] += 1
+            handles[reused].slot = slot
+            reused += 1
         }
 
+        // Old slots have unique handles. The remaining instances take a contiguous suffix.
+        let tail = .meshes.count
+        .resizeSlots(tail + count - reused, writeNewSlots: true)
         .reserveChanges()
-        let first = Swag.atomicAdd(ref .changeEnd, count)
-        let mask  = .changeRing.count - 1
-        for handle, index in deref handles
+        let rows = {world: me, placements: placements, offset: offset, prepared: prepared, entries: handles.toSlice(),
+                    reused: reused, tail: tail, serial: Swag.atomicAdd(ref .changeEnd, count), mask: .changeRing.count - 1}
+        let input = ref rows
+        var write = func|input|(first, end: u64)
         {
-            .changeRing[(first + index) & mask] = handle.slot
+            let world = input.world
+            for index in first until end
+            {
+                let slot      = index < input.reused ? input.entries[index].slot : cast(u32, input.tail + index - input.reused)
+                let placement = ref input.placements[index]
+                let pose      = ref input.prepared[index]
+                let mesh      = placement.mesh
+                world.meshes[slot]         = mesh
+                world.transforms[slot]     = placement.translated(input.offset)
+                world.normalMatrices[slot] = pose.normalMatrix
+                world.boxes[slot]          = pose.box
+                world.localBoxes[slot]     = world.meshBoxes[mesh]
+                world.mirrored[slot]       = pose.mirrored
+                world.singular[slot]       = pose.singular
+                world.moving[slot]         = false
+                world.jointCounts[slot]    = 0
+                world.jointSkins[slot]     = NoSkin
+                world.weightCounts[slot]   = 0
+                world.generations[slot]   += 1
+                input.entries[index] = {slot, world.generations[slot]}
+                world.changeRing[(input.serial + index) & input.mask] = slot
+            }
+        }
+
+        const Block = 512_u64
+        if count >= 32768
+        {
+            // Short blocks let the caller claim more of the copy when workers are busy.
+            parallel for |ref write, count| block in (count + Block - 1) / Block
+            {
+                let first = block * Block
+                write(first, Math.min(first + Block, count))
+            }
+        }
+        else
+        {
+            write(0, count)
         }
 
         .instancesRevision += count

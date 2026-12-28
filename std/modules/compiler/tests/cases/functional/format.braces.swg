@@ -19,37 +19,6 @@
     requireFormat(Source, Expected, "brace-style = allman")
 }
 
-// One statement per line.
-#test
-{
-    const Source = """
-        func foo()
-        {
-            var first = 1;var second = 2
-            first += 1; second += 2
-        }
-
-        """
-
-    const Expected = """
-        func foo()
-        {
-            var first = 1
-            var second = 2
-            first += 1
-            second += 2
-        }
-
-        """
-
-    const Style = """
-        one-statement-per-line = true
-        remove-redundant-semicolons = true
-
-        """
-    requireFormat(Source, Expected, Style)
-}
-
 // Tagged union case stays on one line.
 #test
 {
@@ -162,8 +131,8 @@
     const Source = """
         func foo(flag: bool)
         {
-            if flag { return; }
-            while flag { return; }
+            if flag { discard flag }
+            while flag { discard flag }
         }
 
         """
@@ -172,10 +141,10 @@
         func foo(flag: bool)
         {
             if flag {
-                return;
+                discard flag
             }
             while flag {
-                return;
+                discard flag
             }
         }
 
@@ -446,7 +415,7 @@
             x, y: s32,
             z: s32 }
         var inlineTuple: { x: s32, y: s32 }
-        func inline() { first(); second() }
+        func inline() { first() }
         func block()
         { first() }
 
@@ -472,7 +441,7 @@
             z: s32
         }
         var inlineTuple: { x: s32, y: s32 }
-        func inline() { first(); second() }
+        func inline() { first() }
         func block()
         {
             first()
@@ -487,8 +456,6 @@
         allow-short-functions-on-single-line = source
         one-enum-value-per-line = true
         one-struct-field-per-line = true
-        one-statement-per-line = true
-        remove-redundant-semicolons = true
 
         """
     requireFormat(Source, Expected, Style)
@@ -1131,38 +1098,23 @@
     requireUnchanged(Source, "allow-short-functions-on-single-line = inline")
 }
 
-// Remove redundant semicolons.
+// Formatting keeps the separators in a C-style loop.
 #test
 {
     const Source = """
-        interface IFoo
-        {
-            mtd one(),
-            mtd two()->bool fail,
-        }
         func foo()
         {
-            a = 1;
-            b = 2; c = 3;
+            for var i = 0;
+                i < 3;
+                i += 1
+            {
+                discard i
+            }
         }
 
         """
 
-    const Expected = """
-        interface IFoo
-        {
-            mtd one(),
-            mtd two()->bool fail,
-        }
-        func foo()
-        {
-            a = 1
-            b = 2; c = 3
-        }
-
-        """
-
-    requireFormat(Source, Expected, "remove-redundant-semicolons = true")
+    requireUnchanged(Source, "brace-style = allman")
 }
 
 // Remove condition parentheses.
@@ -1349,7 +1301,7 @@
         func qux()
         {
             call(one,
-        two);
+        two)
         }
 
         """
@@ -1366,7 +1318,6 @@
     const Style = """
         indent-style = spaces
         indent-width = 4
-        remove-redundant-semicolons = true
         bin-pack-arguments = one-per-line
         argument-list-layout = hanging-align
 

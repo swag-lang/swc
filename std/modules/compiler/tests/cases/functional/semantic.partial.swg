@@ -98,7 +98,8 @@ const Allocation =
             union U { whole: u64, low: u32, pointer: [*] const u8 = Text.buffer }
             struct Item { count: u64 }
             const Whole: U = {}
-            func make()->Item { var local = 1; return Item{cast(u64, ref local)} }
+            func make()->Item { var local = 1
+                return Item{cast(u64, ref local)} }
             const A = Whole.whole
             const B = cast(u64, Text.buffer) + 1
             const C = #run make()
@@ -108,12 +109,12 @@ const Allocation =
             """
 
     var expected: String
-    for place in ["6:11", "7:11", "8:16", "9:9"]
+    for place in ["7:11", "8:11", "9:16", "10:9"]
     {
         expected.appendFormat("% sema_err_expr_not_const: expression needs a compile-time value, but its result is a number made from an address, which is only known when the program runs\n", place)
     }
 
-    expected.append("10:17 sema_err_expr_not_const: a value of type 'u32' that is known at compile time cannot hold only a part of an address; [help] replace the whole address, or use a local variable\n")
+    expected.append("11:17 sema_err_expr_not_const: a value of type 'u32' that is known at compile time cannot hold only a part of an address; [help] replace the whole address, or use a local variable\n")
     expectMessages(wrong, expected.toString())
 }
 
@@ -126,7 +127,8 @@ const Allocation =
             const Alone = cast(u64, Text.buffer)
             union U { whole: u64, low: u32, pointer: [*] const u8 = Text.buffer }
             struct Item { isSet: bool, low: u16, text: string }
-            func readLow()->u32 { var both: U; return both.low }
+            func readLow()->u32 { var both: U
+                return both.low }
 
             """
 
@@ -137,7 +139,8 @@ const Allocation =
         const B = Alone == 0
         const C = cast(u64, Text.buffer + 2) - Alone
         const D = Item{Alone != 0, 3, "abc"}
-        const E = #run { var pair: [2] u8; return cast(u64, ref pair[1]) - cast(u64, ref pair[0]); }
+        const E = #run { var pair: [2] u8
+            return cast(u64, ref pair[1]) - cast(u64, ref pair[0]) }
         #main { Swag.print(A < 16, B, C, D.isSet, D.low, D.text, E) }
         """)
     expectOutput(source.toString(), "truefalse2true3abc1")
@@ -154,7 +157,7 @@ const Allocation =
         """)
 
     var expected: String
-    for place in ["6:11", "7:11", "8:16", "9:11", "10:11", "11:11"]
+    for place in ["7:11", "8:11", "9:16", "10:11", "11:11", "12:11"]
     {
         expected.appendFormat("% sema_err_expr_not_const: expression needs a compile-time value, but its result is a number made from an address, which is only known when the program runs\n", place)
     }
@@ -172,7 +175,7 @@ const Allocation =
             func build()->[20480] u64
             {
                 var table: [20480] u64
-                for i in 20480 { table[i] = cast(u64, i) << 16; }
+                for i in 20480 { table[i] = cast(u64, i) << 16 }
                 return table
             }
             const Table = #run build()
@@ -189,7 +192,8 @@ const Allocation =
                 return deref cast(*const u64, ref place)
             }
             const A = #run read()
-            const B = #run { var both = [read(), 5]; return both; }
+            const B = #run { var both = [read(), 5]
+                return both }
             #main { }
             """
 
@@ -265,8 +269,8 @@ const Allocation =
 
 #test
 {
-    expectMessages("#main { let v = [[10], [20, 30]]; Swag.print(v[2, 0]) }", "1:48 sema_err_index_out_of_range: index 2 is out of range for a sequence of size 2")
-    expectMessages("#main { let v = [[10], [20, 30]]; var i = 1; i += 0; Swag.print(v[i][0]) }", "1:67 sema_err_expr_not_const: expression needs a compile-time value")
+    expectMessages("#main { let v = [[10], [20, 30]]\n    Swag.print(v[2, 0]) }", "2:18 sema_err_index_out_of_range: index 2 is out of range for a sequence of size 2")
+    expectMessages("#main { let v = [[10], [20, 30]]\n    var i = 1\n    i += 0\n    Swag.print(v[i][0]) }", "4:18 sema_err_expr_not_const: expression needs a compile-time value")
 }
 
 // What a `#run` with a value writes in the variables is there for the next one, and when the program starts.
@@ -276,8 +280,10 @@ const Allocation =
         """
             var count: s32
             var text = ""
-            func next()->s32 { count += 1; return count }
-            func write()->s32 { text = "abc"; return count }
+            func next()->s32 { count += 1
+                return count }
+            func write()->s32 { text = "abc"
+                return count }
             func twice!{T}()->s32 => #run next()
             const A = #run next()
             const B = #run next() + A * 10

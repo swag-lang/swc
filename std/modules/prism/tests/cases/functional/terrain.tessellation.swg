@@ -399,3 +399,78 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
     terrain.clear()
     Swag.require(renderer.meshStreamingStats().residentBytes == eager and world.instanceCount() == 0)
 }
+
+// Two tiles with the same lattice share one GPU index allocation. A retired
+// patch keeps its reference until the frame that borrowed it completes.
+#test
+{
+    var files = documentFiles()
+    var scene: Scene
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    renderer.settings = cpuRenderSettings()
+    expect renderer.upload(ref scene)
+    let eager = renderer.meshResidentBytes()
+    var world: RenderWorld
+    world.extract(ref scene)
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, {}, 4, 0,
+                        {regionRadius: 1, maxTiles: 9, tessellation: {radius: 8, maxPatches: 2}})
+    for x in 2_s32
+    {
+        let name = Format.toString("terrain-topology-%.terrain", x)
+        files.names.add(name)
+        let path = Path.combine(files.directory, name)
+        expect scene.writeTerrain(path, {x, 0}, 0, func||(_, _) fail => TerrainSample{}, {cellSize: 4, quads: 4})
+        var region = expect TerrainRegion.open(path, 4)
+        expect terrain.mount(ref region)
+    }
+
+    let target = expect gpu.createTarget({width: 8, height: 8})
+    defer gpu.destroyTarget(target)
+    let camera = OrbitCamera{target: {4, 0, 2}, distance: 4, pitch: Angle.fromDegrees(75), sceneRadius: 8}
+    Threading.waitUntil("both cooked terrain tiles are ready", func|renderer = ref renderer, terrain = ref terrain,
+                        world = ref world, camera = ref camera, target|()->bool
+    {
+        discard expect terrain.update({0, 0}, 0.1)
+        expect renderer.render(world, deref camera, target, {})
+        return terrain.hasCoverage({0, 0}) and terrain.hasCoverage({1, 0})
+    })
+
+    const Triangles = 544_u64
+    const IndexBytes = Triangles * 3 * #sizeof(u32)
+    const BufferBytes = 309_u64 * (2 * #sizeof(Vertex) + #sizeof(Vector4))
+    let baseBytes = renderer.meshResidentBytes()
+    renderer.setMeshMemoryBudget(baseBytes + 2 * BufferBytes + IndexBytes)
+    for 12
+    {
+        discard expect terrain.updateView(camera, 8, 0.075)
+    }
+
+    let stats = terrain.streamingStats()
+    Swag.require(stats.refinedPatches == 2 and stats.refinedTriangles == 2 * Triangles)
+    Swag.require(stats.refinedBytes == 2 * BufferBytes + IndexBytes)
+    Swag.require(stats.refinementTopologyBuilds == 1 and stats.refinementTopologyBytes == IndexBytes)
+    let first = terrain.refinement.patches[0].request
+    let second = terrain.refinement.patches[1].request
+    let indices = renderer.primitives[first.primitive].indices
+    Swag.require(indices == renderer.primitives[second.primitive].indices)
+    Swag.require(renderer.primitives[first.primitive].vertices != renderer.primitives[second.primitive].vertices)
+
+    device.holdQueues = true
+    let commands = CommandList{}
+    let lists: [1] *const CommandList = [ref commands]
+    let draw = expect gpu.submit({queue: .Compute, lists: lists})
+    renderer.frames.track(draw)
+    terrain.refinement.remove(ref terrain.cells, first.tile)
+    terrain.refinement.begin(ref terrain.cells, 0.12)
+    Swag.require(renderer.meshResidentBytes() == baseBytes + 2 * BufferBytes + IndexBytes)
+    Swag.require(renderer.primitives[second.primitive].indices == indices and not gpu.isComplete(draw))
+
+    expect gpu.wait(draw)
+    terrain.refinement.begin(ref terrain.cells, 0.12)
+    Swag.require(renderer.meshResidentBytes() == baseBytes + BufferBytes + IndexBytes)
+    Swag.require(renderer.primitives[second.primitive].indices == indices)
+    terrain.clear()
+    Swag.require(renderer.meshResidentBytes() == eager and world.instanceCount() == 0)
+}

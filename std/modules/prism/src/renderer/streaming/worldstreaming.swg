@@ -1199,19 +1199,21 @@ impl WorldStreaming
         cell.fading    = coverage != 0
         cell.fadeProxy = proxy
         let world = unwrap .world
+        var traceChanged = false
         for instance in cell.instances where world.contains(instance)
         {
             let slot = instance.slot
             if world.cellFades[slot] != coverage
             {
-                if RenderWorld.tracesCell(world.cellFades[slot]) != RenderWorld.tracesCell(coverage)
-                {
-                    world.notePlacementChange()
-                }
-
+                traceChanged = traceChanged or RenderWorld.tracesCell(world.cellFades[slot]) != RenderWorld.tracesCell(coverage)
                 world.cellFades[slot] = coverage
                 world.logChange(slot)
             }
+        }
+
+        if traceChanged
+        {
+            world.notePlacementChange()
         }
     }
 

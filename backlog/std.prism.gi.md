@@ -2221,14 +2221,16 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.037 — Filter texture and sky footprints consistently across ray paths
 
 - Tags: #investigate #gpu #rendering #image #3d
-- Next: Trace a colored mip ramp on a grazing floor with UV0 and UV2 and transforms (1,1) and
-  (16,1/16). Record footprint, resident base and sampled level for probe, gather, glossy and
-  mirror hits. Compare area-only sampling with a directional footprint and preserve visibility
-  and degenerate-coordinate controls. Compare sky LOD by ray solid angle for 16 to 128 rays,
-  with 64 and 1,024 texel cube faces.
-- Evidence: tracesurface.swg passes footprint area to sampleHitMap in tracescene.swg. mapPlace
-  scales area by the absolute UV determinant. Reciprocal stretches keep that area constant. A
-  zero area selects level zero.
+- Next: Compare a grazing floor with a colored mip ramp in UV0 and UV2 across probe, gather,
+  glossy and mirror hits. Record the resident base, selected level and shader time. Compare
+  visibility-aware sky sampling on a rendered opening and record convergence and trace time.
+- Evidence: Traced surface maps carry the projected ray footprint through their UV chart and
+  affine mapping. The longest axis in resident texels selects the mip. Point and visibility
+  samples use the first resident mip. Baked irradiance and triplanar projections use area for
+  their mip estimates. The [sky footprint experiment](../bench/render-benchmark/reports/sky-footprint.md)
+  compares 16 to 128 rays on 64- and 1,024-texel faces. With 128 rays, an angular mip and
+  center-ray visibility retain 4.59% of the sun through a centered opening and leak 3.96% into
+  one that hides the sun. The traced path keeps its base sky lookup.
 - Done when: Against supersampled references, bound shimmer and mean radiance error for the
   floor and a small sun seen through an opening. No sky leak through the wall or loss of mirror
   detail. Compare nine-coefficient diffuse sky irradiance outside probe coverage with the

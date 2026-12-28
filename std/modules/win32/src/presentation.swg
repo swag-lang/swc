@@ -166,6 +166,7 @@ struct IPresentationSurfaceVtbl
         SetBuffer:     func(*IPresentationSurface, *IPresentationBuffer)->HRESULT
         SetColorSpace: func(*IPresentationSurface, u32)->HRESULT
         SetAlphaMode:  func(*IPresentationSurface, u32)->HRESULT
+        SetSourceRect: func(*IPresentationSurface, *const RECT)->HRESULT
     }
 }
 
@@ -203,5 +204,5 @@ alias DCompositionCreateSurfaceHandleFn = func(u32, maybe *const SECURITY_ATTRIB
 #assert(#offsetof(ID3D11FenceVtbl.CreateSharedHandle) == 7 * #sizeof(*void))
 #assert(#offsetof(IPresentationFactoryVtbl.CreatePresentationManager) == 5 * #sizeof(*void))
 #assert(#offsetof(IPresentationManagerVtbl.GetLostEvent) == 12 * #sizeof(*void))
-#assert(#offsetof(IPresentationSurfaceVtbl.SetAlphaMode) == 6 * #sizeof(*void))
+#assert(#offsetof(IPresentationSurfaceVtbl.SetSourceRect) == 7 * #sizeof(*void))
 #assert(#offsetof(IPresentationBufferVtbl.GetAvailableEvent) == 3 * #sizeof(*void))

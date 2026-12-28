@@ -500,16 +500,13 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.004 — Find the intermittent crash of the parallel culling stress test
 
 - Tags: #bug #crash #flaky #investigate #concurrency #3d
-- Evidence: one Linux Release run of the Prism workspace tests ended with a segmentation fault
-  (exit code 139) at `tests/cases/stress/culling.swg:43`, while a Vulkan capture loaded every
-  core; nine full runs and 24 runs of that file alone, three and four at once, passed.
-- Evidence (19/12): after `2f9a9f5c02`, 100 consecutive Release invocations of the focused
-  culling stress selection passed (two tests per run); the full Prism `stress` tag pass also
-  passed 34 tests. Twenty further focused Release runs pinned to one CPU passed; the earlier
-  100 repetitions used the default runtime pool, without additional CPU load.
-- Next: run the test in a loop under full CPU load, with the parallel culling of `ViewCulling`
-  and `ShadowMaps.cull` built with bounds checks, until it fails, then read the faulting batch.
-- Done when: the cause is fixed and the stress test passes a hundred times in a row under load.
+- Evidence: one Linux Release run segfaulted in `tests/cases/stress/culling.swg` while a Vulkan
+  capture loaded every core. Saturating all CPU cores separately did not reproduce it in either
+  Release or Release with runtime safety guards.
+- Next: repeat concurrently with a native Vulkan frame capture and keep the first failing
+  worker stack, with the view, slot range, and batch it was culling.
+- Done when: the cause is fixed and the stress test passes a hundred times in a row alongside
+  the capture workload.
 
 ### std.prism.geometry.006 — Traverse the cluster hierarchies on the GPU in proportion to what is visible
 

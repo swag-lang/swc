@@ -187,7 +187,9 @@ internal func loadGlbRanges(size: u64, directory: maybe string, options: ImportO
         .loadedBytes   = json.count
     }
 
-    return try importDocument(ref parser, jsonSlice)
+    var scene = try importDocument(ref parser, jsonSlice)
+    scene.limitDeferredImages(options)
+    return #move scene
 }
 
 private func importDocument(parser: *Parser, json: [..] const u8)->Scene fail

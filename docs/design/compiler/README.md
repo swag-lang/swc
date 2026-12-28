@@ -1029,6 +1029,7 @@ This module is designed against the cause of the defects that came back, and doe
 | The type of a literal beside a typed operand does not depend on its value, and the arms of `?:` join as the operands of an operator. | `[0.5_f32, 0.35]` was `f64` beside `[0.5_f32, 0.25]` in `f32`. |
 | A name resolves where it is written. Inlining is a pass of the IR, and never clones a tree. | Expanded bodies saw the names of their caller, and arguments were analyzed twice. |
 | Arguments run once, from left to right, before the body. | An inlined body ran before some of its arguments. |
+| The left operand of an operator is read before the code of the right one runs, and a target that `+=` writes after it. | `x + f()` read `x` after `f` changed it, and `-x + f()` before. |
 | Each lowered value states whether it is owned or borrowed. A copy runs its hook, a move does not, and an owned value that nothing takes is dropped at the end of its statement, on every path. | Each kind of expression decided for itself: leaks and second drops in conditionals, `catch`, record literals and narrow results. |
 | A hook or a type that is not supported yet is refused with an error, never ignored. | Narrow results skipped `opPostCopy` in silence. |
 | An address written as an integer is plain data, and only the address of a constant is a relocation. | The default value of a struct field stopped the compiler. |

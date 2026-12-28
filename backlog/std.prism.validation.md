@@ -390,7 +390,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   missing coverage, and live, reserved and retiring bytes. Flag holes and sustained memory
   growth. Test a provisional 10% limit on settled CPU p95 growth at fixed window across
   pack sizes. Report whole-frame headroom against 16.67 ms at 1080p separately.
-- Related: std.prism.geometry.085, std.prism.streaming.157, std.prism.geometry.095, std.prism.materials.023
+- Related: std.prism.geometry.085, std.prism.streaming.157, std.prism.materials.023
 
 ### std.prism.validation.020 — Benchmark identical terrain cuts on physical GPUs
 
@@ -477,3 +477,64 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   values and isolate radiance discontinuities from changes in sample coverage.
 - Related: std.prism.materials.008, std.prism.materials.019, std.prism.materials.029,
   std.prism.materials.036
+
+### std.prism.validation.025 — Separate steady sky, animated environment and fog costs
+
+- Tags: #optim #test #validate #gpu #rendering #3d
+- Next: Extend [prismbench](../bench/render-benchmark/README.md) with Sponza atrium and a
+  scripted valley, forest and lake flyover. Compare fixed noon, real time, a day in 60 seconds
+  and a 07:00 to 17:00 jump. Toggle fog independently. Fix seed, exposure, wind, camera and
+  internal resolution.
+- Evidence: The [background
+  control](../bench/render-benchmark/reports/intel-arc-shader-experiments.md#procedural-sky-in-the-background)
+  holds lighting fixed. The [pixel
+  report](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#solar-sky-fog-and-local-exposure)
+  cannot isolate animated bakes or attribute the full frame delta to fog.
+- Done when: Publish cold start separately from warmed A/B/B/A runs with at least 300 measured
+  frames per leg on integrated and discrete GPUs. Cover 720p, 1080p and 4K High and UltraHigh
+  with one and two views. Record revision, driver, CPU jobs, GPU passes, frame median and p95,
+  submissions, allocations, resident bytes, selected shapes and active cells.
+- Related: std.prism.atmosphere.002, std.prism.postprocess.015, std.prism.postprocess.018
+
+### std.prism.validation.026 — Compare atmospheric radiance and distance contrast to physical references
+
+- Tags: #test #validate #gpu #rendering #3d
+- Next: Extend solarsky.swg integration tests with visible sky and neutral ridges at 100 m, 1,
+  10 and 50 km. Sweep elevation 2°, 15° and 70° at sea and mountain altitudes. Vary one aerosol
+  or time parameter per capture. Match units, solar spectrum, ground albedo and density profiles
+  to [Bruneton](https://github.com/ebruneton/precomputed_atmospheric_scattering) or the Hillaire
+  path tracer.
+- Evidence: The [CPU sky pair](../std/modules/prism/tests/cases/golden/cpusky.swg) changes both
+  hour and profile and primarily shows illuminated geometry.
+- Done when: Store reference inputs and tolerances for linear luminance, chromaticity, direct
+  and diffuse irradiance, RGB transmission and contrast. Test horizon continuity, below-horizon
+  views and nonfinite values. Evaluate FLIP separately after identical display mapping.
+- Related: std.prism.atmosphere.003, std.prism.atmosphere.004, std.prism.atmosphere.005
+
+### std.prism.validation.027 — Check fog path length and temporal response independently
+
+- Tags: #test #validate #gpu #rendering #3d
+- Next: Extend
+  [volumetricfog.swg](../std/modules/prism/tests/cases/integration/volumetricfog.swg) with
+  uniform and exponential absorption against double-precision optical depth. Sample center and
+  corner rays before, inside and beyond the first and last slices. Separate custom scattering,
+  shadows and moving volume tests.
+- Done when: Assert finite transmission in [0,1] and absolute error ≤ 0.01 for homogeneous
+  absorption. Cover both projections, sky, opaque, blended and glass paths. At 30, 60 and 120 Hz
+  compare changed footprints to history-free frames and report decay, edge error and static
+  variance separately.
+- Related: std.prism.postprocess.007, std.prism.postprocess.009, std.prism.postprocess.013,
+  std.prism.postprocess.014
+
+### std.prism.validation.028 — Measure cloud detail, temporal reconstruction and shadow alignment
+
+- Tags: #test #validate #gpu #rendering #3d
+- Next: Replay seeded 0%, 50% and 100% coverage with wind, backlighting, a camera cut, a flight
+  through the shell and a rapid pan behind foliage. Compare quarter and half resolution per axis
+  to full-resolution dense stepping. Include a moving shadow across forest, lake and fog.
+- Done when: Record primary and light steps, empty skips, noise reads, GPU p95, history bytes
+  and rejection rate at 1080p and 4K. Bound linear radiance and transmission error,
+  motion-compensated flicker, edge leakage and receiver shadow displacement against stored
+  references. Verify clear weather bypass and rebasing.
+- Related: std.prism.atmosphere.008, std.prism.atmosphere.009, std.prism.atmosphere.010,
+  std.prism.atmosphere.011

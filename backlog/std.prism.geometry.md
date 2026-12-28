@@ -491,7 +491,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   bytes during overlap. Test light-facing selection for shadows under a low sun.
 - Done when: the horizon of a streamed world shows its distant cells with no visible hole or
   popping as the camera crosses cell boundaries, within a fixed memory and draw budget.
-- Related: std.prism.geometry.001, std.prism.streaming.001, std.prism.geometry.095, std.prism.validation.019
+- Related: std.prism.geometry.001, std.prism.streaming.001, std.prism.validation.019
 
 ### std.prism.geometry.004 — Find the intermittent crash of the parallel culling stress test
 
@@ -1105,32 +1105,17 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   not prepare a classic draw for each visible placement of its resident fixed level.
 - Related: std.prism.geometry.007, std.prism.streaming.001, std.prism.validation.019
 
-### std.prism.geometry.092 — Enforce species spacing across scatter cell boundaries
+### std.prism.geometry.092 — Measure opt-in spacing in a large forest cook
 
-- Tags: #feature #test #3d #streaming
-- Next: replay the canopy from [cookForest](../bench/render-benchmark/jungle/forest.swg) at
-  side 128 and density 1 in native precision. Count unordered XZ pairs under one metre across
-  real 24 m boundaries and several shifted grids. Repeat with other seeds and a flat receiver.
-  Then test opt-in exclusion radii by species and scale. Generate candidates in a halo as wide
-  as the maximum interaction distance, resolve conflicts by stable world priority in spatial
-  bins and emit centres only from their owning cell. Include corners and negative coordinates.
-- Evidence: a double-precision Python model found 1,340 of 3,014 close pairs across actual
-  boundaries versus 328 across a grid shifted 12 m on both axes. This measures proximity only.
-- Done when: no prohibited pair survives within or across cells, independent cooks agree with
-  a combined region in any load order, and reports separate density loss from budget clipping.
-  Keep overlap available for compatible layers.
-- Related: std.prism.geometry.093
-
-### std.prism.geometry.093 — Place vegetation from continuous habitat masks
-
-- Tags: #feature #3d
-- Next: sample a continuous moisture or exposure field at stable candidate positions. Combine
-  it with canopy cover, species preferences and the existing per-face mask. Build a small
-  fixture with a clearing, a damp fern patch and a dry slope crossing cell boundaries.
-- Done when: the clearing remains empty, measured species densities follow the authored
-  gradients on both sides of each seam, and a local paint edit leaves distant placements
-  unchanged outside the interaction radius with a nonbinding budget.
-- Related: std.prism.geometry.092
+- Tags: #test #3d #streaming
+- Next: compare [Scatter.cookCell](../std/modules/prism/src/renderer/scatter/cellscatter.swg) with the
+  unspaced canopy from [cookForest](../bench/render-benchmark/jungle/forest.swg) at side 128 and
+  density 1. Hold the receiver and palette fixed while varying the seed and species radii.
+- Evidence: the native unspaced cook after the triangle-order fix produced 447,078 crowns and
+  18,204 pairs under one metre. 1,129 crossed actual cell boundaries. Offset grids crossed
+  between 1,096 and 1,168 pairs, so seam crossings no longer dominate close pairs.
+- Done when: the large cook reports spacing loss separately from budget clipping, and an
+  independent spatial pass finds no pair below its species and scale-dependent clearance.
 
 ### std.prism.geometry.094 — Render dense grass from resident patches
 
@@ -1145,18 +1130,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   across patch edges, wind animation and origin shifts. Compare frame times and silhouettes
   with the individual baseline on a smaller identical window.
 - Related: std.prism.streaming.158, std.prism.materials.009, std.prism.validation.019
-
-### std.prism.geometry.095 — Bound forest horizon selection by the active region
-
-- Tags: #optim #3d #streaming
-- Next: count visited nodes, ranked tiles and direction selections in the [forest driver](../bench/render-benchmark/jungle/horizonforest.swg).
-  It scans the tile array for both current and forecast views. Compare direct grid ranges
-  or quadtree descent plus an active set. Cache the displayed capture index per placement
-  and compare it with the new index when the tile crosses the 12-degree refresh threshold.
-- Done when: increasing distant extent at fixed local coverage leaves near-tile visits bounded
-  by the search region and active set. Match the exhaustive selection, tie order, fallback
-  coverage and refresh decisions on turns and teleports. Report planning p95 and cache bytes.
-- Related: std.prism.geometry.003, std.prism.validation.019
 
 ### std.prism.geometry.096 — Prioritize terrain detail in the camera's field of view
 

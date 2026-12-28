@@ -52,3 +52,26 @@ across later frames. `prism.scene.stats` reports the number of authored mesh pla
 Pass a device to sample with its compute shader. [[Prism.Scatter.Profile]] records the dispatch count and
 sampling time when the device reports timestamps. The render-benchmark workspace measures placement,
 world extraction and frame time on the same inputs.
+
+## Space a layer across cell boundaries
+
+Use [[Prism.Scatter.cookCell]] when the same layer must respect clearance across grid cells.
+Give each species an [[Prism.Scatter.Prototype.exclusionRadius]] in world units at scale one.
+Two candidates conflict when their horizontal distance is less than the sum of their scaled radii.
+Cook independent layers when they can overlap, such as a canopy and the ground cover beneath it.
+
+The [[Prism.Scatter.CellReceiver]] supplies terrain for the requested cell and nearby cells.
+It returns local triangles and returns an empty slice outside the authored map. Use the same
+seed and palette for all cells of a layer. An optional [[Prism.Scatter.HabitatMask]] samples
+moisture, canopy or paint at each candidate and returns a survival probability for its species.
+Changing a patch of the mask can affect spacing within the largest pair distance. The cell's
+output cap is applied after masking and spacing.
+
+```swag
+let trees: [1] Prism.Scatter.Prototype = [{mesh: treeMesh, minScale: 0.8, maxScale: 1.4,
+                                         exclusionRadius: 0.55}]
+let cooked = try Prism.Scatter.cookCell(ref scene, coordinate, receiverOfCell, trees,
+                                        {cellSize: 24, layer: {density: 0.12, seed: 771},
+                                         habitat: treeHabitat})
+try streaming.prefetchCell(coordinate, #move cooked.placements)
+```

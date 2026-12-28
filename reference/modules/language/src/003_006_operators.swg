@@ -513,3 +513,40 @@ and its message gives the parentheses that keep the reading of the table:
     let a: maybe string = null
     Swag.require((a orelse (false ? "x" : "y")) == "y")
 }
+
+/**
+# Operand Order
+
+The operands of an operator are read from left to right. The value on the left is read before
+the code on the right runs, so a call on the right that changes a variable does not change what
+the left side already gave. The arguments of a call and the elements of a literal follow the
+same order.
+
+- An operator that writes, such as '+=', computes its right side first, then reads and writes
+  its target.
+- A struct goes to its operator by address, as the receiver of a method. It is not copied, so
+  the operator sees what the right side changed in it.
+- 'and', 'or', 'orelse' and the ternary only run the side that they need, after their first
+  operand.
+*/
+#test
+{
+    var total = 1
+
+    let addTo = func|ref total|(value: s32)->s32
+    {
+        total += value
+        return value
+    }
+
+    // 'total' is read before the call changes it.
+    Swag.require(total + addTo(10) == 11)
+    Swag.require(total == 11)
+
+    // The call runs first, then 'total' is read.
+    Swag.require(addTo(10) + total == 31)
+
+    // The right side runs before the target is read: 21 + 5 + 5.
+    total += addTo(5)
+    Swag.require(total == 31)
+}

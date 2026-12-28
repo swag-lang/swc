@@ -161,7 +161,7 @@ func writeByte()->u8
 }
 
 #[Swag.NoInline]
-func addHidden(value: Value)->u64 => value.first + writeByte()
+func addHidden(value: Value)->u64 => writeByte() + value.first
 
 #[Swag.NoInline]
 func readAfterHidden(value: Value)->u64

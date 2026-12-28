@@ -879,18 +879,6 @@ func compareVectors(body: *Body, operator: TokenKind, left, right: Operand, node
     return vectorAt(maskShape(body, shape).type, result)
 }
 
-// Keeps the left operand of an operator, when it is a vector that the right operand can change.
-//
-// This is a function of its own because operators nest, and its operands would use the stack of each of them.
-#[Swag.NoInline]
-func keepLeftVector(body: *Body, left: *Operand, leftNode, rightNode: NodeId)
-{
-    if left.isValue() and isVector(body.program, left.type) and actsBetween(body, leftNode, rightNode)
-    {
-        deref left = heldVector(body, deref left)
-    }
-}
-
 // Returns a vector that later code cannot change, since what it was read from can.
 func heldVector(body: *Body, value: Operand)->Operand
 {

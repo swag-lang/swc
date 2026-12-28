@@ -240,6 +240,9 @@ def read_views(log, prefix, frames, side, shadows, allow_software, forest=False)
             raise ValueError(f'{prefix.name} did not fade any tiles while the camera moved')
         measured['forest_cut'] = {key: int(value) for key, value in final.items()}
         measured['forest_cut']['fade_frames_while_moving'] = moving_fades
+        measured['forest_cut']['planning_ms'] = distribution([int(row['plan_us']) / 1000 for row in coverage])
+        for metric in ('rank_visits', 'ranked', 'view_selections', 'view_cache_bytes'):
+            measured['forest_cut'][metric] = distribution([int(row[metric]) for row in coverage])
         measured['movement'] = {
             'render_ms': distribution([stamps[i] for i in moving]),
             'world_update_ms': distribution([int(samples[i]['update_us']) / 1000 for i in moving]),

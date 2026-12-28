@@ -593,3 +593,6 @@ More fields are hidden, so that 21 functions of `core` are judged once more. Wit
 `gui`, and takes 3, 11 and 12 away.
 Time of three runs each, in ms, on the same machine: `gui` 17,717, 18,687 and 18,514 before, 18,486, 18,554 and 18,518 after. `strictwatch` with 25 seeds
 accepts no fault, and refuses 4,513 of the right programs for 7,637 accepted, in 1 min 47 s.
+
+**Elements that show the same storage (C41), quiet methods of an interface (C43).** Same sources and unit, before / after: `core` 3,936.3 / 3,935.4, `pixel`
+10,792 / 10,837. One function of `pixel` and two of `audio` owed a clause or another shape. Nothing else in std and the applications is refused.

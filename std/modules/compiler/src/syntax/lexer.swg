@@ -254,7 +254,13 @@ private impl Lexer
 
                     if kind == .Identifier
                     {
-                        if start[0] == '#' or (start[0] == '_' and start[1] == '_')
+                        if length == 3 and start[0] == '#' and start[1] == 'i' and start[2] == 'f'
+                        {
+                            // The parser recovers '#if' as a directive followed by its 'if'.
+                            kind = .CompilerStatic
+                            at   = start + 1
+                        }
+                        else if start[0] == '#' or (start[0] == '_' and start[1] == '_')
                         {
                             kind = .checkName(start, length)
                         }
@@ -461,6 +467,7 @@ private impl Lexer
     {
         var at    = from + 2
         var depth = 1_u32
+        var nested = from
         for
         {
             let bytes = Simd.load(at)
@@ -489,6 +496,11 @@ private impl Lexer
             }
             else if at[0] == '/' and at[1] == '*'
             {
+                if nested == from
+                {
+                    nested = at
+                }
+
                 at    += 2
                 depth += 1
             }
@@ -499,7 +511,14 @@ private impl Lexer
             else if at >= .end
             {
                 .tokenError = false
-                .report(.LexErrUnclosedComment, from, 2)
+                if nested != from
+                {
+                    .report(.LexErrUnclosedNestedComment, nested, 2)
+                }
+                else
+                {
+                    .report(.LexErrUnclosedComment, from, 2)
+                }
                 return .end
             }
             else

@@ -879,16 +879,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: see what the marks of `#relocate` say of the elements of an array field, which seem to be missing.
 - Done when: a case of `tests/sema` sorts such values, and nothing of `tests/sanity` is lost.
 
-### std.compiler.105 — Name the fix for the habits of other languages
-
-- Tags: #feature #robustness #language #compiler #tooling
-- Evidence: `expected ';' to separate statements` obscures forms such as `S<s32>` and `a as s32`.
-  Others cascade or name an unrelated token: `i++`, `orelse return`, `case 1 {`, `var a, b = 1, 2`,
-  `elif`, `#if`, `func f(const x: s32)`, and `/*` inside a comment, such as in `path/*.swg`, which
-  only reports an unclosed comment.
-- Next: report the foreign spelling, recover at its logical end, and offer an edit when the repair is unique.
-- Done when: each form has one report in `tests/errors/parser` that shows what to write.
-
 ### std.compiler.108 — Format long lines in linear time
 
 - Tags: #optim #compiler #tooling

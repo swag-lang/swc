@@ -341,6 +341,15 @@ private impl SyntaxParser
         case .ParserErrScopeSpelling:
             .diagnostics.edit(length, ".")
 
+        case .ParserErrElifSpelling:
+            .diagnostics.edit(length, "else if")
+
+        case .ParserErrHashIfSpelling:
+            .diagnostics.edit(length, "#static if")
+
+        case .ParserErrCaseBrace:
+            .diagnostics.edit(length, ": scope")
+
         case .ParserErrSliceSpelling where .kind == .SymRightBracket:
             .diagnostics.edit(length, " until ")
 
@@ -1021,6 +1030,13 @@ private impl SyntaxParser
 
         // The conditional forms read their right side recursively, so they bind to the right.
         let left = .parseLogicalAfter(.parseComparisonAfter(.parseBinaryAfter(first, start, 0), start, 0), 0)
+        if .kind == .KwdAs and not .startsLine() and .next().isType()
+        {
+            let token = .consume()
+            .error(.ParserErrInfixCastSpelling, token)
+            return .add(.CastExpr, token, .parseWrittenType(), left, NodeFlag.CastExplicit)
+        }
+
         if .kind == .KwdOrElse
         {
             let token = .consume()
@@ -1042,6 +1058,18 @@ private impl SyntaxParser
     // Reads what follows `orelse`, where an operator that binds looser than a reader expects is refused.
     mtd parseFallback(token: TokenId)->NodeId
     {
+        if .kind == .KwdReturn
+        {
+            let keyword = .consume()
+            .error(.ParserErrOrElseReturn, keyword)
+            if not .startsLine() and not .atEnd() and not .atOuterClosing() and .kind != .SymSemiColon
+            {
+                discard .parseExpression()
+            }
+
+            return 0
+        }
+
         let start    = .index
         let fallback = .parseExpression()
         let kind = .tree.kindOf(fallback)
@@ -1195,6 +1223,15 @@ private impl SyntaxParser
                 .checkLineStartOperator()
             }
 
+            if (.kind == .SymPlus or .kind == .SymMinus) and not .blankBefore() and .touchesAfter(.index, .kind) and .endsUpdate()
+            {
+                let add   = .kind == .SymPlus
+                let token = .consume()
+                discard .consume()
+                .errorAt(.ParserErrPostfixUpdate, token, .items[token].start, 2, {value: add ? "+= 1" : "-= 1"})
+                break
+            }
+
             let token = .consume()
             .checkNotOperand(left, start, token)
             let modifiers  = .parseModifiers()
@@ -1226,6 +1263,17 @@ private impl SyntaxParser
         }
 
         return left
+    }
+
+    // Distinguishes a postfix update from a binary operator followed by a sign.
+    mtd const endsUpdate()->bool
+    {
+        let after = .items[.index + 2]
+        return (after.flags & .EolBefore) != .Zero or
+               after.kind == .EndOfFile or after.kind == .SymSemiColon or
+               after.kind == .SymRightCurly or after.kind == .SymRightParen or
+               after.kind == .SymRightBracket or after.kind == .SymComma or
+               (after.kind == .SymLeftCurly and .sameDepth(ref .headerDepth))
     }
 
     mtd const isComparisonNode(node: NodeId)->bool
@@ -1439,6 +1487,20 @@ private impl SyntaxParser
                     }
 
                     node = .parseCall(node)
+
+                case .SymLess:
+                    if .blankBefore()
+                    {
+                        break to chain
+                    }
+
+                    let close = .flatAngleListEnd()
+                    if close == NoToken or not .touchesAfter(close, .SymLeftParen)
+                    {
+                        break to chain
+                    }
+
+                    node = .parseForeignGeneric(node, close)
 
                 case .SymLeftCurly:
                     if .blankBefore() or .sameDepth(ref .headerDepth)
@@ -2113,10 +2175,84 @@ private impl SyntaxParser
     }
 
     // Reads `name` or `name!{arguments}`.
-    mtd parseGenericName()->NodeId
+    mtd parseGenericName(allowAngles = false)->NodeId
     {
         let name = .parseName()
-        return name != 0 and .atGenericList() ? .parseGenericSuffix(name) : name
+        if name != 0
+        {
+            if .atGenericList()
+            {
+                return .parseGenericSuffix(name)
+            }
+
+            if allowAngles and .kind == .SymLess and not .startsLine()
+            {
+                let close = .flatAngleListEnd()
+                if close != NoToken
+                {
+                    return .parseForeignGeneric(name, close)
+                }
+            }
+        }
+
+        return name
+    }
+
+    // Only simple type names are unambiguous in angle brackets. Leave other '<' tokens to the
+    // normal grammar, which also handles comparisons.
+    mtd const flatAngleListEnd()->TokenId
+    {
+        var next = .index + 1
+        while next < .last
+        {
+            let item = .items[next]
+            if (item.flags & .EolBefore) != .Zero or (item.kind != .Identifier and not item.kind.isType())
+            {
+                break
+            }
+
+            next += 1
+            if .kindAt(next) == .SymGreater
+            {
+                return next
+            }
+
+            if .kindAt(next) != .SymComma
+            {
+                break
+            }
+
+            next += 1
+        }
+
+        return NoToken
+    }
+
+    mtd parseForeignGeneric(what: NodeId, close: TokenId)->NodeId
+    {
+        let open = .consume()
+        .error(.ParserErrAngleGeneric, open)
+        if not .silenced
+        {
+            let start = .items[open].start
+            let end   = .items[close].start
+            let replacement = Format.toString("!{%}", .source.slice(start + 1, end - start - 1))
+            .diagnostics.edit(end - start + 1, replacement)
+        }
+
+        let mark = .scratch.count
+        while .index < close
+        {
+            .pushNode(.parseWrittenType())
+            if not .accept(.SymComma)
+            {
+                break
+            }
+        }
+
+        discard .consume()
+        .markCallee(what)
+        return .add(.GenericArgListExpr, open, what, .takeList(mark))
     }
 
     mtd const atGenericList()->bool => .kind == .SymBang and not .spaced() and .nextIs(.SymLeftCurly)
@@ -2138,13 +2274,13 @@ private impl SyntaxParser
     {
         let outer = .startChain()
         defer .endChain(outer)
-        var left = .parseGenericName()
+        var left = .parseGenericName(true)
         while left != 0 and not .startsLine() and
               (.kind == .SymDot or (.kind == .SymColon and .touchesAfter(.index, .SymColon)))
         {
             .addLink()
             let token = .kind == .SymDot ? .consume() : .takeForeignScope()
-            let right = .parseGenericName()
+            let right = .parseGenericName(true)
             if right == 0
             {
                 return 0
@@ -3426,6 +3562,11 @@ private impl SyntaxParser
 
     mtd parseFunctionParam()->NodeId
     {
+        if .kind == .KwdConst and not .nextIs(.KwdMe)
+        {
+            .error(.ParserErrConstParameter, .consume())
+        }
+
         switch .kind
         {
         case .SymAttrStart:
@@ -4165,6 +4306,17 @@ private impl SyntaxParser
 
             // Leave the comma to the enclosing list when it does not continue this declaration.
             let next = .next()
+            if not isParam and .list.kind != .Aggregate and value != 0 and next.isLiteral()
+            {
+                .error(.ParserErrMultipleInitializers, .index)
+                while .accept(.SymComma)
+                {
+                    discard .parseExpression()
+                }
+
+                break
+            }
+
             if (isParam and (next == .SymAttrStart or next == .SymRightParen)) or
                (.list.kind == .Aggregate and next != .Identifier and not next.isCompilerUniq())
             {
@@ -4682,12 +4834,30 @@ private impl SyntaxParser
 
     mtd parseElse()->NodeId
     {
+        if .kind == .Identifier and .textOf(.index) == "elif" and .afterElif()
+        {
+            .error(.ParserErrElifSpelling, .index)
+            return .parseIf()
+        }
+
         if not .accept(.KwdElse)
         {
             return 0
         }
 
         return .kind == .KwdIf ? .parseIf() : .parseControlBlock()
+    }
+
+    // A space before a condition distinguishes 'elif test' from a call to a function named 'elif'.
+    mtd const afterElif()->bool
+    {
+        let next = .items[.index + 1]
+        if (next.flags & (.BlankBefore | .EolBefore)) != .BlankBefore
+        {
+            return false
+        }
+
+        return next.kind == .Identifier or next.kind == .KwdNot or next.kind == .SymLeftParen or next.kind.isLiteral()
     }
 
     mtd parseIf()->NodeId
@@ -5023,7 +5193,17 @@ private impl SyntaxParser
             constraint = .parseExpression()
         }
 
-        discard .expectToken(.SymColon, .ParserErrExpectedTokenBefore)
+        if .kind == .SymLeftCurly
+        {
+            let previous = .index - 1
+            let end = .items[previous].start + .tokens.lengthOf(previous)
+            .errorAt(.ParserErrCaseBrace, .index, end, 0, {})
+        }
+        else
+        {
+            discard .expectToken(.SymColon, .ParserErrExpectedTokenBefore)
+        }
+
         .lastStatement = 0
         while .kind != .KwdCase and .kind != .KwdDefault and .kind != .SymRightCurly and not .atEnd()
         {
@@ -5247,6 +5427,11 @@ private impl SyntaxParser
     mtd parseStatic(kind: ListKind)->NodeId
     {
         let token = .consume()
+        if .kind == .KwdIf and .tokens.lengthOf(token) == 1
+        {
+            .errorAt(.ParserErrHashIfSpelling, token, .items[token].start, 3, {})
+        }
+
         if .accept(.KwdIf)
         {
             return .parseStaticIf(kind, token)
@@ -5547,7 +5732,7 @@ private func isOperator(kind: TokenKind)->bool
     case .SymAsterisk, .SymSlash, .SymPercent, .SymPlus, .SymMinus, .SymGreaterGreater,
          .SymLowerLower, .SymAmpersand, .SymCircumflex, .SymPipe, .SymEqualEqual, .SymBangEqual,
          .SymLess, .SymLessEqual, .SymGreater, .SymGreaterEqual, .SymLessEqualGreater, .KwdIs,
-         .KwdAnd, .KwdOr, .SymAmpersandAmpersand, .SymPipePipe, .KwdOrElse, .SymQuestion:
+         .KwdAnd, .KwdOr, .SymAmpersandAmpersand, .SymPipePipe, .KwdOrElse, .SymQuestion, .KwdAs:
         return true
 
     default: return false

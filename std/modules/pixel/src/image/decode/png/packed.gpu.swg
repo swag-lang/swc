@@ -5,7 +5,7 @@ using Core, Core.Errors
 
 internal struct PackedPngRows
 {
-    width, stride, depth, adam7Height: u32
+    width, stride, pixelBits, adam7Height: u32
     passOffsets: [7] u32
 }
 
@@ -15,7 +15,7 @@ internal struct PackedPngLayout
     count: u64
 }
 
-internal func pngPackedRowBytes(width, depth: u32)->u64 => (cast(u64, width) * depth + 7) / 8
+internal func pngPackedRowBytes(width, pixelBits: u32)->u64 => (cast(u64, width) * pixelBits + 7) / 8
 
 internal func supportedPngPackedDepth(depth: u32)->bool => depth == 1 or depth == 2 or depth == 4
 
@@ -30,14 +30,14 @@ internal func adam7PackedDimensions(width, height, pass: u32)->struct {width, he
             adam7PackedExtent(height, cast(u32, Adam7OrigY[pass]), cast(u32, Adam7SpacingY[pass]))}
 }
 
-internal func packedPngLayout(width, height, depth: u32, adam7: bool)->PackedPngLayout
+internal func packedPngLayout(width, height, pixelBits: u32, adam7: bool)->PackedPngLayout
 {
     var result: #returntype
     result.rows.width = width
-    result.rows.depth = depth
+    result.rows.pixelBits = pixelBits
     if not adam7
     {
-        let stride = pngPackedRowBytes(width, depth)
+        let stride = pngPackedRowBytes(width, pixelBits)
         result.rows.stride = cast(u32, stride)
         result.count = stride * height
         return result
@@ -48,7 +48,7 @@ internal func packedPngLayout(width, height, depth: u32, adam7: bool)->PackedPng
     {
         let dimensions = adam7PackedDimensions(width, height, pass)
         result.rows.passOffsets[pass] = cast(u32, result.count)
-        result.count += pngPackedRowBytes(dimensions.width, depth) * dimensions.height
+        result.count += pngPackedRowBytes(dimensions.width, pixelBits) * dimensions.height
     }
     return result
 }
@@ -112,7 +112,7 @@ private func pngPackedLane(byte, column, depth: u32)->u32
     return (byte >> shift) & ((1_u32 << depth) - 1)
 }
 
-internal func readPngPackedSample(source: Gpu.Canvas.ConstElements!{u32}, layout: PackedPngRows, pixel: u32)->u32
+private func pngStoredPixelBit(layout: PackedPngRows, pixel: u32)->u32
 {
     var x = pixel % layout.width
     let row = pixel / layout.width
@@ -127,14 +127,26 @@ internal func readPngPackedSample(source: Gpu.Canvas.ConstElements!{u32}, layout
         let spacingX = (geometry >> 8) & 15
         let spacingY = (geometry >> 12) & 15
         let passWidth = (layout.width - originX + spacingX - 1) / spacingX
-        let stride = (passWidth * layout.depth + 7) / 8
+        let stride = (passWidth * layout.pixelBits + 7) / 8
         rowStart = layout.passOffsets[pass] + ((top - originY) / spacingY) * stride
         x = (x - originX) / spacingX
     }
 
-    let address = rowStart + x / (8 / layout.depth)
-    let word = source[address / 4] >> ((address % 4) * 8)
-    return pngPackedLane(word, x, layout.depth)
+    return rowStart * 8 + x * layout.pixelBits
+}
+
+// Pass rows retain their encoded bit order and their big-endian 16-bit samples.
+internal func readPngStoredSample(source: Gpu.Canvas.ConstElements!{u32}, layout: PackedPngRows, pixel, channel, bits: u32)->u32
+{
+    // Staging is bounded by the compute buffer limit. Sixteen-bit samples start on halfword boundaries.
+    let at = pngStoredPixelBit(layout, pixel) + channel * bits
+    let value = source[at / 32] >> (at & 24)
+    if bits == 16
+    {
+        return ((value & 255) << 8) | ((value >> 8) & 255)
+    }
+
+    return (value >> (8 - at % 8 - bits)) & ((1_u32 << bits) - 1)
 }
 
 internal func uploadPngSamples(device: Gpu.IDevice, source: [..] const u8)->ImageComputeBuffer fail
@@ -174,14 +186,14 @@ impl Decoder
 
     private mtd checkPackedPalette(source: [..] const u8, layout: PackedPngRows) fail
     {
-        if .paletteCount == (1 << layout.depth)
+        if .paletteCount == (1 << layout.pixelBits)
         {
             return
         }
 
         if not layout.adam7Height
         {
-            try .checkPackedPaletteRows(source, layout.width, .header.height, layout.depth, layout.stride)
+            try .checkPackedPaletteRows(source, layout.width, .header.height, layout.pixelBits, layout.stride)
             return
         }
 
@@ -193,8 +205,8 @@ impl Decoder
                 continue
             }
 
-            let stride = pngPackedRowBytes(dimensions.width, layout.depth)
-            try .checkPackedPaletteRows(source[layout.passOffsets[pass] to], dimensions.width, dimensions.height, layout.depth, stride)
+            let stride = pngPackedRowBytes(dimensions.width, layout.pixelBits)
+            try .checkPackedPaletteRows(source[layout.passOffsets[pass] to], dimensions.width, dimensions.height, layout.pixelBits, stride)
         }
     }
 

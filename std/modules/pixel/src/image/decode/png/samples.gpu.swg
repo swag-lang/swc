@@ -22,10 +22,11 @@ private struct SampleConversionPush
 
 private func readPngSample(push: SampleConversionPush, index: u32)->u32
 {
-    if push.packedRows.depth
+    if push.packedRows.pixelBits
     {
-        let value = readPngPackedSample(push.source, push.packedRows, index)
-        return value * (255 / ((1_u32 << push.packedRows.depth) - 1))
+        let bits = push.packedRows.pixelBits < 8 ? push.packedRows.pixelBits : push.sampleBits
+        let value = readPngStoredSample(push.source, push.packedRows, index / push.sourceChannels, index % push.sourceChannels, bits)
+        return bits < 8 ? value * (255 / ((1_u32 << bits) - 1)) : value
     }
 
     let samplesPerWord = 32 / push.sampleBits
@@ -76,7 +77,7 @@ private func convertPngSamples(push: SampleConversionPush)
         return
     }
 
-    if push.sourceChannels == push.targetChannels and push.sampleBits == 16
+    if not push.packedRows.pixelBits and push.sourceChannels == push.targetChannels and push.sampleBits == 16
     {
         // Both halfwords are big-endian in the filtered scanlines.
         let input = push.source[word]
@@ -96,7 +97,22 @@ private func convertPngSamples(push: SampleConversionPush)
     push.target[word] = result
 }
 
-private func checkSampleConversion(result: *const Image, sourceSize: u64, conversion: SampleConversion) fail
+private func samplePngLayout(width, height: u32, conversion: SampleConversion)->PackedPngLayout
+{
+    if conversion.packedDepth
+    {
+        return packedPngLayout(width, height, conversion.packedDepth, conversion.adam7)
+    }
+
+    if conversion.adam7
+    {
+        return packedPngLayout(width, height, conversion.sampleBits * conversion.sourceChannels, true)
+    }
+
+    return {}
+}
+
+private func checkSampleConversion(result: *const Image, sourceSize: u64, conversion: SampleConversion, layout: PackedPngLayout) fail
 {
     if sourceSize > ImageMapStorageBytes or result.byteCount > ImageMapStorageBytes
     {
@@ -111,7 +127,7 @@ private func checkSampleConversion(result: *const Image, sourceSize: u64, conver
     let channels = conversion.sourceChannels + cast(u32, conversion.hasKey)
     let width = cast(u32, result.width)
     let height = cast(u32, result.height)
-    let count = packed ? packedPngLayout(width, height, conversion.packedDepth, conversion.adam7).count :
+    let count = layout.rows.pixelBits ? layout.count :
                 cast(u64, width) * height * conversion.sourceChannels * (conversion.sampleBits / 8)
     if not width or not result.height or not supported or
        channels != result.pixelFormat.channels() or
@@ -126,8 +142,9 @@ internal func convertSamplesOnDevice(result: *Image, source: [..] const u8, conv
     where lends result
     where waits
 {
-    try checkSampleConversion(result, source.count, conversion)
     try result.checkPixelMapCompute()
+    let packed = samplePngLayout(cast(u32, result.width), cast(u32, result.height), conversion)
+    try checkSampleConversion(result, source.count, conversion, packed)
 
     let input = try uploadPngSamples(device, source)
     defer releaseImageComputeBuffer(device, input)
@@ -135,8 +152,6 @@ internal func convertSamplesOnDevice(result: *Image, source: [..] const u8, conv
     let words = cast(u32, (result.byteCount + 3) / 4)
     let gridWidth = Math.min(words, 4096_u32)
     let rows = (words + gridWidth - 1) / gridWidth
-    let packed = conversion.packedDepth ?
-                 packedPngLayout(cast(u32, result.width), cast(u32, result.height), conversion.packedDepth, conversion.adam7) : {}
     var push = SampleConversionPush{source: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
                                     samples: cast(u32, result.byteCount) / (conversion.sampleBits / 8), gridWidth: gridWidth,
                                     sourceChannels: conversion.sourceChannels, targetChannels: cast(u32, result.pixelFormat.channels()),
@@ -183,12 +198,12 @@ impl Decoder
             }
         }
 
-        let packed = packedDepth ? packedPngLayout(.header.width, .header.height, packedDepth, adam7) : {}
-        let sourceSize = packedDepth ? packed.count : sampleBytes
-        try checkSampleConversion(result, sourceSize, conversion)
+        let packed = samplePngLayout(.header.width, .header.height, conversion)
+        let sourceSize = packed.rows.pixelBits ? packed.count : sampleBytes
+        try checkSampleConversion(result, sourceSize, conversion, packed)
         var source: Array!{u8}
         source.resize(sourceSize)
-        if packedDepth
+        if packed.rows.pixelBits
         {
             try defilterPackedPng(.dcmpBuf.toSlice(), source.toSlice(), packed.rows, .header.height)
         }

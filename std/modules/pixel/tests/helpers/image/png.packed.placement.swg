@@ -205,6 +205,9 @@ internal func verifyPngPackedKernel(device: Gpu.IDevice) fail
 {
     for width in [1_u8, 5, 9, 17, 45, 99]
     {
+        let paletteHeight = width == 1 ? 1_u8 : 13_u8
+        try verifyOnePackedPng(device, width, paletteHeight, 8, true, false, true)
+        try verifyOnePackedPng(device, width, paletteHeight, 8, true, true, true)
         for depth in [1_u8, 2, 4]
         {
             for indexed in [false, true]

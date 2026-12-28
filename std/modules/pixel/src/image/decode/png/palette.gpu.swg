@@ -14,9 +14,9 @@ private struct PaletteExpansionPush
 
 private func indexedColor(push: PaletteExpansionPush, pixel: u32)->u32
 {
-    if push.packedRows.depth
+    if push.packedRows.pixelBits
     {
-        return push.colors[readPngPackedSample(push.indices, push.packedRows, pixel)]
+        return push.colors[readPngStoredSample(push.indices, push.packedRows, pixel, 0, push.packedRows.pixelBits)]
     }
 
     let packed = push.indices[pixel / 4]
@@ -67,7 +67,7 @@ internal func expandPaletteOnDevice(result: *Image, indices: [..] const u8, colo
     where waits
 {
     try result.checkPixelMapCompute()
-    if packedDepth and not supportedPngPackedDepth(packedDepth)
+    if packedDepth and packedDepth != 8 and not supportedPngPackedDepth(packedDepth)
     {
         fail InvalidFormatError{"invalid PNG packed palette bit depth"}
     }

@@ -44,3 +44,18 @@ using Core, Core.Errors
     discard catch Image.decode("packed.png", corrupt.toSlice(), {samplePlacement: .Gpu}) into error
     Swag.require(error.value() is InvalidFormatError)
 }
+
+#test
+{
+    let valid = pngSampleFixtureImage(.RGBA16)
+    let encoded = expect pngSampleFixture(ref valid, false, true)
+    let malformed = expect invalidAdam7SampleFilter(encoded.toSlice())
+    var failure: Swag.Error
+    discard catch Image.decode("samples.png", malformed.toSlice(), {samplePlacement: .Gpu}) into failure
+    Swag.require(failure.value() is InvalidFormatError)
+
+    let bytes = expect pngRgba16Adam7AnimationFixture()
+    var probe = expect ImageReader.decode("samples.apng", bytes.toSlice(), {samplePlacement: .Gpu, decodePixels: false})
+    let metadata = expect probe.read(1)
+    Swag.require(metadata.pixelFormat == .RGBA16 and metadata.width == 19 and metadata.height == 5 and not metadata.pixels.count)
+}

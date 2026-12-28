@@ -620,11 +620,13 @@ private func defilterRowsInto(input: [..] const u8, output: [..] u8, place: RowP
 
 internal func defilterPackedPng(input: [..] const u8, output: [..] u8, layout: PackedPngRows, height: u32) fail
 {
+    // The predictors refer to the prior pixel, rounded up to a whole byte.
+    let pixelBytes = (cast(u64, layout.pixelBits) + 7) / 8
     if not layout.adam7Height
     {
         let stride = cast(u64, layout.stride)
         let first = stride * (height - 1)
-        if not defilterRowsInto(input, output, {first, -cast(s64, stride)}, height, stride, 1)
+        if not defilterRowsInto(input, output, {first, -cast(s64, stride)}, height, stride, pixelBytes)
         {
             fail InvalidFormatError{"invalid PNG row filter"}
         }
@@ -642,11 +644,11 @@ internal func defilterPackedPng(input: [..] const u8, output: [..] u8, layout: P
             continue
         }
 
-        let stride = pngPackedRowBytes(dimensions.width, layout.depth)
+        let stride = pngPackedRowBytes(dimensions.width, layout.pixelBits)
         let inputEnd = inputAt + (stride + 1) * dimensions.height
         let first = layout.passOffsets[pass]
         let target = output[first until cast(u64, first) + stride * dimensions.height]
-        if not defilterRowsInto(input[inputAt until inputEnd], target, {0, cast(s64, stride)}, dimensions.height, stride, 1)
+        if not defilterRowsInto(input[inputAt until inputEnd], target, {0, cast(s64, stride)}, dimensions.height, stride, pixelBytes)
         {
             fail InvalidFormatError{"invalid PNG row filter"}
         }

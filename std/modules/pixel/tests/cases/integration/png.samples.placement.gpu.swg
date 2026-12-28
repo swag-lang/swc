@@ -50,21 +50,9 @@ func verifyPngSamplePlacement(encoded: [..] const u8) fail
 #[Swag.TestTag("integration.image.compute.hardware")]
 #test
 {
-    let first = pngSampleFixtureImage(.RGBA16)
-    var second = first
-    second.pixels[10] ^= 57
-    second.pixels[97] ^= 127
-
-    let path = makeTempImagePath(".apng", prefix: "png-placement-")
-    defer discard catch File.delete(path)
-    var writer = expect Png.AnimationWriter.create(path, first.width, first.height, {
-        png: {interlace: true}, pixelFormat: .RGBA16})
-    expect writer.addFrame(first, 17)
-    expect writer.addFrame(second, 21)
-    expect writer.end()
-
-    var cpu = expect ImageReader.load(path, {samplePlacement: .Cpu})
-    var gpu = expect ImageReader.load(path, {samplePlacement: .Gpu})
+    let bytes = expect pngRgba16Adam7AnimationFixture()
+    var cpu = expect ImageReader.decode("samples.apng", bytes.toSlice(), {samplePlacement: .Cpu})
+    var gpu = expect ImageReader.decode("samples.apng", bytes.toSlice(), {samplePlacement: .Gpu})
     Swag.require(gpu.info.frames.count == 2)
     for index in [1_u32, 0, 1]
     {

@@ -97,35 +97,91 @@ internal func pngPackedKeyFixture(depth: u8, rowFilter: u8 = 0)->Array!{u8} fail
     return result
 }
 
+private func pngSampleIdat(file: [..] const u8)->u64
+{
+    var offset = 8_u64
+    while not Slice.equals(file[offset + 4 until offset + 8], "IDAT")
+    {
+        offset += 12 + Math.readBigEndian!{u32}(file, offset)
+    }
+    return offset
+}
+
+private func pngSampleScanlines(file: [..] const u8)->Array!{u8} fail
+{
+    var compressed: Array!{u8}
+    var offset = pngSampleIdat(file)
+    while Slice.equals(file[offset + 4 until offset + 8], "IDAT")
+    {
+        let length = cast(u64, Math.readBigEndian!{u32}(file, offset))
+        compressed.add(file[offset + 8 until offset + 8 + length])
+        offset += length + 12
+    }
+
+    var zlib: Compress.ZLib
+    return try zlib.decompress(compressed.toSlice(), 256 * 1024)
+}
+
+internal func invalidAdam7SampleFilter(file: [..] const u8)->Array!{u8} fail
+{
+    var rows = try pngSampleScanlines(file)
+    rows[0] = 5
+    var zlib: Compress.ZLib
+    let data = try zlib.compress(rows.toSlice(), .Default)
+
+    var result: Array!{u8}
+    result.add(file[until pngSampleIdat(file)])
+    appendPngSampleChunk(ref result, "IDAT", data.toSlice())
+    appendPngSampleChunk(ref result, "IEND", "")
+    return result
+}
+
+internal func pngRgba16Adam7AnimationFixture()->Array!{u8} fail
+{
+    let first = pngSampleFixtureImage(.RGBA16)
+    var second = first
+    second.pixels[10] ^= 57
+    second.pixels[178] ^= 127
+
+    let path = makeTempImagePath(".apng", prefix: "png-placement-")
+    defer discard catch File.delete(path)
+    var writer = try Png.AnimationWriter.create(path, first.width, first.height, {
+        png: {interlace: true}, pixelFormat: .RGBA16})
+    try writer.addFrame(first, 17)
+    try writer.addFrame(second, 21)
+    try writer.end()
+    return try File.readAllBytes(path)
+}
+
 internal func verifyPngSamplesKernel(device: Gpu.IDevice) fail
     where waits
 {
+    const Sizes: [5][2] s32 = [[1, 1], [1, 9], [3, 5], [19, 9], [53, 17]]
     for format in PngSampleFormats
     {
         let bits = format.bitDepth()
         let channels = cast(u32, format.channels())
-        for width in [1, 19, 53]
+        for size in Sizes
         {
-            let input = pngSampleFixtureImage(format, width, 5)
-            var samples: Array!{u8}
-            samples.resize(input.byteCount)
-            if bits == 16
+            let input = pngSampleFixtureImage(format, size[0], size[1])
+            for adam7 in [false, true]
             {
-                Png.convert16Samples(input.pixels.toSlice(), samples.toSlice())
-            }
-            else
-            {
-                Slice.copy(samples.toSlice(), input.pixels.toSlice())
-            }
+                let layout = Png.packedPngLayout(cast(u32, input.width), cast(u32, input.height), bits * channels, adam7)
+                for hasKey in [false, true] where hasKey ? pngSampleHasKey(format) : bits == 16
+                {
+                    let fixture = try pngSampleFixture(ref input, hasKey, adam7)
+                    let native = try Image.decode("samples.png", fixture.toSlice(), {samplePlacement: .Cpu})
+                    let filtered = try pngSampleScanlines(fixture.toSlice())
+                    var samples: Array!{u8}
+                    samples.resize(layout.count)
+                    try Png.defilterPackedPng(filtered.toSlice(), samples.toSlice(), layout.rows, cast(u32, input.height))
 
-            for hasKey in [false, true] where hasKey ? pngSampleHasKey(format) : bits == 16
-            {
-                let fixture = try pngSampleFixture(ref input, hasKey, width == 19)
-                let native = try Image.decode("samples.png", fixture.toSlice(), {samplePlacement: .Cpu})
-                var output = Image.create(native.width, native.height, native.pixelFormat)
-                let conversion = Png.SampleConversion{sourceChannels: channels, sampleBits: bits, hasKey: hasKey, key: pngSampleKey(format)}
-                try Png.convertSamplesOnDevice(ref output, samples.toSlice(), conversion, device)
-                assertExpandedStorage(ref output, ref native)
+                    var output = Image.create(native.width, native.height, native.pixelFormat)
+                    let conversion = Png.SampleConversion{sourceChannels: channels, sampleBits: bits, hasKey: hasKey,
+                                                          adam7: adam7, key: pngSampleKey(format)}
+                    try Png.convertSamplesOnDevice(ref output, samples.toSlice(), conversion, device)
+                    assertExpandedStorage(ref output, ref native)
+                }
             }
         }
     }

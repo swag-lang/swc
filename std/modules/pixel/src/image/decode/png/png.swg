@@ -1174,7 +1174,7 @@ impl Decoder
                             .paletteCount == 2 and
                             samplesSize >= 64 * 1024
         try .inflateScanlines(compressed, .getExpectedDecompressedSize())
-        if gpuPalette and packedDepth
+        if gpuPalette and (packedDepth or .header.interlaceMethod == .Adam7)
         {
             try .renderPackedPaletteOnHardware(result)
             return

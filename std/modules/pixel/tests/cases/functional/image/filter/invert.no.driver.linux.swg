@@ -182,11 +182,19 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
         Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
         for indexed in [false, true]
         {
-            let adam7 = expect pngPackedAdam7Animation(2, indexed)
+            let adam7 = expect pngPackedAdam7Animation(indexed ? 8 : 2, indexed)
             var reader = expect ImageReader.decode("packed.apng", adam7.toSlice(), {palettePlacement: .Gpu, samplePlacement: .Gpu})
             discard catch reader.readFrame(1, composeAnimation: false) into codecFailure
             Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
         }
+        let rgb8 = pngSampleFixtureImage(.RGB8, 5, 9)
+        let keyedAdam7 = expect pngSampleFixture(ref rgb8, true, true)
+        discard catch Image.decode("samples.png", keyedAdam7.toSlice(), {samplePlacement: .Gpu}) into codecFailure
+        Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
+        let alpha16 = expect pngRgba16Adam7AnimationFixture()
+        var alphaReader = expect ImageReader.decode("samples.apng", alpha16.toSlice(), {samplePlacement: .Gpu})
+        discard catch alphaReader.readFrame(1, composeAnimation: false) into codecFailure
+        Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
         discard catch basisReader.read(0) into codecFailure
         Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
 

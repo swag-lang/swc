@@ -11,9 +11,9 @@ using Core, Core.Errors
 
 #test
 {
-    for depth in [1_u8, 2, 4]
+    for adam7 in [false, true]
     {
-        for adam7 in [false, true]
+        for depth in [1_u8, 2, 4, 8] where depth != 8 or adam7
         {
             let indexed = expect pngPackedRowsFixture(17, depth, true, true, height: 14, adam7: adam7)
             let gray = expect pngPackedRowsFixture(17, depth, false, false, height: 14, adam7: adam7)

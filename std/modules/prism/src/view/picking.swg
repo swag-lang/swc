@@ -28,7 +28,7 @@ struct ViewPick
         frameRequest:  u64            // Serial of the snapshot offered by the target.
         width, height: u32            // Size of the snapshot in output pixels.
         available:     bool           // Whether the requested snapshot is available.
-        inBounds:      bool           // Whether the pixel is inside that snapshot.
+        inBounds:      bool           // Whether the pixel is inside the snapshot's pickable region.
         hit:           bool           // Whether the pixel contains a surface.
         surface:       PickingHit     // Valid when `hit` is true.
     }

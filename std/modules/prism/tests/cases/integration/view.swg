@@ -609,3 +609,52 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
         }
     }
 }
+
+// A deferred pick uses the camera pane of the frame that was presented, even after the
+// camera moved to the other half of a later split frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    func displayPanes(view: *View, camera: OrbitCamera, panes: [..] const ViewPane)->u64
+    {
+        view.setPanes(panes)
+        let serial = view.request(camera, 48, 36, {0, 0, 0, 1})
+        Threading.waitUntil("the requested pane layout is published", func|view, serial|()->bool
+        {
+            return view.status().completedFrame == serial
+        })
+
+        let failure = view.frameFailure()
+        Swag.require(failure.isEmpty(), failure)
+        return serial
+    }
+
+    var scene = triangleScene()
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let view = expect View.open(shaderFallbacks: false)
+    defer View.close(view)
+    view.setRenderSettings(frameEqualitySettings())
+    view.setScene(#move scene)
+
+    let left  = Vector4{0,   0, 0.5, 1}
+    let right = Vector4{0.5, 0, 0.5, 1}
+    let first = displayPanes(view, camera, [{left, .Camera}, {right, .Top}])
+    view.setPresentedFrame(first)
+    let before = view.pickFrame(12, 18, first)
+    Swag.require(before.hit and before.inBounds and before.frameRequest == first)
+
+    let second = displayPanes(view, camera, [{left, .Top}, {right, .Camera}])
+    let retained = view.pickFrame(12, 18, first)
+    Swag.require(retained.hit and retained.inBounds and retained.frameRequest == first,
+                 "the retained pick used the newer camera pane")
+    Swag.require(retained.surface.instance == before.surface.instance and retained.surface.position == before.surface.position)
+
+    let otherPane = view.pickFrame(12, 18, second)
+    Swag.require(otherPane.available and not otherPane.inBounds and not otherPane.hit)
+    Swag.require(view.pickFrame(36, 18, second).hit)
+
+    let orthographic = displayPanes(view, camera, [{left, .Top}, {right, .Front}])
+    let noCamera = view.pickFrame(24, 18, orthographic)
+    Swag.require(noCamera.available and not noCamera.inBounds and not noCamera.hit)
+}

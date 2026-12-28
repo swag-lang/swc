@@ -110,6 +110,23 @@ internal func viewPaneRegion(pane: ViewPane, width, height: u32)->PassRegion
         height: bottom > top + gapY ? bottom - top - gapY : 1}
 }
 
+// The pickable part of one published frame. A zero rectangle represents the full frame.
+internal struct ViewPickRegion
+{
+    camera:   PassRegion
+    noCamera: bool
+}
+
+internal func viewPickRegion(panes: [..] const ViewPane, width, height: u32)->ViewPickRegion
+{
+    for pane in panes where pane.projection == .Camera
+    {
+        return {camera: viewPaneRegion(pane, width, height)}
+    }
+
+    return {noCamera: panes.count != 0}
+}
+
 // The histories and targets of the panes of a view, kept between its frames on its thread.
 internal struct ViewPaneDevice
 {

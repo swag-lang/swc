@@ -63,9 +63,10 @@ private struct PendingViewPick
 
 internal struct RenderedViewFrame
 {
-    request:  FrameRequest
-    players:  Array!{AnimationPlayer}
-    mirrored: bool
+    request:    FrameRequest
+    players:    Array!{AnimationPlayer}
+    mirrored:   bool
+    pickRegion: ViewPickRegion
 }
 
 // Renders one scene on a dedicated thread with its own device, for a user interface.
@@ -1250,14 +1251,7 @@ internal impl View
                 {
                     for ref rendered in published.recent where rendered.request.serial == pick.frame
                     {
-                        var region: PassRegion
-                        for pane in panes where pane.projection == .Camera
-                        {
-                            region = viewPaneRegion(pane, rendered.request.width, rendered.request.height)
-                            break
-                        }
-
-                        result = pickRenderedFrame(ref renderer, ref worlds, not scene.animations.isEmpty(), rendered, pick, region)
+                        result = pickRenderedFrame(ref renderer, ref worlds, not scene.animations.isEmpty(), rendered, pick)
                         break
                     }
                 }
@@ -1385,6 +1379,7 @@ internal impl View
             // The frame is held before it is rendered: rendering it may complete the frame before,
             // and it completes after that one.
             let frame      = output.hold(request, worlds.players.toSlice(), target, mirrored)
+            frame.pickRegion = viewPickRegion(panes.toSlice(), request.width, request.height)
             var overlapped = false
             if failure.isEmpty()
             {

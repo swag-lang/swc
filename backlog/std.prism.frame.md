@@ -297,6 +297,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   A later owner step publishes the result after the ticket completes. The native regression
   checks that the submitting step leaves the result pending, and that a resize and slot reuse
   retain the picked frame's dimensions and identity.
+  Split frames retain their camera pane with the published snapshot. After a layout change,
+  a deferred pick still crops to the presented frame's pane. A layout without a camera pane
+  has no pickable pixels.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding

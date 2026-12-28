@@ -651,3 +651,78 @@ func refuseStreamedImageCreate(_: Gpu.Vulkan.VkDevice, _: maybe *const Gpu.Vulka
         Swag.require(actual.pixels.toSlice() == expected.pixels.toSlice(), Format.toString("level % of the streamed image differs", level))
     }
 }
+
+// A source referenced as both color and material data must keep separate filtered RGB mips.
+// A warm pack must produce the same two chains as the cold cook.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = Path.combine(directory, "shared-checker.png")
+    expect Directory.create(directory, true)
+    var image = Pixel.Image.create(128, 8, .RGBA8)
+    let texels = image.pixels.storage()
+    for y in cast(u32, image.height)
+    {
+        for x in cast(u32, image.width)
+        {
+            let light = (x + y) & 1
+            let level = light ? 255_u8 : 0_u8
+            let alpha = light ? 192_u8 : 64_u8
+            let start = (cast(u64, y) * cast(u32, image.width) + x) * 4
+            texels[start]     = level
+            texels[start + 1] = level
+            texels[start + 2] = level
+            texels[start + 3] = alpha
+        }
+    }
+
+    discard expect File.writeAllBytes(path.toString(), expect image.encode("shared-checker.png"))
+    let target = expect gpu.createTarget({width: 192, height: 192})
+    defer gpu.destroyTarget(target)
+    var scene = streamedSquare(path)
+    scene.materials[0].setTexture(.MetallicRoughness, {texture: 0})
+    for pass in 2
+    {
+        var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {directory: directory, racyWindow: 0}})
+        expect renderer.upload(ref scene)
+        let stream = ref renderer.imageStreaming!.images[0]
+        Swag.require(stream.colorUse and stream.dataUse)
+        stream.cook.format = .Rgba8
+        renderer.setImageStreamingActive(0, true)
+        discard drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
+        Swag.require((streamed(ref renderer, 0).pack != null) == (pass == 1))
+        if pass == 1
+        {
+            let stats = renderer.imageStreamingStats()
+            Swag.require(stats.mappedUploadBytes + 128 * 8 * 4 == stats.resident,
+                         "the warm pack should store the shared base once and both filtered mips")
+        }
+
+        renderer.cookCache!.waitPublications()
+
+        let color = expect Prism.readTexture(gpu, {renderer.colorTextures[0], level: 1})
+        let data = expect Prism.readTexture(gpu, {renderer.dataTextures[0], level: 1})
+        requireTexel(color, 0, 0, {188.0 / 255, 188.0 / 255, 188.0 / 255, 128.0 / 255}, 0.002)
+        requireTexel(data, 0, 0, {128.0 / 255, 128.0 / 255, 128.0 / 255, 128.0 / 255}, 0.002)
+        let colorBase = expect Prism.readTexture(gpu, {renderer.colorTextures[0]})
+        let dataBase = expect Prism.readTexture(gpu, {renderer.dataTextures[0]})
+        requireSameFrame(colorBase, dataBase)
+    }
+
+    let authoredPath = writeLevelsFile()
+    defer catch File.delete(authoredPath)
+    var authored = streamedSquare(authoredPath)
+    authored.materials[0].setTexture(.MetallicRoughness, {texture: 0})
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+    expect renderer.upload(ref authored)
+    discard drawUntil(gpu, ref renderer, ref authored, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
+    requireLevels(gpu, ref renderer, 0, 0, 0)
+    let color = expect Prism.readTexture(gpu, {renderer.colorTextures[0], level: 1})
+    let data  = expect Prism.readTexture(gpu, {renderer.dataTextures[0], level: 1})
+    requireSameFrame(color, data)
+}

@@ -6,7 +6,8 @@ using Core, Core.Math
 // The main pack holds the levels smallest first. Level zero has its own optional pack when
 // there are smaller levels. Both store raw upload ranges,
 // as GPU texture blocks or RGBA8 texels, rows top first. A cooked normal part holds
-// BC5 XY followed by the BC4 plane of Z. Its
+// BC5 XY followed by the BC4 plane of Z. For an image used as color and data, each
+// reduced part starts with the data blocks and ends with the color blocks. Its
 // descriptor gives the format and the size of level zero ([[CookedTextureDescriptor]]).
 //
 // The packs are results of the texture cookers in the cook cache of the renderer
@@ -22,6 +23,7 @@ struct TextureCook
     format:      TextureFormat     // Fallback when no candidate fits.
     candidate:   TextureFormat     // BC1 or BC5 to try first, RGBA8 when there is no candidate.
     linearLight: bool              // Whether finer levels average color in linear light: images only read as color.
+    splitColor:  bool              // Whether reduced levels carry distinct color and data mips.
     maskCutoffs: MaskCutoffs       // Empty for ordinary alpha filtering.
     maxPixels:       u64               // Additional import limit, zero for the decoder's defaults.
     maxDecodedBytes: u64               // Additional import limit, zero for the decoder's defaults.
@@ -44,6 +46,7 @@ struct CookedLevels
     width:     u32
     height:    u32
     levels:    Array!{Array!{u8}}
+    colorFirst: u32 = Swag.U32.Max   // First level with distinct color blocks appended.
 }
 
 private const Bc1MaxChannelError = 32_u8
@@ -111,6 +114,11 @@ impl TextureCook
         // Distinguish the BC7 and RGBA8 recipes.
         result.addNumber("blocks", .format == .Bc7 ? 1 : 0)
         result.addNumber("linearLight", .linearLight ? 1 : 0)
+        if .splitColor
+        {
+            result.addNumber("splitColorMips", 1)
+        }
+
         if .maxPixels
         {
             result.addNumber("maxPixels", .maxPixels)
@@ -188,7 +196,7 @@ impl TextureCook
     // to their format keeps them, which adds no error, and filters the smaller levels from the
     // decoded texels. A cook whose `context` is cancelled stops before its next level and returns
     // none.
-    mtd const cook(image: Pixel.Image, encoder: maybe *VulkanBc7Encoder = null, context: maybe *const Streaming.DecodeContext = null, blocks: maybe *const Pixel.CompressedTextureSource = null, baseFormat: maybe *const TextureFormat = null, reducedMask: maybe *const MaskCoverage = null)->CookedLevels fail
+    mtd const cook(image: Pixel.Image, encoder: maybe *VulkanBc7Encoder = null, context: maybe *const Streaming.DecodeContext = null, blocks: maybe *const Pixel.CompressedTextureSource = null, baseFormat: maybe *const TextureFormat = null, reducedMask: maybe *const MaskCoverage = null, reducedColor: maybe *const Pixel.Image = null)->CookedLevels fail
     {
         if context and context.isCancelled()
         {
@@ -208,6 +216,38 @@ impl TextureCook
         {
             // Reproduce the original base representation from the validated tail.
             return try .cookLevels(level, deref format, encoder, context, blocks, baseOnly: true)
+        }
+
+        if .splitColor
+        {
+            var data = try .cookLevels(level, .format, encoder, context, blocks)
+            let first = reducedColor ? 0_u32 : 1_u32
+            if data.levels.count <= first
+            {
+                return #move data
+            }
+
+            var filtered: Pixel.Image
+            if not reducedColor
+            {
+                filtered = halve(level, ref g_SrgbTransfer)
+            }
+
+            var recipe = deref me
+            recipe.linearLight = true
+            let color = try recipe.cookLevels(reducedColor orelse ref filtered, .format, null, context, null)
+            if color.levels.isEmpty()
+            {
+                return {}
+            }
+
+            for bytes, index in color.levels
+            {
+                data.levels[first + index].add(bytes.toSlice())
+            }
+
+            data.colorFirst = first
+            return #move data
         }
 
         if not .maskCutoffs.isEmpty()
@@ -752,6 +792,7 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
     let adjustsMask = not cook.maskCutoffs.isEmpty()
     var partial = false
     var reducedMask: MaskCoverage
+    var reducedColor: Pixel.Image
     if limit
     {
         let smallest = adjustsMask ? TextureFormat.Rgba8 :
@@ -766,7 +807,7 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
             let shift = partial ? 0_u32 : 1_u32
             let width = Math.max(cast(u32, image.width) >> shift, 1)
             let height = Math.max(cast(u32, image.height) >> shift, 1)
-            let required = streamedLevelBytes(smallest, width, height, smallest == .Bc5)
+            let required = streamedLevelBytes(smallest, width, height, smallest == .Bc5) * (cook.splitColor ? 2 : 1)
             if required <= limit and (partial or Streaming.Pack.Alignment < limit - required)
             {
                 break
@@ -785,6 +826,12 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
             if not partial and adjustsMask
             {
                 reducedMask = MaskCoverage.from(ref image, cook.maskCutoffs)
+            }
+
+            if cook.splitColor
+            {
+                let color = partial ? ref reducedColor : ref image
+                reducedColor = halve(color, ref g_SrgbTransfer)
             }
 
             image = halve(ref image, curve)
@@ -809,7 +856,8 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
         }
     }
 
-    let cooked = try cook.cook(image, partial ? null : encoder, context, blocks, reducedMask: partial and adjustsMask ? ref reducedMask : null)
+    let cooked = try cook.cook(image, partial ? null : encoder, context, blocks, reducedMask: partial and adjustsMask ? ref reducedMask : null,
+                               reducedColor: partial and cook.splitColor ? ref reducedColor : null)
     if context.isCancelled()
     {
         return {cooked.format, partial}
@@ -909,13 +957,14 @@ private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.
     try cook.checkOutput(width, height)
     let pixels = cast(u64, width) * cast(u64, height)
     let input  = context.input.count * 2
-    if pixels > (limit - input) / 32
+    let workspacePerPixel = cook.splitColor ? 48_u64 : 32_u64
+    if pixels > (limit - input) / workspacePerPixel
     {
         cache.noteLimitedTextureCook(cacheSpace: false)
         fail Errors.BadParameterError{"decoded texture exceeds the CPU cook memory budget"}
     }
 
-    context.cookMemory = cache.reserveCookMemory(input + pixels * 32)
+    context.cookMemory = cache.reserveCookMemory(input + pixels * workspacePerPixel)
     if not context.cookMemory.hasValue()
     {
         cache.noteLimitedTextureCook(cacheSpace: false)
@@ -934,7 +983,7 @@ func deliverCookedTexture(output: *Array!{u8}, cooked: CookedLevels)
     }
 
     output.reserve(size)
-    let head = StreamedLevels{cooked.format, cooked.width, cooked.height, cast(u32, cooked.levels.count), cooked.format == .Bc5}
+    let head = StreamedLevels{cooked.format, cooked.width, cooked.height, cast(u32, cooked.levels.count), cooked.format == .Bc5, cooked.colorFirst}
     output.resize(#sizeof(StreamedLevels))
     Memory.copy(unwrap output.buffer, ref head, #sizeof(StreamedLevels))
     for level in cooked.levels
@@ -951,12 +1000,13 @@ struct CookedLevelDecode
     format: TextureFormat
     width:  u32     // Width of level zero.
     height: u32     // Height of level zero.
+    splitColor: bool
 }
 
 // Turns a range of cooked levels, read smallest first, into a streamed range, largest first.
 func decodeCookedLevels(context: *Streaming.DecodeContext, job: CookedLevelDecode) fail
 {
-    let head = StreamedLevels{job.format, Math.max(job.width >> job.first, 1), Math.max(job.height >> job.first, 1), job.count, job.format == .Bc5}
+    let head = StreamedLevels{job.format, Math.max(job.width >> job.first, 1), Math.max(job.height >> job.first, 1), job.count, job.format == .Bc5, colorMipFirst(job.splitColor, job.first)}
 
     // The packed range changes level order but keeps every byte.
     context.output.reserve(#sizeof(StreamedLevels) + context.input.count)
@@ -967,7 +1017,8 @@ func decodeCookedLevels(context: *Streaming.DecodeContext, job: CookedLevelDecod
     var end = context.input.count
     for level in job.first until job.first + job.count
     {
-        let size = streamedLevelBytes(job.format, Math.max(job.width >> level, 1), Math.max(job.height >> level, 1), head.normalZ)
+        let bytes = streamedLevelBytes(job.format, Math.max(job.width >> level, 1), Math.max(job.height >> level, 1), head.normalZ)
+        let size  = bytes * (job.splitColor and level != 0 ? 2 : 1)
         if size > end
         {
             fail Errors.InvalidFormatError{"a cooked level lies outside the range read"}
@@ -1208,7 +1259,8 @@ internal impl ImageStreaming
         for level in first until descriptor.levels
         {
             let part = index.part(resource, descriptor.levels - 1 - level)
-            if part.size != streamedLevelBytes(format, levels.levelWidth(level), levels.levelHeight(level), levels.normalZ)
+            let bytes = streamedLevelBytes(format, levels.levelWidth(level), levels.levelHeight(level), levels.normalZ)
+            if part.size != bytes * (image.cook.splitColor and level != 0 ? 2 : 1)
             {
                 .recook(image)
                 return
@@ -1458,7 +1510,7 @@ internal impl ImageStreaming
             }
         }
 
-        let job = CookedLevelDecode{first, count, image.packFormat, image.levels.width, image.levels.height}
+        let job = CookedLevelDecode{first, count, image.packFormat, image.levels.width, image.levels.height, image.cook.splitColor}
         desc.decode = func|job|(context: *Streaming.DecodeContext) fail
         {
             try decodeCookedLevels(context, job)

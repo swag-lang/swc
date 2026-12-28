@@ -1141,6 +1141,59 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     }
 }
 
+// A mixed-role cook shares base bytes and packs each odd-sized reduced level exactly as the
+// independent color and data cooks do. The staged read preserves both streams and their order.
+#test
+{
+    var image = Pixel.Image.create(131, 9, .RGBA8)
+    for ref byte, index in image.pixels
+    {
+        deref byte = cast(u8, (index * 53) & 255)
+    }
+
+    let data = TextureCook.create(true, .Rgba8, linearLight: false)
+    let color = TextureCook.create(true, .Rgba8, linearLight: true)
+    var mixed = data
+    mixed.splitColor = true
+    let digests = [Hash.Md5.compute(image.pixels.toSlice())]
+    let mixedKey = mixed.recipe("", 0, 0).sourceKey(digests, [])
+    Swag.require(mixedKey != data.recipe("", 0, 0).sourceKey(digests, []))
+    Swag.require(mixedKey != color.recipe("", 0, 0).sourceKey(digests, []))
+
+    let dataMips = expect data.cook(image)
+    let colorMips = expect color.cook(image)
+    let mixedMips = expect mixed.cook(image)
+    Swag.require(mixedMips.levels[0].toSlice() == dataMips.levels[0].toSlice())
+    Swag.require(mixedMips.levels[0].toSlice() == colorMips.levels[0].toSlice())
+    Swag.require(mixedMips.colorFirst == 1 and mixedMips.levels.count == dataMips.levels.count)
+    var packed: Array!{u8}
+    for index in reversed(mixedMips.levels.count - 1)
+    {
+        let level = index + 1
+        let bytes = mixedMips.levels[level].toSlice()
+        let size = dataMips.levels[level].count
+        Swag.require(bytes.count == 2 * size)
+        Swag.require(bytes[0 until size] == dataMips.levels[level].toSlice())
+        Swag.require(bytes[size until bytes.count] == colorMips.levels[level].toSlice())
+        packed.add(bytes)
+    }
+
+    let count = cast(u32, mixedMips.levels.count) - 1
+    let job = CookedLevelDecode{1, count, .Rgba8, 131, 9, splitColor: true}
+    var context = Streaming.DecodeContext{input: packed.toSlice()}
+    expect decodeCookedLevels(ref context, job)
+    let header = readLevelsHeader(context.output.toSlice())
+    Swag.require(header.colorFirst == 0 and header.width == 65 and header.height == 4 and header.levels == count)
+    var offset = cast(u64, #sizeof(StreamedLevels))
+    for level in mixedMips.levels.toSlice()[1 until mixedMips.levels.count]
+    {
+        Swag.require(context.output.toSlice()[offset until offset + level.count] == level.toSlice())
+        offset += level.count
+    }
+
+    Swag.require(offset == context.output.count)
+}
+
 // The device admits mapped reads from the front. A camera turn must reorder the
 // candidates before that cap, even when a background tail is first in the catalog.
 #test

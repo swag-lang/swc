@@ -1020,24 +1020,16 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   texture and geometry priorities as the dense path.
 - Related: std.prism.streaming.003, std.prism.geometry.001
 
-### std.prism.streaming.018 — Cook color and data mip chains with their own transfer functions
+### std.prism.streaming.018 — Measure separate residency for color and data uses
 
-- Tags: #bug #conformance #rendering #image #3d #streaming
-- Evidence: when one streamed image is used as both color and data,
-  `ImageStreaming` cooks one chain without linear-light filtering and
-  copies it into both GPU textures. Averaging equal black and white
-  gives a stored value of 128 in RGBA8. That is correct for linear
-  data, but the sRGB copy decodes it to about 0.216 instead of 0.5.
-- Next: compare a shared image with separate copies bound as color
-  and data. Distinguish the generated mip payloads and their cache
-  keys where the interpretations differ.
-- Next: Use a half-black, half-white RGBA8 checker and an odd 131 × 9 image. At a balanced
-  footprint compare data code 128 with sRGB code 188. Decoding 128 gives 0.216 instead of 0.5.
-  Target linear error below 0.005 on the uncompressed checker. Share compatible base bytes and
-  keep alpha linear. Test independent color and data eviction and separately supplied KTX2
-  levels.
-- Done when: both interpretations match their separate-image controls
-  through cold cooking, warm cache loading and streamed mip changes.
+- Tags: #optim #rendering #image #3d #streaming
+- Progress: mixed texture cooks store separate data and linear-light color mips, with
+  linear alpha and shared base bytes. The mixed recipe has a distinct cache key.
+  The checker yields data code 128 and color code 188 on cold and warm Vulkan loads.
+  Odd extents match separate cooks byte for byte, and authored KTX2 levels are preserved.
+- Next: compare memory and upload costs when the two roles of a shared streamed image
+  have different screen footprints. Evaluate independent eviction and reacquisition.
+- Done when: each use can keep the level it needs without forcing the other use to hold it.
 - Related: std.prism.streaming.001
 
 ### std.prism.streaming.019 — Preserve cutout coverage in cooked mask mips

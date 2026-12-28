@@ -394,8 +394,14 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     cells.clear()
     expect renderer.render(ref world, camera, target, {})
     discard expect Prism.readTarget(gpu, target)
+    renderer.finishFrames()
+    let reclaimed = func|renderer = ref renderer, device|()->bool
+    {
+        return not (expect renderer.serviceStreaming()) and device.stats().retiringBytes == 0
+    }
+    Threading.waitUntil("the removed world's allocations retire", reclaimed)
     let stats = device.stats()
-    Swag.require(stats.retiringBytes == 0 and stats.peakAllocatedBytes <= Budget)
+    Swag.require(stats.peakAllocatedBytes <= Budget)
     var commands: Commands.Catalog
     expect cells.registerCommands(ref commands, "world", "Test World")
     expect commands.run("world", WorldStreaming.MemoryStats.name, [], func|peak = stats.peakAllocatedBytes, denials = stats.budgetDenials|(value) fail

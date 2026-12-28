@@ -277,13 +277,14 @@ func antiAlias(push: AntiAliasingPush)
         var wasShown = 0.0_f32
         if (push.flags & .PreviousReactive) != .None
         {
-            wasShown = push.reactive.sample(view.linear(), previous).x
+            wasShown = isSameTexel ? push.reactive.fetch(p).x : push.reactive.sample(view.linear(), previous).x
         }
 
-        let shift = Swag.abs(reactive - wasShown)
-        let most  = Swag.max(reactive, wasShown)
-        let moved = Swag.max(settling, smoothstep(0.15, 0.4, shift) * smoothstep(0.25, 0.6, shift / Swag.max(most, 1e-3)))
-        let shown = Swag.max(Swag.max(surfaceReactive, most * moved), 1 - smoothstep(0.1, 0.65, visible))
+        let most = Swag.max(reactive, wasShown)
+        // Check the previous mask toward the point the new jitter sampled.
+        let phase  = Swag.vecSelect(view.jitter.zw >= view.jitter.xy, splat2(0.5), splat2(-0.5)) / size
+        let reject = transparencyHistoryRejection!{0_u32, false}(reactive, wasShown, settling, push.reactive, view.nearest(), previous, phase)
+        let shown  = Swag.max(Swag.max(surfaceReactive, reject), 1 - smoothstep(0.1, 0.65, visible))
 
         // The lock moves with the surface, and its luminance, linear, with the exposure. A frame whose neighborhood does not hold
         // that luminance shortens it twice as fast, so that a feature that moved away or whose light changed releases its texel

@@ -48,6 +48,40 @@ func transparencyChange(color, opaque: F32x4)->f32
     return Swag.max(Swag.max(delta.x, delta.y), Swag.max(delta.z, Swag.abs(color.w - opaque.w)))
 }
 
+// A weak mask can disappear almost completely even when its absolute change is
+// small. Release that stale tint while keeping the history of steady coverage.
+func transparencyHistoryRejection!{Channel: u32, Symmetric: bool}(current, previous, motion: f32,
+                                                                  masks: Sampled, nearest: SamplerSlot, uv, offset: F32x2)->f32
+{
+    let most = Swag.max(current, previous)
+    if most <= 0
+    {
+        return 0
+    }
+
+    let shift     = Swag.abs(current - previous)
+    let relative  = shift / Swag.max(most, 1e-3)
+    let moved     = Swag.max(motion, smoothstep(0.15, 0.4, shift) * smoothstep(0.25, 0.6, relative))
+    let rejection = most * moved
+    let departure = previous > current ? 0.55 * smoothstep(0.6, 0.95, relative) * smoothstep(0.035, 0.22, previous) : 0
+    if departure <= rejection
+    {
+        return rejection
+    }
+
+    // At a steady silhouette, jitter can move the outer mask texels in and out
+    // of the current footprint. Require previous coverage around the pixel.
+    var coverage = Swag.Shader.gather(masks.texture(), nearest.sampler(), uv + offset, Channel)
+    if Symmetric
+    {
+        let opposite = Swag.Shader.gather(masks.texture(), nearest.sampler(), uv - offset, Channel)
+        coverage = Swag.min(coverage, opposite)
+    }
+
+    let support = Swag.vecReduceMin(coverage) / Swag.max(previous, 1e-3)
+    return Swag.max(rejection, departure * smoothstep(0.35, 0.75, support))
+}
+
 func toYCoCg(c: F32x4)->F32x4
 {
     return [0.25 * c.x + 0.5 * c.y + 0.25 * c.z, 0.5 * c.x - 0.5 * c.z, -0.25 * c.x + 0.5 * c.y - 0.25 * c.z, c.w]

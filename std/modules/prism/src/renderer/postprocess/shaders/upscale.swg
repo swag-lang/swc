@@ -448,9 +448,8 @@ func upscaleTemporal(push: UpscalePush)
         // the pixel, or where its mask changed.
         let speed    = Swag.vecLength(m.motion * size)
         let settling = smoothstep(0.0, 0.25, speed)
-        let turned   = Swag.abs(reactive - lock.w)
-        let moved    = Swag.max(settling, smoothstep(0.15, 0.4, turned) * smoothstep(0.25, 0.6, turned / Swag.max(Swag.max(reactive, lock.w), 1e-3)))
-        keep = 1 - Swag.max(m.mask, Swag.max(reactive, lock.w) * moved)
+        let reject   = transparencyHistoryRejection!{3_u32, true}(reactive, lock.w, settling, push.weights, view.nearest(), m.previous, 0.5 / output)
+        keep = 1 - Swag.max(m.mask, reject)
 
         // Free the pixels that are really uncovered, and keep part of the evidence where the jitter only moved an edge.
         keep     *= smoothstep(0.1, 0.5, support)

@@ -115,12 +115,17 @@ func measureReusedCatalogueRoute(scene: *const Scene, paths: [..] const String)
         expect terrain.mount(ref region)
     }
 
+    terrain.sealCatalog()
+    let indexCapacity = terrain.trees.capacity
     var slots: [2] WorldCell = [catalogueOrigin(0), catalogueOrigin(1)]
     let records = 2 * terrainTileCount(CatalogueLevel)
     var peakGeometry: u64
     drawCatalogueRoot(ref renderer, ref terrain, ref world, slots[0], target)
     let first = (unwrap terrain.cells.cells.tryFind((unwrap terrain.trees.tryFind(slots[0].id())).value.first)).value.instances[0]
     var blocked = expect TerrainRegion.open(paths[2], 32)
+    requireError(try terrain.mount(ref blocked), Errors.BadParameterError)
+    requireError(try terrain.reserveTiles(1), Errors.BadParameterError)
+    Swag.require(renderer.primitives.count == records and terrain.trees.count == 2)
     Swag.require(not (expect terrain.replaceRegion(slots[0], ref blocked)))
 
     for index in 1 until CatalogueRegions * 2
@@ -163,6 +168,7 @@ func measureReusedCatalogueRoute(scene: *const Scene, paths: [..] const String)
         Swag.require(not world.contains(first))
         Swag.require(world.instanceCount() == 1 and renderer.primitives.count == records and terrain.trees.count == 2)
         Swag.require(renderer.meshStreaming!.meshes.count == records and world.meshBoxes.count == records)
+        Swag.require(terrain.trees.capacity == indexCapacity)
         let entry = unwrap terrain.trees.tryFind(destination.id())
         let stream = renderer.streamedPrimitivesOf(entry.value.firstMesh)[0]
         let file = unwrap renderer.meshStreaming.meshes[stream].file

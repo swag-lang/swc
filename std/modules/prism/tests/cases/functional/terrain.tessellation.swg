@@ -283,7 +283,7 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
     Swag.require(renderer.hasFrameInFlight())
 
     let options = terrain.options.tessellation
-    terrain.refinement.begin(ref terrain.cells, options.relief)
+    expect terrain.refinement.begin(ref terrain.cells, options.relief)
     Swag.require(renderer.hasFrameInFlight())
     terrain.refinement.wanted.add(request)
     expect terrain.refinement.update(ref terrain.cells, options, 0.025)
@@ -331,7 +331,7 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
     let lists: [1] *const CommandList = [ref commands]
     var retired = TerrainRefinement{ticket: expect gpu.submit({lists: lists})}
     Swag.require(retired.ticket.isValid())
-    retired.begin(ref terrain.cells, 0.12)
+    expect retired.begin(ref terrain.cells, 0.12)
     Swag.require(not retired.ticket.isValid())
 
     expect terrain.mount(ref region)
@@ -466,7 +466,7 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
     let draw = expect gpu.submit({queue: .Compute, lists: lists})
     renderer.frames.track(draw)
     terrain.refinement.remove(ref terrain.cells, first.tile)
-    terrain.refinement.begin(ref terrain.cells, 0.12)
+    expect terrain.refinement.begin(ref terrain.cells, 0.12)
     Swag.require(renderer.meshResidentBytes() == baseBytes + 2 * BufferBytes + IndexBytes)
     Swag.require(renderer.primitives[second.primitive].indices == indices and not gpu.isComplete(draw))
 
@@ -483,7 +483,7 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
     renderer.deviceThread = null
 
     expect gpu.wait(draw)
-    terrain.refinement.begin(ref terrain.cells, 0.12)
+    expect terrain.refinement.begin(ref terrain.cells, 0.12)
     Swag.require(renderer.meshResidentBytes() == baseBytes + BufferBytes + IndexBytes)
     Swag.require(renderer.primitives[second.primitive].indices == indices)
     terrain.clear()

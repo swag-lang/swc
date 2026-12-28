@@ -19,7 +19,7 @@ impl RuntimeAssignBox
 
     #[Swag.NoInline]
     mtd opAssign!{op: Swag.Operator}(value: s32)
-        where op == .AddAssign or op == .MulAssign
+        #when op == .AddAssign or op == .MulAssign
     {
         #static switch op
         {
@@ -34,14 +34,14 @@ impl RuntimeAssignBox
 
     #[Swag.NoInline]
     mtd opAssign!{op: Swag.Operator}(value: u32)
-        where op == .ShlAssign
+        #when op == .ShlAssign
     {
         .setPair(.a << value, .b << value)
     }
 
     #[Swag.NoInline]
     mtd opAssign!{op: Swag.Operator}(other: RuntimeAssignBox)
-        where op == .AddAssign
+        #when op == .AddAssign
     {
         .setPair(.a + other.a, .b + other.b)
     }

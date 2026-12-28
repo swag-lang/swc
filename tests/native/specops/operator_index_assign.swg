@@ -19,7 +19,7 @@ impl RuntimeIndexAssignBox
 
     #[Swag.NoInline]
     mtd opIndexAssign!{op: Swag.Operator}(index: s32, value: s32)
-        where op == .AddAssign or op == .MulAssign
+        #when op == .AddAssign or op == .MulAssign
     {
         .writes += 1
         #static switch op
@@ -35,7 +35,7 @@ impl RuntimeIndexAssignBox
 
     #[Swag.NoInline]
     mtd opIndexAssign!{op: Swag.Operator}(index: s32, value: u32)
-        where op == .ShlAssign
+        #when op == .ShlAssign
     {
         .shifts        += 1
         .values[index] <<= #wrap value
@@ -53,7 +53,7 @@ impl RuntimeWriteOnlyIndexAssignBox
 {
     #[Swag.NoInline]
     mtd opIndexAssign!{op: Swag.Operator}(index: s32, value: s32)
-        where op == .AddAssign
+        #when op == .AddAssign
     {
         .writes += 1
         if index == 0
@@ -85,7 +85,7 @@ impl RuntimeRefIndexAssignBox
 
     #[Swag.NoInline]
     mtd opIndexAssign!{op: Swag.Operator}(index: s32, value: s32)
-        where op == .AddAssign
+        #when op == .AddAssign
     {
         .writes        += 1
         .values[index] += value
@@ -110,7 +110,7 @@ impl RuntimeMultiIndexAssignBox
 
     #[Swag.NoInline]
     mtd opIndexAssign!{op: Swag.Operator}(row: s32, col: s32, value: s32)
-        where op == .AddAssign
+        #when op == .AddAssign
     {
         .writes += 1
         .values[row * 2 + col] += value

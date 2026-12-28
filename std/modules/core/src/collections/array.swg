@@ -142,7 +142,7 @@ impl Array
     // Assigns a copy of `value` to the element at `index`.
     #[Inline]
     mtd opIndexSet(index: u64, value: T)
-        where Reflection.canCopy(T)
+        #when Reflection.canCopy(T)
         where .buffer keeps value
         where drops T
     {
@@ -154,7 +154,7 @@ impl Array
     //
     // `arr` can borrow from this array.
     mtd opSet(arr: [..] const T)
-        where Reflection.canCopy(T)
+        #when Reflection.canCopy(T)
         where .buffer keeps arr
         where ends .buffer
         where drops T
@@ -287,7 +287,7 @@ impl Array
     //
     // `buffer` is a block of `allocator` with room for `capacity` elements, and holds the elements of the array already.
     internal mtd setRuntimeStorage(allocator: maybe IAllocator, buffer: maybe [*] T, capacity: u64)
-        where T == u8
+        #when T == u8
         where .allocator keeps allocator
         where .buffer keeps buffer
         where ends .buffer
@@ -522,7 +522,7 @@ impl Array
     #[Swag.NeedsTrust("nothing wrote the new elements")]
     #[Swag.Inline]
     mtd resizeUninitialized(newCount: u64)
-        where Slice.isRecordValue(T)
+        #when Slice.isRecordValue(T)
         where ends .buffer
     {
         .grow(newCount)
@@ -591,7 +591,7 @@ impl Array
 
     // Borrows an element for the containment check and copies it only when absent.
     mtd addOnceBorrowed(value: *const T)
-        where Reflection.canCopy(T)
+        #when Reflection.canCopy(T)
         where .buffer keeps value
         where ends .buffer
         where drops T
@@ -632,7 +632,7 @@ impl Array
     //
     // The source is saved before any growth invalidates it. The pointer is not retained.
     mtd addBorrowed(value: *const T)
-        where Reflection.canCopy(T)
+        #when Reflection.canCopy(T)
         where .buffer keeps value
         where ends .buffer
         where drops T
@@ -687,7 +687,7 @@ impl Array
     // A later change of the array can move them. Use [[Core.Array.emplaceInitSlice]] for other types.
     #[Swag.NeedsTrust("nothing wrote the new elements")]
     mtd emplaceSlice(num: u64)->[..] T
-        where Slice.isRecordValue(T)
+        #when Slice.isRecordValue(T)
         where result from .buffer
         where ends .buffer
     {
@@ -766,7 +766,7 @@ impl Array
     //
     // The source is saved before growth or shifting invalidates it. The pointer is not retained.
     mtd insertBorrowedAt(index: u64, value: *const T)
-        where Reflection.canCopy(T)
+        #when Reflection.canCopy(T)
         where .buffer keeps value
         where ends .buffer
         where drops T
@@ -825,7 +825,7 @@ impl Array
     //
     // `values` can borrow from this array.
     mtd insertAt(index: u64, values: [..] const T)
-        where Reflection.canCopy(T)
+        #when Reflection.canCopy(T)
         where .buffer keeps values
         where ends .buffer
         where drops T
@@ -849,7 +849,7 @@ impl Array
 
     // Moves the elements of `values` to `index`, shifting the following elements to the right.
     mtd emplaceAt(index: u64, values: [..] T)
-        where Reflection.canCopy(T)
+        #when Reflection.canCopy(T)
         where .buffer keeps values
         where ends .buffer
         where ends values
@@ -898,7 +898,7 @@ impl Array
     //
     // `values` can be null or borrow from this array.
     mtd add(values: maybe [..] const T)
-        where Reflection.canCopy(T)
+        #when Reflection.canCopy(T)
         where .buffer keeps values
         where ends .buffer
         where drops T
@@ -925,7 +925,7 @@ impl Array
     // Appends the integer `value` to a byte array in little-endian byte order.
     #[Swag.Inline]
     mtd addLittleEndian!{V}(value: V)
-        where T == u8
+        #when T == u8
         where ends .buffer
     {
         Math.writeLittleEndian!{V}(.emplaceAddress(#sizeof(V)), value)
@@ -934,7 +934,7 @@ impl Array
     // Appends the integer `value` to a byte array in big-endian byte order.
     #[Swag.Inline]
     mtd addBigEndian!{V}(value: V)
-        where T == u8
+        #when T == u8
     {
         Math.writeBigEndian!{V}(.emplaceAddress(#sizeof(V)), value)
     }
@@ -1059,7 +1059,7 @@ impl Array
     //
     // The sort is not stable. See [[Core.Slice.sort]].
     mtd sort()
-        where Reflection.canCompare(T)
+        #when Reflection.canCompare(T)
         where drops T
     {
         Slice.sort(.toSlice())
@@ -1069,7 +1069,7 @@ impl Array
     //
     // The sort is not stable.
     mtd sortReverse()
-        where Reflection.canCompare(T)
+        #when Reflection.canCompare(T)
         where drops T
     {
         Slice.sort(.toSlice(), descending: true)

@@ -61,7 +61,7 @@ internal func canBeZero(type: maybe typeinfo)->bool => type and not (type.flags 
 // something or that shows something is refused. Use [[Core.Slice.copyOverlapping]] for two parts of the same storage.
 #[Swag.Inline]
 func copy!{T}(target: [..] T, source: [..] const T, loc = #callerlocation)
-    where isPlainValue(T)
+    #when isPlainValue(T)
 {
     if target.count != source.count
     {
@@ -79,7 +79,7 @@ func copy!{T}(target: [..] T, source: [..] const T, loc = #callerlocation)
 // Panics when the two slices do not have the same count. The values must hold only numbers.
 #[Swag.Inline]
 func copyOverlapping!{T}(target: [..] T, source: [..] const T, loc = #callerlocation)
-    where isPlainValue(T)
+    #when isPlainValue(T)
 {
     if target.count != source.count
     {
@@ -97,7 +97,7 @@ func copyOverlapping!{T}(target: [..] T, source: [..] const T, loc = #callerloca
 // The values must hold only numbers.
 #[Swag.Inline]
 func fill!{T}(target: [..] T, value: T)
-    where isPlainValue(T)
+    #when isPlainValue(T)
 {
     #static if #sizeof(T) == 1
     {
@@ -122,7 +122,7 @@ func fill!{T}(target: [..] T, value: T)
 // [[Core.Crypto.secureClear]] for a secret, which stays wiped when nothing reads it after.
 #[Swag.Inline]
 func clear!{T}(target: [..] T)
-    where isPlainValue(T) and canBeZero(T)
+    #when isPlainValue(T) and canBeZero(T)
 {
     #[Swag.Trusted("The slice has this count of values, for which zero is valid")]
     {

@@ -645,23 +645,13 @@ propose language declarations where they can express facts that the compiler can
 ### language.design.096 — Keep one spelling per declaration and per loop
 
 - Tags: #refactor #design #language
-- Evidence: `public global var` and `global public var` compile, as do `#[A, B]` and `#[A] #[B]`,
+- Evidence: `#[A, B]` and `#[A] #[B]` compile, as do
   `func g(const me)` and `mtd const g()`, `{x: s32}` and `struct {x: s32}`, `for 3`, `for i in 3` and the C
   form of `for`, `for {}` and `while true`.
 - Proposed contract: one spelling for each, the others reported with the edit that writes it. A public
   function states its return type instead of inferring it from `=>`.
 - Next: count each pair in the workspaces, choose the one to keep, and let `swc format` rewrite the other.
 - Done when: the listed pairs have one accepted form.
-
-### language.design.097 — A blank decides between a condition and a signature clause
-
-- Tags: #design #language #compiler
-- Evidence: with a constant `on`, `where on.x` is a condition and `where on .x` is the clause `on`.
-  `startsClause` in [parser.swg](../std/modules/compiler/src/syntax/parser.swg) decides from words that are
-  names elsewhere, the next token, the blank and the line break.
-- Proposed contract: the first token tells a clause from a condition, with an introducer of its own.
-- Next: choose the introducer while the clauses have few users.
-- Done when: the parser no longer reads blanks to tell them apart.
 
 ### language.design.098 — `fail` after a function type binds to the inner type
 
@@ -745,9 +735,8 @@ propose language declarations where they can express facts that the compiler can
   compiler has about 1100 such lines.
 - Proposed contract: `where ends .nodes, .pool` means the two clauses, and the other clauses that take one place
   accept a list the same way.
-- Next: count the signatures with several clauses of the same word, then decide with language.design.097.
+- Next: count the signatures with several clauses of the same word.
 - Done when: the list is accepted, written by `swc fix --clauses` and formatted, or refused on stated grounds.
-- Related: language.design.097.
 
 ### language.design.105 — Declare the absent value of an index type
 

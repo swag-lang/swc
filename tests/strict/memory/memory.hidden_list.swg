@@ -62,7 +62,7 @@ impl Hidden
     }
 
     mtd holdsAcrossAStoredClosure(runner: *const Runner)
-        where .items.count != 0
+        #when .items.count != 0
     {
         let timer = ref .items[0]
         runner.run!()
@@ -113,7 +113,7 @@ impl Shown
 {
     // The result shows the list, so that its changes are said again.
     mtd first()->*Timer
-        where .items.count != 0
+        #when .items.count != 0
         where result from me
     {
         return ref .items[0]
@@ -134,7 +134,7 @@ impl Kept
 {
     // A field of a public type shows the list.
     mtd start(cursor: *Cursor)
-        where .items.count != 0
+        #when .items.count != 0
         where cursor keeps me
     {
         cursor.timer = ref .items[0]

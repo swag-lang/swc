@@ -34,7 +34,7 @@ func ping(value: s32)->s32 => value
 }
 
 func severityLike!{T}(value: T)->u8
-    where T == s32 or T == s64
+    #when T == s32 or T == s64
 {
     return 1
 }

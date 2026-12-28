@@ -1218,18 +1218,13 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.017 — Carry textured and tinted dielectric reflection into ray hits
 
 - Tags: #bug #conformance #rendering #3d
-- Evidence: `evaluateMaterial` reads the scalar specular map's alpha,
-  the specular color and its RGB map. `RayScene.tracedMaterial` uploads
-  only the scalar factor. Switching from screen hits to scene hits can
-  restore a reflection masked out by a texture or remove its tint.
-- Next: compare a split specular mask and tinted dielectric in direct
-  view and in an off-screen mirror. Include a second UV set and a
-  texture promotion. Carry the inputs through the traced material and
-  preserve colored F0 across ReSTIR receiver storage.
-- Next: Cross the screen boundary with a red dielectric, black and white specular mask in alpha
-  and a transformed UV2 tint. Compare renderer/shaders/material.swg with
-  RayScene.tracedMaterial, a probe hit and an offscreen mirror. Record F0 before lighting on
-  both sides of the transition and repeat after eviction and restoration.
+- Evidence: Ray hits read the same specular weight and tint descriptors as raster, with their
+  own UV sets and footprint. The traced receiver keeps colored F0 and its separate grazing
+  weight in the existing 16-byte ReSTIR record. Colored F0 uses five bits per channel after
+  square-root encoding. Neutral F0 retains half-float precision.
+- Next: Film a red dielectric with a split alpha mask and transformed UV2 tint as a hit
+  crosses from the image to the scene. Compare a probe hit and an offscreen mirror, including
+  eviction and restoration. Quantify receiver error for low and high F0.
 - Done when: both traversals preserve the mask and tint, including
   the distinction between a black F0 and zero specular weight at
   grazing incidence. A metal should remain unaffected.
@@ -1272,8 +1267,8 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 - Tags: #optim #test #validate #gpu #rendering #3d
 - Next: use the [water benchmark](../bench/render-benchmark/water/README.md) to compare
-  animated and held-state runs without image readback in the timed frames. Split texture
-  packing and upload, then replay ocean, beach, backwash, river contact, lake and
+  animated and held-state runs without image readback in the timed frames. Replay ocean,
+  beach, backwash, river contact, lake and
   immersion with matching camera, forcing, exposure and lighting in a reference renderer.
 - Evidence: the logical output of HDR capture, depth and half-resolution caustics
   totals 102.83 MiB at 4K
@@ -1393,25 +1388,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: reduce amplitude error at matched cost without increasing phase error,
   losing lake-at-rest balance or introducing negative depths. Verify wetting, runup,
   open-boundary fluxes and foam transport on the native suite before switching defaults.
-- Related: std.prism.materials.021, std.prism.materials.031
-
-### std.prism.materials.031 — Decouple the shallow solve from render cadence
-
-- Tags: #design #test #3d
-- Next: interpolate the fitted crest and airborne sprites onto the displayed surface time.
-  Compare the contact line and droplet trajectories around a stalled frame, including
-  particles that enter or leave the active set between the two solved states.
-- Evidence: the [adaptive clock](../bench/render-benchmark/water/README.md#cadence-comparison-on-a-fixture)
-  preserves the same forced channel state across these cadences and a 710 ms hitch. Its
-  standalone shallow-water texture interpolates the last two states and holds the last
-  physical wet mark. At 32 cells per wavelength it retains 19.42% after three periods,
-  versus 19.18% at 24 Hz and 16.98% at 120 Hz with immediate advance.
-  Breaker fitting, foam injection and spray now use completed physics substeps in the
-  benchmark. The impact replay preserves the impulse timestamp, emission order, final
-  droplet positions and foam at 24, 60 and 120 Hz and across a 360 ms hitch.
-- Done when: bound the error between the displayed contact line, wet marks, foam and spray
-  during catch-up and across frames that complete no physics substep.
-- Related: std.prism.materials.018, std.prism.materials.030
+- Related: std.prism.materials.021
 
 ### std.prism.materials.032 — Calibrate ocean spectra and preserve distant wave detail
 
@@ -1486,13 +1463,14 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.039 — Keep large shallow-water fields resident on the GPU
 
 - Tags: #optim #memory #gpu #3d
-- Next: separate flux, wetness, curvature, half conversion, upload and waits in
-  [ShallowWaterTexture.update](../std/modules/prism/src/renderer/water/shallowwatertexture.swg).
+- Next: time flux and wet-mark evolution separately inside the solver on large fields.
   Compare dirty tile uploads with a resident compute solve. Define bounded queries
   for gameplay, immersion range and breaker tracking, and preserve the CPU fallback.
 - Evidence: two RGBA16F textures plus optional wetness cost 16 or 24 bytes per cell
   per full update. At 1,024² with wetness that is 24 MiB per update or 1,440 MiB/s
-  at 60 Hz, excluding driver copies.
+  at 60 Hz, excluding driver copies. The [water benchmark](../bench/render-benchmark/water/README.md)
+  separates CPU interpolation, state and half packing, curvature, wetness packing and device
+  writes, and records the logical upload size.
 - Done when: compare end-to-end p95, transfer volume, peak memory and query latency
   against the dense CPU and active tile paths. Avoid full-field readback per frame.
   Match depth, discharge, foam and wetness within recorded numerical tolerances through
@@ -1566,9 +1544,10 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Tags: #optim #validate #gpu #rendering #image #3d
 - Next: Instrument the relief loop in material.swg on a grazing pavement. Bin iterations and
   cache misses by view angle. Compare early termination and distance fade at 4×, 8× and 16×
-  anisotropy. Test UV0 against transformed height, albedo and normal inputs on distinct
-  coordinate sets.
-- Evidence: The loop requests roughly 8 to 30 steps after the initial sample and offsets UV0.
+  anisotropy. Include a normal map on a third chart and a height map with a distinct transform.
+- Evidence: The loop requests roughly 8 to 30 steps after the initial sample. It projects the
+  UV0 displacement into the other charts before the height march and the surface lookups.
+  Equivalent affine charts for height and albedo agree in forward and visibility fixtures.
   Linear mip sampling can request up to 16× anisotropy on supporting devices.
 - Done when: Publish a cost and error crossover against a dense reference on integrated and
   discrete GPUs. Preserve authored nearest and base-only filters. Track edge drift and motion

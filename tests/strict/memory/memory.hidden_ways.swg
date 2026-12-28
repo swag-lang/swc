@@ -51,7 +51,7 @@ impl App
 {
     // Wrong: 'touch' adds to the list that an object of this one has.
     mtd holdsInAnObject()
-        where .hidden.items.count != 0
+        #when .hidden.items.count != 0
     {
         let timer = ref .hidden.items[0]
         .touch()
@@ -73,7 +73,7 @@ impl App
 
     // Wrong: the text can be the name of an item.
     mtd holdsAText()->u64
-        where .hidden.items.count != 0
+        #when .hidden.items.count != 0
     {
         let text = .title.length ? .title.toString() : .hidden.items[0].name.toString()
         .touch()
@@ -123,7 +123,7 @@ impl Two
 
     // Right: only the other list grows.
     mtd holdsTheRight()
-        where .right.count != 0
+        #when .right.count != 0
     {
         let timer = ref .right[0]
         .addsLeft()
@@ -132,7 +132,7 @@ impl Two
 
     // Wrong: the clause says that this one grows.
     mtd holdsTheRightToo()
-        where .right.count != 0
+        #when .right.count != 0
         where ends .right
     {
         let timer = ref .right[0]

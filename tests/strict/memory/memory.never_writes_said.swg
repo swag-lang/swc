@@ -20,17 +20,17 @@ impl Sweep
     // It does not say what it leaves alone.
     mtd edge(id: u64)->*s64
         where result from .edges
-        where id < .edges.count => ref .edges[id]
+        #when id < .edges.count => ref .edges[id]
 
     mtd quietEdge(id: u64)->*s64
         where result from .edges
         where never writes
-        where id < .edges.count => ref .edges[id]
+        #when id < .edges.count => ref .edges[id]
 
     // Wrong: 'edge' runs between the view and its use.
     mtd isBefore(id, index: u64)->bool
-        where id < .edges.count
-        where index < .maxima.count
+        #when id < .edges.count
+        #when index < .maxima.count
     {
         let maximum = ref .maxima[index]
         let edge    = deref .edge(id)
@@ -39,8 +39,8 @@ impl Sweep
 
     // Right: the maximum is read after the call.
     mtd isAfter(id, index: u64)->bool
-        where id < .edges.count
-        where index < .maxima.count
+        #when id < .edges.count
+        #when index < .maxima.count
     {
         let edge = deref .edge(id)
         return .maxima[index] <= edge
@@ -48,8 +48,8 @@ impl Sweep
 
     // Right: the signature says that nothing ends.
     mtd isBeforeQuiet(id, index: u64)->bool
-        where id < .edges.count
-        where index < .maxima.count
+        #when id < .edges.count
+        #when index < .maxima.count
     {
         let maximum = ref .maxima[index]
         let edge    = deref .quietEdge(id)

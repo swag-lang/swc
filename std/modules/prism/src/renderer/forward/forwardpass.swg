@@ -47,7 +47,6 @@ impl Shading.MaterialConstants
             let parallax = .alphaMode == .Opaque and
                            .transmission == 0 and
                            height.isPresent() and
-                           height.texCoord == 0 and
                            Math.isFinite(.parallaxDepthUv) ? Math.clamp(.parallaxDepthUv, 0, 0.25) : 0
             result.specularColor    = [.specular.color.x, .specular.color.y, .specular.color.z, parallax]
             result.clearcoat        = [.clearcoat.factor, .clearcoat.roughness, .clearcoat.normalScale, Math.saturate(.diffuseTransmission.directionality)]

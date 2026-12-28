@@ -220,7 +220,7 @@ Neither mode extends the lifetime of the boxed value or its pointee.
 ## Compile-Time Compatibility
 
 `Source is Target` tests whether `Source` exposes a view of type `Target` and
-returns a boolean. This relation also works in generic `where` constraints.
+returns a boolean. This relation also works in generic `#when` constraints.
 Exact type equality remains `Source == Target`.
 
 Write `where Source is Target` for a generic compatibility constraint.

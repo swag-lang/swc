@@ -17,7 +17,7 @@ struct OperatorBodyError {}
 impl OperatorBodyError
 {
     mtd const opBinary!{op: Swag.Operator}(other: OperatorBodyError)->OperatorBodyError
-        where op == .Add
+        #when op == .Add
     {
         #error("operator body error")     // swc-expected-error {{sema_err_compiler_error}}
         return {}

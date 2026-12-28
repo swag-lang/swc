@@ -255,7 +255,7 @@ public impl BitArray
     // Bits are visited by value only.
     #[Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: bool, index: u64))
-        where not ptr
+        #when not ptr
     {
         if not .count
         {

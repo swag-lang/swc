@@ -36,6 +36,8 @@ using Core, Core.Math
                 limited = limited or work == 4
                 Swag.require(work <= 4 and simulation.displayTime() >= shown and simulation.displayTime() <= simulation.time())
                 Swag.require(Math.abs(simulation.time() + simulation.queuedTime() - end) < 1e-12)
+                let markLag = simulation.displayTime() - simulation.wetnessTime
+                Swag.require(markLag <= 1.0_f64 / 30 and markLag >= -1.0_f64 / 45 - 1e-8)
                 shown   = simulation.displayTime()
                 elapsed = end
                 frame  += 1
@@ -60,6 +62,35 @@ using Core, Core.Math
     }
 }
 
+// Interpolate the impact line of each section in world space, including a crest fading to calm.
+#test
+{
+    var previous = WaterBreaker{center: {4, 6}, offshore: {1, 0}, halfWidth: 0.8, height: 0.3, plunge: 0.3}
+    var current  = WaterBreaker{center: {3, 6}, offshore: {1, 0}, halfWidth: 1.2, height: 0.8, plunge: 0.7}
+    previous.sections[4] = {0.17, 0.15, 0.12}
+    current.sections[4]  = {-0.21, -0.22, -0.11}
+
+    func impact(crest: WaterBreaker)->f32
+    {
+        let section = crest.sections[4]
+        return crest.center.x + section.x - 0.76 * crest.height * (1 + section.y)
+    }
+
+    for fraction in [0_f64, 0.25, 0.50, 0.75, 1]
+    {
+        let display = expect WaterBreaker.interpolate(previous, current, fraction)
+        expect display.validate()
+        let expected = Math.lerp(impact(previous), impact(current), cast(f32, fraction))
+        Swag.require(Math.abs(impact(display) - expected) < 0.000002)
+    }
+
+    let calm = WaterBreaker{}
+    let faded = expect WaterBreaker.interpolate(current, calm, 0.5)
+    Swag.require(faded.center == current.center and faded.halfWidth == current.halfWidth and faded.height == current.height * 0.5)
+    let absent = expect WaterBreaker.interpolate(current, calm, 1)
+    Swag.require(absent.height == 0)
+}
+
 // The uploaded surface interpolates a substep in conserved variables while the solver stays put.
 #test
 {
@@ -82,10 +113,21 @@ using Core, Core.Math
     let depth = Gpu.halfToFloat(texture.texels[2 * 4 + 1])
     let flow  = Gpu.halfToFloat(texture.flow[2 * 4])
     let foam  = Gpu.halfToFloat(texture.texels[2 * 4 + 2])
+    let displayed = expect simulation.sampleInterpolated(2, 0)
+    Swag.require(Math.abs(displayed.depth - blend.x) < 1e-6)
+    Swag.require(Math.abs(displayed.velocity.x - blend.y / blend.x) < 1e-6)
     Swag.require(Math.abs(depth - blend.x) < 0.0002)
     Swag.require(Math.abs(flow - blend.y / blend.x) < 0.001)
     Swag.require(Math.abs(foam - blend.w / blend.x) < 0.0002)
     Swag.require(simulation.time() == completed and simulation.cells[2] == after)
+
+    let timed = expect texture.updateTimed(ref simulation, interpolated: true)
+    Swag.require(timed.uploadBytes == 4 * 16 and timed.wetnessUs == 0)
+    Swag.require(Gpu.halfToFloat(texture.texels[2 * 4 + 1]) == depth)
+    let wet = expect ShallowWater.create({width: 4, height: 1, cellSize: 0.5, dryingTime: 2}, bed)
+    var wetTexture = expect ShallowWaterTexture.create(device, ref wet)
+    let wetTiming = expect wetTexture.updateTimed(ref wet)
+    Swag.require(wetTiming.uploadBytes == 4 * 24 and wetTiming.interpolationUs == 0)
 
     expect texture.update(ref simulation)
     Swag.require(Math.abs(Gpu.halfToFloat(texture.texels[2 * 4 + 1]) - after.x) < 0.0002)
@@ -145,7 +187,7 @@ using Core, Core.Math
                 }
 
                 let seconds = cast(f32, simulation.time() - before)
-                expect particles.advance(seconds, {}, 1.65, {0, -9.80665, 0})
+                expect particles.advanceInterpolated(seconds, {}, 1.65, {0, -9.80665, 0})
                 if impactTime > 0 and simulation.time() < 0.30
                 {
                     expect simulation.entrainBreakerFoam(crest, seconds)
@@ -158,7 +200,8 @@ using Core, Core.Math
             }
         }
 
-        let sprites = particles.sprites()
+        var sprites: Array!{ParticleSprite}
+        expect particles.sampleSprites(simulation.displayFraction(), ref sprites)
         Swag.require(impactTime >= Impact and impactTime - Impact < 1 / 45.0 and droplets.count > 12 and sprites.count > 0)
         if cadence == 24
         {

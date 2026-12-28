@@ -46,7 +46,7 @@ func before()
 }
 
 func atIndex(k: u64)
-    where k < 2
+    #when k < 2
 {
     var name = String.from("ab")
     var texts: [2] string = ["", ""]

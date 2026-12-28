@@ -1407,10 +1407,15 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   it can record those copies. Vertex, index and extra streams
   create and bind native buffers synchronously, including the
   first slice of a large incremental delivery.
-- Next: profile native buffer creation and binding separately
-  from copies when a large cold mesh becomes ready. Prepare
-  destination buffers on a device worker and keep their memory
-  reservations visible to the admission policy.
+- Fixed: incremental destinations that will be completely overwritten skip
+  the inherited zero fill. The Vulkan regression reads back every vertex and
+  index byte after interleaving a 512 KiB slice with an independent geometry.
+- Measured: on Lavapipe, across seven warm replays, the median p95 for batches
+  of four 2,949,216-byte destinations fell from 2.36 ms to 16.5 us with
+  transfer capture. The single-destination p95 fell from 401 us to 4.4 us.
+- Next: profile the remaining native creation, allocation and binding on a
+  hardware Vulkan driver. If those calls still dominate frame admission,
+  prepare destinations on a device worker and keep the reservations visible.
 - Done when: ready mesh arrivals no longer wait on native
   buffer creation in the frame admission window, and cancelled
   or superseded allocations retire without publishing geometry.

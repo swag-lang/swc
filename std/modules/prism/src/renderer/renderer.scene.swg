@@ -657,13 +657,13 @@ impl Renderer
         // A visibility-buffer resolve fetches the triangles it shades from storage.
         let storage     = .device.features().storageBuffers ? BufferUsage.Storage : BufferUsage.None
         let vertexUsage = BufferUsage.Vertex | storage
-        result.vertices = try .device.createBuffer({size: Math.max(vertices.count, 4), usage: vertexUsage}, initialize ? vertices : [])
+        result.vertices = try .createGeometryBuffer({size: Math.max(vertices.count, 4), usage: vertexUsage}, vertices, initialize)
         if written and initialize
         {
             deref written += vertices.count
         }
 
-        result.indices = try .device.createBuffer({size: Math.max(indices.count, 4), usage: BufferUsage.Index | storage}, initialize ? indices : [])
+        result.indices = try .createGeometryBuffer({size: Math.max(indices.count, 4), usage: BufferUsage.Index | storage}, indices, initialize)
         if written and initialize
         {
             deref written += indices.count
@@ -671,7 +671,7 @@ impl Renderer
 
         if extras.count
         {
-            result.extras = try .device.createBuffer({size: extras.count, usage: vertexUsage}, initialize ? extras : [])
+            result.extras = try .createGeometryBuffer({size: extras.count, usage: vertexUsage}, extras, initialize)
             if written and initialize
             {
                 deref written += extras.count
@@ -680,6 +680,17 @@ impl Renderer
 
         result.bytes = vertices.count + extras.count + indices.count
         return result
+    }
+
+    private mtd createGeometryBuffer(desc: BufferDesc, bytes: [..] const u8, initialize: bool)->BufferHandle fail
+    {
+        // An incremental upload publishes the geometry only after every stream is written.
+        if .device is VulkanDevice as vulkan where not initialize and bytes.count == desc.size
+        {
+            return try vulkan.createStreamDestination(desc)
+        }
+
+        return try .device.createBuffer(desc, initialize ? bytes : [])
     }
 
     // Initializes the layout that early pages must match, even with no classic buffers.

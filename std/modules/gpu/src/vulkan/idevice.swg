@@ -1235,19 +1235,11 @@ internal impl VulkanDevice
             fail Errors.BadParameterError{"a buffer has no size, or less than its initial data"}
         }
 
-        let usage           = try .bufferUsage(desc)
-        let raw             = try .createRawBuffer(desc.size, usage, desc.memory, concurrentRead: concurrentRead)
-        let buffer          = raw.buffer
-        let allocation      = raw.allocation
-        let id = catch .addBuffer(buffer, allocation, desc, usage, false) as error
-        {
-            .vkd.vkDestroyBuffer(.device, buffer, null)
-            .memory.free(allocation)
-            fail error
-        }
-
+        let handle = try .allocateBuffer(desc, concurrentRead)
         let device: IDevice = me
-        defer #fail device.destroyBuffer({id})
+        defer #fail device.destroyBuffer(handle)
+        let stored = ref .buffers[resourceSlot(handle.id) - 1]
+        let allocation = stored.allocation
 
         if let mapped = allocation.mapped
         {
@@ -1264,7 +1256,7 @@ internal impl VulkanDevice
                     try .memory.flush(allocation, data.count, desc.size - data.count)
                 }
 
-                try .captureStreamBuffer(ref .buffers[resourceSlot(id) - 1], 0, data)
+                try .captureStreamBuffer(stored, 0, data)
             }
             else
             {
@@ -1276,10 +1268,9 @@ internal impl VulkanDevice
                 try .memory.flush(allocation, 0, desc.size)
             }
 
-            return {id}
+            return handle
         }
 
-        let stored = ref .buffers[resourceSlot(id) - 1]
         if data.count
         {
             try .stageBufferInitialization(stored, 0, data)
@@ -1300,7 +1291,31 @@ internal impl VulkanDevice
             .vkd.vkCmdPipelineBarrier2(try .uploadCommands(), ref dependency)
         }
 
-        return {id}
+        return handle
+    }
+
+    // Allocates a device buffer for an upload that writes its entire contents before any read.
+    public mtd createStreamDestination(desc: BufferDesc)->BufferHandle fail
+    {
+        if not desc.size or desc.memory != .Device
+        {
+            fail Errors.BadParameterError{"a stream destination needs a nonempty buffer of device memory"}
+        }
+
+        return try .allocateBuffer(desc, concurrentRead: false)
+    }
+
+    private mtd allocateBuffer(desc: BufferDesc, concurrentRead: bool)->BufferHandle fail
+    {
+        let usage = try .bufferUsage(desc)
+        let raw   = try .createRawBuffer(desc.size, usage, desc.memory, concurrentRead: concurrentRead)
+        defer #fail
+        {
+            .vkd.vkDestroyBuffer(.device, raw.buffer, null)
+            .memory.free(raw.allocation)
+        }
+
+        return {try .addBuffer(raw.buffer, raw.allocation, desc, usage, false)}
     }
 
     mtd stageBufferInitialization(buffer: *VulkanBuffer, offset: u64, data: [..] const u8) fail

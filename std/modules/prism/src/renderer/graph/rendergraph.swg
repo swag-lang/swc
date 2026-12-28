@@ -386,6 +386,7 @@ internal impl RenderGraphHistories
     // A replacement may need memory before the next submission. Poll without waiting.
     mtd collectResized(device: IDevice)
     {
+        let before = .retired.count
         var index = 0_u64
         while index < .retired.count
         {
@@ -406,6 +407,11 @@ internal impl RenderGraphHistories
             retired.descriptors.release(device)
             device.destroyTexture(retired.texture)
             .retired.removeAt(index)
+        }
+
+        if device is VulkanDevice as native where .retired.count < before
+        {
+            native.collectCompletedResources()
         }
     }
 

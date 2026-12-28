@@ -507,3 +507,31 @@ func drawResizeHistory(gpu: IDevice, graph: *RenderGraph, width, height: u32)
     Swag.require(device.stats().usedBytes <= after + Alignment)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
+
+
+// The budget covers one pair of history images. Repeated resizes reclaim the idle banks
+// before allocating replacements.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Budget = 160_u64 * 1024 * 1024
+    let device = openTestDevice({validation: true, memoryBudget: Budget})
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    drawResizeHistory(gpu, ref graph, 3840, 2160)
+    let before = device.stats()
+
+    for _ in 3
+    {
+        drawResizeHistory(gpu, ref graph, 2049, 1153)
+        Swag.require(device.stats().allocatedBytes < before.allocatedBytes)
+        drawResizeHistory(gpu, ref graph, 3840, 2160)
+    }
+
+    let after = device.stats()
+    Swag.require(after.budgetDenials == before.budgetDenials)
+    Swag.require(after.peakAllocatedBytes == before.peakAllocatedBytes)
+    Swag.require(after.stateMismatches == 0 and after.validationMessages == 0)
+}

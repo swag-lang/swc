@@ -373,6 +373,10 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   live allocation from 257.19 to 166.89 MiB after the resize completes. The previous behavior
   used 293.45 MiB at that point, retaining both replaced 4K images. Recording tests hold two
   queues across four further frames and release only after both old tickets complete.
+- Progress: Vulkan collects completed native allocations before the graph creates the smaller
+  history. Under a 160 MiB heap budget the old behavior refused the first replacement image
+  with 146.56 MiB allocated. The completed 4K case now resizes to 2049×1153 with 56.27 MiB
+  allocated, and three repeated round trips leave both the allocation peak and denial count unchanged.
 - Evidence: At 3840×2160 one RGBA16F surface is 63.28 MiB. Logical DoF resources total 159.44 MiB
   and shutter resources 63.53 MiB before lifetime reuse. These sizes do not establish peak
   residency.

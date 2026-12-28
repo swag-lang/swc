@@ -1192,8 +1192,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   across region boundaries and morph phases. Compare screen coverage and shadow profiles
   with a continuous reference. Visualize skirts and the band where relief fades.
 - Evidence: [terrainEdgeWeight](../std/modules/prism/src/renderer/terrain/shaders/terraintessellation.swg)
-  attenuates material relief over four dense steps. On a 32 m tile at factor four the
-  first 25 cm stay flat and full relief starts at 1 m. Check for a visible grid.
+  measures its fade in the source lattice, independent of the subdivision factor.
+  With 1 m source spacing, the material relief starts at 25 cm and reaches full
+  weight at 1 m. The compute regression matches heights at common factor-two and
+  factor-four sample locations for procedural relief and a constant material height.
+  Check for a visible grid with nonuniform material heights and grazing shadows.
 - Done when: no uncovered pixels or persistent edge bands exceed measured interior variation.
   If bands reproduce, share border samples between compatible neighbours and retain a safe
   blend to coarser or unavailable neighbours. Repeat with the camera below a ridge.

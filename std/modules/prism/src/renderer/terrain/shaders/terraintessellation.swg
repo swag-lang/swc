@@ -14,11 +14,18 @@ private func pebbleHash(x, z, seed: u32)->u32
     return mixBits((x * 0x9E3779B9) ^ (z * 0x85EBCA6B) ^ seed)
 }
 
+private func terrainEdgeQuarters(x, z, dense, factor: u32)->u32
+{
+    // Express the border distance in quarter quads of the source lattice.
+    let edge = Swag.min(Swag.min(x, z), Swag.min(dense - x, dense - z))
+    return edge * 4 / factor
+}
+
 private func pebbleHeight(push: TerrainTessellationPush, x, z, dense: u32)->f32
 {
     // Keep an untouched band around the tile and its skirts. Adjacent tiles may
     // be at any stage of refinement and still share their original edge.
-    if x <= 1 or z <= 1 or x + 1 >= dense or z + 1 >= dense
+    if terrainEdgeQuarters(x, z, dense, push.factor) <= 1
     {
         return 0
     }
@@ -71,9 +78,9 @@ private func terrainMaterialHeight(push: TerrainTessellationPush, layers: U32x4,
     return result
 }
 
-private func terrainEdgeWeight(x, z, dense: u32)->f32
+private func terrainEdgeWeight(x, z, dense, factor: u32)->f32
 {
-    let edge = Swag.min(Swag.min(x, z), Swag.min(dense - x, dense - z))
+    let edge = terrainEdgeQuarters(x, z, dense, factor)
     let t    = clamp((cast(f32, edge) - 1) / 3, 0_f32, 1_f32)
     return t * t * (3 - 2 * t)
 }
@@ -139,7 +146,7 @@ func bakeTerrainDetail(push: TerrainTessellationPush)
 
     let x = index % side
     let z = index / side
-    let fade = terrainEdgeWeight(x, z, dense)
+    let fade = terrainEdgeWeight(x, z, dense, push.factor)
     var height: f32
     if fade > 0
     {

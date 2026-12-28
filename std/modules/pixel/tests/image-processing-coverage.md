@@ -161,6 +161,14 @@ land in one readback buffer which the host maps once. The gamma table and intege
 separate small uploads. An empty clipped histogram region needs no counters or histogram
 copy. The hardware integration case checks the same outputs and the Vulkan validation layer.
 
+`ImageBatch.grayscale(factor)` keeps straight RGBA8 and BGRA8 resident. A partial blend uploads
+one exact byte lookup. A full-strength blend uses no lookup. Crop, grayscale and histogram
+match native samples and counts on SoftGpu and Vulkan software, with one source image upload,
+one submission, one wait and two terminal copies into one readback. A leading grayscale pass
+can read a shared source directly in a paired batch. The separate Linux process checks that Auto
+can run without probing Vulkan and can restart from the original image after a missing-driver error.
+Physical validation for this batch remains open.
+
 ## Check for newly exposed Image methods
 
 Generate the Pixel API into a scratch directory and run the inventory check against that page.

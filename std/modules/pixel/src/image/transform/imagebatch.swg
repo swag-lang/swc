@@ -10,6 +10,7 @@ private enum ImageBatchOperation
     Contrast
     Invert
     Convolve
+    Grayscale
 }
 
 private struct ImageBatchStep
@@ -107,6 +108,15 @@ public impl ImageBatch
         where ends .steps
     {
         .steps.add({operation: .Invert})
+    }
+
+    // Appends grayscale blending as in [[Pixel.Image.grayscale]].
+    //
+    // The factor is clamped to [0, 1]. Resident GPU batches support straight RGBA8 and BGRA8.
+    mtd grayscale(factor: f32 = 1.0)
+        where ends .steps
+    {
+        .steps.add({operation: .Grayscale, level: factor})
     }
 
     // Appends convolution at the current image size, using [[Pixel.Image.applyKernel]].
@@ -335,6 +345,7 @@ impl ImageBatch
             case .Gamma:    image.gamma(step.level)
             case .Contrast: image.contrast(step.level)
             case .Invert:   image.invert()
+            case .Grayscale: image.grayscale(step.level)
             case .Convolve: image.applyKernel(step.kernel)
             }
         }
@@ -519,6 +530,7 @@ impl ImageBatch
         var height = source.height
         var hasColor = false
         var hasMap = false
+        var hasGrayscale = false
         var hasKernel = false
         var hasWeighted = false
         var pendingColor = false
@@ -538,6 +550,7 @@ impl ImageBatch
             let sourceWidth = width
             let sourceHeight = height
             var weighted = false
+            var gray: f32
             switch step.operation
             {
             case .Crop:
@@ -618,8 +631,25 @@ impl ImageBatch
                 }
                 pendingColor = true
 
-            case .Convolve:
-                hasKernel = true
+            case .Convolve, .Grayscale:
+                if step.operation == .Grayscale
+                {
+                    hasColor = true
+                    gray = Math.saturate(step.level)
+                    if not Math.isFinite(gray)
+                    {
+                        fail ImageProcessingError{Errors.mkString(Format.toString("Image batch grayscale % needs a finite clamped blend factor", index + 1))}
+                    }
+                    if gray == 0
+                    {
+                        continue
+                    }
+                    hasGrayscale = true
+                }
+                else
+                {
+                    hasKernel = true
+                }
                 if pendingColor
                 {
                     if gpu
@@ -635,8 +665,19 @@ impl ImageBatch
                 }
                 if gpu
                 {
-                    try checkByteKernel(step.kernel, width, height)
-                    plan.passes.add({kind: .Convolve, kernel: step.kernel})
+                    if step.operation == .Convolve
+                    {
+                        try checkByteKernel(step.kernel, width, height)
+                        plan.passes.add({kind: .Convolve, kernel: step.kernel})
+                    }
+                    else
+                    {
+                        if width > ByteGrayscaleMaxSide or height > ByteGrayscaleMaxSide
+                        {
+                            fail ImageProcessingError{Errors.mkString(Format.toString("Image batch grayscale % exceeds the compute extent", index + 1))}
+                        }
+                        plan.passes.add({kind: .Grayscale, grayAmount: gray})
+                    }
                 }
             }
 
@@ -660,6 +701,20 @@ impl ImageBatch
                     let weights = cast([..] const s32, step.kernel)
                     visits *= weights.count - 2
                     work.gpuUnits += visits
+                    slots.addOutput(pixels * source.bytesPerPixel)
+                }
+                if gray != 0
+                {
+                    if width > ByteGrayscaleMaxSide or height > ByteGrayscaleMaxSide
+                    {
+                        work.gpuLegal = false
+                        continue
+                    }
+                    work.gpuUnits += pixels
+                    if gray != 1
+                    {
+                        work.uploadBytes += ByteGrayscaleTableBytes
+                    }
                     slots.addOutput(pixels * source.bytesPerPixel)
                 }
                 if step.operation == .Crop or step.operation == .Resize
@@ -723,6 +778,10 @@ impl ImageBatch
             {
                 work.pipelineMisses += 1
             }
+            if hasGrayscale
+            {
+                work.pipelineMisses += 1
+            }
             if histogram
             {
                 work.nativeUnits += pixels
@@ -743,8 +802,8 @@ impl ImageBatch
             plan.work = work
         }
 
-        // A byte lookup can move past a map that selects one pixel. Convolution and weighted
-        // sampling combine neighbors, so they end the current group of color adjustments.
+        // A byte lookup can move past a map that selects one pixel. Grayscale combines channels,
+        // and convolution and weighted sampling combine neighbors. Each ends the lookup group.
         plan.width = width
         plan.height = height
         return #move plan

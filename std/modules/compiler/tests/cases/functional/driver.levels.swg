@@ -66,7 +66,9 @@ private func check(body: string)->String
         }
         func use(mine: *Mine, two: *Beta.Two, other: *Gamma.Other)
         {
-        discard mine; discard two; discard other
+        discard mine
+        discard two
+        discard other
         %
         }
         #main {}
@@ -90,20 +92,20 @@ private func requireError(body, expected: string, loc = #callerlocation)
 // The locks of an imported module are above those of the module that imports it, whatever their names.
 #test
 {
-    requireRight("Swag.scopedLock(ref mine.lock); Swag.scopedLock(ref two.first); Swag.scopedLock(ref two.second)")
-    requireRight("Swag.scopedLock(ref mine.lock); Beta.takeFirst(two); Gamma.takeOther(other)")
-    requireRight("Swag.scopedLock(ref two.first); Beta.takeSecond(two)")
-    requireError("Swag.scopedLock(ref two.first); Swag.scopedLock(ref mine.lock)",
+    requireRight("Swag.scopedLock(ref mine.lock)\nSwag.scopedLock(ref two.first)\nSwag.scopedLock(ref two.second)")
+    requireRight("Swag.scopedLock(ref mine.lock)\nBeta.takeFirst(two)\nGamma.takeOther(other)")
+    requireRight("Swag.scopedLock(ref two.first)\nBeta.takeSecond(two)")
+    requireError("Swag.scopedLock(ref two.first)\nSwag.scopedLock(ref mine.lock)",
                  "error[strict_err_lock_order]: level 'First' of 'Alpha' is not above level 'First' of 'Beta', which is held here")
-    requireError("Swag.scopedLock(ref two.second); Beta.takeFirst(two)",
+    requireError("Swag.scopedLock(ref two.second)\nBeta.takeFirst(two)",
                  "error[strict_err_lock_order]: level 'First' of 'Beta' is not above level 'Second', which is held here")
 }
 
 // Two modules that do not know each other have no order.
 #test
 {
-    requireError("Swag.scopedLock(ref two.first); Gamma.takeOther(other)",
+    requireError("Swag.scopedLock(ref two.first)\nGamma.takeOther(other)",
                  "error[strict_err_lock_order]: level 'Other' is not above level 'First' of 'Beta', which is held here")
-    requireError("Swag.scopedLock(ref other.lock); Beta.takeSecond(two)",
+    requireError("Swag.scopedLock(ref other.lock)\nBeta.takeSecond(two)",
                  "error[strict_err_lock_order]: level 'Second' is not above level 'Other', which is held here")
 }

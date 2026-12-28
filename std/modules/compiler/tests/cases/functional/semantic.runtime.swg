@@ -57,12 +57,22 @@
             defer Swag.print("D")
             if isWrong { fail Wrong{} }
             }
-            func a() { catch mix(false); Swag.print("1 ") }
-            func b() { catch mix(true); Swag.print("2 ") }
-            func c() { catch mix(false) { Swag.print("h") }; Swag.print("3 ") }
-            func d() fail { try mix(false); Swag.print("4 ") }
-            func e() { expect mix(false); Swag.print("5 ") }
-            #main { a(); b(); c(); catch d(); e(); Swag.print("\n") }
+            func a() { catch mix(false)
+                Swag.print("1 ") }
+            func b() { catch mix(true)
+                Swag.print("2 ") }
+            func c() { catch mix(false) { Swag.print("h") }
+                Swag.print("3 ") }
+            func d() fail { try mix(false)
+                Swag.print("4 ") }
+            func e() { expect mix(false)
+                Swag.print("5 ") }
+            #main { a()
+                b()
+                c()
+                catch d()
+                e()
+                Swag.print("\n") }
             """
     expectOutput(source, "DN1 DF2 DN3 4 DNDN5 \n")
 }

@@ -228,7 +228,7 @@ const Mangled = """
             y  :  s32
     }
     func  add( a:s32,b:s32 )->s32 {
-         return a+b ;
+         return a+b
     }
 
     """

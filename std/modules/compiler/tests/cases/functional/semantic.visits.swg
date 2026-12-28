@@ -11,13 +11,15 @@
                 #[Swag.Macro]
                 mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
                 {
-                    for i in 2 { let e = ref .v[i]; #inject(stmt, item = cast(*s32, e), index = i) }
+                    for i in 2 { let e = ref .v[i]
+                        #inject(stmt, item = cast(*s32, e), index = i) }
                     Swag.print("written ")
                 }
                 #[Swag.Macro]
                 mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
                 {
-                    for i in 2 { let e = ref .v[i]; #inject(stmt, item = cast(*const s32, e), index = i) }
+                    for i in 2 { let e = ref .v[i]
+                        #inject(stmt, item = cast(*const s32, e), index = i) }
                     Swag.print("read ")
                 }
             }

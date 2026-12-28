@@ -117,7 +117,7 @@
     let source =
         """
             #[ConstExpr]
-            func pt(a: s32)->typeinfo { return a == 1 ? #typeof(s32) : #typeof(string); }
+            func pt(a: s32)->typeinfo { return a == 1 ? #typeof(s32) : #typeof(string) }
             #main { let v: #decltype(pt(1)) = 4
              Swag.print(v) }
             """

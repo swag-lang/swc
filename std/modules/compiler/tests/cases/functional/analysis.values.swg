@@ -25,21 +25,21 @@ private func expectFinding(body, expected: string, caller = #callerlocation)
 
 #test
 {
-    expectFinding("var d = 0; discard 10 / d", "4:27 sanity_err_division_zero")
-    expectFinding("var d = 0; let e = d; discard 10 % e", "4:38 sanity_err_division_zero")
-    expectFinding("var a = -128_s8; var d = -1_s8; discard a / d", "4:47 sanity_err_integer_overflow")
-    expectFinding("var a: [4] s32; var i = 4; a[i] = 1; discard a", "4:37 sanity_err_out_of_bounds")
-    expectFinding("var p: maybe *s32; let q = unwrap p; deref q = 1", "4:50 sanity_err_null_deref")
-    expectFinding("var f: maybe func(); let g = unwrap f; g()", "4:45 sanity_err_null_call")
-    expectFinding("var x = -1.0_f64; discard Swag.sqrt(x)", "4:36 sanity_err_invalid_argument")
-    expectFinding("var x = 2.0_f32; discard Swag.acos(x)", "4:35 sanity_err_invalid_argument")
+    expectFinding("var d = 0\ndiscard 10 / d", "5:12 sanity_err_division_zero")
+    expectFinding("var d = 0\nlet e = d\ndiscard 10 % e", "6:12 sanity_err_division_zero")
+    expectFinding("var a = -128_s8\nvar d = -1_s8\ndiscard a / d", "6:11 sanity_err_integer_overflow")
+    expectFinding("var a: [4] s32\nvar i = 4\na[i] = 1\ndiscard a", "6:6 sanity_err_out_of_bounds")
+    expectFinding("var p: maybe *s32\nlet q = unwrap p\nderef q = 1", "6:9 sanity_err_null_deref")
+    expectFinding("var f: maybe func()\nlet g = unwrap f\ng()", "6:2 sanity_err_null_call")
+    expectFinding("var x = -1.0_f64\ndiscard Swag.sqrt(x)", "5:14 sanity_err_invalid_argument")
+    expectFinding("var x = 2.0_f32\ndiscard Swag.acos(x)", "5:14 sanity_err_invalid_argument")
 }
 
 // The mistake is on one path, in memory, or after two paths that agree.
 #test
 {
-    expectFinding("var d = 0; var n = 3; while n != 0 { n -= 1 }; discard 10 / d", "4:63 sanity_err_division_zero")
-    expectFinding("struct S { a: s32, b: s32 }; var s: S; discard 10 / s.b", "4:55 sanity_err_division_zero")
+    expectFinding("var d = 0\nvar n = 3\nwhile n != 0 { n -= 1 }\ndiscard 10 / d", "7:12 sanity_err_division_zero")
+    expectFinding("struct S { a: s32, b: s32 }\nvar s: S\ndiscard 10 / s.b", "6:12 sanity_err_division_zero")
 }
 
 // A check of the program answers first, but the division and the domain are judged before it.
@@ -150,7 +150,8 @@ private func expectFinding(body, expected: string, caller = #callerlocation)
             struct Link { target: *s32 }
             struct Pair { a: Link, b: Link }
             func write(link: *const Link) { deref link.target = 5 }
-            func touch() { let p = shared; if p != null { deref p = 7 } }
+            func touch() { let p = shared
+                if p != null { deref p = 7 } }
             func half(x: s32)->s32 { return x == 0 ? 0 : 100 / x }
             var shared: maybe *s32
 

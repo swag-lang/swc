@@ -18,7 +18,8 @@ const Source = """
     #drop { total = 0 }
     namespace Lib
     {
-    func count(x: s32)->s32 { total += x; return total }
+    func count(x: s32)->s32 { total += x
+        return total }
     func scale(x: f64, y: f32)->f64 => x * y
     func letter(index: s32, at: u8)->u8 => Names[index][at]
     }

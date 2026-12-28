@@ -78,6 +78,13 @@ internal enum StreamedStage
     Failed       // It could not be read or decoded: what is resident stays.
 }
 
+internal enum ImageReadPhase
+{
+    All
+    Tails
+    Detail
+}
+
 // What the decode of a range of KTX2 levels reads from the request parameters.
 internal struct LevelDecode
 {
@@ -833,18 +840,24 @@ internal impl ImageStreaming
     }
 
     // Requests every level down to its target that an image does not hold and has not requested:
-    // the tail when it is not resident, then each finer level. Reads the header again when the
-    // image released it.
-    mtd requestLevels(image: *StreamedImage, index = Swag.U32.Max)
+    // the tail when it is not resident, then each finer level. Prefetch can admit tails and
+    // detail in separate passes. Reads the header again when the image released it.
+    mtd requestLevels(image: *StreamedImage, index = Swag.U32.Max, phase = ImageReadPhase.All)
     {
         let first = .missingLevel(image)
-        if first == NoLevel
+        if first == NoLevel or (phase == .Tails and first != image.tailFirst) or
+           (phase == .Detail and first == image.tailFirst)
         {
             return
         }
 
         if let planner = .planner where planner.planning and image.mapped.count
         {
+            if phase == .Tails
+            {
+                planner.mappedTails.add(index)
+            }
+
             planner.mapped.add(index)
             return
         }
@@ -858,7 +871,7 @@ internal impl ImageStreaming
         if first == image.tailFirst
         {
             image.requests[image.tailFirst] = .requestRange(image, image.tailFirst, image.levels.levelCount - image.tailFirst, after)
-            if not image.requests[image.tailFirst].isValid()
+            if not image.requests[image.tailFirst].isValid() or phase == .Tails
             {
                 return
             }

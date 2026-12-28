@@ -134,8 +134,10 @@ struct OverlayGraph
 impl OverlayGraph
 {
     // Declares the caller's `buffer`, which enters and leaves the frame readable by every stage.
+    // Repeated declarations of the same handle refer to one shared resource in the graph.
     mtd importBuffer(name: string, buffer: BufferHandle)->OverlayBuffer
         where ends any RenderGraph.resources
+        where ends any RenderGraph.imports
     {
         return {.graph.importBuffer(name, buffer)}
     }

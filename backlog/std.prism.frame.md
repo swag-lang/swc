@@ -72,6 +72,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Repeat with depth and color on different schedules and independent mips.
 - Evidence: RenderGraph.transition takes the first consuming queue as the initial queue.
   Dependencies on producers outside this execution need an explicit handoff.
+- Progress: Within one execution, repeated imports of a physical handle share the same state and
+  queue dependencies. Conflicting state or lifetime declarations fail before submission. A
+  recording-device regression checks that a compute write reaches the graphics reader through
+  a second buffer import. Vulkan integration covers multi-view, particles, fog, shadows and water.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global

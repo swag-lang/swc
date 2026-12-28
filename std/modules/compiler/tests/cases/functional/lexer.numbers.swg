@@ -6,13 +6,13 @@ using Core
 #test
 {
     requireToken("0", .NumberInteger)
-    requireToken("0123", .NumberInteger)
+    requireToken("123", .NumberInteger)
     requireToken("1_000_000", .NumberInteger)
     requireToken("0b0", .NumberBin)
-    requireToken("0B1010_0101", .NumberBin)
+    requireToken("0b1010_0101", .NumberBin)
     requireToken("0b_1", .NumberBin)
     requireToken("0xF", .NumberHex)
-    requireToken("0XfF_00_aB", .NumberHex)
+    requireToken("0xfF_00_aB", .NumberHex)
     requireToken("0x_1", .NumberHex)
     requireToken("0xe", .NumberHex)
 }
@@ -24,7 +24,7 @@ using Core
     requireKinds("1.", [.NumberInteger, .SymDot])
     requireToken("1_0.2_5", .NumberFloat)
     requireToken("1e10", .NumberFloat)
-    requireToken("1E+1_0", .NumberFloat)
+    requireToken("1e+1_0", .NumberFloat)
     requireToken("2.5e-3", .NumberFloat)
     requireKinds("1.e5", [.NumberInteger, .SymDot, .Identifier])
     requireKinds("1.max(2)", [.NumberInteger, .SymDot, .Identifier, .SymLeftParen, .NumberInteger, .SymRightParen])
@@ -93,7 +93,7 @@ using Core
 {
     const NoHex = "hexadecimal literal '0x' has no digits; [help] add at least one digit in 0-9, a-f, or A-F"
     const NoBin = "binary literal '0b' has no digits; [help] add at least one binary digit (0 or 1)"
-    const NoExp = "exponent has no digits; [help] write the exponent as 'e' or 'E' followed by an optional sign and one or more digits, e.g. '1e10' or '2.5E-3'"
+    const NoExp = "exponent has no digits; [help] write the exponent as 'e' followed by an optional sign and one or more digits, as in '1e10' or '2.5e-3'"
     requireDiagnostic("0x", .LexErrMissingHexDigit, 0, 2, NoHex)
     requireDiagnostic("0x_)", .LexErrMissingHexDigit, 0, 3, NoHex)
     requireDiagnostic("0xg", .LexErrMissingHexDigit, 0, 2, NoHex)

@@ -28,23 +28,37 @@ struct Formatter
 
 impl Formatter
 {
-    // Returns the formatted text of `source`, or null when it does not parse.
+    // Returns the formatted text of `source`, correcting noncanonical number spellings.
     //
-    // The reasons are then in the diagnostics of [[Compiler.Formatting.Formatter.unit]]. The text
+    // Returns null when other syntax errors prevent formatting. Those diagnostics are in [[Compiler.Formatting.Formatter.unit]]. The text
     // stays valid until the next call.
     mtd format(source: *const SourceFile, options: *const Options)->maybe string
     {
-        .unit.parse(source, {allowReserved: true, neverSkip: true})
+        var corrected: SourceFile
+        var input = source
+        .unit.parse(input, {allowReserved: true, neverSkip: true})
         if .unit.diagnostics.hasErrors()
         {
-            return null
+            var text: String
+            if not .correctNumbers(input.text(), ref text)
+            {
+                return null
+            }
+
+            corrected = SourceFile.fromText(input.path.toString(), text.toString())
+            input = ref corrected
+            .unit.parse(input, {allowReserved: true, neverSkip: true})
+            if .unit.diagnostics.hasErrors()
+            {
+                return null
+            }
         }
 
-        .model.build(source, ref .unit.tokens, options)
+        .model.build(input, ref .unit.tokens, options)
         classify(ref .model, ref .unit.tree)
         if uniformBodies(ref .model)
         {
-            .formatRewritten(source, options)
+            .formatRewritten(input, options)
         }
         else
         {
@@ -52,6 +66,29 @@ impl Formatter
         }
 
         return Swag.makeString(.output.storage(), .output.count)
+    }
+
+    // Applies the lexer's numeric edits in source order before formatting a source with those spellings.
+    private mtd const correctNumbers(source: string, corrected: *String)->bool
+    {
+        var first = 0_u64
+        for ref item in .unit.diagnostics.items where item.severity == .Error
+        {
+            if item.id != .LexErrLeadingZero and item.id != .LexErrNumberMarkerCase
+            {
+                return false
+            }
+
+            for ref edit in item.edits
+            {
+                corrected.append(source[first until edit.start])
+                corrected.append(edit.text.toString())
+                first = edit.start + edit.length
+            }
+        }
+
+        corrected.append(source[first until source.count])
+        return true
     }
 
     // Formats the source after `uniformBodies` changed its tokens, which needs a new tree.

@@ -56,6 +56,25 @@ const GoldenAngle = 2.39996322972865_f32
 // Weights of the linear channels in the luminance of Rec. 709.
 const Luminance: F32x3 = [0.2126, 0.7152, 0.0722]
 
+// Filtering unit normals shortens their mean. Its missing length measures the spread of the slopes (Toksvig).
+// A margin for eight bits keeps the lobe of the author at every level of a constant tilted normal.
+func normalSlopeVariance(local: F32x3, scale: f32)->f32
+{
+    let length = Swag.min(Swag.sqrt(Swag.vecDot(local, local)) + 0.0068, 1)
+    return scale * scale * (1 - length) / Swag.max(length, 1e-4)
+}
+
+// Returns a perceptual roughness widened by the variation of the unit normal across the pixel, whose derivatives are `dx` and `dy`, so
+// that a lobe narrower than the normals it covers does not alias: Tokuyoshi and Kaplanyan, "Improved Geometric Specular Antialiasing" (2019), with their kernel
+// variance and clamp.
+func filteredRoughness(dx, dy: F32x3, roughness, slopeVariance: f32)->f32
+{
+    let variance = 0.15915494 * (Swag.vecDot(dx, dx) + Swag.vecDot(dy, dy))
+    let kernel   = Swag.min(2 * variance + slopeVariance, 0.18)
+    let alpha    = roughness * roughness
+    return Swag.sqrt(Swag.sqrt(clamp(alpha * alpha + kernel, 0.0_f32, 1.0_f32)))
+}
+
 // Returns how far the wind can move a vertex of an instance, in meters, from its response.
 func windReachOf(response: F32x4)->f32 => response.z + response.w
 

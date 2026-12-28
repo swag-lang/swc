@@ -1398,16 +1398,19 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.031 — Decouple the shallow solve from render cadence
 
 - Tags: #design #test #3d
-- Next: drive crest fitting, breaker foam injection and spray from completed physics
-  substeps. Replay an impact at 24, 60 and 120 Hz and across a stalled frame. Compare
-  emission order and landing times, including catch-up and frames without a substep.
+- Next: interpolate the fitted crest and airborne sprites onto the displayed surface time.
+  Compare the contact line and droplet trajectories around a stalled frame, including
+  particles that enter or leave the active set between the two solved states.
 - Evidence: the [adaptive clock](../bench/render-benchmark/water/README.md#cadence-comparison-on-a-fixture)
   preserves the same forced channel state across these cadences and a 710 ms hitch. Its
   standalone shallow-water texture interpolates the last two states and holds the last
   physical wet mark. At 32 cells per wavelength it retains 19.42% after three periods,
   versus 19.18% at 24 Hz and 16.98% at 120 Hz with immediate advance.
-- Done when: ensure each breaker impact is handled once at its physical time during catch-up
-  and display interpolation. Check that wet marks, surface foam and spray follow the same forcing.
+  Breaker fitting, foam injection and spray now use completed physics substeps in the
+  benchmark. The impact replay preserves the impulse timestamp, emission order, final
+  droplet positions and foam at 24, 60 and 120 Hz and across a 360 ms hitch.
+- Done when: bound the error between the displayed contact line, wet marks, foam and spray
+  during catch-up and across frames that complete no physics substep.
 - Related: std.prism.materials.018, std.prism.materials.030
 
 ### std.prism.materials.032 — Calibrate ocean spectra and preserve distant wave detail
@@ -1548,7 +1551,11 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   pair against supersampled GGX.
 - Evidence: At unit scale, roughness 0.1 and zero geometric variation, mean length 0.9 gives
   about 0.566 filtered roughness. Reconstructing Z from zero mean XY gives length 1 and
-  roughness 0.1. The source encoding determines which information survives.
+  roughness 0.1. The source encoding determines which information survives. Traced hits now
+  use the raster slope-variance kernel on the same filtered normal. The CPU shader fixture
+  reads roughness 0.566 for RGB and an independent Z plane, 0.401 at half normal scale, and
+  0.1 for XY alone or the original unit normals. The fixture isolates channel data before
+  quantization. Measure the errors of the actual BC and KTX2 encodings next.
 - Done when: Measure angular error, highlight width, integrated energy and motion residual at
   each mip. Select a variance representation that limits shimmer without widening a constant
   normal. Check base, coat, visibility and traced receivers.

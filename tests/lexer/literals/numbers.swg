@@ -100,15 +100,6 @@
 1.23e4
 0.5e-3
 
-// --- Valid with exponents (uppercase E) ---
-1E10
-1E+10
-1E-10
-0E0
-123E5
-1.23E4
-0.5E-3
-
 // --- Valid exponents with separators ---
 1_000e10
 1_234.567e-5
@@ -130,15 +121,11 @@
 
 // --- Edge cases with zeros ---
 0
-00
-000
 0.0
 0.00
 0.000
 0e0
 0.0e0
-0_0
-0_0_0
 
 // --- Large numbers with separators ---
 1_000_000_000

@@ -648,7 +648,6 @@ propose language declarations where they can express facts that the compiler can
 - Evidence: `public global var` and `global public var` compile, as do `#[A, B]` and `#[A] #[B]`,
   `func g(const me)` and `mtd const g()`, `{x: s32}` and `struct {x: s32}`, `for 3`, `for i in 3` and the C
   form of `for`, `for {}` and `while true`.
-- Evidence: `010` is ten, and `0X`, `0B` and `1E2` repeat the lowercase prefixes.
 - Proposed contract: one spelling for each, the others reported with the edit that writes it. A public
   function states its return type instead of inferring it from `=>`.
 - Next: count each pair in the workspaces, choose the one to keep, and let `swc format` rewrite the other.

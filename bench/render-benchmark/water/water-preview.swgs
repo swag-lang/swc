@@ -376,6 +376,9 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
 
             let impulse      = basin.impulse
             let impulseFrame = cast(u32, Math.max(Math.round(impulse.time * CaptureRate), 1))
+            let impulseTime  = simulation.time() + impulse.time
+            var impulsePending = physicsClock and impulse.radius > 0
+            var emitted = 0_u64
             if measureOnly
             {
                 Console.println("water-frame-us shot frame solve texture-update spray record queue-wait frame-total")
@@ -395,45 +398,67 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                 {
                     var clock: Time.Stopwatch
                     clock.start()
-                    if impulse.radius > 0 and frame == impulseFrame
+                    if not physicsClock and impulse.radius > 0 and frame == impulseFrame
                     {
                         try simulation.disturb(impulse.center, impulse.radius, impulse.speed)
                     }
 
-                    if physicsClock
+                    const MaxSubsteps = 16_u32
+                    let oneAtATime = physicsClock and (shot.closeBreaker or impulsePending)
+                    let attempts   = oneAtATime ? MaxSubsteps : 1
+                    var elapsed    = 1 / CaptureRate
+                    for attempts
                     {
-                        discard try simulation.advanceFrame(1 / CaptureRate)
-                    }
-                    else
-                    {
-                        try simulation.advance(1 / CaptureRate)
-                    }
-
-                    solveUs = clock.elapsedMicroseconds()
-                    if shot.closeBreaker
-                    {
-                        let crest = try simulation.breakingWave(basin.breaker)
-                        try simulation.entrainBreakerFoam(crest, cast(f32, 1 / CaptureRate))
-                        if showCrest
+                        let start = clock.elapsedMicroseconds()
+                        var seconds = cast(f32, elapsed)
+                        if physicsClock
                         {
-                            water[0].breaker = crest
-                        }
-
-                        if sprayEnabled
-                        {
-                            let start = clock.elapsedMicroseconds()
-                            try spray.advance(1 / CaptureRate, world.windSample(), 1.65, {0, -9.80665, 0})
-                            let spawns = try sprayEmitter.spawn(ref simulation, crest, 1 / CaptureRate, splashSpawns)
-                            for spawn in spawns
+                            let before = simulation.time()
+                            if (try simulation.advanceFrame(elapsed, oneAtATime ? 1 : MaxSubsteps)) == 0
                             {
-                                if not (try spray.emit(spawn))
-                                {
-                                    break
-                                }
+                                break
                             }
 
-                            request[0].particles = spray.sprites()
-                            sprayUs = clock.elapsedMicroseconds() - start
+                            elapsed = 0
+                            seconds = cast(f32, simulation.time() - before)
+                            if impulsePending and simulation.time() >= impulseTime
+                            {
+                                try simulation.disturb(impulse.center, impulse.radius, impulse.speed)
+                                impulsePending = false
+                            }
+                        }
+                        else
+                        {
+                            try simulation.advance(elapsed)
+                        }
+
+                        solveUs += clock.elapsedMicroseconds() - start
+                        if shot.closeBreaker
+                        {
+                            let crest = try simulation.breakingWave(basin.breaker)
+                            try simulation.entrainBreakerFoam(crest, seconds)
+                            if showCrest
+                            {
+                                water[0].breaker = crest
+                            }
+
+                            if sprayEnabled
+                            {
+                                let began = clock.elapsedMicroseconds()
+                                try spray.advance(seconds, world.windSample(), 1.65, {0, -9.80665, 0})
+                                let spawns = try sprayEmitter.spawn(ref simulation, crest, seconds, splashSpawns)
+                                for spawn in spawns
+                                {
+                                    if not (try spray.emit(spawn))
+                                    {
+                                        break
+                                    }
+
+                                    emitted += 1
+                                }
+
+                                sprayUs += clock.elapsedMicroseconds() - began
+                            }
                         }
                     }
 
@@ -453,7 +478,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                         uploadUs = updateUs - uploadStart
                     }
 
-                    if not measureOnly and frame % 24 == 0
+                    if draw and not measureOnly and frame % 24 == 0
                     {
                         Console.println(Format.toString("simulation and upload % us", updateUs))
                     }
@@ -499,8 +524,14 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
 
                 request[0].camera    = camera
                 request[0].waterTime = physicsClock ? simulation.displayTime() : simulation.time()
+                var frameViews = request
+                if sprayEnabled
+                {
+                    frameViews[0].particles = spray.sprites()
+                }
+
                 let beginRecord = frameClock.elapsedMicroseconds()
-                try renderer.renderViews(ref world, request)
+                try renderer.renderViews(ref world, frameViews)
                 if measureOnly
                 {
                     let recorded = frameClock.elapsedMicroseconds()
@@ -532,6 +563,10 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                 {
                     Console.println(Format.toString("water-snapshot % % solved % displayed % queued %", shot.name, frame,
                                                     simulation.time(), request[0].waterTime, simulation.queuedTime()))
+                    if sprayEnabled
+                    {
+                        Console.println(Format.toString("water-spray emitted % live %", emitted, spray.sprites().count))
+                    }
                 }
 
                 if repeats and shot.closeBreaker
@@ -540,7 +575,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                     {
                         Console.println(Format.toString("capture-spray % % % % % %",
                                                         frame,
-                                                        request[0].particles.count,
+                                                        frameViews[0].particles.count,
                                                         sprayUs,
                                                         stats.passMs("water surface"),
                                                         stats.passMs("transparent"),
@@ -740,12 +775,6 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
         var valid = false
         for shot in CaptureShots where shot.name == chosen and (not spray or shot.closeBreaker)
         {
-            if physicsClock and shot.closeBreaker
-            {
-                Console.println("water-preview --physics-clock needs a shot without frame-driven breaker foam or spray")
-                Env.exit(2)
-            }
-
             valid = true
         }
 

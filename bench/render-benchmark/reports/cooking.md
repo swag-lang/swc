@@ -156,6 +156,34 @@ The paired runs measure only the final slot copy, including growth. The publicat
 still exceeds 16.67 ms on this host. The stress case verifies the recorded slot order and
 handle generations across a mixture of holes and new slots.
 
+#### Uploading the tables after a burst of arrivals
+
+The [draw-table replay](../activation/worldtable.swgs) keeps 100,000 old placements while
+bringing in 100,000 replacements in ten updates. The camera and tiny target stay fixed and the
+cells are offscreen. Each arrival still populates the instance tables. The last update retires
+the old cells. The job time includes CPU mirror updates and device writes, and the Vulkan replay
+also records the culling hierarchy job and device memory counters.
+
+```sh
+"$compiler" build -f bench/render-benchmark/activation/worldtable.swgs -bc release \
+  --out-dir "$bench/activation"
+"$bench/activation/worldtable" cpu 10
+"$bench/activation/worldtable" vulkan 10 "$bench/activation-shaders"
+```
+
+Two paired native Release runs per device reversed the order. The draw table reserves up to
+4 MiB of extra capacity and the culling records up to 1 MiB, with up to 25% headroom per growth.
+If the device rejects that allocation for budget, it retries at the required size.
+
+| Device | Arrival job p50 before | Arrival job p50 with headroom | Post-change hierarchy p50 | Peak device bytes used before / after |
+| --- | ---: | ---: | ---: | ---: |
+| CPU | 20.11 ms | 3.98 ms | | |
+| Vulkan llvmpipe | 61.87 ms | 50.41 ms | 44.94 ms | 45.1 / 58.7 MiB |
+
+Vulkan's peak reserved memory was 193 MiB in both variants. The used-byte counter includes
+live and retiring allocations. The arrival CPU job had large outliers on the cloud host.
+The Vulkan hierarchy dominates the remaining time on this replay.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus

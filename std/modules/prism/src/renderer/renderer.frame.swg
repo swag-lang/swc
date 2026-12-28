@@ -264,7 +264,7 @@ internal impl Renderer
             let mark = profiler.beginJob("draw table upload")
             defer profiler.endJob(mark)
             renderer.drawTableSlot = table
-            try renderer.uploadDrawTable(world, culling)
+            try renderer.uploadDrawTable(world, culling, profiler, mark)
         })
     }
 

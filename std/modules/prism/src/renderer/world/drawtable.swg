@@ -46,12 +46,16 @@ private struct DrawTableRange
 
 impl DrawTable
 {
+    const DrawHeadroom = 4 * 1024 * 1024_u64 / #sizeof(Vector4)
+    const CullHeadroom = 1024 * 1024_u64 / #sizeof(Vector4)
+    const DrawElements = #sizeof(Shading.DrawConstants) / #sizeof(Vector4)
+
     // Writes the records of the instance slots whose transforms or deformation ranges changed.
     // The world's change log names those slots. Without a usable cursor, compare every slot.
     //
     // With `culling`, also writes what the instance culling pass reads. Without it, the table
     // releases that copy and writes it whole when a frame culls on the GPU again.
-    mtd upload(device: IDevice, world: *const RenderWorld, culling = false) fail
+    mtd upload(device: IDevice, world: *const RenderWorld, culling = false, profiler: maybe *FrameProfiler = null, parent: ProfileJob = {}) fail
     {
         let count    = world.slotCount()
         let revision = world.placementRevision
@@ -79,16 +83,21 @@ impl DrawTable
             .refreshAll(world)
         }
 
-        const PerRecord = #sizeof(Shading.DrawConstants) / #sizeof(Vector4)
-        let records = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .records.storage())), count * PerRecord)
-        try .dirty.write(device, ref .buffer, records, PerRecord)
+        let records = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .records.storage())), count * DrawElements)
+        try .dirty.write(device, ref .buffer, records, DrawElements, DrawHeadroom)
 
         if culling
         {
             const PerCull = #sizeof(CullRecord) / #sizeof(Vector4)
-            .tree.update(.cullRecords.toSlice(), ref .cullDirty)
+            scope
+            {
+                let building = profiler?.beginJob("draw table hierarchy", parent) orelse ProfileJob{}
+                defer profiler?.endJob(building)
+                .tree.update(.cullRecords.toSlice(), ref .cullDirty)
+            }
+
             let culls = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .cullRecords.storage())), count * PerCull)
-            try .cullDirty.write(device, ref .cullBuffer, culls, PerCull)
+            try .cullDirty.write(device, ref .cullBuffer, culls, PerCull, CullHeadroom)
             try .tree.write(device)
             if .catalogStale
             {
@@ -137,6 +146,11 @@ impl DrawTable
         let count    = world.slotCount()
         let uploaded = Math.min(.records.count, count)
         .records.resize(count)
+        if count * DrawElements > .buffer.count
+        {
+            .dirty.markAll()
+        }
+
         for slot in .changes where slot < uploaded
         {
             if .records[slot].refresh(world, slot, uploaded: true)
@@ -145,10 +159,27 @@ impl DrawTable
             }
         }
 
-        for slot in uploaded until count
+        const Block = 512_u64
+        if count - uploaded >= 32768
         {
-            discard .records[slot].refresh(world, slot, uploaded: false)
-            .dirty.mark(slot)
+            let draws = .records.toSlice()
+            parallel for |world, draws, uploaded, count| block in (count - uploaded + Block - 1) / Block
+            {
+                let first = uploaded + block * Block
+                discard refreshRange(world, draws, uploaded, first, Math.min(first + Block, count))
+            }
+        }
+        else
+        {
+            discard refreshRange(world, .records.toSlice(), uploaded, uploaded, count)
+        }
+
+        if not .dirty.whole
+        {
+            for slot in uploaded until count
+            {
+                .dirty.mark(slot)
+            }
         }
 
         // The slots dropped from the end of the world no longer count for their mesh.
@@ -166,8 +197,9 @@ impl DrawTable
 
         for slot in culled until count
         {
-            .cullRecords[slot] = {mesh: NoMesh}
-            .refreshCull(world, slot)
+            let record = CullRecord.of(world, slot)
+            .cullRecords[slot] = record
+            .countSlot(record, 1)
             .cullDirty.mark(slot)
         }
     }

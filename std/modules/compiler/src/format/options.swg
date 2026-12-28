@@ -367,8 +367,6 @@ struct Options
         blankLineAfterGlobalBlock: BlankLineStyle = .Always        // Blank line after the leading `#global` directives
 
         hexLiteralCase:                 LiteralCase = .Upper     // Case of hex digits (`0xABCD` vs `0xabcd`)
-        hexLiteralPrefixCase:           LiteralCase = .Lower     // `0x` vs `0X` (also applies to `0b` / `0B`)
-        floatExponentCase:              LiteralCase = .Lower     // `1e10` vs `1E10`
         normalizeDigitSeparators:       Toggle      = .No        // Rewrite literals to use canonical `_` digit separators
         hexDigitSeparatorGroupSize:     u32         = 4          // Group size for `0x` / `0b` literals when normalizing separators
         decimalDigitSeparatorGroupSize: u32         = 3          // Group size for decimal and float literals when normalizing separators

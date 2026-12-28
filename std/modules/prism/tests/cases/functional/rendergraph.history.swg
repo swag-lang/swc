@@ -23,13 +23,13 @@ impl IRenderPass for HistoryPass
 // One frame of a temporal resolve: a compute pass reads the previous image of the history and
 // writes the current one, and the output samples the current one into the display. Returns the
 // textures of the current and previous images, and the barriers before the resolve.
-func temporalFrame(graph: *RenderGraph, gpu: IDevice, display: TargetHandle, desc: TextureDesc, valid: bool, reproject = false)->struct {current: TextureHandle, previous: TextureHandle, barriers: Array!{Barrier}}
+func temporalFrame(graph: *RenderGraph, gpu: IDevice, display: TargetHandle, desc: TextureDesc, valid: bool, reproject = false, queue = QueueKind.Graphics)->struct {current: TextureHandle, previous: TextureHandle, barriers: Array!{Barrier}}
 {
     graph.begin()
     let shown   = graph.importTarget("display", display)
     let history = reproject ? graph.createReprojectedHistory("temporal", desc) : graph.createHistory("temporal", desc)
     Swag.require(graph.isHistoryValid(history.previous) == valid)
-    let resolve = graph.addPass("resolve", .Compute)
+    let resolve = graph.addPass("resolve", .Compute, queue)
     graph.read(resolve, history.previous)
     graph.write(resolve, history.current)
     let output = graph.addPass("output")
@@ -129,7 +129,7 @@ func historyBarrier(barriers: [..] const Barrier, texture: TextureHandle)->Barri
     resized.width = 8
     let larger = temporalFrame(ref graph, gpu, display, resized, false)
     Swag.require(larger.current.id != cut.current.id and larger.current.id != cut.previous.id)
-    Swag.require(device.liveCount() == textures + 2)
+    Swag.require(device.liveCount() == textures, "the completed size should retire during the resize")
     for _ in 3
     {
         discard temporalFrame(ref graph, gpu, display, resized, true)
@@ -151,6 +151,49 @@ func historyBarrier(barriers: [..] const Barrier, texture: TextureHandle)->Barri
 
     Swag.require(graph.historyCount() == 0 and device.liveCount() == textures - 2)
     Swag.require(device.liveEntries(.Texture) == 0 and device.liveEntries(.StorageTexture) == 0)
+}
+
+// A resize can submit several more frames without completing the queues that used the old
+// size. Keep its images through that gap, then release them without waiting for newer work.
+#test
+{
+    var device = RecordingDevice{holdQueues: true}
+    let gpu: IDevice = ref device
+    let display = expect gpu.createTarget({width: 8, height: 8})
+    defer gpu.destroyTarget(display)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    defer device.completeAll()
+
+    let small = TextureDesc{width: 4, height: 4, format: .Rgba16Float, mipmaps: false, storage: true}
+    var large = small
+    large.width = 8
+    discard temporalFrame(ref graph, gpu, display, small, false, queue: .Compute)
+    var previous: Array!{SubmitTicket}
+    previous.add(graph.submissions())
+    Swag.require(previous.count >= 2)
+    let before = device.liveCount()
+
+    discard temporalFrame(ref graph, gpu, display, large, false)
+    for _ in 4
+    {
+        discard temporalFrame(ref graph, gpu, display, large, true)
+    }
+
+    Swag.require(device.liveCount() == before + 2, "submitted work still needs both old textures")
+    expect gpu.wait(previous[0])
+    discard temporalFrame(ref graph, gpu, display, large, true)
+    Swag.require(device.liveCount() == before + 2, "the other queue still uses the old size")
+
+    for ticket in previous.toSlice()[1 until previous.count]
+    {
+        expect gpu.wait(ticket)
+    }
+
+    let waits = device.waited
+    discard temporalFrame(ref graph, gpu, display, large, true)
+    Swag.require(device.liveCount() == before and device.waited == waits)
+    Swag.require(not gpu.isComplete(graph.submissions()[0]))
 }
 
 // A frame that only reads the previous image cannot carry it forward.

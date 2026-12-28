@@ -41,6 +41,7 @@ const FogPagesMarked        = 32_u32          // `markCells` ran.
 const FogParticleBins       = 64_u32          // The volume buffer also holds dynamic media and bin masks.
 const FogParticleShadows    = 128_u32         // Puffs attenuate the dominant direct source.
 const FogParticleTwoSamples = 1_u32 << 16     // Sample particle media twice along the cell depth.
+const FogSceneBins          = 1_u32 << 18     // Local scene volumes have a mask per block.
 
 // A fog volume: the columns that take a point to its space.
 struct FogShape
@@ -198,20 +199,56 @@ impl FogLightPush
         return {ray.origin + ray.toward * depth, ray.toward / ray.stretch, uv * 2 - 1, depth}
     }
 
-    // Returns the extinction that the fog volumes add at `place`.
-    private mtd const volumeExtinction(place: F32x3)->f32
+    // Returns the extinction one shape adds at `point` in homogeneous world coordinates.
+    private func shapeExtinction(shape: FogShape, point: F32x4)->f32
+    {
+        let at       = Swag.abs(cast(F32x3, [Swag.vecDot(point, shape.axisX), Swag.vecDot(point, shape.axisY), Swag.vecDot(point, shape.axisZ)]))
+        let distance = shape.kind < 0.5 ? Swag.max(at.x, Swag.max(at.y, at.z)) : Swag.sqrt(Swag.vecDot(at, at))
+        return distance < 1 ? shape.density * clamp((1 - distance) / Swag.max(shape.edge, 1e-3), 0.0_f32, 1.0_f32) : 0
+    }
+
+    private mtd const blockIndex(cell: U32x3)->u32
+    {
+        let groups = (.gridSize() + 7) / 8
+        let bin    = cell / 8
+        return bin.x + (bin.y + bin.z * groups.y) * groups.x
+    }
+
+    // Returns the scene volume mask, stored after the shapes, particles and optional particle masks.
+    private mtd const sceneMask(cell: U32x3)->u32
+    {
+        var first = ((.slices >> 16) & 255) * 16 + (.slices >> 24) * 12
+        if .has(FogParticleBins)
+        {
+            let groups = (.gridSize() + 7) / 8
+            let blocks = groups.x * groups.y * ((.sliceCount() + 7) / 8)
+            first += (blocks + 3) & ~3_u32
+        }
+
+        return bufferAt!{u32}(.volumes)[first + .blockIndex(cell)]
+    }
+
+    // Returns the extinction that the scene volumes add at `place`.
+    private mtd const volumeExtinction(place: F32x3, cell: U32x3)->f32
     {
         let point  = withAlpha(place, 1)
         let shapes = bufferAt!{FogShape}(.volumes)
         var result = 0.0_f32
-        for i in (.slices >> 16) & 255
+        if .has(FogSceneBins)
         {
-            let shape    = shapes[i]
-            let at       = Swag.abs(cast(F32x3, [Swag.vecDot(point, shape.axisX), Swag.vecDot(point, shape.axisY), Swag.vecDot(point, shape.axisZ)]))
-            let distance = shape.kind < 0.5 ? Swag.max(at.x, Swag.max(at.y, at.z)) : Swag.sqrt(Swag.vecDot(at, at))
-            if distance < 1
+            var active = .sceneMask(cell)
+            while active != 0
             {
-                result += shape.density * clamp((1 - distance) / Swag.max(shape.edge, 1e-3), 0.0_f32, 1.0_f32)
+                let index = Swag.trailingZeros(active)
+                active &= active - 1
+                result += shapeExtinction(shapes[index], point)
+            }
+        }
+        else
+        {
+            for index in (.slices >> 16) & 255
+            {
+                result += shapeExtinction(shapes[index], point)
             }
         }
 
@@ -226,11 +263,8 @@ impl FogLightPush
             return 0
         }
 
-        let groups = (.gridSize() + 7) / 8
-        let bin    = cell / 8
-        let index  = bin.x + (bin.y + bin.z * groups.y) * groups.x
-        let first  = ((.slices >> 16) & 255) * 4 + (.slices >> 24) * 3
-        return bufferAt!{u32}(.volumes)[4 * first + index]
+        let first = ((.slices >> 16) & 255) * 16 + (.slices >> 24) * 12
+        return bufferAt!{u32}(.volumes)[first + .blockIndex(cell)]
     }
 
     // Returns emitted RGB per meter and extinction of the puffs named by the bin.
@@ -336,10 +370,10 @@ impl FogLightPush
 
     // Returns the extinction of the medium at `place`: its profile with the height and the fog volumes, that two octaves of noise shape. The
     // wind carries the finer one faster.
-    mtd const extinctionAt(place: F32x3)->f32
+    mtd const extinctionAt(place: F32x3, cell: U32x3)->f32
     {
         let profile = .medium.z > 0 ? .medium.x * Swag.exp(-Swag.max(place.y - .medium.y, 0) * .medium.z) : .medium.x
-        let density = profile + .volumeExtinction(place)
+        let density = profile + .volumeExtinction(place, cell)
         if .noise <= 0
         {
             return density
@@ -822,7 +856,7 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
     var extinction: f32
     #static if OnlyMarks
     {
-        extinction = push.extinctionAt(point.place) + particles.w
+        extinction = push.extinctionAt(point.place, cell) + particles.w
         if not push.has(FogParticleBins)
         {
             Swag.Shader.store(Swag.Shader.image3D(TableSet, ImageTable, push.history, .R32F), at, splat4(extinction))
@@ -832,7 +866,7 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
     {
         extinction = push.has(FogPagesMarked) and not push.has(FogParticleBins)
                      ? Swag.Shader.fetch(Swag.Shader.texture3D(TableSet, TextureTable, push.volumes), at).x
-                     : push.extinctionAt(point.place) + particles.w
+                     : push.extinctionAt(point.place, cell) + particles.w
     }
 
     // A cell whose medium is too thin to show, as high over the fog, needs no light.

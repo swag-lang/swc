@@ -289,13 +289,14 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.017 — Restrict local density evaluations to intersecting froxel blocks
 
 - Tags: #optim #gpu #rendering #3d
-- Next: Use the particle 8³ block masks as a starting point for conservative box and sphere
-  lists. Count shape tests per active cell. Compare list construction plus injection with a
-  direct loop for sparse and fully overlapping shapes. Include page marking and a bounded
-  overflow path.
-- Evidence: volumeExtinction in foglight.swg tests every retained shape. One evaluation in all
-  16,588,800 UltraHigh 4K cells with 32 shapes implies 530,841,600 tests before visibility
-  reductions.
+- Progress: Injection and virtual shadow page marking share one mask per 8³ block for the
+  retained local shapes. The masks use at most 127.5 KiB for the original 4K UltraHigh grid.
+  Lists below four shapes and coverage above half of the grid use the direct loop. Release
+  coverage checks projected sheared bounds across the near plane and beyond the camera's far plane.
+- Next: Compare list construction plus injection with the direct loop across occupancy levels
+  on a physical GPU. Count shape tests per active cell and compare virtual shadow marks with
+  exhaustive extinction. At 4K UltraHigh the original grid has 16,588,800 cells, or 530,841,600
+  potential shape tests per full evaluation with 32 volumes before visibility reductions.
 - Done when: Randomized transforms and boundary cells match exhaustive extinction and shadow
   marks. Publish crossover by occupancy and keep the cheaper path for small lists. Account for
   list memory and particle emission separately.

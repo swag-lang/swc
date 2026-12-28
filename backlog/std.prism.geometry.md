@@ -701,23 +701,15 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: the closer camera draws the paged frame and its synchronous upload pixel for pixel,
   or the remaining difference is explained.
 
-### std.prism.geometry.018 — Rebuild instance hierarchies when internal bounds spread
+### std.prism.geometry.018 — Measure hierarchy rebuild cost after intact leaves move
 
 - Tags: #optim #gpu #3d
-- Evidence: `InstanceTree` measures refit quality only by the sum of
-  leaf areas. Moving a compact leaf to the other side of a scene
-  need not enlarge that leaf, but its parent can now span the view.
-  The GPU then descends an otherwise irrelevant branch without
-  triggering the rebuild threshold.
-- Next: move a 64-slot leaf across a scene with two large branches.
-  Compare a rebuild metric that includes internal area or overlap
-  against the existing metric using the GPU node-test counters.
-  Permute intact leaves between distant regions while holding their summed area fixed.
-  Compare weighted internal surface area, visited nodes, refit time and rebuild spikes
-  against a fresh tree. Include repeated insertions and removals in a single cell.
-- Done when: visibility agrees with the refit-only path and traversal
-  plus rebuild work drops on the moved-leaf case without regressing
-  ordinary clustered motion.
+- Progress: The refit checks the area of interior bounds, weighted by child count, in addition
+  to leaf area. Exchanging two intact 64-slot leaves in a tree of 8,192 slots reduces the
+  empty middle camera's node tests from 130 to 2 on Lavapipe. The visible camera agrees
+  with flat GPU culling. Small clustered edits and reuse inside one leaf keep the topology.
+- Next: Measure refit and rebuild times across repeated leaf exchanges and ordinary clustered
+  motion. Include the frame that publishes a background rebuild in the large-world case.
 - Related: std.prism.geometry.007
 
 ### std.prism.geometry.021 — Preserve a classic draw when a seeded cluster root is evicted

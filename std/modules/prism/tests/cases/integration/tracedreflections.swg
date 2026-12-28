@@ -131,7 +131,7 @@ func addTracedBox(scene: *Prism.Scene, low, high: Vector3, material: u32)
 }
 
 // Returns the pixel of a `width` by `height` image where `camera` sees `point`, from its top left.
-func tracedPixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32)->{x: s32, y: s32}
+internal func tracedPixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32)->{x: s32, y: s32}
 {
     let m = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, width) / height))
     let p = [point.x, point.y, point.z, 1_f32]
@@ -148,7 +148,7 @@ func tracedPixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32
 }
 
 // Returns the mean color of the five by five pixels around `at`, from 0 to 255.
-func tracedMeanColor(image: Pixel.Image, at: {x: s32, y: s32})->Vector3
+internal func tracedMeanColor(image: Pixel.Image, at: {x: s32, y: s32})->Vector3
 {
     var total: Vector3
     for dy in 5
@@ -165,7 +165,7 @@ func tracedMeanColor(image: Pixel.Image, at: {x: s32, y: s32})->Vector3
 
 // A glossy floor and, above the top of the image, a red emissive slab that only its reflection
 // shows; the camera looks down at the floor.
-func glossyFloorScene()->Prism.Scene
+internal func glossyFloorScene()->Prism.Scene
 {
     var result: #returntype
     result.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0.2})
@@ -175,7 +175,7 @@ func glossyFloorScene()->Prism.Scene
     return result
 }
 
-func glossyFloorCamera()->Prism.OrbitCamera
+internal func glossyFloorCamera()->Prism.OrbitCamera
 {
     var result: #returntype
     result.target      = {0, 0, 0.5}
@@ -617,6 +617,26 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     Swag.require(secondSet.x <= clear.x + 5, "the reflected emitter samples its second coordinate set")
 }
 
+internal func addReflectionPane(scene: *Scene, height: f32, material: u32)
+{
+    var pane: Primitive
+    let corners: [4] Vector3 = [{-2, height, -0.5}, {2, height, -0.5}, {2, height, -2.2}, {-2, height, -2.2}]
+    let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
+    pane.positions.add(corners)
+    pane.indices.add(indices)
+    for 4
+    {
+        pane.normals.add({0, 1, 0})
+    }
+
+    pane.material = material
+    var mesh: Mesh
+    mesh.primitives.add(#move pane)
+    scene.nodes.add(Node{mesh: cast(u32, scene.meshes.count)})
+    scene.meshes.add(#move mesh)
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+}
+
 // A mirror sees a white emitter through the back of a thin green pane. The pane should filter
 // its light, while an opaque pane in the same position should block it.
 #[Swag.TestTag("integration.renderer.vulkan.long")]
@@ -634,22 +654,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     var scene = glossyFloorScene()
     scene.materials[1].emissive = {1, 1, 1}
     scene.materials.add(Material{baseColor: {0.1, 0.9, 0.1, 1}, metallic: 0, roughness: 0, transmission: 1})
-    var pane:    Primitive
-    let corners: [4] Vector3 = [{-2, 1.2, -0.5}, {2, 1.2, -0.5}, {2, 1.2, -2.2}, {-2, 1.2, -2.2}]
-    let indices: [6] u32     = [0, 1, 2, 0, 2, 3]
-    pane.positions.add(corners)
-    pane.indices.add(indices)
-    for 4
-    {
-        pane.normals.add({0, 1, 0})
-    }
-
-    pane.material = 2
-    var mesh: Mesh
-    mesh.primitives.add(#move pane)
-    scene.meshes.add(#move mesh)
-    scene.nodes.add(Node{mesh: 2})
-    scene.roots.add(2)
+    addReflectionPane(ref scene, 1.2, 2)
 
     let camera  = glossyFloorCamera()
     let eye     = camera.position()

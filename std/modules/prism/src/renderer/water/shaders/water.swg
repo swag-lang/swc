@@ -6,7 +6,7 @@ struct WaterConstants
     viewProjection:        Columns4x4
     inverseViewProjection: Columns4x4
     environmentRotation:   Columns4x4
-    eye:                   F32x4
+    eye:                   F32x4     // World eye and reduced flow animation phase.
     origin:                F32x4
     bounds:                F32x4
     flow:                  F32x4
@@ -20,6 +20,9 @@ struct WaterConstants
     viewport:              F32x4
     waves:                 [6] F32x4
     cascadeLengths:        F32x4
+    cascadeOrigins:        [3] F32x4 // Periodic texture origin in each cascade.
+    ripplePhases:          F32x4     // Periodic offsets for the two ripple bands.
+    streamPhases:          F32x4     // Offsets for simulated strands and authored foam streaks.
     wind:                  F32x4
     shallowDomain:         F32x4
     shallowTexel:          F32x4     // Reciprocal grid dimensions and the elevation datum.
@@ -217,7 +220,6 @@ private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x
     var spectralCompression = 0.0_f32
     if spectral and analyticWeight > 0
     {
-        let coordinate = p + body.origin.xz
         for band in 3
         {
             let patch   = band == 0 ? body.cascadeLengths.x : (band == 1 ? body.cascadeLengths.y : body.cascadeLengths.z)
@@ -228,7 +230,7 @@ private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x
                 continue
             }
 
-            let uv     = coordinate / patch
+            let uv     = p / patch + body.cascadeOrigins[band].xy
             let image  = push.displacement[band]
             let value  = Sampled{image}.sample(push.repeatSampler, uv)
             let alongX = Sampled{image}.sample(push.repeatSampler, uv + cast(F32x2, [1.0 / 64, 0])).xyz
@@ -681,10 +683,9 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     }
 
     // Two filtered, decorrelated bands travel with the wind and the current.
-    let advected       = worldCoordinate - body.flow.xy * body.eye.w
-    let rippleUv       = (advected - body.wind.xy * (0.31 * body.eye.w)) / 3.2
-    let rotated: F32x2 = [Swag.vecDot(advected, cast(F32x2, [0.61, 0.79])), Swag.vecDot(advected, cast(F32x2, [-0.79, 0.61]))]
-    let secondUv       = rotated / 5.3 + body.wind.yx * (0.035 * body.eye.w)
+    let rippleUv       = p / 3.2 + body.ripplePhases.xy
+    let rotated: F32x2 = [Swag.vecDot(p, cast(F32x2, [0.61, 0.79])), Swag.vecDot(p, cast(F32x2, [-0.79, 0.61]))]
+    let secondUv       = rotated / 5.3 + body.ripplePhases.zw
     let lod            = Swag.max(Swag.log2(Swag.max(40 * footprint, 0.25)), 0.0_f32)
     let detail         = 1 - smoothstep(0.075, 0.68, footprint)
     let micro          = push.detailMap.sample(push.repeatSampler, rippleUv, lod)
@@ -699,9 +700,8 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     if streamed > 0 and detail > 0
     {
         let along     = velocity / Swag.max(speed, 0.01)
-        let lanes     = worldCoordinate * 0.76
-        let clock     = body.eye.w * 0.62
-        let phase     = clock - Swag.floor(clock)
+        let lanes     = p * 0.76 + body.streamPhases.xy
+        let phase     = body.eye.w
         let alternate = phase + 0.5 - Swag.floor(phase + 0.5)
         let blend     = 1 - Swag.abs(2 * phase - 1)
         let travel    = velocity * (0.76 / 0.62)
@@ -841,7 +841,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         let authoredSpeed = Swag.vecLength(body.flow.xy)
         let downstream    = body.flow.xy / Swag.max(authoredSpeed, 0.01)
         let lateral       = cast(F32x2, [-downstream.y, downstream.x])
-        let trail: F32x2  = [Swag.vecDot(advected, lateral) * 0.42, Swag.vecDot(advected, downstream) * 0.11]
+        let trail = cast(F32x2, [Swag.vecDot(p, lateral) * 0.42, Swag.vecDot(p, downstream) * 0.11]) + body.streamPhases.zw
         let streaks       = authoredSpeed > 0.4 ? push.detailMap.sample(push.repeatSampler, trail, Swag.max(lod - 0.6, 0.0_f32)) : rough
         let current       = smoothstep(0.45, 2.4, authoredSpeed) * smoothstep(0.22, 0.58, streaks.w) *
                             (0.16 + 0.40 * contact) * (1 - smoothstep(0.14, 0.75, footprint))

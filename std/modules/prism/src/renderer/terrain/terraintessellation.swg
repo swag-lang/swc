@@ -31,6 +31,8 @@ internal const TerrainDetailShaders = ShaderSources{
 
 private const PaintStride = 4_u64 * #sizeof(f32)
 
+private func terrainReliefWeight(blend: f32)->f32 => blend * blend * (3 - 2 * blend)
+
 private struct TerrainPatchRequest
 {
     tile:      u64
@@ -162,7 +164,7 @@ private impl TerrainPatch
         let vertex = .positions[output]
         let origin = .request.origin
         let seed   = (cast #bit (u32, origin.x)) ^ cast(u32, (cast(u64, cast #bit (u32, origin.z)) * 0x9E3779B9_u64) & Swag.U32.Max)
-        let eased  = blend * blend * (3 - 2 * blend)
+        let eased  = terrainReliefWeight(blend)
         let push   = Shading.TerrainTessellationPush{
             .input.index, .paint.index, .outputs[output].index, .weights.index, .topology.index,
             .request.quads, factor, seed, cast(u32, not .visible),
@@ -313,6 +315,12 @@ internal impl TerrainRefinement
     }
 
     mtd const has(tile: u64)->bool => .patchAt(tile) != null
+
+    mtd const reliefAt(tile: u64, relief: f32)->f32
+    {
+        let patch = .patchAt(tile)
+        return patch and patch.visible ? relief * terrainReliefWeight(patch.blend) : 0
+    }
 
     mtd const sample(stats: *TerrainStreamingStats)
     {

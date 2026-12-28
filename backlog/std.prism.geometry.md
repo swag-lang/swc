@@ -1157,9 +1157,8 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.098 — Adapt near terrain subdivision to projected relief
 
 - Tags: #optim #memory #gpu #rendering #3d #streaming
-- Next: compare the adaptive schedule with fixed factor four on the same flight route.
-  Measure silhouettes and shadows against a matched reference before enabling adaptation
-  by default.
+- Next: measure silhouettes and shadows against a matched reference before enabling
+  adaptation by default.
 - Evidence: the opt-in policy ranks by projected relief and cooked height span, uses
   15% factor hysteresis and returns to the streamed tile before changing factors.
   [The native regression](../std/modules/prism/tests/cases/functional/terrain.adaptive.swg)
@@ -1167,6 +1166,9 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   to both the mesh budget and the patch limit. Six 32-quad tiles with cached heights
   need 3.47 MiB at factor two versus 13.40 MiB at four (50,688 versus 198,144 triangles).
   The flight geometry budget is 28 MiB and the timing run samples patch residency.
+  On the same 40-frame SoftGpu descent, a 2 px threshold lowered peak patch bytes
+  from 13.40 to 6.78 MiB and peak patch triangles from 198,144 to 99,840.
+  [Flight comparison](../bench/render-benchmark/terrain/README.md#measure-streaming-in-flight)
 - Done when: reduce peak patch bytes or GPU p95 against fixed factor four at matched
   silhouette and shadow tolerances. Include retiring allocations, repeated threshold
   crossings and budget exhaustion. No missing coverage or oscillation at a stationary eye.
@@ -1178,8 +1180,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: place stones and grass roots on a flat painted cell with unit material height.
   Measure signed anchor-to-raster height through patch entry, reversal, eviction and a grid
   rebase. Compare sampling the final blended height with attenuating relief around anchors.
-- Evidence: scatterSurface and hasCoverage use cooked heights and transition errors.
-  A fully refined flight patch can add 14 cm even with zero cooked error.
+- Evidence: a fully refined flight patch can add 14 cm even with zero cooked error.
+  A flat painted receiver with unit material height now verifies the signed difference
+  from its cooked anchor through a blend reversal, patch removal and a grid rebase.
+  Finite `hasCoverage` tolerances include the maximum relief of the published patch.
+  Positional correction for meshes and impostors still needs a measured policy.
 - Done when: record and enforce vertical tolerances per object size throughout the route.
   Verify meshes and impostors at cell edges, no position jump on handoff, and unchanged
   placements without compute. Measure update cost for dense cells.

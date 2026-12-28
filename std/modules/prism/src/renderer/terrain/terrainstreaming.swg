@@ -234,8 +234,9 @@ impl TerrainStreaming
     //
     // Query after [[Prism.TerrainStreaming.updateView]]. Level zero is the surface used by
     // [[Prism.TerrainRegion.scatterSurface]]. A distant proxy can accept a coarser level.
-    // `maxError` bounds the difference in meters from the cooked finest surface. Older
-    // indexes without errors report their coarser levels only with the default bound.
+    // `maxError` bounds the difference in meters from the cooked finest surface, including
+    // the maximum relief of any patch currently drawn there. Older indexes without errors
+    // report their coarser levels only with the default bound.
     // Pending requests and hidden fallbacks do not count as coverage.
     mtd const hasCoverage(cell: WorldCell, maxLevel: u8 = 0, maxError: f32 = Swag.F32.Max)->bool
     {
@@ -252,10 +253,12 @@ impl TerrainStreaming
         var index: u64
         while true
         {
-            if let entry = .cells.cells.tryFind(tree.first + index)
+            let tile = tree.first + index
+            if level <= maxLevel and .cells.isVisible(tile)
             {
                 let error = not level ? 0 : (index < tree.errors.count ? tree.errors[index].meters : Swag.F32.Max)
-                if level <= maxLevel and error <= maxError and entry.value.visible
+                if maxError == Swag.F32.Max or
+                   cast(f64, error) + .refinement.reliefAt(tile, .options.tessellation.relief) <= maxError
                 {
                     return true
                 }

@@ -595,7 +595,7 @@ private func numberEnd(line: *RichEditLine, first: u64)->u64
         seek += 1
     }
 
-    if sourceRune(line, seek) == '.' and sourceRune(line, seek + 1) != '.'
+    if sourceRune(line, seek) == '.' and isDecimalDigit(sourceRune(line, seek + 1))
     {
         seek += 1
         while isDecimalDigit(sourceRune(line, seek)) or sourceRune(line, seek) == '_'

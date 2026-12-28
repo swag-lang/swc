@@ -325,6 +325,12 @@ private impl SyntaxParser
         case .ParserErrInterfaceMethodMustUseMtd:
             .diagnostics.edit(length, "mtd")
 
+        case .ParserErrReturnTypeNeedsArrow:
+            .diagnostics.edit(length, length == 0 ? "-> " : "->")
+
+        case .ParserErrSpacedPostfix where start != .items[token].start:
+            .diagnostics.edit(length, "")
+
         case .ParserErrVarStruct, .ParserErrDuplicatedModifier where not .kindAt(token).isModifier():
             let next = .items[token + 1].start
             var last = start + length
@@ -1346,12 +1352,18 @@ private impl SyntaxParser
                 switch .kind
                 {
                 case .SymBang:
+                    let isGeneric = .nextIs(.SymLeftCurly)
                     if .spaced()
                     {
-                        break to chain
+                        if .startsLine() or not isGeneric
+                        {
+                            break to chain
+                        }
+
+                        .reportSpacedPostfix()
                     }
 
-                    if .nextIs(.SymLeftCurly)
+                    if isGeneric
                     {
                         node = .parseGenericSuffix(node)
                         continue
@@ -1381,6 +1393,13 @@ private impl SyntaxParser
 
                     let isOptional = .kind == .SymQuestionDot
                     let token      = .consume()
+                    if not isOptional and .kindAt(.tree.nodes[node].token) == .NumberInteger and
+                       (.atEnd() or .atOuterClosing() or .kind == .SymComma or .kind == .SymSemiColon)
+                    {
+                        .error(.ParserErrNumericDotNeedsMember, token)
+                        break to chain
+                    }
+
                     if isOptional and optional == NoToken
                     {
                         optional = token
@@ -1399,7 +1418,12 @@ private impl SyntaxParser
                 case .SymLeftParen:
                     if .blankBefore()
                     {
-                        break to chain
+                        if .startsLine()
+                        {
+                            break to chain
+                        }
+
+                        .reportSpacedPostfix()
                     }
 
                     node = .parseCall(node)
@@ -1420,6 +1444,21 @@ private impl SyntaxParser
 
         // One node wraps the whole chain, which is what a null receiver skips.
         return optional != NoToken ? .add(.OptionalChainExpr, optional, node) : node
+    }
+
+    // A space or tab can be removed, but a comment in the gap needs a manual edit.
+    mtd reportSpacedPostfix()
+    {
+        let previous = .index - 1
+        let start = .items[previous].start + .tokens.lengthOf(previous)
+        let length = .items[.index].start - start
+        for byte in .source.slice(start, length) where byte != ' ' and byte != '\t'
+        {
+            .error(.ParserErrSpacedPostfix, .index)
+            return
+        }
+
+        .errorAt(.ParserErrSpacedPostfix, .index, start, length, {})
     }
 
     mtd parsePrimary()->NodeId
@@ -1527,10 +1566,15 @@ private impl SyntaxParser
     mtd parseRange()->NodeId
     {
         let low = .kind == .KwdTo or .kind == .KwdUntil ? 0_u32 : .parseExpression()
-        if .kind == .KwdTo or .kind == .KwdUntil
+        if .kind == .KwdTo or .kind == .KwdUntil or .kind == .SymDotDot
         {
             let flags = .kind == .KwdTo ? NodeFlag.RangeInclusive : 0_u8
             let token = .consume()
+            if .kindAt(token) == .SymDotDot
+            {
+                .error(.ParserErrRangeSpelling, token)
+            }
+
             return .add(.RangeExpr, token, low, .parseExpression(), flags)
         }
 
@@ -3295,7 +3339,7 @@ private impl SyntaxParser
             .forwardTrigger = true
         }
 
-        let returnType = .accept(.SymMinusGreater) ? .parseWrittenType() : 0_u32
+        let returnType = .parseFunctionReturnType()
         if .accept(.KwdFail)
         {
             flags |= NodeFlag.FuncFallible
@@ -3318,6 +3362,33 @@ private impl SyntaxParser
         .forwardIsMove = isMove
         .forwardCount  = count
         return .tree.addWide(.FunctionDecl, token, flags, 0, name, cast(u32, intrinsic), generics, params, returnType, constraints, body)
+    }
+
+    mtd parseFunctionReturnType()->NodeId
+    {
+        if .accept(.SymMinusGreater)
+        {
+            return .parseWrittenType()
+        }
+
+        if .startsLine()
+        {
+            return 0
+        }
+
+        if .kind == .SymColon
+        {
+            .error(.ParserErrReturnTypeNeedsArrow, .consume())
+            return .parseWrittenType()
+        }
+
+        if .kind.isType()
+        {
+            .errorAt(.ParserErrReturnTypeNeedsArrow, .index, .items[.index].start, 0, {})
+            return .parseWrittenType()
+        }
+
+        return 0
     }
 
     mtd parseFunctionParams()->NodeId

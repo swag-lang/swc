@@ -21,15 +21,19 @@ using Core
 #test
 {
     requireToken("1.5", .NumberFloat)
-    requireToken("1.", .NumberFloat)
+    requireKinds("1.", [.NumberInteger, .SymDot])
     requireToken("1_0.2_5", .NumberFloat)
     requireToken("1e10", .NumberFloat)
     requireToken("1E+1_0", .NumberFloat)
     requireToken("2.5e-3", .NumberFloat)
-    requireToken("1.e5", .NumberFloat)
+    requireKinds("1.e5", [.NumberInteger, .SymDot, .Identifier])
+    requireKinds("1.max(2)", [.NumberInteger, .SymDot, .Identifier, .SymLeftParen, .NumberInteger, .SymRightParen])
+    requireKinds("1._5", [.NumberInteger, .SymDot, .Identifier])
     requireKinds(".5", [.SymDot, .NumberInteger])
     requireKinds("-1", [.SymMinus, .NumberInteger])
     requireKinds("1.5.x", [.NumberFloat, .SymDot, .Identifier])
+    requireKinds("1..2", [.NumberInteger, .SymDotDot, .NumberInteger])
+    requireKinds("1..", [.NumberInteger, .SymDotDot])
 }
 
 // A suffix is a `_` marker followed by a name.
@@ -71,12 +75,11 @@ using Core
 #test
 {
     const Doubled  = "consecutive '_' separators in numeric literal; [help] use at most one '_' between digits"
-    const Leading  = "leading '_' before the fractional or exponent digits; [help] place '_' only between digits"
+    const Leading  = "leading '_' before the exponent digits; [help] place '_' only between digits"
     const Trailing = "trailing '_' in numeric literal; [help] remove it, or place it between two digits"
     requireDiagnostic("1__2", .LexErrConsecutiveNumSep, 1, 2, Doubled)
     requireDiagnostic("1____2", .LexErrConsecutiveNumSep, 1, 4, Doubled)
     requireDiagnostic("0xF__F", .LexErrConsecutiveNumSep, 3, 2, Doubled)
-    requireDiagnostic("1._5", .LexErrLeadingNumSep, 2, 1, Leading)
     requireDiagnostic("1e_5", .LexErrLeadingNumSep, 2, 1, Leading)
     requireDiagnostic("1e+_5", .LexErrLeadingNumSep, 3, 1, Leading)
     requireDiagnostic("1_+2", .LexErrTrailingNumSep, 1, 1, Trailing)

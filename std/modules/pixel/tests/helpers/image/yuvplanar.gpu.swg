@@ -55,8 +55,43 @@ func verifyPackedYuvGpu(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice =
                         actual = try view.planarImageGpu(false, device)
                     }
                     Swag.require(actual.pixelFormat == .RGB8 and Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()))
+                    if view.height >= 5 and matrix == .Bt709
+                    {
+                        try verifyYuvGpuRows(ref view, device, hardware)
+                    }
                 }
             }
+        }
+    }
+}
+
+private func verifyYuvGpuRows(view: *const YuvPlanarView, device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice) fail
+{
+    let color = Color.fromRgb(1, 21, 79)
+    for range in [[0, 1], [1, 2], [2, 4], [view.height - 1, view.height]]
+    {
+        let first = range[0]
+        let end = range[1]
+        var expected = Image.create(view.width, view.height, .RGB8)
+        expected.fill(color)
+        view.convertRowsToRgb(ref expected, first, end)
+        if let adapter = hardware
+        {
+            var actual = Image.create(view.width, view.height, .RGB8)
+            actual.fill(color)
+            actual.setColorEncoding(.Srgb)
+            actual.metadata.add({signature: 7})
+            let address = actual.pixels.storage()
+            Swag.require((try view.convertRowsToRgb(ref actual, first, end, .Gpu, adapter)) == .Gpu)
+            Swag.require(actual.pixels.storage() == address and actual.metadata[0].signature == 7 and actual.colorEncoding == .Srgb)
+            Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()))
+        }
+        else
+        {
+            let actual = try view.planarRowsGpu(false, first, end, device)
+            let start = cast(u64, view.height - end) * cast(u64, expected.rowStride)
+            Swag.require(actual.width == view.width and actual.height == end - first and actual.pixelFormat == .RGB8)
+            Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()[start until start + actual.byteCount]))
         }
     }
 }

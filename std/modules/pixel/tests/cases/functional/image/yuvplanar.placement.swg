@@ -22,6 +22,15 @@ using Core
     view.convertToRgb(ref expected)
     Swag.require((expect view.convertToRgb(ref target, .Auto)) == .Cpu)
     Swag.require(Slice.equals(target.pixels.toSlice(), expected.pixels.toSlice()))
+    target.fill(Color.fromRgb(1, 21, 79))
+    let untouched = target
+    Swag.require((expect view.convertRowsToRgb(ref target, 1, 1, .Gpu)) == .Cpu)
+    Swag.require(Slice.equals(target.pixels.toSlice(), untouched.pixels.toSlice()))
+    requireError(try view.convertRowsToRgb(ref target, -1, 1, .Gpu), ImageProcessingError)
+    requireError(try view.convertRowsToRgb(ref target, 0, 2, .Gpu), ImageProcessingError)
+    Swag.require(Slice.equals(target.pixels.toSlice(), untouched.pixels.toSlice()))
+    Swag.require((expect view.convertRowsToRgb(ref target, 0, 1, .Auto)) == .Cpu)
+    Swag.require(Slice.equals(target.pixels.toSlice(), expected.pixels.toSlice()))
     view.chromaStride = 2
     var error: Swag.Error
     discard catch view.convertToRgb(ref target, .Gpu) into error

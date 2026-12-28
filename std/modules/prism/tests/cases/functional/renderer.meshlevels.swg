@@ -796,3 +796,81 @@ func checkCookedLevels(subdivisions: u32)
         Swag.require(output.toSlice()[3 to ] == bytes)
     }
 }
+
+// A base arriving during a partial refinement should take the next upload allowance.
+#test
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 2, 0)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    let streaming = unwrap renderer.meshStreaming
+    let detail = ref streaming.meshes[0]
+    let base   = ref streaming.meshes[1]
+    for index in 2_u32
+    {
+        let mesh = ref streaming.meshes[index]
+        mesh.stage    = .Levels
+        mesh.seen     = true
+        mesh.coverage = 0.1
+        mesh.scale    = 16
+        mesh.proxy    = index == 0 ? 1 : 0
+        mesh.levels.resize(index == 0 ? 2 : 1)
+        mesh.resident = cast(u32, mesh.levels.count)
+    }
+
+    streaming.active.add(0)
+    let coarsePrimitive = spherePrimitive(0)
+    let coarseStreams   = GeometryStreams.build(ref coarsePrimitive)
+    let coarse          = coarseStreams.view(coarsePrimitive.indices.toSlice())
+    detail.levels[1].error = 1
+    renderer.publishMeshLevel(detail, 1, coarse, geometryHead(ref coarsePrimitive, coarseStreams), expect renderer.createGeometry(coarse))
+
+    const Allowance = MeshStreaming.MinUploadBytes
+    renderer.setMeshUploadBudget(Allowance)
+    let finePrimitive = spherePrimitive(5)
+    let fineStreams   = GeometryStreams.build(ref finePrimitive)
+    let fine          = fineStreams.view(finePrimitive.indices.toSlice())
+    var fineBytes: Array!{u8}
+    encodeGeometry(ref fineBytes, geometryHead(ref finePrimitive, fineStreams), fine)
+    Swag.require(fine.byteCount() > Allowance * 4)
+    let fineData = fineBytes.toSlice()
+    let fineRequest = streaming.loader.request({decode: func|fineData|(context: *Streaming.DecodeContext) { context.output.add(fineData) }})
+    detail.levels[0].request = fineRequest
+    streaming.owners.add(fineRequest.id(), 0)
+    streaming.loader.waitFor(fineRequest)
+    expect renderer.pumpStreaming(null, streaming, capped: true)
+    Swag.require(streaming.transfer.request == fineRequest and streaming.transfer.progress == Allowance)
+    Swag.require(detail.resident == 1 and renderer.primitives[0].indexCount != 0)
+
+    let basePrimitive = spherePrimitive(4)
+    let baseStreams   = GeometryStreams.build(ref basePrimitive)
+    let baseGeometry  = baseStreams.view(basePrimitive.indices.toSlice())
+    var baseBytes: Array!{u8}
+    encodeGeometry(ref baseBytes, geometryHead(ref basePrimitive, baseStreams), baseGeometry)
+    Swag.require(baseGeometry.byteCount() > Allowance and baseGeometry.byteCount() <= Allowance * 2)
+    let baseData = baseBytes.toSlice()
+    let baseRequest = streaming.loader.request({decode: func|baseData|(context: *Streaming.DecodeContext) { context.output.add(baseData) }})
+    streaming.active.add(1)
+    base.levels[0].request = baseRequest
+    streaming.owners.add(baseRequest.id(), 1)
+    streaming.loader.waitFor(baseRequest)
+
+    expect renderer.pumpStreaming(null, streaming, capped: true)
+    Swag.require(renderer.primitives[1].indexCount == 0, "a partial base must stay hidden")
+    expect renderer.pumpStreaming(null, streaming, capped: true)
+    Swag.require(renderer.primitives[1].indexCount == basePrimitive.indices.count,
+                 "the visible base waited behind a partial refinement")
+    Swag.require(detail.resident == 1 and not base.levels[0].request.isValid())
+    Swag.require(streaming.transfer.request == fineRequest and streaming.transfer.progress >= Allowance)
+
+    for _ in (fine.byteCount() + Allowance - 1) / Allowance
+    {
+        expect renderer.pumpStreaming(null, streaming, capped: true)
+    }
+
+    Swag.require(detail.resident == 0 and not streaming.transfer.request.isValid())
+    Swag.require(renderer.meshAdmissionBytes() == renderer.meshResidentBytes())
+}

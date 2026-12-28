@@ -1074,7 +1074,7 @@ private func isRedSlot(slot: u64)->bool
 //
 // Trilinear sampling also filters anisotropically, up to what the device supports: glTF leaves
 // anisotropy to the viewer, and every reference viewer enables it.
-private func samplerDesc(sampler: Sampler)->SamplerDesc
+internal func samplerDesc(sampler: Sampler)->SamplerDesc
 {
     func address(wrap: TextureWrap)->AddressMode
     {

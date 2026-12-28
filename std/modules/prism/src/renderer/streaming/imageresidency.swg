@@ -37,7 +37,7 @@ internal struct ImageUse
     image:      u32      // Index of the image.
     slot:       u32      // Material slot that reads it.
     texCoord:   u32      // Coordinate set it reads.
-    scale:      f32      // Scale of its texture transform: texture units per coordinate unit.
+    scale:      f32      // Axis of the transformed footprint that sets the filtered mip.
     indirect:   bool     // A terrain layer owns the binding. This usage contributes demand only.
     projection: f32      // Minimum local density of triplanar coordinates, in texture units per meter.
     baseOnly:   bool     // The sampler reads the first level of the bound texture.
@@ -756,9 +756,9 @@ internal impl ImageStreaming
                 continue
             }
 
-            let scale    = Math.sqrt(Math.abs(reference.transform.scale.x * reference.transform.scale.y))
-            let baseOnly = scene.samplerOf(reference).mipmapFilter == .None
-            .uses.add(ImageUse{image, cast(u32, slot), reference.texCoord, scale > 0 ? scale : 1, indirect, density, baseOnly})
+            let sampler  = samplerDesc(scene.samplerOf(reference))
+            let scale    = sampler.mipFilter == .None ? 0 : reference.transform.mipScale(Math.min(sampler.maxAnisotropy, .maxSamplerAnisotropy))
+            .uses.add(ImageUse{image, cast(u32, slot), reference.texCoord, scale, indirect, density, scale == 0})
             if not indirect
             {
                 .bindingFirst[image + 1] += 1

@@ -434,6 +434,7 @@ struct RayScene
     preparedOffsets:    bool
     unwrittenLights:    bool     // Whether the light tables wait to be copied to the GPU.
     unwrittenInstances: bool     // Whether the instance tables wait to be copied to the GPU.
+    unwrittenHierarchy: bool     // Whether the top-level BVH waits to be copied to the GPU.
     tlasNodes:          Array!{Gpu.BvhNode}
     instances:          Array!{TracedInstance}
     instanceBoxes:      Array!{Bounds}
@@ -602,6 +603,7 @@ impl RayScene
         .preparedPlacement  = 0
         .unwrittenLights    = false
         .unwrittenInstances = false
+        .unwrittenHierarchy = false
         .instanceBoxes.clear()
         .instances.clear()
         .placementHashKnown = false
@@ -972,7 +974,8 @@ internal impl RayScene
 
         // The records may stay identical after a placement revision, for example after moving a light.
         // Compare both inputs exactly: a rotation can preserve the box but change the hit.
-        var changed = .tlasNodes.isEmpty()
+        var rebuild = .tlasNodes.isEmpty()
+        var changed = false
         var count   = 0_u64
         .lights.clear()
         .lightWeights.clear()
@@ -1067,27 +1070,39 @@ internal impl RayScene
                 {
                     .instances.add(instance)
                     .instanceBoxes.add(box)
-                    changed = true
+                    rebuild = true
                 }
-                else if changed or
-                        Memory.compare(ref .instances[count], ref instance, #sizeof(TracedInstance)) != 0 or
-                        Memory.compare(ref .instanceBoxes[count], ref box, #sizeof(Bounds)) != 0
+                else
                 {
-                    .instances[count]     = instance
-                    .instanceBoxes[count] = box
-                    changed = true
+                    if changed or not Memory.bytesEqual(ref .instances[count], ref instance)
+                    {
+                        .instances[count] = instance
+                        changed = true
+                    }
+
+                    if rebuild or not Memory.bytesEqual(ref .instanceBoxes[count], ref box)
+                    {
+                        .instanceBoxes[count] = box
+                        rebuild = true
+                    }
                 }
 
                 count += 1
             }
         }
 
-        if changed or count != .instances.count
+        rebuild = rebuild or count != .instances.count
+        if changed or rebuild
         {
-            .instances.resize(count)
-            .instanceBoxes.resize(count)
-            .tlasNodes.clear()
-            discard Gpu.buildBvh(.instanceBoxes.toSlice(), 0, ref .tlasNodes, ref .instanceOrder)
+            if rebuild
+            {
+                .instances.resize(count)
+                .instanceBoxes.resize(count)
+                .tlasNodes.clear()
+                discard Gpu.buildBvh(.instanceBoxes.toSlice(), 0, ref .tlasNodes, ref .instanceOrder)
+                .unwrittenHierarchy = true
+            }
+
             .ordered.clear()
             .orderedIrradiance.clear()
             if hasIrradiance
@@ -1699,9 +1714,14 @@ private impl RayScene
             .tlasNodes.clear()
         }
 
-        if .unwrittenInstances
+        if .unwrittenHierarchy
         {
             try .tlasNodeArray.write(device, elementsOf(.tlasNodes.toSlice()))
+            .unwrittenHierarchy = false
+        }
+
+        if .unwrittenInstances
+        {
             try .instanceArray.write(device, elementsOf(.ordered.toSlice()))
             if not .orderedIrradiance.isEmpty()
             {

@@ -134,6 +134,10 @@ func waterWetnessFrames()->[4] Pixel.Image
     expect renderer.upload(ref scene)
     Swag.require((renderer.materials[0].key & ShaderKey.SurfaceLayersBit) != 0)
     Swag.require((renderer.materials[1].key & ShaderKey.SurfaceLayersBit) == 0)
+
+    // The dry and wet receivers are outside the decal domain. Its rejection still leaves wetness active.
+    scene.decals.add({boxToWorld: Matrix4x4.createTranslation({1000, 1000, 1000}), material: 1})
+    expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
 

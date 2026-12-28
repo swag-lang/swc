@@ -220,7 +220,7 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   Require all real readers to finish, including on cancellation and partial submission. Retain a
   conservative path for untracked uses and demonstrate bounded reclamation with no subsequent
   render.
-- Related: std.prism.streaming.028, std.prism.streaming.166, std.prism.gpu.003
+- Related: std.prism.streaming.166, std.prism.gpu.003
 
 ### std.prism.gpu.017 — Choose dynamic buffer placement by actual upload and reuse cost
 

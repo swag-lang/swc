@@ -192,6 +192,37 @@ public func setRenderMemoryReserve(device: *VulkanDevice, value: u64)
     device.memory.renderReserve = value
 }
 
+// Substitutes the command-pool entry point while reproducing a recording error.
+#[Swag.NoDoc]
+public func exchangeCommandPoolEntry(device: *VulkanDevice, entry: Vulkan.PFN_vkCreateCommandPool)->Vulkan.PFN_vkCreateCommandPool
+{
+    return device.vkd.exchangeCommandPoolEntry(entry)
+}
+
+// Substitutes the queue submission entry point while reproducing a transfer submission error.
+#[Swag.NoDoc]
+public func exchangeQueueSubmitEntry(device: *VulkanDevice, entry: Vulkan.PFN_vkQueueSubmit2)->Vulkan.PFN_vkQueueSubmit2
+{
+    return device.vkd.exchangeQueueSubmitEntry(entry)
+}
+
+private impl Vulkan.DeviceTable
+{
+    mtd exchangeCommandPoolEntry(entry: Vulkan.PFN_vkCreateCommandPool)->Vulkan.PFN_vkCreateCommandPool
+    {
+        let previous = .vkCreateCommandPool
+        .vkCreateCommandPool = entry
+        return previous
+    }
+
+    mtd exchangeQueueSubmitEntry(entry: Vulkan.PFN_vkQueueSubmit2)->Vulkan.PFN_vkQueueSubmit2
+    {
+        let previous = .vkQueueSubmit2
+        .vkQueueSubmit2 = entry
+        return previous
+    }
+}
+
 #[Swag.NoDoc]
 public func submitTransferWork(device: *VulkanDevice, work: *Swag.Work, run: func||())
 {
@@ -201,6 +232,13 @@ public func submitTransferWork(device: *VulkanDevice, work: *Swag.Work, run: fun
     }
 
     work.submit(run, executor: ref device.streamExecutor)
+}
+
+// Queues work ahead of image jobs, so a test can hold their native destruction.
+#[Swag.NoDoc]
+public func submitImageWork(device: *VulkanDevice, work: *Swag.Work, run: func||())
+{
+    work.submit(run, executor: ref device.imageExecutor)
 }
 
 #[Swag.NoDoc]

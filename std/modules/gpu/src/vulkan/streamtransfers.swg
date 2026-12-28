@@ -53,6 +53,7 @@ public struct VulkanStreamBatch
     device:   maybe *VulkanDevice
     work:     Swag.Work
     sequence: u64
+    submitted: bool     // Read by the owner after the recording work returns.
     pool:     VkCommandPool
     commands: VkCommandBuffer
     copies:   Array!{VulkanStreamCopy}
@@ -275,13 +276,13 @@ impl VulkanDevice
                 let device = unwrap batch.device
                 catch batch.record() as error
                 {
-                    device.failStream(Errors.message(error))
+                    device.failStream(error)
                     return
                 }
 
                 catch device.submitStream(batch) as error
                 {
-                    device.failStream(Errors.message(error))
+                    device.failStream(error)
                 }
             },
                               executor: ref .streamExecutor)
@@ -319,20 +320,21 @@ impl VulkanDevice
 
         try check(status, "vkQueueSubmit2")
         .streamSubmitted = batch.sequence
+        batch.submitted  = true
     }
 
-    mtd failStream(message: string)
+    mtd failStream(error: any)
     {
         Sync.scopedLock(ref .submitLock)
         if .streamFailure.isEmpty()
         {
-            .streamFailure = message
+            .streamFailure.capture(error)
         }
     }
 
     mtd reserveStreamTransfer(size, alignment: u64, sequence: u64)->struct {stage: VulkanStreamStaging, allocation: VulkanAllocation} fail
     {
-        for ref block in .streamChunks where block.sequence == sequence or block.sequence <= .streamCompleted
+        for ref block in .streamChunks where block.sequence == sequence or block.sequence <= .streamRetired
         {
             let start  = block.sequence == sequence ? block.data.used : 0
             let offset = (start + alignment - 1) & ~(alignment - 1)
@@ -353,7 +355,7 @@ impl VulkanDevice
     // After a budget denial, release completed staging one allocation at a time.
     mtd trimStreamStaging()
     {
-        for block, index in .streamChunks where block.sequence <= .streamCompleted
+        for block, index in .streamChunks where block.sequence <= .streamRetired
         {
             .vkd.vkDestroyBuffer(.device, block.data.buffer, null)
             .memory.free(block.data.allocation)
@@ -477,7 +479,30 @@ impl VulkanDevice
     // Returns the recordings available for reuse after retirement.
     public mtd const completedTransferRecordings()->u64 => .streamReleased.count
 
+    // Reports a successfully completed transfer in the current scene's transfer sequence.
     public mtd streamDone(sequence: u64)->bool => sequence <= .streamCompleted
+
+    // Reports the first asynchronous transfer failure and collects safely retired resources.
+    //
+    // Call on the device owner when serving transfers without a graphics submission. An error
+    // remains visible until [[Gpu.VulkanDevice.drainStreamTransfers]] clears the failed sequence.
+    public mtd checkStreamTransfers() fail
+    {
+        var failure: Swag.Error
+        scope
+        {
+            Sync.scopedLock(ref .submitLock)
+            failure = .streamFailure
+        }
+
+        if failure.isEmpty()
+        {
+            return
+        }
+
+        .collect(false)
+        try failure.raise()
+    }
 
     // Retires asset batches independently of the graphics frame timeline.
     // Release CPU leases and command pools on the worker.
@@ -490,19 +515,25 @@ impl VulkanDevice
             if status != .VK_SUCCESS
             {
                 .observeStatus(status, "vkGetSemaphoreCounterValue (stream)")
-                return
+                complete = .streamCompleted
             }
         }
 
         while not .streamBatches.isEmpty()
         {
             let batch = unwrap .streamBatches[0]
-            if batch.sequence > complete or batch.work.isPending()
+            if batch.work.isPending() or (batch.submitted and batch.sequence > complete)
             {
                 break
             }
 
-            Swag.atomicStore(ref .streamCompleted, batch.sequence)
+            // Unsubmitted batches release their leases without making copies publishable.
+            if batch.submitted
+            {
+                Swag.atomicStore(ref .streamCompleted, batch.sequence)
+            }
+
+            .streamRetired = batch.sequence
             .streamBatches.removeAtOrdered(0)
 
             // A retirement callback can take a lock. Keep it off the recording and submission worker.
@@ -545,7 +576,12 @@ impl VulkanDevice
         {
             let wait = VkSemaphoreWaitInfo{semaphoreCount: 1, pSemaphores: ref .streamTimeline,
                                            pValues: ref .streamSubmitted}
-            .observeStatus(.vkd.vkWaitSemaphores(.device, ref wait, Swag.U64.Max), "vkWaitSemaphores (stream)", 0, .streamSubmitted)
+            let status = .vkd.vkWaitSemaphores(.device, ref wait, Swag.U64.Max)
+            .observeStatus(status, "vkWaitSemaphores (stream)", 0, .streamSubmitted)
+            if status == .VK_SUCCESS
+            {
+                Swag.atomicStore(ref .streamCompleted, .streamSubmitted)
+            }
         }
 
         for batch in .streamBatches where batch
@@ -560,8 +596,13 @@ impl VulkanDevice
             Memory.delete(batch)
         }
 
-        Swag.atomicStore(ref .streamCompleted, .streamSequence)
-        .streamFailure.clear()
+        .streamRetired = .streamSequence
+        scope
+        {
+            Sync.scopedLock(ref .submitLock)
+            .streamFailure.reset()
+        }
+
         .streamBatches.clear()
         .streamReleased.clear()
     }

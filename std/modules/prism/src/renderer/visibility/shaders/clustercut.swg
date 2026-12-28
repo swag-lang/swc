@@ -1068,6 +1068,13 @@ private impl ClusterCutPush
     // Tells whether the resident cut refines a group.
     mtd const keeps(view: *const ClusterView, group: u32)->bool => .outputs[view.residentOf(group)] != 0
 
+    // Pruning lanes can clear this word while their neighbors read it. Those
+    // passes use atomics throughout; the emission pass reads the settled cut.
+    mtd const keepsDuringPruning(view: *const ClusterView, group: u32)->bool
+    {
+        return Swag.Gpu.atomicOr(ref .outputs[view.residentOf(group)], 0) != 0
+    }
+
     // Tells whether the traversal of the frame visited a group. The groups below a hidden one can have no visit.
     mtd const isVisited(view: *const ClusterView, group: u32)->bool => .outputs[view.stampOf(group)] == .cutStamp
 
@@ -1136,7 +1143,7 @@ private impl ClusterCutPush
         for i in record.parentCount
         {
             let above = tables[parents + i]
-            if .isVisited(view, above) and not .keeps(view, above)
+            if .isVisited(view, above) and not .keepsDuringPruning(view, above)
             {
                 return false
             }
@@ -1153,7 +1160,7 @@ private impl ClusterCutPush
             let cluster = .clusterOf(view, child)
             if cluster.source != CutNone and
                .isVisited(view, cluster.source) and
-               .keeps(view, cluster.source)
+               .keepsDuringPruning(view, cluster.source)
             {
                 continue
             }
@@ -1360,6 +1367,19 @@ private impl ClusterCutPush
         outputs[view.residentOf(group)] = view.has(CutView.Resident) and (isRoot or outputs[view.values + group] != 0) ? 1 : 0
     }
 
+    // A group that fails can only cause more failures. Seeing a neighbor before
+    // it clears delays propagation to another iteration, which ends only when
+    // nothing changed.
+    mtd const pruneGroup(view: *const ClusterView, group: u32)->bool
+    {
+        if not .keepsDuringPruning(view, group) or .canStay(view, group)
+        {
+            return false
+        }
+
+        return Swag.Gpu.atomicExchange(ref .outputs[view.residentOf(group)], 0) != 0
+    }
+
     mtd const removeFailing()
     {
         var view: ClusterView
@@ -1369,11 +1389,9 @@ private impl ClusterCutPush
             return
         }
 
-        let group = entry & GroupMask
-        if .keeps(ref view, group) and not .canStay(ref view, group)
+        if .pruneGroup(ref view, entry & GroupMask)
         {
-            .outputs[view.residentOf(group)] = 0
-            .work().removed = 1
+            discard Swag.Gpu.atomicOr(ref .work().removed, 1)
         }
     }
 
@@ -1409,9 +1427,8 @@ private impl ClusterCutPush
             while at < visited
             {
                 let group = outputs[view.listOf(at)]
-                if .keeps(ref view, group) and not .canStay(ref view, group)
+                if .pruneGroup(ref view, group)
                 {
-                    outputs[view.residentOf(group)] = 0
                     discard Swag.Gpu.atomicOr(ref RemovedGroups, 1)
                 }
 

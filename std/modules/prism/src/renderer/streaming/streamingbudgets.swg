@@ -194,7 +194,7 @@ internal impl Renderer
             return
         }
 
-        let streamed = .meshResidentBytes() + (.imageStreaming ? .imageStreaming.residentBytes : 0)
+        let streamed = .meshAdmissionBytes() + (.imageStreaming ? .imageStreaming.residentBytes : 0)
         let derived  = StreamingBudgets.beside(.deviceMemory, streamed, .meshBudgetSet ? ref .meshMemoryBudget : null, .imageBudgetSet ? ref .imageMemoryBudget : null)
         let current  = StreamingBudgets{.meshMemoryBudget, .imageMemoryBudget}
         let followed = settle ? current.follow(derived) : derived

@@ -511,18 +511,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and `ShadowMaps.cull` built with bounds checks, until it fails, then read the faulting batch.
 - Done when: the cause is fixed and the stress test passes a hundred times in a row under load.
 
-### std.prism.geometry.005 — Make cooked mesh pages independent of the program configuration
-
-- Tags: #bug #robustness #build #3d #streaming
-- Evidence: `MeshPageCook` pack and cluster byte sizes differ between a Release and a DevMode
-  build (3,801,896 against 3,802,040 total) while cluster counts and residency steps match.
-  The cooker's floating-point results depend on the program configuration, and the cook cache key
-  may not.
-- Next: find the expressions whose result depends on fused multiply-add (`Swag.mulAdd`) and decide
-  whether the cook output must be identical or the key must include the configuration.
-- Done when: both configurations cook identical bytes, or a cache cannot mix them.
-- Related: std.compiler.085, std.softgpu.007
-
 ### std.prism.geometry.006 — Traverse the cluster hierarchies on the GPU in proportion to what is visible
 
 - Tags: #optim #gpu #rendering #3d #streaming
@@ -811,7 +799,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   encoded result before attributing any remaining loss to the initial grid.
 - Done when: A regression checks vertex separation, winding, identical decoded shared
   positions and raster coverage on both paths. Record the page size cost of exact storage.
-- Related: std.prism.geometry.005, std.prism.geometry.009, std.prism.geometry.043
+- Related: std.prism.geometry.009, std.prism.geometry.043
 
 ### std.prism.geometry.031 — Preserve the interpolated shading frame when batching HLOD geometry
 
@@ -930,27 +918,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: single-sample occlusion issues fewer depth fetch
   instructions with identical pyramids and draw results.
 - Related: std.prism.geometry.007, std.prism.shaders.063
-
-### std.prism.geometry.049 — Synchronize resident cluster-cut convergence within a dispatch
-
-- Tags: #bug #concurrency #gpu #3d
-- Evidence: a convergence pass reads the residency words of
-  neighboring producers and parents while their own lanes can
-  clear those words. The reads and writes are ordinary storage
-  buffer accesses. The later barriers order passes or workgroup
-  iterations, leaving the conflicting accesses within an
-  iteration unordered. The accelerated pass also writes a
-  shared removal flag from several lanes.
-- Next: use ordered snapshots for each iteration or a consistent
-  atomic access protocol for the residency words and removal flag.
-  Compare the GPU with the CPU cut on a chain of missing visible
-  children that needs more than three pruning passes.
-  Replay the same partial residency with different page arrival orders, workgroup
-  counts and repeated runs. Compare final membership with a serial fixed point for
-  each identical input snapshot and check shared boundaries for holes or overlap.
-- Done when: pruning reaches the same resident cut regardless of
-  lane scheduling, including cases spanning several workgroups.
-- Related: std.prism.geometry.006, std.prism.geometry.007
 
 ### std.prism.geometry.051 — Check surface deviation when cooking HLOD and cluster levels
 
@@ -1384,7 +1351,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   exact fit and one excess item across simultaneous views. Stay within a declared byte
   cap, preserve complete parent or classic coverage and recover the reference cut after
   pressure clears without CPU synchronization or duplicate draws.
-- Related: std.prism.geometry.006, std.prism.geometry.047, std.prism.geometry.049,
+- Related: std.prism.geometry.006, std.prism.geometry.047,
   std.prism.geometry.078
 
 ### std.prism.geometry.111 — Reduce excess cluster reads during camera motion
@@ -1491,7 +1458,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   duplication, bytes per triangle, retained classic bytes, first drawable time and
   traversal cost. Check shared borders and compare committed pool bytes after churn.
   Identify which admission or packing changes pay for their extra storage.
-- Related: std.prism.geometry.005, std.prism.geometry.028, std.prism.geometry.051,
+- Related: std.prism.geometry.028, std.prism.geometry.051,
   std.prism.streaming.010
 
 ### std.prism.geometry.118 — Compare HLOD simplification across whole city blocks

@@ -81,6 +81,7 @@ struct RecordingDevice
                                             astcTextures: true, etc2Textures: true}
     cullModes:          Array!{Prism.CullMode}          // Cull mode of each created pipeline, in creation order.
     pipelines:          Array!{RecordedPipeline}        // Every created pipeline, in creation order.
+    refusedCompute:     string = ""                     // A named compute pipeline whose creation fails.
     textures:           Array!{RecordedTexture}         // Every created texture, in creation order.
     contents:           Array!{Array!{u8}}              // Bytes of each buffer, at index id - 1.
     targetDescs:        Array!{Prism.TargetDesc}        // Description of each target, at index id - 1.
@@ -982,6 +983,11 @@ impl Prism.IDevice for RecordingDevice
     mtd impl createComputePipeline(given: Prism.ComputePipelineDesc)->Prism.PipelineHandle fail
     {
         let desc = try given.resolved()
+        if .refusedCompute.count and desc.shaders.name == .refusedCompute
+        {
+            fail Swag.SystemError{"the recording device refused the requested compute pipeline"}
+        }
+
         if not .featureSet.compute
         {
             fail Swag.SystemError{"the recording device has no compute"}

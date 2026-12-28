@@ -1,0 +1,205 @@
+#global private
+
+using Core, Core.Math, Gpu.Vulkan
+
+private impl Renderer
+{
+    mtd recordAdmissionPage(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32) fail
+    {
+        try .writeMeshCluster(streaming, mesh, number)
+    }
+
+    mtd cancelAdmissionPage(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32)
+    {
+        .dropMeshCluster(streaming, ref mesh.clusters, number)
+    }
+}
+
+#[Swag.CallingConvention(.C)]
+func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, _: VkFence)->VkResult => .VK_ERROR_OUT_OF_HOST_MEMORY
+
+// Classic refinements and cluster pages compete for the same geometry bytes while either upload is in flight.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var files = documentFiles()
+    let path  = writeWavesDocument(ref files, 28, 0.025)
+    let eager = expect Scene.load(path.toString())
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let primitive = ref eager.meshes[0].primitives[0]
+    let streams   = GeometryStreams.build(primitive)
+    let geometry  = streams.view(primitive.indices.toSlice())
+    let head      = geometryHead(primitive, streams)
+    let cooked    = MeshPageCook.build(primitive, head, geometry)
+    let root      = cooked.groups.back().firstChild
+    var writer    = Streaming.Pack.Writer.create(MeshCook.cooker().producer(), 0)
+    MeshPageCook.writeDag(ref writer, cooked)
+    let packed = writer.finish()
+    let index  = expect Streaming.Pack.Index.parse(packed.toSlice())
+    let page   = cooked.parts[root].toSlice()
+    var bytes: Array!{u8}
+    encodeGeometry(ref bytes, head, geometry)
+    let level = bytes.toSlice()
+
+    for pageFirst in [true, false]
+    {
+        let device = openTestDevice()
+        defer closeTestDevice(device)
+        var renderer = expect Renderer.create(device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+        expect renderer.upload(ref scene)
+        let streaming = unwrap renderer.meshStreaming
+        let mesh      = ref streaming.meshes[0]
+        mesh.clusters = readMeshClusters(ref index, cast(u32, primitive.indices.count))
+        let cluster  = ref mesh.clusters.clusters[root]
+        mesh.levels.resize(2)
+        mesh.stage    = .Levels
+        mesh.proxy    = 1
+        mesh.target   = 0
+        mesh.resident = 2
+        let base = expect renderer.createGeometry(geometry)
+        renderer.publishMeshLevel(mesh, 1, geometry, head, base)
+
+        let classicRequest = streaming.loader.request({decode: func|level|(context: *Streaming.DecodeContext)
+        {
+            context.output.add(level)
+        }})
+        mesh.levels[0].request = classicRequest
+        streaming.owners.add(classicRequest.id(), 0)
+        cluster.request = streaming.loader.request({decode: func|page|(context: *Streaming.DecodeContext)
+        {
+            context.output.add(page)
+        }})
+        streaming.loader.waitFor(classicRequest)
+        streaming.loader.waitFor(cluster.request)
+        let room     = Math.max(geometry.byteCount(), cluster.poolBytes())
+        let resident = renderer.meshResidentBytes()
+        let budget   = resident + room
+        renderer.setMeshMemoryBudget(budget)
+        renderer.setMeshUploadBudget(room)
+
+        var gate = Sync.Event.create()
+        var worker: Swag.Work
+        Gpu.Diagnostics.submitTransferWork(device, ref worker, func|ref gate|() { gate.wait() })
+        defer
+        {
+            device.setTransferCapture(false)
+            gate.signal()
+            worker.wait()
+            device.drainStreamTransfers()
+        }
+
+        let delivery = MeshDelivery{0, 0, classicRequest}
+        var spent    = 0_u64
+        device.setTransferCapture(true)
+        var cancelled: u64
+        if pageFirst
+        {
+            expect renderer.recordAdmissionPage(streaming, mesh, root)
+            Swag.require(cluster.uploadSequence != 0 and not cluster.resident)
+            device.sealStreamBatch()
+            expect renderer.writeDelivery(streaming, delivery, ref spent, baseOnly: false)
+            Swag.require(mesh.uploadSequence == 0, "a classic refinement spent bytes reserved by an unfinished page")
+
+            cancelled = cluster.uploadSequence
+            renderer.cancelAdmissionPage(streaming, mesh, root)
+            spent = 0
+            expect renderer.writeDelivery(streaming, delivery, ref spent, baseOnly: false)
+            Swag.require(mesh.uploadSequence == 0, "a cancelled page returned its budget before the transfer finished")
+        }
+        else
+        {
+            expect renderer.writeDelivery(streaming, delivery, ref spent, baseOnly: false)
+            Swag.require(mesh.uploadSequence != 0 and mesh.resident == 1)
+            device.sealStreamBatch()
+            expect renderer.recordAdmissionPage(streaming, mesh, root)
+            Swag.require(cluster.uploadSequence == 0, "a cluster page spent bytes reserved by an unfinished classic upload")
+
+            cancelled = mesh.uploadSequence
+            renderer.setMeshMemoryBudget(resident)
+            spent = 0
+            expect renderer.writeDelivery(streaming, delivery, ref spent, baseOnly: false)
+            Swag.require(mesh.uploadSequence == 0 and mesh.resident == 1)
+            renderer.setMeshMemoryBudget(budget)
+            expect renderer.recordAdmissionPage(streaming, mesh, root)
+            Swag.require(cluster.uploadSequence == 0, "a cancelled refinement returned its budget before the transfer finished")
+        }
+
+        Swag.require(not device.streamDone(cancelled) and renderer.meshAdmissionBytes() > resident)
+        gate.signal()
+        Threading.waitUntil("the cancelled geometry no longer holds a reservation", func|ref renderer, streaming, device, cancelled, resident|()->bool
+        {
+            device.collectStreamTransfers()
+            renderer.collectRetiredMeshUploads(streaming, device)
+            return device.streamDone(cancelled) and renderer.meshAdmissionBytes() == resident
+        })
+
+        spent = 0
+        if pageFirst
+        {
+            expect renderer.writeDelivery(streaming, delivery, ref spent, baseOnly: false)
+            Swag.require(mesh.uploadSequence != 0)
+        }
+        else
+        {
+            expect renderer.recordAdmissionPage(streaming, mesh, root)
+            Swag.require(cluster.uploadSequence != 0)
+        }
+
+        let admitted = renderer.meshAdmissionBytes()
+        Swag.require(admitted > resident and admitted <= budget)
+        let sequence = device.latestTransferSequence()
+        device.sealStreamBatch()
+        Threading.waitUntil("the admitted geometry completes its transfer", func|device, sequence|()->bool
+        {
+            device.collectStreamTransfers()
+            return device.streamDone(sequence)
+        })
+
+        spent = 0
+        if pageFirst
+        {
+            expect renderer.writeDelivery(streaming, delivery, ref spent, baseOnly: false)
+            Swag.require(mesh.resident == 0 and mesh.uploadSequence == 0)
+        }
+        else
+        {
+            expect renderer.recordAdmissionPage(streaming, mesh, root)
+            Swag.require(cluster.resident and cluster.uploadSequence == 0)
+        }
+
+        Swag.require(renderer.meshResidentBytes() == admitted and renderer.meshAdmissionBytes() == admitted)
+
+        if pageFirst
+        {
+            cluster.request = streaming.loader.request({decode: func|page|(context: *Streaming.DecodeContext)
+            {
+                context.output.add(page)
+            }})
+            streaming.loader.waitFor(cluster.request)
+            renderer.setMeshMemoryBudget(admitted + cluster.poolBytes())
+            expect renderer.recordAdmissionPage(streaming, mesh, root)
+            let failed = cluster.uploadSequence
+            Swag.require(failed != 0 and not cluster.resident)
+
+            scope
+            {
+                let submit = Gpu.Diagnostics.exchangeQueueSubmitEntry(device, ref refuseGeometrySubmit)
+                defer discard Gpu.Diagnostics.exchangeQueueSubmitEntry(device, submit)
+                device.sealStreamBatch()
+                var submitted: Swag.Work
+                defer submitted.wait()
+                Gpu.Diagnostics.submitTransferWork(device, ref submitted, func||() {})
+                Threading.waitUntil("the driver refuses the geometry submission", func|ref submitted|()->bool => submitted.isDone())
+                requireError(try renderer.serviceStreaming(), ResultError)
+            }
+
+            Swag.require(not device.streamDone(failed) and not cluster.resident)
+            Swag.require(renderer.meshResidentBytes() == admitted and renderer.meshAdmissionBytes() > admitted)
+
+            // Replacing the scene drains the failed batch and gives the new scene a fresh budget.
+            device.setTransferCapture(false)
+            expect renderer.upload(ref scene)
+            Swag.require(renderer.meshAdmissionBytes() == renderer.meshResidentBytes())
+        }
+    }
+}

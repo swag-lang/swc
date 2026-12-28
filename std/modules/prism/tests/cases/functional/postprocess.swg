@@ -72,15 +72,44 @@ using Core, Core.Math
 // on the same odd-sized frame needs exactly one copy of each level.
 #test
 {
-    var device: RecordingDevice
-    let gpu:    IDevice = ref device
-    var post = expect PostProcess.create(gpu)
-    defer post.release(gpu)
+    var post: PostProcess
     post.prepare(67, 55, {})
     Swag.require(post.levels.count == 1 and post.chainTexels == 0)
     post.prepare(67, 55, {intensity: 0.025, levels: 4})
     Swag.require(post.bloomOffset == 16 * 13 + 8 * 6 + 4 * 3)
     Swag.require(post.chainTexels == post.bloomOffset + 33 * 27)
+}
+
+// An unused pipeline may be unavailable even though the requested effect can draw.
+#test
+{
+    for bloom in [true, false]
+    {
+        var device: RecordingDevice
+        let gpu: IDevice = ref device
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+        var scene = screenCube()
+        expect renderer.upload(ref scene)
+        renderer.settings.bloom.intensity = bloom ? 0.04 : 0
+        renderer.settings.bloom.levels = 4
+        renderer.settings.autoExposure.enabled = not bloom
+        renderer.settings.autoExposure.localStrength = 0
+        device.refusedCompute = bloom ? "exposure.local.comp" : "bloom.comp"
+
+        var world: RenderWorld
+        world.extract(ref scene)
+        var camera: OrbitCamera
+        camera.fit(scene.bounds())
+        let target = expect gpu.createTarget({width: 32, height: 24})
+        defer gpu.destroyTarget(target)
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+
+        Swag.require(livePasses(ref renderer, "post source") == 1)
+        Swag.require(livePasses(ref renderer, "bloom") == (bloom ? 1 : 0))
+        Swag.require(livePasses(ref renderer, "exposure") == (bloom ? 0 : 1))
+        Swag.require(not renderer.post.localPipeline.isValid())
+        Swag.require(renderer.post.histogram.isValid() == not bloom)
+    }
 }
 
 // A metered exposure restarts after frames without any post-processing.

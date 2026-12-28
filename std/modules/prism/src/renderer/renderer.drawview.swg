@@ -169,12 +169,7 @@ internal impl Renderer
                           PostProcess.isSupported(.device)
         if .postProcessing
         {
-            if not .post.isCreated()
-            {
-                .post = try PostProcess.create(.device)
-            }
-
-            .post.prepare(d.outputWidth, d.outputHeight, .settings.bloom)
+            try .post.prepareFrame(.device, d.outputWidth, d.outputHeight, .settings, .deferredPipelines)
         }
 
         .viewState.gpuParticleStatsAvailable = false

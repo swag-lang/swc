@@ -4,12 +4,9 @@ using Core, Core.Math
 
 impl Renderer
 {
-    // Starts building the pipelines of every fixed pass the device runs on its shared task pool,
-    // whatever the settings of the frames select: the passes of the renderer, of its environment
-    // baker, screen-space lighting and its final gather, upscaling, post-processing, probe updates,
-    // joint palettes and virtual shadow pages.
-    // Material permutations, the probe trace variant and scene-dependent transmission or
-    // emissive passes wait for the scene that needs them.
+    // Starts building common fixed pipelines on the device's background pipeline lanes.
+    // Material permutations, scene-dependent passes and the optional bloom and exposure
+    // pipelines are requested by the scenes and views that use them.
     internal func preparePipelines(device: *VulkanDevice)
         where ends any DebugDraw.Hud.groups
         where ends device
@@ -45,11 +42,6 @@ impl Renderer
         if features.compute and features.storageBuffers
         {
             device.prepareComputePipeline({shaders: DeformationResources.PaletteShaders})
-        }
-
-        if PostProcess.isSupported(device)
-        {
-            PostProcess.preparePipelines(device)
         }
 
         if ScreenSpaceLighting.supports(features)

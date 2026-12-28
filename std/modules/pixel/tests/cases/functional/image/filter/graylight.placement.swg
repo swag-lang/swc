@@ -42,12 +42,21 @@ using Core
                 Swag.require(false, message.toString())
             }
         }
+
+        for blend in [0_f32, 0.002, 0.37, 0.5, 0.998]
+        {
+            actual = input
+            reference = input
+            reference.grayscale(blend)
+            expect actual.grayscaleGpu(device, blend)
+            Swag.require(Slice.equals(actual.pixels.toSlice(), reference.pixels.toSlice()))
+        }
     }
 }
 
 #test
 {
-    let input = colorTableInput(.RGBA8)
+    let input = Image.create(2, 1, .RGB8, [15_u8, 201, 49, 255, 0, 144])
     var image = input
     var error: Swag.Error
     discard catch image.grayscale(0.5, .Gpu) into error

@@ -134,10 +134,16 @@ public impl Image
             let weight2   = blueFirst ? cast(s32, GrayRedWeight) : cast(s32, GrayBlueWeight)
             let weighted  = cast(s32, pix[0]) * weight0 + cast(s32, pix[1]) * cast(s32, GrayGreenWeight) +
                             cast(s32, pix[2]) * weight2
-            let gray      = cast(f32, ((weighted >> 8) & 0xFF))
-            pix[0] = cast(u8, Math.lerp(cast(f32, pix[0]), gray, blend))
-            pix[1] = cast(u8, Math.lerp(cast(f32, pix[1]), gray, blend))
-            pix[2] = cast(u8, Math.lerp(cast(f32, pix[2]), gray, blend))
+            let gray      = cast(u8, weighted >> 8)
+            pix[0] = blendPackedGray(pix[0], gray, blend)
+            pix[1] = blendPackedGray(pix[1], gray, blend)
+            pix[2] = blendPackedGray(pix[2], gray, blend)
         }
     }
+}
+
+
+internal func blendPackedGray(sample, gray: u8, amount: f32)->u8
+{
+    return cast(u8, Math.lerp(cast(f32, sample), cast(f32, gray), amount))
 }

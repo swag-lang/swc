@@ -31,8 +31,9 @@ Their packed GPU path preserves unselected bytes and uses the eager implementati
 format-specific rounding for channel means.
 
 [[Pixel.Image.lightness]] accepts the placement for straight RGBA8 and BGRA8 and uses the
-same signed byte offset as the CPU. [[Pixel.Image.grayscale]] also supports full conversion
-of those formats with the same byte weights and unchanged alpha.
+same signed byte offset as the CPU. [[Pixel.Image.grayscale]] supports full conversion
+and fractional blends for those formats with the same byte weights and rounding as the CPU.
+Both operations preserve alpha.
 
 The fallible overload of [[Pixel.Image.orient]] also accepts the placement. It can apply any
 EXIF orientation to packed images on the GPU, including the formats that store individual
@@ -57,8 +58,24 @@ association. The GPU uses the CPU weights and rounding order and requires strict
 floating-point controls. Unsupported formats or capabilities give an error. Cpu and Auto retain
 the native resize modes and format support.
 
-The headless `pixel-compute.swgs` example combines crop, nearest resize, gamma correction and
-histogram using one placement policy. Run it in Auto or require a compatible hardware adapter.
+Use [[Pixel.ImageBatch]] to record a sequence and run it against an image. The batch borrows its
+input while it runs and owns no device. Gpu placement can keep crops, nearest resize, gamma and
+a terminal histogram resident until the result is needed. Gamma and histogram use straight
+RGBA8 or BGRA8 on this path. Native batches also accept the weighted resize modes. A forced GPU
+batch checks every step before opening a device.
+
+```swag
+using Pixel
+
+var batch: ImageBatch
+batch.crop(2, 1, 12, 7)
+batch.resize(19, 11)
+batch.gamma(2.2)
+let result = try batch.runWithHistogram(ref image)
+```
+
+The headless `pixel-compute.swgs` example runs this sequence with an explicit placement
+policy and checks it against native processing. Run it in Auto or require compatible hardware.
 
 ```text
 python tools/tool.py scripts run pixel-compute -bc release

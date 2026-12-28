@@ -10,13 +10,16 @@ using Core
     defer Gpu.VulkanDevice.close(device)
     for format in [PixelFormat.RGBA8, .BGRA8]
     {
-        var image = colorTableInput(format)
-        var reference = image
-        reference.lightness(-0.25)
-        reference.grayscale()
-        Swag.require((expect image.lightness(-0.25, .Gpu, device)) == .Gpu)
-        Swag.require((expect image.grayscale(1, .Gpu, device)) == .Gpu)
-        Swag.require(Slice.equals(image.pixels.toSlice(), reference.pixels.toSlice()))
+        for blend in [1.0_f32, 0.37]
+        {
+            var image = colorTableInput(format)
+            var reference = image
+            reference.lightness(-0.25)
+            reference.grayscale(blend)
+            Swag.require((expect image.lightness(-0.25, .Gpu, device)) == .Gpu)
+            Swag.require((expect image.grayscale(blend, .Gpu, device)) == .Gpu)
+            Swag.require(Slice.equals(image.pixels.toSlice(), reference.pixels.toSlice()))
+        }
     }
     Swag.require(device.stats().validationMessages == 0)
 }

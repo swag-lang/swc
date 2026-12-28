@@ -5340,9 +5340,9 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </td></tr>
 <tr><td id="Compiler_AstKind_ConditionalExpr" class="code-type">ConditionalExpr</td><td><p><span class="code-inline">condition ? a : b</span></p>
 </td></tr>
-<tr><td id="Compiler_AstKind_ConstraintBlock" class="code-type">ConstraintBlock</td><td><p><span class="code-inline">#when { ... }</span></p>
+<tr><td id="Compiler_AstKind_ConstraintBlock" class="code-type">ConstraintBlock</td><td><p><span class="code-inline">when { ... }</span></p>
 </td></tr>
-<tr><td id="Compiler_AstKind_ConstraintExpr" class="code-type">ConstraintExpr</td><td><p><span class="code-inline">#when condition</span></p>
+<tr><td id="Compiler_AstKind_ConstraintExpr" class="code-type">ConstraintExpr</td><td><p><span class="code-inline">when condition</span></p>
 </td></tr>
 <tr><td id="Compiler_AstKind_ContinueStmt" class="code-type">ContinueStmt</td><td><p><span class="code-inline">continue</span></p>
 </td></tr>
@@ -7274,8 +7274,6 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <tr><td id="Compiler_TokenKind_CompilerUniq9" class="code-type">CompilerUniq9</td><td><p><span class="code-inline">#uniq9</span></p>
 </td></tr>
 <tr><td id="Compiler_TokenKind_CompilerWarning" class="code-type">CompilerWarning</td><td><p><span class="code-inline">#warning</span></p>
-</td></tr>
-<tr><td id="Compiler_TokenKind_CompilerWhen" class="code-type">CompilerWhen</td><td><p><span class="code-inline">#when</span></p>
 </td></tr>
 <tr><td id="Compiler_TokenKind_EndOfFile" class="code-type">EndOfFile</td><td><p>End of the source</p>
 </td></tr>
@@ -13385,8 +13383,8 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.AstKind.CompilerSwitchCase|Compiler_AstKind_CompilerSwitchCase|One section of a #static switch",
 "k|Compiler.AstKind.CompilerTypeExpr|Compiler_AstKind_CompilerTypeExpr|#type T",
 "k|Compiler.AstKind.ConditionalExpr|Compiler_AstKind_ConditionalExpr|condition ? a : b",
-"k|Compiler.AstKind.ConstraintBlock|Compiler_AstKind_ConstraintBlock|#when { ... }",
-"k|Compiler.AstKind.ConstraintExpr|Compiler_AstKind_ConstraintExpr|#when condition",
+"k|Compiler.AstKind.ConstraintBlock|Compiler_AstKind_ConstraintBlock|when { ... }",
+"k|Compiler.AstKind.ConstraintExpr|Compiler_AstKind_ConstraintExpr|when condition",
 "k|Compiler.AstKind.ContinueStmt|Compiler_AstKind_ContinueStmt|continue",
 "k|Compiler.AstKind.CountOfExpr|Compiler_AstKind_CountOfExpr|Swag.countOf(value)",
 "k|Compiler.AstKind.CurrentReturnType|Compiler_AstKind_CurrentReturnType|#returntype",
@@ -14068,7 +14066,6 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.TokenKind.CompilerUniq8|Compiler_TokenKind_CompilerUniq8|#uniq8",
 "k|Compiler.TokenKind.CompilerUniq9|Compiler_TokenKind_CompilerUniq9|#uniq9",
 "k|Compiler.TokenKind.CompilerWarning|Compiler_TokenKind_CompilerWarning|#warning",
-"k|Compiler.TokenKind.CompilerWhen|Compiler_TokenKind_CompilerWhen|#when",
 "k|Compiler.TokenKind.EndOfFile|Compiler_TokenKind_EndOfFile|End of the source",
 "k|Compiler.TokenKind.Identifier|Compiler_TokenKind_Identifier|A plain name",
 "k|Compiler.TokenKind.Invalid|Compiler_TokenKind_Invalid|No token; also the kind of a missing token",

@@ -436,7 +436,7 @@ private impl Crc64
     // Folds the groups of 256 bytes of `input` across the four lanes of `state`. Six rows also shuffle the input.
     #[Swag.Inline]
     func foldQuadGroups!{Rows: u64}(state: *Crc64FoldQuadState, input: [..] const u8)
-        #when Rows == 5 or Rows == 6
+        when Rows == 5 or Rows == 6
     {
         #[Swag.Trusted("The state is six rows of eight words, and the input has the count of groups that is given")]
         {

@@ -4,7 +4,7 @@ using Swag, Memory
 
 // Copies the elements of `source` to as many places that hold no value.
 internal func copyElements!{T}(target: [..] T, source: [..] const T)
-    #when Reflection.canCopy(T)
+    when Reflection.canCopy(T)
     where target keeps source
     where ends target
 {

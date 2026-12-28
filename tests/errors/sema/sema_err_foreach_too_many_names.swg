@@ -9,7 +9,7 @@ impl CustomVisitTooManyNames
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
-        #when not ptr
+        when not ptr
     {
         for idx in 2
         {

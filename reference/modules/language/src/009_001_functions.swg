@@ -70,7 +70,7 @@ the specialization.
 */
 
 func genericRepeat!{T, Count: s32}(value: T)->[Count] T
-    #when Count >= 0
+    when Count >= 0
 {
     var result: [Count] T
     for index in Count
@@ -108,6 +108,6 @@ alias RepeatFourBytes = genericRepeat!{u8, 4}
 
 /**
 A specialization is compiled when used. Its body must be valid for the selected
-arguments; use '#when' constraints to exclude unsupported candidates with a
+arguments; use 'when' constraints to exclude unsupported candidates with a
 clear overload contract.
 */

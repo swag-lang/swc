@@ -10,7 +10,7 @@ struct AutoScopeOpBox
 impl AutoScopeOpBox
 {
     mtd const opBinary!{op: Swag.Operator}(other: AutoScopeOpBox)->AutoScopeOpBox
-        #when op == .Add
+        when op == .Add
     {
         #static if op == .Addd     // swc-expected-error {{sema_err_cannot_compute_auto_scope}}
         {

@@ -38,7 +38,7 @@ internal func randomFillNative(buffer: [..] u8)->bool
 // The platform routine it calls cannot be removed as a dead store, so the bytes are cleared even
 // when `buffer` is never read again.
 func secureClear!{T}(buffer: [..] T)
-    #when Slice.holdsOnlyNumbers(T) and Slice.canBeZero(T)
+    when Slice.holdsOnlyNumbers(T) and Slice.canBeZero(T)
 {
     const elementSize = #sizeof(T)
     let byteCount = buffer.count * elementSize

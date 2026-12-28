@@ -226,7 +226,7 @@ func half(value: s32)->s32
 
 /**
 # Conditions on the Arguments
-A condition after `#when` can use the parameters of the function. Each call tests it once the arguments
+A condition after `when` can use the parameters of the function. Each call tests it once the arguments
 are computed, and stops the program when it does not hold. No configuration removes this test.
 
 In a file with 'Swag.StrictSafety', the compiler has to prove the condition in place of testing it: from the
@@ -239,7 +239,7 @@ does not show the condition. The end and the copies of a value cannot have a con
 */
 
 func ratio(value, by: u32)->u32
-    #when by != 0
+    when by != 0
 {
     return value / by
 }
@@ -258,7 +258,7 @@ a condition too.
 */
 
 func sum!{ends: s32}(result, keeps: s32)->s32
-    #when ends > 0
+    when ends > 0
 {
     return result + keeps + ends
 }

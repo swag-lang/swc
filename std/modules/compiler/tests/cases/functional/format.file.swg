@@ -290,7 +290,7 @@ using Core
 {
     const Source = """
         func foo!{T}(x: T)
-                #when T == s32
+                when T == s32
         {
             return
         }
@@ -299,7 +299,7 @@ using Core
 
     const Expected = """
         func foo!{T}(x: T)
-            #when T == s32
+            when T == s32
         {
             return
         }
@@ -319,7 +319,7 @@ using Core
 {
     const Source = """
         func foo!{T}(x: T)
-            #when
+            when
         {
             return T == s32
         }
@@ -331,7 +331,7 @@ using Core
 
     const Expected = """
         func foo!{T}(x: T)
-            #when
+            when
             {
                 return T == s32
             }

@@ -32,7 +32,7 @@ Compile-time values can determine field types and array dimensions.
 */
 
 struct GenericBuffer!{T, Count: s32}
-    #when Count > 0
+    when Count > 0
 {
     values: [Count] T
 }

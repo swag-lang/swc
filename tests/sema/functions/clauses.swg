@@ -34,8 +34,8 @@ impl Named for Pool
 func longest(a, b: string)->string where result from a or b => a.count > b.count ? a : b
 
 // A clause does not choose between two functions: only a condition does.
-func pick!{T}(value: T)->s32 #when T == s32 where never allocates  => cast(s32, value)
-func pick!{T}(value: T)->s32 #when T == bool where never allocates => value ? 1 : 0
+func pick!{T}(value: T)->s32 when T == s32 where never allocates  => cast(s32, value)
+func pick!{T}(value: T)->s32 when T == bool where never allocates => value ? 1 : 0
 
 // The words are ordinary names everywhere else.
 func words(result, ends, keeps, never: s32)->s32 => result + ends + keeps + never

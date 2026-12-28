@@ -13,7 +13,7 @@ impl RuntimeCommBox
 {
     #[Swag.NoInline]
     mtd const opBinary!{op: Swag.Operator}(other: RuntimeCommBox)->RuntimeCommBox
-        #when op == .Add or op == .Mul
+        when op == .Add or op == .Mul
     {
         #static switch op
         {
@@ -105,7 +105,7 @@ impl RuntimeFullArithBox
 {
     #[Swag.NoInline]
     mtd const opBinary!{op: Swag.Operator}(other: RuntimeFullArithBox)->RuntimeFullArithBox
-        #when op == .Add or op == .Sub or op == .Mul or op == .Div or op == .Mod
+        when op == .Add or op == .Sub or op == .Mul or op == .Div or op == .Mod
     {
         #static switch op
         {
@@ -129,7 +129,7 @@ impl RuntimeFullArithBox
 
     #[Swag.NoInline]
     mtd const opBinary!{op: Swag.Operator}(scalar: s32)->RuntimeFullArithBox
-        #when op == .Add or op == .Sub or op == .Mul or op == .Div or op == .Mod
+        when op == .Add or op == .Sub or op == .Mul or op == .Div or op == .Mod
     {
         #static switch op
         {
@@ -240,7 +240,7 @@ impl RuntimeRightArithBox
 {
     #[Swag.NoInline, Swag.Commutative(.Add, .Mul)]
     mtd const opBinary!{op: Swag.Operator}(scalar: s32)->RuntimeRightArithBox
-        #when op == .Add or op == .Mul
+        when op == .Add or op == .Mul
     {
         #static switch op
         {
@@ -255,7 +255,7 @@ impl RuntimeRightArithBox
 
     #[Swag.NoInline]
     mtd const opBinaryRight!{op: Swag.Operator}(scalar: s32)->RuntimeRightArithBox
-        #when op == .Sub or op == .Div
+        when op == .Sub or op == .Div
     {
         #static switch op
         {

@@ -12,13 +12,13 @@ struct Array!{T} {}
 impl Array
 {
     mtd add(value: T)
-        #when LazyWhereArrayInsert.Reflection.canCopy(T)
+        when LazyWhereArrayInsert.Reflection.canCopy(T)
     {
         discard value
     }
 
     mtd insertAt(index: u64, value: T)
-        #when LazyWhereArrayInsert.Reflection.canCopy(T)
+        when LazyWhereArrayInsert.Reflection.canCopy(T)
     {
         if index == 0
         {
@@ -56,7 +56,7 @@ struct ReceiverList!{T}
 impl ReceiverList
 {
     mtd insert(value: T)
-        #when LazyWhereArrayInsert.Reflection.canCopy(T)
+        when LazyWhereArrayInsert.Reflection.canCopy(T)
     {
         .values.insertAt(0, value)
     }

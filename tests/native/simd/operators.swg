@@ -413,7 +413,7 @@ impl MaskedPair
 {
     #[Swag.NoInline]
     mtd const opBinary!{op: Swag.Operator}(_: #simd [2] u64)->MaskedPair
-        #when op == .BitAnd
+        when op == .BitAnd
     {
         return deref me
     }

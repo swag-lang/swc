@@ -30,7 +30,7 @@ impl Point
 
     // Applies `+=`, `-=`, `*=`, or `/=` coordinate by coordinate with `other`.
     mtd opAssign!{op: Swag.Operator}(other: Point)
-        #when op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
+        when op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         #static switch op
         {
@@ -54,7 +54,7 @@ impl Point
 
     // Applies `+=`, `-=`, `*=`, or `/=` with the scalar `value` to both coordinates.
     mtd opAssign!{op: Swag.Operator}(value: f32)
-        #when op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
+        when op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         #static switch op
         {
@@ -78,7 +78,7 @@ impl Point
 
     // Returns the coordinate-wise sum, difference, product, or quotient with `other`.
     mtd const opBinary!{op: Swag.Operator}(other: Point)->Point
-        #when op == .Add or op == .Sub or op == .Mul or op == .Div
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -91,7 +91,7 @@ impl Point
 
     // Returns this point with `+`, `-`, `*`, or `/` applied to both coordinates and the scalar `value`.
     mtd const opBinary!{op: Swag.Operator}(value: f32)->Point
-        #when op == .Add or op == .Sub or op == .Mul or op == .Div
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -104,7 +104,7 @@ impl Point
 
     // Returns this point with both coordinates negated.
     mtd const opUnary!{op: Swag.Operator}()->Point
-        #when op == .Neg
+        when op == .Neg
     {
         return Point{-.x, -.y}
     }

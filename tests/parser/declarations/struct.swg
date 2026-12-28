@@ -23,7 +23,7 @@ struct A!{A, B: s32} { }
 struct A!{A = s32, B: s32 = 0} { }
 struct A!{A = [..] s32, B: s32 = 0} { }
 
-struct A!{T} #when T == s32 { }
-struct A!{T, N: s32 = 4} #when N > 0 { }
+struct A!{T} when T == s32 { }
+struct A!{T, N: s32 = 4} when N > 0 { }
 union U!{T} { a: T }
 interface I!{T} { mtd ok() }

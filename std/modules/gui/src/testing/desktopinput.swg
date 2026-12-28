@@ -9,8 +9,8 @@ using Core
 // desktop, so run one desktop test at a time in an interactive session. Dropping the value releases
 // held inputs and restores the pointer. Control actions check focus and the actual hit target;
 // [[Gui.Testing.DesktopInput.clickDesktopPoint]] leaves external hit validation to the caller.
-#[Swag.Opaque]
-#[Swag.NoCopy]
+#[Swag.Opaque,
+  Swag.NoCopy]
 struct DesktopInput
 {
     using native: NativeDesktopInput

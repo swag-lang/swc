@@ -48,12 +48,11 @@
     requireFormat(Source, Expected, "break-after-attribute = true")
 }
 
-// Grouped.
+// Adjacent lists become one list.
 #test
 {
     const Source = """
-        #[Swag.Inline]
-        #[Swag.ConstExpr]
+        #[Swag.Inline] #[Swag.ConstExpr]
         func foo() {}
 
         """
@@ -64,7 +63,7 @@
 
         """
 
-    requireFormat(Source, Expected, "attribute-placement = grouped")
+    requireFormat(Source, Expected, "attribute-placement = own-line")
 }
 
 // Sort arguments.

@@ -168,8 +168,8 @@ enum GraphNodeState
     Missing
 }
 
-#[Swag.NoDoc]
-#[Swag.NoCopy]
+#[Swag.NoDoc,
+  Swag.NoCopy]
 struct GraphNode
 {
     name:         String

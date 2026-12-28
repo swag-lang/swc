@@ -91,6 +91,7 @@ enum DiagnosticId: u16
     ParserErrInterfaceMethodMustUseMtd
     ParserErrMeAlreadyDeclared
     ParserErrExplicitReceiver
+    ParserErrStackedAttributes
     ParserErrFwdParamOnly
     ParserErrFwdOutside
     ParserErrMtdMissingCapture
@@ -748,6 +749,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrVarStruct,                          "parser_err_var_struct",                             .Error,   "field declarations in structs and unions do not use 'var'; [help] remove 'var' and keep the field name and type"},
     {.ParserErrInterfaceMethodMustUseMtd,          "parser_err_interface_method_must_use_mtd",          .Error,   "interface methods use 'mtd', not 'func'; [help] replace 'func' with 'mtd'"},
     {.ParserErrMeAlreadyDeclared,                  "parser_err_me_already_declared",                    .Error,   "'mtd' already declares 'me'; [help] remove the parameter, and write 'mtd const' for a read-only receiver"},
+    {.ParserErrStackedAttributes,                  "parser_err_stacked_attributes",                    .Error,   "a declaration takes one attribute list; [help] put the attributes inside the same '#[...]' and separate them with commas"},
     {.ParserErrExplicitReceiver,                   "parser_err_explicit_receiver",                     .Error,   "the receiver is implicit in a method declaration; [help] write '{value}' and remove the receiver parameter"},
     {.ParserErrFwdParamOnly,                       "parser_err_fwd_param_only",                         .Error,   "'#fwd' is only allowed on a function parameter type; [help] declare the parameter type as '#fwd <type>' in a function declaration"},
     {.ParserErrFwdOutside,                         "parser_err_fwd_outside",                            .Error,   "'#fwd' can only be used inside a function that declares a '#fwd' parameter; [help] declare a parameter with '#fwd', or use '#move'"},

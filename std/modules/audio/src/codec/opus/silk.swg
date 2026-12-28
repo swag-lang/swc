@@ -55,32 +55,32 @@ private const Nlsf2aOrdering16:      [16] u32 = [0, 15, 8, 7, 4, 11, 12, 3, 2, 1
 private const Nlsf2aOrdering10:      [10] u32 = [0, 9, 6, 3, 4, 5, 8, 1, 2, 7]
 
 // Fixed-point primitives of the reference, with the truncations and wraps it relies on.
-#[Swag.Safety(.Overflow, false)]
-#[Swag.Inline]
+#[Swag.Safety(.Overflow, false),
+  Swag.Inline]
 private func smulwb(a, b: s32)->s32 => cast(s32, ((cast(s64, a) * cast(s64, cast #wrap (s16, b))) >> 16))
 
-#[Swag.Safety(.Overflow, false)]
-#[Swag.Inline]
+#[Swag.Safety(.Overflow, false),
+  Swag.Inline]
 private func smlawb(a, b, c: s32)->s32 => a + smulwb(b, c)
 
-#[Swag.Safety(.Overflow, false)]
-#[Swag.Inline]
+#[Swag.Safety(.Overflow, false),
+  Swag.Inline]
 private func smulww(a, b: s32)->s32 => cast(s32, ((cast(s64, a) * cast(s64, b)) >> 16))
 
-#[Swag.Safety(.Overflow, false)]
-#[Swag.Inline]
+#[Swag.Safety(.Overflow, false),
+  Swag.Inline]
 private func smlaww(a, b, c: s32)->s32 => a + smulww(b, c)
 
-#[Swag.Safety(.Overflow, false)]
-#[Swag.Inline]
+#[Swag.Safety(.Overflow, false),
+  Swag.Inline]
 private func smulbb(a, b: s32)->s32 => cast(s32, cast #wrap (s16, a)) * cast(s32, cast #wrap (s16, b))
 
-#[Swag.Safety(.Overflow, false)]
-#[Swag.Inline]
+#[Swag.Safety(.Overflow, false),
+  Swag.Inline]
 private func smlabb(a, b, c: s32)->s32 => a + smulbb(b, c)
 
-#[Swag.Safety(.Overflow, false)]
-#[Swag.Inline]
+#[Swag.Safety(.Overflow, false),
+  Swag.Inline]
 private func smmul(a, b: s32)->s32 => cast(s32, ((cast(s64, a) * cast(s64, b)) >> 32))
 
 #[Swag.Inline]
@@ -104,8 +104,8 @@ private func lshiftSat32(a: s32, shift: u32)->s32 =>
 
 private func clz32(value: s32)->s32 => cast(s32, (32 - Math.bitWidth(cast #bit (u32, value))))
 
-#[Swag.Safety(.Overflow, false)]
-#[Swag.Inline]
+#[Swag.Safety(.Overflow, false),
+  Swag.Inline]
 private func silkRand(seed: s32)->s32 => cast #bit (s32, (RandIncrement + cast #bit (u32, seed) * RandMultiplier))
 
 // For the unsigned low half of the state, subtracting the input corrects

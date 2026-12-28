@@ -65,7 +65,9 @@ instead of on a declaration; 'Swag.Safety', 'Swag.Sanity', 'Swag.Warning', and
 # Applying Attributes
 
 Apply attributes with the syntax '#[attribute, attribute...]' placed immediately
-before the code element. Multiple attributes are comma-separated.
+before the code element. List all attributes for that element inside one pair of
+brackets and separate them with commas. A '#global' attribute list applies to the
+file.
 */
 #[AttributeA, AttributeB(0, 0, "string")]
 func function1()

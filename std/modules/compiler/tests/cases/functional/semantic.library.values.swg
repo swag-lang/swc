@@ -377,11 +377,11 @@
              attr C()
              #[Swag.AttrUsage(Swag.AttributeUsage.Struct)]
              attr D(x: string) }
-            #[Z.C]
-            #[Z.D("a")]
+            #[Z.C,
+              Z.D("a")]
             struct S { v: s32 }
-            #[Z.D("a")]
-            #[Z.C]
+            #[Z.D("a"),
+              Z.C]
             struct S2 { v: s32 }
             #[Z.C, Z.D("a")]
             struct S3 { v: s32 }

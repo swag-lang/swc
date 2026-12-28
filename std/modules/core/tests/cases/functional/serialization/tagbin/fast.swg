@@ -23,8 +23,8 @@ enum FastBits: u16
     Four = 4
 }
 
-#[Serialization.Version(1)]
-#[Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a01")]
+#[Serialization.Version(1),
+  Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a01")]
 struct FastInner
 {
     #[Serialization.TagBinFieldId(1)]
@@ -37,8 +37,8 @@ struct FastInner
     values: Array!{u16}
 }
 
-#[Serialization.Version(2)]
-#[Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a02")]
+#[Serialization.Version(2),
+  Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a02")]
 struct FastOuter
 {
     #[Serialization.TagBinFieldId(1)]
@@ -471,8 +471,8 @@ func resealed(document: [..] const u8)->Array!{u8}
 }
 
 // A newer writer and an older reader of the same record: the reader keeps what it does not know.
-#[Serialization.Version(2)]
-#[Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a03")]
+#[Serialization.Version(2),
+  Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a03")]
 struct FastNewer
 {
     #[Serialization.TagBinFieldId(1)]
@@ -488,8 +488,8 @@ struct FastNewer
     last: FastInner
 }
 
-#[Serialization.Version(1)]
-#[Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a03")]
+#[Serialization.Version(1),
+  Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a03")]
 struct FastOlder
 {
     #[Serialization.TagBinFieldId(1)]
@@ -955,8 +955,8 @@ func decodeTuple(bytes: [..] const u8, destination: *FastTupleOuter, fast: bool)
     Swag.require(mismatches == 0, "fast and general readers must agree on every corruption of a tuple document")
 }
 
-#[Serialization.Version(1)]
-#[Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a11")]
+#[Serialization.Version(1),
+  Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a11")]
 struct FastCrowdItem
 {
     #[Serialization.TagBinFieldId(1)]
@@ -972,8 +972,8 @@ struct FastCrowdItem
     d: u8
 }
 
-#[Serialization.Version(1)]
-#[Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a12")]
+#[Serialization.Version(1),
+  Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a12")]
 struct FastCrowd
 {
     #[Serialization.TagBinFieldId(1)]

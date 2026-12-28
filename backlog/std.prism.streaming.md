@@ -1047,10 +1047,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   attainable by rescaling filtered alpha at each level. It checks BC7 against that cutoff and
   uses RGBA8 when compression changes which texels pass. The cooked recipe carries the cutoff
   separately from ordinary opacity, including for two images of the same source.
+  Eagerly uploaded decoded images use the same coverage adjustment when on-demand texture
+  cooking is enabled. Supplied block-compressed chains retain their authored mip levels.
 - Next: Sweep cutoffs 0.25, 0.5 and 0.75 on leaves, fences and hair cards. Track visible area
   over a repeating chart, shadow maps and ray hits through animated mip transitions. Compare
   temporally stable stochastic testing where ties between equal alpha texels limit coverage.
-  Include eager upload, mixed cutoffs, animated opacity and atlas padding. Target under two
+  Include mixed cutoffs, animated opacity and atlas padding. Target under two
   percentage points of mean drift where the alpha distribution can represent the coverage.
 - Done when: masked silhouettes retain representative coverage as
   mips change and blended materials preserve their intended opacity.
@@ -2274,9 +2276,14 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Evidence: retaining the change log through growth and preallocating the CPU mirrors reduced
   the paired arrival p95 from 74.82 ms to 20.50 ms. The median arrival with log growth fell
   from 50.99 ms to 2.29 ms.
-- Next: avoid taking a hierarchy snapshot at the start of a dense burst and measure the
-  remaining preparation peaks against 18 ms. Measure fallback culling, GPU handoff and
-  residency on a camera teleport on a physical GPU.
+- Evidence: waiting for a quiet update before taking the hierarchy snapshot and parallelizing
+  draw record preparation brought the paired arrival p95 from 40.90 ms to 20.55 ms.
+  The median first arrival fell from 16.70 to 3.58 ms.
+- Evidence: across 120 Release arrivals with the updated code, the table upload measured
+  3.79 ms at p50, 15.14 ms at p95 and 23.80 ms at p99. Five arrivals exceeded 18 ms.
+  A separate diagnostic found CPU mirror and upload work in the remaining outliers.
+- Next: reduce the remaining publication outliers. Measure fallback culling, GPU handoff
+  and residency on a camera teleport on a physical GPU.
 - Done when: a burst, reversal, cancellation and teleport respect the configured preparation
   budget per frame, never expose a partial cell or a hole, and release all abandoned handles.
   Report activation p95/p99, time to visibility and peak overlapping bytes before and after.

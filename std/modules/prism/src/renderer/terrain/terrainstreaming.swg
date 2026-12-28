@@ -16,8 +16,7 @@ struct TerrainStreamingOptions
         pixelError:        f32 = 2        // Refinement threshold for a camera update, in pixels.
         pixelHysteresis:   f32 = 0.25     // Fraction below the pixel threshold required to coarsen.
         geomorphSeconds:   f32            // Geometric parent-child transition in seconds. Zero uses the original cut policy.
-        tessellation:      TerrainTessellationOptions   // Optional GPU detail on the visible terrain.
-        coarseScatterAnchors: bool        // Keeps base heights for [[Prism.TerrainStreaming.alignScatterCell]] across LODs.
+        tessellation:      TerrainTessellationOptions   // Near-field patch limits for view-based updates.
     }
 }
 
@@ -161,8 +160,6 @@ impl TerrainStreaming
            tessellation.radius <= 0 or
            not Math.isFinite(tessellation.relief) or
            tessellation.relief < 0 or
-           not Math.isFinite(tessellation.reliefPixelThreshold) or
-           tessellation.reliefPixelThreshold < 0 or
            not Math.isFinite(tessellation.seconds) or
            tessellation.seconds <= 0 or
            tessellation.subdivisions < 1 or
@@ -180,14 +177,7 @@ impl TerrainStreaming
             policy.tessellation.maxPatches = 0
         }
 
-        var refinement: TerrainRefinement
-        if policy.tessellation.maxPatches
-        {
-            refinement = try TerrainRefinement.create(renderer.device, policy.tessellation)
-        }
-
         var morph: TerrainMorph
-        defer #fail refinement.release(ref cells)
         if policy.geomorphSeconds > 0 and features.compute and features.storageBuffers
         {
             morph = try TerrainMorph.create(renderer.device)
@@ -195,7 +185,7 @@ impl TerrainStreaming
 
         return {cells: #move cells, options: policy, cellSize: cellSize, gridOrigin: origin,
                 rootLevel: rootLevel, viewQueue: PriorityQueue!{TerrainLodCandidate}.create(ref compareTerrainCandidates),
-                refinement: #move refinement, morph: #move morph}
+                morph: #move morph}
     }
 
     mtd opDrop()
@@ -653,7 +643,7 @@ impl TerrainStreaming
 
         if .options.tessellation.maxPatches
         {
-            try .refinement.update(ref .cells, .options.tessellation, elapsedSeconds, .options.coarseScatterAnchors)
+            try .refinement.update(ref .cells, .options.tessellation, elapsedSeconds)
             .refinement.sample(ref .stats)
         }
 
@@ -690,7 +680,7 @@ impl TerrainStreaming
             return false
         }
 
-        if .options.coarseScatterAnchors
+        if .rootLevel
         {
             let renderer = unwrap .cells.renderer
             let streaming = unwrap renderer.meshStreaming

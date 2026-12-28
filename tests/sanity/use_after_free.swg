@@ -92,8 +92,8 @@ func uafForwardFreeAndReturn(ptr: *void, size: u64)->UafIndirectResult
     myFree(p, 4)     // swc-expected-error {{sanity_err_double_free}}
 }
 
-#[Swag.Sanity(.Lifecycle, true)]
-#[Swag.NoInline]
+#[Swag.Sanity(.Lifecycle, true),
+  Swag.NoInline]
 func rejectBranchLocalUseAfterFree(shouldFree: bool)
 {
     let p = cast(*s32, myAlloc(4))
@@ -658,15 +658,15 @@ func refillNode(n: *UafNode)
     n.data = cast(*s32, myAlloc(4))
 }
 
-#[Swag.Sanity(.Lifecycle, true)]
-#[Swag.BorrowSummary(0, freesFields: "0:64617461")]
+#[Swag.Sanity(.Lifecycle, true),
+  Swag.BorrowSummary(0, freesFields: "0:64617461")]
 func releaseNodeData(n: *UafNode)
 {
     myFree(unwrap n.data, 4)
 }
 
-#[Swag.Sanity(.Lifecycle, true)]
-#[Swag.BorrowSummary(0, freesFields: "0:64617461", resetsFields: "0:64617461")]
+#[Swag.Sanity(.Lifecycle, true),
+  Swag.BorrowSummary(0, freesFields: "0:64617461", resetsFields: "0:64617461")]
 func replaceNodeData(n: *UafNode)
 {
     myFree(unwrap n.data, 4)

@@ -116,6 +116,14 @@ impl Renderer
                 }
             }
 
+            let cutoff = uses[index].cookMaskCutoff()
+            let authoredLevels = index < scene.compressedImages.count and scene.compressedImages[index].levels != 0
+            if cutoff and not authoredLevels and .cooking.textures and .cooking.onDemand
+            {
+                try .uploadCutoutImage(index, image, cutoff)
+                continue
+            }
+
             var pixels = image.convertedSamplesTo(.RGBA8)
             pixels.flip()
             let pixelBytes = pixels.pixels.toSlice()
@@ -947,6 +955,26 @@ private impl Renderer
     // Returns the draw table of the last frame, which the next frame writes too unless the last
     // frame may still be drawn.
     internal mtd drawTable()->*DrawTable => ref .drawTables[.drawTableSlot]
+
+    // Uploads generated mask levels without regenerating them by a device blit.
+    mtd uploadCutoutImage(index: u64, image: Pixel.Image, cutoff: u32) fail
+    {
+        var cook = TextureCook.create(false, .Rgba8, linearLight: true)
+        cook.maskCutoff = cutoff
+        let cooked = try cook.cook(image)
+        let desc = TextureDesc{width: cooked.width, height: cooked.height, levels: cast(u32, cooked.levels.count), mipmaps: false}
+        let texture = try .createMaterialTexture(desc, [])
+        defer #fail .device.destroyTexture(texture)
+        for ref bytes, level in cooked.levels
+        {
+            try .device.writeTexture({texture, cast(u32, level)}, bytes.toSlice())
+        }
+
+        let entry = try .device.createTextureDescriptor(texture)
+        .colorTextures[index] = texture
+        .colorEntries[index]  = entry
+        .uploadedTextureBytes += textureBytes(desc)
+    }
 
     internal mtd createMaterialTexture(desc: TextureDesc, pixels: [..] const u8)->TextureHandle fail
     {

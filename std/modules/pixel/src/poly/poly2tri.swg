@@ -34,8 +34,8 @@ enum Orientation
 // tessellator.triangulate()
 // let triangles = tessellator.takeResult().vertices
 // ```
-#[Swag.Opaque]
-#[Swag.NoCopy]
+#[Swag.Opaque,
+  Swag.NoCopy]
 public struct Tessellate
 {
     // Sweep-line state of one tessellation: the advancing front, the node pool, and the

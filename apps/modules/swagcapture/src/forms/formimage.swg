@@ -21,8 +21,8 @@ enum FormImagePlacement
 }
 
 // A rectangle showing a picture or an effect on the capture under it.
-#[Swag.Using(Properties)]
-#[Serialization.TypeKey("swag.capture.form.image")]
+#[Swag.Using(Properties),
+  Serialization.TypeKey("swag.capture.form.image")]
 struct FormImage
 {
     using base: BaseForm

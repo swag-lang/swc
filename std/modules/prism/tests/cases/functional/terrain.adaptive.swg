@@ -4,8 +4,8 @@ using Core, Core.Math
 
 func advanceAdaptiveTest(terrain: *TerrainStreaming, camera: OrbitCamera, instance: InstanceHandle)->TerrainStreamingStats
 {
-    let stats = expect terrain.updateView(camera, 32, 0.025)
-    Swag.require(terrain.hasCoverage({0, 0}))
+    let stats = expect terrain.updateView(camera, 32, 0.075)
+    Swag.require(terrain.hasCoverage({0, 0}) and stats.refinedPatches <= 1)
     let world = unwrap terrain.cells.world
     Swag.require(world.instanceCount() == 1 and world.contains(instance))
     return stats
@@ -29,12 +29,21 @@ func advanceAdaptiveTest(terrain: *TerrainStreaming, camera: OrbitCamera, instan
     let eager = renderer.meshResidentBytes()
     var world: RenderWorld
     world.extract(ref scene)
-    var terrain = expect TerrainStreaming.create(ref renderer, ref world, {0, 0}, 4, 0,
-                        {regionRadius: 0, maxTiles: 1, tessellation: {radius: 8, seconds: 0.1, maxPatches: 1, reliefPixelThreshold: 2}})
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, {0, 0}, 4, 0, {regionRadius: 0, maxTiles: 1})
     expect terrain.mount(ref region)
     let target = expect gpu.createTarget({width: 32, height: 32})
     defer gpu.destroyTarget(target)
     let far = OrbitCamera{target: {2, 0, 2}, distance: 4, halfHeight: 2, sceneRadius: 8, pitch: Angle.fromDegrees(75)}
+    var distant = far
+    distant.halfHeight = 8
+    Threading.waitUntil("the original tile covers subpixel relief", func|renderer = ref renderer, terrain = ref terrain,
+                        world = ref world, distant = ref distant, target|()->bool
+    {
+        let cut = expect terrain.updateView(deref distant, 32, 0.025)
+        expect renderer.render(world, deref distant, target, {})
+        Swag.require(cut.refinedBytes == 0 and not terrain.refinement.pipeline.isValid())
+        return terrain.hasCoverage({0, 0})
+    })
     var near = far
     near.halfHeight = 0.75
     var boundary = far

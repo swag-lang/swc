@@ -75,8 +75,8 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
 
 // Each BC1 to BC6H format the device samples reads, texel for texel, what Pixel decodes from the
 // same blocks. BC4 reads as red alone, and BC6H as the same half floats.
-#[Swag.TestTag("integration.renderer.vulkan")]
-#[Swag.Safety(.Overflow, false)]
+#[Swag.TestTag("integration.renderer.vulkan"),
+  Swag.Safety(.Overflow, false)]
 #test
 {
     let device = openTestDevice()
@@ -273,4 +273,66 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
             Swag.require(cold.pixels.toSlice() == adjusted.pixels.toSlice())
         }
     }
+}
+
+// Eager upload cooks a decoded cutout too. A supplied block chain, including
+// its original alpha mip, keeps the content the author provided.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let pipeline = fetchPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    let output = expect gpu.createTexture({width: 32, height: 16, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+    defer gpu.destroyTexture(output)
+
+    var scene = texturedSquares(1, {})
+    let image = maskMipChart()
+    scene.images.add(image)
+    scene.materials[0].alphaMode = .Mask
+    scene.materials[0].alphaCutoff = 0.75
+    var renderer = expect Renderer.create(gpu, {brdfTableSize: 16, brdfTableSamples: 16})
+    expect renderer.upload(ref scene)
+    let eager = fetchTexels(gpu, pipeline, renderer.colorTextures[0], output, level: 2)
+
+    func mipCoverage(image: *const Pixel.Image)->u64
+    {
+        let pixels = cast([*] const f32, image.pixels.toSlice().buffer)
+        var result = 0_u64
+        for i in cast(u64, image.width) * cast(u64, image.height) where pixels[i * 4 + 3] >= 0.75
+        {
+            result += 1
+        }
+
+        return result
+    }
+
+    Swag.require(mipCoverage(ref eager) == 64)
+    scope
+    {
+        var uncooked = expect Renderer.create(gpu, {cook: {enabled: false}, brdfTableSize: 16, brdfTableSamples: 16})
+        expect uncooked.upload(ref scene)
+        let generated = fetchTexels(gpu, pipeline, uncooked.colorTextures[0], output, level: 2)
+        Swag.require(mipCoverage(ref generated) == 0)
+    }
+
+    if gpu.features().samplesFormat(.Bc7) and gpu.features().samplesFormat(.Bc7Srgb)
+    {
+        let plain = TextureCook.create(false, .Bc7, linearLight: true)
+        let cooked = expect plain.cook(image)
+        var supplied = CompressedImage{format: .Bc7, width: cooked.width, height: cooked.height, levels: cast(u32, cooked.levels.count)}
+        for ref level in cooked.levels
+        {
+            supplied.blocks.add(level.toSlice())
+        }
+
+        scene.compressedImages.add(#move supplied)
+        expect renderer.upload(ref scene)
+        let kept = fetchTexels(gpu, pipeline, renderer.colorTextures[0], output, level: 2)
+        Swag.require(mipCoverage(ref kept) == 0)
+    }
+
+    Swag.require(device.stats().stateMismatches == 0)
 }

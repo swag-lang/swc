@@ -245,8 +245,8 @@ internal struct LocalPromotion
     source: String
 }
 
-#[Swag.NoDoc]
-#[Swag.NoCopy]
+#[Swag.NoDoc,
+  Swag.NoCopy]
 struct CacheTier
 {
     path:       String
@@ -486,8 +486,8 @@ enum TierJobKind
 }
 
 // One operation on a shared tier, owned by its waiter until it gives up, then by the tier.
-#[Swag.NoDoc]
-#[Swag.NoCopy]
+#[Swag.NoDoc,
+  Swag.NoCopy]
 struct TierJob
 {
     kind:      TierJobKind

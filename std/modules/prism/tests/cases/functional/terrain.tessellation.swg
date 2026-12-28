@@ -429,9 +429,9 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
         expect terrain.mount(ref region)
     }
 
-    let target = expect gpu.createTarget({width: 8, height: 8})
+    let target = expect gpu.createTarget({width: 32, height: 32})
     defer gpu.destroyTarget(target)
-    let camera = OrbitCamera{target: {4, 0, 2}, distance: 4, pitch: Angle.fromDegrees(75), sceneRadius: 8}
+    let camera = OrbitCamera{target: {4, 0, 2}, distance: 4, halfHeight: 0.75, pitch: Angle.fromDegrees(75), sceneRadius: 8}
     Threading.waitUntil("both cooked terrain tiles are ready", func|renderer = ref renderer, terrain = ref terrain,
                         world = ref world, camera = ref camera, target|()->bool
     {
@@ -442,12 +442,12 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
 
     const Triangles = 544_u64
     const IndexBytes = Triangles * 3 * #sizeof(u32)
-    const BufferBytes = 309_u64 * (2 * #sizeof(Vertex) + #sizeof(Vector4))
+    const BufferBytes = 309_u64 * (2 * #sizeof(Vertex) + #sizeof(Vector4)) + 2 * 289 * #sizeof(f32)
     let baseBytes = renderer.meshResidentBytes()
     renderer.setMeshMemoryBudget(baseBytes + 2 * BufferBytes + IndexBytes)
     for 12
     {
-        discard expect terrain.updateView(camera, 8, 0.075)
+        discard expect terrain.updateView(camera, 32, 0.075)
     }
 
     let stats = terrain.streamingStats()

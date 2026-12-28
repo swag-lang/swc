@@ -96,6 +96,10 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     let burst = cast(u32, DrawTable.DenseCullChanges)
     discard addGrid(ref world, 0, cast(u32, world.slotCount()), burst)
     expect table.upload(gpu, ref world, true)
+    Swag.require(not table.hasHierarchy() and not table.treeBuild)
+    requireCullMirror(ref device, ref table, ref world)
+
+    expect table.upload(gpu, ref world, true)
     Swag.require(not table.hasHierarchy() and table.treeBuild != null)
     table.treeBuild.work.wait()
     discard addGrid(ref world, 0, cast(u32, world.slotCount()), burst)
@@ -111,8 +115,9 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     Swag.require(table.tree.leafOf.count == world.slotCount() and not table.treeBuild)
     requireCullMirror(ref device, ref table, ref world)
 
-    discard addGrid(ref world, 0, cast(u32, world.slotCount()), burst)
+    discard addGrid(ref world, 0, cast(u32, world.slotCount()), 1)
     expect table.upload(gpu, ref world, true)
+    Swag.require(table.treeBuild != null)
     expect table.upload(gpu, ref world, false)
     Swag.require(not table.hasHierarchy() and not table.cullBuffer.buffer.isValid())
 }

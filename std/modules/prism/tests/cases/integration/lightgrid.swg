@@ -313,6 +313,32 @@ func samplePlane(grid: *const LightGrid, energy: *Array!{Shading.F32x3})->u32
     }
 }
 
+// The scan gives each shared slice just one list, even across scan lanes. The ordinary slices
+// retain their order and use the exact same lights as the CPU build.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Count = 1000_u32
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var world: RenderWorld
+    let view = wideAndCompactLights(ref world, Count).view
+    var grid: LightGrid
+    defer grid.release(gpu)
+    let lists = expect compareBuilds(gpu, ref grid, ref world, view, refine: false, frame: 1)
+
+    const Tiles = LightGrid.TilesX * LightGrid.TilesY
+    Swag.require(grid.sharedSlices != 0 and grid.indexCapacity < Count * Tiles * LightGrid.Slices / 10)
+    let first = lists.clusters[0]
+    for tile in Tiles
+    {
+        Swag.require(lists.clusters[tile * 2] == first and lists.clusters[tile * 2 + 1] == Count)
+    }
+
+    Console.printf("mixed depth lists: % indices reserved, % written\n", grid.indexCapacity, lists.indices.count)
+}
+
 // Ten thousand lights of a city block build the same lists on the GPU as on the CPU, on the tiles
 // the renderer would refine for them. Prints the time of the CPU build, of the CPU part of the GPU
 // build, and of the GPU passes from submission to completion.

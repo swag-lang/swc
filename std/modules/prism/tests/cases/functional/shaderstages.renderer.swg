@@ -146,7 +146,7 @@ using Core
     words[10] = LightGrid.Slices
     words[14] = 4
     words[15] = list / 4
-    let push = Shading.LightClusterPush{inputWord: cast(u32, words.count), boundCount: cast(u32, grid.bounds.count)}
+    let push = Shading.LightClusterPush{inputWord: cast(u32, words.count), boundCount: cast(u32, grid.bounds.count), shared: grid.sharedSlices}
     words.add(grid.buildWords.toSlice())
     for pass in LightGrid.ClusterPassCount
     {

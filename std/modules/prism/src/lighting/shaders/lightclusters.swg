@@ -20,7 +20,7 @@ struct LightClusterPush
     lightData:  u32     // Entry of the light data in the buffer table.
     inputWord:  u32     // Word of the light data where the build inputs start.
     boundCount: u32     // Local lights with a bound.
-    unused:     u32
+    shared:     u32     // Bit per slice with one list for all its tiles.
 }
 
 // The input of the build, from `inputWord`:
@@ -33,6 +33,7 @@ const BoundWords         = 9_u32
 private const EdgeWords  = 2_u32
 private const PairWords  = 2_u32
 private const SliceWords = 4_u32
+private const SharedTile = 0x80000000_u32
 
 private func floatAt(words: [*] const u32, index: u32)->f32 => cast #bit (f32, words[index])
 
@@ -70,8 +71,30 @@ private func testCluster!{IsList: bool}(push: *const LightClusterPush)
     let minY     = floatAt(words, edgeWord + (tilesX + y) * EdgeWords)
     let maxY     = floatAt(words, edgeWord + (tilesX + y) * EdgeWords + 1)
 
-    let boundsWord = edges + slices * (tilesX + tilesY) * EdgeWords
-    let pairsWord  = boundsWord + push.boundCount * BoundWords
+    let boundsWord  = edges + slices * (tilesX + tilesY) * EdgeWords
+    let pairsWord   = boundsWord + push.boundCount * BoundWords
+    let clusterWord = words[14] * 4 + cluster * 2
+    let entry       = IsList ? words[15] * 4 + words[clusterWord] : 0_u32
+    if (push.shared & (1_u32 << slice)) != 0
+    {
+        if IsList
+        {
+            // All invocations of the slice write disjoint parts of its one list.
+            var i = tile
+            while i < pairCount
+            {
+                let bound = boundsWord + words[pairsWord + (firstPair + i) * PairWords] * BoundWords
+                words[entry + i] = words[bound + 8]
+                i += tiles
+            }
+        }
+        else
+        {
+            words[clusterWord + 1] = pairCount | (tile == 0 ? 0_u32 : SharedTile)
+        }
+
+        return
+    }
 
     // A sparse slice gives a first pair and a count for each bin of 8 by 8 tiles.
     if pairCount == 0xFFFFFFFF
@@ -82,8 +105,6 @@ private func testCluster!{IsList: bool}(push: *const LightClusterPush)
         pairCount = words[entry + 1]
     }
 
-    let clusterWord = words[14] * 4 + cluster * 2
-    let entry       = IsList ? words[15] * 4 + words[clusterWord] : 0_u32
     var hits        = 0_u32
     for pair in firstPair until firstPair + pairCount
     {
@@ -187,7 +208,8 @@ func placeClusterLists(push: LightClusterPush)
     var sum      = 0_u32
     for cluster in first until end
     {
-        sum += words[clusters + cluster * 2 + 1]
+        let count = words[clusters + cluster * 2 + 1]
+        sum += (count & SharedTile) == 0 ? count : 0_u32
     }
 
     ClusterRuns[lane] = sum
@@ -207,7 +229,19 @@ func placeClusterLists(push: LightClusterPush)
     var start = ClusterRuns[lane]
     for cluster in first until end
     {
-        words[clusters + cluster * 2] = start
-        start += words[clusters + cluster * 2 + 1]
+        let at     = clusters + cluster * 2
+        let marked = words[at + 1]
+        let count  = marked & ~SharedTile
+        if marked != count
+        {
+            // Only the first tile contributed to the scan. Its list ends at this prefix.
+            words[at]     = start - count
+            words[at + 1] = count
+        }
+        else
+        {
+            words[at] = start
+            start += count
+        }
     }
 }

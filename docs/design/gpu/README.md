@@ -89,7 +89,8 @@ device variants read the same immutable input, so Auto may recover from a failed
 before returning any output. `Pixel.ImageBatchTrace` reports the reason, actual device, transfers,
 barriers, submissions and waits for completed batches. `Swag.setParallelComputeProfile` opts proven
 affine fills, bitwise maps and strict scalar `f32` maps into the same calculation. The `f32`
-grid path accepts one or two immutable sources and immediate clamp, wrap and mirror neighbors.
+grid path accepts one or two immutable sources and immediate neighbors with clamp, wrap,
+mirror or a literal `sampleOr` border.
 `#cpu` bypasses placement.
 `Gpu.withParallelAutoCompute` lazily reuses its device and exact cached pipelines within a scope.
 `Swag.traceParallelPlacement` reports the last eligible loop's reason and any error that led to

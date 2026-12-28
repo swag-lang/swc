@@ -36,6 +36,63 @@ func writeImage(push: ImagePush)
     }
 }
 
+struct StorageImagePush
+{
+    target: u32
+}
+
+#[Swag.Shader.Compute]
+func writeArrayImage(push: StorageImagePush)
+{
+    let image = Swag.Shader.image2DArray(0, 3, push.target, .Rgba16F)
+    Swag.Shader.store(image, [0, 0, 1], [1, 0, 0, 1])
+}
+
+#[Swag.Shader.Compute]
+func writeVolumeImage(push: StorageImagePush)
+{
+    let image = Swag.Shader.image3D(0, 3, push.target, .Rgba16F)
+    Swag.Shader.store(image, [0, 0, 0], [1, 0, 0, 1])
+}
+
+struct StorageReadPush
+{
+    source: u32
+    output: Canvas.Texels!{.Rgba16F}
+}
+
+#[Swag.Shader.Compute]
+func readArrayImage(push: StorageReadPush)
+{
+    let image = Swag.Shader.image2DArray(0, 3, push.source, .Rgba16F)
+    push.output.store([0, 0], Swag.Shader.load(image, [0, 0, 0]))
+}
+
+func verifyExplicitExternalImage(device: IDevice, target: TargetHandle) fail
+{
+    let texture = try device.createTexture({width: 2, height: 2, format: .Rgba16Float,
+                                            dimension: .Array2D, layers: 2, storage: true}, [])
+    defer device.destroyTexture(texture)
+    let storage = try device.createStorageTextureDescriptor(texture, 0)
+    defer device.destroyDescriptor(storage)
+
+    var canvas: Canvas.Context
+    try canvas.open(device)
+    defer canvas.close()
+    try canvas.begin(target, {})
+    requireError(try canvas.dispatch(writeArrayImage, StorageImagePush{storage.index}), Errors.BadParameterError)
+    Swag.require(canvas.commands.isEmpty())
+    try canvas.dispatch(writeArrayImage, StorageImagePush{storage.index}, 1, 1, 1)
+    var entry, exit: CommandList
+    entry.barrier(Barrier.ofTexture(texture, .ShaderRead, .ShaderWrite))
+    exit.barrier(Barrier.ofTexture(texture, .ShaderWrite, .ShaderRead))
+    let work = canvas.finish()
+    try device.wait(try device.submit({lists: [ref entry, work, ref exit]}))
+    let pixels = try device.readTextureTexels({texture, layer: 1})
+    let pixel = Gpu.readTexel(pixels.format, unwrap pixels.bytes.buffer, 0)
+    Swag.require(pixel[0] == 1 and pixel[1] == 0 and pixel[2] == 0 and pixel[3] == 1)
+}
+
 internal func verifyCanvasComputeExtent(device: IDevice) fail
 {
     var canvas: Canvas.Context
@@ -50,6 +107,16 @@ internal func verifyCanvasComputeExtent(device: IDevice) fail
     try canvas.begin(target, {})
     try canvas.dispatch(fillOutput, BufferPush{values.elements, 13, 100})
     try canvas.dispatch(fillOutput, BufferPush{values.elements, 8, 20}, 8)
+    let commandCount = canvas.commands.commands.count
+    let barrierCount = canvas.commands.barrierData.count
+    let index = image.texels.index
+    requireError(try canvas.dispatch(writeArrayImage, StorageImagePush{index}), Errors.BadParameterError)
+    requireError(try canvas.dispatch(writeVolumeImage, StorageImagePush{index}), Errors.BadParameterError)
+    requireError(try canvas.dispatch(writeArrayImage, StorageImagePush{index}, 1, 1, 1), Errors.BadParameterError)
+    requireError(try canvas.dispatch(writeVolumeImage, StorageImagePush{index}, 1, 1, 1), Errors.BadParameterError)
+    requireError(try canvas.dispatch(readArrayImage, StorageReadPush{index, image.texels}), Errors.BadParameterError)
+    requireError(try canvas.dispatch(readArrayImage, StorageReadPush{index, image.texels}, 1, 1, 1), Errors.BadParameterError)
+    Swag.require(canvas.commands.commands.count == commandCount and canvas.commands.barrierData.count == barrierCount)
     try canvas.dispatch(writeImage, ImagePush{values.constElements, image.texels, 9, 3, 13})
     let list = canvas.finish()
     let expectedGroups: [3] [3] u32 = [[2, 1, 1], [1, 1, 1], [2, 2, 1]]
@@ -101,6 +168,7 @@ internal func verifyCanvasComputeExtent(device: IDevice) fail
             Swag.require(value[0] == expected and value[1] == x and value[2] == y and value[3] == 1)
         }
     }
+    try verifyExplicitExternalImage(device, target)
 }
 
 #test

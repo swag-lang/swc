@@ -128,6 +128,23 @@ private func autoIndex(body: *Body, node: NodeId, map: *AutoMap)->bool
            neighborDelta(body, args[1], ref delta)
 }
 
+private func autoInput(body: *Body, array: NodeId, map: *AutoMap)->AutoOperand
+{
+    if named(body, array, map.source)
+    {
+        map.sourceRead = true
+        return .Element
+    }
+
+    if map.second != 0 and named(body, array, map.second)
+    {
+        map.secondRead = true
+        return .Element
+    }
+
+    return .Invalid
+}
+
 private func autoOperand(body: *Body, node: NodeId, map: *AutoMap, depth = 0_u32)->AutoOperand
 {
     if depth >= 64
@@ -162,17 +179,30 @@ private func autoOperand(body: *Body, node: NodeId, map: *AutoMap, depth = 0_u32
             return .Invalid
         }
 
-        if named(body, array, map.source)
+        return autoInput(body, array, map)
+
+    case .CallExpr:
+        // Only a resolved runtime sample with literal offsets and border
+        // value is total and has no observable argument evaluation.
+        if not map.grid or not map.floating or not body.isStrictFloat
         {
-            map.sourceRead = true
-            return .Element
+            return .Invalid
         }
 
-        if map.second != 0 and named(body, array, map.second)
+        let callee = tree.child(node, Slot.CallExpr.Callee)
+        let method = body.program.gridReads.tryFind(factKey(map.partition, callee))
+        let args   = tree.childList(node, Slot.CallExpr.Arguments)
+        var delta: s32
+        var bits: u32
+        if method == null or body.program.names.get(method.value) != "sampleOr" or
+           not gridField(body, callee, map.index, "sampleOr") or args.count != 4 or
+           not neighborDelta(body, args[1], ref delta) or not neighborDelta(body, args[2], ref delta) or
+           not borderLiteralBits(body, args[3], ref bits)
         {
-            map.secondRead = true
-            return .Element
+            return .Invalid
         }
+
+        return autoInput(body, args[0], map)
 
     case .BinaryExpr:
         let op = body.operatorOf(node)
@@ -197,8 +227,6 @@ private func autoOperand(body: *Body, node: NodeId, map: *AutoMap, depth = 0_u32
     default:
         return .Invalid
     }
-
-    return .Invalid
 }
 
 private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression: NodeId, target, index, source, second, scalar: NameId, grid: bool, partition: u32, floating: bool)->bool
@@ -1282,6 +1310,21 @@ private func floatLiteralBits(body: *Body, node: NodeId, bits: *u32)->bool
     return true
 }
 
+private func borderLiteralBits(body: *Body, node: NodeId, bits: *u32)->bool
+{
+    let tree     = body.tree()
+    let negative = tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus
+    let amount   = negative ? tree.child(node, Slot.UnaryExpr.Value) : node
+    if not floatLiteralBits(body, amount, bits)
+    {
+        return false
+    }
+
+    // Preserve a negative zero without subtracting from zero.
+    if negative { deref bits ^= 0x8000_0000_u32 }
+    return true
+}
+
 private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId, inputs: *KernelInputs, sample = false, right = false)->KernelValue
 {
     let tree   = body.tree()
@@ -1320,16 +1363,13 @@ private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId,
         }
         else if inputs.floating
         {
-            let negative = tree.kindOf(args[3]) == .UnaryExpr and body.operatorOf(args[3]) == .SymMinus
-            let amount   = negative ? tree.child(args[3], Slot.UnaryExpr.Value) : args[3]
             var bits: u32
-            if not floatLiteralBits(body, amount, ref bits)
+            if not borderLiteralBits(body, args[3], ref bits)
             {
                 return refuseKernel(body, call, "an f32 literal or captured scalar for the sampleOr fallback")
             }
 
-            // Preserve a negative zero without subtracting from zero.
-            outside = builder.constant(.F32, bits ^ (negative ? 0x8000_0000_u32 : 0_u32))
+            outside = builder.constant(.F32, bits)
         }
         else if coefficient(body, args[3], ref literal)
         {

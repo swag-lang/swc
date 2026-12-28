@@ -65,6 +65,13 @@ Set `SWAG_VULKAN_ADAPTER` to select the adapter before each test run. Keep the h
 Vulkan validation enabled and record the selected driver, test counts and any capability refusals.
 The rows below identify later code and formats that still need a physical run.
 
+## Linux reference
+
+At `d1fecb3b3426ec895944093c456f46ca816714d5`, native Release passed 2,390 Pixel and 379 Gpu
+tests with no ICD. The complete `integration.renderer.vulkan` selections passed 118 Pixel
+and 34 Gpu tests on Lavapipe with validation. The separate headless check ran the CPU and
+Auto examples with no Vulkan loader present. [Headless check](../../../../tools/std/gpu/headless-compute.py)
+
 ## Image methods
 
 | Public methods | Coverage dimensions and CPU oracle | GPU status and evidence |

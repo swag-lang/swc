@@ -87,6 +87,9 @@ private func textureFormatOf(format: Swag.Shader.ImageFormat)->TextureFormat
     }
 }
 
+private func supportsStorageDimension(dimension: Swag.Shader.ImageDimension)->bool
+    => dimension == .Unknown or dimension == .Image2D
+
 private struct BufferStorage
 {
     buffer: BufferHandle
@@ -360,9 +363,9 @@ impl Context
     //
     // The current shader must have exactly one reflected writable push field, with no atomic
     // accesses to it. The field must bind the canvas's original whole-buffer or level-zero 2D image descriptor,
-    // with its allocated element stride or texel format. The extent is the buffer's element count
-    // or the 2D image's width and height. Give an explicit extent for scatters, reductions, subviews,
-    // or shaders without complete resource information.
+    // with its allocated element stride or texel format and a matching dimension when reflected.
+    // The extent is the buffer's element count or the 2D image's width and height. Give an explicit
+    // extent for scatters, reductions, subviews or shaders without complete resource information.
     //
     // The push field carries an index in the current canvas device's table. A reused index or
     // an equal index from another device resolves to the current allocation. Keep the original
@@ -380,12 +383,13 @@ impl Context
 
     // Runs a named compute shader with its declared push constant type.
     //
-    // The compiler checks the binding in the caller's scope. Use [[Gpu.Canvas.Context.dispatchCode]]
-    // for separately selected shader code.
+    // The compiler checks the binding in the caller's scope. A reflected storage image in this
+    // canvas must have a matching dimension. Use [[Gpu.Canvas.Context.dispatchCode]] for separately
+    // selected shader code.
     #[Swag.Macro]
     mtd dispatch!{T}(shader: #code, push: T, width: u32, height: u32 = 1, depth: u32 = 1) fail
     {
-        try .dispatchBound(Swag.Shader.of!{T, .Compute}(shader), push, [width, height, depth], allowParameters: true)
+        try .dispatchBound(Swag.Shader.of!{T, .Compute}(shader), push, [width, height, depth], named: true)
     }
 
     // Runs a compute shader once for each cell of a grid of `width` by `height` by `depth`.
@@ -394,7 +398,7 @@ impl Context
     // skips the cells outside.
     mtd dispatchCode!{T}(shader: *const Swag.ShaderCode, push: T, width: u32, height: u32 = 1, depth: u32 = 1) fail
     {
-        try .dispatchBound(shader, push, [width, height, depth], allowParameters: false)
+        try .dispatchBound(shader, push, [width, height, depth], named: false)
     }
 
     // Draws a named fragment shader over the current target with its declared push constant type.
@@ -557,10 +561,10 @@ private impl Context
     mtd dispatchOverOutput!{T}(shader: *const Swag.ShaderCode, push: T) fail
     {
         let grid = try .outputExtent(.codeOf(shader), ref push)
-        try .dispatchBound(shader, push, [grid[0], grid[1], 1], allowParameters: true)
+        try .dispatchBound(shader, push, [grid[0], grid[1], 1], named: true)
     }
 
-    mtd dispatchBound!{T}(shader: *const Swag.ShaderCode, push: T, extent: [3] u32, allowParameters: bool) fail
+    mtd dispatchBound!{T}(shader: *const Swag.ShaderCode, push: T, extent: [3] u32, named: bool) fail
     {
         if extent[0] == 0 or extent[1] == 0 or extent[2] == 0
         {
@@ -570,7 +574,11 @@ private impl Context
         let device = unwrap .device
         let capabilities = device.features()
         let logical = .codeOf(shader)
-        let code = try selectComputeCode(capabilities, logical, #sizeof(T), allowParameters)
+        if named
+        {
+            try .checkKnownStorageImages(logical, ref push)
+        }
+        let code = try selectComputeCode(capabilities, logical, #sizeof(T), named)
         let useBuffer = code != logical
         let groups = try checkComputeDispatch(capabilities, code, useBuffer ? #sizeof(u32) : #sizeof(T), extent)
 
@@ -684,8 +692,12 @@ private impl Context
         }
         else if resource.kind == .Image and resource.binding == 3
         {
-            for image in .images where image.storedEntry.index == index
+            if let image = .findStorageImage(index)
             {
+                if not supportsStorageDimension(resource.dimension)
+                {
+                    fail Errors.BadParameterError{"The Canvas output image dimension differs from the shader binding"}
+                }
                 if image.format != textureFormatOf(resource.format)
                 {
                     fail Errors.BadParameterError{"The Canvas output image format differs from the shader binding"}
@@ -694,6 +706,41 @@ private impl Context
             }
         }
         fail Errors.BadParameterError{"Canvas output extent needs the original storage descriptor of a live Canvas resource"}
+    }
+
+    mtd const findStorageImage(index: u32)->maybe *const PlainImage
+    {
+        for ref image in .images where image.storedEntry.index == index and image.storedEntry.isValid()
+        {
+            return image
+        }
+        return null
+    }
+
+    mtd const checkKnownStorageImages!{T}(code: *const Swag.ShaderCode, push: *const T) fail
+    {
+        if not code.hasResourceInfo or code.constantSize != #sizeof(T)
+        {
+            return
+        }
+
+        let bytes = Swag.makeSlice(cast([*] const u8, push), #sizeof(T))
+        for resource in code.resources where resource.kind == .Image and resource.set == 0 and resource.binding == 3
+        {
+            if supportsStorageDimension(resource.dimension)
+            {
+                continue
+            }
+            let offset = cast(u64, resource.descriptorOffset)
+            if offset + #sizeof(u32) <= bytes.count
+            {
+                let index = Slice.loadAt!{u32}(bytes, offset)
+                if .findStorageImage(index)
+                {
+                    fail Errors.BadParameterError{"The Canvas storage image is 2D and the shader expects a different dimension"}
+                }
+            }
+        }
     }
 
     // Resolves descriptor indices in the current argument block to whole canvas resources.

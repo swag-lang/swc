@@ -169,6 +169,13 @@ private func readShader(program: *Program, index: u32, result: *IrShader)->strin
     let given = program.attributeUses[stage - 1]
     result.stage      = deref unwrap shaderValue!{IrStage}(deviceAttribute(program, given))
     result.testsEarly = hasUse(program, uses, "EarlyDepthTest")
+    result.strictFloat32 = hasUse(program, uses, "StrictFloat32")
+    if result.strictFloat32
+    {
+        // Preserve the order of the operations before requesting their hardware behavior.
+        program.function(index).attributes.flags |= .StrictFloat
+    }
+
     result.workgroup  = [1, 1, 1]
     for i in given.valueCount
     {

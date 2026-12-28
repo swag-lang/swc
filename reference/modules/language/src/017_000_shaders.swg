@@ -537,11 +537,39 @@ func distanceTo(plane: #simd [4] f32, point: #simd [3] f32)->f32
     => plane.x * point.x + plane.y * point.y + plane.z * point.z + plane.w
 
 /**
-A strict function gives the same number on the processor too.
+The same function can also run on the processor.
 */
 #test
 {
     Swag.require(distanceTo([0, 1, 0, -2], [5, 3, 1]) == 1)
+}
+
+/**
+# Floating-Point Controls
+
+Apply '#[Swag.Shader.StrictFloat32]' to the entry point when a shader needs
+the device to round to nearest with ties to even, preserve subnormal numbers
+and retain signed zeros, infinities and NaNs for 'f32'. This includes the
+operation ordering of 'Swag.StrictFloat'. A shader that only uses
+'Swag.StrictFloat' leaves the device modes at their defaults.
+
+The device needs all three controls. A device that lacks one rejects the
+shader. These modes do not guarantee identical approximations for functions
+such as sine on different devices.
+*/
+#[Swag.Shader.Compute(64), Swag.Shader.StrictFloat32]
+func scaleAndOffset(push: ScalePush)
+{
+    let index  = Swag.Shader.globalInvocationId().x
+    let source = Swag.Shader.readBuffer!{f32}(0, 2, push.source)
+    let target = Swag.Shader.buffer!{f32}(0, 2, push.target)
+    target[index] = source[index] * push.scale + 1
+}
+
+#test
+{
+    let code = Swag.Shader.of!{ScalePush}(scaleAndOffset)
+    Swag.require(code.stage == .Compute and code.workgroup[0] == 64)
 }
 
 /**

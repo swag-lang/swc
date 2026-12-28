@@ -1240,6 +1240,10 @@ internal impl VulkanDevice
     // Fills the features the device reports.
     mtd describe()
     {
+        var floatControls: VkPhysicalDeviceFloatControlsProperties
+        var properties = VkPhysicalDeviceProperties2{pNext: ref floatControls}
+        .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties)
+
         var fullColor: VkFormatProperties
         .vki.vkGetPhysicalDeviceFormatProperties(.physical, .VK_FORMAT_R32G32B32A32_SFLOAT, ref fullColor)
         var singleChannel: VkFormatProperties
@@ -1253,6 +1257,9 @@ internal impl VulkanDevice
             .identity              = me.identity
             .compute               = true
             .maxDispatchGroups     = me.limits.maxComputeWorkGroupCount
+            .float32Rte            = floatControls.shaderRoundingModeRTEFloat32 != 0
+            .float32DenormPreserve = floatControls.shaderDenormPreserveFloat32 != 0
+            .float32SignedZeroInfNanPreserve = floatControls.shaderSignedZeroInfNanPreserveFloat32 != 0
             .storageBuffers        = true
             .fragmentInt64Atomics  = me.fragmentInt64Atomics
             .primitiveIds          = me.primitiveIds

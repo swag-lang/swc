@@ -272,6 +272,7 @@ struct IrShader
     public workgroup:  [3] u32     // Number of invocations of a workgroup in each direction
     public parameters: Array!{IrShaderParameter}     // What each of its parameters is, then what it returns when it has a value
     public testsEarly: bool        // The depth test comes before it
+    public strictFloat32: bool     // The entry point requests 32-bit floating-point execution modes
     public locations:  u32         // Number of locations that the vertices and the triangles of a mesh take
 }
 

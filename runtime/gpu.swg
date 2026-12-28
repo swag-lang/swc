@@ -138,6 +138,13 @@ attr Specialize()
 #[Swag.AttrUsage(Swag.AttributeUsage.Function)]
 attr EarlyDepthTest()
 
+// Requests round-to-nearest-even, subnormal preservation and preservation of signed zeros,
+// infinities and NaNs for 32-bit floating-point operations throughout a shader entry point.
+// This also applies [[Swag.StrictFloat]] to the entry point. The device needs all three
+// float controls. This does not impose an accuracy guarantee on transcendental functions.
+#[Swag.AttrUsage(Swag.AttributeUsage.Function)]
+attr StrictFloat32()
+
 // Returns the address of the first element of a buffer that a table of descriptors holds.
 //
 // `set` and `binding` name the table, and are constants. `index` is the place of the buffer in it.

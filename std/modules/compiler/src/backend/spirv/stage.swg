@@ -168,6 +168,16 @@ impl SpirvStage
         let words  = unwrap .words
         let shader = unwrap .shader
         words.declareEntry(function, "main", modelOf(shader.stage))
+        if shader.strictFloat32
+        {
+            words.use(.DenormPreserve)
+            words.use(.SignedZeroInfNanPreserve)
+            words.use(.RoundingModeRTE)
+            words.execute(function, .DenormPreserve, [32])
+            words.execute(function, .SignedZeroInfNanPreserve, [32])
+            words.execute(function, .RoundingModeRTE, [32])
+        }
+
         if hasWorkgroups(shader.stage)
         {
             words.execute(function, .LocalSize, shader.workgroup)

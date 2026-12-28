@@ -45,7 +45,13 @@ both Iris Xe and RTX 4050 on the same Windows host, including packed PNG and Att
 
 At `c4c3ac5f3918be0efd8225d64143d7504d8e6af6`, both adapters passed 74 Pixel tests, 33 Gpu
 tests and both offscreen shader tests, including Fluid. These runs used the same Windows
-host and Vulkan validation. Later additions have separate coverage below.
+host and Vulkan validation.
+
+At `ca2f473c23c053abdb1b118efc3b4a9ba67cc2e8`, both adapters passed 33 Gpu hardware tests and
+all three offscreen shader tests. Both passed the separate Coral trace fixture. RTX 4050 passed
+76 Pixel hardware tests. Iris Xe passed 28 and stopped in the floating-point half-size fixture
+with a typed input-domain error. The exhaustive GrayF16 fixture left nonfinite-code positions
+uninitialized. The corrected fixture needs a new Iris Xe run.
 
 ```text
 python tools/tool.py swc

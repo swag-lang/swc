@@ -95,7 +95,12 @@ internal struct StreamedLevels
     height:  u32      // Height of the largest level.
     levels:  u32      // Levels held; zero for one image whose chain the device builds.
     normalZ: bool     // Each BC5 level is followed by the BC4 plane of its filtered Z.
+    colorFirst: u32 = Swag.U32.Max     // First local level followed by a distinct color mip.
 }
+
+// A packed range shares source level zero between both roles. Reduced mips have a color payload.
+internal func colorMipFirst(splitColor: bool, rangeFirst: u32)->u32
+    => splitColor ? (rangeFirst == 0 ? 1_u32 : 0_u32) : Swag.U32.Max
 
 // One texture and its descriptor, staged before replacing an image's current copies.
 internal struct ImageReplacement
@@ -520,6 +525,7 @@ internal impl ImageStreaming
 
             let sampled = usage.color ? candidate.srgbVariant() : candidate
             image.cook = TextureCook.create(.cache != null, format, linearLight: usage.color and not usage.data)
+            image.cook.splitColor  = usage.color and usage.data
             image.cook.maskCutoffs = usage.cookMaskCutoffs()
             let canSample = (.sampled & (1_u64 << cast(u64, sampled))) != 0
             if canSample and (candidate != .Bc5 or bc4)
@@ -1640,7 +1646,7 @@ internal impl Renderer
             var head: StreamedLevels
             if part.mapped
             {
-                head = {image.packFormat, image.levels.levelWidth(part.first), image.levels.levelHeight(part.first), part.levels, image.levels.normalZ}
+                head = {image.packFormat, image.levels.levelWidth(part.first), image.levels.levelHeight(part.first), part.levels, image.levels.normalZ, colorMipFirst(image.cook.splitColor, part.first)}
             }
             else
             {
@@ -1655,6 +1661,11 @@ internal impl Renderer
             if heads.count and (head.format != heads[0].format or head.normalZ != heads[0].normalZ)
             {
                 fail Errors.InvalidFormatError{"the levels of a streamed image decoded to different formats"}
+            }
+
+            if head.colorFirst < head.levels and (head.normalZ or not (image.colorUse and image.dataUse))
+            {
+                fail Errors.InvalidFormatError{"a streamed image has incompatible color and data planes"}
             }
 
             heads.add(head)
@@ -1753,13 +1764,15 @@ internal impl Renderer
                             let height = Math.max(head.height >> local, 1)
                             let size   = format.byteCount(width, height)
                             let blue   = head.normalZ ? TextureFormat.Bc4.byteCount(width, height) : 0
-                            end -= size + blue
+                            let split = local >= head.colorFirst
+                            end -= size + blue + (split ? size : 0)
+                            let offset = split and color ? end + size : end
                             if not capturing
                             {
                                 upload.submitted = device.graphicsSubmitted() + 1
                             }
 
-                            try device.writeTextureFromBuffer({replacement.texture, level, 0, 0}, upload.buffer, end)
+                            try device.writeTextureFromBuffer({replacement.texture, level, 0, 0}, upload.buffer, offset)
                             if blue
                             {
                                 try device.writeTextureFromBuffer({replacement.normalZ.texture, level, 0, 0}, upload.buffer, end + size)
@@ -1778,22 +1791,24 @@ internal impl Renderer
                         let height = Math.max(head.height >> local, 1)
                         let size   = format.byteCount(width, height)
                         let blue   = top.normalZ ? TextureFormat.Bc4.byteCount(width, height) : 0
-                        if offset + size + blue > part.bytes.count or
+                        let split  = local >= head.colorFirst
+                        let stride = size + blue + (split ? size : 0)
+                        if offset + stride > part.bytes.count or
                            Math.max(top.width >> level, 1) != width or
                            Math.max(top.height >> level, 1) != height
                         {
                             fail Errors.InvalidFormatError{"a streamed image delivered levels that do not match its texture"}
                         }
 
-                        try .device.writeTexture({replacement.texture, level, 0, 0}, part.bytes[offset until offset + size])
-                        offset += size
+                        let plane = split and color ? offset + size : offset
+                        try .device.writeTexture({replacement.texture, level, 0, 0}, part.bytes[plane until plane + size])
                         if blue
                         {
-                            try .device.writeTexture({replacement.normalZ.texture, level, 0, 0}, part.bytes[offset until offset + blue])
-                            offset += blue
+                            try .device.writeTexture({replacement.normalZ.texture, level, 0, 0}, part.bytes[offset + size until offset + stride])
                         }
 
-                        level += 1
+                        offset += stride
+                        level  += 1
                     }
                 }
 

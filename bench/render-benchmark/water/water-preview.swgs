@@ -1,5 +1,5 @@
 // Renders the Tern Inlet, Alder Run and Alder Lake fixtures.
-// Pass a shot and a frame count to capture a 24 fps shallow-water sequence.
+// Pass a shot and a frame count for a 24 fps sequence. Add --measure to time it without image readback.
 //   swc run -f bench/render-benchmark/water/water-preview.swgs -bc release --run-arg FIXTURE --run-arg OUTPUT
 #import("core", location: "swag@std")
 #import("pixel", location: "swag@std")
@@ -257,7 +257,14 @@ func localWaterElevation(water: *const ShallowWater, grid: ShallowWaterDesc, wor
     return Math.lerp(Math.lerp(a.elevation, b.elevation, x), Math.lerp(c.elevation, d.elevation, x), z)
 }
 
-func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, frames: u32, sprayEnabled: bool) fail
+// The device ticket follows the frame on the graphics queue without copying a target.
+func waitForWaterFrame(gpu: IDevice) fail
+{
+    try gpu.wait(try gpu.submit({lists: []}))
+}
+
+func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, frames: u32,
+                 sprayEnabled, measureOnly: bool) fail
 {
     let setup = try readWaterFixture(fixture)
     defer Memory.delete(setup)
@@ -369,9 +376,19 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
 
             let impulse      = basin.impulse
             let impulseFrame = cast(u32, Math.max(Math.round(impulse.time * CaptureRate), 1))
+            if measureOnly
+            {
+                Console.println("water-frame-us shot frame solve texture-update spray record queue-wait frame-total")
+                Console.println(Format.toString("water-settings % % % %", shot.name, width, height, settings.samples))
+            }
+
             for frame in frames
             {
+                var frameClock: Time.Stopwatch
+                frameClock.start()
                 var updateUs = 0_u64
+                var solveUs  = 0_u64
+                var uploadUs = 0_u64
                 var sprayUs  = 0_u64
                 if frame > 0
                 {
@@ -383,6 +400,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                     }
 
                     try simulation.advance(1 / CaptureRate)
+                    solveUs = clock.elapsedMicroseconds()
                     if shot.closeBreaker
                     {
                         let crest = try simulation.breakingWave(basin.breaker)
@@ -410,10 +428,12 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                         }
                     }
 
+                    let uploadStart = clock.elapsedMicroseconds()
                     try texture.update(ref simulation)
                     updateUs = clock.elapsedMicroseconds()
+                    uploadUs = updateUs - uploadStart
 
-                    if frame % 24 == 0
+                    if not measureOnly and frame % 24 == 0
                     {
                         Console.println(Format.toString("simulation and upload % us", updateUs))
                     }
@@ -454,7 +474,27 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
 
                 request[0].camera    = camera
                 request[0].waterTime = simulation.time()
+                let beginRecord = frameClock.elapsedMicroseconds()
                 try renderer.renderViews(ref world, request)
+                if measureOnly
+                {
+                    let recorded = frameClock.elapsedMicroseconds()
+                    try waitForWaterFrame(gpu)
+                    let completed = frameClock.elapsedMicroseconds()
+                    Console.println(Format.toString("water-frame-us % % % % % % % %", shot.name, frame,
+                                                    solveUs, uploadUs, sprayUs, recorded - beginRecord,
+                                                    completed - recorded, completed))
+                    if let stats = renderer.frameStats(view) where stats.gpuTimed
+                    {
+                        Console.println(Format.toString("water-completed-ms % % % % % % %", stats.frameIndex,
+                                                        stats.gpuMs, stats.passMs("water scene capture"),
+                                                        stats.passMs("water caustics"), stats.passMs("water surface"),
+                                                        stats.passMs("water camera medium"), stats.passMs("transparent")))
+                    }
+
+                    continue
+                }
+
                 let image = try Prism.readTarget(gpu, target)
                 let path  = Path.combine(output, Format.toString("frame-%.png", frame))
                 try image.save(path.toString())
@@ -550,7 +590,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                         var clock: Time.Stopwatch
                         clock.start()
                         try renderer.renderViews(ref world, request)
-                        discard try Prism.readTarget(gpu, target)
+                        try waitForWaterFrame(gpu)
                         let elapsed = clock.elapsedMicroseconds()
                         if i >= 3
                         {
@@ -601,7 +641,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
             var clock: Time.Stopwatch
             clock.start()
             try renderer.renderViews(ref world, request)
-            discard try Prism.readTarget(gpu, target)
+            try waitForWaterFrame(gpu)
             Console.println(Format.toString("frame % % us", shot.name, clock.elapsedMicroseconds()))
             if let stats = renderer.frameStats(view) where stats.gpuTimed
             {
@@ -621,7 +661,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
     let args = Env.arguments()
     if args.count < 3
     {
-        Console.println("usage water-preview fixture output [shot] [width] [timed frames] [capture frames at 24 fps] [--spray]")
+        Console.println("usage water-preview fixture output [shot] [width] [timed frames] [animation frames at 24 fps] [--spray] [--measure]")
         Env.exit(2)
     }
 
@@ -631,10 +671,26 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
     let width   = args.count > 4 ? (expect StrConv.toU32(args[4])) : 960
     let repeats = args.count > 5 ? (expect StrConv.toU32(args[5])) : 0
     let frames  = args.count > 6 ? (expect StrConv.toU32(args[6])) : 0
-    let spray   = args.count == 8 and args[7] == "--spray"
-    if args.count > 7 and not (spray and frames > 0)
+    var spray       = false
+    var measureOnly = false
+    if args.count > 7
     {
-        Console.println("water-preview needs a capture frame count before --spray")
+        for option in args[7 until args.count]
+        {
+            switch option
+            {
+            case "--spray":   spray = true
+            case "--measure": measureOnly = true
+            default:
+                Console.println("unknown water-preview option ", option)
+                Env.exit(2)
+            }
+        }
+    }
+
+    if frames == 0 and (spray or measureOnly)
+    {
+        Console.println("water-preview needs an animation frame count before --spray or --measure")
         Env.exit(2)
     }
 
@@ -670,8 +726,10 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
     {
         let gpu: *VulkanDevice = vulkan
         defer VulkanDevice.close(gpu)
-        Console.println("Vulkan renderer")
-        expect renderCoast(gpu, fixture, output, chosen, width, repeats, frames, spray)
+        let features = gpu.features()
+        let kind = gpu.usesSoftwareAdapter() ? "software" : "hardware"
+        Console.println(Format.toString("water-renderer % %", kind, features.identity))
+        expect renderCoast(gpu, fixture, output, chosen, width, repeats, frames, spray, measureOnly)
         let stats = gpu.stats()
         Console.println(Format.toString("Vulkan state mismatches %", stats.stateMismatches))
     }
@@ -680,6 +738,8 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
         Console.println("Vulkan unavailable ", Errors.message(issue.value()))
         let cpu = expect Prism.openCpuDevice()
         defer CpuDevice.close(cpu)
-        expect renderCoast(cpu, fixture, output, chosen, width, repeats, frames, spray)
+        let gpu: IDevice = cpu
+        Console.println(Format.toString("water-renderer software %", gpu.features().identity))
+        expect renderCoast(cpu, fixture, output, chosen, width, repeats, frames, spray, measureOnly)
     }
 }

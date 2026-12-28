@@ -15,8 +15,8 @@ struct WaterCausticBody
     origin:        F32x4     // XZ center, elevation, and grid cell size (zero for a bounded body).
     bounds:        F32x4     // Half extent, clear-water extinction and simulation elevation datum.
     shore:         F32x4     // Offshore direction, depth at the center and slope.
-    flow:          F32x4     // Current, turbidity and runup.
-    wind:          F32x4     // Wind direction in XY and ripple strength in W.
+    flow:          F32x4     // Fine capillary phase, turbidity and runup.
+    capillary:     F32x4     // Broad capillary phase and ripple strength in W.
     shallowDomain: F32x4     // Minimum and reciprocal extent of the simulation.
     maps:          U32x4     // Surface state and velocity with curvature.
 }
@@ -25,7 +25,7 @@ struct WaterCausticView
 {
     inverseProjection: Columns4x4
     sun:               F32x4     // Unit direction to the sun and normalized strength.
-    screen:            F32x4     // Reciprocal viewport, then the time.
+    screen:            F32x4     // Reciprocal viewport in XY.
     bodies:            u32
     count:             u32
     sampler:           u32
@@ -43,11 +43,7 @@ private struct CausticProjection
 
 private impl WaterCausticBody
 {
-    mtd const shallowWeight(uv: F32x2)->f32
-    {
-        let edge = Swag.min(uv, 1 - uv) / .shallowDomain.zw
-        return smoothstep(0.0, 2.2, Swag.min(edge.x, edge.y))
-    }
+    mtd const shallowWeight(uv: F32x2)->f32 => shallowWaterBlend(uv, .shallowDomain.zw).x
 
     mtd const coverage(world: F32x2, simulated: f32)->f32
     {
@@ -151,11 +147,10 @@ private impl WaterCausticBody
             return {}
         }
 
-        if .wind.w > 0
+        if .capillary.w > 0
         {
-            let drift     = (.flow.xy + .wind.xy * 0.31) * view.screen.z
-            let at        = source - drift
-            let broad     = sampleTexture(view.curvature, view.repeatSampler, at / 3.2, lod)
+            let at        = source - .origin.xz
+            let broad     = sampleTexture(view.curvature, view.repeatSampler, at / 3.2 + .capillary.xy, lod)
             var capillary = (broad * 255 - 128) * (128 * 0.21 / (255 * 3.2))
 
             // Short capillary waves give the focused light its narrow filaments.
@@ -163,13 +158,13 @@ private impl WaterCausticBody
             let fineWeight = 1 - smoothstep(0.65, 2.4, lod)
             if fineWeight > 0
             {
-                let uv   = (at + .wind.xy * (0.18 * view.screen.z)) / 1.47 + cast(F32x2, [0.27, 0.49])
+                let uv   = at / 1.47 + .flow.xy + cast(F32x2, [0.27, 0.49])
                 let fine = sampleTexture(view.curvature, view.repeatSampler, uv, lod + 1.12)
                 capillary += (fine * 255 - 128) * (128 * 0.24 / (255 * 1.47) * fineWeight)
             }
 
-            slopeX += capillary.xy * .wind.w
-            slopeZ += capillary.zw * .wind.w
+            slopeX += capillary.xy * .capillary.w
+            slopeZ += capillary.zw * .capillary.w
         }
 
         // Linearize Snell's law about level water. An oblique sun stretches the

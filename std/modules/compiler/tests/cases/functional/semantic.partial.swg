@@ -12,7 +12,7 @@ const Allocation =
             Swag.getContext().allocator!.alloc(ref request)
             return unwrap request.address
         }
-        struct Node { value: s32; next: maybe *Node }
+        struct Node { value: s32, next: maybe *Node }
 
         """
 
@@ -22,9 +22,9 @@ const Allocation =
     let source =
         """
             const Text = "target"
-            union U { whole: u64; pointer: [*] const u8 = Text.buffer; byte: u8 = 0x55 }
-            union V { whole: u64; low: u32; pointer: [*] const u8 = Text.buffer }
-            union W { pointer: [*] const u8 = Text.buffer; byte: u8 = 0x55; whole: u64 = 67 }
+            union U { whole: u64, pointer: [*] const u8 = Text.buffer, byte: u8 = 0x55 }
+            union V { whole: u64, low: u32, pointer: [*] const u8 = Text.buffer }
+            union W { pointer: [*] const u8 = Text.buffer, byte: u8 = 0x55, whole: u64 = 67 }
             #[Swag.NoInline]
             func address()->u64 => cast(u64, Text.buffer)
             const Byte = U{}.byte
@@ -49,8 +49,8 @@ const Allocation =
     let source =
         """
             const Text = "target"
-            union U { whole: u64; pointer: [*] const u8 = Text.buffer; byte: u8 = 0x55 }
-            struct Holder { count: s32; item: U }
+            union U { whole: u64, pointer: [*] const u8 = Text.buffer, byte: u8 = 0x55 }
+            struct Holder { count: s32, item: U }
             const A = U{}
             const B: [2] U = [{whole: 1}, {}]
             const C: [..] const U = [{}]
@@ -79,7 +79,7 @@ const Allocation =
     let source =
         """
             const Text = "target"
-            union U { whole: u64; low: u32; pointer: [*] const u8 = Text.buffer }
+            union U { whole: u64, low: u32, pointer: [*] const u8 = Text.buffer }
             struct Item { count: u64 }
             const Whole: U = {}
             const Alone = cast(u64, Text.buffer)
@@ -95,7 +95,7 @@ const Allocation =
     let wrong =
         """
             const Text = "target"
-            union U { whole: u64; low: u32; pointer: [*] const u8 = Text.buffer }
+            union U { whole: u64, low: u32, pointer: [*] const u8 = Text.buffer }
             struct Item { count: u64 }
             const Whole: U = {}
             func make()->Item { var local = 1; return Item{cast(u64, ref local)} }
@@ -124,8 +124,8 @@ const Allocation =
         """
             const Text = "target"
             const Alone = cast(u64, Text.buffer)
-            union U { whole: u64; low: u32; pointer: [*] const u8 = Text.buffer }
-            struct Item { isSet: bool; low: u16; text: string }
+            union U { whole: u64, low: u32, pointer: [*] const u8 = Text.buffer }
+            struct Item { isSet: bool, low: u16, text: string }
             func readLow()->u32 { var both: U; return both.low }
 
             """

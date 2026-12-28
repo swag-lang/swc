@@ -59,6 +59,7 @@ struct DeviceFeatures
         maxTaskWorkGroupInvocations:       u32             // Invocations of one task workgroup at most, with `meshShaders`.
         maxTaskPayloadBytes:               u32             // Bytes of the payload a task workgroup hands to its mesh workgroups, with `meshShaders`.
         maxMeshTaskGroups:                 u32             // Workgroups one task draw, or one task workgroup, launches along X at most, with `meshShaders`.
+        maxSamplerAnisotropy:              f32    = 1      // Largest ratio available to [[Gpu.SamplerDesc.maxAnisotropy]]. One selects isotropic sampling.
     }
 }
 

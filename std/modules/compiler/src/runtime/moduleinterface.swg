@@ -104,7 +104,7 @@ private impl InterfaceWriter
 
     // Returns the last token of the code that starts at `first` and goes at least to `last`, its delimiters included.
     //
-    // A statement without a block of its own goes to the end of the line or to its `;`.
+    // A statement without a block of its own goes to its separator or to the end of the line.
     mtd const closingToken(first, last: TokenId, isBlock: bool)->TokenId
     {
         let items = ref .syntax.tokens.items
@@ -127,7 +127,7 @@ private impl InterfaceWriter
         let next = at + 1
         switch .syntax.tokens.items[next].kind
         {
-        case .SymSemiColon, .SymRightCurly, .EndOfFile:
+        case .SymComma, .SymSemiColon, .SymRightCurly, .EndOfFile:
             return true
 
         default:
@@ -190,9 +190,16 @@ private impl InterfaceWriter
 
         .changes.add(TextChange{.startOf(start), .startOf(start), attribute})
 
-        // Without the `;`, a block that comes next would be the body.
-        let isClosed = .syntax.tokens.items[last + 1].kind == .SymSemiColon
-        .changes.add(TextChange{.endOf(first - 1), .endOf(last), isClosed ? "" : ";"})
+        var end = last
+        while .syntax.tokens.items[end + 1].kind == .SymSemiColon
+        {
+            end += 1
+        }
+
+        // A following block would become the function body unless a separator intervenes.
+        let following = .syntax.tokens.items[end + 1].kind
+        let separator = following == .SymLeftCurly ? "," : (.isStatementEnd(end) ? "" : "\n")
+        .changes.add(TextChange{.endOf(first - 1), .endOf(end), separator})
     }
 
     // Lists the tokens of the texts that `#include` receives without a computation.
@@ -251,7 +258,12 @@ private impl InterfaceWriter
             {
             case .CompilerFunc, .CompilerShortFunc:
                 let first = tree.node(child).token
-                .changes.add(TextChange{.startOf(first), .endOf(.closingToken(first, .lastToken(child), tree.kindOf(child) == .CompilerFunc)), ""})
+                var end   = .closingToken(first, .lastToken(child), tree.kindOf(child) == .CompilerFunc)
+                while .syntax.tokens.items[end + 1].kind == .SymComma or .syntax.tokens.items[end + 1].kind == .SymSemiColon
+                {
+                    end += 1
+                }
+                .changes.add(TextChange{.startOf(first), .endOf(end), ""})
 
             case .TopLevelBlock, .NamespaceDecl, .AccessModifier, .AttributeList,
                  .CompilerIf, .CompilerSwitch, .CompilerSwitchCase:

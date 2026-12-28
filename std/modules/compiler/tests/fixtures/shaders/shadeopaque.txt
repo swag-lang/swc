@@ -5646,7 +5646,7 @@ impl LitSurface
 private mtd const directLight!{Options: u64, IsDirectional: bool}(response: *const LobeResponse, lights: SceneLights, light: *const LightRecord, receiver: *const ShadowSurface, frame: *const FrameConstants, draw: *const DrawConstants, at: F32x4)->F32x3
 {
 var incidence: Incidence
-if not .incidence(lights, light, IsDirectional, SurfaceOptions{Options}.has(SurfaceOptions.PunctualOnly), ref incidence)
+if not .incidence(lights, light, IsDirectional, (SurfaceOptions{Options}).has(SurfaceOptions.PunctualOnly), ref incidence)
 {
 return splat3(0)
 }

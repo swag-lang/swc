@@ -190,13 +190,13 @@ const StrictHeader = """
     interface IText
     {
     mtd const size()->u64
-    where never locks
+    where never locks,
     mtd text()->string
     where never locks
-    where result from me
+    where result from me,
     mtd empty()
     where locks Leaf
-    where ends me
+    where ends me,
     }
 
     impl IText for Item

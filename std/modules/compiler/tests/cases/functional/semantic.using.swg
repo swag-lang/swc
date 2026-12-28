@@ -207,11 +207,11 @@
     expectOutput(source, "5")
 }
 
-// Each field declared after `using` lends its names.
+// Each field declared with `using` lends its names.
 #test
 {
-    expectMessages("struct S { p: s32 }\nstruct U { using base: S, n: s32 }\n#main {}",
-                   "2:27 sema_err_using_member_type: 'using' needs a struct value or pointer-to-struct, found 's32'; [help] use a struct member, or a pointer to a struct")
+    expectMessages("struct S { p: s32 }\nstruct U { using base: S, using n: s32 }\n#main {}",
+                   "2:33 sema_err_using_member_type: 'using' needs a struct value or pointer-to-struct, found 's32'; [help] use a struct member, or a pointer to a struct")
     expectMessages("struct U { using base: *s32 }\n#main {}",
                    "1:18 sema_err_using_member_type: 'using' needs a struct value or pointer-to-struct, found '*s32'; [help] use a struct member, or a pointer to a struct")
 }
@@ -223,7 +223,7 @@
         """
             struct Base { a: s32, b: Array2 }
             struct Array2 { n: u64 }
-            interface IW { mtd go(); }
+            interface IW { mtd go(), }
             impl Base { mtd foo()->s32 => .a; mtd bar(k: s32)->s32 => .a + k }
             struct D
             {
@@ -247,7 +247,7 @@
             struct W { a: s32, f: func()->s32 }
             impl W { mtd vis()->s32 => .a; mtd ena()->s32 => 100 }
             struct U { using w: W }
-            struct V { using u: U; k: s32 }
+            struct V { using u: U, k: s32 }
             func seven()->s32 => 7
             impl U { mtd one()->s32 => 1 }
             impl V { mtd two(v: *V)->s32 { var r = 0; with v { r += .vis() + .f() + .one() }
@@ -303,7 +303,7 @@
         #raw """
             struct D { x: s32 }
             impl D { const Yes = "yes" }
-            struct M { using d: D; y: s32 }
+            struct M { using d: D, y: s32 }
             #main { Swag.print(M.Yes, "\n") }
             """
     expectOutput(source, "yes\n")
@@ -315,7 +315,7 @@
     let source =
         #raw """
             struct Point { a: s16 }
-            struct M { using A: union { using B: struct { x: s16; y: s16 }; using C: Point; z: s32 }; w: s32 }
+            struct M { using A: union { using B: struct { x: s16, y: s16 }, using C: Point, z: s32 }, w: s32 }
             #main { var m: M; m.x = 1; m.A.y = 2; Swag.print(m.z, " ", m.a, " ", m.B.y, "\n") }
             """
     expectOutput(source, "131073 1 2\n")
@@ -348,7 +348,7 @@
     let source =
         #raw """
             #[Swag.DynCast] struct Window { v: s32 }
-            struct Button { using window: Window; k: s32 }
+            struct Button { using window: Window, k: s32 }
             #main
             {
             var b: Button
@@ -373,7 +373,7 @@
     let source =
         #raw """
             struct Item { v: u8 }
-            struct Buffer { at: maybe [*] u8; store: [4] u8; items: [2] Item }
+            struct Buffer { at: maybe [*] u8, store: [4] u8, items: [2] Item }
             impl Buffer
             {
             #[Swag.NoInline] mtd const isOwn()->bool => at == cast([*] u8, ref store[0])

@@ -64,7 +64,7 @@ const Lines = """
         }
     }
 
-    struct Label { public node: maybe *const Node; public names: maybe [..] const Node }
+    struct Label { public node: maybe *const Node, public names: maybe [..] const Node }
 
     func label(bag: *const Bag, other: *const Node)->*Label
         where result keeps other

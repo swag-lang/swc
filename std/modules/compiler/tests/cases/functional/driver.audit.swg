@@ -8,7 +8,7 @@ using Core
     var work: DriverWorkspace
     work.add("a.swg", """
         #global #[Swag.StrictSafety]
-        union Both { count: u64; other: *Node }
+        union Both { count: u64, other: *Node }
         struct Node
         {
             #[Swag.Up] parent: maybe *Node
@@ -16,7 +16,7 @@ using Core
             next:   maybe *Node
             bytes:  [*] const u8
             name:   string
-            pair:   struct { left: *Node; right: u32 }
+            pair:   struct { left: *Node, right: u32 }
         }
         impl Swag.IAllocator for Both { }
         impl Node { mtd clear() where ends .next where never allocates { .next = null; opens(); .opens(); one(null) } }

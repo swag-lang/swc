@@ -226,6 +226,7 @@ internal struct ImageStreaming
     evicted:      u64
 
     // Residency (imageresidency.swg), kept between frames to allocate nothing in a steady state.
+    maxSamplerAnisotropy: f32 = 1                   // Device limit used when estimating the filtered footprint.
     viewDemandOnly:    bool                        // A view batch requests finer mips only for its measured demand.
     frame:             u64                         // Frames pumped since creation.
     residentBytes:     u64                         // GPU bytes the textures of every image hold.
@@ -235,7 +236,7 @@ internal struct ImageStreaming
     bindings:          Array!{ImageBinding}        // Material slots that read streamed images, image by image.
     bindingFirst:      Array!{u32}                 // First of `bindings` of each image, then their count.
     projections:       Array!{Decal}               // Projected materials have no draw of their own to request their maps.
-    texelScales:       Array!{[2] f32}             // Texture units per local unit of each primitive, by coordinate set.
+    texelScales:       Array!{[4] f32}             // Texture units per local unit of each primitive, by coordinate set.
     steps:             Array!{PlanStep}            // Finer levels the plan weighs.
     keys:              Array!{u64}                 // Reused for header, residency and level request ordering.
     raises:            Array!{PlannedRaise}        // Raises of the current frame.
@@ -295,7 +296,8 @@ internal impl ImageStreaming
             result.planner.scheduler = scheduler
         }
 
-        result.compression = features.preferredTextureCompression()
+        result.compression          = features.preferredTextureCompression()
+        result.maxSamplerAnisotropy = features.maxSamplerAnisotropy
         if cache and vulkanBc7 and features.samplesFormat(.Bc7)
         {
             result.vulkanBc7 = Memory.new!{VulkanBc7Encoder}()

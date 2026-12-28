@@ -39,7 +39,7 @@ private func expectFinding(body, expected: string, caller = #callerlocation)
 #test
 {
     expectFinding("var d = 0; var n = 3; while n != 0 { n -= 1 }; discard 10 / d", "4:63 sanity_err_division_zero")
-    expectFinding("struct S { a: s32; b: s32 }; var s: S; discard 10 / s.b", "4:55 sanity_err_division_zero")
+    expectFinding("struct S { a: s32, b: s32 }; var s: S; discard 10 / s.b", "4:55 sanity_err_division_zero")
 }
 
 // A check of the program answers first, but the division and the domain are judged before it.
@@ -148,7 +148,7 @@ private func expectFinding(body, expected: string, caller = #callerlocation)
         """
             #global #[Swag.Safety(.All, false)]
             struct Link { target: *s32 }
-            struct Pair { a: Link; b: Link }
+            struct Pair { a: Link, b: Link }
             func write(link: *const Link) { deref link.target = 5 }
             func touch() { let p = shared; if p != null { deref p = 7 } }
             func half(x: s32)->s32 { return x == 0 ? 0 : 100 / x }

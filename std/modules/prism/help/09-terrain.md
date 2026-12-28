@@ -5,6 +5,18 @@ square tiles, compressed independently for range reads. Every level samples the 
 on a shared lattice. The coarsest tiles cover the longest distances. As finer file ranges become
 resident, Prism selects enough geometry for the current view.
 
+## Place local meshes above the ground
+
+Each terrain region covers a complete square and represents a single ground elevation at each
+horizontal position. Add bridge decks, rock arches and other surfaces above that ground as
+regular meshes in the same [[Prism.RenderWorld]]. Leave enough clearance for the ground at the
+coarsest permitted level and for any near-field relief.
+
+For a passage below the surrounding ground, author that section of ground and the opening as
+scene meshes. End the height-field regions at a boundary outside the opening and align the
+mesh border to the neighboring height-field samples. Terrain regions have no per-tile cutout.
+Use the mesh surface as the scatter receiver inside the opening.
+
 ## Cook regions offline
 
 Define a [[Prism.TerrainSampler]] that reads elevations and linear albedo tints in absolute meters.
@@ -116,6 +128,13 @@ Its geometry counts toward the renderer's mesh budget. Patch generation uses one
 submission at a time and publishes completed geometry between frames. If a patch is still
 building, the current tile stays drawable. Devices without compute and storage buffers use
 the regular terrain cut. The same region files and tiled range reads are used with either path.
+
+With two subdivisions, set [[Prism.TerrainTessellationOptions.reliefPixelThreshold]] to vary
+the factor between two and four using the projected height of the configured relief. Patches
+with greater projected relief and steeper tiles get priority. When the factor changes, the
+patch returns to the streamed surface before a replacement blends in. Buffers awaiting GPU
+retirement still count toward the patch limit and the mesh budget. The latest update reports
+those bytes in [[Prism.TerrainStreamingStats.refinedBytes]].
 
 Set [[Prism.TerrainTessellationOptions.materialHeight]] to drive the relief with the red height
 channel of the layers' metallic-roughness textures. The shader blends these heights with the

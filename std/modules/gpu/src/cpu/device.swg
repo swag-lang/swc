@@ -478,6 +478,7 @@ internal impl CpuDevice
             .maxPushConstantBytes              = MaxPushConstantBytes
             .maxBindlessTextures               = CpuTableEntries
             .maxBindlessSamplers               = CpuSamplerEntries
+            .maxSamplerAnisotropy              = SoftGpu.Image.MaxSamplerAnisotropy
             .maxBindlessBuffers                = CpuTableEntries
             .maxBindlessStorageTextures        = CpuTableEntries
             .storageTextures                   = true

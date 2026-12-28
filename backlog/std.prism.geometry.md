@@ -485,10 +485,14 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   as impostors or wind-responsive geometry. It checks the complete cut while fading individual
   tiles, refreshing directions and retiring the foreground at the horizon. Streamed impostors
   use albedo and normal atlas mips and a depth mesh for relighting and wind-responsive shadows.
-- Next: sweep a backlit crown across capture boundaries and the geometry handoff. Compare
-  nearest view with the 0.16 s set fade against blending two adjacent depth views. Measure
-  silhouette overlap with full geometry, reprojected frame error, GPU time and peak atlas
-  bytes during overlap. Test light-facing selection for shadows under a low sun.
+- Evidence: a [61-frame backlit crown sweep](../bench/render-benchmark/jungle/README.md#bake-and-check-mesh-impostors)
+  compares nearest view, the 0.16 s cell fade and angle-weighted dithering of adjacent relit
+  depth meshes. The timed fade reduced peak silhouette step error from 0.501 to 0.472 and
+  held mean silhouette overlap at 0.610. Angle weighting reduced peak error to 0.456 while
+  lowering mean overlap to 0.582 and drawing both views on 59 frames instead of nine.
+- Next: test depth-aware interpolation on the same poses and at the geometry handoff. Compare
+  reprojected image error, hardware GPU time and peak atlas bytes during overlap. Measure
+  ground-shadow error with light-facing selection under a low sun.
 - Done when: the horizon of a streamed world shows its distant cells with no visible hole or
   popping as the camera crosses cell boundaries, within a fixed memory and draw budget.
 - Related: std.prism.geometry.001, std.prism.streaming.001, std.prism.validation.019
@@ -826,7 +830,10 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   of a batch and draw both again. Either keep the poses a view
   last drew or treat its deformation as having no history.
 - Done when: a view that rejoins the batch reports motion over
-  one interval for its camera, transforms and poses.
+  one interval for its camera, transforms and poses. Compare velocity with the last
+  image of that view after gaps of 1, 3 and 10 batches. Cover a paused clip, morph-only
+  motion and a reused slot with no valid previous occupant for this view.
+- Related: std.prism.animation.003, std.prism.animation.014
 
 ### std.prism.geometry.035 — Pick with the LOD of the requested presented frame
 
@@ -1150,12 +1157,18 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.098 — Adapt near terrain subdivision to projected relief
 
 - Tags: #optim #memory #gpu #rendering #3d #streaming
-- Next: compare factors two and four on the same flight cut. Rank patches by projected
-  displacement and slope under the remaining geometry budget. Add hysteresis at factor
-  changes and retain the original tile while replacement buffers are pending.
-- Evidence: [TerrainPatch.create](../std/modules/prism/src/renderer/terrain/terraintessellation.swg)
-  with six 32-quad tiles and cached heights needs 3.47 MiB at factor two versus 13.40 MiB
-  at four (50,688 versus 198,144 triangles). The flight geometry budget is 28 MiB.
+- Next: measure silhouettes and shadows against a matched reference before enabling
+  adaptation by default.
+- Evidence: the opt-in policy ranks by projected relief and cooked height span, uses
+  15% factor hysteresis and returns to the streamed tile before changing factors.
+  [The native regression](../std/modules/prism/tests/cases/functional/terrain.adaptive.swg)
+  exercises a budget-blocked upgrade, unchanged coverage and charging retiring buffers
+  to both the mesh budget and the patch limit. Six 32-quad tiles with cached heights
+  need 3.47 MiB at factor two versus 13.40 MiB at four (50,688 versus 198,144 triangles).
+  The flight geometry budget is 28 MiB and the timing run samples patch residency.
+  On the same 40-frame SoftGpu descent, a 2 px threshold lowered peak patch bytes
+  from 13.40 to 6.78 MiB and peak patch triangles from 198,144 to 99,840.
+  [Flight comparison](../bench/render-benchmark/terrain/README.md#measure-streaming-in-flight)
 - Done when: reduce peak patch bytes or GPU p95 against fixed factor four at matched
   silhouette and shadow tolerances. Include retiring allocations, repeated threshold
   crossings and budget exhaustion. No missing coverage or oscillation at a stationary eye.
@@ -1167,8 +1180,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: place stones and grass roots on a flat painted cell with unit material height.
   Measure signed anchor-to-raster height through patch entry, reversal, eviction and a grid
   rebase. Compare sampling the final blended height with attenuating relief around anchors.
-- Evidence: scatterSurface and hasCoverage use cooked heights and transition errors.
-  A fully refined flight patch can add 14 cm even with zero cooked error.
+- Evidence: a fully refined flight patch can add 14 cm even with zero cooked error.
+  A flat painted receiver with unit material height now verifies the signed difference
+  from its cooked anchor through a blend reversal, patch removal and a grid rebase.
+  Finite `hasCoverage` tolerances include the maximum relief of the published patch.
+  Positional correction for meshes and impostors still needs a measured policy.
 - Done when: record and enforce vertical tolerances per object size throughout the route.
   Verify meshes and impostors at cell edges, no position jump on handoff, and unchanged
   placements without compute. Measure update cost for dense cells.
@@ -1181,8 +1197,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   across region boundaries and morph phases. Compare screen coverage and shadow profiles
   with a continuous reference. Visualize skirts and the band where relief fades.
 - Evidence: [terrainEdgeWeight](../std/modules/prism/src/renderer/terrain/shaders/terraintessellation.swg)
-  attenuates material relief over four dense steps. On a 32 m tile at factor four the
-  first 25 cm stay flat and full relief starts at 1 m. Check for a visible grid.
+  measures its fade in the source lattice, independent of the subdivision factor.
+  With 1 m source spacing, the material relief starts at 25 cm and reaches full
+  weight at 1 m. The compute regression matches heights at common factor-two and
+  factor-four sample locations for procedural relief and a constant material height.
+  Check for a visible grid with nonuniform material heights and grazing shadows.
 - Done when: no uncovered pixels or persistent edge bands exceed measured interior variation.
   If bands reproduce, share border samples between compatible neighbours and retain a safe
   blend to coarser or unavailable neighbours. Repeat with the camera below a ridge.
@@ -1194,23 +1213,13 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: profile topology creation and upload bytes during sustained travel after adaptive
   subdivision. If topology churn remains material, prototype one camera-centred clipmap
   ring with shared indices over the existing far quadtree. Keep parent coverage on misses.
+- Evidence: the flight reports the number of GPU topology builds and generated index bytes
+  separately from peak patch residency. A native factor-two to four to two transition writes
+  10,368 index bytes in three builds. Stationary and budget-blocked updates build no topology.
 - Done when: record the adoption decision from a matched comparison of update p95, upload
   volume, residency, silhouette error and seams on flat and alpine routes. Require stable
   joins to the far cut through negative coordinates, origin shifts and teleports.
 - Related: std.prism.geometry.098, std.prism.streaming.161, std.prism.validation.020
-
-### std.prism.geometry.102 — Define how local overhang meshes meet streamed height fields
-
-- Tags: #design #rendering #3d #streaming
-- Next: check whether target landscapes need walkable overhangs or cave entrances.
-  For a required case, use a rock arch crossing a tile boundary to compare overlapping
-  local meshes with an explicit terrain cutout and a shared contact strip.
-- Evidence: a height field provides one elevation per XZ point. An arch needs more than one.
-- Done when: document the supported authoring boundary. If the scene requires an opening,
-  demonstrate a clear passage without terrain occlusion, light leaks or floating scatter
-  through level changes, delayed mesh arrival and proxy replacement. Otherwise close with
-  the scope decision.
-- Related: std.prism.geometry.002, std.prism.validation.021
 
 ### std.prism.geometry.103 — Resolve shallow fronts on bounded water meshes
 

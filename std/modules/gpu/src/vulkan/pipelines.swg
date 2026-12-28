@@ -591,8 +591,8 @@ impl VulkanDevice
             .addressModeV     = addressMode(desc.addressV)
             .addressModeW     = addressMode(desc.addressW)
             .maxLod           = desc.mipFilter == .None ? 0.25 : VK_LOD_CLAMP_NONE
-            .anisotropyEnable = desc.maxAnisotropy > 1 and me.maxAnisotropy > 1 ? VK_TRUE : VK_FALSE
-            .maxAnisotropy    = Math.clamp(desc.maxAnisotropy, 1, me.maxAnisotropy)
+            .anisotropyEnable = desc.maxAnisotropy > 1 and me.caps.maxSamplerAnisotropy > 1 ? VK_TRUE : VK_FALSE
+            .maxAnisotropy    = Math.clamp(desc.maxAnisotropy, 1, me.caps.maxSamplerAnisotropy)
             .compareEnable    = desc.compare ? VK_TRUE : VK_FALSE
             .compareOp        = .VK_COMPARE_OP_LESS_OR_EQUAL
         }

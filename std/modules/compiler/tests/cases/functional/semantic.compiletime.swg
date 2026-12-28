@@ -143,7 +143,7 @@
 {
     let source =
         """
-            struct P { x: s32; s: string; l: [..] const s32 }
+            struct P { x: s32, s: string, l: [..] const s32 }
             func f(x: s32)->P { return {x, "abc", [1, 2, 3]} }
             const A = f(1)
             const T: [3] s32 = #run { var t: [3] s32
@@ -160,7 +160,7 @@
 {
     let source =
         """
-            struct P { x: s32; s: string; l: [..] const s32 }
+            struct P { x: s32, s: string, l: [..] const s32 }
             func f(x: s32)->P { return {x, "abc", [1, 2, 3]} }
             const A = #run f(1)
             #main { Swag.print(A.x, A.s, A.l[1]) }
@@ -273,7 +273,7 @@
 {
     let source =
         """
-            struct K { name: string; id: u32; next: maybe *const K; f: func(s32)->s32 }
+            struct K { name: string, id: u32, next: maybe *const K, f: func(s32)->s32 }
             func dbl(x: s32)->s32 => x * 2
             const T: [4] K = #run {
               var t: [4] K = [{"a", 0, null, ref dbl}, {"b", 0, null, ref dbl}, {"c", 0, null, ref dbl}, {"d", 0, null, ref dbl}]
@@ -524,7 +524,7 @@
 
         func twice(n: s32)->s32 => n * 2
         func triple(n: s32)->s32 => n * 3
-        struct Row { name: string; run: func(s32)->s32 }
+        struct Row { name: string, run: func(s32)->s32 }
         const Rows: [2] Row = [{"twice", ref twice}, {"triple", ref triple}]
         func apply(at: u64, n: s32)->s32 { let row = Rows[at]; return row.run(n) }
         func pick(at: u64)->Row { let row = Rows[at]; return row }
@@ -632,7 +632,7 @@
     expectOutput("""
 
         #[Swag.Pack(1)]
-        struct Tight { kind: u8; name: string; link: maybe *const s32 }
+        struct Tight { kind: u8, name: string, link: maybe *const s32 }
         var g_Value = 42
         const Rows: [2] Tight = [{1, "first", null}, {2, "second", null}]
         var g_Tight = Tight{3, "third", null}
@@ -720,7 +720,7 @@
 {
     let source =
         #raw """
-            interface IShape { mtd area()->u64; }
+            interface IShape { mtd area()->u64, }
             struct Square { side: u64 }
             struct Disk { radius: u64 }
             impl IShape for Square { mtd impl area()->u64 => .side * .side }
@@ -769,7 +769,7 @@
 {
     let source =
         #raw """
-            interface IShape { mtd area()->u64; mtd inner()->u64; }
+            interface IShape { mtd area()->u64, mtd inner()->u64, }
             struct Square { side: u64 }
             struct Frame { side: u64 }
             impl IShape for Square { mtd impl area()->u64 => .side * .side
@@ -790,8 +790,8 @@
 {
     let source =
         #raw """
-            interface IMany { mtd m0()->u64; mtd m1()->u64; mtd m2()->u64; mtd m3()->u64; mtd m4()->u64; mtd m5()->u64; mtd m6()->u64; mtd m7()->u64; mtd m8()->u64; mtd m9()->u64;
-            mtd m10()->u64; mtd m11()->u64; mtd m12()->u64; mtd m13()->u64; mtd m14()->u64; mtd m15()->u64; mtd m16()->u64; mtd m17()->u64; mtd m18()->u64; mtd m19()->u64; }
+            interface IMany { mtd m0()->u64, mtd m1()->u64, mtd m2()->u64, mtd m3()->u64, mtd m4()->u64, mtd m5()->u64, mtd m6()->u64, mtd m7()->u64, mtd m8()->u64, mtd m9()->u64,
+            mtd m10()->u64, mtd m11()->u64, mtd m12()->u64, mtd m13()->u64, mtd m14()->u64, mtd m15()->u64, mtd m16()->u64, mtd m17()->u64, mtd m18()->u64, mtd m19()->u64, }
             struct Many { base: u64 }
             impl IMany for Many {
             mtd impl m0()->u64 => .base + 0
@@ -828,7 +828,7 @@
 {
     let source =
         #raw """
-            interface IStep { mtd step(n: u64)->u64; }
+            interface IStep { mtd step(n: u64)->u64, }
             struct First { a: u64 = 3 }
             struct Second { a: u64 = 5 }
             struct Third { a: u64 = 7 }

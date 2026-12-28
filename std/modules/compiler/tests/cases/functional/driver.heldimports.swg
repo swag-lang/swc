@@ -11,9 +11,9 @@ const Library = """
     #global public
     const Text = "abc"
     var g_Count: s32
-    interface IShape { mtd area()->s32; }
-    struct Square { side: s32; }
-    struct Circle { radius: s32; name: string; }
+    interface IShape { mtd area()->s32, }
+    struct Square { side: s32, }
+    struct Circle { radius: s32, name: string, }
     impl IShape for Square { mtd impl area()->s32 => .side * .side }
     impl IShape for Circle { mtd impl area()->s32 => .radius * 3 }
     func pick!{T}(a, b: T)->T => a > b ? a : b
@@ -91,7 +91,7 @@ func requireSame(work: *DriverWorkspace, text: string, command = Command, loc = 
     Swag.require(requireSame(ref work, Program) == first)
 
     // What the kept build did not use, in another order, with its own types, and an error between.
-    Swag.require(requireSame(ref work, "struct Mine { a: Lib.Circle; }\n#main { var it = Mine{Lib.circle(1)}; Swag.print(Lib.round(4), Lib.areaOf(it.a), Lib.sum(2)) }\n") == first)
+    Swag.require(requireSame(ref work, "struct Mine { a: Lib.Circle, }\n#main { var it = Mine{Lib.circle(1)}; Swag.print(Lib.round(4), Lib.areaOf(it.a), Lib.sum(2)) }\n") == first)
     work.add("app/src/app.swg", "#main { Lib.none() }\n")
     let wrong = work.run(Command)
     Swag.require(not wrong.endsWith("exit 0\n") and Utf8.contains(cast([..] const u8, wrong), "app/src/app.swg:1:"), wrong.toString())
@@ -165,9 +165,9 @@ func requireSame(work: *DriverWorkspace, text: string, command = Command, loc = 
 const Ended = """
 
     #global public
-    struct Noisy { id: s32; }
+    struct Noisy { id: s32, }
     impl Noisy { mtd opDrop() { Swag.print("drop ", .id, " "); } }
-    struct Leading { id: s32; }
+    struct Leading { id: s32, }
     impl Leading { mtd opDrop() { Swag.print("end ", .id, " "); g_Behind.id += 1; } }
     var g_One = Noisy{1}
     var g_Two = Leading{2}
@@ -302,9 +302,9 @@ func outputOf(work: *DriverWorkspace)->String
 const Leading = """
 
     #global public
-    struct Box { value: s32; other: maybe *s32; }
-    struct Pair { public first, second: Box; }
-    struct Owner { public block: maybe *s32; }
+    struct Box { value: s32, other: maybe *s32, }
+    struct Pair { public first, second: Box, }
+    struct Owner { public block: maybe *s32, }
     impl Owner
     {
     mtd opDrop() { .clear() }
@@ -358,10 +358,10 @@ func requireMistake(work: *DriverWorkspace, text: string, id: string, loc = #cal
         requireMistake(ref work, "func f()->*s32 { var it: Lib.Pair; return Lib.second(ref it) }\n#main { discard f() }\n", Escape)
         requireMistake(ref work, "func f(box: *Lib.Box) { var it = 1; Lib.keep(box, ref it) }\n#main { var it: Lib.Box; f(ref it) }\n", Escape)
         requireMistake(ref work, "func f()->maybe *s32 { var it = 1; return Lib.deeper(it) }\n#main { discard f() }\n", Escape)
-        requireMistake(ref work, "struct Mine { a: Lib.Pair; b: s32; }\nfunc f()->maybe *s32 { var it: Mine; return Lib.deeper(it) }\n#main { discard f() }\n", Escape)
+        requireMistake(ref work, "struct Mine { a: Lib.Pair, b: s32, }\nfunc f()->maybe *s32 { var it: Mine; return Lib.deeper(it) }\n#main { discard f() }\n", Escape)
         requireMistake(ref work, "func f(it: *Lib.Owner)->s32 { let block = it.block; it.clear(); return block ? deref block : 0 }\n#main { var it: Lib.Owner; Swag.print(f(ref it)) }\n", "sanity_err_borrow_invalidated")
         requireMistake(ref work, "func f(block: *s32)->s32 { Lib.release(block); return deref block }\n#main { var it = 1; Swag.print(f(ref it)) }\n", "sanity_err_use_after_free")
-        Swag.require(requireSame(ref work, "struct Mine { a: Lib.Pair; b: s32; }\n#main { var it: Mine; Swag.print(Lib.deeper(it) == null, Lib.copy(ref it.a.second)) }\n") == first)
+        Swag.require(requireSame(ref work, "struct Mine { a: Lib.Pair, b: s32, }\n#main { var it: Mine; Swag.print(Lib.deeper(it) == null, Lib.copy(ref it.a.second)) }\n") == first)
     }
 }
 
@@ -405,7 +405,7 @@ const Started = """
 #test
 {
     const Filled = "#global #[Swag.StrictSafety]\nfunc fill%(span: *%)->u64 { span.count = 5; return span.count }\n"
-    const Struct = "struct % { public data: maybe [*] u8; public count: u64; }\n"
+    const Struct = "struct % { public data: maybe [*] u8, public count: u64, }\n"
     const Reader = "func firstOf%(span: *%)->u8 => span.data ? span.data[0] : 0\n"
     var work = workspaceOf()
     work.add("modules/lib/src/span.swg", Format.toString(cast(string, String.join("#global public\n", Struct)), "Span").toString())

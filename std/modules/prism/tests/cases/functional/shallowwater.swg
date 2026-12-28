@@ -523,3 +523,53 @@ using Core, Core.Math
                                    crossings))
     }
 }
+
+// A periodic inlet has the same local waveform at both short and long elapsed times.
+#test
+{
+    const Width  = 12_u32
+    const Height = 8_u32
+    const Step   = 1.0_f64 / 60
+    var bed: [Width * Height] f32
+    for ref level in bed
+    {
+        deref level = -0.5
+    }
+
+    var grid = ShallowWaterDesc{width: Width, height: Height, cellSize: 0.25, origin: {-12, -9}, drag: 0,
+                                west: {open: true, amplitude: 0.08, period: 4, wavenumber: 0.37}}
+    for seconds in [86400_f64, 262144_f64, 604800_f64]
+    {
+        var first = expect ShallowWater.create(grid, bed)
+        var aged  = expect ShallowWater.create(grid, bed)
+        aged.clock = seconds
+        var difference = 0.0_f32
+        for 61
+        {
+            expect first.advance(Step)
+            expect aged.advance(Step)
+            for cell, index in first.cells
+            {
+                difference = Math.max(difference, (aged.cells[index] - cell).length())
+            }
+        }
+
+        Swag.check(difference < 0.000002,
+                   Format.toString("After % s the inlet changed the local result by %", seconds, difference))
+    }
+
+    // Different grid origins sample the same absolute phase on their overlapping inlet cells.
+    var first = expect ShallowWater.create(grid, bed)
+    grid.origin.y -= 2 * grid.cellSize
+    var shifted = expect ShallowWater.create(grid, bed)
+    first.clock   = 604800.125
+    shifted.clock = first.clock
+    expect first.advance(Step)
+    expect shifted.advance(Step)
+    for z in Height - 2
+    {
+        let a = first.cells[z * Width]
+        let b = shifted.cells[(z + 2) * Width]
+        Swag.require((a - b).length() < 0.000002)
+    }
+}

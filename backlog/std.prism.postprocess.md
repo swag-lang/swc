@@ -24,9 +24,14 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   Sweep local strength 0, 0.125 and 0.25 with bloom off and on. Compare PBR Neutral, ACES and
   AgX at fixed input before enabling metering. Record clipped fraction, chroma shift, halo
   width, adaptation time and p95.
+- Next: Include a face in shade, headlights and backlit foliage. Compare the 16-output-pixel grid
+  and four-cell radius with a multiscale bilateral reference. Measure peak halo and width on both
+  sides of each edge, EV drift on a fixed patch and time to recover after a cut. Exercise both
+  localContrast and localStrength.
 - Done when: the noon atrium keeps detail in the sky, the sunlit floor and the arcades in one
   frame without manual compensation, and the local operator does not halo along the arches.
-- Related: std.prism.gi.001, std.prism.gi.002
+- Related: std.prism.gi.001, std.prism.gi.002, std.prism.postprocess.031, std.prism.postprocess.032,
+  std.prism.postprocess.040
 
 ### std.prism.postprocess.002 — Upscale frames temporally
 
@@ -82,10 +87,14 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   temporal quality there, and measure the cost of the still-texel depth test of the upscaler,
   which gathers the previous depth of every still texel and searches the neighborhood of those
   next to a nearer surface.
+- Next: Replay cpu.temporal.swg with matching compiler and backend at both revisions above and on
+  current master. Locate the first divergent input, motion, depth rejection or history weight before
+  accepting changed references. Preserve the thin-bar and sky translation controls.
 - Done when: Sponza rendered at 67 % of 1280x720 and upscaled stays within an agreed FLIP of the
   native frame, thin geometry does not shimmer under a moving camera, the moving occluder leaves
   no trail, the reviewed CPU references pass, and the lighting cost falls with render resolution.
-- Related: std.prism.gi.001, std.prism.026
+- Related: std.prism.gi.001, std.prism.026, std.prism.postprocess.022, std.prism.postprocess.025,
+  std.prism.postprocess.026, std.prism.postprocess.027
 
 ### std.prism.postprocess.003 — Render camera effects like a physical camera
 
@@ -121,10 +130,14 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   median output time goes from 4.21 to 5.15 ms in GLSL and from 5.25 to 5.45 ms in Swag.
 - Next: compare fine silhouettes and HDR highlights against a thin-lens reference, compare the
   shutter to integrated subframes at moving silhouettes, and measure both effects on hardware.
+- Next: Render shutter only, aperture only and both in renderer.drawview.swg order. Compare against
+  a joint time and aperture integral on a backlit moving fence. Measure silhouette leakage where the
+  second pass uses opaque depth after the first has spread color.
 - Done when: a moving camera and moving objects match an offline camera at matching focus,
   aperture and shutter settings, including at depth edges, and each optical effect can be
   toggled independently.
-- Related: std.prism.gi.001, std.prism.postprocess.001
+- Related: std.prism.gi.001, std.prism.postprocess.001, std.prism.postprocess.021,
+  std.prism.postprocess.037, std.prism.postprocess.038, std.prism.postprocess.039
 
 ### std.prism.postprocess.004 — Present to HDR displays through a wide-gamut color pipeline
 
@@ -139,9 +152,13 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   Capture linear input and encoded output and measure display luminance, white point and gamut
   clipping on a supported screen. Check monitor switching and SDR fallback against a stored SDR
   control.
+- Next: Define diffuse white, peak and UI luminance in nits. Verify transfer and primaries through
+  surface negotiation, metadata, overlay composition, capture, hot-plug and recovery. Exercise
+  10-bit SDR separately from PQ and test for double encoding.
 - Done when: a scene presented on an HDR display shows highlights above SDR white without
   shifting mid-tones, and the SDR output is unchanged.
-- Related: std.prism.postprocess.001, std.screen.005
+- Related: std.prism.postprocess.001, std.screen.005, std.prism.postprocess.040,
+  std.prism.postprocess.041, std.prism.postprocess.042, std.prism.postprocess.043
 
 ### std.prism.postprocess.005 — Pick a render scale for a weak GPU
 
@@ -182,10 +199,14 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Next: let the host give its own `targetMs`. A viewer such as Swag Scope may aim at 33 ms where a
   game aims at 16.6. Classify the device (integrated, shared memory, `deviceLocal` heap size) only
   to start a weak one at its `minScale`, so the first frames do not wait for the controller.
+- Next: Replay the same path at fixed output size with expensive output effects toggled
+  independently. Fit the scale response before choosing a device-specific starting scale. Include a
+  target that cannot be met at the minimum scale.
 - Done when: the Bistro exterior at High on the Arc renders below its window size by default and
   holds a stated frame budget, a discrete GPU keeps its native resolution, and a step of the scale
   leaves no visible burst of noise.
-- Related: std.prism.postprocess.002, std.prism.082
+- Related: std.prism.postprocess.002, std.prism.082, std.prism.postprocess.021,
+  std.prism.postprocess.030
 
 ### std.prism.postprocess.007 — Refresh fog extinction where a local volume changes
 
@@ -229,9 +250,13 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   test the inverse with metering enabled and bloom off.
   Adopt only the requested stages when ready and keep the
   previous output path available during preparation.
+- Next: In PostProcess.create inject delayed and failed pipelines one at a time for source,
+  histogram, resolve, local exposure and bloom. Time cold activation, warm activation and late
+  toggles per view. Check partial cleanup and first valid exposure after fallback.
 - Done when: an unused or pending stage cannot delay or
   abort presentation and each optional effect becomes
   available once the stages it uses are ready.
+- Related: std.prism.postprocess.021
 
 ### std.prism.postprocess.013 — Keep near-camera fog independent of the distant grid limit
 
@@ -330,7 +355,8 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Next: With High and UltraHigh compare 8, 9, 16 and 17 overlapping local lights, including a
   dominant spot moved from first to last in the input list. Match surface and shaft
   contributions to an exhaustive reference over a lake and through foliage. Record omitted
-  energy and flicker during admission changes.
+  energy and flicker during admission changes. Lights with positive incident energy still
+  receive the cell's budget in cluster order.
 - Done when: Compare direct and diffuse energy against reference rays for pure absorption and
   varying albedo and anisotropy. A zero-density layer preserves the receiver. Avoid adding the
   same bounce through probes and ambient fog. Measure extra samples and cost.
@@ -352,3 +378,325 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   fog-only modes.
 - Related: std.prism.atmosphere.005, std.prism.postprocess.009, std.prism.materials.019,
   std.prism.validation.024, std.prism.validation.027
+
+### std.prism.postprocess.021 — Measure the post-processing critical path per view
+
+- Tags: #optim #test #validate #gpu #rendering #3d
+- Next: Trace the passes from reconstruction through screen overlays in renderer.drawview.swg.
+  Record CPU recording, GPU timestamps, barriers, overlap, presentation and readback separately. Fix
+  Sponza output at 720p, 1080p, 1440p and 4K. Sweep 100, 77, 67 and 50 percent internal scale before
+  dynamic resolution.
+- Evidence: In the [Arc CSV](../bench/render-benchmark/reports/intel-arc-pixel-cost.csv) the seven
+  finishing pass medians sum to 1.54–1.78 ms native and 1.64–1.77 ms at 67 percent in the paired
+  scale cases. Sums omit overlap and frame correlation.
+- Done when: Publish five alternating warmed runs of at least 1,000 frames per variant on integrated
+  and discrete GPUs. Report p50, p95 and p99 for each pass and the actual frame span, cold first use
+  and one versus two views. Separate an effects-off control, each effect alone and the complete
+  stack.
+- Related: std.prism.026
+
+### std.prism.postprocess.022 — Compare temporal output against aligned sequence references
+
+- Tags: #test #validate #gpu #image #rendering #3d
+- Next: Replay a deterministic pan, rotation, stop, disocclusion, cut and scale change. Save
+  pre-resolve HDR, reconstructed color, jitter, velocity, depth, reactive mask, lock weights, EV and
+  encoded output. Match the shutter, exposure and sample positions of a supersampled reference.
+- Evidence: Fixed still images can hide lost contrast during a turn and trails after stopping.
+- Done when: Fix tolerances by scene before comparing native TAA, spatial and temporal
+  reconstruction. Report SDR FLIP and SSIM, motion-compensated residual on persistent surfaces,
+  trail lifetime on revealed pixels and slanted-edge contrast. Locate failures by frame and pass.
+- Related: std.prism.postprocess.021, std.prism.validation.035, std.prism.geometry.033
+
+### std.prism.postprocess.023 — Bound committed post-processing memory across views and resizes
+
+- Tags: #optim #memory #gpu #robustness #rendering #3d
+- Next: Trace graph resource lifetimes, aliasing, allocation peaks and retained history banks. Open
+  two 4K views, hide one, resize repeatedly through odd sizes and 8K, then release both. Run with
+  bloom, shutter and defocus separately and together under a constrained heap.
+- Evidence: At 3840×2160 one RGBA16F surface is 63.28 MiB. Logical DoF resources total 159.44 MiB
+  and shutter resources 63.53 MiB before lifetime reuse. These sizes do not establish peak
+  residency.
+- Done when: Document per-device and per-view budgets and fallback order. Show peak and retained
+  bytes including in-flight frames. Repeated cycles plateau, retired views release their resources
+  and allocation failure leaves a usable view.
+- Related: std.prism.postprocess.021, std.prism.postprocess.015
+
+### std.prism.postprocess.024 — Reduce the storage cost of temporal reconstruction histories
+
+- Tags: #optim #memory #gpu #validate #rendering #3d
+- Next: Track precision actually used by weight, lock lifetime, packed feature information and
+  reactivity in upscale.swg. Compare narrower or split formats with both full RGBA16F history pairs.
+  Measure read bandwidth and conversion cost on HDR impulses, foliage and moving alpha.
+- Evidence: upscaler.swg creates output-size color and weight histories. Two banks each require
+  253.125 MiB combined per 4K view and 1,012.5 MiB at 8K.
+- Done when: Publish savings and the measured crossover per device. Preserve lock expiry, rejection
+  and thin-line contrast within sequence tolerances. Verify history reset on format change, camera
+  cut, resize and missed view.
+- Related: std.prism.postprocess.022, std.prism.postprocess.023
+
+### std.prism.postprocess.025 — Preserve subpixel detail at extreme render ratios
+
+- Tags: #optim #investigate #gpu #image #rendering #3d
+- Next: Plot phase coverage of temporal.swg on wires, text, fences and a rotating leafy canopy at
+  1920×1080, 1280×720 and 960×540 into 4K. Compare the current centered Halton sequence, alternative
+  phase limits and a quality floor at equal GPU budgets.
+- Evidence: The requested cycle is eight times the pixel ratio rounded up. At 960×540 into 4K the
+  64-phase cap halves the nominal 128 phases to four internal samples per output pixel on average
+  per cycle.
+- Done when: Record coverage holes, frames to converge, shimmer, edge contrast and GPU time at rest
+  and during fast turns. Choose phase and minimum-size rules that also bound latency after a scale
+  step.
+- Related: std.prism.postprocess.022, std.prism.postprocess.030
+
+### std.prism.postprocess.026 — Reject stale translucent and emissive history without erasing fine detail
+
+- Tags: #investigate #validate #gpu #image #rendering #3d
+- Next: Compare the reactive mask in taa.swg and upscale.swg with separate composition confidence
+  and translucent motion on moving glass, particles, animated displays, water and specular flashes.
+  Move the opaque background independently. Inspect current and previous masks as each layer
+  disappears.
+- Evidence: Transparent draws can change color without providing an independent surface velocity.
+- Done when: Bound residual after disappearance and contrast loss while present for both paths. Test
+  skipped views, camera cuts and animated materials with a stationary mesh. Report the cost and
+  storage of additional inputs.
+- Related: std.prism.postprocess.022, std.prism.validation.035, std.prism.geometry.033
+
+### std.prism.postprocess.027 — Separate lighting trails from final reconstruction trails
+
+- Tags: #test #investigate #gpu #rendering #3d
+- Next: Replay a moving light and occluder across contact shadows, foliage, glossy water and two fog
+  volumes. Disable one history at a time for AO, diffuse, reflections, fog and final reconstruction.
+  Compare the first affected pixel before and after each resolve.
+- Evidence: The final resolve can accumulate a signal that has already been temporally filtered
+  upstream.
+- Done when: Attribute each residual to a pass and give its decay at 30, 60 and 120 Hz. Check fog
+  entering glass, reflected sky and silhouette edges against a fresh frame. Keep an all-history-off
+  control and record the cost of each ablation.
+- Related: std.prism.postprocess.014, std.prism.postprocess.020, std.prism.postprocess.022,
+  std.prism.gi.008, std.prism.validation.027
+
+### std.prism.postprocess.028 — Select a spatial reconstruction fallback at equal cost
+
+- Tags: #optim #validate #gpu #image #rendering #3d
+- Next: Compare the bounded sixteen-texel Lanczos-2 spatial path with bilinear and edge-adaptive
+  reconstruction on diagonal fences, UI rendered into the scene, HDR edges and alpha cutouts.
+  Include native TAA followed by spatial upscale and history-free first frames.
+- Done when: Publish time, ringing, edge spread, coverage and texture contrast for even and odd
+  targets. Choose a fallback per device capability and verify a clean transition when temporal
+  history becomes available.
+- Related: std.prism.postprocess.022, std.prism.postprocess.025
+
+### std.prism.postprocess.029 — Reduce sharpening traffic without sharpening away camera blur
+
+- Tags: #optim #validate #gpu #image #rendering #3d
+- Next: Measure the five-tap RCAS pass in sharpen.swg with sharpness zero and 0.25, including the
+  output-overlay copy. Compare fusion where bloom and metering inputs permit it. Test confidence-,
+  shutter- and focus-dependent strength after reconstruction.
+- Evidence: Five RGBA16F reads and one write imply 23.89 GB/s of logical accesses at 4K60 before
+  caching. Sharpening follows motion blur and defocus.
+- Done when: Report actual traffic and frame span on two GPU classes. Keep flat HDR fields and alpha
+  exact. Bound ringing, shadow noise and change in bokeh radius. Preserve overlay order and the
+  signal consumed by the histogram and bloom.
+- Related: std.prism.postprocess.021, std.prism.postprocess.022, std.prism.postprocess.037,
+  std.prism.postprocess.038
+
+### std.prism.postprocess.030 — Account for output-size work in dynamic resolution
+
+- Tags: #optim #test #gpu #rendering #3d
+- Next: Replay synthetic timings in dynamicresolution.swg and measured scale sweeps. Fit fixed plus
+  pixel-dependent cost and compare with the current square-root rule. Test delayed GPU results,
+  rapid motion, stalls, window resize and the 0.05 scale steps.
+- Evidence: For a modeled 24 ms frame including 12 ms fixed, the continuous square-root prediction
+  of 0.832 yields 20.3 ms instead of 16.6. The idealized fixed-cost model needs 0.619 before
+  snapping.
+- Done when: Compare missed deadlines, oscillations, recovery time and detail at 16.6 and 33.3 ms.
+  When fixed work alone exceeds target, expose the condition and evaluate a bounded optional-effect
+  fallback. Preserve manual scale and fixed reference behavior.
+- Related: std.prism.postprocess.021, std.prism.postprocess.025
+
+### std.prism.postprocess.031 — Reduce exposure jumps at histogram bin boundaries
+
+- Tags: #investigate #test #gpu #image #rendering #3d
+- Next: Render uniform linear gray 1.190 and 1.195 and a slow sweep across the boundary in
+  exposure.histogram.swg. Set manual scale 1, compensation zero, neutral grade, PBR Neutral, instant
+  adaptation, no local correction, grain or bloom. Read bins, EV and output before dither.
+- Evidence: The 63 positive bins cover 32 stops. A scalar model using bin centers predicts EV 3.000
+  and 3.508 and continuous sRGB codes 81.8 and 61.6. This is a synthetic case to verify on GPU.
+- Done when: Reproduce or explain the predicted inversion. Compare fractional bin weights,
+  within-bin log sums and 128/256 bins on flat fields, a wall covering 90 percent of the frame and
+  Sponza. Bound worst EV step and output inversion relative to a continuous log reference. Check
+  atomic contention and black-frame handling.
+- Related: std.prism.postprocess.001, std.prism.postprocess.021
+
+### std.prism.postprocess.032 — Keep adaptation predictable across cuts, views and manual exposure
+
+- Tags: #test #design #gpu #image #rendering #3d
+- Next: Step between daylight, a dark tunnel and black at 30, 60 and 120 Hz with dropped frames.
+  Alternate two views, pause one and toggle manual metering, exposure compensation and grading.
+  Compare wall-clock and fixed-frame paths in exposureConstants.
+- Evidence: At speed 2 the reference takes 1.151 and 1.498 seconds respectively. Several grade
+  fields are packed only when automatic exposure is enabled.
+- Done when: Verify independent EV states, percentile limits, black-frame hold and first-frame
+  initialization. Define reset versus adaptation on cuts and which grade controls survive manual
+  mode. Check time to 90 and 95 percent against the exponential reference, including speed zero.
+- Related: std.prism.postprocess.001, std.prism.postprocess.031, std.prism.088
+
+### std.prism.postprocess.033 — Avoid excess source filtering on odd-sized windows
+
+- Tags: #optim #validate #gpu #rendering #3d
+- Next: Time postsource.swg at 3840×2160, 3841×2160, 3840×2161 and 3841×2161. Compare the two
+  odd-size kernels with a shared-footprint reduction. Include tiny axes, clipped workgroups and live
+  resizing.
+- Evidence: The current full-size cases use 13, 18, 18 and 25 bilinear samples per reduced texel
+  respectively. Logical samples rise from 26.96 to 51.84 million across these sizes.
+- Done when: Publish GPU time, instructions and texture activity for all four parities. Match border
+  impulses, constant HDR energy, histogram weights and subpixel highlight motion against a CPU
+  filter before adopting the faster path.
+- Related: std.prism.postprocess.021, std.prism.shaders.002
+
+### std.prism.postprocess.034 — Reduce the cost of metering when bloom is disabled
+
+- Tags: #optim #gpu #image #rendering #3d
+- Next: Measure source, histogram, local grid and final lookup together with bloom disabled. Compare
+  direct metering from resolved color and a lighter shared reduction against halveScene. Include
+  local correction off, 0.125 and 0.25, tiny bright lights and moving cutouts.
+- Evidence: PostProcess.declare builds the half-size post source even for global exposure alone. A
+  timing for the local grid excludes its output shader reads.
+- Done when: Report total GPU cost and peak bytes with and without bloom. Verify the percentile
+  distribution, EV trajectory and halo tolerances against the existing filter. Keep a single source
+  when both consumers benefit.
+- Related: std.prism.postprocess.001, std.prism.postprocess.021, std.prism.postprocess.031,
+  std.prism.postprocess.033
+
+### std.prism.postprocess.035 — Fit bloom dispatches and storage to device limits
+
+- Tags: #optim #robustness #memory #gpu #rendering #3d
+- Next: Check the six-level chain against maxStorageBufferRange, descriptor limits and allocation
+  budget before creation. Exercise a 128 MiB limit, odd 8K targets and level counts down to one.
+  Compare split ranges, texture mips and grouped downsampling once raw levels repeat.
+- Evidence: At 7680×4320 six levels need about 168.71 MiB in the vec4 buffer. Five down and five up
+  dispatches introduce nine internal barriers before the output transition.
+- Done when: No oversized binding or invalid dispatch reaches the driver. Document fallback and peak
+  memory. Measure barrier and dispatch cost, and check summed HDR precision and level energy under
+  each representation.
+- Related: std.prism.postprocess.023, std.prism.postprocess.033, std.prism.shaders.002
+
+### std.prism.postprocess.036 — Keep bloom spread stable across resolution and motion
+
+- Tags: #validate #design #gpu #image #rendering #3d
+- Next: Move isolated HDR impulses across pixel boundaries, corners and the image center. Repeat
+  with signs and a small sun at fixed field of view from 1080p through 4K. Compare the normalized
+  pyramid with a reference point spread convolution in linear light.
+- Evidence: Equal level weights preserve uniform brightness but do not by themselves guarantee a
+  fixed angular spread.
+- Done when: Plot radial energy, angular radius, peak flicker and dark-field lift by level count and
+  intensity. Define a resolution policy that preserves a constant field and bounds variation on
+  moving emitters. Price a cinematic convolution separately.
+- Related: std.prism.postprocess.022, std.prism.postprocess.035
+
+### std.prism.postprocess.037 — Preserve shutter travel and opposing motion at high resolution
+
+- Tags: #feature #validate #gpu #image #rendering #3d
+- Next: Render two opposing bars, a wheel, particles and a transparent pane with independent
+  background motion. Integrate reference subframes at 0, 90, 180 and 360 degrees. Compare the
+  16-pixel tile winner and 3–24 samples with multiple directions and adaptive support.
+- Evidence: At 180 degrees and horizontal travel of five percent of frame width, ideal half-spans
+  are 24, 48 and 96 pixels. motionblur.swg clamps to 20. Translucent pixels share the velocity
+  behind them.
+- Done when: Measure path length, double edges, depth leakage and p95 at 1080p, 4K and 8K. State a
+  quality budget for clipping travel. Check no-history, cut, sky rotation and invalid projection
+  fallbacks.
+- Related: std.prism.postprocess.003, std.prism.postprocess.022, std.prism.postprocess.026
+
+### std.prism.postprocess.038 — Scale the circle of confusion with output height
+
+- Tags: #feature #validate #gpu #image #rendering #3d
+- Next: Fix the vertical projection to a 50 mm lens on a 24 mm high sensor at f/1.8 focused at two
+  meters. Read signed radii for near, focus and infinity in depthoffield.swg before and after
+  clamping. Compare proportional limits and multiscale gathering.
+- Evidence: The analytic radius at infinity is 16.03, 21.37, 32.05 and 64.10 output pixels
+  respectively. The shader clamps at 12 half-resolution pixels.
+- Done when: Measure radial energy and radius error against integrated lens samples at 1080p, 1440p,
+  4K and 8K. Bound the time and memory of large apertures. Verify orthographic, invalid focus,
+  disabled and unsupported-depth fallbacks.
+- Related: std.prism.postprocess.003, std.prism.postprocess.023
+
+### std.prism.postprocess.039 — Keep foreground coverage and highlights through focus transitions
+
+- Tags: #validate #test #gpu #image #rendering #3d
+- Next: Track a focus pull across hair, a fence over a bright sign, glass and small HDR emitters.
+  Inspect near and far gathers, the coarse aperture guide and the final composite where radii cross
+  8 to 10 half-resolution pixels. Compare opaque depth, MSAA and reduced internal size.
+- Evidence: A three-plane center-row metric can miss thin occluders and off-axis highlights.
+- Done when: Bound energy loss, silhouette bleed, temporal popping and foreground coverage error
+  across the entire frame against an aperture integral. Record errors on newly revealed background
+  separately from the in-focus plane.
+- Related: std.prism.postprocess.003, std.prism.postprocess.022, std.prism.postprocess.038
+
+### std.prism.postprocess.040 — Validate tone curves and grading against explicit reference transforms
+
+- Tags: #test #conformance #image #gpu #rendering #3d
+- Next: Freeze exposure and compare tonemap.swg against Khronos PBR Neutral, a pinned AgX
+  configuration with default and Punchy looks and the documented Stephen Hill ACES fit. Measure the
+  fit separately against a named ACES output transform. Include neutral ramps, skin, saturated
+  primaries and high-intensity sweeps.
+- Evidence: The fitted ACES and polynomial AgX paths need separate tolerances from full reference
+  color pipelines.
+- Done when: Publish reference versions, white point, exposure and display transfer. Bound hue
+  shift, gray tracking, clipping and near-black error per mode. Verify finite output and neutral
+  grade behavior with manual and automatic exposure and with the film override.
+- Related: std.prism.postprocess.001, std.prism.postprocess.004, std.prism.postprocess.032
+
+### std.prism.postprocess.041 — Define LUT domains for SDR looks and HDR grading
+
+- Tags: #design #validate #gpu #image #rendering #3d
+- Next: Exercise identity, channel permutation and saturated .cube tables at 17, 33 and 65 samples
+  per axis. Compare texel-centered trilinear and tetrahedral interpolation at the boundaries and in
+  dark ramps. Specify a separate scene-log shaper and placement for HDR grading.
+- Evidence: colorlut.swg accepts unit-domain 3D tables of size 2–65. presentScene samples after sRGB
+  encoding and before grain.
+- Done when: Zero strength and identity preserve controls within declared precision. Measure
+  interpolation error, memory and time. Reject unsupported domains explicitly and preserve existing
+  display-referred SDR looks through view changes and reload.
+- Related: std.prism.postprocess.004, std.prism.postprocess.040
+
+### std.prism.postprocess.042 — Define coverage and overlay composition through presentation
+
+- Tags: #design #test #image #gpu #rendering #3d
+- Next: Compare display-space and linear-light composition for white hair over black, translucent
+  colored edges and exported cutouts reimported over two backgrounds. Trace premultiplication and
+  transfer through tone mapping, bloom, LUT and readback. Toggle identical markers in output and
+  screen overlays.
+- Evidence: presentScene blends the encoded background and foreground. Fifty percent white on opaque
+  black gives about 128 in 8-bit display space versus 188 after linear composition and sRGB
+  encoding.
+- Done when: Document the contract for display, screenshots and transparent export. Assert expected
+  alpha and edge values at zero, partial and full coverage. Check that overlays intended as UI do
+  not contaminate metering, bloom or HDR scene luminance.
+- Related: std.prism.postprocess.004, std.prism.postprocess.032, std.prism.postprocess.041
+
+### std.prism.postprocess.043 — Control quantization noise and grain on display gradients
+
+- Tags: #test #validate #gpu #image #rendering #3d
+- Next: Capture static and animated ramps through RGBA8, sRGB, RGB10A2 and float targets with dither
+  and grain isolated. Include uncovered background, near-black gradients, repeated frame phases and
+  intermediate alpha. Compare fixed triangular noise with blue-noise alternatives.
+- Evidence: The output shader uses fixed dither and a separate animated grain phase. Its
+  zero-coverage return skips both.
+- Done when: Report mean bias, code histogram, spectral peaks, banding and frame differences before
+  and after video encoding. Verify reproducibility with a fixed phase, correct quantization step per
+  target and no unintended double transfer.
+- Related: std.prism.postprocess.004, std.prism.postprocess.040, std.prism.postprocess.042
+
+### std.prism.postprocess.044 — Keep lens falloff and dispersion aligned with the optical center
+
+- Tags: #test #validate #image #gpu #rendering #3d
+- Next: Render a flat field, RGB grid and cutouts through a shifted lens and ultrawide output.
+  Measure equal-radius points about the principal point, corner loss in stops and opposing red and
+  blue displacements. Compare bloom on the background and foreground with partial coverage.
+- Evidence: presentScene derives optical radius and displacement from the output rectangle. The
+  vignette follows a cosine-fourth profile and dispersion takes two extra bilinear samples.
+- Done when: Specify the center for shifted, cropped and ordinary projections. Verify zero controls
+  preserve the reference, radial symmetry follows the chosen center and shifted taps introduce no
+  dark fringe. Measure the incremental output cost on integrated and discrete GPUs.
+- Related: std.prism.postprocess.003, std.prism.postprocess.042, std.prism.025

@@ -31,6 +31,14 @@ struct TerrainStreamingStats
         morphingGroups: u32  // Sibling groups currently preparing or morphing.
         morphedSplits:  u64  // Completed geometric refinements since creation or the last clear.
         morphedMerges:  u64  // Completed geometric coarsenings since creation or the last clear.
+        refinedBytes:   u64  // Allocated refinement buffers, including patches waiting for GPU retirement.
+        refinedTriangles: u64 // Triangles in the currently published refinement patches.
+
+        // Patch index buffers generated since creation or the last clear.
+        refinementTopologyBuilds: u64
+
+        // Index bytes written by patch compute submissions since creation or the last clear.
+        refinementTopologyBytes: u64
     }
 }
 
@@ -56,7 +64,7 @@ private impl TerrainTree
     mtd const meshAt(index: u64)->u32 => .meshes.isEmpty() ? .firstMesh + cast(u32, index) : .meshes[index]
 }
 
-private struct TerrainLodView
+internal struct TerrainLodView
 {
     eye:          Vector3
     pixelScale:   f64
@@ -151,6 +159,8 @@ impl TerrainStreaming
            tessellation.radius <= 0 or
            not Math.isFinite(tessellation.relief) or
            tessellation.relief < 0 or
+           not Math.isFinite(tessellation.reliefPixelThreshold) or
+           tessellation.reliefPixelThreshold < 0 or
            not Math.isFinite(tessellation.seconds) or
            tessellation.seconds <= 0 or
            tessellation.subdivisions < 1 or
@@ -171,7 +181,7 @@ impl TerrainStreaming
         var refinement: TerrainRefinement
         if policy.tessellation.maxPatches
         {
-            refinement = try TerrainRefinement.create(renderer.device, policy.tessellation.materialHeight)
+            refinement = try TerrainRefinement.create(renderer.device, policy.tessellation)
         }
 
         var morph: TerrainMorph
@@ -230,8 +240,9 @@ impl TerrainStreaming
     //
     // Query after [[Prism.TerrainStreaming.updateView]]. Level zero is the surface used by
     // [[Prism.TerrainRegion.scatterSurface]]. A distant proxy can accept a coarser level.
-    // `maxError` bounds the difference in meters from the cooked finest surface. Older
-    // indexes without errors report their coarser levels only with the default bound.
+    // `maxError` bounds the difference in meters from the cooked finest surface, including
+    // the maximum relief of any patch currently drawn there. Older indexes without errors
+    // report their coarser levels only with the default bound.
     // Pending requests and hidden fallbacks do not count as coverage.
     mtd const hasCoverage(cell: WorldCell, maxLevel: u8 = 0, maxError: f32 = Swag.F32.Max)->bool
     {
@@ -248,10 +259,12 @@ impl TerrainStreaming
         var index: u64
         while true
         {
-            if let entry = .cells.cells.tryFind(tree.first + index)
+            let tile = tree.first + index
+            if level <= maxLevel and .cells.isVisible(tile)
             {
                 let error = not level ? 0 : (index < tree.errors.count ? tree.errors[index].meters : Swag.F32.Max)
-                if level <= maxLevel and error <= maxError and entry.value.visible
+                if maxError == Swag.F32.Max or
+                   cast(f64, error) + .refinement.reliefAt(tile, .options.tessellation.relief) <= maxError
                 {
                     return true
                 }
@@ -506,7 +519,7 @@ impl TerrainStreaming
         if .options.tessellation.maxPatches
         {
             try .refinement.update(ref .cells, .options.tessellation, elapsedSeconds)
-            .stats.refinedPatches = .refinement.detailedCount()
+            .refinement.sample(ref .stats)
         }
 
         try .morph.update(ref .cells, .options.geomorphSeconds, elapsedSeconds)
@@ -704,7 +717,7 @@ impl TerrainStreaming
                 if current and current.value == .Coarse
                 {
                     .refinement.consider(ref .cells, id, tree.meshAt(index), origin, .gridOrigin,
-                                         view!.eye, .cellSize, cast(f64, .cellSize) * (1_u32 << level), tessellation.radius)
+                                         unwrap view, .cellSize, cast(f64, .cellSize) * (1_u32 << level), tessellation)
                 }
             }
         }

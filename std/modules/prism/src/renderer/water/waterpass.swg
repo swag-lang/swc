@@ -23,19 +23,21 @@ impl WaterPipelines
 {
     const Cells         = 32_u32
     const ShallowCells  = 64_u32
-    const PlaceSwag     = #run swagShader("placeWater", "water.swg", #include("shaders/water.swg"))
-    const PaintSwag     = #run swagShader("paintWater", "water.swg", #include("shaders/water.swg"))
-    const MaskPlace     = #run swagShader("placeWaterlineMask", "water.swg", #include("shaders/water.swg"))
-    const MaskPaint     = #run swagShader("paintWaterlineMask", "water.swg", #include("shaders/water.swg"))
-    const MediumCover   = #run swagShader("coverWaterMedium", "water.swg", #include("shaders/water.swg"))
-    const MediumPaint   = #run swagShader("paintWaterMedium", "water.swg", #include("shaders/water.swg"))
+    const BlendFile     = #run swagFile("shallowblend.swg", #include("shaders/shallowblend.swg"))
+    const SurfaceFile   = #run swagFile("water.swg", #include("shaders/water.swg"))
+    const PlaceSwag     = #run kept(swagStage("placeWater", [SwagCommon, BlendFile, SurfaceFile]))
+    const PaintSwag     = #run kept(swagStage("paintWater", [SwagCommon, BlendFile, SurfaceFile]))
+    const MaskPlace     = #run kept(swagStage("placeWaterlineMask", [SwagCommon, BlendFile, SurfaceFile]))
+    const MaskPaint     = #run kept(swagStage("paintWaterlineMask", [SwagCommon, BlendFile, SurfaceFile]))
+    const MediumCover   = #run kept(swagStage("coverWaterMedium", [SwagCommon, BlendFile, SurfaceFile]))
+    const MediumPaint   = #run kept(swagStage("paintWaterMedium", [SwagCommon, BlendFile, SurfaceFile]))
     const CaptureFiles  = #run swagFile("watercapture.swg", #include("shaders/watercapture.swg"))
-    const CaptureSwag   = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, CaptureFiles], [0, 0]))
-    const CaptureMsSwag = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, CaptureFiles], [1, 0]))
-    const CombineSwag   = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, CaptureFiles], [0, 1]))
-    const CombineMsSwag = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, CaptureFiles], [1, 1]))
-    const CausticSwag   = #run kept(swagStage("projectWaterCaustics", [SwagCommon, SwagLightShadows, CaptureFiles], [0]))
-    const CausticMsSwag = #run kept(swagStage("projectWaterCaustics", [SwagCommon, SwagLightShadows, CaptureFiles], [1]))
+    const CaptureSwag   = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, BlendFile, CaptureFiles], [0, 0]))
+    const CaptureMsSwag = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, BlendFile, CaptureFiles], [1, 0]))
+    const CombineSwag   = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, BlendFile, CaptureFiles], [0, 1]))
+    const CombineMsSwag = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, BlendFile, CaptureFiles], [1, 1]))
+    const CausticSwag   = #run kept(swagStage("projectWaterCaustics", [SwagCommon, SwagLightShadows, BlendFile, CaptureFiles], [0]))
+    const CausticMsSwag = #run kept(swagStage("projectWaterCaustics", [SwagCommon, SwagLightShadows, BlendFile, CaptureFiles], [1]))
 
     mtd prepareSurface(device: IDevice, samples: u32)->PipelineHandle fail
     {
@@ -318,6 +320,10 @@ struct WaterPass
     clipsSurface:  bool
 }
 
+private func waterTexturePhase(cycles: f64)->f32 => cast(f32, Math.wrap(cycles, 0_f64, 1_f64))
+
+private func waterDot(a, b: Vector2)->f64 => cast(f64, a.x) * b.x + cast(f64, a.y) * b.y
+
 impl WaterPass
 {
     func of(surface: *const WaterSurface, d: *const ViewDraw, environment: Shading.EnvironmentConstants, sun: RenderLight, waterline: {medium, clips: bool}, margin: f32)->WaterPass
@@ -367,7 +373,7 @@ impl WaterPass
         constants.viewProjection        = d.frame.viewProjection
         constants.inverseViewProjection = d.frame.inverseViewProjection
         constants.environmentRotation   = environment.rotation
-        constants.eye                   = [d.eye.x, d.eye.y, d.eye.z, cast(f32, d.request.waterTime)]
+        constants.eye                   = [d.eye.x, d.eye.y, d.eye.z, waterTexturePhase(d.request.waterTime * 0.62)]
         constants.origin                = [center.x, surface.elevation, center.y, baseCell]
         constants.shallowDomain         = vectorOf(surface.simulation.domain)
         constants.shallowTexel          = [surface.simulation.cells.x, surface.simulation.cells.y, surface.simulation.elevationDatum, 0]
@@ -421,13 +427,23 @@ impl WaterPass
             constants.waves[i] = [wave.x, wave.y, height * weights[i], wrapped(phase)]
         }
 
+        waterTextureMotion(constants, center, surface.current, wind, d.request.waterTime)
         let wavelength = surface.wavelength
         if surface.geometry == .Ocean and surface.waveHeight > 0
         {
             constants.cascadeLengths = [8 * wavelength, 2 * wavelength, 0.5 * wavelength, 0]
+            let seconds = cast(f32, d.request.waterTime)
+            let remainder = cast(f32, d.request.waterTime - seconds)
             result.spectrum = {patch: [constants.cascadeLengths.xyz, 0.75],
-                               wind: [wind.x, wind.y, constants.eye.w, height],
-                               current: [surface.current.x, surface.current.y, wavelength, 0]}
+                               wind: [wind.x, wind.y, seconds, height],
+                               current: [surface.current.x, surface.current.y, wavelength, remainder]}
+            let lengths = [constants.cascadeLengths.x, constants.cascadeLengths.y, constants.cascadeLengths.z]
+            for size, band in lengths
+            {
+                let x = cast(f64, center.x) / size
+                let z = cast(f64, center.y) / size
+                constants.cascadeOrigins[band] = [waterTexturePhase(x), waterTexturePhase(z), 0, 0]
+            }
         }
 
         let crest = surface.breaker
@@ -447,15 +463,43 @@ impl WaterPass
         return result
     }
 
-    mtd const causticBody()->Shading.WaterCausticBody
+    private func waterTextureMotion(constants: *Shading.WaterConstants, center, current, wind: Vector2, seconds: f64)
+    {
+        let across = Vector2{0.61, 0.79}
+        let along  = Vector2{-0.79, 0.61}
+        let rippleX = (center.x - (cast(f64, current.x) + 0.31 * wind.x) * seconds) / 3.2
+        let rippleZ = (center.y - (cast(f64, current.y) + 0.31 * wind.y) * seconds) / 3.2
+        let secondX = waterDot(center, across) / 5.3 + (0.035 * wind.y - waterDot(current, across) / 5.3) * seconds
+        let secondZ = waterDot(center, along) / 5.3 + (0.035 * wind.x - waterDot(current, along) / 5.3) * seconds
+        constants.ripplePhases = [waterTexturePhase(rippleX), waterTexturePhase(rippleZ),
+                                  waterTexturePhase(secondX), waterTexturePhase(secondZ)]
+
+        let speed = current.length()
+        let direction = current.normalizedOrZero()
+        let lateral = Vector2{-direction.y, direction.x}
+        let streakX = waterDot(center, lateral) * 0.42
+        let streakZ = (waterDot(center, direction) - cast(f64, speed) * seconds) * 0.11
+        constants.streamPhases = [waterTexturePhase(cast(f64, center.x) * 0.76), waterTexturePhase(cast(f64, center.y) * 0.76),
+                                  waterTexturePhase(streakX), waterTexturePhase(streakZ)]
+    }
+
+    mtd const causticBody(seconds: f64)->Shading.WaterCausticBody
     {
         let clearExtinction = Core.Math.Vector3{.constants.absorption.x + .constants.scattering.x,
                                                 .constants.absorption.y + .constants.scattering.y,
                                                 .constants.absorption.z + .constants.scattering.z}
         let attenuation = Math.max(Swag.vecDot(vectorOf(clearExtinction), Shading.Luminance), 0.10)
-        return {origin: .constants.origin, bounds: [.constants.bounds.xy, attenuation, .simulation.elevationDatum], shore: .constants.shore,
-                flow: [.constants.flow.xy, .constants.suspended.w, .constants.flow.w],
-                wind: .constants.wind, shallowDomain: .constants.shallowDomain,
+        let origin = .constants.origin
+        let wind   = .constants.wind
+        let flow   = .constants.flow
+        let broadX = (origin.x - (cast(f64, flow.x) + 0.31 * wind.x) * seconds) / 3.2
+        let broadZ = (origin.z - (cast(f64, flow.y) + 0.31 * wind.y) * seconds) / 3.2
+        let fineX  = (origin.x - (cast(f64, flow.x) + 0.13 * wind.x) * seconds) / 1.47
+        let fineZ  = (origin.z - (cast(f64, flow.y) + 0.13 * wind.y) * seconds) / 1.47
+        return {origin: origin, bounds: [.constants.bounds.xy, attenuation, .simulation.elevationDatum], shore: .constants.shore,
+                flow: [waterTexturePhase(fineX), waterTexturePhase(fineZ), .constants.suspended.w, flow.w],
+                capillary: [waterTexturePhase(broadX), waterTexturePhase(broadZ), 0, wind.w],
+                shallowDomain: .constants.shallowDomain,
                 maps: [.simulation.descriptor.index, .simulation.velocityDescriptor.index, 0, 0]}
     }
 
@@ -613,28 +657,29 @@ internal impl Renderer
         let environment = .baker.record(unwrap .frameEnvironment)
         var sun         = .frameSun()
         var lightSlot   = Swag.U32.Max
-        if sun.live and .lighting and .lightGrid.lightCount()
+        if .lighting and not d.neutral
         {
-            let lights = d.world.lights.records.toSlice()
-            let slot   = solarLightSlot(lights, sun)
-            let index  = slot < lights.count ? .lightGrid.lightIndex(cast(u32, slot)) : cast(u32, .lightGrid.gpuLights.count) - 1
-            for light, position in .lightGrid.directional where light == index
+            if sun.live and .lightGrid.lightCount()
             {
-                lightSlot = cast(u32, position)
-                break
+                let lights = d.world.lights.records.toSlice()
+                let slot   = solarLightSlot(lights, sun)
+                let index  = slot < lights.count ? .lightGrid.lightIndex(cast(u32, slot)) : cast(u32, .lightGrid.gpuLights.count) - 1
+                for light, position in .lightGrid.directional where light == index
+                {
+                    lightSlot = cast(u32, position)
+                    break
+                }
             }
-        }
 
-        if not sun.live and .lighting and .lightGrid.lightCount()
-        {
-            let slot = .lightGrid.brightestDirectional()
-            if slot != Swag.U32.Max
+            if lightSlot == Swag.U32.Max
             {
-                lightSlot = slot
-                let light = ref .lightGrid.gpuLights[.lightGrid.directional[slot]]
-                sun.live      = true
-                sun.direction = vector3Of(light.direction)
-                sun.radiance  = vector3Of(light.intensity)
+                sun       = {}
+                lightSlot = .lightGrid.brightestDirectional()
+                if lightSlot != Swag.U32.Max
+                {
+                    let light = ref .lightGrid.gpuLights[.lightGrid.directional[lightSlot]]
+                    sun = {live: true, kind: .Directional, direction: vector3Of(light.direction), radiance: vector3Of(light.intensity)}
+                }
             }
         }
 
@@ -850,7 +895,7 @@ internal impl Renderer
         var bodies: Array!{Shading.WaterCausticBody}
         for ref pass in water where pass.constants.wind.w > 0 or pass.simulation.texture.isValid()
         {
-            bodies.add(pass.causticBody())
+            bodies.add(pass.causticBody(d.request.waterTime))
         }
 
         if bodies.isEmpty()
@@ -869,7 +914,7 @@ internal impl Renderer
         {
             .inverseProjection = water[0].constants.inverseViewProjection
             .sun               = [-sun.direction.x, -sun.direction.y, -sun.direction.z, strength]
-            .screen            = [1 / cast(f32, d.width), 1 / cast(f32, d.height), cast(f32, d.request.waterTime), 0]
+            .screen            = [1 / cast(f32, d.width), 1 / cast(f32, d.height), 0, 0]
             .count             = cast(u32, bodies.count)
             .sampler           = me.clampEntry.index
             .repeatSampler     = me.defaultEntry.index

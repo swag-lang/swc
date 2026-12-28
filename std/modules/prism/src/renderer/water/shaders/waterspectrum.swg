@@ -10,10 +10,45 @@ struct WaterSpectrumPush
 }
 
 groupshared var waterButterfly: [64] F32x4
-private const SpectrumTau = 6.28318530718_f32
+private const SpectrumTau     = 6.28318530718_f32
+private const SpectrumTauTail = -1.748455600074497e-7_f32 // 2π minus the rounded f32 constant.
 
 private func spectrumProduct(a, b: F32x2)->F32x2 => [a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x]
 private func spectrumRotation(angle: f32)->F32x2 => [Swag.cos(angle), Swag.sin(angle)]
+
+// Split into 12-bit significands. Their four partial products fit in f32.
+#[Swag.StrictFloat]
+private func spectrumProductError(a, b, product: f32)->f32
+{
+    const HighBits = 0xFFFFF000_u32
+    let aHigh = cast #bit (f32, cast #bit (u32, a) & HighBits)
+    let bHigh = cast #bit (f32, cast #bit (u32, b) & HighBits)
+    let aLow  = a - aHigh
+    let bLow  = b - bHigh
+    let first  = Swag.mulAdd(-aHigh, bHigh, product)
+    let second = Swag.mulAdd(-aLow, bHigh, first)
+    let third  = Swag.mulAdd(-aHigh, bLow, second)
+    return Swag.mulAdd(aLow, bLow, -third)
+}
+
+// Reduce each frequency separately, recovering rounding from both products.
+#[Swag.StrictFloat]
+private func waterSpectrumPhase(frequency, seconds: f32)->f32
+{
+    let product = Swag.mulAdd(frequency, seconds, 0)
+    let error   = spectrumProductError(frequency, seconds, product)
+    let turns   = Swag.round(product / SpectrumTau)
+    let periods = Swag.mulAdd(turns, SpectrumTau, 0)
+    let periodError = spectrumProductError(turns, SpectrumTau, periods)
+    return (product - periods) + (error - periodError - turns * SpectrumTauTail)
+}
+
+// Separate rotations preserve the small frame-time correction on the device.
+func waterSpectrumRotation(frequency, seconds, remainder: f32)->F32x2
+{
+    return spectrumProduct(spectrumRotation(waterSpectrumPhase(frequency, seconds)),
+                           spectrumRotation(frequency * remainder))
+}
 
 private func spectrumRandom(cell: U32x2, cascade: u32)->F32x2
 {
@@ -52,9 +87,9 @@ private func oceanFrequency(cell: U32x2, cascade: u32, push: *const WaterSpectru
     let energy        = push.wind.w * 0.35 * step / peak * Swag.exp(-0.65 / (q2 * q2)) * Swag.sqrt(band) / q2
     let h0            = spectrumRandom(cell, cascade) * (energy * (0.18 + 0.82 * forwardWeight * forwardWeight))
     let other         = spectrumRandom((cast(U32x2, [64, 64]) - cell) & 63, cascade) * (energy * (0.18 + 0.82 * reverseWeight * reverseWeight))
-    let rotation      = spectrumRotation(-Swag.sqrt(9.80665 * lengthK) * push.wind.z)
+    let rotation      = waterSpectrumRotation(-Swag.sqrt(9.80665 * lengthK), push.wind.z, push.current.w)
     let h             = spectrumProduct(h0, rotation) + spectrumProduct(other, rotation) * cast(F32x2, [1, -1])
-    let advected      = spectrumProduct(h, spectrumRotation(-Swag.vecDot(k, push.current.xy) * push.wind.z))
+    let advected      = spectrumProduct(h, waterSpectrumRotation(-Swag.vecDot(k, push.current.xy), push.wind.z, push.current.w))
 
     let chop         = push.patch.w
     let zCompression = cast(F32x2, [-lengthK, direction.y]) * chop

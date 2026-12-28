@@ -184,10 +184,10 @@ private const Source = """
         struct Pair { first, second, third: u64 }
         #[Swag.NoInline] func read(pair: Pair, other: *Pair)->u64 { other.first = 5; return pair.first }
 
-        struct V { value: s32; buffer: maybe *s32 }
+        struct V { value: s32, buffer: maybe *s32 }
         impl V { mtd opPostCopy() { .buffer = ref .value }; mtd opDrop() { drops += 1 }; mtd opPostMove() { .buffer = ref .value } }
-        struct S { a, b: s32; value: V }
-        struct R { source: V; stage: V; settings: S }
+        struct S { a, b: s32, value: V }
+        struct R { source: V, stage: V, settings: S }
         func mk()->V { var r: V = {42}; r.buffer = ref r.value; return r }
         func ms()->S => {a: 1, b: 2, value: mk()}
         func mr()->R => {source: mk(), stage: mk(), settings: ms()}

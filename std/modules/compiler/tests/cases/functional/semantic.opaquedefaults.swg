@@ -9,7 +9,7 @@ private const Provider =
         private func answer()->s32 => 42
 
         #[Swag.Opaque]
-        public struct Place { private { count: s32 = 3; address: [*] const u8 = Text.buffer } }
+        public struct Place { private { count: s32 = 3, address: [*] const u8 = Text.buffer } }
         impl Place
         {
         public mtd const isDefault()->bool => .address == Text.buffer
@@ -23,14 +23,14 @@ private const Provider =
         public struct Caller { private call: func()->s32 = ref answer }
 
         #[Swag.Opaque]
-        public union Either { private { ignored: u64; text: string = "one" } }
+        public union Either { private { ignored: u64, text: string = "one" } }
 
         #[Swag.Opaque]
-        public struct Plain { private { text: string = "ready"; names: [2] string = ["a", "b"]; next: maybe *Plain; last = 7 } }
+        public struct Plain { private { text: string = "ready", names: [2] string = ["a", "b"], next: maybe *Plain, last = 7 } }
         impl Plain { public mtd const isDefault()->bool => .text == "ready" and .names[1] == "b" and .next == null and .last == 7 }
 
         #[Swag.Opaque]
-        public struct Generic!{T} { private { item: T; address: [*] const u8 = "x".buffer } }
+        public struct Generic!{T} { private { item: T, address: [*] const u8 = "x".buffer } }
 
         public struct Open { public address: [*] const u8 = "x".buffer }
 
@@ -79,7 +79,7 @@ private func messagesOf(source: string)->String
         var g_Outer: Lib.Outer
         var g_Caller: Lib.Caller
         var g_Either: Lib.Either
-        struct Mine { first: s32; place: Lib.Place }
+        struct Mine { first: s32, place: Lib.Place }
         var g_Mine: Mine
         #main
         {

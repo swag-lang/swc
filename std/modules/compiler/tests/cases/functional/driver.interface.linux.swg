@@ -105,7 +105,9 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
     {
         for kind in ["shared-library", "static-library"]
         {
-            discard exportProvider(ref work, kind, configuration)
+            let place = exportProvider(ref work, kind, configuration)
+            let api   = work.text(Path.combine(place, "src/provider.swg"))
+            Swag.require(Utf8.contains(cast([..] const u8, api), "func bump(by = 1_s32)->s32 where ends Place where never allocates\n"), api.toString())
             let options = Format.toString("--module consumer -bc % -od out --import-api-dir api -s", configuration)
             work.require(Format.toString("run %", options), Expected)
             let tested = work.run(Format.toString("test %", options))
@@ -159,8 +161,8 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
     work.add("source/provider/src/a.swg", "#global public\nfunc first()->s32 => cast(s32, Base.Half * 4)\n")
     work.add("source/provider/src/b.swg", "#global public\nfunc second()->s32\n{\n    let made = 3_s32\n    return made\n}\n")
     let place = exportProvider(ref work, "shared-library", "release")
-    Swag.require(work.text(Format.toString("%/src/a.swg", place)) == "#global public\n#[Swag.Foreign(\"provider\", \"Provider.first\")] func first()->s32;\n")
-    Swag.require(work.text(Format.toString("%/src/b.swg", place)) == "#global public\n#[Swag.Foreign(\"provider\", \"Provider.second\")] func second()->s32;\n")
+    Swag.require(work.text(Format.toString("%/src/a.swg", place)) == "#global public\n#[Swag.Foreign(\"provider\", \"Provider.first\")] func first()->s32\n")
+    Swag.require(work.text(Format.toString("%/src/b.swg", place)) == "#global public\n#[Swag.Foreign(\"provider\", \"Provider.second\")] func second()->s32\n")
 
     work.add("consumer/module.swg", "#import(\"provider\")\n")
     work.add("consumer/src/consumer.swg", "#main { Swag.print(Provider.first(), Provider.second(), \"\\n\") }\n")
@@ -178,7 +180,7 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
         Swag.require(not Utf8.contains(cast([..] const u8, text), gone), gone)
     }
 
-    for kept in ["#[Swag.Foreign(\"provider\", \"Provider.bump\")] func bump(by = 1_s32)->s32 where ends Place where never allocates;", "Count += hidden", "private var hidden"]
+    for kept in ["#[Swag.Foreign(\"provider\", \"Provider.bump\")] func bump(by = 1_s32)->s32 where ends Place where never allocates\n", "Count += hidden", "private var hidden"]
     {
         Swag.require(Utf8.contains(cast([..] const u8, text), kept), kept)
     }

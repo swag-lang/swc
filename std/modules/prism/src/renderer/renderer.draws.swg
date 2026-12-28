@@ -209,7 +209,7 @@ internal impl Renderer
     }
 
     // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.
-    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, viewProjection: Matrix4x4, width, height: u32, picking: bool, screenSpace: bool, advanceLevels = true, frame: maybe *const CameraFrame = null) fail
+    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, viewProjection: Matrix4x4, width, height: u32, picking: bool, screenSpace: bool, advanceLevels = true, frame: maybe *const CameraFrame = null, lightView: maybe *const LightView = null) fail
     {
         // Coverage and the set of light integrals select the forward pipelines.
         let multisample     = .settings.samples > 1
@@ -220,16 +220,21 @@ internal impl Renderer
                               not .settings.shadows.enabled and
                               not hasSun and
                               world.lightCount() > 0
-        for light in world.lights.records where light.live
+        let viewport = lightView ? LightViewport.from(deref lightView) : LightViewport{}
+        for ref light in world.lights.records where light.live
         {
-            if light.extentX > 0 or light.kind == .Tube or light.kind == .Rect or light.kind == .Disk
+            let area = light.extentX > 0 or light.kind == .Tube or light.kind == .Rect or light.kind == .Disk
+            punctualOnly = punctualOnly and not area
+            if pointLightsOnly and (area or light.kind != .Point)
             {
-                punctualOnly    = false
-                pointLightsOnly = false
-                break
+                // Use the same conservative bound as the cluster lists the shader reads.
+                pointLightsOnly = lightView and light.kind != .Directional and not viewport.boundOf(deref light).onScreen
             }
 
-            pointLightsOnly = pointLightsOnly and light.kind == .Point
+            if not punctualOnly and not pointLightsOnly
+            {
+                break
+            }
         }
 
         .multisample                   = multisample

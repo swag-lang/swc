@@ -553,7 +553,10 @@ impl FogLightPush
         let index = tile.x + tile.y * counts.x + slice * counts.x * counts.y
         let texel = texels[places.z + index / 2]
         let range = (index & 1) == 0 ? texel.xy : texel.zw
-        for i in Swag.min(range.y, budget)
+        // A cluster lists candidates for a whole tile and a depth slice. A candidate outside
+        // the cell's reach, cone or lit side must leave room for a source that lights the cell.
+        var remaining = budget
+        for i in range.y
         {
             let place    = bufferAt!{u32}(.lights)[places.w * 4 + range.x + i]
             let light    = cast(*const LightRecord, ref texels[places.x + place * 6])
@@ -574,6 +577,11 @@ impl FogLightPush
             let contribution = .scattered(arriving, point.place, toward, point.ray, distance)
             dominant.consider(contribution * .albedo, toward, distance)
             result += contribution
+            remaining -= 1
+            if remaining == 0
+            {
+                break
+            }
         }
 
         return result

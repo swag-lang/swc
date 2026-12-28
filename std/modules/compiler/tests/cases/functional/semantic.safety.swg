@@ -12,11 +12,11 @@ using Core
             #[Swag.DynCast]
             struct Base { k: s32 }
             #[Swag.DynCast]
-            struct Mid { using base: Base; m: s32 }
+            struct Mid { using base: Base, m: s32 }
             #[Swag.DynCast]
-            struct Child { using mid: Mid; c: s32 }
+            struct Child { using mid: Mid, c: s32 }
             #[Swag.DynCast]
-            struct Other { using base: Base; o: s32 }
+            struct Other { using base: Base, o: s32 }
             func tell(b: *Base)
             {
                 let c: maybe *Child = catch cast(maybe *Child, b) orelse null
@@ -41,11 +41,11 @@ using Core
             #[Swag.DynCast]
             struct Base { k: s32 }
             #[Swag.DynCast]
-            struct Mid { using base: Base; m: s32 }
+            struct Mid { using base: Base, m: s32 }
             #[Swag.DynCast]
-            struct Child { using mid: Mid; c: s32 }
+            struct Child { using mid: Mid, c: s32 }
             #[Swag.DynCast]
-            struct Other { using base: Base; o: s32 }
+            struct Other { using base: Base, o: s32 }
             func tell(b: *Base)
             {
                 let c: maybe *Child = catch cast(maybe *Child, b) orelse null
@@ -77,7 +77,7 @@ using Core
             #[Swag.DynCast]
             struct Base { k: s32 }
             #[Swag.DynCast]
-            struct Box!{T} { using base: Base; v: T }
+            struct Box!{T} { using base: Base, v: T }
             func has!{T}(b: *Base)->bool { let p: maybe *Box!{T} = catch cast(maybe *Box!{T}, b) orelse null; return p != null }
             #main { var a: Box!{s32}; var b: Box!{f32}
                 Swag.print(has!{s32}(ref a.base), has!{f32}(ref a.base), has!{s32}(ref b.base), has!{f32}(ref b.base)) }
@@ -122,13 +122,13 @@ using Core
 {
     let source =
         """
-            struct Entry { size: u32; name: [1] u16 }
+            struct Entry { size: u32, name: [1] u16 }
             #main { var room: [4] u32 = [0, 0, 0x0008_0007, 9]; let entry = cast(*const Entry, ref room[1])
                 let all = Swag.makeSlice(cast([*] const u16, ref entry.name[0]), 3)
                 Swag.print(all.count, all[2]) }
             """
     expectOutput(source, "39")
-    expectTrap("struct S { name: [1] u16; size: u32 }\n#main { var a: S; let s = Swag.makeSlice(cast([*] u16, ref a.name[0]), 2); discard s }",
+    expectTrap("struct S { name: [1] u16, size: u32 }\n#main { var a: S; let s = Swag.makeSlice(cast([*] u16, ref a.name[0]), 2); discard s }",
                .Bounds,
                2,
                32)
@@ -164,7 +164,7 @@ using Core
     expectTrap("#main { var a: [4] s32; var n = 5_u64; Swag.memset(ref a[0], 0, n * #sizeof(s32)) }", .Bounds, 1, 45)
     expectTrap("#main { var a: [4] s32; var b: [4] s32; var n = 3_u64; Swag.memcpy(ref a[2], ref b[0], n * #sizeof(s32)) }", .Bounds, 1, 61)
     expectTrap("#main { var a: [4] s32; var n = 3_u64; let s = Swag.makeSlice(ref a[2], n); discard s }", .Bounds, 1, 53)
-    expectTrap("#[Swag.DynCast]\nstruct Base { k: s32 }\n#[Swag.DynCast]\nstruct Mid { using base: Base; m: s32 }\n#[Swag.DynCast]\nstruct Child { using mid: Mid; c: s32 }\n#[Swag.DynCast]\nstruct Other { using base: Base; o: s32 }\nfunc tell(b: *Base)\n{\n    let c: maybe *Child = catch cast(maybe *Child, b) orelse null\n    let m: maybe *Mid = catch cast(maybe *Mid, b) orelse null\n    let o: maybe *Other = catch cast(maybe *Other, b) orelse null\n    Swag.print(c != null ? \"c\" : \"-\", m != null ? \"m\" : \"-\", o != null ? \"o\" : \"-\", \" \")\n}\n#main { var x: Other; let p = assume cast(*Child, ref x.base); discard p }", .InvalidCast, 16, 38)
+    expectTrap("#[Swag.DynCast]\nstruct Base { k: s32 }\n#[Swag.DynCast]\nstruct Mid { using base: Base, m: s32 }\n#[Swag.DynCast]\nstruct Child { using mid: Mid, c: s32 }\n#[Swag.DynCast]\nstruct Other { using base: Base, o: s32 }\nfunc tell(b: *Base)\n{\n    let c: maybe *Child = catch cast(maybe *Child, b) orelse null\n    let m: maybe *Mid = catch cast(maybe *Mid, b) orelse null\n    let o: maybe *Other = catch cast(maybe *Other, b) orelse null\n    Swag.print(c != null ? \"c\" : \"-\", m != null ? \"m\" : \"-\", o != null ? \"o\" : \"-\", \" \")\n}\n#main { var x: Other; let p = assume cast(*Child, ref x.base); discard p }", .InvalidCast, 16, 38)
 }
 
 // A cast between structs that are not parts of each other needs an identity.
@@ -181,7 +181,7 @@ using Core
 // A union cannot hold a value that has an identity.
 #test
 {
-    expectMessages("#[Swag.DynCast]\nstruct A { k: s32 }\nunion U { a: A; b: s32 }\n#main {}",
+    expectMessages("#[Swag.DynCast]\nstruct A { k: s32 }\nunion U { a: A, b: s32 }\n#main {}",
                    "3:11 sema_err_dynamic_layout: cannot overlap storage containing a '#[Swag.DynCast]' struct; [help] keep those fields in separate storage")
 }
 

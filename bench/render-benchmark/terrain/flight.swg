@@ -497,11 +497,14 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     world.extract(ref scene)
     let geomorph = features.compute and features.storageBuffers and Env.variable("SWAG_PRISM_TERRAIN_GEOMORPH") != "0"
     let tessellate = Env.variable("SWAG_PRISM_TERRAIN_TESSELLATION") != "0"
+    let pixels = Env.variable("SWAG_PRISM_TERRAIN_RELIEF_PIXELS")
+    let reliefPixelThreshold = pixels == "" ? 0.0_f32 : try StrConv.toF32(pixels)
     let materialHeight = Env.variable("SWAG_PRISM_TERRAIN_HEIGHT") != "pebbles"
     var terrain = try TerrainStreaming.create(ref renderer, ref world, FlightOrigin, FlightCell, FlightRoot,
                                               {maxTiles: FlightTiles, refineDistance: 1.2, requestsPerFrame: 16, pixelError: 1.5,
                                                geomorphSeconds: geomorph ? 0.16 : 0,
-                                               tessellation: {radius: 56, relief: 0.14, maxPatches: tessellate ? 6_u8 : 0_u8, materialHeight: materialHeight}})
+                                               tessellation: {radius: 56, relief: 0.14, maxPatches: tessellate ? 6_u8 : 0_u8,
+                                                              materialHeight: materialHeight, reliefPixelThreshold: reliefPixelThreshold}})
     let mounts: [2] WorldCell = [FlightOrigin, {FlightOrigin.x, FlightOrigin.z + (1_s32 << FlightRoot)}]
     var scatterCells: Array!{FlightScatterCell}
     for origin, i in mounts
@@ -549,6 +552,8 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     var peakMorphs: u32
     var worstMesh, worstTexture: u64
     var refined: u32
+    var peakPatchBytes: u64
+    var peakPatchTriangles: u64
     var terrainRaster: VisibilityRasterStats
     var peakRaster: u64
     var scatterStats: FlightScatterStats
@@ -584,6 +589,8 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         worstMesh    = Math.max(worstMesh, meshes.residentBytes)
         worstTexture = Math.max(worstTexture, images.resident)
         refined      = Math.max(refined, cut.refinedPatches)
+        peakPatchBytes = Math.max(peakPatchBytes, cut.refinedBytes)
+        peakPatchTriangles = Math.max(peakPatchTriangles, cut.refinedTriangles)
         if cut.refinedPatches > 6 or cut.requested > FlightTiles or cut.newRequests > 16 or meshes.failed or images.failed or
            meshes.drawnTriangles == 0 or (shadows and meshes.shadowTriangles == 0) or meshes.proxies == 0 or
            images.drawable < 12 or meshes.residentBytes > FlightGeometry or images.resident > FlightTextures
@@ -672,8 +679,11 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         fail Errors.BadParameterError{"flight retained terrain geometry after clearing the cut"}
     }
 
+    Console.printf("flight-topology builds=% generated_index_bytes=%\n",
+                   flightCut.refinementTopologyBuilds - warm.refinementTopologyBuilds,
+                   flightCut.refinementTopologyBytes - warm.refinementTopologyBytes)
     let rasterLabel = timing ? "final_terrain_compute" : "peak_terrain_compute"
     let rasterTriangles = timing ? terrainRaster.computeTriangles : peakRaster
-    Console.printf("flight frames=% peak_geometry_bytes=% peak_texture_bytes=% peak_patches=% %=% peak_scatter=% peak_impostors=% peak_morphs=% splits=% merges=%\n",
-                   frames, worstMesh, worstTexture, refined, rasterLabel, rasterTriangles, peakPlaced, peakImpostors, peakMorphs, splits, merges)
+    Console.printf("flight frames=% peak_geometry_bytes=% peak_texture_bytes=% peak_patches=% relief_pixels=% peak_patch_bytes=% peak_patch_triangles=% %=% peak_scatter=% peak_impostors=% peak_morphs=% splits=% merges=%\n",
+                   frames, worstMesh, worstTexture, refined, reliefPixelThreshold, peakPatchBytes, peakPatchTriangles, rasterLabel, rasterTriangles, peakPlaced, peakImpostors, peakMorphs, splits, merges)
 }

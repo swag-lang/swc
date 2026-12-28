@@ -308,6 +308,67 @@ func waterWetnessFrames()->[4] Pixel.Image
     Swag.require(renderer.frames.frameCount() == 0 and not renderer.water.indexBuffer.isValid())
 }
 
+// Water uses a directional light admitted by the same budget as raster receivers, preferring
+// the procedural sun when it survives. A neutral view must not read the preceding light table.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let scene = waterTestBeach()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let toward = Vector3{0.25, 0.94, 0.22}.normalized()
+    let basis  = Matrix4x4.createLookAt({}, -toward, {0, 1, 0}).inverted()
+    let primary = world.addLight({kind: .Directional, intensity: 30}, basis)
+    var brightest: LightHandle
+    for light in 4
+    {
+        brightest = world.addLight({kind: .Directional, color: {1, 0, 0}, intensity: 3 + light * 2}, basis)
+    }
+
+    let target = expect gpu.createTarget({width: WaterWidth, height: WaterHeight})
+    defer gpu.destroyTarget(target)
+    let camera = OrbitCamera{target: {0, -0.3, 2.1}, pitch: Angle.fromDegrees(52), distance: 5, sceneRadius: 16}
+    let bodies: [1] WaterSurface = [{halfSize: {8, 8}, waveHeight: 0, rippleStrength: 0, foam: 0}]
+    var views: [1] RenderView = [{view: renderer.createView(), camera: camera, target: target,
+                                  settings: cpuRenderSettings(), waterBodies: bodies}]
+    views[0].settings.shadows.enabled      = false
+    views[0].settings.environmentIntensity = 0
+    views[0].settings.solarSky.enabled     = true
+    views[0].settings.solarSky.sunColor    = {0, 0, 0.01}
+    let exposure = views[0].settings.exposure.scale
+
+    expect renderer.renderViews(ref world, views)
+    let dimSlot = renderer.lightGrid.lightIndex(primary.slot)
+    Swag.require(renderer.lightGrid.directional.count == 4)
+    for index in renderer.lightGrid.directional
+    {
+        Swag.require(index != dimSlot)
+    }
+    let dim = (unwrap renderer.viewPasses).waterPasses[0].constants
+    Swag.require(vector3Of(dim.sunlight.xyz).isEqualEpsilon(Vector3{9, 0, 0} * exposure, Tolerance),
+                 "water keeps the dim sun instead of the brightest admitted light")
+    Swag.require(vector3Of(dim.sunDirection.xyz).isEqualEpsilon(-world.lightDirection(brightest), Tolerance),
+                 "water does not use the brightest admitted direction")
+
+    views[0].settings.solarSky.sunColor = {0, 0, 1}
+    expect renderer.renderViews(ref world, views)
+    let solar = renderer.lightGrid.gpuLights[renderer.lightGrid.lightIndex(primary.slot)]
+    let admitted = renderer.viewPasses.waterPasses[0].constants
+    Swag.require(vector3Of(admitted.sunlight.xyz).isEqualEpsilon(vector3Of(solar.intensity) * exposure, Tolerance),
+                 "water does not keep the admitted sun")
+    Swag.require(vector3Of(admitted.sunDirection.xyz).isEqualEpsilon(-vector3Of(solar.direction), Tolerance),
+                 "water does not keep the admitted sun's direction")
+
+    views[0].settings.neutralLighting = true
+    expect renderer.renderViews(ref world, views)
+    let neutral = renderer.viewPasses.waterPasses[0].constants
+    Swag.require(neutral.sunDirection.w == 0)
+    Swag.require(vector3Of(neutral.sunlight.xyz).isZero())
+}
+
 // The camera medium also reaches opaque geometry that hides the water surface.
 #test
 {
@@ -439,4 +500,43 @@ func waterWetnessFrames()->[4] Pixel.Image
     let bounds = coast.bounds()
     Swag.require(coast.triangleCount() > 70000 and coast.meshes.count >= 8)
     Swag.require(bounds.min.y < -2 and bounds.max.y > 2 and bounds.min.z < -25 and bounds.max.z > 25)
+}
+
+// A shoreline's normal includes the change from one surface height and chop to the other.
+#test
+{
+    const Step = 0.001_f32
+    let offset: Shading.F32x3 = [0.30, 0.25, -0.18]
+    let dx:     Shading.F32x3 = [1, 0, 0]
+    let dz:     Shading.F32x3 = [0, 0, 1]
+    func blendAt(position, inverseExtent: Shading.F32x2)->Shading.F32x3
+        => Shading.shallowWaterBlend(position * inverseExtent, inverseExtent)
+
+    for extent in [cast(Shading.F32x2, [12, 12]), cast(Shading.F32x2, [3, 5])]
+    {
+        let inverse = 1 / extent
+        for x in [0_f32, 0.55, 1.1, extent.x / 2, extent.x - 1.1, extent.x - 0.55, extent.x]
+        {
+            for z in [0_f32, 0.55, 1.1, extent.y / 2, extent.y - 1.1, extent.y - 0.55, extent.y]
+            {
+                let point                = cast(Shading.F32x2, [x, z])
+                let blend                = blendAt(point, inverse)
+                let stepX: Shading.F32x2 = [Step, 0]
+                let stepZ: Shading.F32x2 = [0, Step]
+                let gradientX            = (blendAt(point + stepX, inverse).x - blendAt(point - stepX, inverse).x) / (2 * Step)
+                let gradientZ            = (blendAt(point + stepZ, inverse).x - blendAt(point - stepZ, inverse).x) / (2 * Step)
+                for excursion in [offset, -offset]
+                {
+                    let tangents  = Shading.shallowWaterTangents(dx, dz, excursion, blend.yz)
+                    let normal    = Shading.normalize(Swag.vecCross(tangents.z, tangents.x))
+                    let reference = Shading.normalize(Swag.vecCross(dz + excursion * gradientZ, dx + excursion * gradientX))
+                    Swag.require(Swag.vecLength(normal - reference) < 0.001)
+                }
+            }
+        }
+    }
+
+    let flat  = blendAt([1.1, 6], [1.0 / 12, 1.0 / 12])
+    let angle = Angle.fromRadians(Math.atan(0.25 * flat.y)).toDegrees()
+    Swag.require(Math.abs(angle - 9.67) < 0.1 and Math.abs(flat.z) < 1e-5)
 }

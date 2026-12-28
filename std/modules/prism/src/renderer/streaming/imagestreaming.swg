@@ -37,26 +37,25 @@ internal struct ImageUsage
     nonRed:    bool
     alpha:     bool     // A color read can contribute to surface coverage.
     nonNormal: bool     // A data read needs something other than a tangent-space normal.
-    maskCutoff: u32     // First passing alpha code, zero before a mask is seen, or [[IncompatibleMask]].
+    varyingMask: bool    // Some use needs alpha as authored or outside a fixed set of cutoffs.
+    maskCutoffs: MaskCutoffs
 }
 
 internal impl ImageUsage
 {
-    const IncompatibleMask = 256_u32
-
     mtd noteMask(cutoff: u32)
     {
-        if .maskCutoff == 0 or .maskCutoff == cutoff
+        if cutoff
         {
-            .maskCutoff = cutoff
+            .maskCutoffs.add(cutoff)
         }
         else
         {
-            .maskCutoff = IncompatibleMask
+            .varyingMask = true
         }
     }
 
-    mtd const cookMaskCutoff()->u32 => .color and not .data and .maskCutoff < IncompatibleMask ? .maskCutoff : 0
+    mtd const cookMaskCutoffs()->MaskCutoffs => .color and not .data and not .varyingMask ? .maskCutoffs : MaskCutoffs{}
 }
 
 // Where a streamed image stands.
@@ -509,7 +508,7 @@ internal impl ImageStreaming
 
             let sampled = usage.color ? candidate.srgbVariant() : candidate
             image.cook = TextureCook.create(.cache != null, format, linearLight: usage.color and not usage.data)
-            image.cook.maskCutoff = usage.cookMaskCutoff()
+            image.cook.maskCutoffs = usage.cookMaskCutoffs()
             let canSample = (.sampled & (1_u64 << cast(u64, sampled))) != 0
             if canSample and (candidate != .Bc5 or bc4)
             {
@@ -578,11 +577,12 @@ internal impl ImageStreaming
         if image.cook.enabled
         {
             // ImageStreaming waits for its decodes before releasing their shared encoder.
-            let cook      = image.cook
             let streaming = me
             trackViewCook(ref desc, .activity, .Textures, retry)
-            desc.decode = func|cook, streaming|(context: *Streaming.DecodeContext) fail
+            desc.parameters = image.cook.decodeParameters()
+            desc.decode = func|streaming|(context: *Streaming.DecodeContext) fail
             {
+                let cook     = TextureCook.fromDecode(context)
                 let activity = streaming.activity
                 let encoder  = cook.cpuKey.isEmpty() ? null : streaming.vulkanBc7
                 reportViewActivity(activity, .Textures)
@@ -597,9 +597,9 @@ internal impl ImageStreaming
             }
 
             // The recipe already distinguishes the filter, block format and encoder.
-            if not retry and not image.backing and not cook.key.isEmpty()
+            if not retry and not image.backing and not image.cook.key.isEmpty()
             {
-                image.whole = .loader.requestContent(desc, cook.key.digest)
+                image.whole = .loader.requestContent(desc, image.cook.key.digest)
                 return
             }
         }

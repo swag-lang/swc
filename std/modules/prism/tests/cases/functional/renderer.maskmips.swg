@@ -23,7 +23,7 @@ func coveredAlpha(pixels: [..] const u8, cutoff: u32)->u64
     for cutoff in [64_u32, 128, 192]
     {
         var cook = plain
-        cook.maskCutoff = cutoff
+        cook.maskCutoffs.add(cutoff)
         let corrected = expect cook.cook(image)
         Swag.require(corrected.levels[0].toSlice() == averaged.levels[0].toSlice())
         Swag.require(coveredAlpha(corrected.levels[0].toSlice(), cutoff) == 128 * 64 / 8)
@@ -48,8 +48,52 @@ func coveredAlpha(pixels: [..] const u8, cutoff: u32)->u64
     }
 }
 
-// Only the common static cutoff can correct a shared file. Blending, a second cutoff,
-// a colored variant, animation, and multiplied opacity each need the ordinary chain.
+// Across three cutoffs the base fractions differ. The same mip has to reduce
+// coverage at the lowest threshold and raise it at the other two.
+#test
+{
+    var image = Pixel.Image.create(32, 4, .RGBA8)
+    let pixels = image.pixels.toSlice()
+    let alpha = [0_u8, 0, 72, 0, 160, 128, 224, 240]
+    for i in pixels.count / 4
+    {
+        let tile = (i % 32) / 4
+        pixels[i * 4 + 3] = tile < 6 or i < 64 ? alpha[tile] : 0
+    }
+
+    const Cutoffs = [64_u32, 128, 192]
+    const Wanted = [4_u64, 3, 1]
+    const Raw = [5_u64, 2, 0]
+    var cook = TextureCook.create(true, .Rgba8, linearLight: true)
+    let plain = expect cook.cook(image)
+    for cutoff in Cutoffs
+    {
+        cook.maskCutoffs.add(cutoff)
+    }
+
+    let corrected = expect cook.cook(image)
+    Swag.require(plain.levels[0].toSlice() == corrected.levels[0].toSlice())
+    for cutoff, index in Cutoffs
+    {
+        Swag.require(coveredAlpha(pixels, cutoff) == Wanted[index] * 16)
+        Swag.require(coveredAlpha(plain.levels[2].toSlice(), cutoff) == Raw[index])
+        Swag.require(coveredAlpha(corrected.levels[2].toSlice(), cutoff) == Wanted[index])
+    }
+
+    let source = [Hash.Md5.compute(pixels)]
+    let sharedKey = cook.recipe("", 0, 0).sourceKey(source, [])
+    cook.maskCutoffs = {}
+    cook.maskCutoffs.add(192)
+    Swag.require(cook.recipe("", 0, 0).sourceKey(source, []) != sharedKey)
+    cook.maskCutoffs.add(128)
+    Swag.require(cook.recipe("", 0, 0).sourceKey(source, []) != sharedKey)
+    cook.maskCutoffs.add(64)
+    cook.maskCutoffs.add(192)
+    Swag.require(cook.recipe("", 0, 0).sourceKey(source, []) == sharedKey)
+}
+
+// All static cutoffs can correct a shared file. Blending, vertex alpha, animation,
+// multiplied opacity and mixed color/data reads each need the ordinary chain.
 #test
 {
     let directory = cookDirectory()
@@ -92,10 +136,12 @@ func coveredAlpha(pixels: [..] const u8, cutoff: u32)->u64
     let gpu: IDevice = ref device
     var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
     expect renderer.upload(ref scene)
-    Swag.require(streamed(ref renderer, 0).cook.maskCutoff == 128)
-    for index in 1_u32 until 7
+    Swag.require(streamed(ref renderer, 0).cook.maskCutoffs.contains(128))
+    let shared = streamed(ref renderer, 1).cook.maskCutoffs
+    Swag.require(shared.contains(128) and shared.contains(192))
+    for index in 2_u32 until 7
     {
-        Swag.require(streamed(ref renderer, index).cook.maskCutoff == 0)
+        Swag.require(streamed(ref renderer, index).cook.maskCutoffs.isEmpty())
     }
 }
 
@@ -115,10 +161,14 @@ func coveredAlpha(pixels: [..] const u8, cutoff: u32)->u64
 
     let archive = expect Pixel.CompressedTextureSource.encode(image, .BC7)
     let decoded = expect archive.decode()
-    Swag.require(not MaskCoverage{cutoff: 128}.matches(ref image, ref decoded))
+    var cutoffs: MaskCutoffs
+    cutoffs.add(64)
+    Swag.require(MaskCoverage.from(ref image, cutoffs).matches(ref image, ref decoded))
+    cutoffs.add(128)
+    Swag.require(not MaskCoverage.from(ref image, cutoffs).matches(ref image, ref decoded))
 
     var cook = TextureCook.create(true, .Bc7, linearLight: true)
-    cook.maskCutoff = 128
+    cook.maskCutoffs = cutoffs
     let fallback = expect cook.cook(image)
     Swag.require(fallback.format == .Rgba8 and fallback.levels.count == 3)
     let base = image.flipped()

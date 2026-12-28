@@ -177,6 +177,7 @@ internal enum ImageComputePassKind
     Map
     ColorTable
     Convolve
+    WeightedResize
 }
 
 internal struct ImageComputePass
@@ -185,6 +186,7 @@ internal struct ImageComputePass
     map:    ImagePixelMap
     table:  [256] u8
     kernel = Image.Kernel.GaussianBlur3x3Light
+    mode = Image.ResizeMode.Nearest
 }
 
 internal struct ImageBatchReadback
@@ -279,6 +281,21 @@ impl Image
                 try .checkStraightByteColorFormat()
                 try checkByteKernel(pass.kernel, width, height)
                 slots.addOutput(outputBytes)
+
+            case .WeightedResize:
+                try .checkStraightByteColorFormat()
+                if not supportsWeightedResizeFloat(device)
+                {
+                    fail ImageProcessingError{"GPU weighted resize needs strict 32-bit floating-point controls"}
+                }
+                if not validWeightedResizeExtent(width, height, pass.map.width, pass.map.height, .bytesPerPixel)
+                {
+                    fail ImageProcessingError{"Weighted resize exceeds the compute extent limits"}
+                }
+                width  = pass.map.width
+                height = pass.map.height
+                outputBytes = cast(u64, width) * cast(u64, height) * .bytesPerPixel
+                slots.addOutput(outputBytes)
             }
         }
 
@@ -337,18 +354,32 @@ impl Image
             }
 
             let target = swapOnWrite ? input : alternate
-            tracker.transition(ref commands, [Gpu.ComputeAccess.read(latest.handle), Gpu.ComputeAccess.write(target.handle)])
-            if pass.kind == .Map
+            if pass.kind == .WeightedResize
             {
-                let map = pass.map
-                outputBytes = cast(u64, map.width) * cast(u64, map.height) * .bytesPerPixel
-                try recordImageMap(ref commands, ref compute, latest, target, map, width, height, .bytesPerPixel, outputBytes)
-                width  = map.width
-                height = map.height
+                let resize = WeightedResizePass{sourceWidth: width, sourceHeight: height, width: pass.map.width, height: pass.map.height,
+                                                region: {width: pass.map.width, height: pass.map.height}, mode: pass.mode,
+                                                bytePixels: true, straightAlpha: true}
+                tableBytes += try recordWeightedResizeGpu(ref commands, ref compute, ref tracker, device,
+                                                          ref boundBuffers, latest, target, resize)
+                width  = pass.map.width
+                height = pass.map.height
+                outputBytes = cast(u64, width) * cast(u64, height) * .bytesPerPixel
             }
             else
             {
-                try recordByteKernelGpu(ref commands, ref compute, latest.descriptor, target.descriptor, pass.kernel, width, height)
+                tracker.transition(ref commands, [Gpu.ComputeAccess.read(latest.handle), Gpu.ComputeAccess.write(target.handle)])
+                if pass.kind == .Map
+                {
+                    let map = pass.map
+                    outputBytes = cast(u64, map.width) * cast(u64, map.height) * .bytesPerPixel
+                    try recordImageMap(ref commands, ref compute, latest, target, map, width, height, .bytesPerPixel, outputBytes)
+                    width  = map.width
+                    height = map.height
+                }
+                else
+                {
+                    try recordByteKernelGpu(ref commands, ref compute, latest.descriptor, target.descriptor, pass.kernel, width, height)
+                }
             }
             latest = target
             swapOnWrite = not swapOnWrite

@@ -115,8 +115,8 @@ public impl ImageBatch
     //
     // Auto uses native execution unless a supplied profile predicts a faster GPU run. Work
     // units for the profile are visited pixels. Gpu requires a compatible hardware
-    // device. Crop and nearest resize accept packed images. GPU color adjustments and convolution require
-    // straight RGBA8 or BGRA8.
+    // device. Crop and nearest resize accept packed images. GPU color adjustments, convolution
+    // and weighted resize require straight RGBA8 or BGRA8. Weighted resize needs strict float32 controls.
     // The input is borrowed for this call and keeps its original pixels and metadata.
     // A supplied device is borrowed. Otherwise Gpu opens a device for the call.
     mtd const run(source: *const Image, placement = Swag.ComputePlacement.Auto,
@@ -256,6 +256,7 @@ impl ImageBatch
         var hasColor = false
         var hasMap = false
         var hasKernel = false
+        var hasWeighted = false
         var pendingColor = false
         var table: [256] u8
         var tableCount: u32
@@ -270,6 +271,9 @@ impl ImageBatch
         }
         for step, index in .steps
         {
+            let sourceWidth = width
+            let sourceHeight = height
+            var weighted = false
             switch step.operation
             {
             case .Crop:
@@ -291,29 +295,52 @@ impl ImageBatch
                 {
                     fail ImageProcessingError{Errors.mkString(Format.toString("Image batch resize % has an unknown filter", index + 1))}
                 }
+                let extent = try imageResizeExtent(width, height, step.width, step.height)
+                weighted = step.mode != .Nearest and (extent.width != width or extent.height != height)
+                if weighted
+                {
+                    hasWeighted = true
+                    if pendingColor
+                    {
+                        if gpu
+                        {
+                            plan.passes.add({kind: .ColorTable, table: table})
+                        }
+                        if estimate and work.gpuLegal
+                        {
+                            work.gpuUnits += cast(u64, width) * cast(u64, height)
+                            tableCount += 1
+                        }
+                        pendingColor = false
+                    }
+                }
                 if gpu
                 {
-                    if step.mode != .Nearest
+                    if weighted
                     {
-                        fail ImageProcessingError{Errors.mkString(Format.toString("GPU image batch resize % needs nearest sampling", index + 1))}
+                        if not validWeightedResizeExtent(width, height, extent.width, extent.height, source.bytesPerPixel)
+                        {
+                            fail ImageProcessingError{Errors.mkString(Format.toString("Image batch weighted resize % exceeds the compute extent", index + 1))}
+                        }
+                        plan.passes.add({kind: .WeightedResize, map: {width: extent.width, height: extent.height}, mode: step.mode})
                     }
-                    let map = try nearestPixelMapOf(width, height, source.bytesPerPixel, step.width, step.height)
-                    plan.passes.add({map: map})
-                    width  = map.width
-                    height = map.height
+                    else
+                    {
+                        let map = try nearestPixelMapOf(width, height, source.bytesPerPixel, step.width, step.height)
+                        plan.passes.add({map: map})
+                    }
                 }
                 else
                 {
-                    let extent = try imageResizeExtent(width, height, step.width, step.height)
                     let rowBytes = cast(u64, extent.width) * source.bytesPerPixel
-                    let usesFloatRows = step.mode != .Nearest and source.pixelFormat.hasAlpha() and source.alphaMode == .Straight
+                    let usesFloatRows = weighted and source.pixelFormat.hasAlpha() and source.alphaMode == .Straight
                     if rowBytes > Swag.S32.Max or (usesFloatRows and cast(u64, extent.width) * 16 > Swag.S32.Max)
                     {
                         fail ImageProcessingError{Errors.mkString(Format.toString("Image batch resize % exceeds the supported row size", index + 1))}
                     }
-                    width  = extent.width
-                    height = extent.height
                 }
+                width  = extent.width
+                height = extent.height
 
             case .Gamma, .Contrast, .Invert:
                 hasColor = true
@@ -364,7 +391,7 @@ impl ImageBatch
             {
                 let pixels = cast(u64, width) * cast(u64, height)
                 if pixels > ImageMapStorageBytes / source.bytesPerPixel or
-                   (step.operation == .Resize and step.mode != .Nearest)
+                   (weighted and not validWeightedResizeExtent(sourceWidth, sourceHeight, width, height, source.bytesPerPixel))
                 {
                     work.gpuLegal = false
                     continue
@@ -384,15 +411,28 @@ impl ImageBatch
                 }
                 if step.operation == .Crop or step.operation == .Resize
                 {
-                    hasMap = true
-                    work.gpuUnits += pixels
+                    if weighted
+                    {
+                        // Bound the separable contribution count and scratch memory in the absence of a cached table.
+                        let horizontal = Swag.min(cast(u64, sourceWidth), (cast(u64, sourceWidth) / cast(u64, width) + 1) * 8)
+                        let vertical   = Swag.min(cast(u64, sourceHeight), (cast(u64, sourceHeight) / cast(u64, height) + 1) * 8)
+                        let scratch = cast(u64, width) * cast(u64, sourceHeight)
+                        visits = scratch * horizontal + pixels * vertical
+                        work.uploadBytes += cast(u64, width) * (12 + 4 * horizontal) + cast(u64, height) * (12 + 4 * vertical) + 1024
+                        work.deviceBytes += scratch * 16
+                    }
+                    else
+                    {
+                        hasMap = true
+                    }
+                    work.gpuUnits += visits
                     slots.addOutput(pixels * source.bytesPerPixel)
                 }
                 work.nativeUnits += visits
             }
         }
 
-        if gpu and (hasColor or hasKernel or histogram)
+        if gpu and (hasColor or hasKernel or hasWeighted or histogram)
         {
             try source.checkStraightByteColorFormat()
             if (pendingColor or histogram) and (width > 8 * 65535 or height > 8 * 65535)
@@ -408,7 +448,7 @@ impl ImageBatch
         {
             let pixels = cast(u64, width) * cast(u64, height)
             work.downloadBytes = (pixels * source.bytesPerPixel + 3) & ~3_u64
-            if hasColor or hasKernel or histogram
+            if hasColor or hasKernel or hasWeighted or histogram
             {
                 work.gpuLegal = (source.pixelFormat == .RGBA8 or source.pixelFormat == .BGRA8) and source.alphaMode == .Straight
                 if pendingColor or histogram
@@ -442,12 +482,16 @@ impl ImageBatch
             {
                 work.pipelineMisses += 1
             }
-            work.deviceBytes = slots.totalBytes() + work.uploadBytes - ((inputBytes + 3) & ~3_u64) + work.downloadBytes
+            if hasWeighted
+            {
+                work.pipelineMisses += 2
+            }
+            work.deviceBytes += slots.totalBytes() + work.uploadBytes - ((inputBytes + 3) & ~3_u64) + work.downloadBytes
             plan.work = work
         }
 
-        // A byte lookup can move past a map that selects one pixel. A convolution combines
-        // neighbors, so it ends the current group of color adjustments.
+        // A byte lookup can move past a map that selects one pixel. Convolution and weighted
+        // sampling combine neighbors, so they end the current group of color adjustments.
         return #move plan
     }
 }

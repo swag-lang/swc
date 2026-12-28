@@ -48,3 +48,57 @@ func verifyVulkanImageBatch(hardware: bool) fail
 {
     expect verifyVulkanImageBatch(false)
 }
+
+func verifyVulkanWeightedBatch(hardware: bool) fail
+{
+    let device = try Gpu.VulkanDevice.open({requireHardwareCompute: hardware, validation: not #hastag("Pixel.DisableVulkanValidation")})
+    defer Gpu.VulkanDevice.close(device)
+    let input = weightedResizeInput(.RGBA8)
+    var batch: ImageBatch
+    batch.crop(1, 0, 9, 7)
+    batch.gamma(2.2)
+    batch.resize(17, 13, .Bicubic)
+    batch.invert()
+    var trace: ImageBatchTrace
+    if not supportsWeightedResizeFloat(device)
+    {
+        var error: Swag.Error
+        if hardware
+        {
+            discard catch batch.run(ref input, .Gpu, device, trace: ref trace) into error
+        }
+        else
+        {
+            discard catch batch.evaluateOnComputeDevice(ref input, device, trace: ref trace) into error
+        }
+        Swag.require(error.value() is ImageProcessingError and trace.submissions == 0)
+        Console.println("Image batch device lacks strict float32 controls. Rejection verified.")
+        return
+    }
+    let native = try batch.run(ref input, .Cpu)
+    if hardware
+    {
+        let actual = try batch.run(ref input, .Gpu, device, trace: ref trace)
+        Swag.require(actual.placement == .Gpu)
+        assertWeightedResize(ref actual.image, ref native.image)
+    }
+    else
+    {
+        let actual = try batch.evaluateOnComputeDevice(ref input, device, trace: ref trace)
+        assertWeightedResize(ref actual.image, ref native.image)
+    }
+    Swag.require(trace.dispatches == 5 and trace.submissions == 1 and trace.waits == 1)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+#[Swag.TestTag("integration.image.compute.hardware")]
+#test
+{
+    expect verifyVulkanWeightedBatch(true)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    expect verifyVulkanWeightedBatch(false)
+}

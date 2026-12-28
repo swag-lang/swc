@@ -71,9 +71,8 @@ using Core
 
 #test
 {
-    let input = colorTableInput(.RGBA8)
+    let input = rearrangeInput(.GrayF16, 17, 9)
     var batch: ImageBatch
-    batch.gamma(2)
     batch.resize(9, 7, .Area)
     var unsupported: Swag.Error
     discard catch batch.run(ref input, .Gpu) into unsupported
@@ -118,7 +117,8 @@ using Core
     let result = expect batch.run(ref input, profile: ref profile, trace: ref trace)
     Swag.require(result.placement == .Cpu and trace.decision.reason == .SmallHostWork and trace.uploadBytes == 0)
     batch.resize(7, 5, .Area)
-    discard expect batch.run(ref input, profile: ref profile, trace: ref trace)
+    let unsupported = weightedResizeInput(.RGBAF32)
+    discard expect batch.run(ref unsupported, profile: ref profile, trace: ref trace)
     Swag.require(trace.decision.reason == .Unsupported)
 }
 
@@ -157,4 +157,25 @@ using Core
     Swag.require(trace.dispatches == 7 and trace.submissions == 1 and trace.waits == 1)
     Swag.require(trace.pipelinesCreated == 4 and trace.pipelineReuses == 3)
     Swag.require(trace.readbackBytes == actual.image.byteCount + #sizeof([ByteHistogramCounterCount] u32))
+}
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    for input in [weightedResizeInput(.RGBA8), weightedResizeInput(.BGRA8)]
+    {
+        var batch: ImageBatch
+        batch.crop(1, 0, 9, 7)
+        batch.gamma(2.2)
+        batch.resize(17, 13, .Bicubic)
+        batch.invert()
+        let native = expect batch.run(input, .Cpu)
+        var trace: ImageBatchTrace
+        let actual = expect batch.evaluateOnComputeDevice(input, device, trace: ref trace)
+        assertWeightedResize(ref actual.image, ref native.image)
+        Swag.require(trace.dispatches == 5 and trace.submissions == 1 and trace.waits == 1)
+        Swag.require(trace.pipelinesCreated == 4 and trace.pipelineReuses == 1)
+        Swag.require(trace.uploadBytes > input.byteCount and trace.readbackBytes == actual.image.byteCount)
+    }
 }

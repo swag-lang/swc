@@ -2,7 +2,7 @@
 
 using Core, Core.Math, Core.Math.Simd
 
-private const WeightedResizeMaxSide = 16_384
+internal const WeightedResizeMaxSide = 16_384
 
 private struct WeightedResizePush
 {
@@ -21,6 +21,16 @@ internal struct WeightedResizeRegion
 {
     left, bottom:  s32
     width, height: s32
+}
+
+internal struct WeightedResizePass
+{
+    sourceWidth, sourceHeight: s32
+    width, height:             s32
+    region:                    WeightedResizeRegion
+    mode:                      Image.ResizeMode
+    bytePixels:                bool
+    straightAlpha:             bool
 }
 
 // Serializes the CPU's contributions in their original accumulation order.
@@ -154,6 +164,75 @@ internal func supportsWeightedResizeFloat(device: Gpu.IDevice)->bool
     return features.float32Rte and features.float32DenormPreserve and features.float32SignedZeroInfNanPreserve
 }
 
+private func keepResizeBuffer(device: Gpu.IDevice, buffers: *Array!{ImageComputeBuffer},
+                              byteCount: u64, contents: [..] const u8 = [])->ImageComputeBuffer fail
+    where ends buffers
+{
+    let buffer = try createImageComputeBuffer(device, byteCount, contents)
+    buffers.add(buffer)
+    return buffer
+}
+
+internal func recordWeightedResizeGpu(commands: *Gpu.CommandList, compute: *Gpu.ComputeContext,
+                                      tracker: *Gpu.ComputeResourceTracker, device: Gpu.IDevice,
+                                      buffers: *Array!{ImageComputeBuffer}, input, output: ImageComputeBuffer,
+                                      pass: WeightedResizePass)->u64 fail
+    where ends commands.commands
+    where ends tracker
+    where ends buffers
+{
+    let horizontal = weightedResizeAxis(pass.sourceWidth, pass.width, pass.mode)
+    let horizontalBytes = Slice.asBytes(horizontal.toSlice())
+    let columns = try keepResizeBuffer(device, buffers, horizontalBytes.count, horizontalBytes)
+    let vertical = weightedResizeAxis(pass.sourceHeight, pass.height, pass.mode)
+    let verticalBytes = Slice.asBytes(vertical.toSlice())
+    let rows = try keepResizeBuffer(device, buffers, verticalBytes.count, verticalBytes)
+    let between = try keepResizeBuffer(device, buffers, cast(u64, pass.region.width) * cast(u64, pass.sourceHeight) * 16)
+
+    var uploaded = horizontalBytes.count + verticalBytes.count
+    var normalized: ImageComputeBuffer
+    if pass.bytePixels
+    {
+        var samples: [256] f32
+        for i in samples.count
+        {
+            samples[i] = cast(f32, i) / 255.0
+        }
+        let bytes = Slice.asBytes(samples)
+        normalized = try keepResizeBuffer(device, buffers, bytes.count, bytes)
+        uploaded += bytes.count
+    }
+
+    let dstWidth  = cast(u32, pass.region.width)
+    let dstHeight = cast(u32, pass.region.height)
+    let sourceHeight = cast(u32, pass.sourceHeight)
+    let packedBytes   = pass.bytePixels ? 1_u32 : 0_u32
+    let straightAlpha = pass.straightAlpha ? 1_u32 : 0_u32
+    tracker.transition(commands, [Gpu.ComputeAccess.read(input.handle), Gpu.ComputeAccess.read(columns.handle),
+                                   Gpu.ComputeAccess.read(normalized.handle), Gpu.ComputeAccess.write(between.handle)])
+    try compute.dispatch(commands, weightedResizeRows,
+                         WeightedResizePush{input.descriptor.index, between.descriptor.index, columns.descriptor.index,
+                                            normalized.descriptor.index, cast(u32, pass.sourceWidth), dstWidth, sourceHeight,
+                                            packedBytes, straightAlpha, cast(u32, pass.region.left)},
+                         dstWidth, sourceHeight)
+    tracker.transition(commands, [Gpu.ComputeAccess.read(between.handle), Gpu.ComputeAccess.read(rows.handle),
+                                   Gpu.ComputeAccess.write(output.handle)])
+    try compute.dispatch(commands, weightedResizeColumns,
+                         WeightedResizePush{between.descriptor.index, output.descriptor.index, rows.descriptor.index,
+                                            0, dstWidth, dstWidth, dstHeight, packedBytes, straightAlpha, cast(u32, pass.region.bottom)},
+                         dstWidth, dstHeight)
+    return uploaded
+}
+
+internal func validWeightedResizeExtent(sourceWidth, sourceHeight, width, height: s32, bytesPerPixel: u8)->bool
+{
+    return width > 0 and height > 0 and
+           width <= WeightedResizeMaxSide and height <= WeightedResizeMaxSide and
+           sourceWidth <= WeightedResizeMaxSide and sourceHeight <= WeightedResizeMaxSide and
+           cast(u64, width) * cast(u64, sourceHeight) * 16 <= ImageMapStorageBytes and
+           cast(u64, width) * cast(u64, height) * bytesPerPixel <= ImageMapStorageBytes
+}
+
 impl Image
 {
     internal mtd const checkWeightedResizeFormat() fail
@@ -171,10 +250,7 @@ impl Image
         try .checkPixelMapCompute()
         try .checkWeightedResizeFormat()
 
-        if width <= 0 or height <= 0 or
-           width > WeightedResizeMaxSide or height > WeightedResizeMaxSide or .width > WeightedResizeMaxSide or .height > WeightedResizeMaxSide or
-           cast(u64, width) * cast(u64, .height) * 16 > ImageMapStorageBytes or
-           cast(u64, width) * cast(u64, height) * .bytesPerPixel > ImageMapStorageBytes
+        if not validWeightedResizeExtent(.width, .height, width, height, .bytesPerPixel)
         {
             fail ImageProcessingError{"Weighted resize exceeds the compute extent limits"}
         }
@@ -219,62 +295,28 @@ impl Image
                                        origin: region.bottom * .width + region.left, rowStep: .width}, device)
         }
 
-        let input = try createImageComputeBuffer(device, .byteCount, .pixels.toSlice())
-        defer releaseImageComputeBuffer(device, input)
-        let horizontal = weightedResizeAxis(.width, width, mode)
-        let horizontalBytes = Slice.asBytes(horizontal.toSlice())
-        let columns = try createImageComputeBuffer(device, horizontalBytes.count, horizontalBytes)
-        defer releaseImageComputeBuffer(device, columns)
-        let vertical = weightedResizeAxis(.height, height, mode)
-        let verticalBytes = Slice.asBytes(vertical.toSlice())
-        let rows = try createImageComputeBuffer(device, verticalBytes.count, verticalBytes)
-        defer releaseImageComputeBuffer(device, rows)
-
-        let between = try createImageComputeBuffer(device, cast(u64, region.width) * cast(u64, .height) * 16)
-        defer releaseImageComputeBuffer(device, between)
+        var buffers: Array!{ImageComputeBuffer}
+        defer
+        {
+            for buffer in buffers
+            {
+                releaseImageComputeBuffer(device, buffer)
+            }
+        }
+        let input = try keepResizeBuffer(device, ref buffers, .byteCount, .pixels.toSlice())
         let outputBytes = cast(u64, region.width) * cast(u64, region.height) * .bytesPerPixel
-        let output = try createImageComputeBuffer(device, outputBytes)
-        defer releaseImageComputeBuffer(device, output)
+        let output = try keepResizeBuffer(device, ref buffers, outputBytes)
         let readback = try device.createBuffer({size: outputBytes, usage: .CopyDest, memory: .Readback}, [])
         defer device.destroyBuffer(readback)
-
-        var normalized: ImageComputeBuffer
-        let bytePixels = .pixelFormat == .RGBA8 or .pixelFormat == .BGRA8
-        if bytePixels
-        {
-            var samples: [256] f32
-            for i in samples.count
-            {
-                samples[i] = cast(f32, i) / 255.0
-            }
-            let bytes = Slice.asBytes(samples)
-            normalized = try createImageComputeBuffer(device, bytes.count, bytes)
-        }
-        defer if normalized.handle.id { releaseImageComputeBuffer(device, normalized) }
-
         var compute: Gpu.ComputeContext
         try compute.open(device)
         defer compute.close()
         var tracker: Gpu.ComputeResourceTracker
         var commands: Gpu.CommandList
-        let dstWidth  = cast(u32, region.width)
-        let dstHeight = cast(u32, region.height)
-        let sourceHeight = cast(u32, .height)
-        let packedBytes   = bytePixels ? 1_u32 : 0_u32
-        let straightAlpha = .alphaMode == .Straight ? 1_u32 : 0_u32
-        tracker.transition(ref commands, [Gpu.ComputeAccess.read(input.handle), Gpu.ComputeAccess.read(columns.handle),
-                                          Gpu.ComputeAccess.read(normalized.handle), Gpu.ComputeAccess.write(between.handle)])
-        try compute.dispatch(ref commands, weightedResizeRows,
-                             WeightedResizePush{input.descriptor.index, between.descriptor.index, columns.descriptor.index,
-                                                normalized.descriptor.index, cast(u32, .width), dstWidth, sourceHeight, packedBytes, straightAlpha,
-                                                cast(u32, region.left)},
-                             dstWidth, sourceHeight)
-        tracker.transition(ref commands, [Gpu.ComputeAccess.read(between.handle), Gpu.ComputeAccess.read(rows.handle),
-                                          Gpu.ComputeAccess.write(output.handle)])
-        try compute.dispatch(ref commands, weightedResizeColumns,
-                             WeightedResizePush{between.descriptor.index, output.descriptor.index, rows.descriptor.index,
-                                                0, dstWidth, dstWidth, dstHeight, packedBytes, straightAlpha, cast(u32, region.bottom)},
-                             dstWidth, dstHeight)
+        let pass = WeightedResizePass{sourceWidth: .width, sourceHeight: .height, width: width, height: height,
+                                      region: region, mode: mode, bytePixels: .pixelFormat == .RGBA8 or .pixelFormat == .BGRA8,
+                                      straightAlpha: .alphaMode == .Straight}
+        discard try recordWeightedResizeGpu(ref commands, ref compute, ref tracker, device, ref buffers, input, output, pass)
         tracker.restore(ref commands)
         commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .AnyRead, .CopySource))
         commands.copyBuffer(output.handle, 0, readback, 0, outputBytes)

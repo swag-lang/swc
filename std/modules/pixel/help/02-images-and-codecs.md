@@ -110,10 +110,10 @@ and stay within one sample unit of the CPU. Straight alpha matches exactly away 
 half-byte rounding ties.
 
 Use [[Pixel.ImageBatch]] to record a sequence and run it against an image. The batch borrows its
-input while it runs and owns no device. Gpu placement can keep crops, nearest resize, gamma and
-a terminal histogram resident until the result is needed. Gamma and histogram use straight
-RGBA8 or BGRA8 on this path. Native batches also accept the weighted resize modes. A forced GPU
-batch checks every step before opening a device. GPU permutations and nearest resize use two
+input while it runs and owns no device. Gpu placement keeps crops, resize, color adjustments,
+convolution and a terminal histogram resident until the result is needed. Crop and nearest resize
+accept packed images. The other GPU stages use straight RGBA8 or BGRA8, and weighted resize
+requires strict float32 controls. A forced GPU batch checks its steps before opening a device. GPU permutations and nearest resize use two
 buffers sized for the largest alternate stage. Auto uses the CPU without a profile. A caller
 can provide a measured `Swag.ComputeProfile` to let the batch consider GPU execution and an
 `ImageBatchTrace` to inspect the actual choice, transfers, passes and waits.

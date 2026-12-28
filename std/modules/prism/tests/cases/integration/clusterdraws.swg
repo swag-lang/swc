@@ -860,7 +860,7 @@ func coveredPixels(image: Pixel.Image)->u32
         // is still live, as it would be after a failed transfer.
         renderer.clusterTables.residency.buffer = {}
         defer renderer.clusterTables.residency.buffer = buffer
-        renderer.clusterTables.dirty.add(renderer.meshStreaming!.byPrimitive[0])
+        renderer.clusterTables.markResidencyUpload(renderer.meshStreaming!.byPrimitive[0])
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
 

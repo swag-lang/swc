@@ -821,8 +821,7 @@ internal impl Renderer
         .clusterPages.releaseAll(.device)
         .clusterCutReady.reset()
         .clusterTables.release(.device)
-        .clusterResidencyDirty = false
-        .poolClusterPages      = false
+        .poolClusterPages = false
 
         for texture, index in .colorTextures
         {

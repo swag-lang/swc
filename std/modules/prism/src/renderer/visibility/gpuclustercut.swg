@@ -28,6 +28,8 @@ struct ClusterCutMesh
     clusters:     u32     // Word of its first cluster record.
     clusterCount: u32
     residency:    u32     // Word of the residency table where its groups' bits start, then its clusters' placements, then their bits.
+    residencyPending: bool    // Page placements changed since this mesh's residency was computed.
+    residencyDirty:   bool    // Its updated words are waiting for an upload.
 }
 
 // The cluster hierarchies of a renderer as the cluster cut pass reads them (std.prism.012), and the
@@ -56,7 +58,8 @@ struct ClusterCutTables
     residency:      ElementArray
     meshes:         Array!{ClusterCutMesh}
     residencyWords: Array!{u32}
-    dirty:          HashSet!{u32}          // Meshes whose residency the GPU has not received.
+    pendingResidency: Array!{u32}        // Meshes whose page placements have changed.
+    dirty:            Array!{u32}        // Meshes whose updated residency the GPU has not received.
     revision:       u64                    // Revision of the hierarchies the tables hold.
     levels:         u32                    // The most levels of a hierarchy, which bound the waves of the cut's traversal.
     pipelines:      [3] PipelineHandle     // The reset, the cut, then the occlusion test of the second phase.
@@ -83,9 +86,10 @@ impl ClusterCutTables
         where ends .residencyWords
     {
         .meshes.clear()
+        defer #fail .meshes.clear()
         .residencyWords.clear()
+        .pendingResidency.clear()
         .dirty.clear()
-        .dirty.reserve(dags.count)
         .levels = 0
         var words: Array!{u32}
         words.resize(dags.count * MeshWords)
@@ -155,10 +159,9 @@ impl ClusterCutTables
                 words.add(bounds.toSlice())
             }
 
-            discard .setResidency(cast(u32, number), dag, [])
+            discard .setResidency(cast(u32, number), dag, [], trackChanges: false)
         }
 
-        .dirty.clear()
         try .tables.write(device, elementsOf(ref words))
         try .residency.write(device, elementsOf(ref .residencyWords))
     }
@@ -295,7 +298,7 @@ impl ClusterCutTables
     // Sets the residency of mesh `mesh`, whose hierarchy is `dag` and whose clusters lie at
     // `placements` in the page pool, for the next upload. A cluster counts as resident when it is
     // and, with placements, when it is in the pool. Returns whether a word changed.
-    mtd setResidency(mesh: u32, dag: *const MeshClusterDag, placements: [..] const ClusterPlacement)->bool
+    mtd setResidency(mesh: u32, dag: *const MeshClusterDag, placements: [..] const ClusterPlacement, trackChanges = true)->bool
     {
         let entry   = .meshes[mesh]
         let base    = entry.residency
@@ -341,12 +344,52 @@ impl ClusterCutTables
             .residencyWords[at + 1] = placement.chunk
         }
 
-        if changed
+        if changed and trackChanges
         {
-            discard .dirty.add(mesh)
+            .markResidencyUpload(mesh)
         }
 
         return changed
+    }
+
+    // Marks a mesh whose page placement has changed. A new topology refreshes every placement.
+    mtd markPageResidency(streaming: *const MeshStreaming, mesh: u32)
+    {
+        if .revision != streaming.clusterRevision or .meshes.count != streaming.meshes.count
+        {
+            return
+        }
+
+        let entry = ref .meshes[mesh]
+        if not entry.residencyPending
+        {
+            entry.residencyPending = true
+            .pendingResidency.add(mesh)
+        }
+    }
+
+    // Converts the page pool addresses of a mesh into its shader-visible residency.
+    mtd setPageResidency(mesh: u32, dag: *const MeshClusterDag, placements: *Array!{ClusterPlacement})
+    {
+        placements.clear()
+        placements.resize(dag.clusters.count)
+        for cluster, index in dag.clusters where cluster.resident and cluster.place.chunk != ClusterPagePool.NoChunk
+        {
+            placements[index] = {cluster.place.corner(), cluster.place.chunk}
+        }
+
+        discard .setResidency(mesh, dag, placements.toSlice())
+    }
+
+    // Queues one upload for a mesh with updated residency words.
+    mtd markResidencyUpload(mesh: u32)
+    {
+        let entry = ref .meshes[mesh]
+        if not entry.residencyDirty
+        {
+            entry.residencyDirty = true
+            .dirty.add(mesh)
+        }
     }
 
     // Reports whether the resident cut of mesh `mesh` refines group `group` wherever the wanted
@@ -365,6 +408,11 @@ impl ClusterCutTables
             let first = entry.residency / 4
             let end   = (entry.residency + entry.groupCount + entry.clusterCount * 3 + 3) / 4
             try .residency.writeAt(device, first, all[first until end])
+        }
+
+        for mesh in .dirty
+        {
+            .meshes[mesh].residencyDirty = false
         }
 
         .dirty.clear()
@@ -448,6 +496,7 @@ impl ClusterCutTables
         .residency.release(device)
         .meshes.clear()
         .residencyWords.clear()
+        .pendingResidency.clear()
         .dirty.clear()
         .revision = 0
         .levels   = 0
@@ -1785,6 +1834,7 @@ impl Renderer
         }
 
         let tables = ref .clusterTables
+        var placements: Array!{ClusterPlacement}
         if tables.revision != streaming.clusterRevision or tables.meshes.count != streaming.meshes.count
         {
             var dags: Array!{*const MeshClusterDag}
@@ -1794,31 +1844,21 @@ impl Renderer
             }
 
             try tables.build(.device, dags.toSlice())
-            tables.revision        = streaming.clusterRevision
-            .clusterResidencyDirty = true
-        }
-
-        // A resident cluster draws from its chunk of the pool, at the corner address of its page there.
-        if .clusterResidencyDirty
-        {
-            var placements: Array!{ClusterPlacement}
+            tables.revision = streaming.clusterRevision
             for ref mesh, number in streaming.meshes where not mesh.clusters.isEmpty()
             {
-                let dag = ref mesh.clusters
-                placements.clear()
-                placements.resize(dag.clusters.count)
-                for cluster, index in dag.clusters
-                {
-                    if cluster.resident and cluster.place.chunk != ClusterPagePool.NoChunk
-                    {
-                        placements[index] = {cluster.place.corner(), cluster.place.chunk}
-                    }
-                }
-
-                discard tables.setResidency(cast(u32, number), dag, placements.toSlice())
+                tables.setPageResidency(cast(u32, number), ref mesh.clusters, ref placements)
+            }
+        }
+        else
+        {
+            for number in tables.pendingResidency
+            {
+                tables.setPageResidency(number, ref streaming.meshes[number].clusters, ref placements)
+                tables.meshes[number].residencyPending = false
             }
 
-            .clusterResidencyDirty = false
+            tables.pendingResidency.clear()
         }
 
         try tables.upload(.device)

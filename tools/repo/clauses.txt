@@ -14,7 +14,6 @@ pixel | Pixel.Painter.drawStringCenter | font keeps font.fallbackFonts | only th
 pixel | Pixel.Painter.drawStringWithColorGlyphs | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
 pixel | Pixel.Painter.elideString | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
 pixel | Pixel.Painter.elideStringMiddle | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
-pixel | Pixel.Painter.fillPath | .tess keeps me | the tessellator only links its own triangles and edges
 pixel | Pixel.Painter.measureString | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
 pixel | Pixel.Painter.measureStringSnapped | font keeps font.fallbackFonts | only the hidden table of fallback fonts changes, and its fonts belong to the same cache
 pixel | Pixel.Painter.shapeRun | font keeps font | only the hidden table of fallback fonts changes, and its fonts belong to the same cache

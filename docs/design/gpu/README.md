@@ -55,16 +55,20 @@ The [CPU loop](../../../examples/scripts/parallel-compute.swgs) runs without imp
 The [explicit GPU loop](../../../examples/scripts/parallel-compute-gpu.swgs) uses the fixed-array subset of `parallel for #gpu`. The compiler emits guarded SPIR-V for
 supported arithmetic and bitwise expressions of the absolute index. The example links Gpu
 to supply the optional hardware provider.
-The GPU also supports checked unsigned reductions over one contiguous input and bounded rectangular
-outputs for `Swag.grid2`. A missing provider or device fails the forced operation before it changes
-the destination. A sum includes the initial value once and publishes it only after checked merging.
+The GPU also supports checked unsigned sum, minimum and maximum reductions over one contiguous input,
+bounded rectangular outputs for `Swag.grid2` and volumetric outputs for `Swag.grid3`. A missing provider
+or device fails the forced operation before it changes the destination. Each reduction includes the
+initial value once and publishes it after merging.
 
 `Swag.chooseCompute` compares native work, startup, pipeline creation, transfers, submission and
 visibility costs without opening a device. Pixel's `ImageBatch` accepts a workload-specific profile
 for opt-in Auto selection. A small host job or a batch without a profile uses CPU. The native and
 device variants read the same immutable input, so Auto may recover from a failed device attempt
 before returning any output. `Pixel.ImageBatchTrace` reports the reason, actual device, transfers,
-barriers, submissions and waits for completed batches.
+barriers, submissions and waits for completed batches. `Swag.setParallelFillProfile` opts proven
+affine parallel loops into the same calculation. `#cpu` bypasses placement. An optional
+`Gpu.withParallelAutoCompute` scope lazily reuses its device and dispatch pipeline. A loop without
+a selected provider still runs on the native pool.
 
 Compare soft and physical execution separately. Use the checkout's Release compiler from the
 repository root. These commands exercise Fluid and all six scenes offscreen, the explicit

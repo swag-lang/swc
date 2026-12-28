@@ -46,8 +46,10 @@ The shared GPU architecture and its validation are documented in the [GPU design
   validation on Windows 11 build 26300, Intel Iris Xe driver 32.0.101.5768 and NVIDIA RTX 4050 Laptop
   driver 32.0.15.5599. For a repeat, set `SWAG_TEST_FLUID_VULKAN=1`, `SWAG_TEST_FLUID_TRACE=1` and
   `SWAG_VULKAN_ADAPTER`, then run `swc test -f examples/scripts/shaders.swgs -bc release -e native`.
-- Next: capture the pressure stage's barrier and wait counts on both physical devices, and measure
-  pressure timing with validation off.
+- Evidence: `44ecfef3f3` repeated both tests on the same adapters. The pressure test reported 24
+  dispatches, 48 barriers and one host wait on both. NVIDIA also reported zero command-list copies,
+  one submission and a 100,896 ns GPU timestamp for the Fluid fixture. Intel emitted no timestamp.
+- Next: measure pressure with validation off and record the large frame and both iteration counts.
 - The fixture counts writes and checks the five stencils on exact and partial workgroups, checks
   empty and narrow frame geometry, and reports the number of barriers before and between 24 pressure
   dispatches. Keep the SoftGpu run in headless validation. Use its counts for comparison when

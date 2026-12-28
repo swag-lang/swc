@@ -63,3 +63,20 @@ swc run -f bench/image-compute-benchmark/batch.swgs -e native -bc release --run-
 Append `--run-arg quick` to omit the 4K row. Append `--run-arg auto` for the default Auto
 policy, which uses CPU when the caller provides no profile. Select a physical adapter with
 `SWAG_VULKAN_ADAPTER` when running the GPU probe.
+
+### Physical resident baseline
+
+Revision `44ecfef3f3743cb584e9356f99b88ada4adc6bdc` on Windows 11 build 26300, native Release.
+The adapters and driver versions match the inversion baseline above. Each cell gives first call,
+warm median and warm p95 in microseconds.
+
+| Input | CPU | Intel Iris Xe | NVIDIA RTX 4050 Laptop |
+| --- | ---: | ---: | ---: |
+| 17 × 9 | 22 / 13 / 18 | 394,040 / 4,914 / 5,240 | 114,183 / 5,130 / 5,818 |
+| 1,920 × 1,080 | 65,206 / 51,079 / 64,205 | 99,789 / 25,405 / 32,814 | 12,485 / 9,682 / 10,366 |
+| 3,840 × 2,160 | 130,079 / 160,991 / 223,642 | 86,536 / 58,584 / 74,438 | 32,895 / 25,837 / 30,033 |
+
+GPU device startup took 772,464 µs on Intel and 517,309 µs on NVIDIA. Both allocated a peak of
+335,544,320 driver bytes. At 4K the trace recorded 33,191,176 upload bytes, 33,182,728 readback
+bytes, four dispatches, six barriers, one submission and one wait on each adapter. Cold placement
+must include device startup. A borrowed device avoids that cost for large resident batches.

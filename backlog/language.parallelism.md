@@ -414,11 +414,11 @@ of simplicity when every useful helper needs an unchecked contract.
 
 - Tags: #optim #validate #robustness #concurrency #gpu
 - Evidence: `Swag.chooseCompute` accepts measured rates and explicit transfer and residency costs.
-  Pixel ImageBatch exposes it through an opt-in profile and trace. Tests cover tiny host work, cold
-  startup versus resident work, memory budget and fallback without a driver. The existing parallel
-  loop default is CPU.
-- Next: measure representative chains on both adapters and use the runtime's CPU profiling for the
-  native estimate. Learn rates from completed work, cache unavailable providers and expose loop choices.
+  Pixel ImageBatch exposes it through an opt-in profile and trace. A separate opt-in profile enables
+  unqualified proven affine fills, with `#cpu` bypassing selection. A bounded scope reuses a GPU device
+  and caches deterministic startup failures. The loop default without a profile remains CPU.
+- Next: combine measured chain and affine workloads with runtime CPU profiling. Learn rates from
+  completed work and extend the no-probe and fallback checks to other provable kernel shapes.
 - Estimate setup, pipeline misses, transfer bytes and bandwidth, submission, work and final wait. Account
   for current data location, future consumers, memory budget and device capabilities. Avoid opening a
   device for tiny host inputs. Cache unavailable environments with explicit invalidation on device
@@ -438,8 +438,10 @@ of simplicity when every useful helper needs an unchecked contract.
 - Evidence: one checked `u32` sum over a read-only array emits exact two-word GPU workgroup partials
   and merges them on the host. Tests cover carry, partial groups, overflow, aliased destinations and
   no-provider behavior. Empty ranges keep the initial total and do not open a device.
-- Next: add integer min/max with defined identity and merge behavior. Then cover scans, histograms,
-  compaction, stable sort and indexed gather/scatter.
+- Evidence: unsigned `min` and `max` use atomic partition merges on CPU and GPU workgroup partials.
+  The initial value participates once. An empty domain leaves it in place.
+- Next: generalize integer reductions and implement scans, histograms, compaction, stable sort and
+  indexed gather/scatter.
 - Specify identity, initial value, empty input, overflow, tie order, permitted floating point variation
   and collision handling per operation. Require explicit atomics or a defined merge for concurrent
   destinations. Support subgroup vote, shuffle and reduction by capability with portable alternatives.

@@ -1,6 +1,7 @@
 //! Format: VP9 uncompressed decode header after the picture dimensions.
 //! Role: Reads the coding state of a frame and separates its compressed header from its tile partitions.
 //
+#global #[Swag.StrictSafety]
 #global namespace Vp9
 #global internal
 

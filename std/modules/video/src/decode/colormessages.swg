@@ -2,6 +2,7 @@
 //! Supported: Mastering display, content light level, and alternative transfer characteristics.
 //! Role: This file reads the messages that these picture formats share, and keeps those in force.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Pixel
@@ -180,6 +181,7 @@ impl ColorMessageState
 {
     // Reads one unit of messages, without its header.
     mtd readUnit(unit: [..] const u8)
+        where ends .bytes
     {
         unescapeRbsp(ref .bytes, unit)
         .arrived.read(.bytes.toSlice())

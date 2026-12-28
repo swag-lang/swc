@@ -1,5 +1,6 @@
 //! Role: This file states what a container index asks of a codec to place pictures that it has no display time for.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core

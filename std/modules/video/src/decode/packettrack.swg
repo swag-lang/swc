@@ -3,6 +3,7 @@
 //! Not supported: This file does not decode a concrete picture format, nor reorder pictures for display.
 //! Role: This file owns the packet table and decode position VP8, VP9, AV1, ProRes and DNxHD tracks share.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Core.Errors, Pixel
@@ -138,6 +139,7 @@ impl PacketTrack
     mtd open(frames: [..] const SampleEntry, prefix: [..] const u8, undisplayed: [..] const SampleEntry) fail
         where ends .displayed
         where ends .samples
+        where ends .prefix
     {
         .prefix.clear()
         .prefix.add(prefix)
@@ -261,6 +263,10 @@ impl PacketTrack
     // Returns one stored packet, borrowed until the next read of the track or its source.
     mtd readPacket(source: *ByteSource, index: u64)->[..] const u8 fail
         where result from me or source
+        where ends source.window
+        where ends .payload
+        where source.window apart from me
+        where .payload apart from source
     {
         let sample  = .samples[index]
         let options = DecodeOptions{}
@@ -283,9 +289,15 @@ impl PacketTrack
 
 internal impl IPictureTrack for PacketTrack
 {
-    mtd impl replace(frames, undisplayed: [..] const SampleEntry) fail => try .replaceFrames(frames, undisplayed)
+    mtd impl replace(frames, undisplayed: [..] const SampleEntry) fail
+        where ends .displayed
+        where ends .samples
+            => try .replaceFrames(frames, undisplayed)
 
-    mtd impl append(frames, undisplayed: [..] const SampleEntry) fail => try .appendFrames(frames, undisplayed)
+    mtd impl append(frames, undisplayed: [..] const SampleEntry) fail
+        where ends .displayed
+        where ends .samples
+            => try .appendFrames(frames, undisplayed)
 
     mtd const impl frameCount()->u64 => .displayed.count
 

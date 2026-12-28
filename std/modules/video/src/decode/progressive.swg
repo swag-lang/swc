@@ -34,7 +34,8 @@ struct IndexOptions
 // Every read is refused once the reader closes, which ends the background pass.
 private struct PrefixLayout
 {
-    count:  u64
+    count: u64
+    #[Swag.View]
     cancel: maybe *u32
 }
 
@@ -101,7 +102,8 @@ func listTracks!{T}(source: *ByteSource)->Array!{TrackInfo} fail
 #[Swag.NoCopy]
 struct ProgressiveIndex!{T}
 {
-    options:      IndexOptions
+    options: IndexOptions
+    #[Swag.Owns]
     windows:      [MaxWindows] maybe *T
     count:        u32        // Windows published, each longer than the one before.
     isComplete:   u32        // No other window will come.

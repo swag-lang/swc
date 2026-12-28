@@ -3,6 +3,7 @@
 //! Not supported: This file does not decode a concrete picture format.
 //! Role: This file owns the display order that MPEG-1, MPEG-2, MPEG-4 Part 2 and RealVideo tracks share.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Pixel
@@ -66,6 +67,12 @@ impl PictureQueue
 
     // Gives up the held picture `at`. `target` receives it and leaves its storage to the queue.
     mtd remove(at: u64, target: maybe *PlanarFrame = null)
+        where .pictures apart from target
+        where ends me
+        where ends target.alpha
+        where ends target.chromaB
+        where ends target.chromaR
+        where ends target.luma
     {
         if target
         {
@@ -75,7 +82,11 @@ impl PictureQueue
         .count -= 1
         if at != .count
         {
-            Core.swap(ref .pictures[at], ref .pictures[.count])
+            // Through a third picture, since both places are in the same array.
+            var given: PlanarFrame
+            Core.swap(ref given, ref .pictures[at])
+            Core.swap(ref given, ref .pictures[.count])
+            Core.swap(ref given, ref .pictures[at])
             .times[at] = .times[.count]
         }
 

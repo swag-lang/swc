@@ -3,6 +3,7 @@
 //! Not supported: Objects made of character codes, progressively coded objects, disparity signalling, and region levels a decoder of lower depth would choose.
 //! Role: This file decodes the segments of one subtitle service into the page they compose.
 //
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Subtitle
 
@@ -427,7 +428,7 @@ private impl DvbDecoder
         if isNew or body[1] & FillsRegion
         {
             let value = depth == 8 ? body[8] : (depth == 4 ? body[9] >> 4 : (body[9] >> 2) & 3)
-            Memory.set(region.pixels.storage(), value, region.pixels.count)
+            region.pixels.fill(value)
         }
 
         region.objects.clear()
@@ -624,7 +625,8 @@ private func drawField(region: *Region, object: PlacedObject, field: u32, bytes:
                 let end   = Math.min(x + count, region.width)
                 if y < region.height and not isKept
                 {
-                    Memory.set(region.pixels.storage() + (cast(u64, y) * region.width + first), pixel, end - first)
+                    let line = cast(u64, y) * region.width
+                    Slice.fill(region.pixels.toSlice()[line + first until line + end], pixel)
                 }
 
                 x = end
@@ -651,6 +653,9 @@ impl DvbDecoder
 impl IPictureDecoder for DvbDecoder
 {
     mtd impl decode(packet: [..] const u8) fail
+        where ends .placed
+        where ends .regions
+        where ends .tables
     {
         var offset = segmentsStart(packet)
         var segment: Segment

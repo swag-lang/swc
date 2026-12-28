@@ -48,6 +48,7 @@ func frameLaneCount(pixels, laneBytes: u64, capacity: u32)->u32
 // One picture and its display rank.
 struct RankedPicture!{F}
 {
+    #[Swag.View]
     frame: maybe *F
     rank:  u64
 }

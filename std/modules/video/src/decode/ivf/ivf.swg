@@ -3,6 +3,7 @@
 //! Not supported: Sound, which the format cannot carry, and pictures of other codecs.
 //! Role: This file indexes the frames and feeds the decoder of the stated codec.
 //
+#global #[Swag.StrictSafety]
 #global namespace Ivf
 #global internal
 
@@ -73,6 +74,11 @@ impl IDecoder for Decoder
     mtd impl format()->StreamFormat => {"IVF - VP8, VP9 and AV1 video", ".ivf"}
 
     mtd impl open(source: *ByteSource)->StreamInfo fail
+        where ends me
+        where me apart from source
+        where ends source.window
+        where source.window apart from me
+        where waits
     {
         if source.size() < HeaderSize or (try source.readLittleEndian!{u32}()) != Signature
         {
@@ -154,7 +160,7 @@ impl IDecoder for Decoder
 
 impl IVideoSignatureProbe for Decoder
 {
-    mtd impl matchesSignature(bytes: [..] const u8)->bool => bytes.count >= 4 and Memory.compare(bytes.buffer, "DKIF".buffer, 4) == 0
+    mtd impl matchesSignature(bytes: [..] const u8)->bool => bytes.count >= 4 and Slice.equals(bytes[until 4], "DKIF")
 }
 
 impl IPlanarDecoder for Decoder

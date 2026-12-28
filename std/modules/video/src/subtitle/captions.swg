@@ -3,6 +3,7 @@
 //! Not supported: Extended data services.
 //! Role: This file takes caption bytes out of the pictures and gives them to the two decoders in display order.
 //
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Subtitle
 
@@ -232,6 +233,7 @@ impl CaptionData
 
     // Forgets the bytes of the pictures from `count` on, which the index left out.
     mtd keepPictures(count: u64)
+        where ends .pairs
     {
         while not .pairs.isEmpty() and .pairs.back().picture >= count
         {
@@ -314,6 +316,7 @@ impl CaptionCues
     mtd cut(time: f64, text: string)
         where ends .track.cues
         where ends .track.voiceAnnotations
+        where ends .track.textStorage
     {
         if .isShown and text.count and time > .start
         {
@@ -325,6 +328,7 @@ impl CaptionCues
 
     mtd moveTo(tracks: *Array!{Track}, name: String)
         where ends tracks
+        where ends .track
     {
         if .track.cues.isEmpty()
         {
@@ -338,6 +342,7 @@ impl CaptionCues
 
 // Adds a line of a caption screen to `text`, without the spaces that place it.
 func addCaptionLine(text: *String, line: string)
+    where ends text.buffer
 {
     let content = Latin1.trim(line)
     if content.count

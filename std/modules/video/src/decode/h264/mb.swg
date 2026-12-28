@@ -1267,7 +1267,7 @@ impl Slice
 
         let offset = .bits.bitPos >> 3
         .cabac.initContexts(.qp - .dec!.sps!.qpOffset(), .header.type, .header.cabacInitIdc)
-        .cabac.start(unwrap .bits.data + offset, .bits.size - offset)
+        .cabac.start(.bits.data.buffer + offset, .bits.data.count - offset)
     }
 
     // Direct prediction reads only the first list-1 reference's current macroblock row.
@@ -1938,7 +1938,7 @@ impl Slice
         {
             // PCM samples are raw bits even in CABAC slices. They start at the byte boundary after
             // the last bit in the arithmetic decoder's offset, which the encoder's flush ended on.
-            let start    = cast(u64, unwrap .cabac.data - unwrap .bits.data)
+            let start    = cast(u64, unwrap .cabac.data - .bits.data.buffer)
             let consumed = .cabac.position * 8 + cast(u64, Swag.trailingZeros(.cabac.low)) - 16
             .bits.bitPos = start * 8 + ((consumed + 7) & ~7_u64)
         }
@@ -1953,7 +1953,7 @@ impl Slice
 
         let chroma      = dec.sps!.chromaArrayType == 0 ? 0_u32 : 2_u32
         let sampleCount = 256 + chroma * (256 >> cast(u32, dec.sps.chromaShift() + dec.sps.chromaShiftY()))
-        if .bits.overran or .bits.bitPos + sampleCount * dec.sps.bitDepth > .bits.size * 8
+        if .bits.overran or .bits.bitPos + sampleCount * dec.sps.bitDepth > .bits.data.count * 8
         {
             fail InvalidFormatError{"H.264 PCM macroblock is truncated"}
         }
@@ -1996,7 +1996,7 @@ impl Slice
         if .isCabac
         {
             let offset = .bits.bitPos >> 3
-            .cabac.start(unwrap .bits.data + offset, .bits.size - offset)
+            .cabac.start(.bits.data.buffer + offset, .bits.data.count - offset)
         }
 
         // I_PCM uses QP zero for deblocking. The next coded macroblock inherits the slice QP.
@@ -2034,7 +2034,7 @@ impl Slice
         #static if T == u8
         {
             // Eight-bit samples stay on byte boundaries.
-            Memory.copy(destination, unwrap .bits.data + (.bits.bitPos >> 3), width)
+            Memory.copy(destination, .bits.data.buffer + (.bits.bitPos >> 3), width)
             .bits.bitPos += width * 8
         }
         else

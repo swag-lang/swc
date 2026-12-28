@@ -3,6 +3,7 @@
 //! Not supported: Interactive graphics, and the lead time a player needs to decode and to draw.
 //! Role: This file decodes the segments of one track into the picture they compose.
 //
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Subtitle
 
@@ -302,7 +303,7 @@ private impl PgsDecoder
             }
 
             let start = row * width + at
-            Memory.set(result.storage() + start, color, run)
+            Slice.fill(result.toSlice()[start until start + run], color)
             at += run
         }
 
@@ -318,6 +319,9 @@ private impl PgsDecoder
 impl IPictureDecoder for PgsDecoder
 {
     mtd impl decode(packet: [..] const u8) fail
+        where ends .composed
+        where ends .objects
+        where ends .palettes
     {
         var offset = 0_u64
         while packet.count - offset >= SegmentHeaderBytes

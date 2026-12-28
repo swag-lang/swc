@@ -2,6 +2,7 @@
 //! Supported: 33-bit counters that wrap, signalled and unsignalled clock breaks, and programs without a clock.
 //! Role: This file places the times of every track of a program on one timeline that never goes back.
 //
+#global #[Swag.StrictSafety]
 #global namespace MpegTs
 #global internal
 

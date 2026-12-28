@@ -1,6 +1,7 @@
 //! Format: AV1 warp models.
 //! Role: Fits an affine motion to the neighbours of a block and splits it into two shears.
 //
+#global #[Swag.StrictSafety]
 #global namespace Av1
 #global internal
 

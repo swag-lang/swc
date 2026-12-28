@@ -3,6 +3,7 @@
 //! Not supported: Classic sample tables and files changing during the scan.
 //! Role: This file reports track durations and recovery boundaries without a packet table.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mp4
 #global export
 

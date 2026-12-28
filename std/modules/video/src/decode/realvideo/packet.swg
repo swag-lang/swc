@@ -1,6 +1,7 @@
 //! Format: RealVideo 4 packet framing.
 //! Role: Validate the slice directory and expose each slice without copying its payload.
 //
+#global #[Swag.StrictSafety]
 #global namespace RealVideo
 #global internal
 

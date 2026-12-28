@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 // @LICENCE: LGPL-2.1-or-later
 // @ORIGIN: FFmpeg n7.1, libavcodec/rv34vlc.h and rv40vlc2.h
 // @MODIFIED: 2026-11-15, compact two-entry node indices generated at compile time.

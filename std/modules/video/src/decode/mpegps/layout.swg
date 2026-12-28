@@ -3,6 +3,7 @@
 //! Not supported: This file does not interpret elementary stream bytes.
 //! Role: This file maps elementary stream offsets onto the packets that store them.
 //
+#global #[Swag.StrictSafety]
 #global namespace MpegPs
 #global internal
 
@@ -22,9 +23,8 @@ struct StreamLayout
     streamId: u8
     marks:    Array!{Mpeg2.TimeMark}     // Times stated along the stream, in stream order.
     extents:  Array!{Extent}
-    count:    u64            // Bytes of the elementary stream.
-    samples:  u8             // Description of linear PCM samples, from the first packet.
-    cancel:   maybe *u32     // Ends the pass that indexes the stream, while it lasts.
+    count:    u64     // Bytes of the elementary stream.
+    samples:  u8      // Description of linear PCM samples, from the first packet.
 }
 
 impl StreamLayout
@@ -94,7 +94,6 @@ impl IByteLayout for StreamLayout
 
     mtd const impl read(stored: *ByteSource, offset: u64, buffer: [..] u8) fail
     {
-        try checkCancelled(.cancel)
         var done  = 0_u64
         var index = .extentAt(offset)
         while done < buffer.count
@@ -107,5 +106,26 @@ impl IByteLayout for StreamLayout
             done  += count
             index += 1
         }
+    }
+}
+
+// Presents a stream during the pass that indexes it, which `cancel` ends.
+#[Swag.NoCopy]
+struct IndexedLayout
+{
+    #[Swag.View]
+    stream: *const StreamLayout
+    #[Swag.View]
+    cancel: maybe *u32
+}
+
+impl IByteLayout for IndexedLayout
+{
+    mtd const impl size()->u64 => .stream.count
+
+    mtd const impl read(stored: *ByteSource, offset: u64, buffer: [..] u8) fail
+    {
+        try checkCancelled(.cancel)
+        try .stream.IByteLayout.read(stored, offset, buffer)
     }
 }

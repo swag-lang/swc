@@ -3,6 +3,7 @@
 //! Not supported: This file does not decode or encode a concrete picture format.
 //! Role: This file owns the one copy of the arithmetic engine tables both coded picture formats read.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 // The arithmetic decoding tables of context-adaptive binary arithmetic coding.

@@ -3,6 +3,7 @@
 //! Not supported: Tracks that start later, since a program stream has no table of them.
 //! Role: This file describes the streams of a program without indexing it.
 //
+#global #[Swag.StrictSafety]
 #global namespace MpegPs
 #global internal
 
@@ -17,6 +18,7 @@ private const PictureHeadBytes = 64 * 1024_u64
 impl ITrackListDecoder for Decoder
 {
     mtd impl readTracks(source: *ByteSource)->Array!{TrackInfo} fail
+        where ends source.window
     {
         var result: #returntype
         var index:  StreamIndex

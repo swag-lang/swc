@@ -243,14 +243,7 @@ func decodeKtx2(file: [..] const u8,
         // The transfer function of the descriptor's basic block labels sRGB data.
         let isSrgb = file[cast(u64, Math.readLittleEndian!{u32}(file, 48)) + 4 + 10] == 2
         let blocks = try basis.transcode(level, descIndex, width, height, options.transcodeTarget)
-        var format: CompressedTextureFormat
-        switch options.transcodeTarget
-        {
-        case .BC7:     format = .BC7
-        case .ASTC4x4: format = .ASTC4x4
-        case .ETC2:    format = hasAlpha ? .ETC2RGBA : .ETC2RGB
-        }
-
+        let format = transcodedBlockFormat(options.transcodeTarget, hasAlpha)
         try compressedTarget.initialize(format, deref unwrap compressedFrame, isSrgb, hasAlpha, .Straight, sourceTopDown, blocks.toSlice())
         return result
     }

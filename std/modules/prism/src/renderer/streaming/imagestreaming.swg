@@ -55,12 +55,10 @@ internal enum StreamedStage
 // What the decode of a range of KTX2 levels needs, captured by value by its closure.
 internal struct LevelDecode
 {
-    first:       u32      // Largest level of the range.
-    count:       u32      // Levels of the range, down to the smallest.
-    sampled:     u64      // Bit of each texture format the device samples.
-    compression: TextureCompression     // Block format universal textures are transcoded to.
-    colorUse:    bool     // Whether a material reads the image as color.
-    greenUse:    bool     // Whether a material reads more than its red channel.
+    first:       u32                    // Largest level of the range.
+    count:       u32                    // Levels of the range, down to the smallest.
+    format:      TextureFormat          // Representation selected for the whole chain.
+    compression: TextureCompression    // Block format universal textures are transcoded to.
 }
 
 // Head of the data a decode delivers, followed by the levels, largest first, as the device
@@ -98,16 +96,16 @@ internal struct LevelIndex
     width:      u32     // Width of level zero, in texels.
     height:     u32     // Height of level zero, in texels.
     levelCount: u32
-    vkFormat:   u32      // Vulkan format of the stored levels; zero for universal texels.
+    format:     TextureFormat = .Rgba8    // Delivery format selected for the whole chain.
     normalZ:    bool     // The stored mip payload includes a BC4 plane of Z.
     ranges:     Array!{Pixel.Ktx2LevelRange}
 }
 
 internal impl LevelIndex
 {
-    func fromKtx2(levels: Pixel.Ktx2Levels)->LevelIndex
+    func fromKtx2(levels: Pixel.Ktx2Levels, format: TextureFormat)->LevelIndex
     {
-        var result = LevelIndex{levels.width, levels.height, levels.levelCount, levels.vkFormat}
+        var result = LevelIndex{levels.width, levels.height, levels.levelCount, format}
         for level in levels.levelCount
         {
             result.ranges.add(levels.range(level))
@@ -609,7 +607,8 @@ internal impl ImageStreaming
         }
 
         var levels: Pixel.Ktx2Levels
-        let needed = parseHeader(.loader.data(image.head), image.size, ref levels)
+        let metadata = .loader.data(image.head)
+        let needed   = parseHeader(metadata, image.size, ref levels)
         if needed == Swag.U64.Max
         {
             .loader.release(image.head)
@@ -624,7 +623,27 @@ internal impl ImageStreaming
             return
         }
 
-        .startLevels(image, LevelIndex.fromKtx2(levels))
+        .startLevels(image, LevelIndex.fromKtx2(levels, .ktx2Format(image, levels, metadata)))
+    }
+
+    private mtd const ktx2Format(image: *const StreamedImage, levels: Pixel.Ktx2Levels, metadata: [..] const u8)->TextureFormat
+    {
+        let layout = catch levels.topDownBlockFormat(metadata, transcodeTargetOf(.compression))
+        {
+            return .Rgba8
+        }
+
+        if not layout.available
+        {
+            return .Rgba8
+        }
+
+        let format = blockFormatOf(layout.format)
+        let srgb   = format.srgbVariant() != format
+        let usable = (.sampled & (1_u64 << cast(u64, format))) != 0 and
+                     (srgb or not image.colorUse) and
+                     (format != .Bc4 or not image.greenUse)
+        return usable ? format : .Rgba8
     }
 
     // The tail is every level no larger than `TailSize`, or the smallest level alone.
@@ -817,7 +836,7 @@ internal impl ImageStreaming
 
         let low    = image.levels.range(first + count - 1).offset
         let high   = image.levels.range(first).offset + image.levels.range(first).size
-        let job    = LevelDecode{first, count, .sampled, .compression, image.colorUse, image.greenUse}
+        let job    = LevelDecode{first, count, image.levels.format, .compression}
         let decode = func|job|(context: *Streaming.DecodeContext) fail
         {
             try decodeLevels(context, job)
@@ -1017,7 +1036,7 @@ internal func decodeLevels(context: *Streaming.DecodeContext, job: LevelDecode) 
     let metadata = context.dependency(0)
     let levels   = try Pixel.Ktx2Levels.parse(metadata)
     let base     = levels.range(job.first + job.count - 1).offset
-    var head     = StreamedLevels{width: levels.levelWidth(job.first), height: levels.levelHeight(job.first), levels: job.count}
+    let head     = StreamedLevels{format: job.format, width: levels.levelWidth(job.first), height: levels.levelHeight(job.first), levels: job.count}
     context.output.resize(#sizeof(StreamedLevels))
     for i in job.count
     {
@@ -1028,56 +1047,28 @@ internal func decodeLevels(context: *Streaming.DecodeContext, job: LevelDecode) 
             fail Errors.InvalidFormatError{"a KTX2 level lies outside the range read"}
         }
 
-        let bytes  = Swag.makeSlice(context.input.buffer + (range.offset - base), range.size)
-        let format = try appendLevel(ref context.output, levels, metadata, level, bytes, job)
-        if i == 0
+        let bytes = Swag.makeSlice(context.input.buffer + (range.offset - base), range.size)
+        if job.format != .Rgba8
         {
-            head.format = format
+            let target = transcodeTargetOf(job.compression)
+            var source = try levels.readCompressedLevel(metadata, level, bytes, {transcodeTarget: target})
+            if blockFormatOf(source.format) != job.format or not source.turnTopDown()
+            {
+                fail Errors.InvalidFormatError{"the KTX2 level disagrees with the planned block format"}
+            }
+
+            context.output.add(source.data())
         }
-        else if head.format != format
+        else
         {
-            fail Errors.InvalidFormatError{"the KTX2 levels of one texture decode to different formats"}
+            let image  = try levels.decodeLevel(metadata, level, bytes)
+            var pixels = image.convertedSamplesTo(.RGBA8)
+            pixels.flip()
+            context.output.add(pixels.pixels.toSlice())
         }
     }
 
     Memory.copy(unwrap context.output.buffer, ref head, #sizeof(StreamedLevels))
-}
-
-// Appends one level to `output` and returns its format: blocks of the transcode target or of
-// the file where the device samples them as the image is read, RGBA8 otherwise. The rules are
-// those of [[Prism.Renderer.upload]] for the blocks the importer keeps.
-internal func appendLevel(output: *Array!{u8}, levels: Pixel.Ktx2Levels, metadata: [..] const u8, level: u32, bytes: [..] const u8, job: LevelDecode)->TextureFormat fail
-{
-    if job.compression != .None
-    {
-        var options: Pixel.DecodeOptions
-        options.transcodeTarget = transcodeTargetOf(job.compression)
-        var source:  Pixel.CompressedTextureSource
-        var failure: Swag.Error
-        catch
-        {
-            source = try levels.readCompressedLevel(metadata, level, bytes, options)
-        } into failure
-        if failure.isEmpty()
-        {
-            let format = blockFormatOf(source.format)
-            let srgb   = format.srgbVariant() != format
-            let usable = (job.sampled & (1_u64 << cast(u64, format))) != 0 and
-                         (srgb or not job.colorUse) and
-                         (format != .Bc4 or not job.greenUse)
-            if usable and source.turnTopDown()
-            {
-                output.add(source.data())
-                return format
-            }
-        }
-    }
-
-    let image  = try levels.decodeLevel(metadata, level, bytes)
-    var pixels = image.convertedSamplesTo(.RGBA8)
-    pixels.flip()
-    output.add(pixels.pixels.toSlice())
-    return .Rgba8
 }
 
 // Decodes a whole image file into RGBA8 texels, as [[Prism.Renderer.upload]] uploads a decoded

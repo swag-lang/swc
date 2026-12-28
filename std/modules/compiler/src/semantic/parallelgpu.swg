@@ -380,11 +380,9 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         return
     }
 
-    if grid and (not valid or second.name != 0)
+    if volume and (not valid or second.name != 0)
     {
-        let domain = volume ? "volume" : "grid"
-        let what   = Format.toString("one 'ref' u32 % destination, optionally a 'const' u32 input and one u32 value with that input", domain)
-        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", what})
+        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' u32 volume destination, optionally a 'const' u32 input and one u32 value with that input"})
         return
     }
 
@@ -444,8 +442,9 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
                          : vector ? "__parallelU32x4Transform"
                          : floating ? "__parallelFloatTransform"
                          : "__parallelTransform"
-    let rangeEntry  = affine ? "__parallelFill" : transform ? transformEntry : "__parallelKernel"
-    let gridEntry   = floating ? "__parallelFloatGridTransform" : transform ? "__parallelGridTransform" : "__parallelGridKernel"
+    let rangeEntry = affine ? "__parallelFill" : transform ? transformEntry : "__parallelKernel"
+    let gridEntry  = second.name != 0 ? "__parallelBinaryGridTransform"
+                     : floating ? "__parallelFloatGridTransform" : transform ? "__parallelGridTransform" : "__parallelGridKernel"
     let volumeEntry = transform ? "__parallelVolumeTransform" : "__parallelVolumeKernel"
     let entry       = volume ? volumeEntry : grid ? gridEntry : rangeEntry
     let symbol      = program.find(runtimeScope(program), program.names.intern(entry))
@@ -486,7 +485,18 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         if second.name != 0
         {
             let other = convert(body, second.value, program.types.sliceOf(element, .Const), second.node)
-            if not other.isError()
+            if other.isError()
+            {
+                return
+            }
+
+            if grid
+            {
+                let columns = Operand.value(Native.U32, width)
+                let rows    = Operand.value(Native.U32, height)
+                discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, columns, rows], Native.Void, {}, node, errorState(body))
+            }
+            else
             {
                 discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, low, high, inclusive], Native.Void, {}, node, errorState(body))
             }
@@ -738,7 +748,8 @@ private func rangeKernel(body: *Body, loop, node: NodeId, bindings: [..] const N
     let floatGridPush   = scalar != 0 ? "ParallelFloatGridTransformScalarPush" : "ParallelFloatGridTransformPush"
     let gridPush        = scalar != 0 ? "ParallelGridTransformScalarPush" : source != 0 ? "ParallelGridTransformPush" : "ParallelGridPush"
     let volumePush      = scalar != 0 ? "ParallelVolumeTransformScalarPush" : source != 0 ? "ParallelVolumeTransformPush" : "ParallelVolumePush"
-    let name            = binary ? "ParallelBinaryTransformPush"
+    let name            = binary and grid ? "ParallelBinaryGridTransformPush"
+                          : binary ? "ParallelBinaryTransformPush"
                           : inputs.vector and floating ? floatVectorPush
                           : inputs.vector ? vectorPush
                           : floating and grid ? floatGridPush
@@ -885,7 +896,7 @@ private func rangeKernel(body: *Body, loop, node: NodeId, bindings: [..] const N
 
     if binary and (not inputs.used or not inputs.otherUsed)
     {
-        return body.reject(.SemaErrParallelGpu, node, {"what", "an access to each captured input at the loop index"})
+        return body.reject(.SemaErrParallelGpu, node, {"what", grid ? "a read from each captured grid input" : "an access to each captured input at the loop index"})
     }
 
     if source != 0 and not inputs.used
@@ -1075,7 +1086,7 @@ private func neighborAxis(body: *Body, builder: *FunctionBuilder, node: NodeId, 
     return builder.compute(.Select, .I32, next, edge, canStep)
 }
 
-private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId, inputs: *KernelInputs, sample = false)->KernelValue
+private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId, inputs: *KernelInputs, sample = false, right = false)->KernelValue
 {
     let tree   = body.tree()
     let callee = tree.child(call, Slot.CallExpr.Callee)
@@ -1092,6 +1103,7 @@ private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId,
     let name    = body.program.names.get(id)
     let method  = body.program.gridReads.tryFind(key)
     var outside = NoValue
+    var second  = right
     if sample
     {
         if args.count != 4 or method == null or method.value != id or name != "sampleOr"
@@ -1099,7 +1111,8 @@ private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId,
             return refuseKernel(body, call, "the GridIndex2.sampleOr method on the loop cell")
         }
 
-        if not named(body, args[0], inputs.source)
+        second = inputs.second != 0 and named(body, args[0], inputs.second)
+        if not second and not named(body, args[0], inputs.source)
         {
             return refuseKernel(body, call, "the captured input as the first argument of sampleOr")
         }
@@ -1133,10 +1146,20 @@ private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId,
         return refuseKernel(body, call, Format.toString("literal % offsets of -1, 0 or 1", name))
     }
 
-    let local   = builder.compute(.Add, .I32, builder.compute(.Mul, .I32, y, inputs.width), x)
-    let offset  = builder.compute(.Mul, .I64, builder.compute(.ExtendU, .I64, local), builder.constant(.I64, 4))
-    let address = elementAddress(builder, inputs.push, offset, 1, 12)
-    inputs.used = true
+    let local  = builder.compute(.Add, .I32, builder.compute(.Mul, .I32, y, inputs.width), x)
+    let offset = builder.compute(.Mul, .I64, builder.compute(.ExtendU, .I64, local), builder.constant(.I64, 4))
+
+    // Grid2 stores the read descriptors after target, width and height in
+    // capture order. The resource index must match the selected descriptor.
+    let address = elementAddress(builder, inputs.push, offset, second ? 2 : 1, second ? 16 : 12)
+    if second
+    {
+        inputs.otherUsed = true
+    }
+    else
+    {
+        inputs.used = true
+    }
 
     // A select evaluates both operands. Load from the already clamped position
     // and only then substitute the fallback for an out-of-bounds offset.
@@ -1250,24 +1273,21 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
        tree.kindOf(node) == .CallExpr and
        gridField(body, tree.child(node, Slot.CallExpr.Callee), inputs.index, "sampleOr")
     {
-        return neighborValue(body, builder, node, inputs, true)
+        return neighborValue(body, builder, node, inputs, sample: true)
     }
 
     if tree.kindOf(node) == .IndexExpr and inputs.source != 0
     {
-        let array = tree.child(node, Slot.IndexExpr.Value)
-        let index = tree.child(node, Slot.IndexExpr.Index)
-        if inputs.y != NoValue and
-           inputs.z == NoValue and
-           named(body, array, inputs.source) and
-           tree.kindOf(index) == .CallExpr
+        let array  = tree.child(node, Slot.IndexExpr.Value)
+        let index  = tree.child(node, Slot.IndexExpr.Index)
+        let second = inputs.second != 0 and named(body, array, inputs.second)
+        let input  = second or named(body, array, inputs.source)
+        if input and inputs.y != NoValue and inputs.z == NoValue and tree.kindOf(index) == .CallExpr
         {
-            return neighborValue(body, builder, index, inputs)
+            return neighborValue(body, builder, index, inputs, right: second)
         }
 
-        let second = inputs.second != 0 and named(body, array, inputs.second)
-        if (not second and not named(body, array, inputs.source)) or
-           not flatIndex(body, index, inputs.index, inputs.y != NoValue)
+        if not input or not flatIndex(body, index, inputs.index, inputs.y != NoValue)
         {
             return refuseKernel(body, node, inputs.y != NoValue ? "an access to the captured input at cell.index" : "an access to the captured input at the loop index")
         }

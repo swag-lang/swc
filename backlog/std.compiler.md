@@ -1086,7 +1086,10 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   coordinate and restricts neighbor reads to the disjoint immutable input. Tests cover partial
   workgroups, singleton axes and proof-based barrier divergence through helpers. Strict scalar f32
   transforms support a direct read or immediate clamp, wrap and mirror reads in forced GPU mode.
-  Their fixtures compare native and SoftGpu bits and verify Vulkan capability rejection.
+  Their fixtures compare native and SoftGpu bits and verify Vulkan capability rejection. Forced
+  u32 Grid2 maps also support two immutable inputs with separate border rules. Input views may
+  overlap each other. The runtime guards both against overlap with the output and checks the
+  extents before probing a device.
 - Next: verify current border fixtures on the physical matrix, extend tested subgroup and masked
   workgroup collectives, and preserve the numeric contracts when adding reusable stencil tiles.
 - Guard logical output coordinates before access. Support clamped, periodic and constant neighbor views

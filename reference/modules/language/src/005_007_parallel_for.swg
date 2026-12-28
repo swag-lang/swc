@@ -136,6 +136,11 @@ the grid and their active regions must be disjoint. With an input, one
 additional 'u32' value can be captured. It is evaluated once on the host.
 The same arithmetic checks as for numeric ranges apply.
 
+A forced '#gpu' transform can capture a second immutable 'u32' array. The
+inputs each have the same direct reads and immediate neighbor operations.
+Use a literal 'u32' fallback in 'sampleOr' when there are two inputs. The
+immutable inputs may overlap, and each must be disjoint from the output.
+
 With '#gpu', a transform can also use two 'f32' arrays and one optional 'f32'
 value capture. Read the cell, an immediate clamped or wrapped neighbor, or
 its mirror. Copy values or combine them using addition and multiplication.

@@ -94,7 +94,7 @@
     let expected =
         """
             5:27 sema_err_cannot_cast: cannot cast from 'Grid2' to 'u64'
-            6:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' u32 grid destination, optionally a 'const' u32 input and one u32 value with that input
+            6:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' u32 array, optionally one or two 'const' u32 inputs or one input and one u32 value
             7:46 sema_err_field_readonly: field 'x' of 'GridIndex2' is read-only outside the type that declares it; [help] read it here, and write it from an 'impl GridIndex2' or through a public method
             """
     expectMessages(source, expected)

@@ -371,6 +371,36 @@ func parallelGridTransformHardware(kernel: *const Swag.Shader.Code, values: [..]
     try parallelGridTransformOn(device, kernel, values, source, width, height, scalar)
 }
 
+private struct ParallelBinaryGridTransformPush
+{
+    values: Canvas.Elements!{u32}
+    width, height: u32
+    left, right: Canvas.ConstElements!{u32}
+}
+
+func parallelBinaryGridTransformOn(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] u32,
+                                   left, right: [..] const u32, width, height: u32) fail
+    where waits
+{
+    let bind = func|width, height|(lhs, rhs: Canvas.ConstElements!{u32}, target: Canvas.Elements!{u32})->ParallelBinaryGridTransformPush
+    {
+        return {target, width, height, lhs, rhs}
+    }
+
+    var compute: ComputeContext
+    try compute.open(device)
+    defer compute.close()
+    try compute.dispatchTransform(kernel, left, right, values, bind, width, height)
+}
+
+func parallelBinaryGridTransformHardware(kernel: *const Swag.Shader.Code, values: [..] u32,
+                                         left, right: [..] const u32, width, height: u32) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    try parallelBinaryGridTransformOn(device, kernel, values, left, right, width, height)
+}
+
 func parallelFloatGridTransformOn(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] f32,
                                   source: [..] const f32, width, height: u32, scalar: f32) fail
     where waits
@@ -501,6 +531,7 @@ func parallelSumHardware(source: [..] const u32)->u64 fail
     Swag.registerParallelVolumeProvider(ref parallelVolumeHardware)
     Swag.registerParallelVolumeTransformProvider(ref parallelVolumeTransformHardware)
     Swag.registerParallelGridTransformProvider(ref parallelGridTransformHardware)
+    Swag.registerParallelBinaryGridTransformProvider(ref parallelBinaryGridTransformHardware)
     Swag.registerParallelFloatGridTransformProvider(ref parallelFloatGridTransformHardware)
     Swag.registerParallelAutoGridProvider(ref parallelAutoGridTransform, ref parallelAutoTransformState)
     Swag.registerParallelSumProvider(ref parallelSumHardware)

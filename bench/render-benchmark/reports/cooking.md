@@ -257,6 +257,26 @@ A separate Linux diagnostic build measured the issuing thread's CPU time.
 Four of six draw-table jobs above 18 ms spent at least 18 ms on that thread.
 The diagnostic series is reported separately from the Release timings.
 
+The camera and shadow passes now reuse the published tree over an unchanged
+prefix of slots while a dense burst adds to the table. They scan the trailing
+slots separately, and fall back to a scan of all slots if an edit invalidates
+the old prefix. An occlusion pass starts fresh when its node history moves
+within the visibility buffer.
+
+Four more paired Release replays compared this behavior with scanning every
+slot while the tree was deferred. Each side sampled 40 arrivals on llvmpipe.
+
+| Arrival (llvmpipe) | Full scan p50 / p95 | Tree over the unchanged prefix p50 / p95 |
+| --- | ---: | ---: |
+| GPU instance culling | 19.50 / 36.75 ms | 10.34 / 21.05 ms |
+| Draw-table upload | 2.73 / 8.48 ms | 4.99 / 11.71 ms |
+| Frame interval | 35.44 / 123.64 ms | 24.89 / 100.27 ms |
+
+Every draw-table upload after the change stayed under 18 ms, with a maximum
+of 15.07 ms. Full hierarchy publication took two or three frames after
+retirement in both variants. Peak device memory stayed at 81.3 MiB used and
+193 MiB reserved.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus

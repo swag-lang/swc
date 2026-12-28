@@ -683,7 +683,7 @@ private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve
 
 // Decodes a whole image file and cooks its levels, which it delivers largest first, as a
 // streamed range of levels; publishes them as the pack of `cook` in `cache` when it has a key.
-func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *VulkanBc7Encoder)->{format: TextureFormat, partial: bool} fail
+func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *VulkanBc7Encoder)->struct {format: TextureFormat, partial: bool} fail
     where ends cache
 {
     if cook.enabled

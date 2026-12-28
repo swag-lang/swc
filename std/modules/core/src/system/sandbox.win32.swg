@@ -9,7 +9,7 @@ using Win32
 // Read straight from the operating system rather than through 'Swag.args()'. The sandbox is armed
 // from a module init hook so it precedes every '#init', '#premain' and '#main' in the program,
 // and the runtime has not populated its argument vector that early.
-internal func findRunArgument(name: string)->{ found: bool, value: String }
+internal func findRunArgument(name: string)->struct { found: bool, value: String }
 {
     // Runtime arguments are already present in a JIT run. Windows native startup still
     // needs the command-line fallback below before its argument vector is populated.

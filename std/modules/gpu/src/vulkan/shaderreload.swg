@@ -559,7 +559,7 @@ impl VulkanShaderReload
     mtd track(id: u32, shaders: ShaderSources)
     {
         var pipeline = ReloadablePipeline{name: shaders.name}
-        let stages: [5] {stage: Vulkan.Shader.Stage, source: StageSource} = [{.Task, shaders.task}, {.Mesh, shaders.mesh}, {.Vertex, shaders.vertex}, {.Fragment, shaders.fragment}, {.Compute, shaders.compute}]
+        let stages: [5] struct {stage: Vulkan.Shader.Stage, source: StageSource} = [{.Task, shaders.task}, {.Mesh, shaders.mesh}, {.Vertex, shaders.vertex}, {.Fragment, shaders.fragment}, {.Compute, shaders.compute}]
 
         Sync.scopedLock(ref .lock)
         .place()

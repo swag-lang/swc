@@ -112,7 +112,7 @@ impl Tokens
         }
     }
 
-    mtd readInitializer()->{value: u32, separator: string} fail
+    mtd readInitializer()->struct {value: u32, separator: string} fail
     {
         try .skipSpacing()
         if .source.count - .offset >= 5

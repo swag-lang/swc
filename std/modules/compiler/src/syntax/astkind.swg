@@ -51,7 +51,7 @@ enum AstKind: u8
     AggregateBody             // The members of a struct or a union
     StructDecl                // `struct Name { ... }`
     UnionDecl                 // `union Name(Tag) { ... }`
-    AnonymousStructDecl       // `struct { ... }` or `{ ... }` as a type
+    AnonymousStructDecl       // `struct { ... }` as a type
     AnonymousUnionDecl        // `union { ... }` as a type
     TaggedUnionCase           // `case .A: member: T` in a union
     EnumDecl                  // `enum Name: T { ... }`

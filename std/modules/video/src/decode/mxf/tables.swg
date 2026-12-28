@@ -301,7 +301,7 @@ impl IndexTables
     private const EntrySize = 11_u64
 
     // Finds the last key picture stored at `unit` or before it. Returns its unit and its place in the file.
-    mtd const findKey(source: *ByteSource, unit: u64)->{ isFound: bool, unit, position: u64 } fail
+    mtd const findKey(source: *ByteSource, unit: u64)->struct { isFound: bool, unit, position: u64 } fail
     {
         let entry = try .findUnit(source, unit)
         if not entry.isFound or not entry.keyDistance
@@ -318,7 +318,7 @@ impl IndexTables
         return {key.isFound, unit - entry.keyDistance, key.position}
     }
 
-    mtd const findUnit(source: *ByteSource, unit: u64)->{ isFound: bool, position, keyDistance: u64 } fail
+    mtd const findUnit(source: *ByteSource, unit: u64)->struct { isFound: bool, position, keyDistance: u64 } fail
     {
         for segment in .segments where unit >= segment.start and (not segment.count or unit - segment.start < segment.count)
         {
@@ -384,7 +384,7 @@ impl IndexTables
         return result
     }
 
-    private mtd const place(source: *const ByteSource, offset, keyDistance: u64)->{ isFound: bool, position, keyDistance: u64 }
+    private mtd const place(source: *const ByteSource, offset, keyDistance: u64)->struct { isFound: bool, position, keyDistance: u64 }
     {
         var result: #returntype
         for part in .parts where part.stream <= offset and offset - part.stream < source.size() - part.stored

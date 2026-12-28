@@ -9,7 +9,7 @@ const Remainder = cast([8] s32, Fixed % -7)
 #assert(Remainder[0] == -2 and Remainder[6] == 0)
 
 #[Swag.NoInline]
-func scalar(n, d: s64)->{quotient: s64, remainder: s64}
+func scalar(n, d: s64)->struct {quotient: s64, remainder: s64}
 {
     return {quotient: n / d, remainder: n % d}
 }

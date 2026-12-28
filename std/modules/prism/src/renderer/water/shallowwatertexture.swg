@@ -24,7 +24,7 @@ internal impl ShallowWaterFrame
 {
     // Bounds bilinear heights over a small, fully simulated patch and checks whether
     // every contributing cell is dry. Leave the spectral blend and large patches to the GPU.
-    mtd const elevationRange(center: Vector2, radius: f32)->{low, high: f32, known, dry: bool}
+    mtd const elevationRange(center: Vector2, radius: f32)->struct {low, high: f32, known, dry: bool}
     {
         if not .elevationTexels.count
         {

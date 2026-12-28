@@ -77,7 +77,7 @@ impl LineMarker
     }
 
     // The view box as an origin and a size, or a zero size when it is not four numbers.
-    private mtd const extent()->{x: f64, y: f64, w: f64, h: f64}
+    private mtd const extent()->struct {x: f64, y: f64, w: f64, h: f64}
     {
         var box = DrawPathReader{source: .viewBox.toString()}
         let x   = catch box.number() orelse 0.0_f64

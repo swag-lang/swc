@@ -62,7 +62,7 @@ private func checkWoffBlock(block: [..] const u8, offset, length: u32, directory
 }
 
 // Parses the WOFF1 header and table directory without expanding compressed tables.
-func readWoffDirectory(block: [..] const u8)->{ header: WoffHeader, tables: Array!{WoffTableRecord}, largeCompressedTables: u16 } fail
+func readWoffDirectory(block: [..] const u8)->struct { header: WoffHeader, tables: Array!{WoffTableRecord}, largeCompressedTables: u16 } fail
 {
     var result: #returntype
     if block.count < 44 or peekU32(block, 0) != TAG_WOFF

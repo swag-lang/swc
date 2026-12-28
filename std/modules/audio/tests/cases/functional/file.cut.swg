@@ -30,7 +30,7 @@ func requirePrefix(cut, whole: *const SoundFile, frames: u64, name: string)
 // refuses one that ends before the first of them.
 #test
 {
-    let sounds: [..] const {name: string, lost: u64} = [
+    let sounds: [..] const struct {name: string, lost: u64} = [
         {name: "pcm16-stereo.wav",               lost: 1},
         {name: "pcm24-extensible-stereo.wav",    lost: 1},
         {name: "wav-g711-alaw.wav",              lost: 1},
@@ -205,7 +205,7 @@ func requirePrefix(cut, whole: *const SoundFile, frames: u64, name: string)
     defer closeBytes("wav")
 
     // RIFF size short of the data, average byte rate, and a size no writer went back to fill.
-    let fields: [..] const {at: u64, value: u32} = [{at: 4, value: 32}, {at: 28, value: 1}, {at: 40, value: Swag.U32.Max}]
+    let fields: [..] const struct {at: u64, value: u32} = [{at: 4, value: 32}, {at: 28, value: 1}, {at: 40, value: Swag.U32.Max}]
     for field in fields
     {
         var changed = bytes

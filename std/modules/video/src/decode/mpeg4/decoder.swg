@@ -1718,7 +1718,7 @@ impl Decoder
     }
 
     #[Swag.Inline]
-    private mtd blockDestination(mbX, mbY: s32, block: u64)->{pixels: [*] u8, stride: u64}
+    private mtd blockDestination(mbX, mbY: s32, block: u64)->struct {pixels: [*] u8, stride: u64}
     {
         if block < 4
         {

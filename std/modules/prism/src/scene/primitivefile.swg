@@ -96,7 +96,7 @@ internal impl PrimitiveFile
 {
     // The vertex layout is known before any range or cooked page arrives. Coordinate sets
     // after the first form a contiguous stream, as the decoded primitive packs them.
-    mtd const streamLayout()->{extraSets: u32, hasColors: bool, flatNormals: bool}
+    mtd const streamLayout()->struct {extraSets: u32, hasColors: bool, flatNormals: bool}
     {
         var extraSets = 0_u32
         if .hlod

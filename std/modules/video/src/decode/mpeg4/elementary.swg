@@ -54,7 +54,7 @@ impl ElementaryReader
             try source.skip(count)
 
             // The window stays valid until the next read, so the units it closes are noted first.
-            var closed: Array!{{ unit: Unit, end: u64 }}
+            var closed: Array!{struct { unit: Unit, end: u64 }}
             for byte, index in window[until count]
             {
                 code = (code << 8) | byte

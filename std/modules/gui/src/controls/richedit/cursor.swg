@@ -39,7 +39,7 @@ impl RichEditCtrl
     //
     // It is the inverse of [[Gui.RichEditCtrl.cursorFromLogicalPosition]]: the result names the
     // same place after word wrap reflows the text.
-    mtd logicalPositionFromCursor(cp: RichEditCursor)->{ lineIndex, charPosInLine: u64 }
+    mtd logicalPositionFromCursor(cp: RichEditCursor)->struct { lineIndex, charPosInLine: u64 }
     {
         var result: #returntype
         for index in 1 until cp.lineIndex + 1 where not .lines[index]!.wordWrap

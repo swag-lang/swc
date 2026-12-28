@@ -146,7 +146,7 @@ private func testAtlasUpload(mode: FontRenderMode)
 }
 
 // Returns where `desc` stands in its atlas of `font`, in texels, and the bytes of its first texel.
-private func glyphCell(font: *Font, desc: *const GlyphDesc)->{x: u64, y: u64, atlas: *GlyphAtlas}
+private func glyphCell(font: *Font, desc: *const GlyphDesc)->struct {x: u64, y: u64, atlas: *GlyphAtlas}
 {
     let atlas = ref font.cache.atlases[desc.atlasIndex]
     let x     = cast(u64, Math.round(desc.uv.x * cast(f32, atlas.width))) / cast(u64, atlas.bytesPerPixel)

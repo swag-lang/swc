@@ -85,7 +85,7 @@ func waitOneNative(handle: *const void)
     }
 }
 
-private func waitStatusNative(handle: *const void, milliseconds: DWORD)->{ result: DWORD, errorCode: DWORD }
+private func waitStatusNative(handle: *const void, milliseconds: DWORD)->struct { result: DWORD, errorCode: DWORD }
 {
     #[Swag.Trusted("The system checks the handle, which its owner closes only after this call")]
     {

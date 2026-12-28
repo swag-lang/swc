@@ -35,7 +35,7 @@ impl FormLine
     // A preset cell reads the same values to know how much room its sample needs, so the
     // preview sizes cannot drift away from the room reserved for them and leave an arrow
     // head cut flat by the edge of its cell.
-    mtd paintSizes(cxt: FormPaintContext)->{ stroke: f32, begScale: f32, endScale: f32 }
+    mtd paintSizes(cxt: FormPaintContext)->struct { stroke: f32, begScale: f32, endScale: f32 }
     {
         var result: #returntype
         let base = cxt.hitTest ? Math.max(.borderSize, 5) : .borderSize

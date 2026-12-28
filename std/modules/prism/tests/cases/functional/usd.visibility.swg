@@ -48,7 +48,7 @@ func requireBlinking(scene: *const Scene)
                  clip.channels[0].path == .Visibility and
                  clip.channels[1].path == .LightIntensity)
     let sampler = ref clip.samplers[clip.channels[0].sampler]
-    let cases: [5] { time: f32, value: f32 } = [{0, 0}, {0.75, 0}, {1.25, 1}, {2.75, 1}, {3.25, 0}]
+    let cases: [5] struct { time: f32, value: f32 } = [{0, 0}, {0.75, 0}, {1.25, 1}, {2.75, 1}, {3.25, 0}]
     for case_ in cases
     {
         var value: [1] f32

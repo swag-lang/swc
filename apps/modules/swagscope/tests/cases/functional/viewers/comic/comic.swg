@@ -232,7 +232,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.activePage == 0)
 
-    func pageRows(window: *ViewerWindow, host: *HeadlessHost)->{previousDisabled: bool, nextDisabled: bool, nextKey: String}
+    func pageRows(window: *ViewerWindow, host: *HeadlessHost)->struct {previousDisabled: bool, nextDisabled: bool, nextKey: String}
     {
         var result: #returntype
         window.lens.open()

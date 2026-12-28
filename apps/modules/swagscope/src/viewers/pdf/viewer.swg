@@ -433,7 +433,7 @@ private func loadViewerContent(fileName: string, progress: *PdfLoadingProgress, 
 // or its millimetres otherwise.
 func paperText(size: Math.Point)->String
 {
-    let papers: [6] { name: string, width: f32, height: f32 } = [
+    let papers: [6] struct { name: string, width: f32, height: f32 } = [
         {name: "A3",      width: 842, height: 1191},
         {name: "A4",      width: 595, height: 842},
         {name: "A5",      width: 420, height: 595},

@@ -17,7 +17,7 @@ private groupshared var Counts: [BinCount * PartitionCount] u32
 
 // Returns the bin of a texel of a luminance, zero for black, and its fixed-point weight: the center of the frame and the highlights each add
 // up to half a base sample, so that the histogram keeps a useful precision without atomics on floats.
-func exposureSample(push: *const HistogramPush, texel: S32x2, luminance: f32)->{bin, weight: u32}
+func exposureSample(push: *const HistogramPush, texel: S32x2, luminance: f32)->struct {bin, weight: u32}
 {
     const Middle: f32 = -2.4739311883     // log2 of 0.18, a middle gray.
     var bin       = 0_u32

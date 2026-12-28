@@ -741,7 +741,7 @@ private func groupIndex(rowGroups: u32)->u32
 }
 
 // Returns the place of the group among the chunks of the CPU draws, or among the ones of the buckets of a kind, and their count.
-private func placeGroup(push: *const VisibilityRasterPush, kind: u32)->{group, count: u32}
+private func placeGroup(push: *const VisibilityRasterPush, kind: u32)->struct {group, count: u32}
 {
     if push.bucketDispatch == 0
     {

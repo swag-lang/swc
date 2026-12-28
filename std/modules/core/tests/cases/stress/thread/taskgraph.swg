@@ -17,7 +17,7 @@ using Swag
     var finished: Array!{u64}
     var spawned:  Array!{AtomicValue!{u32}}
     var broken:   AtomicFlag
-    var edges:    Array!{{before: u32, after: u32}}
+    var edges:    Array!{struct {before: u32, after: u32}}
     started.resize(Roots)
     finished.resize(Roots)
     spawned.resize(Roots)

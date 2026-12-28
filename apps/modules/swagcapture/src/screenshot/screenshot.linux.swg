@@ -114,7 +114,7 @@ func captureWindowInfo(capture: *X11Capture, window: u32)->CaptureWindowInfo
 }
 
 // Reads a live X11 window frame and whether it remains mapped to the desktop.
-func getCaptureWindowBounds(id: u64)->{rect: Math.Rectangle, visible: bool, exists: bool}
+func getCaptureWindowBounds(id: u64)->struct {rect: Math.Rectangle, visible: bool, exists: bool}
 {
     var result: #returntype
     if not id
@@ -130,7 +130,7 @@ func getCaptureWindowBounds(id: u64)->{rect: Math.Rectangle, visible: bool, exis
     return result
 }
 
-func getCaptureWindowAtPos(surface: *Surface, x, y: f32)->{ rect: Math.Rectangle, info: CaptureWindowInfo }
+func getCaptureWindowAtPos(surface: *Surface, x, y: f32)->struct { rect: Math.Rectangle, info: CaptureWindowInfo }
 {
     var result: #returntype
     var capture = catch X11Capture.create() { return result }
@@ -167,7 +167,7 @@ func getCaptureWindowForRect(surface: *Surface, rect: Math.Rectangle)->CaptureWi
     return captureWindowInfo(ref capture, window)
 }
 
-func getBackgroundWindow()->{ rect: Math.Rectangle, info: CaptureWindowInfo }
+func getBackgroundWindow()->struct { rect: Math.Rectangle, info: CaptureWindowInfo }
 {
     var result: #returntype
     var capture = catch X11Capture.create() { return result }

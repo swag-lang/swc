@@ -813,7 +813,7 @@ private func drawHudGroups(draw: *HudDraw, groups: [..] const HudGroup, bounds: 
             {
                 let unit = bounds.width / cast(f32, rowTotal)
                 var x    = bounds.x
-                let parts: [3] {count: u32, color: Vector4} = [
+                let parts: [3] struct {count: u32, color: Vector4} = [
                     {progress.done, style.ink}, {progress.active, style.accent}, {progress.failed, hudIconColor(.Error)}]
                 for part in parts where part.count
                 {

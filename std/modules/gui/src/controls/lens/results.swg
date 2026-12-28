@@ -28,7 +28,7 @@ func prefixText(prefix: Prefix)->string
 }
 
 // Returns the prefix `query` starts with, and what the reader typed after it.
-func splitPrefix(query: string)->{prefix: Prefix, rest: string}
+func splitPrefix(query: string)->struct {prefix: Prefix, rest: string}
 {
     if query.count == 0
     {

@@ -1011,7 +1011,7 @@ private impl Builder
     }
 
     // Returns the color and texture coordinate of the member `index` of `group`.
-    mtd const cornerOf(model: *Model, group: *const PropertyGroup, look: Look, index: u32)->{color: Vector4, texCoord: Vector2} fail
+    mtd const cornerOf(model: *Model, group: *const PropertyGroup, look: Look, index: u32)->struct {color: Vector4, texCoord: Vector2} fail
     {
         var result: #returntype
         result.color = {1, 1, 1, 1}

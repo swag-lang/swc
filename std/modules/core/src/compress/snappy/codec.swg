@@ -242,7 +242,7 @@ func decompressInto(output: [..] u8, buffer: [..] const u8)->u64 fail
     return header.size
 }
 
-internal func readHeader(buffer: [..] const u8, maxOutputSize: u64)->{ size: u64, end: u64 } fail
+internal func readHeader(buffer: [..] const u8, maxOutputSize: u64)->struct { size: u64, end: u64 } fail
 {
     var size = 0_u64
     for offset in Math.min(buffer.count, 5_u64)

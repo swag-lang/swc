@@ -52,7 +52,7 @@ impl Encoder
         return bits
     }
 
-    func pixelChannelOffsets(pixelFormat: PixelFormat, bytesPerPixel: u8)->{ red, green, blue, alpha: u8 }
+    func pixelChannelOffsets(pixelFormat: PixelFormat, bytesPerPixel: u8)->struct { red, green, blue, alpha: u8 }
     {
         let gray = pixelFormat == .Gray8 or pixelFormat == .GrayAlpha8
         let bgr  = pixelFormat == .BGR8 or pixelFormat == .BGRA8

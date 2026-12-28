@@ -1586,7 +1586,7 @@ impl Encoder
 
     // Use the ordinary predictor's sample positions and bit costs directly on byte rows.
     #[Swag.Inline]
-    func estimateColorCosts!{Sampler}(source: Sampler, count, stride: u64, rawColors: u32, hasAlpha: bool)->{raw: u32, predicted: u32}
+    func estimateColorCosts!{Sampler}(source: Sampler, count, stride: u64, rawColors: u32, hasAlpha: bool)->struct {raw: u32, predicted: u32}
     {
         let step = (count - stride - WEBP_ENCODE_COST_WINDOW_SIZE - 1) / WEBP_ENCODE_COST_WINDOWS
         var rawCost, predictedCost: u32
@@ -2628,7 +2628,7 @@ impl Encoder
         return true
     }
 
-    func solidBottomRows(image: Image)->{rows: s32, color: u32}
+    func solidBottomRows(image: Image)->struct {rows: s32, color: u32}
     {
         let source     = image.pixels.toSlice()
         let pixelBytes = cast(u64, image.bytesPerPixel)

@@ -151,7 +151,7 @@ func previousDepth(view: ScreenView, world: F32x3)->f32
     return previousClipDepth(view, transform(view.previousViewProjection, [world, 1]))
 }
 
-func previousRay(view: ScreenView, uv: F32x2)->{base, baseline: F32x2}
+func previousRay(view: ScreenView, uv: F32x2)->struct {base, baseline: F32x2}
 {
     if not isOrthographic(view)
     {

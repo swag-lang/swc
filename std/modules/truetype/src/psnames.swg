@@ -62,7 +62,7 @@ const StandardStrings: [391] string = [
 //
 // Codes 32 through 126 name the first ninety-five standard strings in order, which is
 // why only the sparse tail needs spelling out.
-private const StandardEncodingHigh: [54] { code: u8, sid: u16 } = [
+private const StandardEncodingHigh: [54] struct { code: u8, sid: u16 } = [
     {code: 161, sid: 96}, {code: 162, sid: 97}, {code: 163, sid: 98}, {code: 164, sid: 99}, {code: 165, sid: 100}, {code: 166, sid: 101}, {code: 167, sid: 102}, {code: 168, sid: 103},
     {code: 169, sid: 104}, {code: 170, sid: 105}, {code: 171, sid: 106}, {code: 172, sid: 107}, {code: 173, sid: 108}, {code: 174, sid: 109}, {code: 175, sid: 110}, {code: 177, sid: 111},
     {code: 178, sid: 112}, {code: 179, sid: 113}, {code: 180, sid: 114}, {code: 182, sid: 115}, {code: 183, sid: 116}, {code: 184, sid: 117}, {code: 185, sid: 118}, {code: 186, sid: 119},
@@ -75,7 +75,7 @@ private const StandardEncodingHigh: [54] { code: u8, sid: u16 } = [
 //
 // A font program that ships no `cmap` is addressed through its built-in encoding, so this
 // is what turns that encoding into the Unicode map the rest of the module expects.
-private const StandardEncodingOverrides: [56] { code: u8, value: u16 } = [
+private const StandardEncodingOverrides: [56] struct { code: u8, value: u16 } = [
     {code: 0x27, value: 0x2019}, {code: 0x60, value: 0x2018}, {code: 0xA1, value: 0x00A1}, {code: 0xA2, value: 0x00A2}, {code: 0xA3, value: 0x00A3}, {code: 0xA4, value: 0x2044},
     {code: 0xA5, value: 0x00A5}, {code: 0xA6, value: 0x0192}, {code: 0xA7, value: 0x00A7}, {code: 0xA8, value: 0x00A4}, {code: 0xA9, value: 0x0027}, {code: 0xAA, value: 0x201C},
     {code: 0xAB, value: 0x00AB}, {code: 0xAC, value: 0x2039}, {code: 0xAD, value: 0x203A}, {code: 0xAE, value: 0xFB01}, {code: 0xAF, value: 0xFB02}, {code: 0xB1, value: 0x2013},

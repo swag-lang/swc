@@ -49,7 +49,7 @@ func inspectConstScalar(value: s32)
     #assert(#typeof(ptr) == *s32)
 }
 
-func sumConstAnon(value: { x: s32, y: s32 })->s32
+func sumConstAnon(value: struct { x: s32, y: s32 })->s32
 {
     return value.x + value.y
 }

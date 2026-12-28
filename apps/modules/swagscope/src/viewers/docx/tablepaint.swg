@@ -647,7 +647,7 @@ impl TablePaint
 
 // The per-mille weight of the pattern colour in a `w:shd` pattern; stripes and crosses
 // average to half coverage.
-func shadingCoverage(kind: string)->{ weight: u32, exact: bool }
+func shadingCoverage(kind: string)->struct { weight: u32, exact: bool }
 {
     if kind == "solid"
     {
@@ -676,7 +676,7 @@ func mixShadingChannel(pattern, background: string, offset: u64, weight: u32)->u
 }
 
 // A pattern shading is the pattern colour at the pattern's coverage over the fill colour.
-func readTableFill(token: *const Package.Token)->{ color: String, limited: bool }
+func readTableFill(token: *const Package.Token)->struct { color: String, limited: bool }
 {
     let kind = token.attribute("val") orelse "clear"
     let fill = token.attribute("fill") orelse "auto"

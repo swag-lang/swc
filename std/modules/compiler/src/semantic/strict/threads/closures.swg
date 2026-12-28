@@ -46,7 +46,7 @@ struct ClosureUses
         judged:  Array!{u64}                        // By function: its parameters that `params` tells of
         uses:    Array!{ClosureUse}
         bodies:  Array!{u32}     // By function: its place in `uses` plus one, or zero
-        ranges:  HashTable!{u32, {a, b: u32}}     // By function: the closures that it makes
+        ranges:  HashTable!{u32, struct {a, b: u32}}     // By function: the closures that it makes
         steps:   Array!{ClosureStep}
         aliases: Array!{ThreadPlace}
     }

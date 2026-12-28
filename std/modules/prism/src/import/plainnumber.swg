@@ -104,7 +104,7 @@ private func readDigits!{HasPoint: bool}(text: [..] const u8, start: u64)->Digit
 // text. A number is an optional minus sign, digits that can hold one decimal point, and an optional
 // exponent.
 #[Swag.Inline]
-func plainF64(text: [..] const u8, start: u64)->{value: f64, end: u64}
+func plainF64(text: [..] const u8, start: u64)->struct {value: f64, end: u64}
 {
     const Pow10: [?] f64 = [
         1e0_f64, 1e1_f64, 1e2_f64, 1e3_f64, 1e4_f64, 1e5_f64, 1e6_f64, 1e7_f64, 1e8_f64, 1e9_f64, 1e10_f64, 1e11_f64,
@@ -159,7 +159,7 @@ func plainF64(text: [..] const u8, start: u64)->{value: f64, end: u64}
 
 // Reads the number at `start` as the closest `f32`, under the conditions of [[plainF64]].
 #[Swag.Inline]
-func plainF32(text: [..] const u8, start: u64)->{value: f32, end: u64}
+func plainF32(text: [..] const u8, start: u64)->struct {value: f32, end: u64}
 {
     let number = plainF64(text, start)
 
@@ -176,7 +176,7 @@ func plainF32(text: [..] const u8, start: u64)->{value: f32, end: u64}
 // Reads the integer at `start`, an optional minus sign and up to 18 digits. Returns where it ends,
 // or zero for any other text.
 #[Swag.Inline]
-func plainInteger(text: [..] const u8, start: u64)->{value: s64, end: u64}
+func plainInteger(text: [..] const u8, start: u64)->struct {value: s64, end: u64}
 {
     let isSigned = start < text.count and text[start] == '-'
     let first    = isSigned ? start + 1 : start

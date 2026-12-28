@@ -313,7 +313,7 @@ impl Segment
     // headers are encountered. Matroska does not require that order: blocks seen first are kept
     // as tiny element descriptors until Timestamp arrives. This avoids a full preliminary
     // pass over every block header and the repeated cursor jumps it would impose on a mapped file.
-    mtd const readCluster(cursor: *Cursor, cluster: Element, sink: IBlockSink)->{ completed: bool, timestamp: u64 } fail
+    mtd const readCluster(cursor: *Cursor, cluster: Element, sink: IBlockSink)->struct { completed: bool, timestamp: u64 } fail
     {
         var clusterTimestamp = 0_u64
         var hasTimestamp: bool

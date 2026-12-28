@@ -79,7 +79,7 @@ const Consumer = """
     work.add("provider.swg", "#[Swag.Foreign(\"other\", callconv: .C)]\nfunc missing()\npublic func addTo() { missing() }\n")
     work.add("text.a", "not an archive")
     work.require("build -f provider.swg -ak static-library -od . -s", "exit 0\n")
-    const Cases: [..] const {link, name, message: string} = [
+    const Cases: [..] const struct {link, name, message: string} = [
         {link: "none.a",     name: "addTo", message: "the archive 'none.a' cannot be read"},
         {link: "text.a",     name: "addTo", message: "'text.a' is not an object for Linux on x86-64"},
         {link: "provider.a", name: "other", message: "the archive 'provider.a' does not define 'other'"},

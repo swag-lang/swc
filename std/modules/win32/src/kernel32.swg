@@ -1089,7 +1089,7 @@ internal namespace Win32Priv
     //
     // No Swag error is raised or allocated here. `errorCode` is captured immediately when
     // `result` is WAIT_FAILED, including zero; other native outcomes keep their original value.
-    func waitForSingleObjectStatus(hHandle: HANDLE, dwMilliseconds: DWORD)->{result: DWORD, errorCode: DWORD}
+    func waitForSingleObjectStatus(hHandle: HANDLE, dwMilliseconds: DWORD)->struct {result: DWORD, errorCode: DWORD}
     {
         let result = Win32Priv.WaitForSingleObject(hHandle, dwMilliseconds)
         return {result: result, errorCode: result == WAIT_FAILED ? GetLastError() : 0}
@@ -1137,7 +1137,7 @@ internal namespace Win32Priv
     //
     // This operation raises no Swag error and allocates no error storage. `succeeded`
     // distinguishes a failure even when Windows supplies error code zero.
-    func resetEventStatus(hEvent: HANDLE)->{succeeded: bool, errorCode: DWORD}
+    func resetEventStatus(hEvent: HANDLE)->struct {succeeded: bool, errorCode: DWORD}
     {
         let succeeded = Win32Priv.ResetEvent(hEvent) != 0
         return {succeeded: succeeded, errorCode: succeeded ? 0 : GetLastError()}
@@ -1147,7 +1147,7 @@ internal namespace Win32Priv
     //
     // This operation raises no Swag error and allocates no error storage. `succeeded`
     // distinguishes a failure even when Windows supplies error code zero.
-    func setEventStatus(hEvent: HANDLE)->{succeeded: bool, errorCode: DWORD}
+    func setEventStatus(hEvent: HANDLE)->struct {succeeded: bool, errorCode: DWORD}
     {
         let succeeded = Win32Priv.SetEvent(hEvent) != 0
         return {succeeded: succeeded, errorCode: succeeded ? 0 : GetLastError()}

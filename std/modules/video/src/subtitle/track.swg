@@ -397,7 +397,7 @@ private func inferFormat(fileName, source: string)->Format fail
     fail UnsupportedFormatError{"subtitle decoder does not recognize this text format"}
 }
 
-private func cueTimeLine(line: string)->{startSeconds, endSeconds: f64, settings: string} fail
+private func cueTimeLine(line: string)->struct {startSeconds, endSeconds: f64, settings: string} fail
 {
     let arrow = Utf8.indexOf(line, "-->")
     if arrow == Swag.U64.Max

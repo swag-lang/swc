@@ -4,7 +4,7 @@ using Core
 
 impl Image
 {
-    mtd const expandedSize(l, t, r, b: s32)->{ w, h: s32 }
+    mtd const expandedSize(l, t, r, b: s32)->struct { w, h: s32 }
     {
         let width  = cast(s64, .width) + l + r
         let height = cast(s64, .height) + t + b

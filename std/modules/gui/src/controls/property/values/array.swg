@@ -83,7 +83,7 @@ internal impl Properties
     mtd isArrayItem(item: *PropertiesItem)->bool => item.type and (Reflection.isStaticArray(item.type) or Reflection.isDynamicArray(item.type))
 
     // Buffer base, element type and element count of an array item (static or dynamic).
-    mtd arrayElementInfo(arrayItem: *PropertiesItem)->{ base: maybe [*] u8, valueType: maybe typeinfo, count: u64 }
+    mtd arrayElementInfo(arrayItem: *PropertiesItem)->struct { base: maybe [*] u8, valueType: maybe typeinfo, count: u64 }
         where result from arrayItem
     {
         if Reflection.isDynamicArray(arrayItem.type)

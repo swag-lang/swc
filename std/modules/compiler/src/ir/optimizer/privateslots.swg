@@ -29,7 +29,7 @@ impl CalleeUses
     // Tells what a call does with the address that it gives as argument `index`.
     //
     // The functions of the same cycle may be finished or not, which must not change the code.
-    mtd const ofArgument(inst: *const IrInst, index: u64)->{isKept, isRead, isWritten: bool}
+    mtd const ofArgument(inst: *const IrInst, index: u64)->struct {isKept, isRead, isWritten: bool}
     {
         if not .uses or inst.op != .Call or .links!.cycleOf[inst.a] == .cycle
         {

@@ -27,7 +27,7 @@ impl LineCounter
         .numberedLine   = 1
     }
 
-    internal mtd const anchorAt(offset, contentStart: u64)->{start: u64, line: u64}
+    internal mtd const anchorAt(offset, contentStart: u64)->struct {start: u64, line: u64}
     {
         if offset >= .numberedOffset and .numberedOffset >= contentStart
         {

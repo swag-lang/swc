@@ -99,7 +99,7 @@ private func isNameEnd(value: u8)->bool
        value == '\''
 
 // Splits a qualified name at its colon. The prefix is empty when there is none.
-private func splitName(qualified: string)->{prefix: string, name: string}
+private func splitName(qualified: string)->struct {prefix: string, name: string}
 {
     let colon = Utf8.indexOf(qualified, ':')
     if colon == Swag.U64.Max

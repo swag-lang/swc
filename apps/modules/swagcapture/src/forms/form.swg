@@ -272,7 +272,7 @@ impl BaseForm
 
     // PixSel forms share one look: an almost transparent fill and a thin dashed
     // outline, widened when hit-testing so the outline stays clickable.
-    mtd applyPixSelStyle(painter: *Painter, cxt: FormPaintContext)->{ bSize: f32, dash: DashStyle }
+    mtd applyPixSelStyle(painter: *Painter, cxt: FormPaintContext)->struct { bSize: f32, dash: DashStyle }
     {
         var result: #returntype
         if cxt.hitTest

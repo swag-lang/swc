@@ -186,7 +186,7 @@ private func captureMcpArea(command: *const CaptureRequest)->Math.Rectangle fail
     return {command.x, command.y, command.width, command.height}
 }
 
-private func captureMcpVideo(command: *const CaptureRequest, area: Math.Rectangle, file: string)->{frames: u64, missedSlots: u64} fail
+private func captureMcpVideo(command: *const CaptureRequest, area: Math.Rectangle, file: string)->struct {frames: u64, missedSlots: u64} fail
 {
     if command.seconds == 0 or command.seconds > 120 or command.fps == 0 or command.fps > 120
     {

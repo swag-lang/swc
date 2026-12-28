@@ -471,7 +471,7 @@ struct RenderGraph
     waitTickets:   Array!{SubmitTicket}           // Waits of one submission.
     passTickets:   Array!{SubmitTicket}           // Ticket of the submission of each pass.
     tickets:       Array!{SubmitTicket}           // Ticket of each submission of the last execution.
-    recordParts:   Array!{{pass, part: u32}}      // Independent pieces to record, indexed like the lists.
+    recordParts:   Array!{struct {pass, part: u32}}      // Independent pieces to record, indexed like the lists.
     recordOrder:   Array!{u64}                    // Pieces to record, longest predicted first: ticks above 20 bits, piece below.
     recordingJob:  ProfileJob                     // Profile mark of the recording of the execution.
     recordInPlace: bool                           // Whether the execution has one list, which its end records.
@@ -670,14 +670,14 @@ impl RenderGraph
     // as after a resize, replaces its textures, and its previous image holds nothing until a frame
     // writes it. The current image starts each frame with undefined content. A history that no
     // frame declares for a few frames is destroyed.
-    mtd createHistory(name: string, desc: TextureDesc)->{current: GraphResource, previous: GraphResource}
+    mtd createHistory(name: string, desc: TextureDesc)->struct {current: GraphResource, previous: GraphResource}
         => .declareHistory(name, desc, keepPreviousSize: false)
 
     // Keeps the previous image at its original size for passes that reproject in UV space.
-    mtd createReprojectedHistory(name: string, desc: TextureDesc)->{current: GraphResource, previous: GraphResource}
+    mtd createReprojectedHistory(name: string, desc: TextureDesc)->struct {current: GraphResource, previous: GraphResource}
         => .declareHistory(name, desc, keepPreviousSize: true)
 
-    private mtd declareHistory(name: string, desc: TextureDesc, keepPreviousSize: bool)->{current: GraphResource, previous: GraphResource}
+    private mtd declareHistory(name: string, desc: TextureDesc, keepPreviousSize: bool)->struct {current: GraphResource, previous: GraphResource}
     {
         var index = .histories.count
         for history, i in .histories where history.name == name
@@ -1309,7 +1309,7 @@ private impl RenderGraph
     }
 
     // Combines the uses of one resource in declaration order, starting at its first access.
-    mtd const neededStates(first: u32)->{usesMain: bool, main: ResourceState, usesDepth: bool, depth: ResourceState}
+    mtd const neededStates(first: u32)->struct {usesMain: bool, main: ResourceState, usesDepth: bool, depth: ResourceState}
     {
         var colorTarget, depthRead, write: bool
         var reads: u32     // One bit per read state asked for.

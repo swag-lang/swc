@@ -123,6 +123,7 @@ impl TypeWriter
 
         case .AnonymousStructDecl:
             .writeConst(isConst)
+            .result.append("struct ")
             .writeAnonymous(Semantic.child(tree, node, Slot.AnonymousStructDecl.Body))
 
         case .AnonymousUnionDecl:

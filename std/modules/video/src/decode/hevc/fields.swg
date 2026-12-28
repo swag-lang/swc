@@ -24,7 +24,7 @@ struct FieldPair
 
 // Returns `pic_struct` from the picture timing message among `messages`, clause D.2.3, or zero
 // when there is none.
-func readPictureStructure(messages: [..] const u8)->{ isFound: bool, structure: u8 }
+func readPictureStructure(messages: [..] const u8)->struct { isFound: bool, structure: u8 }
 {
     var offset = 0_u64
     while offset + 2 < messages.count

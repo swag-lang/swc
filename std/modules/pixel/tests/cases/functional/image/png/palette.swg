@@ -3,7 +3,7 @@
 using Swag, Core, Core.Errors
 
 // Returns the length and the position of the first chunk of a type.
-func findChunk(encoded: [..] const u8, kind: string)->{ offset, length: u64 }
+func findChunk(encoded: [..] const u8, kind: string)->struct { offset, length: u64 }
 {
     var offset = 8_u64
     while offset + 12 <= encoded.count

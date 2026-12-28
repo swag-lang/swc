@@ -199,7 +199,7 @@ public struct Face
 //
 // A PDF hands over the font program exactly as the document stores it, which for the two
 // PostScript formats is neither an sfnt file nor self-describing beyond this signature.
-private func detectProgramSource(bytes: [..] const u8)->{ source: OutlineSource, sfnt: bool }
+private func detectProgramSource(bytes: [..] const u8)->struct { source: OutlineSource, sfnt: bool }
 {
     var result: #returntype
     result.sfnt = true
@@ -987,7 +987,7 @@ public impl Face
     // with nothing to draw has a zero size. The slot keeps its outline and its bitmap is emptied.
     // The distances, which are nearly all the cost of a rendering, are not evaluated: a layout can
     // measure the glyphs of a text long before it draws them.
-    mtd measureGlyphMsdf(spread: u32 = 8)->{left, top: s32, width, rows: u32} fail
+    mtd measureGlyphMsdf(spread: u32 = 8)->struct {left, top: s32, width, rows: u32} fail
         where ends .glyph
     {
         let frame = try measureCurrentOutlineMsdf(me, spread)

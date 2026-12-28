@@ -156,7 +156,7 @@ impl Generator
         }
     }
 
-    private mtd const fill(shape: *Shape, meters: f32, vertexLimit, indexLimit: u64)->{vertices, indices: u64} fail
+    private mtd const fill(shape: *Shape, meters: f32, vertexLimit, indexLimit: u64)->struct {vertices, indices: u64} fail
     {
         let columns   = cast(u64, .columns)
         let rows      = cast(u64, .rows)

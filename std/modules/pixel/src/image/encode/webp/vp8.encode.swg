@@ -586,7 +586,7 @@ impl Vp8SourceMacroblock
         // BT.601 uses luma weights 299, 587, and 114 on a scale of 1000.
         // Map RGB to studio ranges Y 16–235 and Cb/Cr 16–240.
         #[Swag.Inline]
-        func readSample(row: [..] const u8, offset: s64)->{ red, blue, weighted: s32 }
+        func readSample(row: [..] const u8, offset: s64)->struct { red, blue, weighted: s32 }
         {
             let pixel = row[offset until offset + Channels]
             #static if Channels < 3

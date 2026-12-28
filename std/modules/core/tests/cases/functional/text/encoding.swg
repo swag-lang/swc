@@ -2,7 +2,7 @@
 
 using Swag
 
-func scalarCountZeroPositions(bytes: [..] const u8)->{ even: u64, odd: u64 }
+func scalarCountZeroPositions(bytes: [..] const u8)->struct { even: u64, odd: u64 }
 {
     var result: #returntype
     for value, index in bytes where not value

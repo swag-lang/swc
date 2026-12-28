@@ -162,7 +162,7 @@ func testHierarchy(assets: *TestAssets, directory: *const CookDirectory)
 }
 
 // Cooks `name` in a new graph and returns the graph's counters.
-func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string, options: Cook.GraphOptions = {})->{stats: Cook.GraphStats, result: Cook.AssetResult}
+func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string, options: Cook.GraphOptions = {})->struct {stats: Cook.GraphStats, result: Cook.AssetResult}
 {
     var graph = Cook.Graph.create(cache, assets, options)
     graph.add(name)

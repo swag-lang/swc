@@ -704,7 +704,7 @@ private func skipHeaders(walker: *Walker, info: *StreamInfo)->HeaderEnd fail
 }
 
 // Reads the FLAC setup and identifies where audio starts on a page shared with metadata.
-func flacSetup(config: [..] const u8)->{streamInfo: [..] const u8, serial: u32, firstAudioSequence: u32, headerPacketsOnAudioPage: u32} fail
+func flacSetup(config: [..] const u8)->struct {streamInfo: [..] const u8, serial: u32, firstAudioSequence: u32, headerPacketsOnAudioPage: u32} fail
 {
     var walker: Walker
     walker.source = ByteSource.openMemory(config)

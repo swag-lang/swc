@@ -94,7 +94,7 @@ impl Design
 // Parsing
 // ---------------------------------------------------------------------------
 
-func parseInput(text: string)->{ patterns: PatternList, designs: DesignList }
+func parseInput(text: string)->struct { patterns: PatternList, designs: DesignList }
 {
     var result: #returntype
     let bytes = cast([..] const u8, text)

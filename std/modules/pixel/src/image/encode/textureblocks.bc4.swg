@@ -37,7 +37,7 @@ private func buildBc4Fits(weights: [..] const s32, divisor: s32)->[32896] u16
 const Bc4Fits      = #run buildBc4Fits([7, 0, 6, 5, 4, 3, 2, 1], 7)
 const Bc4InnerFits = #run buildBc4Fits([0, 5, 1, 2, 3, 4], 5)
 
-private func fitBc4Range!{SHIFT: u32}(pixels: [16] u32, high, low: u8)->{bits: u64, error: s32}
+private func fitBc4Range!{SHIFT: u32}(pixels: [16] u32, high, low: u8)->struct {bits: u64, error: s32}
 {
     let span = cast(u32, high) - low
     let row  = span * (span + 1) / 2
@@ -56,7 +56,7 @@ private func fitBc4Range!{SHIFT: u32}(pixels: [16] u32, high, low: u8)->{bits: u
 
 // The two reserved codes fit 0 and 255 exactly. All other samples lie between
 // the inner endpoints and are closer to those than to either reserved code.
-private func fitBc4Inner!{SHIFT: u32}(pixels: [16] u32, low, high: u8)->{bits: u64, error: s32}
+private func fitBc4Inner!{SHIFT: u32}(pixels: [16] u32, low, high: u8)->struct {bits: u64, error: s32}
 {
     let span = cast(u32, high) - low
     let row  = span * (span + 1) / 2

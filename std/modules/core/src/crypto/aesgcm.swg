@@ -100,7 +100,7 @@ internal func aesGcmGhashBlockClmul(state: *[16] u8, hashKey: [16] u8, block: [.
 }
 
 #[Swag.Inline]
-private func aesGcmPolynomialMultiply64(x, y: u64)->{low: u64, high: u64}
+private func aesGcmPolynomialMultiply64(x, y: u64)->struct {low: u64, high: u64}
 {
     const Mask = 0x1111_1111_1111_1111_u64
 
@@ -167,7 +167,7 @@ private func aesGcmPolynomialMultiply64(x, y: u64)->{low: u64, high: u64}
 }
 
 #[Swag.Inline]
-private func aesGcmPolynomialFold(low, high: u64)->{low: u64, high: u64}
+private func aesGcmPolynomialFold(low, high: u64)->struct {low: u64, high: u64}
 {
     let carryLow  = (low >> 63) ^ (low >> 62) ^ (low >> 57)
     let carryHigh = (high >> 63) ^ (high >> 62) ^ (high >> 57)

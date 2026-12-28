@@ -2045,7 +2045,7 @@ internal func decodeGeometry(context: *Streaming.DecodeContext, file: *const Pri
 }
 
 // Returns the streams the decode of a streamed primitive delivered in `data`, and their head.
-internal func geometryOf(data: [..] const u8)->{head: StreamedGeometry, view: GeometryView} fail
+internal func geometryOf(data: [..] const u8)->struct {head: StreamedGeometry, view: GeometryView} fail
 {
     var result: #returntype
     if data.count < #sizeof(StreamedGeometry)
@@ -2517,7 +2517,7 @@ internal impl Renderer
     // local unit covers at the nearest point of its box and the share of the screen its box
     // covers, for a view where a unit at a distance of one covers `pixels`; not seen when it has
     // no box.
-    mtd const screenMeasure(world: *const RenderWorld, instance, primitive: u32, eye: Vector3, depth: Vector4, pixels, screenArea: f32)->{scale: f32, coverage: f32, seen: bool}
+    mtd const screenMeasure(world: *const RenderWorld, instance, primitive: u32, eye: Vector3, depth: Vector4, pixels, screenArea: f32)->struct {scale: f32, coverage: f32, seen: bool}
     {
         var result: #returntype
         let transform = world.transforms[instance]
@@ -2592,7 +2592,7 @@ internal impl Renderer
     // away from the light: its level is chosen from the size of the view's texels at the caster,
     // with the rule of the camera and the error of [[Prism.Renderer.setMeshShadowLevelError]], and
     // switched rather than faded; the caster moves by the error of that level, in world units.
-    mtd shadowLevel(world: *const RenderWorld, view: *const ShadowView, instance, primitive: u32)->{level: u32, offset: f32}
+    mtd shadowLevel(world: *const RenderWorld, view: *const ShadowView, instance, primitive: u32)->struct {level: u32, offset: f32}
     {
         var result: #returntype
         result.level = NoLevel
@@ -2631,7 +2631,7 @@ internal impl Renderer
     // scale of the instance's transform. The size of a texel depends on the light and the caster,
     // and on the camera only through how near it comes to the view's receivers
     // ([[ShadowView.texelLimit]]), so the level a caster draws does not change as the camera turns.
-    mtd const shadowMeasure(world: *const RenderWorld, view: *const ShadowView, instance, primitive: u32)->{texels: f32, worldScale: f32}
+    mtd const shadowMeasure(world: *const RenderWorld, view: *const ShadowView, instance, primitive: u32)->struct {texels: f32, worldScale: f32}
     {
         var result: #returntype
         let transform = world.transforms[instance]
@@ -2657,7 +2657,7 @@ internal impl Renderer
     // Returns the texels of shadow view `view` a world unit covers where the clip w is one, at most
     // those the screen resolves at its receivers ([[ShadowView.texelLimit]]), and the
     // clip w of a world point `p` as `dot(p, depth.xyz) + depth.w`: one for an orthographic view.
-    func shadowTexels(view: *const ShadowView)->{pixels: f32, depth: Vector4}
+    func shadowTexels(view: *const ShadowView)->struct {pixels: f32, depth: Vector4}
     {
         // With row vectors, clip x, y and w grow along the first, second and fourth columns.
         let m      = view.viewProjection.m

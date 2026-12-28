@@ -14,7 +14,7 @@ private groupshared var Bins: [64] u32
 
 // Returns the mean log2 luminance of the bins of a histogram between its two percentiles, and the EV100 that it asks for, or `before` and
 // `average` for a black frame.
-func meteredExposure(push: *const ExposurePush, bins: [64] u32, before, average: f32)->{ev, average: f32}
+func meteredExposure(push: *const ExposurePush, bins: [64] u32, before, average: f32)->struct {ev, average: f32}
 {
     var total = 0.0_f32
     for i in 1_u32 until 64

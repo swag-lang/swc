@@ -62,7 +62,7 @@ private func countLiterals(counts: [..] u32, input: [..] const u8)
 
 impl HuffmanEncoder
 {
-    private mtd makeCodes(input: [..] const u8)->{ width: u32, lastSymbol: u32 }
+    private mtd makeCodes(input: [..] const u8)->struct { width: u32, lastSymbol: u32 }
     {
         var counts: [256] u32
         countLiterals(counts, input)

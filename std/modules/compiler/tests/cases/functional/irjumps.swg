@@ -557,7 +557,7 @@ private func addPaths(module: *IrModule, dice: *IrDice, count: u32)
     }
 
     // The same tests come again.
-    var pool: [3] {value: u32, bits: u32}
+    var pool: [3] struct {value: u32, bits: u32}
     for ref it in pool
     {
         deref it = {values[dice.below(values.count)], dice.below(3)}

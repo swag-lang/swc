@@ -22,7 +22,7 @@ struct ProbeBatch
 impl ProbeStatus
 {
     // Returns the sweep of the schedule that lists the probe, and whether it traces its fixed rays only.
-    mtd const sweep()->{ sweep: u32, fixedOnly: bool }
+    mtd const sweep()->struct { sweep: u32, fixedOnly: bool }
     {
         if not .current
         {

@@ -1593,7 +1593,7 @@ impl Parser
         // Pair each compressed attribute identifier with the accessor it fills.
         var requests:  Array!{AttributeRequest}
         var accessors: Array!{u32}
-        let semantics: [16] {id: u32, accessor: u32} = [
+        let semantics: [16] struct {id: u32, accessor: u32} = [
             {compressed.attributes.position,  primitive.attributes.position},
             {compressed.attributes.normal,    primitive.attributes.normal},
             {compressed.attributes.tangent,   primitive.attributes.tangent},

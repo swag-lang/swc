@@ -574,7 +574,7 @@ private func readCoordinate(line: string, offset: *u64, lineNumber: u64, field: 
 }
 
 // Reads the signed decimal digits at `start`. The value is zero and `next` is `start` without any.
-private func parseIndex(token: string, start: u64)->{value: s64, next: u64}
+private func parseIndex(token: string, start: u64)->struct {value: s64, next: u64}
 {
     const Limit = 1_s64 << 48
     let isNegative = start < token.count and token[start] == '-'

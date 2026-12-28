@@ -417,7 +417,7 @@ internal struct Layout
     bextSize:   u64
 
     // The `cue `, `smpl` and `LIST` chunks, which can describe markers.
-    markerChunks: Array!{{id: u32, offset, size: u64}}
+    markerChunks: Array!{struct {id: u32, offset, size: u64}}
 }
 
 // The sizes that an RF64 file states in 64 bits, all zero in any other file.
@@ -427,7 +427,7 @@ private struct LongSizes
     riffSize:   u64
     dataSize:   u64
     frameCount: u64
-    chunks:     Array!{{id: u32, size: u64}}     // Sizes of the other chunks that need them.
+    chunks:     Array!{struct {id: u32, size: u64}}     // Sizes of the other chunks that need them.
 }
 
 impl LongSizes

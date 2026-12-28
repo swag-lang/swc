@@ -42,7 +42,7 @@ func evaluateCondition(table: *const ScopeTable, file: u32, place: DeclId, node:
 }
 
 // Returns the value of an integer, unless only a compilation can tell.
-func evaluateInteger(table: *const ScopeTable, file: u32, place: DeclId, node: NodeId)->{ value: s64, isKnown: bool }
+func evaluateInteger(table: *const ScopeTable, file: u32, place: DeclId, node: NodeId)->struct { value: s64, isKnown: bool }
 {
     var reader = ConstantReader{table: table}
     let value  = reader.read(file, place, node)

@@ -69,7 +69,7 @@ private const NotUtf8 = "source file is not valid UTF-8; [help] save the file us
     Swag.require(lexed.unit.tokens.items[0].kind == .KwdLet)
     requireKinds("\uFEFF", [])
 
-    const Marks: [?] { bytes: [4] u8, count: u32 } = [
+    const Marks: [?] struct { bytes: [4] u8, count: u32 } = [
         {[0xFE, 0xFF, 0x00, 0x61], 4},
         {[0xFF, 0xFE, 0x61, 0x00], 4},
         {[0x00, 0x00, 0xFE, 0xFF], 4},

@@ -70,7 +70,7 @@ private enum WatchedCall: u8
     Loop
 }
 
-private const WatchedNames: [..] const {name: string, kind: WatchedCall} = [
+private const WatchedNames: [..] const struct {name: string, kind: WatchedCall} = [
     {"Core.allocateBytes",                    .Allocate},
     {"Core.freeBytes",                        .Free},
     {"Core.watchView",                        .View},

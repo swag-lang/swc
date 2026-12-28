@@ -29,7 +29,7 @@ func outlineTestRender(pen: Pen)->Image
 //
 // The two are read from the same column so a contour shows up as the difference between them,
 // which is what its width is.
-func outlineTestSpan(img: Image, x: s32, whiteOnly: bool)->{ top, bottom: s32 }
+func outlineTestSpan(img: Image, x: s32, whiteOnly: bool)->struct { top, bottom: s32 }
 {
     var result: #returntype = {top: -1, bottom: -1}
     for y in OutlineTestHeight

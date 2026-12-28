@@ -5245,7 +5245,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </td></tr>
 <tr><td id="Compiler_AstKind_AliasDecl" class="code-type">AliasDecl</td><td><p><span class="code-inline">alias Name = target</span></p>
 </td></tr>
-<tr><td id="Compiler_AstKind_AnonymousStructDecl" class="code-type">AnonymousStructDecl</td><td><p><span class="code-inline">struct { ... }</span> or <span class="code-inline">{ ... }</span> as a type</p>
+<tr><td id="Compiler_AstKind_AnonymousStructDecl" class="code-type">AnonymousStructDecl</td><td><p><span class="code-inline">struct { ... }</span> as a type</p>
 </td></tr>
 <tr><td id="Compiler_AstKind_AnonymousUnionDecl" class="code-type">AnonymousUnionDecl</td><td><p><span class="code-inline">union { ... }</span> as a type</p>
 </td></tr>
@@ -5580,6 +5580,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <tr><td id="Compiler_DiagnosticId_LexErrUnclosedChar" class="code-type">LexErrUnclosedChar</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_LexErrUnclosedComment" class="code-type">LexErrUnclosedComment</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_LexErrUnclosedString" class="code-type">LexErrUnclosedString</td><td></td></tr>
+<tr><td id="Compiler_DiagnosticId_ParserErrAnonymousStructNeedsKeyword" class="code-type">ParserErrAnonymousStructNeedsKeyword</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrAssignInCondition" class="code-type">ParserErrAssignInCondition</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrBareScope" class="code-type">ParserErrBareScope</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrCastRequiresTarget" class="code-type">ParserErrCastRequiresTarget</td><td></td></tr>
@@ -12354,6 +12355,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.DiagnosticId.LexErrUnclosedChar|Compiler_DiagnosticId_LexErrUnclosedChar|",
 "k|Compiler.DiagnosticId.LexErrUnclosedComment|Compiler_DiagnosticId_LexErrUnclosedComment|",
 "k|Compiler.DiagnosticId.LexErrUnclosedString|Compiler_DiagnosticId_LexErrUnclosedString|",
+"k|Compiler.DiagnosticId.ParserErrAnonymousStructNeedsKeyword|Compiler_DiagnosticId_ParserErrAnonymousStructNeedsKeyword|",
 "k|Compiler.DiagnosticId.ParserErrAssignInCondition|Compiler_DiagnosticId_ParserErrAssignInCondition|",
 "k|Compiler.DiagnosticId.ParserErrBareScope|Compiler_DiagnosticId_ParserErrBareScope|",
 "k|Compiler.DiagnosticId.ParserErrCastRequiresTarget|Compiler_DiagnosticId_ParserErrCastRequiresTarget|",
@@ -13325,7 +13327,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.AstKind.AccessModifier|Compiler_AstKind_AccessModifier|private, internal, public or readonly before a declaration",
 "k|Compiler.AstKind.AggregateBody|Compiler_AstKind_AggregateBody|The members of a struct or a union",
 "k|Compiler.AstKind.AliasDecl|Compiler_AstKind_AliasDecl|alias Name = target",
-"k|Compiler.AstKind.AnonymousStructDecl|Compiler_AstKind_AnonymousStructDecl|struct { ... } or { ... } as a type",
+"k|Compiler.AstKind.AnonymousStructDecl|Compiler_AstKind_AnonymousStructDecl|struct { ... } as a type",
 "k|Compiler.AstKind.AnonymousUnionDecl|Compiler_AstKind_AnonymousUnionDecl|union { ... } as a type",
 "k|Compiler.AstKind.ArrayLiteral|Compiler_AstKind_ArrayLiteral|[a, b]",
 "k|Compiler.AstKind.ArrayType|Compiler_AstKind_ArrayType|[N] T, or [?] T without dimension",

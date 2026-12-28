@@ -171,7 +171,7 @@ internal
     {
         // Decodes a code too long for the direct lookup from the `available` low bits of `buffer`.
         #[Swag.Inline]
-        mtd const findLongCode(buffer: u64, available: u32)->{ symbol: u16, width: u32 } fail
+        mtd const findLongCode(buffer: u64, available: u32)->struct { symbol: u16, width: u32 } fail
         {
             let prefix = Math.reverse(cast(u16, (buffer & 0xFFFF)))
             var width  = RootBits + 1

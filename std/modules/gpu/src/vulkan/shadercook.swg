@@ -210,7 +210,7 @@ impl VulkanCookJob
         }
     }
 
-    private mtd loadStages(device: *VulkanDevice)->{vertex, fragment, task, mesh: StageWords} fail
+    private mtd loadStages(device: *VulkanDevice)->struct {vertex, fragment, task, mesh: StageWords} fail
     {
         if not .mesh.isEmpty()
         {
@@ -605,7 +605,7 @@ impl VulkanDevice
 
     // Takes the pipeline prepared with stages `key` and `state`, waiting for its job when it is
     // still running; nothing when none was prepared, or when it could not be built.
-    mtd takePrepared(compute: bool, key: u64, state: maybe *const VulkanPipelineState)->{found: bool, pipeline: VulkanPipeline}
+    mtd takePrepared(compute: bool, key: u64, state: maybe *const VulkanPipelineState)->struct {found: bool, pipeline: VulkanPipeline}
     {
         var result: #returntype
         let job = .findPrepared(compute, key, state)

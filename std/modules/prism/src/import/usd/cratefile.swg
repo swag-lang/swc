@@ -1123,7 +1123,7 @@ impl CrateFile
     {
         var cursor = try .cursorAt(rep)
         let bits   = cast(CrateListBits, try cursor.read!{u8}())
-        let lists: [6] { bit: CrateListBits, name: string } = [{.HasExplicit, "explicit"},
+        let lists: [6] struct { bit: CrateListBits, name: string } = [{.HasExplicit, "explicit"},
                                                                {.HasAdded, "add"},
                                                                {.HasPrepended, "prepend"},
                                                                {.HasAppended, "append"},
@@ -1236,7 +1236,7 @@ impl CrateFile
         var result: #returntype
         var cursor = try .cursorAt(rep)
         let bits   = cast(CrateListBits, try cursor.read!{u8}())
-        let lists:  [6] { bit: CrateListBits, items: *Array!{String} } = [{.HasExplicit, ref result.explicit},
+        let lists:  [6] struct { bit: CrateListBits, items: *Array!{String} } = [{.HasExplicit, ref result.explicit},
                                                                           {.HasAdded, ref result.added},
                                                                           {.HasPrepended, ref result.prepended},
                                                                           {.HasAppended, ref result.appended},
@@ -1282,7 +1282,7 @@ impl CrateFile
         }
 
         let bits = cast(CrateListBits, try cursor.read!{u8}())
-        let lists: [6] { bit: CrateListBits, items: *Array!{Reference} } = [{.HasExplicit, ref result.explicit},
+        let lists: [6] struct { bit: CrateListBits, items: *Array!{Reference} } = [{.HasExplicit, ref result.explicit},
                                                                             {.HasAdded, ref result.added},
                                                                             {.HasPrepended, ref result.prepended},
                                                                             {.HasAppended, ref result.appended},

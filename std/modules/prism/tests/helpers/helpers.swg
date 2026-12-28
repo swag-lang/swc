@@ -306,7 +306,7 @@ func gridView()->LightView
 
 // Wide lights cover every tile. A short-range lamp between them in slot order reaches only
 // part of the view, so the build needs both shared and regular depth slices.
-func wideAndCompactLights(world: *RenderWorld, count: u32)->{view: LightView, small: LightHandle}
+func wideAndCompactLights(world: *RenderWorld, count: u32)->struct {view: LightView, small: LightHandle}
 {
     let at = Matrix4x4.createIdentity()
     let wide = Light{kind: .Point, intensity: 1}

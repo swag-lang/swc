@@ -73,7 +73,7 @@ private func readRangesInProcess(job: *TierJob) fail
     job.found = true
 }
 
-func matchesSharedPack(path: string, producer, key: u64)->{found: bool, compressed: bool} fail
+func matchesSharedPack(path: string, producer, key: u64)->struct {found: bool, compressed: bool} fail
 {
     var reader = try SharedPackReader.open(path)
     var header: [Streaming.Pack.HeaderSize] u8

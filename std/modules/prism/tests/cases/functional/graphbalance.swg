@@ -42,7 +42,7 @@ impl IRenderPass for UnevenPass
 
 // Returns the draw index of every draw of the device's submissions, in order, and the number of
 // draws of each submission.
-func submittedDraws(device: *const RecordingDevice)->{draws: Array!{u32}, perList: Array!{u32}}
+func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32}, perList: Array!{u32}}
 {
     var result: #returntype
     for submission in device.submissions

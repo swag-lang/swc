@@ -98,7 +98,7 @@ private impl BitChange
     mtd const after(first: BitChange)->BitChange => {first.keep & .keep, (first.change & .keep) ^ .change}
 
     // The color and the opacity that do the same to a picture. Reports false when they only do it over white paper.
-    mtd const asCover()->{color, alpha: u32, isExact: bool}
+    mtd const asCover()->struct {color, alpha: u32, isExact: bool}
     {
         if not .keep
         {

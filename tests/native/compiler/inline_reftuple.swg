@@ -6,12 +6,12 @@
 // spurious "unknown symbol"). These functions must still compile and run correctly — they
 // are simply not auto-inlined.
 
-func takeTupleRef(param: { x: s32, y: s32 })->s32
+func takeTupleRef(param: struct { x: s32, y: s32 })->s32
 {
     return param.x + param.y
 }
 
-func checkTupleRef(param: { x: s32, y: s32 })
+func checkTupleRef(param: struct { x: s32, y: s32 })
 {
     Swag.assert(param.x == 1)
     Swag.assert(param.y == 2)

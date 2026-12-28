@@ -3,7 +3,7 @@
 using Core, Pixel, Pdf
 
 // Returns the page of a corpus document that carries the most items.
-func heaviestPage(name: string)->{ reader: Reader, index: u64 }
+func heaviestPage(name: string)->struct { reader: Reader, index: u64 }
 {
     var result: #returntype
     result.reader = #move expect Reader.open(guiTestFixturePath(name))

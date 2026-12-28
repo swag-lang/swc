@@ -173,7 +173,7 @@ public impl NameMatcher
 private impl NameMatcher
 {
     // Returns the first literal match at or after `start` that every option accepts.
-    mtd const nextLiteralMatch(candidate: string, start: u64)->{ found: bool, index: u64, length: u64 }
+    mtd const nextLiteralMatch(candidate: string, start: u64)->struct { found: bool, index: u64, length: u64 }
     {
         let comparison = .options.matchCase ? Utf8.ComparisonType.Latin1 : .options.comparisonType
         if .options.mode == .Exact

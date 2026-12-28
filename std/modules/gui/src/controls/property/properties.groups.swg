@@ -422,7 +422,7 @@ internal impl Properties
     // Counts the settings a group holds and those changed from their defaults. A setting is a
     // value row of its own: a nested group is not one, nor the parts of a value (the flags of
     // an enumeration, the components of a vector), nor the hoisted switch.
-    mtd groupCounts(group: *PropertiesItem)->{ settings, changed: u32 }
+    mtd groupCounts(group: *PropertiesItem)->struct { settings, changed: u32 }
     {
         var result: #returntype
         var index = Swag.U64.Max

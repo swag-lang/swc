@@ -38,7 +38,7 @@ func day7B()
 {
     let lines = expect File.readAllLines(puzzleInputPath("day07.txt"))
 
-    var steps: HashTable!{u8, { prev, next: String }}
+    var steps: HashTable!{u8, struct { prev, next: String }}
     for l in lines
     {
         steps.findOrAdd(l[5]).value.next.append(l[36])
@@ -62,7 +62,7 @@ func day7B()
 
     var result:  String
     var current: Array!{u8}
-    var workers: [5] { val: u8, tick: s32 }
+    var workers: [5] struct { val: u8, tick: s32 }
 
     for cc, i in first
     {

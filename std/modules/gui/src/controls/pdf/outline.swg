@@ -26,7 +26,7 @@ internal func readOutline(parser: *PdfParser, sources: [..] const PageSource, de
         return result
     }
 
-    var pending: Array!{{node: u32, level: u32}}
+    var pending: Array!{struct {node: u32, level: u32}}
     var visited: HashTable!{u32, bool}
     pending.add({node: first, level: 1})
     while pending.count

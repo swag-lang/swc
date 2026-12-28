@@ -58,7 +58,7 @@ remains ordinary grouping. An empty '()' is not a tuple value.
 
 Each record field has a name. A bare identifier abbreviates 'name: name'. When the braces
 initialize a struct, an identifier that names none of its fields is a positional value
-instead. Anonymous record types list the names and their types in braces.
+instead. Write 'struct { ... }' for an anonymous record type and list the fields and their types inside the braces.
 */
 #test
 {
@@ -67,7 +67,7 @@ instead. Anonymous record types list the names and their types in braces.
     let point = {x, y}
     Swag.require(point.x == 10 and point.y == 20)
 
-    var destination: {x: s32, y: s32}
+    var destination: struct {x: s32, y: s32}
     destination = {y: 40, x: 30}
     Swag.require(destination.x == 30 and destination.y == 40)
 }

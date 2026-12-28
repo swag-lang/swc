@@ -12,7 +12,7 @@ struct ConstCaseHolder
     using value: union(ConstCaseKind)
     {
         case .Number: number: s32 = 7
-        case .Pair:   pair:   {a, b: s32}
+        case .Pair:   pair:   struct {a, b: s32}
     } = .Number
 }
 

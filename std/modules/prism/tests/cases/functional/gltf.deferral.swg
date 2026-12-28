@@ -98,7 +98,7 @@ internal func requireDeferredLoad(path: string)->u64
 
 // Writes the cube fixture with its buffer in a file of its own, `cube.bin`, after applying the
 // replacements `edits` to its JSON, and returns the path of the document.
-func writeCube(files: *DocumentFiles, edits: [..] const {pattern: string, replacement: string} = [])->String
+func writeCube(files: *DocumentFiles, edits: [..] const struct {pattern: string, replacement: string} = [])->String
 {
     const Prefix = "data:application/octet-stream;base64,"
     var json    = expect File.readAllText(testFixturePath("cube.gltf"))

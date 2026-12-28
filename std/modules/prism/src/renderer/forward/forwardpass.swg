@@ -374,7 +374,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
 // Returns how many draws from `keys[first]` on draw the clusters of the same instance that follow
 // each other in `indices` from index `end` on, with the same state, and their indices past the
 // first draw, so that they draw as one range.
-func adjacentClusters(renderer: *const Renderer, draws: *const FrameDraws, keys: [..] const u64, first: u64, state: DrawPipelines, indices: BufferHandle, end: u32)->{draws: u32, indexCount: u32}
+func adjacentClusters(renderer: *const Renderer, draws: *const FrameDraws, keys: [..] const u64, first: u64, state: DrawPipelines, indices: BufferHandle, end: u32)->struct {draws: u32, indexCount: u32}
 {
     let item   = draws.items[keys[first] & Renderer.DrawIndexMask]
     var next   = first + 1

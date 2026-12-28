@@ -33,7 +33,7 @@ struct NameIndex
 impl NameIndex
 {
     // Returns the index of `name`, adding it at the end when it is new.
-    mtd findOrAdd(name: string)->{index: u32, isNew: bool}
+    mtd findOrAdd(name: string)->struct {index: u32, isNew: bool}
     {
         const MaxScanned = 16
 

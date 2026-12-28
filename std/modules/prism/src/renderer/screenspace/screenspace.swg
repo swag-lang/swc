@@ -226,7 +226,7 @@ struct ScreenSpaceLighting
     lit:                    GraphResource           // Current image of the lit history.
     previousDepth:          GraphResource           // Previous frame's linear depth, for temporal rejection.
     previousDepthValid:     bool
-    history:                {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
+    history:                struct {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
     guides:                 [2] GraphResource     // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
     probes:                 ScreenProbes          // Probe volume that lights diffuse ray hits, set each frame; none by default.
     occlusionTracing:       ScreenTracing         // The traced scene the ambient occlusion traces, set each frame; none by default.
@@ -904,7 +904,7 @@ impl ScreenSpaceLighting
 
     // Returns the guide of the signals of `size`, adding its dispatch to `dispatches` the first
     // time this frame needs it.
-    mtd guide(graph: *RenderGraph, size: {width: u32, height: u32, scale: u32}, dispatches: *Array!{ScreenDispatch})->GraphResource
+    mtd guide(graph: *RenderGraph, size: struct {width: u32, height: u32, scale: u32}, dispatches: *Array!{ScreenDispatch})->GraphResource
         where ends dispatches
         where ends graph
     {
@@ -931,7 +931,7 @@ impl ScreenSpaceLighting
 
     // Declares the shared temporal denoiser for `signal`, at full resolution, and returns its
     // history image. A separate depth history rejects samples from a different surface.
-    mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, signal, hitDistance: GraphResource, size: {width: u32, height: u32, scale: u32}, width, height: u32, kind: ScreenTemporalSignal, previousDepth: GraphResource, depthValid: bool, dispatches: *Array!{ScreenDispatch}, gatherState: {current: GraphResource, previous: GraphResource} = {{}, {}})->GraphResource
+    mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, signal, hitDistance: GraphResource, size: struct {width: u32, height: u32, scale: u32}, width, height: u32, kind: ScreenTemporalSignal, previousDepth: GraphResource, depthValid: bool, dispatches: *Array!{ScreenDispatch}, gatherState: struct {current: GraphResource, previous: GraphResource} = {{}, {}})->GraphResource
         where ends dispatches
         where ends graph
     {
@@ -1193,7 +1193,7 @@ impl ScreenSpaceLighting
         // The reactive mask of the transparent draws, kept for the next frame.
         let response = settings.antiAliasing.transparencyResponse
         let reactive = .opaque.isValid() and response > 0
-        var mask: {current: GraphResource, previous: GraphResource}
+        var mask: struct {current: GraphResource, previous: GraphResource}
 
         // The last transparent draw may have left the viewport. Read the
         // previous mask once more, without producing a new one or copying color.
@@ -1396,7 +1396,7 @@ private const MinSignalEdge = 480_u32
 
 // Half-rate signals alternate the four pixels of a block. Keep all pixels
 // when that pattern would leave fewer samples than the minimum.
-func signalSize(resolution: ScreenSpaceResolution, width, height: u32)->{width: u32, height: u32, scale: u32}
+func signalSize(resolution: ScreenSpaceResolution, width, height: u32)->struct {width: u32, height: u32, scale: u32}
 {
     if resolution == .Half and (Math.min(width, height) + 1) / 2 >= MinSignalEdge
     {
@@ -1407,7 +1407,7 @@ func signalSize(resolution: ScreenSpaceResolution, width, height: u32)->{width: 
 }
 
 // Reflection presets use their selected ray rate at every viewport size.
-func reflectionSignalSize(resolution: ScreenSpaceResolution, width, height: u32)->{width: u32, height: u32, scale: u32}
+func reflectionSignalSize(resolution: ScreenSpaceResolution, width, height: u32)->struct {width: u32, height: u32, scale: u32}
 {
     if resolution == .Half
     {
@@ -1419,7 +1419,7 @@ func reflectionSignalSize(resolution: ScreenSpaceResolution, width, height: u32)
 
 // Glass and transparent visibility sample normalized coordinates. Their grid
 // can stop between quarter and full rate without changing the sampling pattern.
-func transparentSignalSize(resolution: ScreenSpaceResolution, width, height: u32)->{columns: u32, rows: u32}
+func transparentSignalSize(resolution: ScreenSpaceResolution, width, height: u32)->struct {columns: u32, rows: u32}
 {
     let step    = resolution == .Full ? 2_u32 : 4_u32
     let edge    = Math.min(width, height)
@@ -1482,7 +1482,7 @@ private impl ScreenSpaceLighting
 
     // Returns the dispatch that searches the horizons of the ambient occlusion `raw`, of `size`, in
     // the depth of the G-buffer.
-    mtd horizonOcclusion(occlusion: AmbientOcclusionSettings, raw: GraphResource, size: {width: u32, height: u32, scale: u32})->ScreenDispatch
+    mtd horizonOcclusion(occlusion: AmbientOcclusionSettings, raw: GraphResource, size: struct {width: u32, height: u32, scale: u32})->ScreenDispatch
     {
         let constants = Shading.GtaoPush{view: .viewDescriptor.index,
                                          size: [size.width, size.height],
@@ -1501,7 +1501,7 @@ private impl ScreenSpaceLighting
 
     // Returns the dispatch that traces the ambient occlusion `raw`, of `size`, through the traced
     // scene, in the layout of `shaders/tracedocclusion.swg`.
-    mtd tracedOcclusion(occlusion: AmbientOcclusionSettings, raw: GraphResource, size: {width: u32, height: u32, scale: u32})->ScreenDispatch
+    mtd tracedOcclusion(occlusion: AmbientOcclusionSettings, raw: GraphResource, size: struct {width: u32, height: u32, scale: u32})->ScreenDispatch
     {
         let constants = Shading.TracedOcclusionPush{scene: .occlusionTracing.scene, view: .viewDescriptor.index, radius: occlusion.radius,
                                                     size: size.width | (size.height << 16),
@@ -1517,7 +1517,7 @@ private impl ScreenSpaceLighting
     // The diagnostic pass evaluates each receiver directly. The adaptive pass shares one
     // workgroup across a jittered 16 by 16 tile, including the partial tiles on both edges.
     // The shading pass reads the filtered radiance and its temporal state together.
-    mtd declareGather(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32)->{radiance: GraphResource, state: GraphResource}
+    mtd declareGather(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32)->struct {radiance: GraphResource, state: GraphResource}
     {
         let mode      = settings.diffuse.finalGather
         let verify    = mode != .Adaptive

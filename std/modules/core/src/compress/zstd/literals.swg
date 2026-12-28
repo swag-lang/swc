@@ -20,7 +20,7 @@ impl HuffmanTable
     const PairThreshold = 2048_u64
 
     // Reads the weights of all symbols but the last, and returns their number and packed size.
-    private func readWeights(weights: [..] u8, source: [..] const u8)->{ count: u32, consumed: u64 } fail
+    private func readWeights(weights: [..] u8, source: [..] const u8)->struct { count: u32, consumed: u64 } fail
     {
         let header = cast(u32, source[0])
         let bytes  = header >= 128 ? ((header - 127 + 1) >> 1) : header
@@ -371,7 +371,7 @@ struct LiteralDecoder
 
 impl LiteralDecoder
 {
-    mtd decode(source: [..] const u8, limit: u64)->{ literals: [..] const u8, consumed: u64 } fail
+    mtd decode(source: [..] const u8, limit: u64)->struct { literals: [..] const u8, consumed: u64 } fail
         where result from me or source
         where ends .table.pairs
         where ends .buffer

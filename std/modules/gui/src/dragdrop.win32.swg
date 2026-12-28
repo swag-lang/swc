@@ -1270,7 +1270,7 @@ private const DragImageMaxSide = 160_s32
 // The section is 32-bit and top-down, with alpha already multiplied in, because the helper blends
 // it against the desktop the way a layered window is blended. Ownership goes to the helper the
 // moment `InitializeFromBitmap` succeeds, so nothing here deletes it on that path.
-private func buildDragBitmap(image: *const Image)->{ bmp: HBITMAP, width, height: s32 }
+private func buildDragBitmap(image: *const Image)->struct { bmp: HBITMAP, width, height: s32 }
 {
     var result: #returntype
 

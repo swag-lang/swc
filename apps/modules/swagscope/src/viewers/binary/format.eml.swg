@@ -28,7 +28,7 @@ private struct MailHeaders
     content: u64
 }
 
-func mailLine(source: string, start: u64)->{text: string, next: u64}
+func mailLine(source: string, start: u64)->struct {text: string, next: u64}
 {
     let tail       = source[start to]
     let end        = Utf8.indexOf(tail, '\n'_rune)
@@ -359,7 +359,7 @@ private func mailCharacters(bytes: [..] const u8, charset: string)->String fail
     fail Errors.UnsupportedFormatError{}
 }
 
-private func mailEncodedWord(source: string)->{text: String, eat: u64} fail
+private func mailEncodedWord(source: string)->struct {text: String, eat: u64} fail
 {
     let tail    = source[2 to]     // The caller found `=?` at the start of this slice.
     let nameEnd = Utf8.indexOf(tail, '?'_rune)
@@ -742,7 +742,7 @@ private impl MailReportReader
 
 // Returns the message length an Apple Mail `.emlx` file declares on its first line, and where the
 // message starts. A file that does not begin with a bare decimal count is not an `.emlx`.
-private func emlxPrefix(source: string)->{length: u64, start: u64, valid: bool}
+private func emlxPrefix(source: string)->struct {length: u64, start: u64, valid: bool}
 {
     var result: #returntype
     let line  = mailLine(source[until Math.min(source.count, 32)], 0)

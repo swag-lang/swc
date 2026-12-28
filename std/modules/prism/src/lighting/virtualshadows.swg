@@ -1155,7 +1155,7 @@ impl VirtualShadowMaps
 
     // Returns the light-space center of page `x`, `y` of level `level` of `light`, and the size of
     // its texels.
-    mtd const pageCenter(light: *const VirtualLight, level: u32, x, y: s32)->{center: Vector2, texel: f32}
+    mtd const pageCenter(light: *const VirtualLight, level: u32, x, y: s32)->struct {center: Vector2, texel: f32}
     {
         let texel = levelTexel(light, level)
         let size  = texel * PageInterior
@@ -1176,7 +1176,7 @@ impl VirtualShadowMaps
     // Returns the transform from the world to the clip space of the shadow view whose casters the
     // page slots of `group` draw: every page of its level the frame may ask for, with its border,
     // and the texels across it at the level's texel.
-    mtd const groupView(group: VirtualSlotGroup)->{viewProjection: Matrix4x4, texels: u32}
+    mtd const groupView(group: VirtualSlotGroup)->struct {viewProjection: Matrix4x4, texels: u32}
     {
         let light  = ref .lights[group.light]
         let region = light.regions[group.level]

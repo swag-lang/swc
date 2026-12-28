@@ -28,7 +28,7 @@ internal func byteLumaNumerator(red, green, blue: u32)->u32 => 2126 * red + 7152
 // Away from a tie, the nearest exact value on the numerator lattice is at least
 // 0.0002 bins from a boundary. The native float rounding error is smaller than
 // that distance. The exhaustive byte histogram test checks all triples.
-internal func byteLumaTies()->[LumaTieWords] u32
+internal func byteLumaTies(forGrayStorage = false)->[LumaTieWords] u32
 {
     var result: #returntype
     for red in ByteBinCount
@@ -45,7 +45,17 @@ internal func byteLumaTies()->[LumaTieWords] u32
             }
 
             let value = PixelValue{cast(f32, red) / 255.0, cast(f32, green) / 255.0, cast(f32, blue) / 255.0, 1}
-            let nativeBin = histogramSampleIndex(pixelLuminance(value), 0, 255, 255)
+            var nativeBin: u64
+            if forGrayStorage
+            {
+                var gray: [1] u8
+                writePixelValue(gray, .Gray8, value)
+                nativeBin = gray[0]
+            }
+            else
+            {
+                nativeBin = histogramSampleIndex(pixelLuminance(value), 0, 255, 255)
+            }
             let integerBin = (byteLumaNumerator(red, green, blue) + 5000) / 10000
             if nativeBin < integerBin
             {

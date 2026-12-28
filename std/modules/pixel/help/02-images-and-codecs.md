@@ -72,6 +72,12 @@ the GreenBlue, RedBlue and RedGreen planes on non-grayscale packed formats. The 
 assembles native row and column samples to preserve byte rounding, orientation and
 full opacity.
 
+[[Pixel.Image.convertTo]], [[Pixel.Image.convertedTo]] and [[Pixel.Image.convertedSamplesTo]]
+support GPU conversion between straight RGB8, BGR8, RGBA8, BGRA8, Gray8 and GrayAlpha8.
+The GPU also supports premultiplied channel changes, gray replication and alpha removal
+to RGB. These paths preserve the CPU's byte rounding and color encoding.
+Premultiplied RGB reduction to gray uses CPU placement.
+
 [[Pixel.Image.lightness]] accepts the placement for straight RGBA8 and BGRA8 and uses the
 same signed byte offset as the CPU. [[Pixel.Image.grayscale]] supports full conversion
 and fractional blends for those formats with the same byte weights and rounding as the CPU.

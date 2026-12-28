@@ -23,6 +23,44 @@ struct ComputeContextStats
     }
 }
 
+// Last phase reached by a traced compute dispatch.
+enum ComputeDispatchStage
+{
+    None          // The context has yet to dispatch.
+    Preflight     // The context or dispatch parameters are invalid.
+    Pipeline      // Creating or finding the pipeline failed.
+    Allocation    // A temporary resource or descriptor could not be allocated.
+    Submission    // A recorded list could not be submitted.
+    Wait          // The submitted list did not complete successfully.
+    Readback      // Completion succeeded but preparing host readback failed.
+    Empty         // The dispatch had no work.
+    Recorded      // The list is ready for the caller to submit.
+    Complete      // Synchronous dispatch and host publication succeeded.
+}
+
+// One optional record of a compute call on a borrowed device.
+struct ComputeDispatchTrace
+{
+    public readonly
+    {
+        stage:        ComputeDispatchStage
+        shader:       String
+        device:       String
+        extent:       [3] u32           // Requested logical grid.
+        groups:       [3] u32           // Validated dispatch workgroups.
+        stats:        ComputeContextStats // Work done by this call, including on failure.
+        barriers:     u64               // Recorded resource transitions.
+        copies:       u64               // Recorded buffer-copy commands.
+        elapsedNs:    u64               // Host time through cleanup, including any wait.
+    }
+}
+
+private struct ComputeTraceStart
+{
+    counters: ComputeContextStats
+    ticks:    u64
+}
+
 // Prepares and records compute dispatches on a borrowed [[Gpu.IDevice]] without a render target.
 //
 // Open once and use from one thread. Use [[Gpu.CommandList]] to order resources before and after the
@@ -34,6 +72,7 @@ struct ComputeContext
     device:    maybe IDevice
     pipelines: Array!{ComputePipelineEntry}
     counters:  ComputeContextStats
+    trace:     maybe *ComputeDispatchTrace
 }
 
 impl ComputeContext
@@ -45,8 +84,12 @@ impl ComputeContext
     mtd const stats()->ComputeContextStats => .counters
 
     // Borrows a device until [[Gpu.ComputeContext.close]].
-    mtd open(device: IDevice) fail
+    //
+    // An optional trace must live through close. Each dispatch replaces it after shader binding.
+    // The trace owns its strings and remains available after close. Tracing adds no GPU commands.
+    mtd open(device: IDevice, trace: maybe *ComputeDispatchTrace = null) fail
         where .device keeps device
+        where .trace keeps trace
     {
         if .device
         {
@@ -59,6 +102,11 @@ impl ComputeContext
         }
 
         .device = device
+        .trace  = trace
+        if let result = trace
+        {
+            deref result = {}
+        }
     }
 
     // Releases the prepared pipelines. Retire command lists using them before closing the context.
@@ -95,16 +143,21 @@ impl ComputeContext
         where ends commands.commands
         where .pipelines keeps shader
     {
+        let start = .trace ? .beginTrace(shader.name, [width, height, depth]) : ComputeTraceStart{}
+        defer if let trace = .trace { .finishTrace(trace, start) }
         if width == 0 or height == 0 or depth == 0
         {
+            .traceStage(.Empty)
             return
         }
 
-        let device   = try .openedDevice()
-        let groups   = try checkComputeDispatch(device.features(), shader, #sizeof(T), [width, height, depth])
+        let device = try .openedDevice()
+        let groups = try checkComputeDispatch(device.features(), shader, #sizeof(T), [width, height, depth])
+        .tracePipeline(groups)
         let pipeline = try .pipelineOf(shader)
         recordComputeDispatch(commands, pipeline, push, groups)
         .counters.recordedDispatches += 1
+        .traceStage(.Recorded)
     }
 
     // Runs a named compute function over the elements of its only buffer.
@@ -155,6 +208,8 @@ impl ComputeContext
         where .pipelines keeps shader
         where waits
     {
+        let start = .trace ? .beginTrace(shader.name, [width, height, depth]) : ComputeTraceStart{}
+        defer if let trace = .trace { .finishTrace(trace, start) }
         #assert(#sizeof(T) > 0)
         if bytes.count % #sizeof(T) != 0
         {
@@ -163,6 +218,7 @@ impl ComputeContext
 
         if bytes.count == 0 or width == 0 or height == 0 or depth == 0
         {
+            .traceStage(.Empty)
             return
         }
 
@@ -170,7 +226,9 @@ impl ComputeContext
         let features = device.features()
         let groups   = try checkComputeDispatch(features, shader, #sizeof(P), [width, height, depth])
         discard try computeStorageSize(features, bytes.count, 1)
+        .tracePipeline(groups)
         let pipeline = try .pipelineOf(shader)
+        .traceStage(.Allocation)
 
         try .dispatchOutput(device, pipeline, bytes, bind, groups, preserve: true)
     }
@@ -197,8 +255,11 @@ impl ComputeContext
         where .pipelines keeps shader
         where waits
     {
+        let start = .trace ? .beginTrace(shader.name, [width, height, depth]) : ComputeTraceStart{}
+        defer if let trace = .trace { .finishTrace(trace, start) }
         if result.count == 0 or width == 0 or height == 0 or depth == 0
         {
+            .traceStage(.Empty)
             return
         }
 
@@ -207,7 +268,9 @@ impl ComputeContext
         let groups   = try checkComputeDispatch(features, shader, #sizeof(P), [width, height, depth])
         let size     = try computeStorageSize(features, source.count, #sizeof(S))
         discard try computeStorageSize(features, result.count, #sizeof(T))
+        .tracePipeline(groups)
         let pipeline = try .pipelineOf(shader)
+        .traceStage(.Allocation)
 
         let buffer = try device.createBuffer({size: size, usage: .Storage}, Slice.asBytes(source))
         defer device.destroyBuffer(buffer)
@@ -245,14 +308,76 @@ private impl ComputeContext
         .counters.recordedDispatches += 1
         commands.barrier(Barrier.ofBuffer(buffer, .ShaderWrite, .CopySource))
         commands.copyBuffer(buffer, 0, readback, 0, size)
+        if let trace = .trace
+        {
+            trace.stage = .Submission
+            for command in commands.commands
+            {
+                if command.kind == .Barrier
+                {
+                    trace.barriers += commands.barriersOf(deref command).count
+                }
+                else if command.kind == .CopyBuffer
+                {
+                    trace.copies += 1
+                }
+            }
+        }
+
         let ticket = try device.submit({lists: [ref commands]})
         .counters.submissions += 1
         .counters.waits += 1
+        .traceStage(.Wait)
         try device.wait(ticket)
+        .traceStage(.Readback)
         try device.invalidateBuffer(readback, 0, size)
         let returned = try device.mapBuffer(readback)
         Slice.copy(bytes, returned[until size])
         .counters.readbackBytes += size
+        .traceStage(.Complete)
+    }
+
+    mtd beginTrace(shader: string, extent: [3] u32)->ComputeTraceStart
+    {
+        let start = ComputeTraceStart{.counters, Time.monotonicTicks()}
+        let trace = unwrap .trace
+        deref trace = {stage: .Preflight, shader: shader, extent: extent}
+        if let device = .device
+        {
+            trace.device = device.features().name
+        }
+        return start
+    }
+
+    mtd const finishTrace(trace: *ComputeDispatchTrace, start: ComputeTraceStart)
+    {
+        trace.elapsedNs = monotonicTicksToNanoseconds(Time.monotonicTicks() - start.ticks)
+        trace.stats = {recordedDispatches: .counters.recordedDispatches - start.counters.recordedDispatches,
+                       pipelinesCreated:   .counters.pipelinesCreated - start.counters.pipelinesCreated,
+                       pipelineReuses:     .counters.pipelineReuses - start.counters.pipelineReuses,
+                       uploadBytes:        .counters.uploadBytes - start.counters.uploadBytes,
+                       readbackBytes:      .counters.readbackBytes - start.counters.readbackBytes,
+                       submissions:        .counters.submissions - start.counters.submissions,
+                       waits:              .counters.waits - start.counters.waits}
+    }
+
+    #[Swag.Inline]
+    mtd traceStage(stage: ComputeDispatchStage)
+    {
+        if let trace = .trace
+        {
+            trace.stage = stage
+        }
+    }
+
+    #[Swag.Inline]
+    mtd tracePipeline(groups: [3] u32)
+    {
+        if let trace = .trace
+        {
+            trace.stage  = .Pipeline
+            trace.groups = groups
+        }
     }
 
     mtd const openedDevice()->IDevice fail

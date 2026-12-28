@@ -23,8 +23,9 @@ func fill(push: FillPush)
     let device = expect CpuDevice.open({checkShaders: true})
     defer CpuDevice.close(device)
     let gpu: IDevice = device
+    var trace: ComputeDispatchTrace
     var context: ComputeContext
-    expect context.open(gpu)
+    expect context.open(gpu, ref trace)
     defer context.close()
 
     const Count = 13_u32
@@ -41,6 +42,7 @@ func fill(push: FillPush)
     let push   = FillPush{entry.index, Count}
     var commands: CommandList
     expect context.dispatch(ref commands, fill, push, 0)
+    Swag.require(trace.stage == .Empty and trace.stats.recordedDispatches == 0)
     requireError(try context.dispatchCode(ref commands, shader, Count, Count))
     let tooWide = gpu.features().maxDispatchGroups[0] * shader.workgroup[0] + 1
     requireError(try context.dispatchCode(ref commands, shader, push, tooWide))
@@ -48,8 +50,15 @@ func fill(push: FillPush)
 
     commands.barrier(Barrier.ofBuffer(buffer, .AnyRead, .ShaderWrite))
     expect context.dispatch(ref commands, fill, push, Count)
+    Swag.require(trace.stage == .Recorded and trace.stats.pipelinesCreated == 1)
+    Swag.require(trace.stats.recordedDispatches == 1 and trace.stats.submissions == 0)
+    Swag.require(trace.groups[0] == commands.commands.backPtr().groups[0] and trace.extent[0] == Count)
+    Swag.require(trace.barriers == 0 and trace.copies == 0)
+    Swag.require(trace.shader == shader.name and trace.device == gpu.features().name)
     commands.barrier(Barrier.ofBuffer(buffer, .ShaderWrite, .ShaderWrite))
     expect context.dispatchCode(ref commands, shader, push, Count)
+    Swag.require(trace.stage == .Recorded and trace.stats.pipelineReuses == 1)
+    Swag.require(trace.stats.pipelinesCreated == 0 and trace.stats.recordedDispatches == 1)
     commands.barrier(Barrier.ofBuffer(buffer, .ShaderWrite, .CopySource))
     commands.copyBuffer(buffer, 0, readback, 0, Bytes)
 
@@ -108,23 +117,31 @@ func add(push: AddPush)
 {
     let device = expect CpuDevice.open({checkShaders: true})
     defer CpuDevice.close(device)
+    var trace: ComputeDispatchTrace
     var context: ComputeContext
-    expect context.open(device)
+    expect context.open(device, ref trace)
     defer context.close()
 
     var values: [3] u32 = [5, 6, 7]
     let bind = func||(buffer: Canvas.Elements!{u32})->AddPush => {buffer, 3}
     expect context.dispatchToBuffer(add, values, bind)
+    Swag.require(trace.stage == .Complete and trace.stats.recordedDispatches == device.stats().dispatches)
+    Swag.require(trace.stats.submissions == device.stats().submissions and trace.stats.waits == 1)
+    Swag.require(trace.barriers == 2 and trace.copies == 1)
+    Swag.require(trace.stats.uploadBytes == 12 and trace.stats.readbackBytes == 12)
     Swag.require(values[0] == 15 and values[1] == 16 and values[2] == 17)
 
     let bytes  = Slice.asMutableBytes(values)
     let shader = Swag.shaderOf(add, AddPush)
     requireError(try context.dispatchBufferBytes(shader, bytes[until 11], bind, 3))
+    Swag.require(trace.stage == .Preflight and trace.stats.recordedDispatches == 0)
     Swag.require(values[0] == 15 and values[1] == 16 and values[2] == 17)
     let tooWide = cast(IDevice, device).features().maxDispatchGroups[0] * shader.workgroup[0] + 1
     requireError(try context.dispatchBufferBytes(shader, bytes, bind, tooWide))
     Swag.require(values[0] == 15 and values[1] == 16 and values[2] == 17)
     expect context.dispatchBufferBytes(shader, bytes, bind, 3)
+    Swag.require(trace.stage == .Complete and trace.stats.pipelineReuses == 1)
+    Swag.require(trace.stats.pipelinesCreated == 0 and trace.stats.submissions == 1)
     Swag.require(values[0] == 25 and values[1] == 26 and values[2] == 27)
 
     let stats = context.stats()
@@ -183,8 +200,9 @@ func writePastTheResult(push: TransformPush)
     let device = expect CpuDevice.open({checkShaders: true})
     defer CpuDevice.close(device)
     let gpu: IDevice = device
+    var trace: ComputeDispatchTrace
     var context: ComputeContext
-    expect context.open(gpu)
+    expect context.open(gpu, ref trace)
     defer context.close()
 
     let table = cast(u32, DescriptorKind.Buffer)
@@ -195,6 +213,9 @@ func writePastTheResult(push: TransformPush)
     let input: [3] u32 = [1, 2, 3]
     var values: [3] u32 = [90, 91, 92]
     requireError(try context.transformBuffer(copyWithOffset, input, values, bind), Swag.SystemError)
+    Swag.require(trace.stage == .Allocation and trace.stats.pipelinesCreated == 1)
+    Swag.require(trace.stats.recordedDispatches == 0 and trace.barriers == 0 and trace.copies == 0)
+    Swag.require(trace.stats.submissions == 0 and trace.stats.waits == 0 and trace.stats.readbackBytes == 0)
     Swag.require(values[0] == 90 and values[1] == 91 and values[2] == 92)
     Swag.require(gpu.memoryStatus().heaps[0].usage == before and device.stats().submissions == 0)
     Swag.require(device.tableFree[table].count == 1)
@@ -210,8 +231,9 @@ func writePastTheResult(push: TransformPush)
     let device = expect CpuDevice.open({checkShaders: true})
     defer CpuDevice.close(device)
     let gpu: IDevice = device
+    var trace: ComputeDispatchTrace
     var context: ComputeContext
-    expect context.open(gpu)
+    expect context.open(gpu, ref trace)
     defer context.close()
 
     let before = gpu.memoryStatus().heaps[0].usage
@@ -219,6 +241,9 @@ func writePastTheResult(push: TransformPush)
     let input: [1] u32 = [1]
     var values: [1] u32 = [90]
     requireError(try context.transformBuffer(writePastTheResult, input, values, bind), ShaderFaultError)
+    Swag.require(trace.stage == .Submission and trace.stats.recordedDispatches == 1)
+    Swag.require(trace.barriers == 2 and trace.copies == 1)
+    Swag.require(trace.stats.submissions == 0 and trace.stats.waits == 0 and trace.stats.readbackBytes == 0)
     Swag.require(values[0] == 90)
     Swag.require(gpu.memoryStatus().heaps[0].usage == before and context.stats().readbackBytes == 0)
 
@@ -232,8 +257,9 @@ func writePastTheResult(push: TransformPush)
     let device = expect CpuDevice.open({checkShaders: true})
     defer CpuDevice.close(device)
     let gpu: IDevice = device
+    var trace: ComputeDispatchTrace
     var context: ComputeContext
-    expect context.open(gpu)
+    expect context.open(gpu, ref trace)
     defer context.close()
 
     let before = gpu.memoryStatus().heaps[0].usage
@@ -251,6 +277,9 @@ func writePastTheResult(push: TransformPush)
     var values: [1] u32 = [90]
     requireError(try context.transformBuffer(copyWithOffset, input, values, bind), Errors.BadParameterError,
                  "the invalidated range is not in a buffer of readback memory")
+    Swag.require(trace.stage == .Readback and trace.stats.recordedDispatches == 1)
+    Swag.require(trace.barriers == 2 and trace.copies == 1)
+    Swag.require(trace.stats.submissions == 1 and trace.stats.waits == 1 and trace.stats.readbackBytes == 0)
     Swag.require(values[0] == 90 and device.stats().submissions == 1)
     Swag.require(gpu.memoryStatus().heaps[0].usage == before and context.stats().readbackBytes == 0)
 }

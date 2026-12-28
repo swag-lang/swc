@@ -1470,22 +1470,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: obsolete feedback cannot raise demand after the
   discontinuity and valid feedback from the fixed view survives.
 
-### std.prism.streaming.091 — Restore mip residency planning after repairing a texture pack
-
-- Tags: #bug #robustness #memory #image #3d #streaming
-- Evidence: repairing a pack after a fine mip read fails
-  clears the mip index. The whole cooked replacement then
-  becomes Complete without an index and is treated as fixed
-  residency. Later demand and budget changes cannot release
-  its fine mips during the same activation.
-- Next: fail a fine read after its tail is visible, complete
-  the recook and then move away or lower the budget. Reattach
-  the repaired mip index and matching residency after the
-  drawable replacement is published.
-- Done when: repair preserves the drawable base and the fine
-  mips can be dropped and requested again like those in a
-  warm pack.
-
 ### std.prism.streaming.097 — Keep streamed proxies traceable during hardware builds
 
 - Tags: #bug #concurrency #gpu #rendering #3d #streaming
@@ -2196,7 +2180,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   files and respect read-only tiers. Verify bounded cancellation and successful retry
   with the current source, without delaying unrelated visible requests.
 - Related: std.prism.streaming.047, std.prism.streaming.061, std.prism.streaming.064,
-  std.prism.streaming.084, std.prism.streaming.091
+  std.prism.streaming.084
 
 ### std.prism.streaming.176 — Detect when even the active texture tails exceed the budget
 

@@ -203,6 +203,9 @@ internal struct StreamedImage
     mip0Request:  Streaming.Request                // Lookup or repair of the optional pack.
     mip0State:    TextureMip0State
     mip0Retried:  bool                             // Repairs happen at most once per activation.
+    repairing:   bool                             // A failed range read is being repaired or its new pack mounted.
+    repairPublication: Cook.Publication            // The repaired chain's write can outlive decoded upload data.
+    repairRequest:     Streaming.Request           // Lookup and verified index of that publication.
 
     // Residency within the memory budget (imageresidency.swg).
     format:         TextureFormat     // Format of the resident levels, linear; meaningful once `formatKnown`.
@@ -478,6 +481,7 @@ internal impl ImageStreaming
         .loader.release(image.whole)
         image.whole = {}
         .finishMip0Request(image)
+        .finishPackRepair(image)
     }
 
     // Starts streaming `file` as image `index`.
@@ -623,8 +627,8 @@ internal impl ImageStreaming
                 }
             }
 
-            // The recipe already distinguishes the filter, block format and encoder.
-            if not retry and not image.backing and not image.cook.key.isEmpty()
+            // A repair needs a fresh publication of the pack whose ranges failed.
+            if not retry and not image.repairing and not image.backing and not image.cook.key.isEmpty()
             {
                 image.whole = .loader.requestContent(desc, image.cook.key.digest)
                 return
@@ -1606,8 +1610,11 @@ internal impl Renderer
 
         if image.stage == .Whole
         {
+            let publication = image.repairing ? streaming.loader.publication(image.whole) : Cook.Publication{}
             streaming.stop(image)
-            image.stage = .Complete
+            image.repairPublication = publication
+            image.repairing = publication.state() != .Unqueued
+            image.stage     = .Complete
             streaming.account(image)
             streaming.changes += 1
             return

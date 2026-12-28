@@ -27,6 +27,8 @@ struct TraceLamp
 
 const LampDirectional = 0_u32
 const LampSpot        = 2_u32
+const LampKindBits   = 8_u32
+const LampKindMask   = (1_u32 << LampKindBits) - 1
 
 // What a light sends to a point.
 struct LightSample
@@ -331,8 +333,8 @@ impl TraceScene
         let p2    = lamp.radiance
         let p3    = lamp.cone
         let flags = cast #bit (u32, p1.w)
-        let kind  = flags & 0xFF
-        let key   = flags >> 8
+        let kind  = flags & LampKindMask
+        let key   = flags >> LampKindBits
         let sent  = IsBounce ? p2.xyz * (1 + p3.z) : p2.xyz
         if kind == LampDirectional
         {

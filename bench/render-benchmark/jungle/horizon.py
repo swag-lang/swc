@@ -207,7 +207,7 @@ def bake(path, errors_path, crowns, side):
     return {'crowns': count, 'levels': counts, 'triangles_per_tile': GRID * GRID * 2 + GRID * 8}
 
 
-def read_views(log, prefix, frames, side, shadows, allow_software, forest=False):
+def read_views(log, prefix, frames, side, shadows, allow_software, forest=False, capture=True):
     measured = profile(log, allow_software, frames * len(VIEWS), require_pages=False, require_turnover=False)
     if shadows and 'shadow' not in measured['render']['gpu_pass_ms']:
         raise ValueError(f'{prefix.name} did not record its shadow pass')
@@ -243,6 +243,11 @@ def read_views(log, prefix, frames, side, shadows, allow_software, forest=False)
         measured['forest_cut']['planning_ms'] = distribution([int(row['plan_us']) / 1000 for row in coverage])
         for metric in ('rank_visits', 'ranked', 'view_selections', 'view_cache_bytes'):
             measured['forest_cut'][metric] = distribution([int(row[metric]) for row in coverage])
+        if 'activation_placements' in final:
+            prepared = [int(row['activation_placements']) for row in coverage]
+            if not any(prepared) or min(prepared) < 0 or max(prepared) > 4096:
+                raise ValueError(f'{prefix.name} did not prepare placements within its activation budget')
+            measured['forest_cut']['activation_placements'] = distribution(prepared)
         measured['movement'] = {
             'render_ms': distribution([stamps[i] for i in moving]),
             'world_update_ms': distribution([int(samples[i]['update_us']) / 1000 for i in moving]),
@@ -262,7 +267,7 @@ def read_views(log, prefix, frames, side, shadows, allow_software, forest=False)
         if any(not math.isfinite(value) or value <= 0 for value in stamps[start:start + frames]):
             raise ValueError(f'{prefix.name} reported an invalid frame timestamp after warm-up {offset}')
         image = prefix.with_name(f'{prefix.name}-{name}.png')
-        if not image.is_file():
+        if capture and not image.is_file():
             raise ValueError(f'{prefix.name} did not save its {name} view')
         settled = range(frames) if forest else [i for i in range(frames // 2, frames) if not int(rows[i]['missing'])]
         report[name] = {
@@ -277,7 +282,7 @@ def read_views(log, prefix, frames, side, shadows, allow_software, forest=False)
             'mesh_final_bytes': int(rows[-1]['mesh_bytes']),
             'device_allocated_peak_bytes': max(int(row['device_allocated_bytes']) for row in rows),
             'world_update_ms': distribution([int(row['update_us']) / 1000 for row in rows]),
-            'image': image.name,
+            'image': image.name if capture else None,
         }
         if forest:
             cuts = coverage[start:start + frames]
@@ -296,7 +301,7 @@ def read_views(log, prefix, frames, side, shadows, allow_software, forest=False)
     return measured
 
 
-def read_impostor_junction(log, prefix):
+def read_impostor_junction(log, prefix, capture=True):
     rows = list(records(log, 'impostor_junction'))
     if tuple(row['name'] for row in rows) != IMPOSTOR_STOPS:
         raise ValueError(f'{prefix.name} did not complete the impostor round trip')
@@ -306,12 +311,12 @@ def read_impostor_junction(log, prefix):
     result = {}
     for row in rows:
         image = prefix.with_name(f'{prefix.name}-impostor-junction-{row["name"]}.png')
-        if not image.is_file():
+        if capture and not image.is_file():
             raise ValueError(f'{prefix.name} did not save its {row["name"]} junction view')
         result[row['name']] = {
             'distance_m': float(row['distance_m']),
             **{key: int(value) for key, value in row.items() if key not in ('name', 'distance_m')},
-            'image': image.name,
+            'image': image.name if capture else None,
         }
     return result
 
@@ -328,6 +333,7 @@ def main():
     parser.add_argument('--error', type=float, default=2.0, help='Maximum projected canopy error in pixels')
     parser.add_argument('--allow-software', action='store_true')
     parser.add_argument('--no-shadows', action='store_true')
+    parser.add_argument('--no-captures', action='store_true', help='Skip image readback after each view')
     parser.add_argument('--forward', action='store_true', help='Use forward rasterization for the replay')
     parser.add_argument('--adaptive-only', action='store_true')
     parser.add_argument('--validation', action='store_true')
@@ -385,6 +391,7 @@ def main():
               '-forest-side', args.side, '-forest-frames', args.frames,
               '-width', args.width, '-height', args.height, '-horizon-error', args.error, '-mesh-error', 0,
               '-wind', 'true', '-shadows', str(not args.no_shadows).lower(),
+              '-forest-capture', str(not args.no_captures).lower(),
               '-validation', str(args.validation).lower(),
               '-allow-software', str(args.allow_software).lower())
     report = output / 'report.json'
@@ -403,16 +410,17 @@ def main():
         log = execute(driver, (pack, prefix, '-horizon-fine', str(mode == 'fine').lower(),
                                '-mesh-cache', cache / 'geometry', '-shader-cache', cache / 'shaders', *common, *junction),
                       prefix.with_suffix('.log'))
-        measured = read_views(log, prefix, args.frames, args.side, not args.no_shadows, args.allow_software, forest)
+        measured = read_views(log, prefix, args.frames, args.side, not args.no_shadows, args.allow_software, forest,
+                              capture=not args.no_captures)
         if junction and args.impostor_junction:
-            measured['impostor_junction'] = read_impostor_junction(log, prefix)
+            measured['impostor_junction'] = read_impostor_junction(log, prefix, capture=not args.no_captures)
         elif junction and not forest:
             stats, = records(log, 'junction')
             image = prefix.with_name(f'{prefix.name}-junction.png')
-            if not image.is_file():
+            if not args.no_captures and not image.is_file():
                 raise ValueError(f'{prefix.name} did not save its detailed junction')
             measured['junction'] = {key: int(value) for key, value in stats.items()}
-            measured['junction']['image'] = image.name
+            measured['junction']['image'] = image.name if not args.no_captures else None
         if result['runs'] and measured['device'] != result['runs'][0]['device']:
             raise ValueError(f'{prefix.name} selected a different Vulkan device')
         result['runs'].append({'cut': 'forest' if forest else mode, **measured})

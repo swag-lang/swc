@@ -1401,24 +1401,35 @@ public func registerParallelFillProvider(provider: ParallelFillProvider)
     g_ParallelFillProvider = provider
 }
 
-// Runs the compiler-recognized affine fill with the absolute index of each element.
-#[Swag.NoDoc]
-internal func __parallelFill(values: [..] u32, begin, end: u64, base, factor: u32, inclusive = false) fail
+private func parallelComputeEnd(count, begin, end: u64, inclusive: bool)->u64 fail
 {
     if begin > end or (begin == end and not inclusive)
     {
-        return
+        return begin
     }
 
     if inclusive and end == U64.Max
     {
-        fail ParallelComputeRangeError{"The last index of the parallel fill exceeds the device index width"}
+        fail ParallelComputeRangeError{"The last index of the parallel compute range exceeds the device index width"}
     }
 
     let past = end + (inclusive ? 1_u64 : 0_u64)
-    if past > values.count or past - 1 > U32.Max or past - begin > U32.Max
+    if past > count or past - 1 > U32.Max or past - begin > U32.Max
     {
-        fail ParallelComputeRangeError{"The parallel fill range exceeds the destination or the device index width"}
+        fail ParallelComputeRangeError{"The parallel compute range exceeds the destination or the device index width"}
+    }
+
+    return past
+}
+
+// Runs the compiler-recognized affine fill with the absolute index of each element.
+#[Swag.NoDoc]
+internal func __parallelFill(values: [..] u32, begin, end: u64, base, factor: u32, inclusive = false) fail
+{
+    let past = try parallelComputeEnd(values.count, begin, end, inclusive)
+    if past == begin
+    {
+        return
     }
 
     if cast(u64, factor) * (past - 1) + cast(u64, base) > U32.Max
@@ -1435,4 +1446,39 @@ internal func __parallelFill(values: [..] u32, begin, end: u64, base, factor: u3
     }
 
     try provider(values[begin until past], cast(u32, begin), base, factor)
+}
+
+
+// Optional entry for compiler-generated kernels. The first three push words are the storage
+// descriptor, logical element count, and first absolute index of the range.
+private alias ParallelKernelProvider = func(*const ShaderCode, [..] u32, u32) fail
+private var g_ParallelKernelProvider: maybe ParallelKernelProvider
+
+// Registers the optional synchronous provider for generated parallel kernels.
+#[Swag.NoDoc]
+public func registerParallelKernelProvider(provider: ParallelKernelProvider)
+{
+    g_ParallelFillLock.lock()
+    defer g_ParallelFillLock.unlock()
+    g_ParallelKernelProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelKernel(kernel: *const ShaderCode, values: [..] u32, begin, end: u64, inclusive: bool) fail
+{
+    let past = try parallelComputeEnd(values.count, begin, end, inclusive)
+    if past == begin
+    {
+        return
+    }
+
+    g_ParallelFillLock.lock()
+    let provider = g_ParallelKernelProvider
+    g_ParallelFillLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, values[begin until past], cast(u32, begin))
 }

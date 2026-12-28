@@ -78,6 +78,17 @@ private func findHudTarget(view: *ModelView, kind: Prism.DebugDraw.HudTargetKind
     view.restore("wireframe")
     Swag.require(not view.settings.wireframeVisible and view.settings.exposureStops != 0)
 
+    // Alone, the wireframe has its own badge and check in the menu; a view of the surfaces brings them back.
+    expect view.setRenderModeCommand(["mode: wireframe-only"])
+    view.collectBadges()
+    Swag.require(view.showMode() == .WireframeOnly and view.renderModeLabel() == texts().ui_WireframeOnly)
+    Swag.require(view.badges[0].key == "wireframe" and view.badges[0].label == HudTexts.ui_WireframeOnly)
+    view.setRenderView(.None)
+    Swag.require(view.showMode() == .Wireframe)
+    expect view.setRenderModeCommand(["mode: wireframe-only"])
+    view.restore("wireframe")
+    Swag.require(view.showMode() == .Lit and not view.settings.wireframeOnly)
+
     view.setSwitch(.Normals, true)
     view.restore(RestoreAll)
     view.collectBadges()

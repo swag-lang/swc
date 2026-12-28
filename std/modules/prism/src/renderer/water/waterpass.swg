@@ -651,7 +651,7 @@ internal impl Renderer
 {
     mtd declareViewWater(d: *ViewDraw) fail
     {
-        if not d.request.waterBodies.count
+        if not d.request.waterBodies.count or .settings.hideSurfaces
         {
             return
         }

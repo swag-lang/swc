@@ -48,6 +48,7 @@ struct ViewerSettings
     boundsVisible:         bool
     normalsVisible:        bool
     wireframeVisible:      bool
+    wireframeOnly:         bool     // Whether the wireframe, when it shows, hides the surfaces.
     renderDebugView:       Prism.ProbeDebugView
 }
 
@@ -103,7 +104,7 @@ const HudTexts: Texts = {}
 // background and the diagnostics. Their rows stay out of the options, where a change would not
 // show.
 const HostRenderSettings: [?] string = [
-    "exposure", "background", "neutralLighting", "environmentIntensity",
+    "exposure", "background", "neutralLighting", "hideSurfaces", "environmentIntensity",
     "environmentRotation", "solarSky.enabled", "solarSky.hour", "screenSpace.debugView",
     "globalIllumination.debugView"]
 
@@ -240,9 +241,15 @@ impl ViewerSettings
         case .Grid:      .gridVisible = on
         case .Bounds:    .boundsVisible = on
         case .Normals:   .normalsVisible = on
-        case .Wireframe: .wireframeVisible = on
+        case .Wireframe:
+            // The switch draws the wireframe over the surfaces; the render mode shows it alone.
+            .wireframeVisible = on
+            .wireframeOnly    = false
         }
     }
+
+    // Reports whether the wireframe replaces the surfaces.
+    mtd const showsWireframeAlone()->bool => .wireframeVisible and .wireframeOnly
 }
 
 // How a switch is named in the options and in the lens, and what flips it.
@@ -319,7 +326,8 @@ enum ShowMode: u8
 {
     Lit
     Neutral
-    Wireframe
+    Wireframe         // Over the surfaces under the neutral lighting.
+    WireframeOnly     // Without the surfaces: the edges they hide show too.
     AmbientOcclusion
 }
 
@@ -393,13 +401,14 @@ func arrangementLabel(arrangement: ViewArrangement)->string
 
 // The quality levels first, then the pictures that are not the lit model: one choice, one check.
 const RenderModes: [?] RenderModeChoice = [
-    {"low",       .Low,       .Lit},
-    {"medium",    .Medium,    .Lit},
-    {"high",      .High,      .Lit},
-    {"ultra",     .UltraHigh, .Lit},
-    {"neutral",   .Low,       .Neutral},
-    {"wireframe", .Low,       .Wireframe},
-    {"ao",        .Low,       .AmbientOcclusion}]
+    {"low",            .Low,       .Lit},
+    {"medium",         .Medium,    .Lit},
+    {"high",           .High,      .Lit},
+    {"ultra",          .UltraHigh, .Lit},
+    {"neutral",        .Low,       .Neutral},
+    {"wireframe",      .Low,       .Wireframe},
+    {"wireframe-only", .Low,       .WireframeOnly},
+    {"ao",             .Low,       .AmbientOcclusion}]
 
 private func lightingLabel(mode: LightingMode)->string
 {
@@ -500,6 +509,7 @@ func renderModeChoiceLabel(choice: RenderModeChoice)->string
     case .Lit:              return qualityLabel(choice.quality)
     case .Neutral:          return strings.ui_NeutralLighting
     case .Wireframe:        return strings.ui_Wireframe
+    case .WireframeOnly:    return strings.ui_WireframeOnly
     case .AmbientOcclusion: return strings.ui_AmbientOcclusion
     }
 }
@@ -561,12 +571,18 @@ private func qualityLabel(quality: Prism.RenderQuality)->string
 }
 
 // Returns what Prism shows of the model when `displayView` is the buffer shown: the occlusion
-// alone, the surfaces alone for the neutral lighting and for the wireframe, or the lit model.
+// alone, the surfaces alone for the neutral lighting and for the wireframe over them, the
+// overlays alone for the wireframe without them, or the lit model.
 func renderMode(settings: *const ViewerSettings, displayView: Prism.ScreenSpaceDebugView)->Prism.RenderMode
 {
     if displayView == .AmbientOcclusion
     {
         return .AmbientOcclusion
+    }
+
+    if displayView == .None and settings.showsWireframeAlone()
+    {
+        return .Overlays
     }
 
     return displayView == .None and (settings.neutralLighting or settings.wireframeVisible) ? .Neutral : .Lit
@@ -582,6 +598,7 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
     // model. The mode strips the lighting; the quality of the options keeps its resolution.
     var result = base
     result.neutralLighting       = false
+    result.hideSurfaces          = false
     result = result.inMode(renderMode(settings, displayView))
     result.screenSpace.debugView = displayView
     switch displayView
@@ -591,7 +608,8 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
     default: break
     }
 
-    let sky = settings.environmentBackground
+    // The edges of a wireframe alone are too thin to read over a sky.
+    let sky = settings.environmentBackground and not result.hideSurfaces
     result.background = sky ? .Environment : .Color
     result.exposure   = Prism.Exposure{}.compensated(settings.exposureStops)
 
@@ -1145,7 +1163,8 @@ impl ModelView
         }
 
         let ground     = .themeColors().view_Bk
-        let background = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
+        let plain      = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
+        let background = .showMode() == .WireframeOnly ? DebugViews.WireframeGround : plain
         if density != .hudDensity
         {
             var hud = .prism.hud
@@ -1902,7 +1921,7 @@ impl ModelView
     }
 
     // Returns what the model shows: the lit model, the surfaces alone for the neutral lighting or
-    // the wireframe, or the occlusion alone. Another buffer of the renderer shows as the lit model.
+    // the wireframe, the wireframe alone, or the occlusion alone. Another buffer of the renderer shows as the lit model.
     mtd showMode()->ShowMode
     {
         let view = .renderView()
@@ -1918,7 +1937,7 @@ impl ModelView
 
         if .settings.wireframeVisible
         {
-            return .Wireframe
+            return .settings.wireframeOnly ? .WireframeOnly : .Wireframe
         }
 
         return .settings.neutralLighting ? .Neutral : .Lit
@@ -1966,7 +1985,8 @@ impl ModelView
         .settings.renderDebugView  = .None
         .settings.displayView      = choice.mode == .AmbientOcclusion ? .AmbientOcclusion : .None
         .settings.neutralLighting  = choice.mode == .Neutral
-        .settings.wireframeVisible = choice.mode == .Wireframe
+        .settings.wireframeVisible = choice.mode == .Wireframe or choice.mode == .WireframeOnly
+        .settings.wireframeOnly    = choice.mode == .WireframeOnly
         .views.show(.settings)
         .gridChanged()
     }
@@ -1998,11 +2018,14 @@ impl ModelView
 
     mtd setRenderView(view: Prism.ScreenSpaceDebugView, neutral = false)
     {
-        if not .canShowRenderView(view) or (.renderView() == view and .showsNeutralLighting() == neutral)
+        let shown = .renderView() == view and .showsNeutralLighting() == neutral and not .settings.showsWireframeAlone()
+        if not .canShowRenderView(view) or shown
         {
             return
         }
 
+        // Every one of these views shows the surfaces, which come back under the wireframe.
+        .settings.wireframeOnly   = false
         .settings.displayView     = view
         .settings.neutralLighting = neutral
         .gridChanged()

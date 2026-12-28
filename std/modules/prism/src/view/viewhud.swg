@@ -182,7 +182,11 @@ internal impl ViewHudState
                     badges.items.add({key: String.from("debug-view"), label: String.from(view), dismissible: false})
                 }
 
-                if settings.neutralLighting
+                if settings.hideSurfaces
+                {
+                    badges.items.add({key: String.from("surfaces"), label: String.from("Hidden surfaces"), dismissible: false})
+                }
+                else if settings.neutralLighting
                 {
                     badges.items.add({key: String.from("lighting"), label: String.from("Neutral lighting"), dismissible: false})
                 }

@@ -378,6 +378,7 @@ struct RenderSettings
         environmentRotation:  Angle       // Counter-clockwise turn of the environment about +Y, seen from above.
         headlight:            f32         // Irradiance of the headlight on a surface facing it; zero for none.
         neutralLighting:      bool        // Inspects base colors with a bright, shadow-free camera light, independent of the scene and exposure.
+        hideSurfaces:         bool        // Leaves the meshes and the water of the scene out of the picture, whose background, points, lines, particles and overlays still draw. A picking frame then finds no surface.
         #[Gui.Properties.Category("Lighting")]
         shadows:            ShadowSettings                 // Shadows of the scene's punctual lights.
         globalIllumination: GlobalIlluminationSettings     // Diffuse indirect light from ray-traced probe volumes.

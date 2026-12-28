@@ -125,6 +125,7 @@ struct Texts
     ui_Bounds:                     string = "Bounds"
     ui_Normals:                    string = "Normals"
     ui_Wireframe:                  string = "Wireframe"
+    ui_WireframeOnly:              string = "Wireframe Only"     // Render mode that hides the surfaces under the wireframe.
     cmd_ShowBounds:                string = "Show Bounds"
     cmd_HideBounds:                string = "Hide Bounds"
     cmd_ShowNormals:               string = "Show Normals"

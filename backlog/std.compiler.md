@@ -1057,8 +1057,9 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   strict f32, with a separate output and bounded scalar and local expressions. The runtime
   checks overlap with each read-only input. Tests compare emitted kernels with native bodies.
   Forced s32 maps accept one immutable input and an optional scalar, or two immutable inputs.
-  They use bitwise operators and explicitly wrapped addition, subtraction and multiplication.
-  Fixtures compare signed extremal values and overflow bits on SoftGpu and Vulkan software.
+  They use signed literals and immutable constants with bitwise operators and explicitly wrapped
+  addition, subtraction and multiplication. Fixtures compare signed extremal values and overflow
+  bits on SoftGpu and Vulkan software and check that the SPIR-V preserves the literal bits.
   Unsigned SIMD copies and bitwise maps use the existing U32x2, U32x3 and U32x4 aliases with
   eight-, twelve- and sixteen-byte storage strides. Three-lane buffers use scalar storage with
   four-byte alignment and limit the active range to `U32.Max / 3` elements. Both engines accept a

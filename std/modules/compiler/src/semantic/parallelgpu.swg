@@ -807,15 +807,57 @@ private func coefficient(body: *Body, node: NodeId, value: *Operand)->bool
     }
 
     var number: WideInteger
-    let kind = tree.kindOf(literal)
-    if (kind != .IntegerLiteral and kind != .HexaLiteral and kind != .BinaryLiteral) or
-       not parseInteger(body.program.tokenText(body.unit, tree.node(literal).token), ref number) or
-       not number.fits(.U32)
+    if not kernelInteger(body, literal, ref number) or not number.fits(.U32)
     {
         return false
     }
 
     deref value = Operand.constant(Native.U32, number.magnitude)
+    return true
+}
+
+private func kernelInteger(body: *Body, node: NodeId, number: *WideInteger)->bool
+{
+    let tree = body.tree()
+    let kind = tree.kindOf(node)
+    return (kind == .IntegerLiteral or kind == .HexaLiteral or kind == .BinaryLiteral) and
+           parseInteger(body.program.tokenText(body.unit, tree.node(node).token), number)
+}
+
+// The sign belongs to the literal for range checking. In particular the
+// magnitude of -2147483648_s32 does not fit in a positive signed word.
+private func signedLiteralBits(body: *Body, node: NodeId, bits: *u32)->bool
+{
+    let tree = body.tree()
+    let negative = tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus and tree.node(node).modifiers == 0
+    var literal = negative ? insideParens(tree, tree.child(node, Slot.UnaryExpr.Value)) : node
+    if tree.kindOf(literal) == .SuffixLiteral
+    {
+        let type = tree.child(literal, Slot.SuffixLiteral.Suffix)
+        if tree.kindOf(type) != .BuiltinType or body.operatorOf(type) != .TypeS32
+        {
+            return false
+        }
+
+        literal = tree.child(literal, Slot.SuffixLiteral.Literal)
+    }
+
+    var number: WideInteger
+    if not kernelInteger(body, literal, ref number)
+    {
+        return false
+    }
+
+    if negative
+    {
+        number = number.negated()
+    }
+    if not number.fits(.S32)
+    {
+        return false
+    }
+
+    deref bits = cast #wrap(u32, number.toBits())
     return true
 }
 
@@ -1137,7 +1179,9 @@ private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId,
 
     // An unsuffixed literal on its own can infer a different host type.
     let kind = tree.kindOf(insideParens(tree, init))
-    if type == 0 and value.literal and kind != .SuffixLiteral and kind != .Identifier
+    // Every accepted signed literal fits the default s32 type, including
+    // negative suffixed literals whose outer node is a unary minus.
+    if not inputs.signedWord and type == 0 and value.literal and kind != .SuffixLiteral and kind != .Identifier
     {
         discard refuseKernel(body, init, inputs.floating ? "an '_f32' suffix or a 'f32' annotation for a literal binding" : "a '_u32' suffix or a 'u32' annotation for a literal binding")
         return false
@@ -1532,7 +1576,21 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
             return refuseKernel(body, node, "an f32 literal")
         }
     }
-    else if not inputs.signedWord and inputs.lanes == 1 and coefficient(body, node, ref literal)
+    else if inputs.signedWord
+    {
+        var bits: u32
+        if signedLiteralBits(body, node, ref bits)
+        {
+            return {builder.constant(.I32, bits), bits, true}
+        }
+
+        let kind = tree.kindOf(node)
+        if kind == .SuffixLiteral or kind == .IntegerLiteral or kind == .HexaLiteral or kind == .BinaryLiteral or kind == .UnaryExpr
+        {
+            return refuseKernel(body, node, "an integer literal in the s32 range with no suffix or an '_s32' suffix")
+        }
+    }
+    else if inputs.lanes == 1 and coefficient(body, node, ref literal)
     {
         return {builder.constant(.I32, literal.bits), literal.bits, true}
     }
@@ -1650,7 +1708,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         }
         if not math and (not bits or modifiers != 0)
         {
-            return refuseKernel(body, node, "s32 input elements, a captured s32 value, bitwise '&', '|' or '^', or wrapped '+', '-' or '*'")
+            return refuseKernel(body, node, "s32 input elements, literals or a captured value, bitwise '&', '|' or '^', or wrapped '+', '-' or '*'")
         }
     }
 

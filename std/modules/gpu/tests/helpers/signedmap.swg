@@ -63,6 +63,24 @@ internal func verifySignedMap(device: IDevice)
     expect parallel for #gpu |const a, ref target, mask| i in 3 to 67 { target[i] = (a[i] ^ mask) | (a[i] & mask) }
     Swag.require(Slice.equals(native, target))
 
+    // Constants are embedded as signed words, not transferred as captures.
+    parallel for #cpu |ref native, const a| i in 3 to 67
+    {
+        let factor = -3_s32
+        let low: s32 = -2147483648
+        native[i] = ((a[i] * #wrap factor) + #wrap -7) ^ low
+    }
+    expect parallel for #gpu |ref target, const a| i in 3 to 67
+    {
+        let factor = -3_s32
+        let low: s32 = -2147483648
+        target[i] = ((a[i] * #wrap factor) + #wrap -7) ^ low
+    }
+    Swag.require(native[3] == -7 and Slice.equals(native, target))
+    parallel for #cpu |ref native, const a| i in 3 to 67 { native[i] = a[i] ^ -2147483648_s32 }
+    expect parallel for #gpu |ref target, const a| i in 3 to 67 { target[i] = a[i] ^ -2147483648_s32 }
+    Swag.require(native[3] == 0 and native[4] == -1 and Slice.equals(native, target))
+
     // Two read-only captures may coincide, including lanes with the sign bit set.
     expect parallel for #gpu |const a, const second = a, ref target| i in 3 to 67 { target[i] = a[i] & second[i] }
     Swag.require(Slice.equals(target[3 until 68], a[3 until 68]))

@@ -91,12 +91,122 @@
     let expected =
         #raw """
             6:70 sema_err_parallel_gpu: 'parallel for #gpu' needs an explicit '#wrap' on each s32 arithmetic operator
-            7:70 sema_err_parallel_gpu: 'parallel for #gpu' needs s32 input elements, a captured s32 value, bitwise '&', '|' or '^', or wrapped '+', '-' or '*'
-            8:64 sema_err_parallel_gpu: 'parallel for #gpu' needs s32 input elements, a captured s32 value, bitwise '&', '|' or '^', or wrapped '+', '-' or '*'
-            9:64 sema_err_parallel_gpu: 'parallel for #gpu' needs s32 input elements, a captured s32 value, bitwise '&', '|' or '^', or wrapped '+', '-' or '*'
+            7:70 sema_err_parallel_gpu: 'parallel for #gpu' needs s32 input elements, literals or a captured value, bitwise '&', '|' or '^', or wrapped '+', '-' or '*'
+            8:64 sema_err_parallel_gpu: 'parallel for #gpu' needs s32 input elements, literals or a captured value, bitwise '&', '|' or '^', or wrapped '+', '-' or '*'
+            9:64 sema_err_parallel_gpu: 'parallel for #gpu' needs s32 input elements, literals or a captured value, bitwise '&', '|' or '^', or wrapped '+', '-' or '*'
             10:64 sema_err_parallel_gpu: 'parallel for #gpu' needs an access to the captured input at the loop index
             11:74 sema_err_parallel_gpu: 'parallel for #gpu' needs an explicit '#wrap' on each s32 arithmetic operator
             12:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' s32 array and either two 'const' s32 inputs or one input and an optional s32 value
+            """
+    expectMessages(source, expected)
+}
+
+// No hidden capture or extra push word for a literal. Inspect the emitted
+// OpConstant directly, including the minimum and negative values in several bases.
+#test
+{
+    let source =
+        #raw """
+            var calls: u32
+            func observe(code: *const Swag.ShaderCode, values: [..] s32, source: [..] const s32, first: u32, scalar: s32) fail
+            {
+                calls += 1
+                Swag.require(code.constantSize == 16 and scalar == 0)
+                Swag.require(first == 0 and values.count == 7 and source.count == 7)
+            }
+            #main
+            {
+                var a, d: [7] s32
+                Swag.registerParallelSignedTransformProvider(ref observe)
+                expect parallel for #gpu |ref d, const a| i in 7 { d[i] = a[i] ^ -2147483648_s32 }
+                expect parallel for #gpu |ref d, const a| i in 7 { d[i] = a[i] + #wrap -7 }
+                expect parallel for #gpu |ref d, const a| i in 7
+                {
+                    let factor = -3_s32
+                    d[i] = a[i] * #wrap factor
+                }
+                expect parallel for #gpu |ref d, const a| i in 7
+                {
+                    let low: s32 = -2147483648
+                    d[i] = low - #wrap a[i]
+                }
+                expect parallel for #gpu |ref d, const a| i in 7
+                {
+                    let mask = -0x8000_0000_s32
+                    d[i] = a[i] ^ mask
+                }
+                expect parallel for #gpu |ref d, const a| i in 7
+                {
+                    let bits = -0b1011
+                    d[i] = a[i] & bits
+                }
+                expect parallel for #gpu |ref d, const a| i in 7 { d[i] = 2147483647_s32 + #wrap a[i] }
+                parallel for |ref d, const a| i in 7 { d[i] = a[i] ^ -2147483648_s32 }
+                Swag.require(calls == 7 and d[0] == Swag.S32.Min)
+            }
+            """
+    var parsed   = ParsedSources.from([source])
+    var program  = lowerSources(parsed.sources.toSlice())
+    let patterns = [0x8000_0000_u32, 0xFFFF_FFF9, 0xFFFF_FFFD, 0x8000_0000, 0x8000_0000, 0xFFFF_FFF5, 0x7FFF_FFFF]
+    Swag.require(program.errorCount == 0 and program.shaders.count == patterns.count)
+    for ref shader, i in program.shaders
+    {
+        requireValidSpirv(shader)
+        let words = shader.words.toSlice()
+        var at    = 5_u64
+        var found = false
+        while at < words.count
+        {
+            let op     = words[at] & 0xFFFF
+            let length = words[at] >> 16
+            if op == cast(u32, SpvOp.Constant) and length == 4 and words[at + 3] == patterns[i]
+            {
+                found = true
+            }
+
+            at += length
+        }
+
+        Swag.require(found)
+    }
+
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        #raw """
+            #main
+            {
+                var a, d: [7] s32
+                expect parallel for #gpu |ref d, const a| i in 7 { d[i] = a[i] + -3 }
+                expect parallel for #gpu |ref d, const a| i in 7 { d[i] = a[i] + #wrap 2147483648 }
+                expect parallel for #gpu |ref d, const a| i in 7 { d[i] = a[i] + #wrap -2147483649 }
+                expect parallel for #gpu |ref d, const a| i in 7 { d[i] = a[i] + #wrap 1_s16 }
+                expect parallel for #gpu |ref d, const a| i in 7 { d[i] = a[i] + #wrap 0xFFFF_FFFF_s32 }
+                expect parallel for #gpu |ref d, const a| i in 7 { d[i] = -a[i] }
+                expect parallel for #gpu |ref d, const a| i in 7 { d[i] = a[i] + #wrap cast(s32, i) }
+                expect parallel for #gpu |ref d, const a| i in 7
+                {
+                    let c: s16 = -2
+                    d[i] = a[i] + #wrap c
+                }
+            }
+            """
+    let expected =
+        #raw """
+            4:63 sema_err_parallel_gpu: 'parallel for #gpu' needs an explicit '#wrap' on each s32 arithmetic operator
+            5:76 sema_err_literal_overflow: literal '2147483648' overflows type 's32'
+            5:76 sema_err_parallel_gpu: 'parallel for #gpu' needs an integer literal in the s32 range with no suffix or an '_s32' suffix
+            6:76 sema_err_literal_overflow: literal '-2147483649' overflows type 's32'
+            6:76 sema_err_parallel_gpu: 'parallel for #gpu' needs an integer literal in the s32 range with no suffix or an '_s32' suffix
+            7:76 sema_err_parallel_gpu: 'parallel for #gpu' needs an integer literal in the s32 range with no suffix or an '_s32' suffix
+            8:76 sema_err_literal_overflow: literal '4294967295' overflows type 's32'
+            8:76 sema_err_parallel_gpu: 'parallel for #gpu' needs an integer literal in the s32 range with no suffix or an '_s32' suffix
+            9:63 sema_err_parallel_gpu: 'parallel for #gpu' needs an integer literal in the s32 range with no suffix or an '_s32' suffix
+            10:76 sema_err_parallel_gpu: 'parallel for #gpu' needs s32 input elements, literals or a captured value, bitwise '&', '|' or '^', or wrapped '+', '-' or '*'
+            13:13 sema_err_parallel_gpu: 'parallel for #gpu' needs an initialized 'let' binding of type s32
             """
     expectMessages(source, expected)
 }

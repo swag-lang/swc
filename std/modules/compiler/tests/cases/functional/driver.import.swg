@@ -100,12 +100,12 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
 // An interface is implemented in its own module or in that of the struct, so that who knows both knows whether the struct has it.
 #test
 {
-    const Named = "#global public\ninterface INamed { mtd size()->s32; }\nstruct Far { v: s32 }\nstruct Box!{T} { v: T }\nstruct Outer!{T}\n{\n    v: T\n    struct In { w: s32 }\n}\n"
+    const Named = "#global public\ninterface INamed { mtd size()->s32, }\nstruct Far { v: s32 }\nstruct Box!{T} { v: T }\nstruct Outer!{T}\n{\n    v: T\n    struct In { w: s32 }\n}\n"
     const Use   = "func f(x: Delta.INamed)->s32 => x.size()\n#main { var p: % Swag.print(f(p) == 4 ? \"right\\n\" : \"wrong\\n\") }\n"
     for text, index in ["impl Delta.INamed for Beta.P { mtd impl size()->s32 => 4 }\n",
                         "struct Q { v: s32 }\nimpl Delta.INamed for Q { mtd impl size()->s32 => 4 }\n",
                         "struct Q { using p: Beta.P }\nimpl Delta.INamed for Q { mtd impl size()->s32 => 4 }\n",
-                        "interface IOwn { mtd size()->s32; }\nimpl IOwn for Beta.P { mtd impl size()->s32 => 4 }\nfunc g(p: *Beta.P)->IOwn => p\n",
+                        "interface IOwn { mtd size()->s32, }\nimpl IOwn for Beta.P { mtd impl size()->s32 => 4 }\nfunc g(p: *Beta.P)->IOwn => p\n",
                         "impl Delta.INamed for Delta.Far { mtd impl size()->s32 => 4 }\n",
                         "alias A = Beta.P\nalias I = Delta.INamed\nimpl I for A { mtd impl size()->s32 => 4 }\n",
                         "impl Delta.INamed for Delta.Box!{s32} { mtd impl size()->s32 => 4 }\n",
@@ -228,7 +228,7 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
 {
     var work: DriverWorkspace
     prepare(ref work, "#main { var m: Beta.Many; m.x = 1; m.first.y = 2; Swag.print(m.z == 131073 and m.pair.y == 2 ? \"right\\n\" : \"wrong\\n\") }\n")
-    work.add("w/modules/beta/src/u.swg", "public struct Many { public using first: union { public using pair: struct { public x: s16; public y: s16 }; public z: s32 }; w: s32 }\n")
+    work.add("w/modules/beta/src/u.swg", "public struct Many { public using first: union { public using pair: struct { public x: s16, public y: s16 }, public z: s32 }, w: s32 }\n")
     let actual = work.run("run -w w -m alpha")
     Swag.require(Utf8.contains(cast([..] const u8, actual), "right\nrun ok: jit\n"), actual.toString())
 }

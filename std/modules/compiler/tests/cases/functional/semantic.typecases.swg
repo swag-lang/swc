@@ -204,8 +204,8 @@ using Core
 {
     let source =
         """
-            interface IShape { mtd const area()->s32; }
-            interface INamed { mtd const name()->string; }
+            interface IShape { mtd const area()->s32, }
+            interface INamed { mtd const name()->string, }
             struct Square { side: s32 }
             struct Circle { radius: s32 }
             impl IShape for Square { mtd const area()->s32 => .side * .side }

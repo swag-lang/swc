@@ -187,7 +187,7 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 // A field that comes from a `using` field has two names.
 #test
 {
-    let types = "struct U { using base: S; o: S; n: s32 }\nimpl U { mtd reset() { .o.p = null; .p = null } }\n"
+    let types = "struct U { using base: S, o: S, n: s32 }\nimpl U { mtd reset() { .o.p = null; .p = null } }\n"
     let begin = "#main { var x = 3_s32; var u: U; u.p = ref x; u.o.p = ref x;"
     for code in ["u.base.p = null", "change(ref u.base)", "u.base = {}", "u = {}"]
     {
@@ -273,7 +273,7 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 {
     let source =
         """
-            struct V { file: maybe *s32; n: s32 }
+            struct V { file: maybe *s32, n: s32 }
             interface IBack { mtd frames(v: *V)->s32 }
             struct Back { x: s32 }
             impl IBack for Back { mtd impl frames(v: *V)->s32 { v.n += 1; return v.n } }
@@ -316,8 +316,8 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
         """
             struct Sps { width: s32 }
             impl Sps { mtd offset()->s32 { .width += 1; return .width } }
-            struct Dec { sps: maybe *Sps; list: [2, 2] s32; info: [2] s32 }
-            struct P { dec: maybe *Dec; qp: s32 }
+            struct Dec { sps: maybe *Sps, list: [2, 2] s32, info: [2] s32 }
+            struct P { dec: maybe *Dec, qp: s32 }
             impl P { mtd apply() { .qp = .dec!.sps!.offset() }
                 mtd note() { let dec = unwrap .dec
                     let a = ref dec.info[0]
@@ -341,7 +341,7 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
         """
             struct M { n: s32 }
             impl M { mtd lock() { .n += 1 } }
-            struct S { m: M; k: s32 }
+            struct S { m: M, k: s32 }
             func locked(m: *M) { m.lock() }
             #[Swag.Macro]
             func twice(what: #code)
@@ -382,7 +382,7 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
     let source =
         """
             struct Dec { n: s32 }
-            struct P { dec: maybe *Dec; qp: s32 }
+            struct P { dec: maybe *Dec, qp: s32 }
             impl P
             {
                 #[Swag.Mixin]
@@ -403,7 +403,7 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 // A mixin that writes the field stops the program at the read too.
 #test
 {
-    expectNullAccess("struct Dec { n: s32 }\nstruct P { dec: maybe *Dec; qp: s32 }\nimpl P\n{\n    #[Swag.Mixin]\n    mtd bump() { .dec = null }\n    mtd read()->s32 { .bump(); return .qp }\n    #[Swag.NoInline] mtd run()->s32\n    {\n        if not .dec { return 0 }\n        discard .read()\n        return .dec.n + .qp\n    }\n}\n#main { var d = Dec{4}; var p = P{ref d, 1}; Swag.print(p.run()) }", 12, 23)
+    expectNullAccess("struct Dec { n: s32 }\nstruct P { dec: maybe *Dec, qp: s32 }\nimpl P\n{\n    #[Swag.Mixin]\n    mtd bump() { .dec = null }\n    mtd read()->s32 { .bump(); return .qp }\n    #[Swag.NoInline] mtd run()->s32\n    {\n        if not .dec { return 0 }\n        discard .read()\n        return .dec.n + .qp\n    }\n}\n#main { var d = Dec{4}; var p = P{ref d, 1}; Swag.print(p.run()) }", 12, 23)
 }
 
 // What the search for the type of a result proves does not make a `!` of the code useless.
@@ -435,8 +435,8 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
     let source =
         """
             struct S { w: s32 }
-            struct D { k: maybe *S; n: s32 }
-            struct P { d: maybe *D; n: s32 }
+            struct D { k: maybe *S, n: s32 }
+            struct P { d: maybe *D, n: s32 }
             impl P
             {
                 mtd run()->s32
@@ -464,8 +464,8 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
     let source =
         """
             struct S { w: s32 }
-            struct D { k: maybe *S; n: s32 }
-            struct P { d: maybe *D; n: s32 }
+            struct D { k: maybe *S, n: s32 }
+            struct P { d: maybe *D, n: s32 }
             impl D { mtd test()->bool { return .n == .k!.w } }
             #main { var s = S{3}; var d: D; d.k = ref s; d.n = 3; Swag.print(d.test()) }
             """
@@ -475,9 +475,9 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 // A loop that writes nothing keeps the proof, and the buffer of a collection is none.
 #test
 {
-    expectMessages("struct S { w: s32 }\nstruct D { k: maybe *S; n: s32 }\nstruct P { d: maybe *D; n: s32 }\nfunc f(d: *D) { if not d.k { return; }\n    for i in 3 { discard d.k!.w } }\n#main {}",
+    expectMessages("struct S { w: s32 }\nstruct D { k: maybe *S, n: s32 }\nstruct P { d: maybe *D, n: s32 }\nfunc f(d: *D) { if not d.k { return; }\n    for i in 3 { discard d.k!.w } }\n#main {}",
                    "5:26 sema_err_notnull_already_proven: '!' asserts a value of type '*S' that cannot be null here; [help] remove '!'")
-    expectMessages("struct S { w: s32 }\nstruct D { k: maybe *S; n: s32 }\nstruct P { d: maybe *D; n: s32 }\nimpl P { mtd f(d: *D) { for i in 3 { .n = 1; discard d.k!.w; discard d.k!.w } } }\n#main {}",
+    expectMessages("struct S { w: s32 }\nstruct D { k: maybe *S, n: s32 }\nstruct P { d: maybe *D, n: s32 }\nimpl P { mtd f(d: *D) { for i in 3 { .n = 1; discard d.k!.w; discard d.k!.w } } }\n#main {}",
                    "4:70 sema_err_notnull_already_proven: '!' asserts a value of type '*S' that cannot be null here; [help] remove '!'")
     expectMessages("struct D { b: maybe [*] const u8 }\nfunc f(d: *D, v: [..] const u8)\n{\n    d.b = v.buffer\n    discard d.b![0]\n    d.b = v.buffer\n    discard d.b[0]\n}\n#main {}",
                    "7:13 sema_err_nullable_index: cannot index a 'maybe [*] const u8' value that can still be null; [help] test the indexed value against null before indexing. Use '!' only when null would break an invariant")
@@ -512,7 +512,7 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 {
     let source =
         #raw """
-            struct Event  { isSeen: bool; p: s32 }
+            struct Event  { isSeen: bool, p: s32 }
             struct Window { e: maybe *Event }
             #main
             {

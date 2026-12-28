@@ -8,7 +8,7 @@
     let source =
         #raw """
             alias Four = #simd [4] s32
-            struct Pair { tag: u8; wide: #simd [8] f32; four: Four }
+            struct Pair { tag: u8, wide: #simd [8] f32, four: Four }
             func bump(value: Four, amount: s32)->Four => value + amount
             func swap(pair: *Pair, value: Four)->Four
             {
@@ -270,7 +270,7 @@
             alias U8x32 = #simd [32] u8
             struct Light
             {
-             color: F32x3; power: F32x4 = 2; }
+             color: F32x3, power: F32x4 = 2, }
             func clamp!{T}(x, low, high: T)->T => Swag.min(Swag.max(x, low), high)
             func gray(x: f32)->F32x3 => x
             func one(v: F32x3)->f32 => v.x + v.y + v.z

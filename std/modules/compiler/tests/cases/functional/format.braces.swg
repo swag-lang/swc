@@ -462,13 +462,13 @@
         struct InlineStruct { x: s32, longer: s32 }
         struct BlockStruct
         {
-            x: s32
+            x: s32,
             longer: s32
         }
         struct MultiNameStruct
         {
             const Before = 1
-            x, y: s32
+            x, y: s32,
             z: s32
         }
         var inlineTuple: { x: s32, y: s32 }
@@ -1062,7 +1062,8 @@
 
     const Expected = """
         struct Point {
-            x: f32, y: f32
+            x: f32,
+            y: f32
         }
 
         """
@@ -1136,8 +1137,8 @@
     const Source = """
         interface IFoo
         {
-            mtd one();
-            mtd two()->bool fail;
+            mtd one(),
+            mtd two()->bool fail,
         }
         func foo()
         {
@@ -1150,8 +1151,8 @@
     const Expected = """
         interface IFoo
         {
-            mtd one()
-            mtd two()->bool fail
+            mtd one(),
+            mtd two()->bool fail,
         }
         func foo()
         {

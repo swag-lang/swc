@@ -294,7 +294,7 @@
         """
             interface IReader
             {
-                mtd read(n: s32)->s32 fail;
+                mtd read(n: s32)->s32 fail,
             }
             struct Plain
             {

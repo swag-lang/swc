@@ -86,7 +86,7 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
         #main { discard get() }
         """, .SanityErrBorrowEscape)
     expectEscape("""
-        struct Node { next: maybe *Node; value: s32 }
+        struct Node { next: maybe *Node, value: s32 }
         func link(node, next: *Node) { node.next = next }
         func grow(node: *Node)
         {
@@ -167,8 +167,8 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
 {
     let source =
         """
-            struct Node { next: maybe *Node; value: s32 }
-            struct Tree { left, right, parent: maybe *Tree; value: s32 }
+            struct Node { next: maybe *Node, value: s32 }
+            struct Tree { left, right, parent: maybe *Tree, value: s32 }
             struct Item { v: s32 }
             impl Item { mtd const at()->*const s32 => ref .v }
             func make(v: s32)->Item => {v}
@@ -304,7 +304,7 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
         #main { var d: Data; discard get(ref d) }
         """, .SanityErrBorrowTemporary)
     expectEscape("""
-        struct Bag { items: maybe [*] maybe *s32; count: u64; store: [4] maybe *s32 }
+        struct Bag { items: maybe [*] maybe *s32, count: u64, store: [4] maybe *s32 }
         impl Bag
         {
             mtd add(p: *s32)
@@ -334,7 +334,7 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
 #test
 {
     let source = """
-        struct Known { image: u64; again: u64 }
+        struct Known { image: u64, again: u64 }
         impl Known
         {
         #[Swag.NoInline]
@@ -365,13 +365,13 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
 #test
 {
     let source = """
-        struct Name { shown: maybe *u64; own: u64; size: u64 }
+        struct Name { shown: maybe *u64, own: u64, size: u64 }
         impl Name
         {
         mtd opPostCopy() { if .shown != null { .shown = ref .own } }
         mtd opDrop() { .shown = null }
         }
-        struct Shape { names: [3] Name; label: string = "" }
+        struct Shape { names: [3] Name, label: string = "" }
         func first(source: string)->string
         {
         var shapes: [2] Shape
@@ -391,7 +391,7 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
 
 // The memory that a value releases at its end, with the views of it.
 const ListText = """
-    struct List { count: u64; data: maybe [*] u64 }
+    struct List { count: u64, data: maybe [*] u64 }
     impl List
     {
        mtd opDrop() { if .data != null { release(.data); .data = null } }
@@ -415,7 +415,7 @@ const ListText = """
 #test
 {
     expectOutput(Format.toString("% %", ListText, """
-        struct Rows { first, second: maybe [*] u64; list: List }
+        struct Rows { first, second: maybe [*] u64, list: List }
         struct Kept { rows: Rows }
 
         func byResult()->Rows
@@ -508,10 +508,10 @@ const ListText = """
         }
         interface IPool
         {
-        mtd open(count: u64)->[*] u64;
-        mtd close(list: *List);
+        mtd open(count: u64)->[*] u64,
+        mtd close(list: *List),
         }
-        struct Pool { words: [64] u64; used: u64 }
+        struct Pool { words: [64] u64, used: u64 }
         impl IPool for Pool
         {
         mtd impl open(count: u64)->[*] u64 { .used += count; return cast([*] u64, ref .words[0]) }
@@ -525,7 +525,7 @@ const ListText = """
         mtd open(count: u64) { .pool = ref g_Pool; .data = .pool.open(count); .count = count }
         mtd storage()->[*] u64 => unwrap .data
         }
-        struct Rows { first, second: [*] u64; list: List }
+        struct Rows { first, second: [*] u64, list: List }
         func byResult()->Rows
         {
         var list: List
@@ -663,7 +663,7 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
 #test
 {
     expectReleases("""
-        struct Node { next: maybe *Node; value: s32 }
+        struct Node { next: maybe *Node, value: s32 }
         #[Swag.NoInline]
         func giveNode(node: *Node) { give(ref node.value) }
         func clear(first: maybe *Node)

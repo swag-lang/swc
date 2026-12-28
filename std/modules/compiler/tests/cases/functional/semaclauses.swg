@@ -58,8 +58,8 @@ private func clausesOf(program: *const Semantic.Program, name: string)->String
 {
     const Text = """
         struct Node { value: u64 }
-        struct Bag { public items: maybe [..] Node; public node: maybe *Node }
-        struct Pool { public using bag: Bag; public count: u64 }
+        struct Bag { public items: maybe [..] Node, public node: maybe *Node }
+        struct Pool { public using bag: Bag, public count: u64 }
         var Kept: Pool
         impl Pool
         {

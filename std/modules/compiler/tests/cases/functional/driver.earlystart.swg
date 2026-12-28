@@ -204,7 +204,7 @@ func countUnused(work: *const DriverWorkspace)->u64
 
         #global public
         var g_Never: bool
-        struct Path { first = 5; count = 7 }
+        struct Path { first = 5, count = 7 }
         func countOf(path: *const Path)->s32 => path.first * 10 + path.count
         func twice(x: s32)->s32 => x * 2
 
@@ -224,7 +224,7 @@ func countUnused(work: *const DriverWorkspace)->u64
     const List = """
 
         #global public
-        struct Item { public x: f64; public edge: u64 }
+        struct Item { public x: f64, public edge: u64 }
         #[Swag.NoInline]
         func assign(values: *[3] Item, index: u64, value: Item) { (deref values)[index] = value }
         func keep(values: *[3] Item) { for i in 3 { assign(values, i, (deref values)[i]) } }
@@ -255,7 +255,7 @@ func countUnused(work: *const DriverWorkspace)->u64
         mtd opDrop() {}
         }
         }
-        interface IShape { mtd size()->s32; mtd grow() where ends any Box!{Kept} }
+        interface IShape { mtd size()->s32, mtd grow() where ends any Box!{Kept} }
         struct Square { side: s32 }
         impl IShape for Square
         {

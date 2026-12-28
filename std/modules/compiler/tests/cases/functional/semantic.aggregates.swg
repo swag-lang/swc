@@ -1145,7 +1145,7 @@
             struct P { x, y: s32 }
             #main
             {
-                let y = 1, x = 2
+                let y = 1, let x = 2
                 let p: P = {y: y, x}
                 let q    = P{y: y, x}
                 Swag.print(p.x, p.y, q.x, q.y)
@@ -1175,7 +1175,7 @@
 {
     let source =
         """
-            struct S { a: u8; b: u32; c: u8 }
+            struct S { a: u8, b: u32, c: u8 }
             func fill(x: u8)->u64 { var a: [64] u8; for i in 64 { a[i] = x }; var s = 0_u64; for v in a { s += v }; return s }
             func make(x: u8)->S { return {x, x, x} }
             func look(x: u8)->u64
@@ -1196,7 +1196,7 @@
 {
     expectOutput("""
 
-        struct Packet { kind: u8, value: union { word: u32; half: [2] u16; wide: u64; }, last: u8 }
+        struct Packet { kind: u8, value: union { word: u32, half: [2] u16, wide: u64, }, last: u8 }
         #main
         {
         var packet: Packet
@@ -1209,7 +1209,7 @@
         }
 
         """, "0 129 24 8 16")
-    expectOutput("struct S { value: union { a: s32; b: u8; } }\n#main { let s: S = {{258}}; Swag.print(s.value.b) }", "2")
+    expectOutput("struct S { value: union { a: s32, b: u8, } }\n#main { let s: S = {{258}}; Swag.print(s.value.b) }", "2")
 }
 
 // The default value of a large struct is cleared or copied, for what it holds.
@@ -1276,7 +1276,7 @@
     let source =
         """
             struct Base { message: maybe string }
-            struct Failure { using base: Base; code: u64 }
+            struct Failure { using base: Base, code: u64 }
             func text(isKnown: bool)->maybe string => isKnown ? "known" : null
             #main
             {

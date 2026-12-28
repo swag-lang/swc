@@ -113,7 +113,7 @@
     let source =
         """
             enum Kind: u8 { None, Number, Text }
-            struct Holder { using value: union(Kind) { case .Number: number: s32; case .Text: text: string } = .Number{7} }
+            struct Holder { using value: union(Kind) { case .Number: number: s32, case .Text: text: string } = .Number{7} }
             const Kept = Holder{}
             #assert(Swag.kindOf(Kept.value) == .Number)
             #assert(Kept.value is .Number and not (Kept.value is .Text))
@@ -205,8 +205,8 @@
             struct S1 { v: union(s32) { case 0: n: s32 } }
             struct S2 { v: union(Flags) { case .A: n: s32 } }
             struct S3 { v: union(Names) { case .A: n: s32 } }
-            struct S4 { v: union(Kind) { case .Number: a: s32; case .Text, .Number: b: s32 } }
-            struct S5 { v: union(Kind) { case .Number: a: s32; b: s32 } }
+            struct S4 { v: union(Kind) { case .Number: a: s32, case .Text, .Number: b: s32 } }
+            struct S5 { v: union(Kind) { case .Number: a: s32, b: s32 } }
             union U6 { case 0: n: s32 }
             union U7(Kind) { case .Number: a, b: s32 }
             """
@@ -340,7 +340,7 @@
     let source =
         """
             enum Kind { None, Number, Text }
-            union Value(Kind) { case .Number: number: s32; case .Text: text: string }
+            union Value(Kind) { case .Number: number: s32, case .Text: text: string }
             func read(v: Value)->s32 => unwrap v.number
             #main { Swag.print(read(.Number{3})); Swag.print(read(.None)) }
             """
@@ -442,7 +442,7 @@
 {
     let source =
         #raw """
-            struct Range { using bounds: union { signed: { low: s32, high: s32 } = {low: 1, high: 2}; word: u32 = 7 } }
+            struct Range { using bounds: union { signed: { low: s32, high: s32 } = {low: 1, high: 2}, word: u32 = 7 } }
             #main { var r: Range; let made = Range{}; Swag.print(r.word, " ", made.signed.low, " ", r.signed.high, "\n") }
             """
     expectOutput(source, "7 7 2\n")
@@ -453,10 +453,10 @@
 {
     let source =
         #raw """
-            union U { a: string; b: u32 }
+            union U { a: string, b: u32 }
             #main { let mixed: U = {a: "x", b: 1}; Swag.print(mixed.b, " ", mixed.a.count, "\n") }
             """
     expectOutput(source, "1 1\n")
-    expectMessages("union U { a: string; b: u32 }\nconst Mixed: U = {a: \"x\", b: 1}",
+    expectMessages("union U { a: string, b: u32 }\nconst Mixed: U = {a: \"x\", b: 1}",
                    "2:18 sema_err_expr_not_const: a value of type 'U' that is known at compile time cannot hold only a part of an address; [help] replace the whole address, or use a local variable")
 }

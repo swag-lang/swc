@@ -34,7 +34,8 @@ struct Counter
 
 impl ICount for Counter
 {
-    mtd const impl count()->u64 { deref .total += 1; return 1; }
+    mtd const impl count()->u64 { deref .total += 1
+        return 1 }
     mtd const impl fill(out: [..] u64)->u64
         where never writes => out.count
 }
@@ -44,7 +45,7 @@ func reads(out: [..] u64)
 {
     var fixed: Fixed
     let shared: const ISize = ref fixed
-    parallel for |out, shared| index in out.count { out[index] = shared.size(); }
+    parallel for |out, shared| index in out.count { out[index] = shared.size() }
 }
 
 func counts(out: [..] u64, total: *u64)
@@ -53,5 +54,5 @@ func counts(out: [..] u64, total: *u64)
 {
     var counter = Counter{total}
     let shared: const ICount = ref counter
-    parallel for |out, shared| index in out.count { out[index] = shared.count(); }     // swc-expected-error {{strict_err_shared_write}}
+    parallel for |out, shared| index in out.count { out[index] = shared.count() }     // swc-expected-error {{strict_err_shared_write}}
 }

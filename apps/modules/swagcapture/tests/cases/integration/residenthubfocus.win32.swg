@@ -15,7 +15,8 @@ using Core, Gui, Pixel, Win32
     let script = "Add-Type -AssemblyName System.Windows.Forms; $f=New-Object Windows.Forms.Form; $f.Text='Swag Capture Cross Process Focus Fixture'; $f.StartPosition='Manual'; $f.SetBounds(20,20,110,85); $f.TopMost=$true; $f.ShowInTaskbar=$false; [Windows.Forms.Application]::Run($f)"
     var peer   = expect Env.startProcess("powershell.exe",
                                          ["-NoProfile", "-Sta", "-WindowStyle", "Hidden", "-Command", script])
-    defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
+    defer { discard catch peer.kill()
+        discard catch peer.waitForExit() }
 
     var peerWindow: Win32.HWND
     Threading.waitUntil("the owned external window", func|journey = ref journey, ref peer, ref peerWindow|()->bool

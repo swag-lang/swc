@@ -1261,7 +1261,10 @@ impl PropWnd
                     return
                 }
 
-                let {value, eat: _, ovf: _} = catch StrConv.parseF64(ed.text()) { return; }
+                let {value, eat: _, ovf: _} = catch StrConv.parseF64(ed.text())
+                {
+                    return
+                }
                 let capture = prop.main.getCapture()
                 if not capture or not capture.isTimed() or capture.selection.count != 1
                 {
@@ -1338,7 +1341,10 @@ impl PropWnd
                     return
                 }
 
-                let {value: v, eat: _, ovf: _} = catch StrConv.parseS32(ed.text()) { return; }
+                let {value: v, eat: _, ovf: _} = catch StrConv.parseS32(ed.text())
+                {
+                    return
+                }
                 prop.pushTypedValue(v, BaseForm, name, true, true)
             }
 

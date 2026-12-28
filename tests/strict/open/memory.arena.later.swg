@@ -46,7 +46,7 @@ func goesToATask() fail
         fill(ref list)
     }
     var group: Swag.TaskGroup
-    group.spawn(func|#move list|() { discard list.count; })     // swc-expected-error {{strict_err_not_sendable}}
+    group.spawn(func|#move list|() { discard list.count })     // swc-expected-error {{strict_err_not_sendable}}
     try group.join()
 }
 

@@ -35,7 +35,10 @@ impl Panel
     mtd setNamedReadingOptions(arguments: [..] const string)
     {
         var options: HexOptions
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         var row    = .rowWidthIndex
         var width  = .valueWidthIndex
         if parsed.isSet(ref options.rowWidth)
@@ -129,7 +132,10 @@ impl AnalysisView
     mtd setNamedAlgorithms(arguments: [..] const string)
     {
         var options = .algorithms
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         .algorithms = options
     }
 

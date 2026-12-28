@@ -52,7 +52,7 @@ func writes(index: u64)
     let value = ref g_Pointer
     setIt(value)
     g_Element[index] = 1
-    let body = func|ref g_Captured|() { g_Captured = 1; }
+    let body = func|ref g_Captured|() { g_Captured = 1 }
     body()
     deref pointer() = 1
     g_Argument.clear()
@@ -69,6 +69,6 @@ func readsInATask() fail
 {
     var total: Swag.AtomicValue!{u32}
     var group: Swag.TaskGroup
-    group.spawn(func|ref total|() { total.add(g_Read.cells[0]); })
+    group.spawn(func|ref total|() { total.add(g_Read.cells[0]) })
     try group.join()
 }

@@ -268,7 +268,10 @@ impl Panel
         where ends .backHistory
     {
         var options: PlayLoopOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if options.loop
         {
             .playLoop(options.loop - 1)

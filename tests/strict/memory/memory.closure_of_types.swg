@@ -20,7 +20,8 @@ func anElement(target, other: *Target, tag: u64)
 {
     let text = target.name.toString()
     var all: Array!{func||(*Target)}
-    all.add(func|tag|(one) { discard tag; wipes(one); })
+    all.add(func|tag|(one) { discard tag
+        wipes(one) })
     all[0](other)
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }

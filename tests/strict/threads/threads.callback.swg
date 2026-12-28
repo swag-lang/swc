@@ -51,7 +51,7 @@ func runsThroughAnother(action: func||())
 {
     let copy = action
     runs(copy)
-    runs(func|ref action|() { action(); })
+    runs(func|ref action|() { action() })
 }
 
 // It calls itself, so that a clause tells what it does beside the closure.
@@ -115,51 +115,52 @@ public
     func locksInAClosure()
         where never locks
     {
-        neverLocks(func() { Swag.scopedLock(ref g_Low); g_Ranks[0] = 1; })     // swc-expected-error {{strict_err_effect}}
+        neverLocks(func() { Swag.scopedLock(ref g_Low)     // swc-expected-error {{strict_err_effect}}
+            g_Ranks[0] = 1 })
     }
 }
 
 func inATask() fail
     where on g_Ui
 {
-    try runsInATask(func() { g_Order[0] = 1; })     // swc-expected-error {{strict_err_unguarded_storage}}
+    try runsInATask(func() { g_Order[0] = 1 })     // swc-expected-error {{strict_err_unguarded_storage}}
 }
 
 func isKept(keeper: *Keeper)
     where on g_Ui
 {
-    keeps(keeper, func() { g_Order[0] = 1; })     // swc-expected-error {{strict_err_unguarded_storage}}
+    keeps(keeper, func() { g_Order[0] = 1 })     // swc-expected-error {{strict_err_unguarded_storage}}
 }
 
 func isKeptAsSaid(keeper: *Keeper)
     where on g_Ui
 {
-    says(keeper, func() { g_Order[0] = 1; })     // swc-expected-error {{strict_err_unguarded_storage}}
+    says(keeper, func() { g_Order[0] = 1 })     // swc-expected-error {{strict_err_unguarded_storage}}
 }
 
 func isGivenBack()->func||()
     where on g_Ui
 {
-    return givesBack(func() { g_Order[0] = 1; })     // swc-expected-error {{strict_err_unguarded_storage}}
+    return givesBack(func() { g_Order[0] = 1 })     // swc-expected-error {{strict_err_unguarded_storage}}
 }
 
 func isPlain()
     where on g_Ui
 {
-    runsAPlainOne(func() { g_Order[0] = 1; })     // swc-expected-error {{strict_err_unguarded_storage}}
+    runsAPlainOne(func() { g_Order[0] = 1 })     // swc-expected-error {{strict_err_unguarded_storage}}
 }
 
 func isGivenTwice(keeper: *Keeper)
     where on g_Ui
 {
-    let action = func() { g_Order[0] = 1; }     // swc-expected-error {{strict_err_unguarded_storage}}
+    let action = func() { g_Order[0] = 1 }     // swc-expected-error {{strict_err_unguarded_storage}}
     runs(action)
     keeps(keeper, action)
 }
 
 func withoutTheLock()
 {
-    runs(func() { g_Ranks[0] = 1; })     // swc-expected-error {{strict_err_unguarded_storage}}
+    runs(func() { g_Ranks[0] = 1 })     // swc-expected-error {{strict_err_unguarded_storage}}
 }
 
 func afterTheLock()
@@ -170,33 +171,36 @@ func afterTheLock()
         g_Ranks[1] = 1
     }
 
-    runs(func() { g_Ranks[0] = 1; })     // swc-expected-error {{strict_err_unguarded_storage}}
+    runs(func() { g_Ranks[0] = 1 })     // swc-expected-error {{strict_err_unguarded_storage}}
 }
 
 func withTheLockOfAnother(a, b: *Table)
 {
     Swag.scopedLock(ref a.lock)
     a.ranks[0] = 1
-    runs(func|b|() { b.ranks[0] = 1; })     // swc-expected-error {{strict_err_unguarded_storage}}
+    runs(func|b|() { b.ranks[0] = 1 })     // swc-expected-error {{strict_err_unguarded_storage}}
 }
 
 func takesItTwice()
 {
     Swag.scopedLock(ref g_Low)
-    runs(func() { Swag.scopedLock(ref g_Low); g_Ranks[0] = 1; })     // swc-expected-error {{strict_err_lock_order}}
+    runs(func() { Swag.scopedLock(ref g_Low)     // swc-expected-error {{strict_err_lock_order}}
+        g_Ranks[0] = 1 })
 }
 
 func takesALowerOne()
 {
     Swag.scopedLock(ref g_High)
     g_Total = 1
-    runs(func() { Swag.scopedLock(ref g_Low); g_Ranks[0] = 1; })     // swc-expected-error {{strict_err_lock_order}}
+    runs(func() { Swag.scopedLock(ref g_Low)     // swc-expected-error {{strict_err_lock_order}}
+        g_Ranks[0] = 1 })
 }
 
 func takesItInAnother()
 {
     Swag.scopedLock(ref g_Low)
-    runs(func() { runs(func() { Swag.scopedLock(ref g_Low); g_Ranks[0] = 1; }); })     // swc-expected-error {{strict_err_lock_order}}
+    runs(func() { runs(func() { Swag.scopedLock(ref g_Low)     // swc-expected-error {{strict_err_lock_order}}
+        g_Ranks[0] = 1 }) })
 }
 
 func waits(task: *Swag.Task)
@@ -208,19 +212,19 @@ func waits(task: *Swag.Task)
 func waitsInAClosure(task: *Swag.Task)
     where never locks
 {
-    runs(func|task|() { waits(task); })     // swc-expected-error {{strict_err_missing_clause}} {{strict_err_effect}}
+    runs(func|task|() { waits(task) })     // swc-expected-error {{strict_err_missing_clause}} {{strict_err_effect}}
 }
 
 func waitsUnderALock(task: *Swag.Task)
 {
     Swag.scopedLock(ref g_Low)
-    runs(func|task|() { waits(task); })     // swc-expected-error {{strict_err_lock_order}}
+    runs(func|task|() { waits(task) })     // swc-expected-error {{strict_err_lock_order}}
 }
 
 func waitsForItself(task: *Swag.Task)
     where on g_Ui
 {
-    runs(func() { runs(func() { closesIt(); }); })     // swc-expected-error {{strict_err_lock_order}}
+    runs(func() { runs(func() { closesIt() }) })     // swc-expected-error {{strict_err_lock_order}}
     discard task
 }
 
@@ -234,7 +238,7 @@ func closesIt()
 func saysItWaits(task: *Swag.Task)
     where waits Anything
 {
-    runs(func|task|() { waits(task); })
+    runs(func|task|() { waits(task) })
 }
 
 // Right: the comparison of a sort.
@@ -272,14 +276,14 @@ func underTheLockOfATable(table: *Table, a, b: u32)->bool
 func inAClosureOfAClosure()
 {
     Swag.scopedLock(ref g_Low)
-    runs(func() { runs(func() { g_Ranks[0] = 1; }); })
+    runs(func() { runs(func() { g_Ranks[0] = 1 }) })
 }
 
 // Right: what holds the clause of the caller.
 func withTheClause()
     where holds g_Low
 {
-    runs(func() { g_Ranks[0] = 1; })
+    runs(func() { g_Ranks[0] = 1 })
 }
 
 func holdsForIt()
@@ -292,14 +296,16 @@ func holdsForIt()
 func takesAHigherOne()
 {
     Swag.scopedLock(ref g_Low)
-    runsTwice(func() { Swag.scopedLock(ref g_High); g_Total = 1; }, 2)
-    neverLocks(func() { g_Ranks[0] = 1; })
+    runsTwice(func() { Swag.scopedLock(ref g_High)
+        g_Total = 1 }, 2)
+    neverLocks(func() { g_Ranks[0] = 1 })
 }
 
 // Right: nothing is held, and the same closure is given twice.
 func givenToBoth()
 {
-    let action = func() { Swag.scopedLock(ref g_Low); g_Ranks[0] = 1; }
+    let action = func() { Swag.scopedLock(ref g_Low)
+        g_Ranks[0] = 1 }
     runs(action)
     runsThroughAnother(action)
     action()

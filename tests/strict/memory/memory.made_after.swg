@@ -127,7 +127,7 @@ func byAClosure()->u64
 {
     var list: Array!{u64}
     let note = Memory.new!{Note}()
-    let put  = func|note, ref list|() { note.numbers = list.toSlice(); }
+    let put  = func|note, ref list|() { note.numbers = list.toSlice() }
     put()
     list.add(5)
     let numbers = note.numbers     // swc-expected-error {{strict_err_ended_view}}

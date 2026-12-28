@@ -16,7 +16,7 @@ struct Low
 func withoutTheLock(low: *Low) fail
 {
     var group: Swag.TaskGroup
-    group.spawn(func|low|() { low.count = 1; })     // swc-expected-error {{strict_err_unguarded_storage}}
+    group.spawn(func|low|() { low.count = 1 })     // swc-expected-error {{strict_err_unguarded_storage}}
     try group.join()
 }
 

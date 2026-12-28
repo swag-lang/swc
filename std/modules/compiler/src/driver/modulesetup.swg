@@ -46,7 +46,10 @@ impl ModuleSetup
     // The compilation of the script reports the errors of its syntax and those of its other declarations.
     mtd loadScript(options: *const Options, writer: *RecordWriter)
     {
-        .file = catch SourceFile.fromFile(.directory) { return; }
+        .file = catch SourceFile.fromFile(.directory)
+        {
+            return
+        }
         .unit.parse(ref .file)
         if not .unit.diagnostics.hasErrors()
         {

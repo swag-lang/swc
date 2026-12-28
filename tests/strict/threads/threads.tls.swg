@@ -34,7 +34,7 @@ func heldAcrossJoin() fail
     append("a")
     let text = g_Scratch.toSlice()
     var group: Swag.TaskGroup
-    group.spawn(func() { append("b"); })
+    group.spawn(func() { append("b") })
     try group.join()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -43,7 +43,7 @@ func heldAcrossALoop()
 {
     append("a")
     let text = g_Scratch.toSlice()
-    parallel for 4 { append("b"); }
+    parallel for 4 { append("b") }
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
 
@@ -66,7 +66,7 @@ func throughAFunction() fail
 {
     let text = shown()
     var group: Swag.TaskGroup
-    group.spawn(func() { append("b"); })
+    group.spawn(func() { append("b") })
     try group.join()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -88,7 +88,7 @@ public func joinsQuietly() fail
     where locks Low
 {
     var group: Swag.TaskGroup
-    group.spawn(func() { g_Scratch.count = 0; })     // swc-expected-error {{strict_err_missing_clause}}
+    group.spawn(func() { g_Scratch.count = 0 })     // swc-expected-error {{strict_err_missing_clause}}
     try group.join()     // swc-expected-error {{strict_err_missing_clause}}
 }
 
@@ -110,7 +110,7 @@ func takenAgain() fail
     append("a")
     discard g_Scratch.toSlice().count
     var group: Swag.TaskGroup
-    group.spawn(func() { append("b"); })
+    group.spawn(func() { append("b") })
     try group.join()
     discard g_Scratch.toSlice().count
 }
@@ -121,7 +121,7 @@ func copied() fail
     append("a")
     let copy = g_Scratch
     var group: Swag.TaskGroup
-    group.spawn(func() { append("b"); })
+    group.spawn(func() { append("b") })
     try group.join()
     discard copy.toSlice().count
 }

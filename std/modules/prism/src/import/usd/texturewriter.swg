@@ -107,7 +107,7 @@ impl SceneWriter
                 let encoding = encodings[index]
                 let file     = ref textures[encoding.file]
                 let format   = imageExtension(scene.images[encoding.image])
-                catch { file.bytes = try encodeImage(scene.images[encoding.image], format, encoding.image); } into results[index]
+                catch { file.bytes = try encodeImage(scene.images[encoding.image], format, encoding.image) } into results[index]
             })
         }
 

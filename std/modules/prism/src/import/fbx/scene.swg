@@ -559,7 +559,10 @@ impl SceneBuilder
         runPieces(.shapes.count, func|builder|(piece)
         {
             let shape = ref builder.shapes[piece]
-            catch shape.readAndBuild(builder.graph, builder.options, builder.budget) { return; }
+            catch shape.readAndBuild(builder.graph, builder.options, builder.budget)
+            {
+                return
+            }
             shape.isBuilt = true
         })
     }

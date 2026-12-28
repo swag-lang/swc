@@ -212,7 +212,7 @@ internal impl Properties
                 .updateFlags(.AcceptFileDrop)
             }
 
-            .sigCommitted += func|prop = me, item|(_) { prop.validateDynamicString(item); }
+            .sigCommitted += func|prop = me, item|(_) { prop.validateDynamicString(item) }
         }
 
         me.adaptCondensedControl(edit)

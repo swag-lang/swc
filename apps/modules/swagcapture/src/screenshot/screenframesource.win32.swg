@@ -384,7 +384,7 @@ impl ScreenFrameSource
 
         let icon = cast(HICON, cursor.hCursor)
         var info: ICONINFO
-        catch GetIconInfo(icon, ref info) { return .clearCursorRendered(); }
+        catch GetIconInfo(icon, ref info) { return .clearCursorRendered() }
         defer
         {
             if info.hbmMask
@@ -400,7 +400,7 @@ impl ScreenFrameSource
 
         var bitmap: BITMAP
         let iconBitmap = info.hbmColor ? info.hbmColor : info.hbmMask
-        catch GetObjectW(cast(HANDLE, iconBitmap), #sizeof(BITMAP), cast(*void, ref bitmap)) { return .clearCursorRendered(); }
+        catch GetObjectW(cast(HANDLE, iconBitmap), #sizeof(BITMAP), cast(*void, ref bitmap)) { return .clearCursorRendered() }
         let iconHeight = info.hbmColor ? bitmap.bmHeight : bitmap.bmHeight / 2
         let left       = Math.max(0_s32, cursor.ptScreenPos.x - .x - cast(s32, info.xHotspot))
         let top        = Math.max(0_s32, cursor.ptScreenPos.y - .y - cast(s32, info.yHotspot))

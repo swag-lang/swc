@@ -241,7 +241,10 @@ impl ColorPopover
             .style.setFont(me.theme().res.fontDefaultFs)
             .sigCommitted += func|popover = me|(edit)
             {
-                let {value, eat, ovf} = catch StrConv.parseX64(edit.text()) { return; }
+                let {value, eat, ovf} = catch StrConv.parseX64(edit.text())
+                {
+                    return
+                }
                 if eat != 6 or ovf
                 {
                     return

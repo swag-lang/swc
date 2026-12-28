@@ -185,7 +185,7 @@ namespace QualifiedMacroScope
 #test
 {
     var a = 0
-    injectPlain(#code { a += 1; })
+    injectPlain(#code { a += 1 })
     injectPlain()
     {
         a += 2

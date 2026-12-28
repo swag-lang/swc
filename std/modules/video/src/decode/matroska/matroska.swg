@@ -3262,7 +3262,7 @@ private impl Decoder
     mtd ensureFrames(index: u64) fail
     {
         // A seek that fails leaves a window that has no rank, and the next one replaces it.
-        defer #fail { .keyWindow = true; }
+        defer #fail { .keyWindow = true }
         if .memoryComplete
         {
             if index >= .info.frameCount
@@ -3530,7 +3530,7 @@ public enum TrackSupport
 // The probe never decodes packets and returns `.Unknown` when the prefix is inconclusive.
 public func probeTrackSupport(bytes: [..] const u8)->TrackSupport
 {
-    return catch trackSupportInPrefix(bytes[until Math.min(bytes.count, 4096)]) { return .Unknown; }
+    return catch trackSupportInPrefix(bytes[until Math.min(bytes.count, 4096)]) { return .Unknown }
 }
 
 // Reads track support when a file's track table was outside the probed prefix.

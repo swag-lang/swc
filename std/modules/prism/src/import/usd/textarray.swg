@@ -274,7 +274,7 @@ private func readNumber!{T}(text: string, at: *u64, end: u64, kind: ComponentKin
         {
             // Long numbers, large exponents, infinities and NaN.
             var scanner = TextScanner{text: text[until end], offset: deref at}
-            number   = catch readFloatingPoint(ref scanner) { return false; }
+            number   = catch readFloatingPoint(ref scanner) { return false }
             deref at = scanner.offset
         }
 

@@ -748,7 +748,10 @@ impl TimelineBar
 
         if not .thumbReader
         {
-            let reader = catch TimedReader.open(Capture.mediaPathOf(capture.file, capture.media), capture.media) { return; }
+            let reader = catch TimedReader.open(Capture.mediaPathOf(capture.file, capture.media), capture.media)
+            {
+                return
+            }
             .thumbReader       = Memory.new!{TimedReader}()
             deref .thumbReader = #move reader
         }
@@ -766,7 +769,7 @@ impl TimelineBar
         {
             let at      = .viewStart + span * (2 * slot + 1) / (2 * TimelineThumbnails)
             let frame   = frames.frameAt(Math.min(at, capture.timeline.duration - 1))
-            let picture = catch frames.read(frame) { continue; }
+            let picture = catch frames.read(frame) { continue }
             let image   = (deref picture).resized(48, 12, .Bilinear)
             .thumbTextures[slot] = .app().renderer.addImage(image)
         }

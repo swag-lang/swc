@@ -210,9 +210,12 @@ impl IAllocator for UafRetainedAllocator
         .count += 1
     }
 
-    mtd impl realloc(request: *AllocatorRequest) { discard request; Swag.assert(false) }
-    mtd impl freeAll(request: *AllocatorRequest) { discard request; Swag.assert(false) }
-    mtd impl assertAllocated(request: *AllocatorRequest) { discard request; Swag.assert(false) }
+    mtd impl realloc(request: *AllocatorRequest) { discard request
+        Swag.assert(false) }
+    mtd impl freeAll(request: *AllocatorRequest) { discard request
+        Swag.assert(false) }
+    mtd impl assertAllocated(request: *AllocatorRequest) { discard request
+        Swag.assert(false) }
 }
 
 #[Swag.Sanity(.Lifecycle, true), Swag.NoInline]

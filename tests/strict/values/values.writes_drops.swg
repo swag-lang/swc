@@ -23,7 +23,7 @@ struct Counted
 
 impl Counted
 {
-    mtd opDrop() { .limits.count = 0; }
+    mtd opDrop() { .limits.count = 0 }
 }
 
 func needsSome(limits: *const Limits)

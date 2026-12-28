@@ -10,8 +10,8 @@ func theirOwn(isFirst: bool)
     var name  = String.from("a")
     var other = String.from("b")
     let text  = name.toString()
-    let one   = func|ref name|() { name.clear(); }
-    let two   = func|ref other|() { other.clear(); }
+    let one   = func|ref name|() { name.clear() }
+    let two   = func|ref other|() { other.clear() }
     var last  = two
     if isFirst
     {

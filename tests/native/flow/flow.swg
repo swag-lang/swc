@@ -81,7 +81,8 @@ namespace compiler230
         var b = 0
         while (a > 0)
         {
-            a = a - 1; b = b + 1;
+            a = a - 1
+            b = b + 1
         }
 
         Swag.assert(a == 0)
@@ -104,7 +105,8 @@ namespace compiler241
         var a = 10
         while a > 0
         {
-            a -= 1; if (a == 5)
+            a -= 1
+            if (a == 5)
             {
                 break
             }
@@ -130,7 +132,7 @@ namespace compiler242
         var a = 0
         while a < 10
         {
-            a += 1;
+            a += 1
             scope
             {
                 scope
@@ -186,7 +188,7 @@ namespace compiler256
         var i = 5
         while i > 0
         {
-            i -= 1;
+            i -= 1
         }
 
         Swag.require(i == 0)

@@ -33,7 +33,10 @@ impl CaptureFrameWaiter
             let dueTime: LARGE_INTEGER = -cast(s64, (tick - now) * 10)
             if SetWaitableTimer(.timer, ref dueTime, 0, null, null, FALSE)
             {
-                let result = catch WaitForSingleObject(.timer, 100) { return; }
+                let result = catch WaitForSingleObject(.timer, 100)
+                {
+                    return
+                }
                 if result == WAIT_OBJECT_0
                 {
                     return

@@ -59,7 +59,8 @@ var copyCount, dropCount, evaluationCount: u32
 struct Counted { value, padding1, padding2: u64 }
 impl Counted
 {
-    mtd opPostCopy() { copyCount += 1; .value += 1 }
+    mtd opPostCopy() { copyCount += 1
+        .value += 1 }
     mtd opDrop() { dropCount += 1 }
 }
 

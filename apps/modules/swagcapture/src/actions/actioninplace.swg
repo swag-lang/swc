@@ -128,7 +128,7 @@ impl IActionUI for ActionInPlace
 
         case .Color where not recording:
             var options: InPlaceColorOptions
-            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true }
             if parsed.isSet(ref options.argb)
             {
                 editor.setToolColor(Pixel.Color.fromArgb(options.argb))
@@ -136,7 +136,7 @@ impl IActionUI for ActionInPlace
 
         case .Tool where not recording:
             var options: InPlaceToolOptions
-            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true }
             if parsed.isSet(ref options.tool)
             {
                 editor.editMode = options.tool
@@ -155,7 +155,7 @@ impl IActionUI for ActionInPlace
             }
 
             var options: InPlaceKindOptions
-            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true }
             if parsed.isSet(ref options.kind) and Slice.contains(KindMedia, options.kind)
             {
                 editor.setMedia(options.kind)
@@ -163,7 +163,7 @@ impl IActionUI for ActionInPlace
 
         case .FollowTarget where recording and g_CaptureWindow.nativeWindow != 0:
             var options: InPlaceTargetOptions
-            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true }
             editor.followTarget(parsed.isSet(ref options.follow) ? options.follow : not g_CaptureAnchored)
 
         case .Pin where not recording:

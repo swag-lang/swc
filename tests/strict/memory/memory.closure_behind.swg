@@ -47,7 +47,7 @@ func deeper(first: bool)
     let text = name.toString()
     var s, t: Slot
     var h    = Holder{ref s, ref t}
-    slotOf(ref h, first).onClick = func|ref name|() { name.clear(); }
+    slotOf(ref h, first).onClick = func|ref name|() { name.clear() }
     h.first.onClick!()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -58,7 +58,7 @@ func deeperGiven(first: bool)
     let text = name.toString()
     var s, t: Slot
     var h    = Holder{ref s, ref t}
-    slotOf(ref h, first).onClick = func|ref name|() { name.clear(); }
+    slotOf(ref h, first).onClick = func|ref name|() { name.clear() }
     fireHolder(ref h)      // swc-expected-error {{strict_err_shared_argument}}
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -69,7 +69,7 @@ func byTheVariable(first: bool)
     let text = name.toString()
     var s, t: Slot
     var h    = Holder{ref s, ref t}
-    slotOf(ref h, first).onClick = func|ref name|() { name.clear(); }
+    slotOf(ref h, first).onClick = func|ref name|() { name.clear() }
     t.onClick!()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -79,7 +79,7 @@ func anElement()
     var name = String.from("a")
     let text = name.toString()
     var s: Slot
-    s.all.add(func|ref name|() { name.clear(); })
+    s.all.add(func|ref name|() { name.clear() })
     let one  = ref s.all[0]
     let call = deref one
     call()
@@ -91,7 +91,7 @@ func aCopy()
     var name = String.from("a")
     let text = name.toString()
     var s: Slot
-    s.all.add(func|ref name|() { name.clear(); })
+    s.all.add(func|ref name|() { name.clear() })
     let one = s.all[0]
     one()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
@@ -102,7 +102,7 @@ func aTurn()
     var name = String.from("a")
     let text = name.toString()
     var s: Slot
-    s.all.add(func|ref name|() { name.clear(); })
+    s.all.add(func|ref name|() { name.clear() })
     for one in s.all
     {
         one()
@@ -114,7 +114,7 @@ func gives()
 {
     var name = String.from("a")
     var all: Array!{func||()->string}
-    all.add(func|ref name|()->string { return name.toString(); })
+    all.add(func|ref name|()->string { return name.toString() })
     let text = all[0]()
     name.clear()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
@@ -125,7 +125,7 @@ func notCalled()
     var name = String.from("a")
     let text = name.toString()
     var s, t: Slot
-    s.all.add(func|ref name|() { name.clear(); })
+    s.all.add(func|ref name|() { name.clear() })
     fireAll(ref t)
     discard text.count
 }

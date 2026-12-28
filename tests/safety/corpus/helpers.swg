@@ -131,7 +131,10 @@ impl IAllocator for RetainedHeap
     }
 
     // These probes exercise alloc/free only. An unexpected operation must fail the test.
-    mtd impl realloc(request: *AllocatorRequest) { discard request; Swag.assert(false) }
-    mtd impl freeAll(request: *AllocatorRequest) { discard request; Swag.assert(false) }
-    mtd impl assertAllocated(request: *AllocatorRequest) { discard request; Swag.assert(false) }
+    mtd impl realloc(request: *AllocatorRequest) { discard request
+        Swag.assert(false) }
+    mtd impl freeAll(request: *AllocatorRequest) { discard request
+        Swag.assert(false) }
+    mtd impl assertAllocated(request: *AllocatorRequest) { discard request
+        Swag.assert(false) }
 }

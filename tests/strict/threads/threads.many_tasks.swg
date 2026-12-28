@@ -11,23 +11,23 @@ struct Shown
 func addsInALocal()
 {
     var sum: u32
-    Core.runInTasks(4, func|ref sum|(_) { sum += 1; })     // swc-expected-error {{strict_err_untrusted_operation}}
+    Core.runInTasks(4, func|ref sum|(_) { sum += 1 })     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
 func writesByNumber(values: [..] u32)
 {
-    Core.runInTasks(4, func|values|(index) { values[index] = 1; })     // swc-expected-error {{strict_err_untrusted_operation}}
+    Core.runInTasks(4, func|values|(index) { values[index] = 1 })     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
 func writesBehindAView(values: [..] u32)
 {
     let shown = Shown{values}
-    Core.runInTasks(4, func|const shown|(index) { shown.values[index] = 1; })     // swc-expected-error {{strict_err_untrusted_operation}}
+    Core.runInTasks(4, func|const shown|(index) { shown.values[index] = 1 })     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
 func writesInAFunction(values: [..] u32)
 {
-    Core.runInTasks(4, func|values|(_) { fillsAll(values); })     // swc-expected-error {{strict_err_untrusted_operation}}
+    Core.runInTasks(4, func|values|(_) { fillsAll(values) })     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
 func fillsAll(values: [..] u32)
@@ -40,8 +40,8 @@ func fillsAll(values: [..] u32)
 
 func writesInOneOfTwo(values: [..] u32, isFirst: bool)
 {
-    let reads  = func|values|(index: u32) { Swag.assert(values[index] != 1); }
-    let writes = func|values|(index: u32) { values[index] = 1; }
+    let reads  = func|values|(index: u32) { Swag.assert(values[index] != 1) }
+    let writes = func|values|(index: u32) { values[index] = 1 }
     Core.runInTasks(4, isFirst ? reads : writes)     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
@@ -64,7 +64,7 @@ func readsALocal()
 {
     var limit = 4_u32
     limit += 1
-    Core.runInTasks(4, func|ref limit|(index) { Swag.assert(index < limit); })
+    Core.runInTasks(4, func|ref limit|(index) { Swag.assert(index < limit) })
 }
 
 // Right: its own signature says it too.
@@ -80,6 +80,6 @@ func saysWhy(values: [..] u32)
     #[Swag.Trusted("Each task writes the element of its own number.")]
     scope
     {
-        Core.runInTasks(4, func|values|(index) { values[index] = 1; })
+        Core.runInTasks(4, func|values|(index) { values[index] = 1 })
     }
 }

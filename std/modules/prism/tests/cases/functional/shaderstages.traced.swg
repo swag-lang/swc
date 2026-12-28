@@ -61,7 +61,7 @@ private const SceneHeight = ScreenScene.Height
         let toward  = Shading.normalize([0.6, 1, 0.4])
         let push    = Shading.TracedShadowPush{scene: trial.trace, view: view, depth: depth, normals: normals, size: SceneWidth | (SceneHeight << 16), rays: 3 | (1 << 8), reach: 40, toward: [toward.x, toward.y, toward.z, 0.05]}
         let stage   = ScreenSpaceLighting.tracedShadowStage(gpu, materials)
-        let place   = func(push: *Shading.TracedShadowPush, image: u32) { push.destination = image; }
+        let place   = func(push: *Shading.TracedShadowPush, image: u32) { push.destination = image }
         let exact   = trial.run!{Shading.TracedShadowPush}(stage.sources(), push, place, SceneWidth, SceneHeight)
         let widest  = trial.run!{Shading.TracedShadowPush}(ScreenSpaceLighting.tracedShadowShaders(gpu), push, place, SceneWidth, SceneHeight)
         requireBoth(exact.toSlice())

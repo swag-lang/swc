@@ -577,7 +577,9 @@ private impl MailReportReader
             return
         }
 
-        let text = catch mailCharacters(bytes.toSlice(), charset) { .report.note(texts.eml_UnreadablePart); return; }
+        let text = catch mailCharacters(bytes.toSlice(), charset) { .report.note(texts.eml_UnreadablePart)
+            return
+        }
         reportMailText(.report, text)
     }
 

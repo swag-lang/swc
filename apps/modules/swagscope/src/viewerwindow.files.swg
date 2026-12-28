@@ -285,7 +285,7 @@ impl ViewerWindow
             return Swag.U64.Max
         }
 
-        var path = catch Path.absolute(location) { return Swag.U64.Max; }
+        var path = catch Path.absolute(location) { return Swag.U64.Max }
         Path.normalize(ref path)
         for pinned, index in .historyWindow().pinnedFolders where Path.equals(folderPinIdentity(deref pinned), folderPinIdentity(path))
         {
@@ -346,7 +346,10 @@ impl ViewerWindow
             return
         }
 
-        var absolute = catch Path.absolute(location) { return; }
+        var absolute = catch Path.absolute(location)
+        {
+            return
+        }
         Path.normalize(ref absolute)
         if not .privacy.mayRemember(absolute)
         {
@@ -366,7 +369,10 @@ impl ViewerWindow
         }
 
         let history = .historyWindow()
-        var path    = catch Path.absolute(location) { return; }
+        var path    = catch Path.absolute(location)
+        {
+            return
+        }
         Path.normalize(ref path)
         for pinned, index in history.pinnedFolders where Path.equals(folderPinIdentity(deref pinned), folderPinIdentity(path))
         {

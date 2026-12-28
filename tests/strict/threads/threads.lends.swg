@@ -7,25 +7,25 @@ using Core
 func startSaid(group: *Swag.TaskGroup, total: *u32)
     where lends total to group
 {
-    group.spawn(func|total|() { deref total += 1; })
+    group.spawn(func|total|() { deref total += 1 })
 }
 
 func startSilently(group: *Swag.TaskGroup, total: *u32)
 {
-    group.spawn(func|total|() { deref total += 1; })     // swc-expected-error {{strict_err_missing_clause}}
+    group.spawn(func|total|() { deref total += 1 })     // swc-expected-error {{strict_err_missing_clause}}
 }
 
 func joinsSilently(total: *u32) fail
 {
     var group: Swag.TaskGroup
-    group.spawn(func|total|() { deref total += 1; })     // swc-expected-error {{strict_err_missing_clause}}
+    group.spawn(func|total|() { deref total += 1 })     // swc-expected-error {{strict_err_missing_clause}}
     try group.join()
 }
 
 func bothSilently(a, b: *u32) fail
 {
     var group: Swag.TaskGroup
-    group.spawn(func|a|() { discard deref a + 1; })     // swc-expected-error {{strict_err_missing_clause}}
+    group.spawn(func|a|() { discard deref a + 1 })     // swc-expected-error {{strict_err_missing_clause}}
     deref b += 1
     try group.join()
 }
@@ -51,7 +51,7 @@ func startedTwice() fail
 func startWithBoth(group: *Swag.TaskGroup, total: *u32, other: *u32)
     where lends total to group
 {
-    group.spawn(func|total|() { deref total += 1; })
+    group.spawn(func|total|() { deref total += 1 })
     deref other += 1
 }
 

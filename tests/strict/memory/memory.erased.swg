@@ -80,7 +80,7 @@ func firstReleased(one: *First)
 func called()
 {
     var one = First{Base{String.from("a")}, 1}
-    handOver(ref one, func(it) { it.name.clear(); })     // swc-expected-error {{strict_err_missing_clause}}
+    handOver(ref one, func(it) { it.name.clear() })     // swc-expected-error {{strict_err_missing_clause}}
     renameWithoutClause(ref one)
 }
 
@@ -102,6 +102,6 @@ func secondRenamed()
 func calledRight()
 {
     var one = Second{Base{String.from("a")}, ""}
-    handOver(ref one, func(it) { it.shown = "b"; })
+    handOver(ref one, func(it) { it.shown = "b" })
     renameWithoutClause(ref one)
 }

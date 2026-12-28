@@ -664,7 +664,10 @@ impl Panel
     private mtd inspect(arguments: [..] const string)
     {
         var options: GlyphOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if options.glyph != NoGlyph
         {
             .inspectGlyph(options.glyph)
@@ -713,7 +716,10 @@ impl Panel
     private mtd showCoverage(arguments: [..] const string)
     {
         var options: CoverageOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if options.aliases
         {
             .showDetailSubject({kind: .Aliases})
@@ -736,7 +742,10 @@ impl Panel
     private mtd showUnicodeName(arguments: [..] const string)
     {
         var options: RangeOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if options.block.isEmpty() and options.script.isEmpty()
         {
             .showRangeMenu()
@@ -763,7 +772,10 @@ impl Panel
     private mtd showMissing(arguments: [..] const string)
     {
         var options: MissingOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if not options.range.isEmpty()
         {
             let range = parseCharacterRun(options.range)

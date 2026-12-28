@@ -69,7 +69,10 @@ func readMetadataBox(view: *Container, kind: u32, body: [..] const u8)
             return
         }
 
-        unpacked = catch Compress.Brotli.decompress(body[4 to], MaxMetadataBytes) { return; }
+        unpacked = catch Compress.Brotli.decompress(body[4 to], MaxMetadataBytes)
+        {
+            return
+        }
         plain    = unpacked.toSlice()
     }
 

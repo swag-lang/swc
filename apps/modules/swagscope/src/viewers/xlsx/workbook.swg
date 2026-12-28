@@ -855,7 +855,7 @@ private impl WorksheetReader
                 let charts = catch .parts.relationships(drawing.path) orelse {}
                 for ref chart in charts where not Swag.isCancelled() and Utf8.endsWith(chart.kind, "/chart")
                 {
-                    let source = catch .parts.text(chart.path, limit: 8 * 1024 * 1024) { continue; }
+                    let source = catch .parts.text(chart.path, limit: 8 * 1024 * 1024) { continue }
                     addChartDependencies(ref found, book, source, index)
                 }
             }
@@ -878,7 +878,7 @@ private impl WorksheetReader
                 }
 
                 var context: Sheet
-                let table = catch context.readStructuredTable(ref .parts, link.path) { continue; }
+                let table = catch context.readStructuredTable(ref .parts, link.path) { continue }
                 if Utf8.compare(table.styled.name, name, .UnicodeNoCase) == 0
                 {
                     return tableValidationColumn(ref table.styled, index, column)
@@ -1131,7 +1131,7 @@ impl Workbook
                     continue
                 }
 
-                catch reader.readReference(ref result, reference, index, ref selection, ref referenceInput, ref referenceModel) { continue; }
+                catch reader.readReference(ref result, reference, index, ref selection, ref referenceInput, ref referenceModel) { continue }
                 loadedReferences.add(index)
             }
         }

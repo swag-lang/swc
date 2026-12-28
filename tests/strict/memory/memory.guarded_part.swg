@@ -141,7 +141,7 @@ impl Other
         where waits
     {
         Swag.scopedLock(ref .lock)
-        return .face.loadWith(1, func|other = me|() { other.replace(); })     // swc-expected-error {{strict_err_missing_clause}} {{strict_err_shared_argument}}
+        return .face.loadWith(1, func|other = me|() { other.replace() })     // swc-expected-error {{strict_err_missing_clause}} {{strict_err_shared_argument}}
     }
 
     // Wrong: the view leaves without the lock.

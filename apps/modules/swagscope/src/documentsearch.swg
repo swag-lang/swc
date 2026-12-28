@@ -205,7 +205,10 @@ private impl DocumentSearch
         }
         else
         {
-            words = catch Text.NameMatcher.create(request.query, {matchCase: request.options.matchCase, wholeWord: request.options.wholeWord, comparisonType: .UnicodeNoCase}) { return; }
+            words = catch Text.NameMatcher.create(request.query, {matchCase: request.options.matchCase, wholeWord: request.options.wholeWord, comparisonType: .UnicodeNoCase})
+            {
+                return
+            }
         }
 
         var pending: Array!{Viewer.SearchMatch}

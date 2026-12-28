@@ -375,7 +375,8 @@ internal struct VirtualShadowFrame
 internal struct ShadowRequest
 {
     bound:      u32     // Index of the light among the local lights of the grid.
-    importance: f32     // Pixels of the screen its sphere may cover.
+    pixels:     f32     // Diameter of the projected influence, used to size its shadow tiles.
+    importance: f64     // Peak light intensity weighted by its visible footprint.
 }
 
 // The streamed geometry of a mesh, as the shadow views last drew it.
@@ -1086,6 +1087,7 @@ private impl ShadowMaps
     {
         .requests.clear()
         .requests.reserve(grid.bounds.count)
+        let width  = cast(f32, grid.view.width)
         let height = cast(f32, grid.view.height)
         for bound, index in grid.bounds where bound.visible
         {
@@ -1103,7 +1105,9 @@ private impl ShadowMaps
             let distance = c.length()
             let pixels   = grid.orthographic ? bound.radius / grid.tanY * height :
                            distance > bound.radius ? bound.radius / distance / grid.tanY * height : height * 4
-            .requests.add(ShadowRequest{cast(u32, index), pixels})
+            let area      = Math.min(pixels, width) * Math.min(pixels, height)
+            let intensity = grid.locals[index].peakIntensity()
+            .requests.add(ShadowRequest{cast(u32, index), pixels, cast(f64, intensity) * area})
         }
 
         .requests.sort(func(a, b: ShadowRequest)->s32 => a.importance > b.importance ? -1 :
@@ -1122,7 +1126,7 @@ private impl ShadowMaps
 
             // A tile about as large as the light's footprint on screen, a power of two in range.
             var size = Math.max(settings.localMinSize, 1)
-            while size < settings.localMaxSize and cast(f32, size) < request.importance
+            while size < settings.localMaxSize and cast(f32, size) < request.pixels
             {
                 size *= 2
             }

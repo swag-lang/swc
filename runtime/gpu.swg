@@ -317,6 +317,15 @@ struct Varying
     }
 }
 
+// The storage view expected by an image access. Unknown imposes no dimension check.
+enum ImageDimension: u8
+{
+    Unknown
+    Image2D
+    Image2DArray
+    Image3D
+}
+
 // Describes a table access after shader specialization and inlining.
 //
 // Only use the list for scheduling when [[Swag.ShaderCode.hasResourceInfo]] is true. Read a u32 at
@@ -332,6 +341,7 @@ struct Resource
         format:           ImageFormat      // Storage texel format, only meaningful for Image
         kind:             ResourceKind     // Kind of the table
         access:           Access           // Union of the possible operations
+        dimension:        ImageDimension   // Expected storage image view, Unknown for other resources
     }
 }
 

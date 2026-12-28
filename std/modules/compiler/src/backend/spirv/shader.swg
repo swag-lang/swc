@@ -20,6 +20,15 @@ enum SpirvAccess: u8
     Atomic = 4
 }
 
+// Mirrors Swag.Shader.ImageDimension, with zero reserved for unreflected views.
+enum SpirvImageDimension: u8
+{
+    Unknown
+    Image2D
+    Image2DArray
+    Image3D
+}
+
 // Mirrors Swag.Shader.Resource in a program compiled with this compiler.
 struct SpirvResource
 {
@@ -30,6 +39,7 @@ struct SpirvResource
     public format:           u32                // IrImageFormat for a storage image
     public kind:             IrResourceKind
     public access:           SpirvAccess
+    public dimension:        SpirvImageDimension
 }
 
 // Mirrors Swag.Shader.Varying in a program compiled with this compiler.

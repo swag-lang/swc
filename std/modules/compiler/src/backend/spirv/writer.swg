@@ -869,16 +869,28 @@ private impl SpirvWriter
         let table = .module!.device.resources[place.index]
         let stride = table.layout == NoValue ? 0_u32 : .module.device.layouts[table.layout].size
         let format = cast(u32, table.format)
+        var dimension: SpirvImageDimension
+        if table.kind == .Image
+        {
+            switch table.shape
+            {
+            case .Plane:  dimension = .Image2D
+            case .Planes: dimension = .Image2DArray
+            case .Volume: dimension = .Image3D
+            default:      dimension = .Unknown
+            }
+        }
+
         .hasUnknown = .hasUnknown or place.isUnknown or place.descriptorOffset == NoValue
         for ref used in .resources where used.set == table.set and used.binding == table.binding and
                                           used.kind == table.kind and used.descriptorOffset == place.descriptorOffset and
-                                          used.stride == stride and used.format == format
+                                          used.stride == stride and used.format == format and used.dimension == dimension
         {
             used.access |= access
             return place
         }
 
-        .resources.add({table.set, table.binding, place.descriptorOffset, stride, format, table.kind, access})
+        .resources.add({table.set, table.binding, place.descriptorOffset, stride, format, table.kind, access, dimension})
         return place
     }
 

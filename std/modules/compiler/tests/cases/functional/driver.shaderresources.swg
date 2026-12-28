@@ -41,6 +41,22 @@ using Core
                  Swag.Shader.store(image, [1, 0], texel)
              }
 
+             // The same descriptor offset and format alone cannot distinguish incompatible storage views.
+             #[Swag.Shader.Compute]
+             func choose(push: Push)
+             {
+                 if push.extra == 0
+                 {
+                     let layers = Swag.Shader.image2DArray(0, 3, push.target, .Rgba16F)
+                     Swag.Shader.store(layers, [0, 0, 0], [1, 0, 0, 1])
+                 }
+                 else
+                 {
+                     let volume = Swag.Shader.image3D(0, 3, push.target, .Rgba16F)
+                     Swag.Shader.store(volume, [0, 0, 0], [0, 1, 0, 1])
+                 }
+             }
+
              #main
              {
                  let known = Swag.shaderOf(copy)
@@ -49,6 +65,7 @@ using Core
                  for resource in known.resources
                  {
                      Swag.require(resource.set == 0 and resource.binding == 2 and resource.stride == 4)
+                     Swag.require(resource.dimension == .Unknown)
                      switch resource.descriptorOffset
                      {
                      case #offsetof(Push.source):
@@ -75,6 +92,23 @@ using Core
                  let texels = image.resources[0]
                  Swag.require(texels.kind == .Image and texels.format == .Rgba16F and texels.binding == 3)
                  Swag.require(texels.descriptorOffset == #offsetof(Push.target) and texels.access == (.Read | .Write))
+                 Swag.require(texels.dimension == .Image2D)
+
+                 let mixed = Swag.Shader.of(choose)
+                 Swag.require(mixed.hasResourceInfo and mixed.resources.count == 2)
+                 var layers, volume: bool
+                 for resource in mixed.resources
+                 {
+                     Swag.require(resource.kind == .Image and resource.format == .Rgba16F and resource.access == .Write)
+                     Swag.require(resource.binding == 3 and resource.descriptorOffset == #offsetof(Push.target))
+                     layers = layers or resource.dimension == .Image2DArray
+                     volume = volume or resource.dimension == .Image3D
+                 }
+
+                 Swag.require(layers and volume)
+                 let manual = Swag.Shader.Resource{kind: .Image, access: .Read}
+                 Swag.require(manual.dimension == .Unknown)
+                 Swag.require(#sizeof(Swag.Shader.Resource) == 24 and #offsetof(Swag.Shader.Resource.dimension) == 22)
              }
              """)
     let actual = work.run("run -f resources.swg")

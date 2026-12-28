@@ -354,10 +354,48 @@ func verifyRangePromotion(device: IDevice) fail
     try requireLayerTexel(device, {texture, 1, layer: 4}, [77, 0, 0, 255])
 }
 
+func verifyRangeDimensions(device: IDevice) fail
+{
+    let texture = try device.createTexture({width: 4, height: 4, format: .Rgba8, levels: 2, storage: true,
+                                            dimension: .Array2D, layers: 4}, [])
+    defer device.destroyTexture(texture)
+
+    var legacyShader = deref Swag.Shader.of!{RangePaint, .Compute}(paintLayerRange)
+    Swag.require(legacyShader.resources.count == 1 and legacyShader.resources[0].dimension == .Image2DArray)
+    var legacyResources = [legacyShader.resources[0]]
+    legacyResources[0].dimension = .Unknown
+    legacyShader.resources = legacyResources
+
+    var trace: ComputeCommandTrace
+    var batch: ResidentCompute
+    try batch.open(device, trace: ref trace)
+    defer expect batch.close()
+    let single = try batch.bindLayer(texture, 1, 0)
+    let range = try batch.bindLayerRange(texture, 1, 2, 2)
+    try batch.dispatch(paintLayer, LayerPaint{single.index(), [0.0, 1.0, 0.0, 1.0]}, [single.write()], 1)
+    let commandCount = batch.commands.commands.count
+    let barrierCount = batch.commands.barrierData.count
+
+    requireError(try batch.dispatch(paintLayer, LayerPaint{range.index(), [1.0, 0.0, 0.0, 1.0]}, [range.write()], 1),
+                 Errors.BadParameterError)
+    requireError(try batch.dispatch(paintLayerRange, RangePaint{single.index(), 12, 34}, [single.write()], 1),
+                 Errors.BadParameterError)
+    Swag.require(batch.commands.commands.count == commandCount and batch.commands.barrierData.count == barrierCount)
+
+    try batch.dispatchCode(ref legacyShader, RangePaint{range.index(), 56, 78}, [range.write()], 1)
+    let ticket = try batch.submit()
+    Swag.require(ticket.isValid() and trace.dispatches == 2 and trace.submissions == 1 and trace.waits == 0)
+    try batch.wait()
+    try requireLayerTexel(device, {texture, 1, layer: 0}, [0, 255, 0, 255])
+    try requireLayerTexel(device, {texture, 1, layer: 2}, [56, 0, 0, 255])
+    try requireLayerTexel(device, {texture, 1, layer: 3}, [78, 0, 0, 255])
+}
+
 internal func verifyResidentLayerRangeDevice(device: IDevice) fail
 {
     try verifyRangeHazards(device)
     try verifyRangePromotion(device)
+    try verifyRangeDimensions(device)
     let texture = try device.createTexture({width: 4, height: 4, format: .Rgba8, levels: 2, storage: true,
                                             dimension: .Array2D, layers: 4}, [])
     defer device.destroyTexture(texture)

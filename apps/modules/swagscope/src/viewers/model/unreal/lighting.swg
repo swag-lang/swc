@@ -55,7 +55,7 @@ func lightComponentKind(name: string)->LightComponentKind
 
 impl LightingReader
 {
-    mtd readLight(root: string, package: *const Package, object: ObjectExport, kind: LightComponentKind)->LightSource fail
+    mtd readLight(mounts: *ProjectMounts, package: *const Package, object: ObjectExport, kind: LightComponentKind)->LightSource fail
     {
         var source = defaultLight(kind)
         if object.outer > 0 and cast(u64, object.outer) <= package.exports.count
@@ -74,7 +74,7 @@ impl LightingReader
                 {
                     catch
                     {
-                        let asset        = try Package.load(try projectAsset(root, path))
+                        let asset        = try Package.load(try projectAsset(mounts, path))
                         let templateName = Format.toString("%_GEN_VARIABLE", name)
                         for item in asset.exports where asset.className(item) == package.className(object) and
                                                         asset.name(item.nameIndex) == templateName

@@ -3,8 +3,9 @@
 
 using Core, Core.Math, Core.Errors
 
-private const MaximumMeshElements = 1_500_000_u32
-private const AttributeWidths     = [16_u64, 12, 8, 4, 4, 1, 0, 80]
+const MaximumMeshElements = 1_500_000_u32
+private const EditorVersionUsesMeshDescription = 28_s32
+private const AttributeWidths                  = [16_u64, 12, 8, 4, 4, 1, 0, 80]
 
 private struct MeshDescription
 {
@@ -27,12 +28,22 @@ struct StaticMaterialSlot
     reference: s32
 }
 
+enum MeshGeometry
+{
+    Editor
+    OriginalFbx
+    Collision
+    ReferencePose
+}
+
 struct ImportedMesh
 {
-    mesh:       Prism.Mesh
-    slots:      Array!{u32}
-    materials:  Array!{StaticMaterialSlot}
-    lightmapUv: s32 = -1
+    mesh:           Prism.Mesh
+    slots:          Array!{u32}
+    materials:      Array!{StaticMaterialSlot}
+    lightmapUv:     s32 = -1
+    geometry:       MeshGeometry
+    geometryReason: String
 }
 
 private struct MeshPart
@@ -42,6 +53,51 @@ private struct MeshPart
 }
 
 func readMesh(package: *const Package, objectIndex: u64)->ImportedMesh fail
+{
+    let object = package.exports[objectIndex]
+    if package.className(object) == "SkeletalMesh"
+    {
+        return try readSkeletalMesh(package, object)
+    }
+
+    catch
+    {
+        return try readPackageMesh(package, objectIndex)
+    } as error
+    {
+        if error is UnsupportedFormatError
+        {
+            try checkCancellation()
+            let reason = String.from(Errors.message(error))
+            if not package.path.isEmpty()
+            {
+                catch
+                {
+                    var recovered = try readMeshSource(package, object)
+                    recovered.geometryReason = reason
+                    return #move recovered
+                }
+                {
+                    try checkCancellation()
+                }
+            }
+
+            catch
+            {
+                var recovered = try readMeshCollision(package, objectIndex)
+                recovered.geometryReason = reason
+                return #move recovered
+            }
+            {
+                try checkCancellation()
+            }
+        }
+
+        fail error
+    }
+}
+
+private func readPackageMesh(package: *const Package, objectIndex: u64)->ImportedMesh fail
 {
     let source = package.exports[objectIndex]
     if package.version == 0
@@ -461,7 +517,7 @@ private impl MeshDescription
     }
 }
 
-private func readStaticMaterialSlots(package: *const Package, object: ObjectExport)->Array!{StaticMaterialSlot} fail
+func readStaticMaterialSlots(package: *const Package, object: ObjectExport)->Array!{StaticMaterialSlot} fail
 {
     var result: #returntype
     var root = try package.objectData(object)
@@ -500,7 +556,7 @@ private func readStaticMaterialSlots(package: *const Package, object: ObjectExpo
     return #move result
 }
 
-private func readMeshVector(reader: *Archive)->Vector3 fail
+func readMeshVector(reader: *Archive)->Vector3 fail
 {
     let x = try reader.float32()
     let y = try reader.float32()
@@ -513,7 +569,7 @@ private func readMeshVector(reader: *Archive)->Vector3 fail
     return {x, y, z}
 }
 
-private func prismMeshVector(value: Vector3, scale: f32)->Vector3
+func prismMeshVector(value: Vector3, scale: f32)->Vector3
 {
     // Unreal is Z-up in centimeters. Prism is Y-up and uses meters here.
     return {value.x * scale, value.z * scale, value.y * scale}
@@ -534,13 +590,128 @@ private func readLegacyMesh(package: *const Package, object: ObjectExport, light
     try reader.skip(20)     // Deprecated source CRC and lighting GUID.
     let sockets = try reader.count(16384)
     try reader.skip(cast(u64, sockets) * 4)
-    if not (try reader.number!{u32}())
+    let rawMesh = package.editorVersion >= 0 and package.editorVersion < EditorVersionUsesMeshDescription
+    if not rawMesh and not (try reader.number!{u32}())
     {
         fail UnsupportedFormatError{"This legacy Unreal mesh has no LOD 0 source mesh."}
     }
 
     let bytes = try readLegacyPayload(package, ref reader)
+    if rawMesh
+    {
+        return try readRawMesh(bytes.toSlice())
+    }
+
     return try readLegacyDescription(bytes.toSlice(), lightmapLayout)
+}
+
+// The UE4 RawMesh stores triangle corners in order with separate position indices and vertex attributes.
+private func readRawMesh(bytes: [..] const u8)->MeshDescription fail
+{
+    var reader = Archive{bytes: bytes}
+    var result: MeshDescription
+    if (try reader.number!{u32}()) != 1 or (try reader.number!{u32}()) != 0
+    {
+        fail UnsupportedFormatError{"Unsupported Unreal raw mesh version."}
+    }
+
+    let faces = try reader.count(MaximumMeshElements / 3)
+    result.groups.reserve(faces)
+    for faces
+    {
+        result.groups.add(try reader.count(4095))
+    }
+
+    let smoothing = try reader.count(MaximumMeshElements / 3)
+    try reader.skip(cast(u64, smoothing) * 4)     // Face smoothing masks.
+    let positions = try reader.count(MaximumMeshElements)
+    result.positions.reserve(positions)
+    for positions
+    {
+        result.positions.add(try readMeshVector(ref reader))
+    }
+
+    let corners = try reader.count(MaximumMeshElements)
+    let triangles = corners / 3
+    if not triangles or corners % 3 or not positions or
+       (faces and triangles != faces) or (smoothing and triangles != smoothing)
+    {
+        fail InvalidFormatError{"Invalid Unreal raw mesh face or vertex count."}
+    }
+
+    result.vertices.reserve(corners)
+    result.triangles.reserve(corners)
+    for i in corners
+    {
+        result.vertices.add(try reader.count(positions - 1))
+        result.triangles.add(i)
+    }
+
+    for 2
+    {
+        try reader.skip(cast(u64, try rawMeshArrayCount(ref reader, corners)) * 12)     // Tangents X and Y.
+    }
+
+    let normals = try rawMeshArrayCount(ref reader, corners)
+    result.normals.reserve(normals)
+    for normals
+    {
+        result.normals.add(try readMeshVector(ref reader))
+    }
+
+    for 8
+    {
+        let count = try rawMeshArrayCount(ref reader, corners)
+        if count
+        {
+            var coordinates: Array!{Vector2}
+            coordinates.reserve(count)
+            for count
+            {
+                let uv = Vector2{try reader.float32(), try reader.float32()}
+                if not Math.isFinite(uv.x) or not Math.isFinite(uv.y)
+                {
+                    fail InvalidFormatError{"Non-finite Unreal raw mesh coordinates."}
+                }
+
+                coordinates.add(uv)
+            }
+
+            result.uv.add(#move coordinates)
+        }
+    }
+
+    let colors = try rawMeshArrayCount(ref reader, corners)
+    let samples = try reader.read(cast(u64, colors) * 4)
+    if colors and not Slice.allOf(samples, func(sample) { return sample == 255; })
+    {
+        result.colors.reserve(colors)
+        for i in colors
+        {
+            let at    = i * 4
+            let color = Pixel.Color{r: samples[at + 2], g: samples[at + 1], b: samples[at], a: samples[at + 3]}
+            result.colors.add(color.toLinear())
+        }
+    }
+
+    try reader.skip(cast(u64, try reader.count(4096)) * 4)     // Original import indices, before material compaction.
+    if reader.offset != bytes.count
+    {
+        fail InvalidFormatError{"Unexpected trailing data in an Unreal raw mesh."}
+    }
+
+    return #move result
+}
+
+private func rawMeshArrayCount(reader: *Archive, expected: u32)->u32 fail
+{
+    let count = try reader.count(expected)
+    if count and count != expected
+    {
+        fail InvalidFormatError{"An Unreal raw mesh attribute does not match its saved vertex or face count."}
+    }
+
+    return count
 }
 
 private func readLegacyDescription(bytes: [..] const u8, lightmapLayout: bool)->MeshDescription fail

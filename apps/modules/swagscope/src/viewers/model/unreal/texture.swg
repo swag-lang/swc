@@ -18,6 +18,7 @@ private struct TextureSource
 {
     width, height: u32
     format:        String
+    compression:   String
     layers:        u32 = 1
     slices:        u32 = 1
     hasBlocks:     bool
@@ -84,7 +85,8 @@ private func readTextureSource(package: *const Package, bytes: [..] const u8)->T
         case "NumLayers": result.layers = try value.number!{u32}()
         case "NumSlices": result.slices = try value.number!{u32}()
         case "Blocks":    result.hasBlocks = (try value.number!{u32}()) > 1
-        case "Format":    result.format = try package.readNumberedName(ref value)
+        case "Format":            result.format = try package.readNumberedName(ref value)
+        case "CompressionFormat": result.compression = try package.readNumberedName(ref value)
         default:          break
         }
     }
@@ -141,13 +143,68 @@ private func decodeTextureSource(source: *const TextureSource, bytes: [..] const
         fail InvalidFormatError{"Truncated Unreal source image."}
     }
 
-    var image = Pixel.Image.create(cast(s32, source.width), cast(s32, source.height), format)
-    for row in source.height
+    let delta = source.compression == "TSCF_UEDELTA"
+    if delta and format != .BGRA8
     {
-        let top    = cast(u64, row) * stride
-        let bottom = cast(u64, source.height - 1 - row) * stride
-        Memory.copy(image.pixels.toSlice()[bottom until bottom + stride].buffer, bytes[top until top + stride].buffer, stride)
+        fail UnsupportedFormatError{"Unsupported Unreal delta texture source format."}
     }
 
+    var image = Pixel.Image.create(cast(s32, source.width), cast(s32, source.height), format)
+    copyUnrealTextureRows(bytes, image.pixels.toSlice(), stride, source.height, delta)
     return #move image
+}
+
+// UE5 ImageCoreDelta splits byte-channel images into strips and independent row bands.
+// Pixel stores the resulting rows from the opposite origin.
+func copyUnrealTextureRows(source: [..] const u8, target: [..] u8, stride: u64, height: u32, delta: bool)
+{
+    const PixelsPerBand = 32768_u64
+    const MaximumBands = 512_u64
+    const MaximumStripBytes = 4096_u64
+    const MinimumSplitPixels = 136 * 136_u64
+    const BytesPerPixel = 4_u64
+
+    if not delta
+    {
+        copyUnrealTextureStrip(source, target, stride, height, 0, stride, 1)
+        return
+    }
+
+    let width = stride / BytesPerPixel
+    let split = width * height > MinimumSplitPixels
+    let strips = split ? (stride + MaximumStripBytes - 1) / MaximumStripBytes : 1_u64
+    let stripPixels = (stride + strips / 2) / strips / BytesPerPixel
+    for strip in (width + stripPixels - 1) / stripPixels
+    {
+        let start = strip * stripPixels
+        let pixels = Math.min(stripPixels, width - start)
+        var bands = Math.max(1_u64, (pixels * height) / PixelsPerBand)
+        while bands > MaximumBands
+        {
+            bands >>= 1
+        }
+
+        let rows = (cast(u64, height) + bands - 1) / bands
+        copyUnrealTextureStrip(source, target, stride, height, start * BytesPerPixel, pixels * BytesPerPixel, rows)
+    }
+}
+
+private func copyUnrealTextureStrip(source: [..] const u8, target: [..] u8, stride: u64, height: u32, offset, width, rows: u64)
+{
+    for row in height
+    {
+        let encoded = row * stride + offset
+        let decoded = (cast(u64, height) - 1 - row) * stride + offset
+        if row % rows == 0
+        {
+            Memory.copy(target[decoded until decoded + width].buffer, source[encoded until encoded + width].buffer, width)
+            continue
+        }
+
+        for i in width
+        {
+            let sum = cast(u32, source[encoded + i]) + target[decoded + stride + i]
+            target[decoded + i] = cast(u8, sum & 255)
+        }
+    }
 }

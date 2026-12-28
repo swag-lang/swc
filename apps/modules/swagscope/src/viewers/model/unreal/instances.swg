@@ -3,6 +3,11 @@
 
 using Core, Core.Math, Core.Errors
 
+private const SerializeInstanceRenderDataFortnite = 11_s32
+private const SerializeInstanceRenderDataEditor   = 24_s32
+private const InstanceEditableWhenInherited       = 115_s32
+private const MeshPaintTextureUsesEditorOnly      = 166_s32
+
 func isInstancedMesh(kind: string)->bool
 {
     return kind == "InstancedStaticMeshComponent" or
@@ -15,9 +20,15 @@ func readMeshInstances(package: *const Package, object: ObjectExport, maximum: u
     var reader = try package.objectData(object)
     try package.beginObjectProperties(ref reader)
     var property: Property
+    var savesBounds = false
     while try package.readProperty(ref reader, ref property)
     {
-        if package.name(property.nameIndex) == "PerInstanceSMData"
+        let name = package.name(property.nameIndex)
+        if name == "bComputeBoundsOnceForGame"
+        {
+            savesBounds = property.truth
+        }
+        else if name == "PerInstanceSMData"
         {
             var field = Archive{bytes: property.data}
             let count = try field.count(maximum)
@@ -34,11 +45,7 @@ func readMeshInstances(package: *const Package, object: ObjectExport, maximum: u
         }
     }
 
-    if try reader.number!{u32}()
-    {
-        try reader.skip(16)     // UObject GUID.
-    }
-
+    try package.readSceneComponentHeader(ref reader, savesBounds)
     let lods = try reader.count(16)
     for lods
     {
@@ -60,18 +67,33 @@ func readMeshInstances(package: *const Package, object: ObjectExport, maximum: u
         }
     }
 
-    var size = try reader.number!{u32}()
-    if size == 0
+    if package.fortniteVersion >= MeshPaintTextureUsesEditorOnly and (try reader.number!{u32}()) != 0
     {
-        size = try reader.number!{u32}()     // The optional flag says that editor render data is not cooked.
+        fail UnsupportedFormatError{"Cooked Unreal mesh paint is unsupported."}
     }
 
+    if (package.fortniteVersion >= SerializeInstanceRenderDataFortnite or
+        package.editorVersion >= SerializeInstanceRenderDataEditor) and (try reader.number!{u32}()) != 0
+    {
+        fail UnsupportedFormatError{"Cooked Unreal mesh instances are unsupported."}
+    }
+
+    if package.fortniteVersion >= InstanceEditableWhenInherited
+    {
+        let saved = try reader.number!{u32}()
+        if not saved
+        {
+            return {}
+        }
+
+        if saved != 1
+        {
+            fail InvalidFormatError{"Invalid Unreal instance data flag."}
+        }
+    }
+
+    let size  = try reader.number!{u32}()
     let count = try reader.count(maximum)
-    if not count
-    {
-        return {}
-    }
-
     if size != 64 and size != 128
     {
         fail UnsupportedFormatError{"Unsupported Unreal instance transform layout."}

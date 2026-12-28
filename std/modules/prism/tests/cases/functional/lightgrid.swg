@@ -75,6 +75,60 @@ using Core, Core.Math
     }
 }
 
+// Only lights that can reach the image count toward refinement or veto it.
+#test
+{
+    const DenseLights = 576
+    var view = gridView()
+    view.view       = Matrix4x4.createIdentity()
+    view.projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 2, 16.0 / 9.0, view.nearPlane, view.farPlane)
+    let projections = [view.projection, Matrix4x4.createOrthographic(-40, 40, -24, 24, view.nearPlane, view.farPlane)]
+
+    for projection in projections
+    {
+        view.projection = projection
+        var world: RenderWorld
+        let point = Light{kind: .Point, intensity: 1, range: 1}
+        let center = Matrix4x4.createTranslation({0, 0, -50})
+        let outside = Matrix4x4.createTranslation({1000, 0, -50})
+        for DenseLights - 1
+        {
+            discard world.addLight(point, center)
+        }
+
+        let edge = world.addLight(point, outside)
+        var grid: LightGrid
+        grid.buildWithSun(ref world, view, {}, refineTiles: true)
+        Swag.require(grid.tilesX == LightGrid.TilesX)
+
+        world.setLightTransform(edge, center)
+        grid.buildWithSun(ref world, view, {}, refineTiles: true)
+        Swag.require(grid.tilesX == 64 and grid.tilesY == 36)
+        let depth = grid.sliceOf(50)
+        let baseline = grid.clusterLights(32, 18, depth).count
+        Swag.require(baseline == DenseLights)
+        let indexCount = grid.indices.count
+
+        // The broad point overlaps the near plane and crosses depth slices while offscreen.
+        let broad = world.addLight({kind: .Point, intensity: 1, range: 8}, Matrix4x4.createTranslation({0, -1000, -5}))
+        let spot = world.addLight({kind: .Spot, intensity: 2, outerConeAngle: Angle.fromDegrees(12)}, outside)
+        grid.buildWithSun(ref world, view, {}, refineTiles: true)
+        Swag.require(grid.tilesX == 64 and grid.tilesY == 36)
+        Swag.require(grid.indices.count == indexCount and grid.clusterLights(32, 18, depth).count == baseline)
+
+        world.setLightTransform(broad, Matrix4x4.createTranslation({0, 0, -5}))
+        grid.buildWithSun(ref world, view, {}, refineTiles: true)
+        Swag.require(grid.tilesX == LightGrid.TilesX and grid.tilesY == LightGrid.TilesY)
+        let near = grid.clusterLights(8, 4, grid.sliceOf(5))
+        Swag.require(near.count == 1 and near[0] == grid.lightIndex(broad.slot))
+
+        world.setLightTransform(broad, Matrix4x4.createTranslation({0, 1000, -5}))
+        world.setLightTransform(spot, Matrix4x4.createTranslation({0, 0, -45}))
+        grid.buildWithSun(ref world, view, {}, refineTiles: true)
+        Swag.require(grid.tilesX == LightGrid.TilesX)
+    }
+}
+
 // Changing the last local light to a directional light clears the previous cluster lists.
 #test
 {

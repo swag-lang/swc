@@ -1133,3 +1133,21 @@ The complete packs matched byte for byte in all four comparisons. For the 4,096 
 the shared SHA-256 was `b377161598a2328b10e2051fe9be9c6f0d90805ec59b419f52561bd14430c8da`.
 The native terrain tests also checked shared normals at signed region coordinates, paint, spacing-
 dependent displacement, skirt coverage and geometric error.
+
+## Mounted terrain catalogues
+
+The native Release [catalogue stress case](../../../std/modules/prism/tests/cases/stress/terrain.catalogue.swg)
+mounts 32 contiguous 512 m regions at one-metre sampling, moving a one-root window down the
+route and back to the first region. It uses the recording device and the default material.
+
+| Mounted regions | GPU primitive records on the CPU | Stream descriptors | Error table bytes | Catalogue bytes counted |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 341 | 341 | 4,092 | 339,636 |
+| 8 | 2,728 | 2,728 | 32,736 | 2,717,088 |
+| 16 | 5,456 | 5,456 | 65,472 | 5,434,176 |
+| 32 | 10,912 | 10,912 | 130,944 | 10,868,352 |
+
+The catalogue column counts occupied primitive, descriptor and error records as a lower bound.
+The 32 mounts took 16.8 ms in one run after opening their indexes. The first root drew again
+on revisit. Resident geometry peaked at 105,792 bytes and fell to zero on `clear`. All 32
+catalogues stayed mounted until renderer teardown.

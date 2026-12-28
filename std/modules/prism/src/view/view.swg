@@ -1003,6 +1003,7 @@ internal impl View
         // from the one an attached hand-off carries.
         var scene:         Scene
         var shownVariant = NoVariant
+        var cookGeneration = 0_u64
         var worlds:        ViewWorlds
         var output:        ViewOutput
         var pickRequests:  Array!{PickRequest}
@@ -1387,7 +1388,7 @@ internal impl View
                 reportViewActivity(activity, .Upload)
                 if replacingScene
                 {
-                    resetViewCooks(activity)
+                    cookGeneration = resetViewCooks(activity)
                     output.imageLoads = {}
                     output.meshLoads  = {}
                     output.shaderBase = shaderCompileCount(device)
@@ -1397,6 +1398,7 @@ internal impl View
                 Memory.delete(newScene)
                 work.scene    = ref scene
                 work.settings = uploadSettings
+                work.cookGeneration = cookGeneration
                 shownVariant  = NoVariant
             }
 

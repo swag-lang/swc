@@ -1099,22 +1099,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   in frame order.
 - Related: std.prism.streaming.083, std.prism.streaming.109
 
-### std.prism.streaming.125 — Scope mesh and texture cook progress to its source scene
-
-- Tags: #bug #concurrency #3d #streaming
-- Evidence: the view resets cook counters for a replacement
-  scene before the old streaming loaders are joined. Old
-  mesh and image jobs still report through the shared view
-  log. A late outcome can count a cook for the new scene or
-  attach the previous scene's failure to its HUD.
-- Next: hold an old-scene mesh or texture cook until after
-  the counter reset, then let it complete during teardown.
-  Tag asset cook events with their scene or move the reset
-  to a boundary after the old work and before the new cooks.
-- Done when: late successes and failures stay attached to
-  the scene that issued them, and current-scene counters
-  still report its own results.
-
 ### std.prism.streaming.126 — Count a resident cluster root only when the view can draw it
 
 - Tags: #bug #gpu #3d #streaming

@@ -252,7 +252,7 @@ using Core, Core.Math
                                           "Streaming visible meshes", "Streaming visible textures", "Compiling shaders"]
     for kind in ViewCook
     {
-        resetViewCooks(ref activity)
+        discard resetViewCooks(ref activity)
         for _ in 2
         {
             reportViewCook(ref activity, kind, .Started)
@@ -333,7 +333,7 @@ using Core, Core.Math
     reportViewCook(log, .Shaders, .Started)
     settleViewCooks(log, true)
     Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 1)
-    resetViewCooks(log)
+    discard resetViewCooks(log)
     Swag.require(view.cookStats().shaders.cooking == 1 and view.cookStats().pipelines.queued == 1)
     let ticket = observer.begin("material.Opaque", queued: true)
     Swag.require(view.cookStats().pipelines.queued == 0 and view.cookStats().pipelineName == "material.Opaque")
@@ -408,7 +408,7 @@ using Core, Core.Math
     Swag.require(active.pipelineName == "Ray tracing acceleration structures")
     Swag.require(hud.groups[0].rows[0].label == active.pipelineName)
 
-    resetViewCooks(ref view.activity)
+    discard resetViewCooks(ref view.activity)
     let reset = view.cookStats()
     Swag.require(reset.pipelines.cooking == 1 and
                  reset.pipelines.cooked == 0 and
@@ -670,4 +670,33 @@ using Core, Core.Math
     }
 
     Swag.require(draws.count == 3 and draws[0].count == 1 and draws[1].count == 1 and draws[2].count == 1)
+}
+
+// A skipped or failed request from the previous scene cannot consume a new queue entry
+// or restore the previous scene's warning.
+#test
+{
+    var hud: DebugDraw.Hud
+    var log = ViewActivityLog{hud: ref hud}
+    var old: Streaming.RequestDesc
+    trackViewCook(ref old, ref log, .Meshes, true, log.cookGeneration)
+    let queueOld = unwrap old.queued
+    queueOld()
+    reportViewCookProblem(ref log, .Meshes, "Old mesh", "Previous scene warning", generation: log.cookGeneration)
+    Swag.require(hud.lineCount(.BottomRight) == 1)
+
+    let current = resetViewCooks(ref log)
+    Swag.require(hud.lineCount(.BottomRight) == 0)
+    var request: Streaming.RequestDesc
+    trackViewCook(ref request, ref log, .Meshes, true, current)
+    (unwrap request.queued)()
+    (unwrap old.skipped)(.Decode)
+    queueOld()
+    reportViewCook(ref log, .Meshes, .Failed, generation: current - 1)
+    reportViewCookProblem(ref log, .Meshes, "Old mesh", "Late warning", generation: current - 1)
+    let meshes = ref log.cooks[cast(u32, ViewCook.Meshes)]
+    Swag.require(meshes.queued == 1 and meshes.failed == 0 and hud.lineCount(.BottomRight) == 0)
+
+    (unwrap request.skipped)(.Decode)
+    Swag.require(meshes.queued == 0 and meshes.failed == 1)
 }

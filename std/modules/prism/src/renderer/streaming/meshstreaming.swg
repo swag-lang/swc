@@ -423,6 +423,7 @@ internal struct MeshDelivery
 internal struct MeshStreaming
 {
     activity:        maybe *ViewActivityLog
+    cookGeneration:  u64
     loader:          Streaming.Loader
     localFiles:      Streaming.FileSource
     late source:     *Streaming.FileSource
@@ -924,9 +925,9 @@ internal impl MeshStreaming
             .waitForCook(streamed, false)
             streamed.stage = .Failed
             cache?.noteLimitedMeshCook()
-            reportViewCook(.activity, .Meshes, .Unavailable)
+            reportViewCook(.activity, .Meshes, .Unavailable, generation: .cookGeneration)
             let error = Format.toString("Mesh loading needs % bytes of CPU memory, exceeding its budget of % bytes", bytes, limit)
-            reportViewMeshLoadFailure(.activity, streamed.profileName.toString(), error.toString())
+            reportViewMeshLoadFailure(.activity, streamed.profileName.toString(), error.toString(), generation: .cookGeneration)
             return
         }
 
@@ -1018,23 +1019,24 @@ internal impl MeshStreaming
             // The cache belongs to the renderer, which waits for every decode.
             let cache    = unwrap .cache
             let activity = .activity
-            trackViewCook(ref desc, activity, .Meshes, retry)
-            desc.decode = func|file, cook, cache, activity, verify, limited|(context: *Streaming.DecodeContext) fail
+            let generation = .cookGeneration
+            trackViewCook(ref desc, activity, .Meshes, retry, generation)
+            desc.decode = func|file, cook, cache, activity, generation, verify, limited|(context: *Streaming.DecodeContext) fail
             {
-                reportViewActivity(activity, .Meshes)
-                reportViewCook(activity, .Meshes, .Started)
-                defer #fail reportViewCook(activity, .Meshes, context.isCancelled() ? .Cancelled : .Failed)
+                reportViewActivity(activity, .Meshes, generation: generation)
+                reportViewCook(activity, .Meshes, .Started, generation: generation)
+                defer #fail reportViewCook(activity, .Meshes, context.isCancelled() ? .Cancelled : .Failed, generation: generation)
                 let cooked = try decodeCookedMesh(context, file, cook, cache, verify)
                 if context.isCancelled()
                 {
-                    reportViewCook(activity, .Meshes, .Cancelled)
+                    reportViewCook(activity, .Meshes, .Cancelled, generation: generation)
                     return
                 }
 
-                reportViewCook(activity, .Meshes, cooked and not limited ? .Finished : .Failed)
+                reportViewCook(activity, .Meshes, cooked and not limited ? .Finished : .Failed, generation: generation)
                 if limited
                 {
-                    reportViewMeshLoadFailure(activity, "Mesh cooking", "CPU memory budget allows classic mesh levels only. The hierarchy will be retried on the next load.")
+                    reportViewMeshLoadFailure(activity, "Mesh cooking", "CPU memory budget allows classic mesh levels only. The hierarchy will be retried on the next load.", generation: generation)
                 }
             }
         }
@@ -1089,6 +1091,7 @@ internal impl MeshStreaming
         streamed.stage = .Whole
         streamed.limitedCook = true
         let activity = .activity
+        let generation = .cookGeneration
         let asset = file.terrain ? "Terrain" : streamed.profileName.toString()
         .cache?.noteLimitedMeshCook()
         var desc = Streaming.RequestDesc{priority: streamed.requested, cookMemory: memory, decodeFile: streamed.terrainFile,
@@ -1098,15 +1101,15 @@ internal impl MeshStreaming
             desc.meshBounds = cooking ? .Cooked : .Geometry
         }
 
-        trackViewCook(ref desc, activity, .Meshes, false)
-        desc.decode = func|file, activity, asset, cooking|(context: *Streaming.DecodeContext) fail
+        trackViewCook(ref desc, activity, .Meshes, false, generation)
+        desc.decode = func|file, activity, generation, asset, cooking|(context: *Streaming.DecodeContext) fail
         {
-            reportViewActivity(activity, .Meshes)
-            reportViewCook(activity, .Meshes, .Started)
-            defer #fail reportViewCook(activity, .Meshes, context.isCancelled() ? .Cancelled : .Failed)
+            reportViewActivity(activity, .Meshes, generation: generation)
+            reportViewCook(activity, .Meshes, .Started, generation: generation)
+            defer #fail reportViewCook(activity, .Meshes, context.isCancelled() ? .Cancelled : .Failed, generation: generation)
             try decodeMeshPreview(context, file, cooking)
-            reportViewCook(activity, .Meshes, .Failed)
-            reportViewMeshLoadFailure(activity, asset, "CPU memory budget allows temporary coarse geometry. The full mesh will be retried on the next load.")
+            reportViewCook(activity, .Meshes, .Failed, generation: generation)
+            reportViewMeshLoadFailure(activity, asset, "CPU memory budget allows temporary coarse geometry. The full mesh will be retried on the next load.", generation: generation)
         }
 
         streamed.request = .loader.request(desc)
@@ -1250,10 +1253,10 @@ internal impl MeshStreaming
             if mesh.awaitingClusters or (unwrap .cache).canReopenPublication()
             {
                 mesh.awaitingClusters = false
-                reportViewCook(.activity, .Meshes, .Unavailable)
+                reportViewCook(.activity, .Meshes, .Unavailable, generation: .cookGeneration)
                 let message = state == .CacheFull ? "Cook cache is full. Keeping the resident mesh levels." :
                                                    "Could not write the cooked mesh. Keeping the resident mesh levels."
-                reportViewMeshLoadFailure(.activity, mesh.profileName.toString(), message)
+                reportViewMeshLoadFailure(.activity, mesh.profileName.toString(), message, generation: .cookGeneration)
             }
 
             .keepCookedLevels(index)
@@ -1381,8 +1384,8 @@ internal impl MeshStreaming
         streamed.awaitingClusters = false
         .keepCookedLevels(index)
         .retireLevelPack(streamed)
-        reportViewCook(.activity, .Meshes, .Unavailable)
-        reportViewMeshLoadFailure(.activity, streamed.profileName, "The cooked mesh was evicted. Keeping its resident levels.")
+        reportViewCook(.activity, .Meshes, .Unavailable, generation: .cookGeneration)
+        reportViewMeshLoadFailure(.activity, streamed.profileName, "The cooked mesh was evicted. Keeping its resident levels.", generation: .cookGeneration)
         return true
     }
 
@@ -1541,8 +1544,8 @@ internal impl MeshStreaming
         {
             // The source has no simplified levels to draw in their place, and nothing may cook them.
             .keepCookedLevels(index)
-            reportViewCook(.activity, .Meshes, .Unavailable)
-            reportViewMeshLoadFailure(.activity, streamed.profileName, "A level of the cooked mesh cannot be read. Keeping its resident levels until the next load.")
+            reportViewCook(.activity, .Meshes, .Unavailable, generation: .cookGeneration)
+            reportViewMeshLoadFailure(.activity, streamed.profileName, "A level of the cooked mesh cannot be read. Keeping its resident levels until the next load.", generation: .cookGeneration)
             return
         }
 
@@ -2154,7 +2157,7 @@ internal impl MeshStreaming
         let streamed = ref .meshes[index]
         let failure  = .loader.requestFailure(request)
         let retry    = not streamed.retriedRead and (failure.kind == .DependencyRead or failure.kind == .OtherSource)
-        reportViewMeshLoadFailure(.activity, streamed.profileName.toString(), retry ? "" : failure.message)
+        reportViewMeshLoadFailure(.activity, streamed.profileName.toString(), retry ? "" : failure.message, generation: .cookGeneration)
         .stop(index)
         if retry
         {
@@ -2738,6 +2741,7 @@ internal impl Renderer
                                                   prepareBounds: .device is VulkanDevice)
             .meshStreaming.untimed  = .fixedFrameSeconds > 0
             .meshStreaming.activity = .activity
+            .meshStreaming.cookGeneration = .cookGeneration
             .meshStreaming.prepareCutBounds = .settings.gpuCulling and .clusterCutFeatures()
         }
 

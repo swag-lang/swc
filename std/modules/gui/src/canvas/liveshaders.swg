@@ -31,6 +31,8 @@ struct LiveDescription
     constantSize:       u32
     specializationSize: u32
     structures:         Array!{u64}
+    constantLayout:     u64
+    specializationLayout: u64
 }
 
 // Watches the script that runs, and compiles its shaders again when it is saved.
@@ -101,6 +103,12 @@ func readDescription(line, name: string, result: *LiveDescription)->bool
         case "structures":
             result.structures = values
 
+        case "constantlayout" where values.count == 1:
+            result.constantLayout = values[0]
+
+        case "specializationlayout" where values.count == 1:
+            result.specializationLayout = values[0]
+
         case "workgroup" where values.count == 3:
             for value, i in values
             {
@@ -120,7 +128,9 @@ func fitsProgram(host: *const Swag.ShaderCode, next: *const LiveDescription)->bo
 {
     if next.stage != cast(u32, host.stage) or
        next.constantSize != host.constantSize or
-       next.specializationSize != host.specializationSize
+       next.specializationSize != host.specializationSize or
+       next.constantLayout != host.constantLayout or
+       next.specializationLayout != host.specializationLayout
     {
         return false
     }
@@ -353,7 +363,20 @@ impl LiveShaders
             }
         }
 
-        .publish(ref made, found == shaders.count ? Latin1.trim(refused) : messagesOf(output, .script))
+        if made.count != shaders.count
+        {
+            for shader in made
+            {
+                Memory.delete(shader)
+            }
+
+            made.clear()
+            let message = found == shaders.count ? String.from(Latin1.trim(refused)) : messagesOf(output, .script)
+            .publish(ref made, message.isEmpty() ? "the compiler did not produce all shader files" : message.toString())
+            return
+        }
+
+        .publish(ref made, "")
     }
 
     // Returns the value of `--shader` that names a shader.

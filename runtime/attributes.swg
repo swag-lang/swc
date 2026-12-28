@@ -764,6 +764,10 @@ namespace Swag
         // one has a hash of its name in the upper half, and a hash of its layout in the lower half. Another version of the
         // shader fits the same program when no name comes with another layout.
         structures: [..] const u64 = []
+
+        // Layout fingerprints of the push and specialization blocks. Zero denotes an absent block.
+        constantLayout:       u64 = 0
+        specializationLayout: u64 = 0
     }
 
     // Tells how many invocations of a compute [[Swag.Shader]] run together in each direction.

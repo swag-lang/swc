@@ -841,7 +841,7 @@ impl SourceProgram
             if options.shaders.count
             {
                 let made = ref .lowered.module.device.shaders[i]
-                .writer.write(Format.toString("[swag.shader] stage=% workgroup=%,%,% constants=% specialization=% structures=% name=%\n",
+                .writer.write(Format.toString("[swag.shader] stage=% workgroup=%,%,% constants=% specialization=% structures=% constantlayout=% specializationlayout=% name=%\n",
                                               cast(u32, made.stage),
                                               made.workgroup[0],
                                               made.workgroup[1],
@@ -849,6 +849,8 @@ impl SourceProgram
                                               shader.constantSize,
                                               shader.specializationSize,
                                               numbersText(shader.structures.toSlice()),
+                                              shader.constantLayout,
+                                              shader.specializationLayout,
                                               shader.name))
             }
 

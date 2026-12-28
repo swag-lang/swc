@@ -24,6 +24,8 @@ private struct CodeRecord
     specializationSize: u32
     arguments:          [..] const u64
     structures:         [..] const u64
+    constantLayout:     u64
+    specializationLayout: u64
 }
 
 // Evaluates `Swag.shaderOf(function)`, whose record is filled by [[compileShaders]].
@@ -270,6 +272,8 @@ private func writeCode(program: *Program, use: ShaderUse, code: *const SpirvShad
 
     writeNumbers(program, place + #offsetof(CodeRecord.arguments), arguments.toSlice())
     writeNumbers(program, place + #offsetof(CodeRecord.structures), code.structures.toSlice())
+    program.writeData(place + #offsetof(CodeRecord.constantLayout), 8, code.constantLayout)
+    program.writeData(place + #offsetof(CodeRecord.specializationLayout), 8, code.specializationLayout)
 }
 
 // Writes some numbers in the module data, and a slice of them at `place`.

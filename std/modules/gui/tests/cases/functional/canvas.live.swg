@@ -16,7 +16,25 @@ private func fillLive!{Scale: u32}(push: LivePush)
     Swag.Gpu.buffer!{LiveCell}(0, 2, push.cells)[Swag.Gpu.globalInvocationId().x].value = push.value * Scale
 }
 
-private func lineOf(shader: *const Swag.ShaderCode, stage, constants: u32, structures: [..] const u64)->String
+private struct RenamedLivePush
+{
+    value: f32
+    cells: u32
+}
+
+private struct ReorderedLivePush
+{
+    cells: u32
+    value: f32
+}
+
+#[Swag.Shader(.Compute)]
+private func compatibleLive(_: RenamedLivePush) {}
+
+#[Swag.Shader(.Compute)]
+private func incompatibleLive(_: ReorderedLivePush) {}
+
+private func lineOf(shader: *const Swag.ShaderCode, stage, constants: u32, structures: [..] const u64, layout: u64 = 0)->String
 {
     var numbers: String
     for structure, i in structures
@@ -25,7 +43,9 @@ private func lineOf(shader: *const Swag.ShaderCode, stage, constants: u32, struc
         numbers.append(Format.toString("%", structure))
     }
 
-    return Format.toString("[swag.shader] stage=% workgroup=2,3,4 constants=% specialization=0 structures=% name=%", stage, constants, numbers, shader.name)
+    let root = layout == 0 ? shader.constantLayout : layout
+    return Format.toString("[swag.shader] stage=% workgroup=2,3,4 constants=% specialization=0 structures=% constantlayout=% specializationlayout=0 name=%",
+                           stage, constants, numbers, root, shader.name)
 }
 
 // The canvas reads the line that the compiler writes about a shader, and accepts the shader while the program gives it the same values.
@@ -47,6 +67,17 @@ private func lineOf(shader: *const Swag.ShaderCode, stage, constants: u32, struc
     // A buffer that the shader does not read any more, or a new one, changes nothing for the program.
     Swag.require(Canvas.readDescription(lineOf(shader, 0, shader.constantSize, [shader.structures[0], 7_u64 << 32]), shader.name, ref next))
     Swag.require(Canvas.fitsProgram(shader, ref next))
+
+    // A rename keeps the root compatible only when the ordered fields still match.
+    let compatible   = Swag.shaderOf(compatibleLive)
+    let incompatible = Swag.shaderOf(incompatibleLive)
+    Swag.require(shader.constantLayout != 0)
+    Swag.require(shader.constantSize == compatible.constantSize and shader.constantSize == incompatible.constantSize)
+    Swag.require(shader.constantLayout == compatible.constantLayout and shader.constantLayout != incompatible.constantLayout)
+    Swag.require(Canvas.readDescription(lineOf(shader, 0, compatible.constantSize, compatible.structures, compatible.constantLayout), shader.name, ref next))
+    Swag.require(Canvas.fitsProgram(shader, ref next))
+    Swag.require(Canvas.readDescription(lineOf(shader, 0, incompatible.constantSize, incompatible.structures, incompatible.constantLayout), shader.name, ref next))
+    Swag.require(not Canvas.fitsProgram(shader, ref next))
 
     // Another layout, another size or another stage needs another program.
     for line in [lineOf(shader, 0, shader.constantSize, [shader.structures[0], shader.structures[1] ^ 1]),

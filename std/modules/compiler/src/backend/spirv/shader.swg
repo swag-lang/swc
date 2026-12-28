@@ -21,6 +21,8 @@ struct SpirvShader
     public constantSize:       u32                 // Size of its push constants, in bytes
     public specializationSize: u32                 // Size of its specialization, in bytes
     public structures:         Array!{u64}         // Structures that the program fills, as `Swag.ShaderCode` has them
+    public constantLayout:     u64                 // Fingerprint of the push constant layout, or zero
+    public specializationLayout: u64               // Fingerprint of the specialization layout, or zero
     public statistics:         SpirvStatistics     // What it costs
 }
 
@@ -34,6 +36,9 @@ func compileShader(module: *IrModule, index: u32)->SpirvShader
     var result = writer.run(module, index)
     result.constantSize       = sizeOfMemory(module, index, .Constants)
     result.specializationSize = sizeOfMemory(module, index, .Specialization)
+    let shader = ref module.device.shaders[index]
+    result.constantLayout       = fingerprint(module, shader.layoutOf(.Constants))
+    result.specializationLayout = fingerprint(module, shader.layoutOf(.Specialization))
     addStructures(ref result, module, index)
     return result
 }
@@ -73,7 +78,19 @@ private func addStructure(result: *SpirvShader, module: *const IrModule, layout:
     }
 }
 
-// Returns a hash of the places, the types and the names in a layout, which does not depend on the rest of the module.
+// A root block is identified by its role. Changing a structure name does not change how it is packed.
+private func fingerprint(module: *const IrModule, layout: u32)->u64
+{
+    if layout == NoValue
+    {
+        return 0
+    }
+
+    let hash = hashOfLayout(module, layout)
+    return hash != 0 ? hash : 1
+}
+
+// Hashes the shapes and member names of a layout independently of its type and layout identifiers.
 private func hashOfLayout(module: *const IrModule, layout: u32)->u64
 {
     let shape  = ref module.device.layouts[layout]
@@ -82,7 +99,6 @@ private func hashOfLayout(module: *const IrModule, layout: u32)->u64
     result = mixHash(result, shape.count)
     if shape.kind == .Structure
     {
-        result = mixHash(result, Hash.xxHash64(cast([..] const u8, shape.name.toString())))
         for i in shape.count
         {
             let member = ref module.device.members[shape.first + i]

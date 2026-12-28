@@ -26,6 +26,10 @@ the image keeps its input pixels.
 a forced GPU call for straight RGBA8 and BGRA8 images. Both use the same byte lookup tables
 on the CPU and GPU.
 
+[[Pixel.Image.setAlpha]] and [[Pixel.Image.setChannel]] accept the same placement.
+Their packed GPU path preserves unselected bytes and uses the eager implementation's
+format-specific rounding for channel means.
+
 The fallible overload of [[Pixel.Image.orient]] also accepts the placement. It can apply any
 EXIF orientation to packed images on the GPU, including the formats that store individual
 pixels in one, two or three bytes. It preserves the encoded samples and updates dimensions

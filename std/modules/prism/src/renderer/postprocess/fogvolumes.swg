@@ -101,6 +101,7 @@ impl RenderWorld
         where ends .fogVolumes.generations
         where ends .fogVolumes.records
     {
+        .ensureLifetime()
         var slot: u32
         if .fogVolumes.freeSlots.isEmpty()
         {

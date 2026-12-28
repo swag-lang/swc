@@ -907,8 +907,9 @@ internal impl RenderWorld
     }
 
     // Marks a change to the direct lights. Jobs can place disjoint lights in parallel.
-    mtd noteLightingChange()
+    mtd noteLightingChange(slot: u32)
     {
+        .lights.logChange(slot)
         Swag.atomicStore(ref .lightingRevision, g_LightingRevision.add(1) + 1)
     }
 
@@ -981,6 +982,15 @@ internal impl RenderWorld
 
         let serial = Swag.atomicAdd(ref .changeEnd, 1)
         .changeRing[serial & (.changeRing.count - 1)] = slot
+    }
+
+    // Identifies a world filled with lights or fog before any meshes are added.
+    mtd ensureLifetime()
+    {
+        if not .lifetime
+        {
+            .lifetime = g_ChangeOrigin.add(1) + 1
+        }
     }
 
     // Starts a new log: readers of the previous one compare every slot once.

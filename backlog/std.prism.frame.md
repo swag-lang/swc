@@ -396,9 +396,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 
 - Tags: #optim #memory #concurrency #rendering #3d
 - Progress: Direct lights and fog have separate revisions. Placement-only and fog-only edits
-  copy no light records or generations in a 10,000-light fixture across two relays.
-- Next: Bound the payload of sparse light edits, then measure copied bytes and p99 with four
-  relays and sustained edits.
+  copy no light records in a 10,000-light fixture across two relays. Two edits to one light
+  copy one record and generation per hop. The bounded light journal recovers with a light
+  table after wrap and resumes incremental transfer on the next edit.
+- Next: Measure copied bytes and p99 with four relays under sustained sparse and dense edits.
 - Done when: Fog-only edits carry no light records, sparse light edits carry work proportional
   to the changes, and full copies recover after dropped publications. Compare bytes and p99
   against full snapshots and check removals and first use of every packet.

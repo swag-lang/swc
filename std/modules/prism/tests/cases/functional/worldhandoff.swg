@@ -286,12 +286,66 @@ func requireMirror(mirror, source: *const RenderWorld)
     requireVector(relayed.fogVolumes.records[fog.slot].center, {2, 0, 0})
     Swag.require(relayed.lightCount() == 10000 and relayed.containsLight(light))
 
+    // Two edits to one light carry one record, with its generation, across both hops.
+    source.setLight(light, Light{range: 13})
+    source.setLightTransform(light, moved)
+    let lightPacket = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.packets[lightPacket].lights.count == 1 and handoff.packets[lightPacket].lightGenerations.count == 1)
+    Swag.require(handoff.receive(ref mirror) == 1)
+    let lightRelay = relay.writer
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(relay.packets[lightRelay].lights.count == 1 and relay.packets[lightRelay].lightGenerations.count == 1)
+    Swag.require(relay.receive(ref relayed) == 1)
+    requireVector(relayed.lightPosition(light), {2, 0, 0})
+    Swag.require(relayed.lights.records[light.slot].range == 13 and relayed.lightCount() == 10000)
+
     source.setLightTransform(light, moved)
     source.removeFogVolume(fog)
     Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
     Swag.require(relay.publish(ref mirror) and relay.receive(ref relayed) == 1)
     requireVector(relayed.lightPosition(light), {2, 0, 0})
     Swag.require(not relayed.containsFogVolume(fog))
+
+    // A remove and add can occupy one slot in a packet, but the new generation must win.
+    source.removeLight(light)
+    let reused = source.addLight(Light{range: 16}, identity)
+    let reusedPacket = handoff.writer
+    Swag.require(reused.slot == light.slot and reused.generation != light.generation)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.packets[reusedPacket].lights.count == 1)
+    Swag.require(handoff.receive(ref mirror) == 1)
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref relayed) == 1)
+    Swag.require(not relayed.containsLight(light) and relayed.containsLight(reused))
+    Swag.require(relayed.lights.records[reused.slot].range == 16)
+
+    // After the light journal wraps, both hops recover with a light table, then return to deltas.
+    for index in WorldLights.MaxLightChanges + 1
+    {
+        source.setLightTransform(reused, Matrix4x4.createTranslation({cast(f32, index), 0, 0}))
+    }
+
+    let recovery = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    Swag.require(not handoff.packets[recovery].full and handoff.packets[recovery].fullLights)
+    Swag.require(handoff.packets[recovery].lights.count == 10000 and handoff.packets[recovery].lightLog.isEmpty())
+    Swag.require(handoff.receive(ref mirror) == 1)
+    let forwarded = relay.writer
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(not relay.packets[forwarded].full and relay.packets[forwarded].fullLights)
+    Swag.require(relay.receive(ref relayed) == 1)
+    requireVector(relayed.lightPosition(reused), {cast(f32, WorldLights.MaxLightChanges), 0, 0})
+
+    source.setLightTransform(reused, moved)
+    let resumed = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    Swag.require(not handoff.packets[resumed].fullLights and handoff.packets[resumed].lights.count == 1)
+    Swag.require(handoff.receive(ref mirror) == 1)
+    let resumedRelay = relay.writer
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(not relay.packets[resumedRelay].fullLights and relay.packets[resumedRelay].lights.count == 1)
+    Swag.require(relay.receive(ref relayed) == 1)
+    requireVector(relayed.lightPosition(reused), {2, 0, 0})
 
     source.extract(ref scene)
     Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)

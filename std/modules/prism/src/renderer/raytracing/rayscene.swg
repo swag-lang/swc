@@ -506,6 +506,7 @@ struct RayScene
     uploaded:              bool     // Whether `upload` ran since the last release.
     hasBlendedMaterials:   bool
     metallicBlendMaterials: u32     // Lit blended materials whose base metalness permits a reflected visibility ray.
+    complexProbeMaterials: u32      // Materials that need the full probe surface and visibility shaders.
     animated:              Array!{bool}     // Whether a clip changes each material.
     animatesMaterials:     bool             // Whether a clip changes any material.
     emits:                 Array!{bool}     // Whether each material emits light, now or in a clip.
@@ -674,6 +675,7 @@ impl RayScene
         .materialRevision      = 0
         .hasBlendedMaterials   = false
         .metallicBlendMaterials = 0
+        .complexProbeMaterials = 0
         .hasDiffuseSheets      = false
         .advancedProbeSurfaces = false
         .traceMaterials        = .Plain
@@ -1639,12 +1641,22 @@ internal impl RayScene
         return (material.flags & (BlendedFlag | UnlitFlag)) == BlendedFlag and material.surface.x >= 1
     }
 
+    private func needsFullProbe(material: *const TracedMaterial)->bool
+    {
+        const Extra = ThinGlassFlag | ClosedGlassFlag | ProbeGlassFlag | ShadowFilterFlag | DiffuseTransmissionFlag |
+                      SpecularTransmissionFlag | Shading.MaterialSpecular
+        return (material.flags & Extra) != 0 or material.opacityTexture != 0 or material.terrainLayers[0] != 0 or
+               (material.textures[0] | material.textures[1] | material.textures[2] | material.textures[3]) != 0
+    }
+
     mtd replaceTracedMaterial(index: u32, material: TracedMaterial)
         where ends .materialsDirty.indices
     {
         let current = ref .materials[index]
         .metallicBlendMaterials -= cast(u32, isMetallicBlend(current))
         .metallicBlendMaterials += cast(u32, isMetallicBlend(ref material))
+        .complexProbeMaterials -= cast(u32, needsFullProbe(current))
+        .complexProbeMaterials += cast(u32, needsFullProbe(ref material))
         deref current = material
         .placementHashKnown = false
         .materialsDirty.mark(index)
@@ -1662,6 +1674,7 @@ internal impl RayScene
         where ends .materialsDirty.indices
     {
         let material = ref .materials[index]
+        let neededFullProbe = needsFullProbe(material)
         switch slot
         {
         case cast(u32, TextureSlot.BaseColor):
@@ -1701,6 +1714,8 @@ internal impl RayScene
             return
         }
 
+        .complexProbeMaterials -= cast(u32, neededFullProbe)
+        .complexProbeMaterials += cast(u32, needsFullProbe(material))
         .placementHashKnown = false
         .materialsDirty.mark(index)
     }
@@ -2344,6 +2359,7 @@ private impl RayScene
         .emits.add(lightsScene(material))
         let traced = .tracedMaterial(renderer, index, material)
         .metallicBlendMaterials += cast(u32, isMetallicBlend(ref traced))
+        .complexProbeMaterials += cast(u32, needsFullProbe(ref traced))
         .materials.add(traced)
         .placementHashKnown = false
     }

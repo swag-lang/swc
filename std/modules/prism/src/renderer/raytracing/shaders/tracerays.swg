@@ -16,6 +16,7 @@ enum TraceMode: u32
     Sheets  = 0x80      // Rays to a light go through the diffuse sheets, and remember the nearest.
     Plain   = 0x100     // No material changes how the rays go.
     Behind  = 0x200     // The nearest surface of a ray is behind the blended ones. They still stop the light.
+    CoverageFactors = 0x400     // Coverage uses material and vertex alpha without texture maps.
 }
 
 // A ray that goes on past this cosine between its surface and a face takes the face for that surface.
@@ -197,7 +198,7 @@ impl Tracer
             return true
         }
 
-        let coverage = .scene.coverage(primitive.z, primitive.w, flags, triangle.xyz, weights)
+        let coverage = .scene.coverageWith!{(Mode & .CoverageFactors) == .None}(primitive.z, primitive.w, flags, triangle.xyz, weights)
         if (flags & MaterialMasked) != 0
         {
             return coverage.x < coverage.y

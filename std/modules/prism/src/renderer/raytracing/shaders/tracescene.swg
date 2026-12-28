@@ -434,6 +434,11 @@ impl TraceScene
     // Returns the coverage of a material where a ray hits it, then its cutoff.
     mtd const coverage(material, extra, flags: u32, vertices: U32x3, weights: F32x2)->F32x2
     {
+        return .coverageWith!{true}(material, extra, flags, vertices, weights)
+    }
+
+    mtd const coverageWith!{TextureMaps: bool}(material, extra, flags: u32, vertices: U32x3, weights: F32x2)->F32x2
+    {
         let record   = .material(material)
         let w: F32x3 = [1 - weights.x - weights.y, weights.x, weights.y]
         var alpha    = record.base.w
@@ -442,24 +447,27 @@ impl TraceScene
             alpha *= .vertexColor(vertices, extra, w).w
         }
 
-        let color   = record.textures.x
         let opacity = record.coverage
-        let map     = cast #bit (u32, opacity.y)
-        if color == 0 and map == 0
+        #static if TextureMaps
         {
-            return [alpha, opacity.x]
-        }
+            let color = record.textures.x
+            let map   = cast #bit (u32, opacity.y)
+            if color == 0 and map == 0
+            {
+                return [alpha, opacity.x]
+            }
 
-        let uv = .firstUv(vertices.x) * w.x + .firstUv(vertices.y) * w.y + .firstUv(vertices.z) * w.z
-        let at = TraceCoordinates{vertices: vertices, extra: extra, weights: w, uv: uv}
-        if color != 0
-        {
-            alpha *= .sampleMap(color, record.samplers.x, ref at, material, flags, MapBaseColor).w
-        }
+            let uv = .firstUv(vertices.x) * w.x + .firstUv(vertices.y) * w.y + .firstUv(vertices.z) * w.z
+            let at = TraceCoordinates{vertices: vertices, extra: extra, weights: w, uv: uv}
+            if color != 0
+            {
+                alpha *= .sampleMap(color, record.samplers.x, ref at, material, flags, MapBaseColor).w
+            }
 
-        if map != 0
-        {
-            alpha *= .sampleMap(map, cast #bit (u32, opacity.z), ref at, material, flags, MapOpacity).x
+            if map != 0
+            {
+                alpha *= .sampleMap(map, cast #bit (u32, opacity.z), ref at, material, flags, MapOpacity).x
+            }
         }
 
         return [alpha, opacity.x]

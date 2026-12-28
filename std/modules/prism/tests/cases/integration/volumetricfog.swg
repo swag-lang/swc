@@ -266,6 +266,11 @@ func foggySky(gpu: IDevice, scene: *const Scene, horizon: f32)->u8 fail
     defer gpu.destroyTarget(target)
     try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let image = try Prism.readTarget(gpu, target)
+    let probes = ref renderer.globalIllumination
+    if probes.active and not probes.traceRayQuery
+    {
+        Swag.require(probes.traceVariant == .MaterialFactors)
+    }
     if renderer.rayScene.frame.hasTop()
     {
         Swag.require(livePasses(ref renderer, "transparent indirect visibility") == 1)

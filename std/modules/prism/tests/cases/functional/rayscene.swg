@@ -520,6 +520,89 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
     Swag.require(Memory.compare(nodes.toSlice().buffer, rays.tlasNodes.toSlice().buffer, size) == 0)
 }
 
+// Journal-driven placement produces the same dense records and bounds as a fresh build. A hole,
+// a slot reuse, a world copy and lost log history exercise the fallback to that full build.
+#test
+{
+    var scene = screenCube()
+    var second = scene.meshes[0]
+    var extra = second.primitives[0]
+    for ref position in extra.positions
+    {
+        position.z += 2
+    }
+
+    second.primitives.add(#move extra)
+    scene.meshes.add(#move second)
+    var device: RecordingDevice
+    device.featureSet.rayQuery = false
+    let gpu: IDevice = ref device
+    let settings = RenderSettings{globalIllumination: {enabled: true}}
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var reference = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    expect renderer.upload(ref scene, [settings])
+    expect reference.upload(ref scene, [settings])
+    var world: RenderWorld
+    world.extract(ref scene)
+    let first = world.instanceOf(0)
+    var placements: Array!{InstanceHandle}
+    for i in 1 until 128
+    {
+        placements.add(world.add(cast(u32, i % 2), Matrix4x4.createTranslation({cast(f32, i % 16) * 2, cast(f32, i / 16) * 2, 0})))
+    }
+
+    let removed = placements[9]
+    world.remove(removed)
+    let rays = ref renderer.rayScene
+    let fresh = ref reference.rayScene
+    rays.place(ref world)
+    Swag.require(rays.placementStarts[removed.slot] == rays.placementStarts[removed.slot + 1])
+
+    func requireSamePlacements(rays, fresh: *RayScene, world: *const RenderWorld)
+    {
+        rays.place(world)
+        fresh.preparedPlacement = 0
+        fresh.place(world)
+        Swag.require(rays.instances.count == fresh.instances.count and rays.instanceBoxes.count == fresh.instanceBoxes.count)
+        let count = rays.instances.count
+        Swag.require(Memory.compare(rays.instances.toSlice().buffer, fresh.instances.toSlice().buffer, count * #sizeof(TracedInstance)) == 0)
+        Swag.require(Memory.compare(rays.instanceBoxes.toSlice().buffer, fresh.instanceBoxes.toSlice().buffer, count * #sizeof(Bounds)) == 0)
+        for instance, index in rays.instanceOrder
+        {
+            Swag.require(Memory.bytesEqual(ref rays.ordered[index], ref rays.instances[instance]))
+        }
+
+        requireHierarchyCoverage(rays.instanceBoxes.toSlice(), rays.tlasNodes.toSlice(), rays.instanceOrder.toSlice(), 0, 0)
+    }
+
+    world.setTransform(first, Matrix4x4.createTranslation({-1, 0, 0}))
+    world.setTransform(first, Matrix4x4.createTranslation({-2, 0, 0}))
+    world.setTransform(placements[0], Matrix4x4.createTranslation({2, -1, 0}))
+    requireSamePlacements(rays, fresh, ref world)
+
+    world.setTransform(first, Matrix4x4.createScale({0, 1, 1}))
+    requireSamePlacements(rays, fresh, ref world)
+    world.setTransform(first, Matrix4x4.createIdentity())
+    requireSamePlacements(rays, fresh, ref world)
+
+    let replacement = world.add(1, Matrix4x4.createTranslation({21, 0, 0}))
+    Swag.require(replacement.slot == removed.slot and replacement.generation != removed.generation)
+    requireSamePlacements(rays, fresh, ref world)
+
+    var copied = world
+    copied.setTransform(first, Matrix4x4.createTranslation({-3, 0, 0}))
+    requireSamePlacements(rays, fresh, ref copied)
+    requireSamePlacements(rays, fresh, ref world)
+
+    let edits = world.changeRing.count + 1
+    for i in edits
+    {
+        world.setTransform(first, Matrix4x4.createTranslation({-1 - cast(f32, i % 2), 0, 0}))
+    }
+
+    requireSamePlacements(rays, fresh, ref world)
+}
+
 // The raster grid and traced table select the same tinted sources across ties, solar replacement
 // and changes at the four-light cutoff.
 #test

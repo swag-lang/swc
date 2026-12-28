@@ -3457,8 +3457,14 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   The one-cube translation visited 20 of 573,695 nodes at 1,000,000 placements, using a 2.2 MiB
   index of subtree ranges. Median placement preparation was 58 ms in Release; finding the moved
   boxes still scans the placements. Larger refits retain the bottom-up pass over all nodes.
-- Next: Use generation-checked dirty placements to avoid the full scan. Compare 1%, 10% and
-  100% motion and measure traversal cost.
+- Progress: A bounded world-journal batch updates placement ranges directly when the live set,
+  world lifetime and placement layout still match. Nonblended scenes with no traced emitters or
+  baked bindings can keep this path through isolated transforms. Singular or newly traced slots,
+  reused handles, a new world and lost journal history take the full scan. The one-cube move among
+  1,000,000 placements took about 1 µs median in the placement microbenchmark, before shading or
+  GPU work. One 32-bit range start per tracked world slot permits the lookup.
+- Next: Extend direct updates to emissive and baked bindings, and compare 1%, 10% and 100% motion
+  with traversal cost on physical adapters.
 - Done when: A single rigid edit on fixed topology avoids a full scan and upload. Compare hits,
   coverage seeds, emitter IDs and irradiance slots after holes, handle reuse and rebuild. Record CPU
   p95/p99, bytes and node visits to set the rebuild threshold.

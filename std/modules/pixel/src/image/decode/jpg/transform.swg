@@ -162,6 +162,20 @@ private
     }
 }
 
+// The full-size SIMD writer and the reduced JPEG path use these same JPEG
+// coefficients and round the combined green correction before adding luma.
+#[Swag.Inline]
+func chromaBgr8(luma, cb, cr: u32)->u32
+{
+    let y = cast(s32, luma)
+    let blue = cast(s32, cb) - 128
+    let red = cast(s32, cr) - 128
+    let b = cast(u32, Math.clamp(y + descale(blue * (2 * FixCbToB), 16), 0, 255))
+    let g = cast(u32, Math.clamp(y + descale(blue * FixCbToG + red * FixCrToG, 15), 0, 255))
+    let r = cast(u32, Math.clamp(y + descale(red * (2 * FixCrToR), 16), 0, 255))
+    return b | (g << 8) | (r << 16)
+}
+
 // The transform coefficients, paired the way a multiply-add of adjacent lanes consumes them.
 //
 // Each pair belongs to two input lines: the even part reads lines 0 and 4, then 2 and 6, and the

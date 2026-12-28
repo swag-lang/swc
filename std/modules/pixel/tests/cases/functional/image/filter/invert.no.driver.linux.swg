@@ -80,6 +80,13 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
         let basisBlocks = expect basisReader.readCompressedTexture(0)
         Swag.require(basisBlocks.hasAlpha and basisBlocks.width == 7 and basisBlocks.height == 5)
 
+        let jpeg = expect jpegChromaFixture(.Yuv420, true)
+        let jpegCpu = expect Image.decode("chroma.jpg", jpeg.toSlice(), {yuvPlacement: .Cpu})
+        let jpegAuto = expect Image.decode("chroma.jpg", jpeg.toSlice())
+        assertExpandedStorage(ref jpegAuto, ref jpegCpu)
+        let jpegProbe = expect Image.decode("chroma.jpg", jpeg.toSlice(), {yuvPlacement: .Gpu, decodePixels: false})
+        Swag.require(jpegProbe.pixelFormat == .BGR8 and not jpegProbe.pixels.count)
+
         let maps = expect File.readAllText("/proc/self/maps")
         Swag.require(Utf8.contains(maps.toString(), "[stack]"))
         Swag.require(not Utf8.contains(maps.toString(), "libvulkan.so"), "CPU processing must leave the Vulkan loader unmapped")
@@ -113,6 +120,9 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
 
         var codecFailure: Swag.Error
         discard catch Image.decode(codec, packet.toSlice(), {orientationPlacement: .Gpu}) into codecFailure
+        Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
+
+        discard catch Image.decode("chroma.jpg", jpeg.toSlice(), {yuvPlacement: .Gpu}) into codecFailure
         Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
 
         discard catch Image.decode("packed.dds", dds, {yuvPlacement: .Gpu}) into codecFailure

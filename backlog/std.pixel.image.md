@@ -432,6 +432,12 @@ ships; history lives in Git, not here.
   bounded or tiled decoding, and Auto and forced GPU without a driver. DecodeOptions.yuvPlacement
   reuses YuvPlanarView for byte-exact DDS YUY2/UYVY upsampling and RGB conversion. DDS parsing, row
   unpacking and metadata probes remain on the host. Fixtures exercise both byte orders and odd widths.
+  The same option selects final eight-bit JPEG YCbCr output. The CPU resolves markers, entropy and
+  inverse DCT and stages native MCU rows. The GPU applies the shared fixed-point JPEG matrix and
+  native nearest chroma sampling to write byte-exact BGR8. Software tests cover common and unusual
+  sampling grids, progressive and arithmetic coding, restart markers and clipped rows. The
+  no-driver process checks metadata probes, Auto and typed strict failure. Native raw RGB,
+  grayscale, CMYK, higher precision and reduced previews retain their codec semantics.
   DecodeOptions.blockPlacement expands unsigned BC1 through BC5 DDS pixels to RGBA8 exactly with the
   shared TextureBlocks decoder. Partial blocks and both row directions match the native oracle under
   SoftGpu and Vulkan software. DDS metadata and compressed reads stay on the CPU. Headless tests

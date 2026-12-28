@@ -118,9 +118,10 @@ internal func inspectionColorWord(color: Color)->u32
 
 public impl Image
 {
-    // Returns the inspected picture and the processor used. Gpu accepts RGBA8, BGRA8 and
-    // straight packed floats for channel, composite and opaque views. It also accepts
-    // unmarked luminance of straight RGBA8 and BGRA8.
+    // Returns the inspected picture and the processor used. Gpu accepts packed straight
+    // integers and floats for channel, composite and opaque views. Premultiplied RGBA8,
+    // BGRA8 and GrayAlpha8 also support these views. Integer grayscale supports luminance,
+    // as do straight byte RGB and RGBA with clipping marks disabled.
     mtd const inspected(inspection: ImageInspection, placement: Swag.ComputePlacement,
                         device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
@@ -163,13 +164,19 @@ impl Image
         {
             fail ImageProcessingError{"GPU image inspection exceeds the supported extent"}
         }
-        if .pixelFormat != .RGBA8 and .pixelFormat != .BGRA8
+        let bits = .pixelFormat.bitDepth()
+        if not .pixelFormat.isNormalizedInteger() or cast(u64, .width) * cast(u64, .height) > ImageMapStorageBytes / 4
         {
-            fail ImageProcessingError{"GPU integer inspection needs RGBA8 or BGRA8"}
+            fail ImageProcessingError{"GPU integer inspection requires packed integer samples within the output limit"}
         }
-        if inspection.rendition == .Luminance and (inspection.markClipping or .alphaMode != .Straight)
+        if bits == 16 and .alphaMode == .Premultiplied
         {
-            fail ImageProcessingError{"GPU luminance inspection needs straight samples and clipping marks disabled"}
+            fail ImageProcessingError{"GPU 16-bit integer inspection requires straight samples"}
+        }
+        if inspection.rendition == .Luminance and not .pixelFormat.isGrayscale() and
+           (bits != 8 or inspection.markClipping or .alphaMode != .Straight)
+        {
+            fail ImageProcessingError{"GPU color luminance inspection requires straight byte samples and clipping marks disabled"}
         }
     }
 
@@ -180,6 +187,11 @@ impl Image
         if .pixelFormat.isFloat()
         {
             return try .inspectedFloatGpu(inspection, device)
+        }
+
+        if .pixelFormat != .RGBA8 and .pixelFormat != .BGRA8
+        {
+            return try .inspectedPackedIntegerGpu(inspection, device)
         }
 
         var push = InspectBytePush{width: cast(u32, .width), height: cast(u32, .height),

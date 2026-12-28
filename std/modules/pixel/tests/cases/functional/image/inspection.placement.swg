@@ -114,3 +114,10 @@ using Core
         Swag.require(Slice.equals(gpu.pixels.toSlice(), native.pixels.toSlice()))
     }
 }
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    expect verifyPackedIntegerInspection(device)
+}

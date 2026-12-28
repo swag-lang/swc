@@ -51,6 +51,7 @@ func verifyVulkanInspection(hardware: bool) fail
             Swag.require(Slice.equals(actual.pixels.toSlice(), native.pixels.toSlice()))
         }
     }
+    try verifyPackedIntegerInspection(device, hardware ? device : null)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 

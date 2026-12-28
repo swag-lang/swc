@@ -46,3 +46,67 @@ func associatedInspectionFixture(format: PixelFormat, exhaustive: bool)->Image
     }
     return image
 }
+
+func verifyPackedIntegerInspection(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
+{
+    const Formats = [PixelFormat.RGB8, .BGR8, .Gray8, .GrayAlpha8, .Gray16, .GrayAlpha16, .RGB16, .RGBA16]
+    const Modes = [ImageRendition.Composite, .Opaque, .Red, .Green, .Blue, .Alpha, .Luminance]
+    for format in Formats
+    {
+        let bits = format.bitDepth()
+        let channels = cast(u32, format.channels())
+        for alphaMode in [AlphaMode.Straight, .Premultiplied] where alphaMode == .Straight or format == .GrayAlpha8
+        {
+            let dimension = bits == 16 or alphaMode == .Premultiplied ? 257 : 17
+            var image = Image.create(dimension, dimension, format, alphaMode: alphaMode)
+            image.setColorEncoding(.Srgb)
+            let data = image.pixels.toSlice()
+            for pixel in cast(u32, image.width * image.height)
+            {
+                for channel in channels
+                {
+                    let index = pixel * channels + channel
+                    let sample = alphaMode == .Premultiplied and channel != 0 ? pixel >> 8 : pixel * 17 + channel * 2279
+                    if bits == 8
+                    {
+                        data[index] = cast #wrap(u8, sample)
+                    }
+                    else
+                    {
+                        Slice.storeAt(data, index * 2, cast #wrap(u16, sample))
+                    }
+                }
+            }
+
+            for mode in Modes
+            {
+                if mode == .Luminance and bits == 16 and not format.isGrayscale()
+                {
+                    continue
+                }
+
+                for marks in [false, true] where not marks or mode != .Luminance or format.isGrayscale()
+                {
+                    let inspection = ImageInspection{rendition: mode, markClipping: marks, thresholds: {0.24373, 0.75631},
+                                                     shadowColor: Color.fromArgb(7_u8, 193_u8, 31_u8, 99_u8),
+                                                     highlightColor: Color.fromArgb(11_u8, 131_u8, 97_u8, 55_u8)}
+                    let native = image.inspected(inspection)
+                    var result: Image
+                    if let adapter = hardware
+                    {
+                        let run = try image.inspected(inspection, .Gpu, adapter)
+                        Swag.require(run.placement == .Gpu)
+                        result = run.image
+                    }
+                    else
+                    {
+                        result = try image.inspectedGpu(inspection, device)
+                    }
+
+                    Swag.require(result.pixelFormat == .RGBA8 and result.alphaMode == .Straight and result.colorEncoding == .Srgb)
+                    Swag.require(Slice.equals(result.pixels.toSlice(), native.pixels.toSlice()))
+                }
+            }
+        }
+    }
+}

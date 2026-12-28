@@ -163,7 +163,9 @@ python tools/tool.py scripts run pixel-compute -bc release --run-arg gpu
 GPU. The two finite extrema include the nominal interval, with the same result for CPU execution.
 
 [[Pixel.Image.inspected]] can render RGBA8 and BGRA8 on the GPU in channel, composite and opaque
-views with either alpha association. The unmarked luminance view accepts straight RGBA8 and BGRA8.
+views with either alpha association. Other packed integer layouts support those views with straight
+alpha. GrayAlpha8 also supports premultiplied samples. Luminance works with byte RGB/RGBA when
+clipping marks are disabled and with integer gray formats with or without marks.
 Straight packed F16 and F32 images support the channel, composite and opaque views. Clipping is decided in the original sample domain before
 linear light is shown in sRGB. CPU and GPU agree on all returned bytes, including how undefined
 samples and infinities are displayed. [[Pixel.ImageHistogram.add]] accepts placement when

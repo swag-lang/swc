@@ -48,7 +48,7 @@ struct Buffer!{T}
     entry: Descriptor
 }
 
-// What [[Gpu.Canvas.Context.draw]] draws.
+// What [[Gpu.Canvas.Context.drawCode]] draws.
 struct Draw
 {
     public
@@ -360,11 +360,22 @@ impl Context
         .order(.ShaderWrite, .ShaderWrite, .ShaderRead)
     }
 
+    // Draws a named fragment shader over the current target with its declared push constant type.
+    //
+    // The full-screen vertex stage supplies [[Gpu.Canvas.Point]]. Use [[Gpu.Canvas.Context.drawCode]]
+    // when the application selects stages at run time or supplies another vertex shader.
+    #[Swag.Macro]
+    mtd draw!{T}(fragment: #code, push: T, blend = BlendMode.Opaque, into: maybe *const PlainImage = null,
+                 clear: Vector4 = {0, 0, 0, 1}) fail
+    {
+        try .drawCode({fragment: Swag.Shader.of!{T}(fragment), blend: blend, into: into, clear: clear}, push)
+    }
+
     // Draws triangles in the target or in an image, with `push` as the push constants of both stages.
     //
     // The first draw in the target clears it, and the next ones add to it. A shader does not read the image it draws.
     // Colors of the target are the ones shown, already encoded in sRGB.
-    mtd draw!{T}(draw: Draw, push: T) fail
+    mtd drawCode!{T}(draw: Draw, push: T) fail
     {
         let into     = draw.into
         let pipeline = try .pipelineOf({vertex: draw.vertex orelse Swag.shaderOf(cover),

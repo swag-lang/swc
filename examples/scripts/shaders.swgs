@@ -189,7 +189,7 @@ namespace Ocean
         let float = swell(0, frame.time, 6)
         let ahead = swell([-sin(g_Yaw) * 6, -cos(g_Yaw) * 6], frame.time, 6)
         let pitch = g_Pitch + (ahead - float) * 0.12
-        canvas.draw({fragment: Swag.shaderOf(sea)},
+        canvas.draw(sea,
                     SeaPush{frame: frame, camera: Camera3.createLook([0, Depth * float + 1.1, 0], g_Yaw, pitch, 61_deg)})
     }
 }
@@ -343,7 +343,7 @@ namespace Hole
         g_Yaw   -= move.x * 1.2
         g_Pitch = clamp(g_Pitch - move.y * 0.8, -1.4, 1.4)
         let distance = clamp(17 * exp(-frame.pointer.w * 0.1), 4.0, 60)
-        canvas.draw({fragment: Swag.shaderOf(hole)},
+        canvas.draw(hole,
                     HolePush{frame: frame, camera: Camera3.createOrbit(0, distance, g_Yaw - frame.time * 0.03, g_Pitch, 55.5_deg)})
     }
 }
@@ -695,7 +695,7 @@ namespace Fluid
                         inkWidth,
                         InkHeight)
         g_Ink.swap()
-        canvas.draw({fragment: Swag.shaderOf(show)},
+        canvas.draw(show,
                     ShowPush{frame: frame, width: inkWidth, height: InkHeight, ink: g_Ink.now.sampled})
     }
 
@@ -1148,7 +1148,7 @@ namespace Galaxies
                                  light: g_Light.elements}
         canvas.dispatch(darken, shown, pixels * 3)
         canvas.dispatch(shine, shown, Stars)
-        canvas.draw({fragment: Swag.shaderOf(show)}, GlowPush{frame: frame, light: g_Light.constElements})
+        canvas.draw(show, GlowPush{frame: frame, light: g_Light.constElements})
     }
 }
 
@@ -1281,7 +1281,7 @@ namespace Coral
             push.isNew = 0
         }
 
-        canvas.draw({fragment: Swag.shaderOf(show)}, ReliefPush{frame: frame, width: width, grid: g_Grid.now.sampled})
+        canvas.draw(show, ReliefPush{frame: frame, width: width, grid: g_Grid.now.sampled})
     }
 }
 
@@ -1598,7 +1598,7 @@ namespace Glass
         let push = GlassPush{frame: frame, camera: camera, balls: g_Balls.constElements, count: g_Count, image: g_Sum.texels, images: g_Images, focus: away * 0.93}
         canvas.dispatch(trace, push, g_Sum.width, g_Sum.height)
         g_Images += 1
-        canvas.draw({fragment: Swag.shaderOf(show)}, SumPush{frame: frame, image: g_Sum.sampled})
+        canvas.draw(show, SumPush{frame: frame, image: g_Sum.sampled})
     }
 }
 

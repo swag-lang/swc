@@ -91,7 +91,7 @@ The driver travels from the ground to the canopy and an aerial panorama, then re
 initial ground window. The default windows hold 25, 81 and 289 visible cells. The driver queues
 the placement reads for the current and upcoming views, including a ring around each, on a shared
 `WorldPackCellReader`. It registers and reveals ready cells in bounded batches. The final half of
-each view holds the camera at its destination. The wind clock is fixed.
+each view holds the camera at its destination. The wind clock advances by a fixed step per frame.
 The forest is placed around absolute coordinates of approximately 120 million meters and rendered
 relative to its local origin.
 
@@ -101,20 +101,31 @@ sample the same leaf, trunk and rock shapes at a lower tessellation. The driver 
 by projected size, with a threshold band to avoid switching repeatedly near the boundary. It
 keeps the previous mesh visible until the replacement is ready. `--no-proxies` measures the same
 route and asset streaming with the automatically cooked levels of the detailed meshes alone.
+Add `--masked-crown` to give the Emerald broadleaf an imported alpha-tested texture alongside
+the opaque foliage of the other species. Its material carries a separate transmission texture.
 
 The report records cell readiness, time spent consuming placement results on the render thread,
 camera and shadow triangle counts, geometry pages and
 texture bytes, logical residency and the Vulkan allocator's used, reserved and retiring bytes. It gives
-per-view render percentiles both over the full interval and over the stationary frames with
+per-view CPU, GPU and world-update p50, p95 and p99 for movement and for stationary frames with
 every visible cell ready. It tests that the views draw geometry, settle within the configured
 logical budgets, keep matching visible instance counts across pack sizes and release all streamed geometry
 and textures on teardown. Geometry pages may remain cached during the replay. The pack, logs
-and four images per run are under the output directory. The runs share the
-shader and geometry caches, and the report records their presence before each run.
+and four images per run are under the output directory. Use `--no-captures` for timing runs.
+Use `--cache-mode paired --repeats 3` to collect three pairs of runs for each pack size. Each pair
+starts with empty Prism shader and geometry caches and then reuses them. The size comparison
+pairs trials of the same cache state and flags a stationary CPU p95 increase over ten percent.
 
 Wind and two 1024-texel directional shadow cascades are enabled by default. For a smaller software check, pass
 `--allow-software --sides 128 --window 1 --frames-per-view 8 --warm-frames 8
 --width 256 --height 144 --mesh-error 8`. Use a fresh output directory for a cold campaign.
+
+A software pilot at density 0.2 used Mesa llvmpipe at 144 × 96, wind enabled and shadows disabled.
+It compared 24- and 128-cell sides with a ground window radius of one, one cold and one warm
+replay per size, and 12 frames per view. Both sizes settled at 320, 879, 2,831 and 318 visible
+instances. Each replay finished all 48 samples, with 119 shader compilations cold and zero warm.
+Four of eight matched stationary CPU comparisons exceeded the provisional 10% limit. These
+single-trial software results leave the size effect on physical GPUs open.
 
 ## Measure the forest horizon
 

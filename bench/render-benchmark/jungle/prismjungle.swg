@@ -34,6 +34,7 @@ internal struct Options
     forestFrames:   u32  = 24
     forestDensity:  f32  = 1
     forestProxies:  bool = true
+    forestCapture:  bool = true
     crownPath:      String
     horizon:        bool
     horizonFine:    bool

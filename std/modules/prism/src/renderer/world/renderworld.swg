@@ -347,6 +347,12 @@ struct RenderWorld
     nodeReached:      Array!{bool}
     hasNodeHierarchy: bool             // Whether an extracted node has any children.
     deformedNodes:    Array!{u32}      // Nodes whose instance is deformed.
+    morphedNodes:     Array!{u32}      // Nodes whose authored weights can change independently of refresh.
+    deformJointStarts: Array!{u32}     // Starts of the lists in deformJointUsers, then their total size.
+    deformJointUsers: Array!{u32}      // Nodes skinned by each joint.
+    deformQueuedAt:   HashTable!{u32, u64}  // Refresh in which each deformed node was last queued.
+    deformJoints:     Array!{u32}      // Joint transforms visited by the current refresh.
+    deformQueue:      Array!{u32}      // Nodes to update after their transforms and those of their joints.
     nodeShown:        Array!{bool}     // Whether the node and its ancestors are visible.
     nodeRefreshes:    Array!{u64}      // Refresh revision when each node was marked or placed.
     refreshes:        u64              // Revision of the last completed placement pass.
@@ -448,7 +454,11 @@ impl RenderWorld
         }
 
         // Skins read the world transforms of joints anywhere in the hierarchy.
-        .deformNodes(scene)
+        .indexDeformations(scene)
+        for node in .deformedNodes
+        {
+            .deformNode(scene, node)
+        }
         if .transforms.count
         {
             .notePlacementChange()
@@ -462,7 +472,7 @@ impl RenderWorld
     // A node shown again gets new ones at its current transform.
     //
     // Each affected node is placed once, with its affected ancestors placed first. A change of
-    // hierarchy, mesh or node count needs a new [[Prism.RenderWorld.extract]]. Skins follow the
+    // hierarchy, mesh, skin binding or node count needs a new [[Prism.RenderWorld.extract]]. Skins follow the
     // refreshed joints wherever their node is, and changed morph weights apply to any node.
     // Returns the number of instance placements of the affected nodes.
     #[Swag.Discardable]
@@ -517,8 +527,9 @@ impl RenderWorld
             }
         }
 
-        .deformNodes(scene)
-        if result
+        let beforeDeformation = .changeEnd
+        .deformRefreshed(scene)
+        if result or beforeDeformation != .changeEnd
         {
             .notePlacementChange()
             .depthRevision += 1
@@ -764,6 +775,12 @@ impl RenderWorld
         .weightCounts.clear()
         .deformation.clear()
         .deformedNodes.clear()
+        .morphedNodes.clear()
+        .deformJointStarts.clear()
+        .deformJointUsers.clear()
+        .deformQueuedAt.clear()
+        .deformJoints.clear()
+        .deformQueue.clear()
         .targetFirst.clear()
         .targetBoxes.clear()
         .meshBoxes.clear()
@@ -1530,6 +1547,11 @@ private impl RenderWorld
         .nodeWorlds[index]    = world
         .nodeShown[index]     = shown
         .nodeRefreshes[index] = .refreshes
+        if not .extracting and .deformJointStarts.count and .deformJointStarts[index] != .deformJointStarts[index + 1]
+        {
+            .deformJoints.add(index)
+        }
+
         .placeNodeLight(scene, index, world, shown)
         if node.mesh == NoMesh or node.mesh >= .meshBoxes.count
         {
@@ -1555,6 +1577,11 @@ private impl RenderWorld
             {
                 .deformedNodes.add(index)
             }
+        }
+
+        if not .extracting and (jointCount or weightCount)
+        {
+            .queueDeformation(index)
         }
 
         let first = .nodePlacements[index]

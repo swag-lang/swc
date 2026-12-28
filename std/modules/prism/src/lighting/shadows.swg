@@ -630,7 +630,7 @@ internal impl ShadowMaps
             for ref view in views where not view.retained
             {
                 view.items.clear()
-                world.cull(view.planes, 0, slots, ref view.items)
+                world.cull(view.planes, 0, slots, ref view.items, shadows: true)
             }
 
             profiler.endJob(mark)
@@ -644,7 +644,7 @@ internal impl ShadowMaps
             let cull = job.spawn(func|view, world, slots|(_)
             {
                 view.items.clear()
-                world.cull(view.planes, 0, slots, ref view.items)
+                world.cull(view.planes, 0, slots, ref view.items, shadows: true)
             })
             job.graph().precede(cull, join)
         }
@@ -660,7 +660,7 @@ internal impl ShadowMaps
             for ref view in views where not view.retained
             {
                 view.items.clear()
-                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items, moving: true)
+                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items, shadows: true)
             }
 
             profiler.endJob(mark)
@@ -674,7 +674,7 @@ internal impl ShadowMaps
             let cull = job.spawn(func|view, world, casters|(_)
             {
                 view.items.clear()
-                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items, moving: true)
+                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items, shadows: true)
             })
             job.graph().precede(cull, join)
         }
@@ -732,7 +732,7 @@ internal impl ShadowMaps
                 // The first job writes directly to the destination and the others keep disjoint lists.
                 let items = part == 0 ? ref view.items : ref shadows.cullBatches[range - activeIndex - 1]
                 items.clear()
-                world.cull(view.planes, part * slots / parts, (part + 1) * slots / parts, items)
+                world.cull(view.planes, part * slots / parts, (part + 1) * slots / parts, items, shadows: true)
             })
             job.graph().precede(cull, join)
         }

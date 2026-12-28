@@ -53,7 +53,15 @@ func decodePages(gpu: IDevice, pages: [..] const Array!{u8})->Array!{u32}
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    var shape   = clusterPageShape(24)
+    var shape = clusterPageShape(24)
+    for vertex in shape.positions.count
+    {
+        shape.normals[vertex] *= 0.5 + cast(f32, vertex % 7) * 0.25
+        let tangent = shape.tangents[vertex]
+        let axis    = tangent.xyz() * (0.25 + cast(f32, vertex % 5) * 0.5)
+        shape.tangents[vertex] = {axis.x, axis.y, axis.z, tangent.w}
+    }
+
     let streams = GeometryStreams.build(ref shape)
     let view    = streams.view(shape.indices.toSlice())
     let split   = splitClusterPages(geometryHead(ref shape, streams), view, ClusterGrid.of(view, 0))
@@ -67,7 +75,7 @@ func decodePages(gpu: IDevice, pages: [..] const Array!{u8})->Array!{u32}
     let fromCpu    = decodePages(cpu, pages)
     Swag.require(fromVulkan.count == fromCpu.count)
 
-    // Normals and tangents are normalized: the devices may round their last bits apart.
+    // Octahedral directions are normalized before multiplying by their stored lengths.
     func near(a, b: u32)->bool => Math.abs(cast #bit (f32, a) - cast #bit (f32, b)) <= 1e-6
 
     var at        = 0_u64

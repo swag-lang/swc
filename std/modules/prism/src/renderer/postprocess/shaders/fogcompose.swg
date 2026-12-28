@@ -20,7 +20,7 @@ struct FogComposePush
 
 // Gives the light that the fog scatters in front of the surface of a pixel, and the share of this surface that it hides.
 //
-// Past the volume, the medium goes on as its height profile, to the surface or to the horizon.
+// Past the volume, the medium goes on as its height profile up to the surface or the horizon, whichever is nearer.
 #[Swag.Shader.Fragment]
 func composeFog(push: FogComposePush)->F32x4
 {
@@ -33,7 +33,7 @@ func composeFog(push: FogComposePush)->F32x4
     let slice   = Swag.min(slices.at(depth), count)
     let uv      = texelCenter(pixel, cast(F32x2, push.size))
 
-    // A slice holds the medium up to its far end. In the first one, the medium appears from the camera on.
+    // A slice holds the medium up to its far end. Inside the first slice, interpolate from clear air at the near plane.
     let volume = Swag.Shader.texture3D(TableSet, TextureTable, push.fog)
     var medium = Swag.Shader.sampleLevel(volume, view.linear().sampler(), [uv.x, uv.y, (Swag.max(slice, 1) - 0.5) / count], 0)
     if slice < 1
@@ -48,7 +48,7 @@ func composeFog(push: FogComposePush)->F32x4
     {
         let ray   = FogRay.through(ref view, uv)
         let start = push.far * ray.stretch
-        let end   = surface < 1 ? depth * ray.stretch : Swag.max(start, push.extra.w)
+        let end   = tail.endOfRay(start, surface < 1 ? depth * ray.stretch : Swag.F32.Max)
         let unit  = ray.toward / ray.stretch
         if mayExtend and end > start
         {

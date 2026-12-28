@@ -763,9 +763,10 @@ internal impl Renderer
     // may prepare its own ([[Renderer.recordedDraws]]).
     mtd const capturedDraws()->FrameDraws
     {
+        let previousPose = .deformation.arrays[.deformation.previous].serial
         return {items: .drawItems.toSlice(), pipelines: .drawPipelines.toSlice(), keys: .drawKeys.toSlice(),
                 transparentKeys: .transparentKeys.toSlice(), constants: .forwardConstants(), drawSlots: .drawSlots.entry,
-                deformation: .deformation.captured(), culled: .gpuCulling.captured(),
+                deformation: .deformation.captured(previousPose == .previousPoseUpload), culled: .gpuCulling.captured(),
                 visibilityDraws: .visibilityFrame ? .visibilityDraws.descriptor.index : 0, visibilityGroups: .visibilityGroups.toSlice(),
                 visibilityBlocks: .visibilityFrame ? .visibilityBlocks.descriptor.index : 0,
                 visibilityChunks: .visibilityRaster.chunks.descriptor.index, softwareRaster: .visibilityFrame and .visibilityRaster.active,

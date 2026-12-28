@@ -355,19 +355,21 @@ private func emitHlod(outputs: [..] HlodOutput, item: *const HlodPrepared, insta
         let determinant  = transform.determinant()
         let mirrored     = determinant < 0
         let normalMatrix = rasterNormalMatrix(transform, determinant)
+
+        // Keep the relative lengths until shading normalizes the interpolated frame.
         for ordinal in vertexCount
         {
             let vertex = vertices.count ? cast(u64, vertices[ordinal]) : ordinal
             target.positions.add(transform.transformPoint(source.positions[vertex]))
             if source.normals.count
             {
-                target.normals.add(normalMatrix.transformDirection(source.normals[vertex]).normalizedOrZero())
+                target.normals.add(normalMatrix.transformDirection(source.normals[vertex]))
             }
 
             if source.tangents.count
             {
                 let tangent = source.tangents[vertex]
-                let axis    = transform.transformDirection(tangent.xyz()).normalizedOrZero()
+                let axis    = transform.transformDirection(tangent.xyz())
                 target.tangents.add({axis.x, axis.y, axis.z, mirrored ? -tangent.w : tangent.w})
             }
 

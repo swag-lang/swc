@@ -305,6 +305,7 @@ struct DeformationResources
     arrays:     [3] DeformationArray       // The frame arrays, written in turn.
     current:    u32                        // Array of the last upload.
     previous:   u32 = 1                    // Array of the upload before.
+    uploadSerial: u64                      // Identifies uploads independently of the array they reuse.
 
     // Joint poses the palette pass completes.
     inverseBinds:    ElementArray        // Inverse bind matrices of every skin of the uploaded scene, three elements each.
@@ -324,6 +325,7 @@ struct DeformationArray
     count:    u64              // Elements the last upload wrote.
     origin:   u64              // Change log of the world the last upload read.
     pending:  u32              // Records the palette pass completes after the last upload.
+    serial:   u64              // Upload stored in this array.
 }
 
 // The deformation of one frame as its passes read it, captured once its upload was done, so that
@@ -541,9 +543,11 @@ impl DeformationResources
 
         let data  = world.deformationData()
         let array = ref .arrays[next]
+        .uploadSerial += 1
         array.count   = data.count
         array.origin  = world.changeCursor().origin
         array.pending = 0
+        array.serial  = .uploadSerial
         .listPalettes(world)
         if .palettes.isEmpty()
         {
@@ -572,8 +576,9 @@ impl DeformationResources
     // Returns the array of the last upload.
     mtd const frameArray()->*const DeformationArray => ref .arrays[.current]
 
-    // Returns the arrays the passes of the frame of the last upload read.
-    mtd const captured()->DeformationFrame
+    // Returns the arrays the passes read. Use the current pose for both samples of a
+    // view whose last draw did not read this previous upload.
+    mtd const captured(keepPrevious = true)->DeformationFrame
     {
         let frame    = ref .arrays[.current]
         let previous = ref .arrays[.previous]
@@ -581,7 +586,7 @@ impl DeformationResources
 
         // A world only appends ranges until it is cleared, which starts another change log.
         let grown = previous.origin == frame.origin and previous.count < frame.count
-        let kept  = previous.elements.descriptor.isValid() and (previous.count == frame.count or grown)
+        let kept  = keepPrevious and previous.elements.descriptor.isValid() and (previous.count == frame.count or grown)
         var result: #returntype
         result.buffer   = frame.elements.buffer
         result.frame    = entry

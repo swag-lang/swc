@@ -46,6 +46,7 @@ struct RenderViewState
     frameProfiler:              FrameProfiler              // Measures the jobs and passes of each frame.
     worldLifetime:              u64                        // World that supplied the view's histories.
     temporal:                   TemporalState              // The previous frame, for the screen-space passes.
+    previousPoseUpload:         u64                        // Deformation upload of that view's last temporal frame.
     previousTransforms:         PreviousTransformTable     // Transform of each instance slot in that frame, on the GPU, for the G-buffer pass.
     transparentVisibilityFrame: u64                        // Last temporal frame that wrote transparent visibility.
     glassHistoryFrame:          u64                        // Last temporal frame that wrote reflected radiance for glass.
@@ -80,6 +81,7 @@ impl RenderViewState
         .histories.reset()
         .gpuParticleStatsAvailable = false
         .temporal.reset()
+        .previousPoseUpload = 0
         .emissiveLighting.restart()
         .post.resetExposure()
         .levelFades.clear()

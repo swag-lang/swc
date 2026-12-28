@@ -127,8 +127,9 @@ struct MotionBlurSettings
 // the profile lets through, up to `maxDistance` toward the light; the light it scatters does not
 // reach them, so a uniform medium, which no height bounds, darkens them.
 //
-// Past `maxDistance`, the medium goes on as its height profile to each surface, or to `horizon`
-// for the sky, lit by the directional lights without their shadows, the headlight and the sky.
+// Past `maxDistance`, the medium goes on as its height profile up to each surface or to the
+// `horizon`, whichever is nearer. The directional lights, headlight and sky light it there without
+// shadows. A horizon inside the volume leaves the fog of the volume intact.
 //
 // [[Prism.FogVolume]] regions of a world add their density to the height profile, the nearest
 // [[Prism.MaxFogVolumes]] that reach `maxDistance`.
@@ -144,7 +145,7 @@ struct VolumetricFogSettings
         anisotropy:           f32     = 0.65              // Henyey-Greenstein bias toward light, from -0.95 to 0.95.
         ambient:              f32     = 1                 // Scale of the surrounding light the medium scatters, from the probes or the sky.
         maxDistance:          f32     = 120               // Depth of the far end of the volume, in world units.
-        horizon:              f32     = 4000              // Distance to which the medium goes on past `maxDistance`, unshadowed and without noise; zero ends it there.
+        horizon:              f32     = 4000              // Ray distance where the fog beyond the volume ends, in world units. Zero ends the fog at the volume.
         dimsSunlight:         bool                        // Whether directional light reaching surfaces is dimmed by the height profile it crosses, as the medium's own light is.
         tileSize:             u32     = 16                // Requested scene pixels per cell column, from 4 to 32. The grid budget can coarsen it.
         slices:               u32     = 64                // Cells along the depth of each column, from 16 to 128.

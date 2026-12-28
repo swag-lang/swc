@@ -55,6 +55,42 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     Swag.require(not loader.needsService() and pumped(ref loader).isEmpty())
 }
 
+// Every bounded pump takes the most urgent live tickets, including newly completed work.
+#test
+{
+    var source: Streaming.MemorySource
+    source.add("header", "ready")
+    var loader = Streaming.Loader.create({manual: true})
+    let desc = Streaming.RequestDesc{source: ref source, resource: "header", size: 5, key: 1}
+    let first  = loader.request(desc)
+    let second = loader.request(desc)
+    let raised = loader.request(desc)
+    let lowered = loader.request(desc)
+    let cancelled = loader.request(desc)
+    loader.waitFor(first)
+    loader.setPriority(lowered, 5)
+    loader.setPriority(cancelled, 3)
+
+    var delivered: Array!{Streaming.Request}
+    loader.pumpReady(ref delivered, 1)
+    Swag.require(delivered.count == 1 and delivered[0] == lowered)
+    Swag.require(loader.needsService())
+
+    loader.release(cancelled)
+    let replacement = loader.request(desc)
+    Swag.require(replacement.index == cancelled.index and replacement.generation != cancelled.generation)
+    loader.setPriority(raised, 10)
+    loader.setPriority(replacement, -1)
+    let urgent = loader.request({source: ref source, resource: "header", size: 5, priority: 11})
+    loader.waitFor(urgent)
+    loader.pumpReady(ref delivered, 2)
+    Swag.require(delivered.count == 3 and delivered[1] == urgent and delivered[2] == raised)
+
+    loader.pump(ref delivered)
+    Swag.require(delivered.count == 6 and delivered[3] == first and delivered[4] == second and delivered[5] == replacement)
+    Swag.require(not loader.needsService())
+}
+
 // A caller waiting for a decode with the pool can never execute a decode
 // submitted to the interactive loader's dedicated workers.
 #test

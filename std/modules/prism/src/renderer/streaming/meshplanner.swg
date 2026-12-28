@@ -447,7 +447,8 @@ impl Renderer
             {
                 planner.nextDelivery = 0
                 meshes.delivered.clear()
-                meshes.loader.pump(ref meshes.delivered)
+                // Let new urgent completions overtake the notifications still in the loader.
+                meshes.loader.pumpReady(ref meshes.delivered, 64)
             }
 
             // Give older headers a turn and leave time for whole meshes and ready levels.

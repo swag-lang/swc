@@ -60,7 +60,7 @@ struct Loader
     decodeQueue:     Array!{*LoadEntry}     // Heap of the entries ready to decode, most urgent first.
     memoryWaits:     Array!{*LoadEntry}     // Decodes parked until a cook reservation changes.
     memoryWaitCount: AtomicValue!{u32}
-    delivery:        Array!{Request}        // Handles to deliver at the next pump.
+    delivery:        Array!{u32}            // Heap of completed ticket indices, most urgent first.
     staging:         StagingArena           // Memory the reads land in, reused from one read to the next.
     sequence:        u64     // Order of creation, which breaks priority ties.
     readsInFlight:   u32
@@ -359,12 +359,13 @@ struct LoadEntry
 #[Swag.NoDoc]
 struct Ticket
 {
-    entry:       maybe *LoadEntry
-    generation:  u32
-    priority:    f32
-    byDependent: bool     // Held by a dependent entry rather than by a caller.
-    otherSource: bool     // Joined by content. Can retry its own range if the original source changed.
-    delivered:   bool
+    entry:         maybe *LoadEntry
+    generation:    u32
+    priority:      f32
+    byDependent:   bool     // Held by a dependent entry rather than by a caller.
+    otherSource:   bool     // Joined by content. Can retry its own range if the original source changed.
+    delivered:     bool
+    deliveryIndex: u64 = Swag.U64.Max
 }
 
 impl Loader
@@ -667,8 +668,16 @@ impl Loader
                 return
             }
 
-            ticket.priority = priority
-            .updatePriority(unwrap ticket.entry)
+            if ticket.priority != priority
+            {
+                ticket.priority = priority
+                if ticket.deliveryIndex != Swag.U64.Max
+                {
+                    .fixHeap(ref .delivery, request.index)
+                }
+
+                .updatePriority(unwrap ticket.entry)
+            }
             .advance(ref batch)
         }
 
@@ -791,25 +800,8 @@ impl Loader
             deref sample = .lockedStats()
         }
 
-        if .statistics.queued or .statistics.reading or .statistics.waiting or .statistics.decoding
-        {
-            return true
-        }
-
-        // Releasing the last active asset can leave a stale notification
-        // without any planner left to pump it. Preserve all live tickets.
-        while not .delivery.isEmpty()
-        {
-            let ticket = .ticketOf(.delivery[.delivery.count - 1])
-            if ticket and not ticket.delivered
-            {
-                return true
-            }
-
-            .delivery.removeAt(.delivery.count - 1)
-        }
-
-        return false
+        return .statistics.queued or .statistics.reading or .statistics.waiting or .statistics.decoding or
+               not .delivery.isEmpty()
     }
 
     // Returns whether no load is queued, read or decoded.
@@ -833,6 +825,11 @@ impl Loader
     // calling thread and starts the next reads.
     mtd pump(delivered: *Array!{Request})
         where ends delivered
+        => .pumpReady(delivered, Swag.U64.Max)
+
+    // Advances the loads as in pump, but leaves excess completions queued for the next call.
+    internal mtd pumpReady(delivered: *Array!{Request}, limit: u64)
+        where ends delivered
     {
         if .options.manual
         {
@@ -850,26 +847,14 @@ impl Loader
             .lock()
             defer .unlock()
             .startReads(ref batch)
-            var ready: Array!{Request}
-            for request in .delivery
+            for _ in Math.min(limit, .delivery.count)
             {
-                let ticket = .ticketOf(request)
-                if ticket and not ticket.delivered
-                {
-                    ticket.delivered = true
-                    ready.add(request)
-                }
+                let index = .delivery[0]
+                .removeHeap(ref .delivery, index)
+                let ticket = ref .tickets[index - 1]
+                ticket.delivered = true
+                delivered.add({index, ticket.generation})
             }
-
-            .delivery.clear()
-            let tickets = ref .tickets
-            ready.sort(func|tickets|(x, y: Request)->s32
-            {
-                let a = (deref tickets)[x.index - 1].priority
-                let b = (deref tickets)[y.index - 1].priority
-                return a != b ? (a > b ? -1 : 1) : x.index <=> y.index
-            })
-            delivered.add(ready.toSlice())
         }
 
         .submit(batch)
@@ -994,7 +979,7 @@ private impl Loader
         .tickets[result.index - 1].otherSource = entry.keyedByContent
         if entry.state == .Ready or entry.state == .Failed
         {
-            .delivery.add(result)
+            .queueDelivery(result.index)
         }
 
         .updatePriority(entry)
@@ -1245,6 +1230,11 @@ private impl Loader
         if not ticket
         {
             return
+        }
+
+        if ticket.deliveryIndex != Swag.U64.Max
+        {
+            .removeHeap(ref .delivery, request.index)
         }
 
         let entry = unwrap ticket.entry
@@ -1499,7 +1489,16 @@ private impl Loader
     {
         for index in entry.tickets where not .tickets[index - 1].byDependent
         {
-            .delivery.add({index, .tickets[index - 1].generation})
+            .queueDelivery(index)
+        }
+    }
+
+    mtd queueDelivery(index: u32)
+    {
+        let ticket = ref .tickets[index - 1]
+        if not ticket.delivered and ticket.deliveryIndex == Swag.U64.Max
+        {
+            .pushHeap(ref .delivery, index)
         }
     }
 
@@ -1559,7 +1558,7 @@ private impl Loader
             var chosen: maybe *LoadEntry
             for entry in .readQueue where entry.dependents.count or (entry.dependencies.count and .dependenciesReady(entry))
             {
-                if not chosen or isBefore(entry, chosen)
+                if not chosen or .isBefore(entry, chosen)
                 {
                     chosen = entry
                 }
@@ -1596,7 +1595,7 @@ private impl Loader
         for index in 1 until Math.min(.readQueue.count, SearchLimit)
         {
             let entry = .readQueue[index]
-            if (not chosen or isBefore(entry, chosen)) and readStagingBytes(entry) <= room
+            if (not chosen or .isBefore(entry, chosen)) and readStagingBytes(entry) <= room
             {
                 chosen = entry
             }
@@ -2281,44 +2280,57 @@ private impl Loader
     }
 
     // Returns whether `a` is more urgent than `b`.
-    func isBefore(a, b: *LoadEntry)->bool => a.priority != b.priority ? a.priority > b.priority : a.sequence < b.sequence
+    mtd const isBefore(a, b: *LoadEntry)->bool => a.priority != b.priority ? a.priority > b.priority : a.sequence < b.sequence
 
-    mtd pushHeap(heap: *Array!{*LoadEntry}, entry: *LoadEntry)
+    mtd const isBefore(a, b: u32)->bool
     {
-        entry.heapIndex = heap.count
-        heap.add(entry)
-        .siftUp(heap, entry.heapIndex)
+        let first = .tickets[a - 1].priority
+        let other = .tickets[b - 1].priority
+        return first != other ? first > other : a < b
     }
 
-    mtd removeHeap(heap: *Array!{*LoadEntry}, entry: *LoadEntry)
+    mtd const heapIndex(entry: *LoadEntry)->u64 => entry.heapIndex
+    mtd const heapIndex(index: u32)->u64 => .tickets[index - 1].deliveryIndex
+
+    mtd setHeapIndex(entry: *LoadEntry, index: u64) { entry.heapIndex = index }
+    mtd setHeapIndex(ticket: u32, index: u64) { .tickets[ticket - 1].deliveryIndex = index }
+
+    mtd pushHeap!{T}(heap: *Array!{T}, entry: T)
     {
-        let index = entry.heapIndex
+        .setHeapIndex(entry, heap.count)
+        heap.add(entry)
+        .siftUp(heap, .heapIndex(entry))
+    }
+
+    mtd removeHeap!{T}(heap: *Array!{T}, entry: T)
+    {
+        let index = .heapIndex(entry)
         let last  = heap.popBack()
-        entry.heapIndex = Swag.U64.Max
+        .setHeapIndex(entry, Swag.U64.Max)
         if last == entry
         {
             return
         }
 
         (deref heap)[index] = last
-        last.heapIndex      = index
+        .setHeapIndex(last, index)
         .siftUp(heap, index)
-        .siftDown(heap, last.heapIndex)
+        .siftDown(heap, .heapIndex(last))
     }
 
-    mtd fixHeap(heap: *Array!{*LoadEntry}, entry: *LoadEntry)
+    mtd fixHeap!{T}(heap: *Array!{T}, entry: T)
     {
-        .siftUp(heap, entry.heapIndex)
-        .siftDown(heap, entry.heapIndex)
+        .siftUp(heap, .heapIndex(entry))
+        .siftDown(heap, .heapIndex(entry))
     }
 
-    mtd siftUp(heap: *Array!{*LoadEntry}, start: u64)
+    mtd siftUp!{T}(heap: *Array!{T}, start: u64)
     {
         var index = start
         while index
         {
             let parent = (index - 1) / 2
-            if not isBefore((deref heap)[index], (deref heap)[parent])
+            if not .isBefore((deref heap)[index], (deref heap)[parent])
             {
                 break
             }
@@ -2328,7 +2340,7 @@ private impl Loader
         }
     }
 
-    mtd siftDown(heap: *Array!{*LoadEntry}, start: u64)
+    mtd siftDown!{T}(heap: *Array!{T}, start: u64)
     {
         var index = start
         for
@@ -2336,12 +2348,12 @@ private impl Loader
             var best  = index
             let left  = index * 2 + 1
             let right = left + 1
-            if left < heap.count and isBefore((deref heap)[left], (deref heap)[best])
+            if left < heap.count and .isBefore((deref heap)[left], (deref heap)[best])
             {
                 best = left
             }
 
-            if right < heap.count and isBefore((deref heap)[right], (deref heap)[best])
+            if right < heap.count and .isBefore((deref heap)[right], (deref heap)[best])
             {
                 best = right
             }
@@ -2356,12 +2368,12 @@ private impl Loader
         }
     }
 
-    mtd swapHeap(heap: *Array!{*LoadEntry}, a, b: u64)
+    mtd swapHeap!{T}(heap: *Array!{T}, a, b: u64)
     {
         let first = (deref heap)[a]
-        (deref heap)[a]           = (deref heap)[b]
-        (deref heap)[b]           = first
-        (deref heap)[a].heapIndex = a
-        (deref heap)[b].heapIndex = b
+        (deref heap)[a] = (deref heap)[b]
+        (deref heap)[b] = first
+        .setHeapIndex((deref heap)[a], a)
+        .setHeapIndex(first, b)
     }
 }

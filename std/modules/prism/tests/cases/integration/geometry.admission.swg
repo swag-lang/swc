@@ -441,8 +441,7 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
 
 // A newly ready visible base must enter the admission window while a large batch of
 // previously decoded, off-screen meshes is still waiting for its turn.
-#[Swag.TestTag("integration.renderer.vulkan")]
-#test
+func checkLateVisibleBase(preparedBatches: u32)
 {
     const OldMeshes = 4096_u32
     var files = documentFiles()
@@ -482,8 +481,13 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     let expired = StreamingFrameBudget.start(true, 33)
     Threading.Thread.sleep(5_ms)
     Swag.require(not expired.hasRoom())
-    expect renderer.pumpStreaming(null, streaming, capped: true, budget: expired)
-    Swag.require(streaming.ready.count == OldMeshes and renderer.meshResidentBytes() == 0)
+    for _ in preparedBatches
+    {
+        expect renderer.pumpStreaming(null, streaming, capped: true, budget: expired)
+    }
+
+    Swag.require(streaming.delivered.count == 64, "one preparation pass must take a bounded batch of notifications")
+    Swag.require(streaming.ready.count == preparedBatches * 64 and renderer.meshResidentBytes() == 0)
 
     let visible = ref streaming.meshes[OldMeshes]
     let load = streaming.loader.request({source: ref source, resource: "geometry", size, priority: 1000})
@@ -510,5 +514,20 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     renderer.setMeshUploadBudget(geometry.byteCount())
     expect renderer.pumpStreaming(null, streaming, capped: true)
     Swag.require(renderer.meshResidentBytes() == geometry.byteCount() * 2, "the next pass must also admit earlier work")
-    Console.printf("visible mesh: % pass with % earlier ready uploads\n", passes, OldMeshes)
+    Console.printf("visible mesh: % pass with % completed tickets, % previously prepared\n",
+                   passes, OldMeshes, preparedBatches * 64)
+}
+
+// A late visible base overtakes thousands of notifications still in the loader.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    checkLateVisibleBase(1)
+}
+
+// The same guarantee applies when the earlier notifications are all ready for upload.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    checkLateVisibleBase(64)
 }

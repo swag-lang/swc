@@ -359,7 +359,7 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Done when: Fix tolerances by scene before comparing native TAA, spatial and temporal
   reconstruction. Report SDR FLIP and SSIM, motion-compensated residual on persistent surfaces,
   trail lifetime on revealed pixels and slanted-edge contrast. Locate failures by frame and pass.
-- Related: std.prism.postprocess.021, std.prism.validation.035, std.prism.geometry.033
+- Related: std.prism.postprocess.021, std.prism.validation.035
 
 ### std.prism.postprocess.023 — Bound committed post-processing memory across views and resizes
 
@@ -413,7 +413,7 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Done when: Bound residual after disappearance and contrast loss while present for both paths. Test
   skipped views, camera cuts and animated materials with a stationary mesh. Report the cost and
   storage of additional inputs.
-- Related: std.prism.postprocess.022, std.prism.validation.035, std.prism.geometry.033
+- Related: std.prism.postprocess.022, std.prism.validation.035
 
 ### std.prism.postprocess.027 — Separate lighting trails from final reconstruction trails
 

@@ -453,7 +453,7 @@ window samples the scene texture directly. Headless callers can request CPU read
   tolerances and 1,000 skinned characters meet a declared frame budget on named hardware.
   Publish the rig, view and pass configuration, CPU and GPU costs and frame p95.
 - Related: std.prism.animation.001, std.prism.animation.002, std.prism.animation.003,
-  std.prism.geometry.033, std.prism.streaming.105, std.prism.gi.028, std.prism.import.005
+  std.prism.streaming.105, std.prism.gi.028, std.prism.import.005
 
 ### std.prism.026 — Report the cost of every pass and job
 

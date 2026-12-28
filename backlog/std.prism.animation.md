@@ -44,7 +44,7 @@ Clip playback, locomotion, bulk movement, pose evaluation, deformation and crowd
 - Done when: All eight animation corpus scenes have fixed-camera sequence comparisons with the glTF
   Sample Viewer, documented tolerances for position, normal, silhouette and motion, and per-frame
   containment of every deformed vertex. Distinguish reference normal defects from engine errors.
-- Related: std.prism.animation.001, std.prism.025, std.prism.geometry.033
+- Related: std.prism.animation.001, std.prism.025
 
 ### std.prism.animation.004 — Define stable blending for widely separated rotations
 
@@ -164,7 +164,7 @@ Clip playback, locomotion, bulk movement, pose evaluation, deformation and crowd
 - Done when: Bound retained bytes against a documented live-set budget across repeats. Check current
   and previous indices through relocation, in-flight views, growth and slot reuse. Reject or
   partition ranges beyond storage and index limits before allocating.
-- Related: std.prism.animation.002, std.prism.geometry.033
+- Related: std.prism.animation.002
 
 ### std.prism.animation.014 — Upload only changed joint poses and morph weights
 
@@ -225,8 +225,7 @@ Clip playback, locomotion, bulk movement, pose evaluation, deformation and crowd
 - Done when: Publish the pass-count crossover including writes, reads, synchronization, previous
   vertices and eviction on two GPU classes. Match direct output after LOD changes, memory pressure
   and cache misses. Keep a direct path for low reuse.
-- Related: std.prism.animation.002, std.prism.animation.014, std.prism.gi.028,
-  std.prism.geometry.033
+- Related: std.prism.animation.002, std.prism.animation.014, std.prism.gi.028
 
 ### std.prism.animation.019 — Skip inactive facial targets without clipping signed weights
 
@@ -276,7 +275,7 @@ Clip playback, locomotion, bulk movement, pose evaluation, deformation and crowd
 - Done when: Old silhouettes clear and new ones appear on the same frame as the reference. Record
   pages invalidated and redrawn for each edit and for the stationary control. Repeat with a recycled
   slot and a skipped view.
-- Related: std.prism.animation.021, std.prism.geometry.033, std.prism.streaming.105,
+- Related: std.prism.animation.021, std.prism.streaming.105,
   std.prism.gi.028
 
 ### std.prism.animation.023 — Keep clip phase accurate during long and reversed playback
@@ -365,8 +364,7 @@ Clip playback, locomotion, bulk movement, pose evaluation, deformation and crowd
 - Done when: Plot p95 CPU time, worst update age, pose error and motion discontinuity against full
   rate at several budgets. Bound starvation and verify hysteresis, immediate hero promotion and
   correct previous poses after a missed update.
-- Related: std.prism.animation.002, std.prism.animation.008, std.prism.animation.027,
-  std.prism.geometry.033
+- Related: std.prism.animation.002, std.prism.animation.008, std.prism.animation.027
 
 ### std.prism.animation.031 — Evaluate crowd clips and hierarchies on the GPU
 

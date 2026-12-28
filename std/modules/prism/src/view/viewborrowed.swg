@@ -117,7 +117,12 @@ public impl View
     // Use the last sampling ticket of this device's graphics queue, or zero if it was never sampled.
     mtd releaseBorrowedFrame(lease: ViewTargetLease, lastUse: Gpu.SubmitTicket = {})->bool
     {
-        return .borrowed?.exchange.release(lease, lastUse) orelse false
+        if let borrowed = .borrowed where borrowed.backend.ownsTicket(lastUse)
+        {
+            return borrowed.exchange.release(lease, lastUse)
+        }
+
+        return false
     }
 }
 
@@ -147,7 +152,7 @@ internal impl BorrowedView
     mtd drawRequest(view: *View)->bool fail
     {
         let gpu: Gpu.IDevice = .backend
-        discard gpu.isComplete({.Graphics, .backend.graphicsSubmitted()})
+        discard gpu.isComplete(.backend.graphicsTicket())
         let completed = .backend.graphicsCompleted()
         .graphicsCompleted.store(completed)
         if .lastWrite > completed
@@ -177,8 +182,9 @@ internal impl BorrowedView
         {
             if not published
             {
-                .lastWrite = .backend.graphicsSubmitted()
-                discard .exchange.cancel(lease, {.Graphics, .lastWrite})
+                let last = .backend.graphicsTicket()
+                .lastWrite = last.value
+                discard .exchange.cancel(lease, last)
             }
         }
 

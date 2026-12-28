@@ -18,7 +18,8 @@ enum QueueKind
 // A point on the timeline of a queue, reached when the work of one submission is complete.
 //
 // The values of one queue increase with each submission. The zero ticket names no work and is
-// always complete. Vulkan backs a timeline with a timeline semaphore, Direct3D 12 with a fence.
+// always complete. A nonzero ticket belongs to the lifetime of the device that issued it.
+// Vulkan backs a timeline with a timeline semaphore, Direct3D 12 with a fence.
 struct SubmitTicket
 {
     public
@@ -26,12 +27,18 @@ struct SubmitTicket
         queue: QueueKind     // Queue the work ran on.
         value: u64           // Point on the queue's timeline, zero for no work.
     }
+
+    internal issuer: u64
 }
 
 impl SubmitTicket
 {
     // Reports whether the ticket names submitted work.
     mtd const isValid()->bool => .value != 0
+
+    // Reports whether both tickets name work from the same device lifetime.
+    mtd const sameDevice(other: SubmitTicket)->bool
+        => .isValid() and other.isValid() and .issuer != 0 and .issuer == other.issuer
 }
 
 // When the device began and ended translating one command list of a submission into the commands

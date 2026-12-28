@@ -105,6 +105,7 @@ impl VulkanWindow
             fail Errors.BadParameterError{"presenting a window needs an acquired frame"}
         }
 
+        try gpu.checkWaits(waits)
         defer #fail
         {
             .acquired = 0

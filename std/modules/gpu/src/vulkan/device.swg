@@ -160,6 +160,7 @@ struct VulkanDevice
     lastStreamingDenials:       u64
     queues:                     Array!{VulkanQueue}     // Distinct queues; the first is the graphics queue.
     kindQueue:                  [3] u32     // Queue index of each queue kind.
+    ticketIssuer:               u64         // Identity of this device lifetime.
     caps:                       DeviceFeatures
     name:                       String
     identity:                   String
@@ -348,11 +349,50 @@ impl VulkanDevice
         .pipelineObserver = observer
     }
 
-    mtd const graphicsSubmitted()->u64 => .queues[0].submitted
+    mtd const graphicsSubmitted()->u64 => Atomic.get(ref .queues[0].submitted)
+
+    // Returns the last issued graphics ticket, or an empty ticket before the first submission.
+    mtd const graphicsTicket()->SubmitTicket
+    {
+        let value = .graphicsSubmitted()
+        return value ? SubmitTicket{.Graphics, value, .ticketIssuer} : SubmitTicket{}
+    }
     mtd const graphicsCompleted()->u64 => Atomic.get(ref .queues[0].completed)
 
     mtd pollTicket(ticket: SubmitTicket)->bool fail
-        => try .waitQueueFor(.kindQueue[cast(u32, ticket.queue)], ticket.value, 0)
+    {
+        try .checkTicket(ticket)
+        return not ticket.isValid() or try .waitQueueFor(.kindQueue[cast(u32, ticket.queue)], ticket.value, 0)
+    }
+
+    // Reports whether the ticket is empty or names an issued point on this device's timeline.
+    mtd const ownsTicket(ticket: SubmitTicket)->bool
+    {
+        if not ticket.isValid()
+        {
+            return true
+        }
+
+        let kind = cast(u32, ticket.queue)
+        return ticket.issuer != 0 and ticket.issuer == .ticketIssuer and kind < .kindQueue.count and
+               ticket.value <= Atomic.get(ref .queues[.kindQueue[kind]].submitted)
+    }
+
+    internal mtd const checkTicket(ticket: SubmitTicket) fail
+    {
+        if not .ownsTicket(ticket)
+        {
+            fail Errors.BadParameterError{"the submission ticket names no issued work on this device"}
+        }
+    }
+
+    internal mtd const checkWaits(waits: [..] const SubmitTicket) fail
+    {
+        for ticket in waits
+        {
+            try .checkTicket(ticket)
+        }
+    }
 
     // Opens a device as [[Gpu.VulkanDevice.open]] does, through `loader` in place of the loader of
     // the process when it is given: the tests lend devices to one another through theirs.
@@ -372,6 +412,7 @@ impl VulkanDevice
         result.shaderCache      = shaderCache
         result.pipelineStore    = pipelineStore
         result.pipelineProfile  = profile
+        result.ticketIssuer     = try issueResourceId(0)
         result.parallelCommands = ParallelEncodeCommands
         result.cacheDirectory   = directory
         if directory.count

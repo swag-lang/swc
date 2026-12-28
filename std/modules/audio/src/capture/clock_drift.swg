@@ -3,7 +3,6 @@
 //! Role: This file measures source-clock rate before a recorder places or resamples PCM.
 #global #[Swag.StrictSafety]
 
-
 #global public
 
 using Core, Core.Errors

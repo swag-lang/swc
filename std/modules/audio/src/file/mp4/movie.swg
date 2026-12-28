@@ -2,6 +2,7 @@
 //! Supported: Classic and fragmented files, a movie box before or after the media data, and files cut short.
 //! Role: This file walks the top-level boxes for any set of tracks: the sound of this module, or the pictures, sound, and text of the video module. Its names are public for that module and left out of the documentation.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mp4
 #global public
 
@@ -30,8 +31,12 @@ struct Movie
 #[Swag.NoDoc]
 interface IMovieTracks
 {
-    // Reads the movie box, whose children end at `end`.
-    mtd parseMovie(source: *ByteSource, end: u64) fail
+    // Reads the movie box, whose children end at `end`. What it says for all of the tracks goes to `movie`.
+    mtd parseMovie(movie: *Movie, source: *ByteSource, end: u64) fail
+        where ends me
+        where ends movie.trackIds
+        where ends movie.fragmentDefaults
+        where ends source.window
 
     // Returns the track that keeps the samples of `trackId`, or null when the reader leaves it out.
     mtd findTrack(trackId: u32)->maybe *Track
@@ -40,12 +45,15 @@ interface IMovieTracks
     //
     // A writer can keep the first samples in classic tables and fragment only what follows.
     mtd startFragments(source: *ByteSource) fail
+        where ends me
+        where ends source.window
 
     // Returns whether complete fragments already hold something to play.
     mtd hasFragmentSamples()->bool
 
     // Leaves out the samples that a source cut short does not hold any more.
     mtd trimToSource(sourceSize: u64) fail
+        where ends me
 }
 
 // Whether the box at the current position is media data that runs past the end of the source.
@@ -68,6 +76,8 @@ impl Movie
 {
     // Walks the top-level boxes. `tracks` reads the movie box, and receives the samples of the fragments.
     mtd parseBoxes(source: *ByteSource, tracks: IMovieTracks) fail
+        where ends .trackIds
+        where ends .fragmentDefaults
         where ends tracks
         where ends source.window
     {
@@ -152,7 +162,7 @@ impl Movie
 
             case MovieId:
                 .hasMovie = true
-                try tracks.parseMovie(source, box.end)
+                try tracks.parseMovie(me, source, box.end)
 
             case FragmentId:
                 if not .hasMovie or hasPending
@@ -207,6 +217,7 @@ impl Movie
 
     // Keeps the place of the first file type, and tells QuickTime files from the others.
     mtd parseFileType(source: *ByteSource, box: Box) fail
+        where ends source.window
     {
         if .fileTypeBox.kind
         {

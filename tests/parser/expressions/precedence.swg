@@ -22,3 +22,8 @@
 
 #assert(A)
 #assert(a + #wrap b)
+
+#assert((condition? 1 : 2) == 1)
+#assert((condition()? 1 : 2) == 1)
+#assert((n > 2? 1 : 2) == 1)
+#assert((condition? .First : .Second) == .First)

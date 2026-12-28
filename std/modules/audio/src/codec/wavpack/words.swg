@@ -3,6 +3,7 @@
 //! Not supported: The correction bits of hybrid files, which are in a second file.
 //! Role: This file reads the residual of every sample of a block.
 //
+#global #[Swag.StrictSafety]
 #global namespace WavPack
 #global internal
 
@@ -78,7 +79,7 @@ impl BitReader
 
         if .position + 4 <= (.bytes).count
         {
-            .cache    |= cast(u64, deref cast(*const u32, (.bytes).buffer + .position)) << .count
+            .cache    |= cast(u64, Math.readLittleEndian!{u32}(.bytes, .position)) << .count
             .position += 4
             .count    += 32
         }

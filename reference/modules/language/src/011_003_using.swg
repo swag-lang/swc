@@ -17,6 +17,9 @@ there is no form that covers a whole module.
 The place of a 'using' is the namespace where it is written. In a file that starts with
 '#global namespace Outer.Inner', the names lent are found from 'Outer.Inner', and
 declarations of the enclosing namespaces come after them.
+
+A declaration in the same scope and file takes precedence over a name that a `using`
+lends there. Functions with the same name still take part in overload resolution together.
 */
 #test
 {
@@ -25,6 +28,23 @@ declarations of the enclosing namespaces come after them.
 
     using RGB     // Import enum members into the current scope.
     Swag.require(G == 1)     // 'G' accessible directly without 'RGB.' prefix.
+}
+
+namespace DefaultUnits
+{
+    alias Distance = u64
+}
+
+namespace LocalUnits
+{
+    using DefaultUnits
+    alias Distance = u32
+
+    #test
+    {
+        Swag.require(Distance == u32)
+        Swag.require(DefaultUnits.Distance == u64)
+    }
 }
 
 /**

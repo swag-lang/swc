@@ -3,6 +3,7 @@
 //! Not supported: Ogg-encapsulated FLAC, and seek tables, which this reader does not need because it indexes every frame.
 //! Role: This file owns native FLAC file traversal and the streamed packet sound it builds.
 //
+#global #[Swag.StrictSafety]
 #global namespace Flac
 
 using Core, Core.Errors
@@ -209,25 +210,23 @@ private func findFrameSync(bytes: [..] const u8, start, end: u64)->u64
     const VectorBytes = #sizeof(Math.Simd.U8x16)
 
     #[Swag.Inline]
-    func syncMask(data: [*] const u8)->Math.Simd.U8x16
+    func syncMask(bytes: [..] const u8, offset: u64)->Math.Simd.U8x16
     {
-        let leading  = Math.Simd.load(data) == Math.Simd.splat(0xFF_u8)
-        let trailing = (Math.Simd.load(data + 1) & Math.Simd.splat(0xFC_u8)) == Math.Simd.splat(0xF8_u8)
+        let leading  = Slice.loadAt!{Math.Simd.U8x16}(bytes, offset) == Math.Simd.splat(0xFF_u8)
+        let trailing = (Slice.loadAt!{Math.Simd.U8x16}(bytes, offset + 1) & Math.Simd.splat(0xFC_u8)) == Math.Simd.splat(0xF8_u8)
         return leading & trailing
     }
 
     let limit = Math.min(end, bytes.count - 1)
-    let data  = bytes.buffer
     var scan  = start
 
     // Reject four vectors at once. The byte order matters only within a group with a match.
     while limit - scan >= 4 * VectorBytes
     {
-        let at       = data + scan
-        let combined = syncMask(at) |
-                       syncMask(at + VectorBytes) |
-                       syncMask(at + 2 * VectorBytes) |
-                       syncMask(at + 3 * VectorBytes)
+        let combined = syncMask(bytes, scan) |
+                       syncMask(bytes, scan + VectorBytes) |
+                       syncMask(bytes, scan + 2 * VectorBytes) |
+                       syncMask(bytes, scan + 3 * VectorBytes)
         if Math.Simd.bitmask(combined)
         {
             break
@@ -238,7 +237,7 @@ private func findFrameSync(bytes: [..] const u8, start, end: u64)->u64
 
     while limit - scan >= VectorBytes
     {
-        let matches = Math.Simd.bitmask(syncMask(data + scan))
+        let matches = Math.Simd.bitmask(syncMask(bytes, scan))
         if matches
         {
             return scan + Math.trailingZeros(matches)
@@ -247,7 +246,7 @@ private func findFrameSync(bytes: [..] const u8, start, end: u64)->u64
         scan += VectorBytes
     }
 
-    for index in scan until limit where data[index] == 0xFF and (data[index + 1] & 0xFC) == 0xF8
+    for index in scan until limit where bytes[index] == 0xFF and (bytes[index + 1] & 0xFC) == 0xF8
     {
         return index
     }
@@ -292,7 +291,7 @@ internal func readQuadSpeakerMask(bytes: [..] const u8)->u32 fail
 
         if size > Key.count and not Latin1.compare(entry[until Key.count], Key, ignoreCase: true)
         {
-            let value = Swag.makeString(entry.buffer + Key.count, size - Key.count)
+            let value = cast(string, entry[Key.count until size])
             let mask  = catch StrConv.toU32(value) orelse 0
             if mask <= 0x0003_FFFF and Swag.countOnes(mask) == 4
             {
@@ -384,7 +383,7 @@ private func readPrologue(source: *ByteSource)->Prologue fail
         {
             try source.seek(offset + 4)
             let application = try source.peek(12)
-            if Memory.compare(application.buffer, "SWAG".buffer, 4) == 0
+            if application[until 4] == cast([..] const u8, "SWAG")
             {
                 var boundary = 0_u64
                 for index in 4 until 12
@@ -448,6 +447,7 @@ internal func findFrameEnd(source: *ByteSource,
                            start,
                            limit: u64,
                            maxFrameBytes: u64 = Swag.U64.Max)->u64 fail
+    where ends source.window
 {
     let remaining     = limit - start
     let boundedFrame  = Math.min(maxFrameBytes, remaining)
@@ -533,15 +533,17 @@ internal func findFrameEnd(source: *ByteSource,
 // `mediaEnd` when it cuts the last one.
 private func readFrameIndex(source: *ByteSource, firstFrame, mediaEnd: u64, packets: *Array!{SoundPacket})->{total: u64, cut: bool} fail
 {
+    var found: Array!{SoundPacket}
     var start = firstFrame
     var total = 0_u64
-
+    var cut   = false
     while start < mediaEnd
     {
         let next = try findFrameEnd(source, start, mediaEnd)
         if not next
         {
-            return {total, true}
+            cut = true
+            break
         }
 
         let frame = try source.peek(next - start)
@@ -551,12 +553,13 @@ private func readFrameIndex(source: *ByteSource, firstFrame, mediaEnd: u64, pack
             fail InvalidFormatError{"FLAC audio frame is larger than a packet may be"}
         }
 
-        packets.add(SoundPacket{start, cast(u32, (next - start)), count})
+        found.add(SoundPacket{start, cast(u32, (next - start)), count})
         total += count
         start = next
     }
 
-    return {total, false}
+    deref packets = #move found
+    return {total, cut}
 }
 
 // Opens a native FLAC file as a streamed packet sound.

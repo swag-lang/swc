@@ -3,6 +3,7 @@
 //! Not supported: ID3v1 trailers, unsynchronised ID3 tags, Ogg FLAC pictures, MP4 comments, linked pictures, and writing tags.
 //! Role: This file reads descriptive tags, embedded pictures, and optional source fields.
 //
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -250,6 +251,16 @@ internal impl SoundTags
     // Reads the text frames of a complete ID3v2 tag, header included, and its picture frames
     // with `withPicture`.
     mtd decodeId3(tag: [..] const u8, withPicture = false)->bool
+        where ends .title
+        where ends .artist
+        where ends .albumArtist
+        where ends .album
+        where ends .year
+        where ends .track
+        where ends .disc
+        where ends .genre
+        where ends .picture
+        where ends .pictureExtension
     {
         if tag.count < Id3HeaderSize
         {
@@ -452,6 +463,8 @@ internal impl SoundTags
     // Reads one ID3 picture frame: its text encoding, the format (a MIME type, or three letters in
     // ID3v2.2), the picture type, a description, then the picture.
     mtd decodeId3Picture(frame: [..] const u8, threeLetterFormat: bool)->bool
+        where ends .picture
+        where ends .pictureExtension
     {
         if frame.count < 2 or frame[0] > 3
         {
@@ -539,6 +552,8 @@ internal impl SoundTags
     // Reads a FLAC picture block: big-endian picture type, MIME type, description, four
     // dimensions, then the picture.
     mtd decodeFlacPicture(block: [..] const u8)->bool
+        where ends .picture
+        where ends .pictureExtension
     {
         if block.count < 8
         {
@@ -584,6 +599,8 @@ internal impl SoundTags
     // Keeps `bytes` as the picture when none is kept yet, or when it is the front cover and the
     // kept one is not. A picture in a format not named here is left out.
     mtd offerPicture(kind: u8, bytes: [..] const u8)
+        where ends .picture
+        where ends .pictureExtension
     {
         let extension = pictureExtensionOf(bytes)
         if not extension.count
@@ -606,6 +623,16 @@ internal impl SoundTags
     mtd decodeVorbisComment(block: [..] const u8, kind: VorbisCommentKind = .Flac, flags = SoundTagReadFlags.None)->bool
         where ends .flacComments
         where ends .oggComments
+        where ends .title
+        where ends .artist
+        where ends .albumArtist
+        where ends .album
+        where ends .year
+        where ends .track
+        where ends .disc
+        where ends .genre
+        where ends .picture
+        where ends .pictureExtension
     {
         let withPicture      = kind != .Flac and flags.has(.Picture)
         let withOggComments  = kind != .Flac and flags.has(.OggComments)

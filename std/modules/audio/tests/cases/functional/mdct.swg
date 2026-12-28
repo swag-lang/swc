@@ -39,7 +39,7 @@ private func mdctAssertMatchesDefinition(n: u32)
     var fast: Array!{f32}
     fast.resize(n)
     var transform = Mdct.create(n)
-    transform.inverse(spectrum.storage(), fast.storage())
+    transform.inverse(spectrum.toSlice(), fast.toSlice())
 
     var worst = 0.0_f64
     var scale = 0.0_f64
@@ -82,7 +82,7 @@ private func mdctAssertMatchesDefinition(n: u32)
         }
 
         var transform = Mdct.create(n)
-        transform.forward(input.storage(), actual.storage())
+        transform.forward(input.toSlice(), actual.toSlice())
         var worst, scale: f64
         for bin in n / 2
         {

@@ -3,6 +3,7 @@
 //! Not supported: Choosing another track, chapters, other tags, protected sound, and writing. The video module reads every track of a file.
 //! Role: This file indexes the packets of one sound track for [[Audio.SoundFile.load]].
 //
+#global #[Swag.StrictSafety]
 #global namespace Mp4
 #global internal
 
@@ -24,7 +25,6 @@ func matchesFileHeader(bytes: [..] const u8)->bool
 // The sound tracks of a movie.
 private struct SoundMovie
 {
-    using base:  Movie
     tracks:      Array!{Track}
     gapless:     GaplessTag
     unsupported: u32     // Name of the first sound that this module does not decode.
@@ -32,7 +32,11 @@ private struct SoundMovie
 
 impl IMovieTracks for SoundMovie
 {
-    mtd impl parseMovie(source: *ByteSource, end: u64) fail
+    mtd impl parseMovie(movie: *Movie, source: *ByteSource, end: u64) fail
+        where ends movie.trackIds
+        where ends .tracks
+        where ends source.window
+        where ends movie.fragmentDefaults
     {
         while source.position() + BoxHeaderSize <= end
         {
@@ -40,10 +44,10 @@ impl IMovieTracks for SoundMovie
             if box.kind == TrackId
             {
                 var track: Track
-                track.hasSignedOffsets = .isQuickTime
+                track.hasSignedOffsets = movie.isQuickTime
                 try readTrackBoxes(source, TrackId, box.end, ref track)
                 try track.completeTables(source.size())
-                .trackIds.add(track.id)
+                movie.trackIds.add(track.id)
                 if track.handler == AudioHandlerId and track.hasDescription
                 {
                     if not track.isDecodedSound()
@@ -66,7 +70,7 @@ impl IMovieTracks for SoundMovie
             }
             else
             {
-                try .parseMovieBox(source, box)
+                try movie.parseMovieBox(source, box)
             }
 
             try source.seek(box.end)
@@ -84,6 +88,7 @@ impl IMovieTracks for SoundMovie
     }
 
     mtd impl startFragments(source: *ByteSource) fail
+        where ends .tracks
     {
         for ref track in .tracks
         {
@@ -102,6 +107,7 @@ impl IMovieTracks for SoundMovie
     }
 
     mtd impl trimToSource(sourceSize: u64) fail
+        where ends .tracks
     {
         for ref track in .tracks
         {
@@ -141,18 +147,19 @@ private impl SoundMovie
 func openFile(path: string)->SoundFile fail
 {
     var source = try ByteSource.openFile(path)
-    var movie: SoundMovie
-    try movie.parseBoxes(ref source, ref movie)
+    var movie:  Movie
+    var sounds: SoundMovie
+    try movie.parseBoxes(ref source, ref sounds)
 
     // Alone, a sound starts with its first sample wherever the edit list places it.
-    let track = try movie.selectTrack()
-    var result: #returntype
-    if not try track.tryOpenSound(ref source, movie.movieTimescale, 0, ref result, movie.gapless)
+    let track = try sounds.selectTrack()
+    var {isOpen, sound} = try track.openSound(ref source, movie.movieTimescale, 0, sounds.gapless)
+    if not isOpen
     {
         fail InvalidFormatError{"MP4 edit list leaves out every sample of the sound"}
     }
 
-    result.timelineStart = 0
-    result.incomplete    = result.incomplete or movie.lacksFragment
-    return result
+    sound.timelineStart = 0
+    sound.incomplete    = sound.incomplete or movie.lacksFragment
+    return sound
 }

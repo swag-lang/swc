@@ -2,16 +2,15 @@
 
 using Core
 
-alias PacketCodecResolver      = func(SoundFileEncoding)->PacketCodecDesc
-alias PacketCodecBinder        = func(*Codec, *const Swag.TypeInfoStruct)->IPacketCodec
-alias PacketOfflinePreparation = func(IPacketCodec, [..] const u8) fail
+alias PacketCodecResolver = func(SoundFileEncoding)->PacketCodecDesc
+alias PacketCodecBinder   = func(*Codec, *const Swag.TypeInfoStruct)->IPacketCodec
 
 struct PacketCodecDesc
 {
     type:              maybe *const Swag.TypeInfoStruct
     bind:              maybe PacketCodecBinder
     independentFrames: bool
-    prepareOffline:    maybe PacketOfflinePreparation
+    hasPageBatches:    bool     // The codec decodes the packets of one Ogg page at the same time, once Vorbis.enablePageBatches prepared it.
     canWriteFloat32:   bool     // The codec writes Float32 samples when its destination encoding says so.
 }
 
@@ -24,7 +23,7 @@ impl PacketCodecDesc
     }
 }
 
-func describePacketCodec!{T}(independentFrames = false, prepareOffline: maybe PacketOfflinePreparation = null, canWriteFloat32 = false)->PacketCodecDesc
+func describePacketCodec!{T}(independentFrames = false, hasPageBatches = false, canWriteFloat32 = false)->PacketCodecDesc
 {
     #assert(Reflection.hasInterface(#typeof(T), IPacketCodec))
     #assert(startsWithCodecHeader(#typeof(T)))
@@ -36,7 +35,8 @@ func describePacketCodec!{T}(independentFrames = false, prepareOffline: maybe Pa
             return Swag.makeInterface(codec, #typeof(T), IPacketCodec)
         }
     }
-    return {#typeof(T), bind, independentFrames, prepareOffline, canWriteFloat32}
+
+    return {#typeof(T), bind, independentFrames, hasPageBatches, canWriteFloat32}
 }
 
 // Selects a built-in decoder for indexed audio packets.

@@ -2,6 +2,7 @@
 //! Supported: Mono and stereo, 1024 samples per packet, indexed sample rates.
 //! Role: This file supplies encoded silence while an input device is unavailable.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aac
 #global export
 
@@ -53,12 +54,11 @@ impl SilenceEncoder
     }
 
     // Returns the borrowed two-byte AAC-LC AudioSpecificConfig for this source.
-    mtd const decoderConfig()->[..] const u8 => Swag.makeSlice(ref .config[0], .config.count)
+    mtd const decoderConfig()->[..] const u8 => .config
 
     // Returns one borrowed raw AAC-LC access unit representing 1024 sample frames.
     mtd const packet()->[..] const u8
-        => .channels == 1 ? Swag.makeSlice(ref MonoSilence[0], MonoSilence.count) :
-    Swag.makeSlice(ref StereoSilence[0], StereoSilence.count)
+        => .channels == 1 ? MonoSilence[to] : StereoSilence[to]
 
     // Returns the number of sample frames per packet.
     mtd const packetFrames()->u32 => 1_024

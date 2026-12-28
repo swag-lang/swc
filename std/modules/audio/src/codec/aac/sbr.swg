@@ -3,6 +3,7 @@
 //! Not supported: The low-power decoder and the payload checksum, which is skipped.
 //! Role: This file owns the payload syntax, the high-frequency generator, and the envelope adjuster of ISO/IEC 14496-3 clause 4.6.18.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aac
 #global internal
 
@@ -711,8 +712,8 @@ struct SbrElement
 // Codes of one kind of value, coded as differences in time or in frequency.
 private struct SbrCodes
 {
-    time:      *const HuffTree
-    frequency: *const HuffTree
+    time:      u64     // Index of its tree for differences in time.
+    frequency: u64
     largest:   s32     // Largest difference, whose negative is the first symbol.
 }
 
@@ -721,9 +722,8 @@ private var g_NoiseRe:    [512 + MaxBandCount + 8] f32
 private var g_NoiseIm:    [512 + MaxBandCount + 8] f32
 private var g_HalfPowers: [320] f64     // 2^((index - 64) / 2).
 
-func initializeSbrTables()
+#init
 {
-    initializeQmfTables()
     g_SbrTrees[0].build(SbrEnvelopeTime)
     g_SbrTrees[1].build(SbrEnvelopeFrequency)
     g_SbrTrees[2].build(SbrCoarseEnvelopeTime)
@@ -749,20 +749,20 @@ func initializeSbrTables()
 private func envelopeCodes(isCoarse, isBalance: bool)->SbrCodes
 {
     let tree = (isBalance ? 4_u64 : 0) + (isCoarse ? 2_u64 : 0)
-    return {ref g_SbrTrees[tree], ref g_SbrTrees[tree + 1], isBalance ? (isCoarse ? 12 : 24) : (isCoarse ? 31 : 60)}
+    return {tree, tree + 1, isBalance ? (isCoarse ? 12 : 24) : (isCoarse ? 31 : 60)}
 }
 
 // Differences of the noise floor in frequency use the codes of the coarse envelope.
 private func noiseCodes(isBalance: bool)->SbrCodes
 {
-    return isBalance ? {ref g_SbrTrees[9], ref g_SbrTrees[7], 12} : {ref g_SbrTrees[8], ref g_SbrTrees[3], 31}
+    return isBalance ? {9, 7, 12} : {8, 3, 31}
 }
 
 private impl SbrCodes
 {
     mtd const read(reader: *BitReader, isTimeCoded: bool)->s32 fail
     {
-        let symbol = (isTimeCoded ? .time : .frequency).decode(reader)
+        let symbol = g_SbrTrees[isTimeCoded ? .time : .frequency].decode(reader)
         if symbol < 0
         {
             fail InvalidFormatError{"AAC band replication code is invalid"}
@@ -809,7 +809,7 @@ private impl SbrFrame
         {
             let isDetailed = data.grid.isDetailed[index]
             let table      = isDetailed ? ref .bands.high : ref .bands.low
-            let values     = cast([*] s32, ref data.levels[index, 0])
+            let values     = data.levels[index][to]
             if not data.isTimeCoded[index]
             {
                 let bits  = 7_s32 - cast(s32, isCoarse) - cast(s32, isBalance)
@@ -823,7 +823,7 @@ private impl SbrFrame
             }
             else
             {
-                let previous    = index ? cast([*] const s32, ref data.levels[index - 1, 0]) : cast([*] const s32, ref state.levels[0])
+                let previous    = index ? data.levels[index - 1][to] : state.levels[to]
                 let wasDetailed = index ? data.grid.isDetailed[index - 1] : state.isDetailed
                 for band in table.count
                 {
@@ -859,7 +859,7 @@ private impl SbrFrame
         let step      = isBalance ? 2_s32 : 1
         for index in data.grid.noises
         {
-            let values = cast([*] s32, ref data.noiseLevels[index, 0])
+            let values = data.noiseLevels[index][to]
             if not data.isNoiseTime[index]
             {
                 var level = step * cast(s32, reader.get(5))
@@ -872,7 +872,7 @@ private impl SbrFrame
             }
             else
             {
-                let previous = index ? cast([*] const s32, ref data.noiseLevels[index - 1, 0]) : cast([*] const s32, ref state.noiseLevels[0])
+                let previous = index ? data.noiseLevels[index - 1][to] : state.noiseLevels[to]
                 for band in .bands.noise.count
                 {
                     values[band] = previous[band] + step * (try codes.read(reader, true))
@@ -1085,9 +1085,9 @@ impl SbrElement
     //
     // `inputs` and `outputs` hold one row per channel. A stereo output of a single channel comes
     // from its parametric stereo, or repeats that channel. `isDownsampled` keeps the rate of the coded channels.
-    mtd process(inputs: [..] const ([*] const f32), outputs: [..] const ([*] f32), scratch: *SbrScratch, isDownsampled: bool)
+    mtd process(inputs: [..] const ([..] const f32), outputs: [..] const ([..] f32), scratch: *SbrScratch, isDownsampled: bool)
     {
-        func synthesize(bank: *SynthesisBank, columns: *const QmfGrid, slots: u64, output: [*] f32, isDownsampled: bool)
+        func synthesize(bank: *SynthesisBank, columns: *const QmfGrid, slots: u64, output: [..] f32, isDownsampled: bool)
         {
             if isDownsampled
             {
@@ -1126,22 +1126,22 @@ impl SbrElement
     }
 
     // Fills `scratch.mixed` with the coded bands and the replicated ones above them.
-    private mtd buildColumns(channel: *SbrChannel, index: u64, input: [*] const f32, scratch: *SbrScratch)
+    private mtd buildColumns(channel: *SbrChannel, index: u64, input: [..] const f32, scratch: *SbrScratch)
     {
         let slots = 2 * .timeSlots
         let low   = ref scratch.low
-        Memory.copy(ref low.re[0, 0], ref channel.lowRe[0, 0], #sizeof(channel.lowRe))
-        Memory.copy(ref low.im[0, 0], ref channel.lowIm[0, 0], #sizeof(channel.lowIm))
+        Slice.copy(low.re[until QmfHistory], channel.lowRe)
+        Slice.copy(low.im[until QmfHistory], channel.lowIm)
         for slot in QmfHistory
         {
             // The coded bands of the access unit before end where its replicated ones started.
-            Memory.clear(ref low.re[slot, channel.first], (QmfStride - channel.first) * #sizeof(f32))
-            Memory.clear(ref low.im[slot, channel.first], (QmfStride - channel.first) * #sizeof(f32))
+            Slice.clear(low.re[slot][channel.first until])
+            Slice.clear(low.im[slot][channel.first until])
         }
 
         channel.analysis.process(input[until .timeSlots * SlotSamples], low, QmfHistory)
-        Memory.copy(ref channel.lowRe[0, 0], ref low.re[slots, 0], #sizeof(channel.lowRe))
-        Memory.copy(ref channel.lowIm[0, 0], ref low.im[slots, 0], #sizeof(channel.lowIm))
+        Slice.copy(channel.lowRe, low.re[slots until slots + QmfHistory])
+        Slice.copy(channel.lowIm, low.im[slots until slots + QmfHistory])
 
         let isActive      = .frame.isPresent
         let previousFirst = channel.first
@@ -1153,7 +1153,7 @@ impl SbrElement
         if isActive
         {
             let data = ref .frame.channels[index]
-            Memory.clear(ref scratch.high, #sizeof(QmfGrid))
+            scratch.high.clear()
             channel.first = .bands.first
             channel.count = .bands.count
             let end = data.grid.borders[data.grid.envelopes]
@@ -1165,34 +1165,34 @@ impl SbrElement
 
         // The envelopes of the access unit before can go on into this one.
         let mixed = ref scratch.mixed
-        Memory.clear(mixed, #sizeof(QmfGrid))
+        mixed.clear()
         for slot in slots
         {
             let isPrevious = slot < previousEnd
             let first      = isPrevious ? previousFirst : channel.first
             let count      = isPrevious ? previousCount : channel.count
-            let highRe     = isPrevious ? cast([*] const f32, ref channel.highRe[slot, 0]) : cast([*] const f32, ref scratch.high.re[slot, 0])
-            let highIm     = isPrevious ? cast([*] const f32, ref channel.highIm[slot, 0]) : cast([*] const f32, ref scratch.high.im[slot, 0])
-            Memory.copy(ref mixed.re[slot, 0], ref low.re[slot + AdjustDelay, 0], first * #sizeof(f32))
-            Memory.copy(ref mixed.im[slot, 0], ref low.im[slot + AdjustDelay, 0], first * #sizeof(f32))
+            let highRe     = isPrevious ? channel.highRe[slot][to] : scratch.high.re[slot][to]
+            let highIm     = isPrevious ? channel.highIm[slot][to] : scratch.high.im[slot][to]
+            Slice.copy(mixed.re[slot][until first], low.re[slot + AdjustDelay][until first])
+            Slice.copy(mixed.im[slot][until first], low.im[slot + AdjustDelay][until first])
             if count
             {
-                Memory.copy(ref mixed.re[slot, first], highRe + first, count * #sizeof(f32))
-                Memory.copy(ref mixed.im[slot, first], highIm + first, count * #sizeof(f32))
+                Slice.copy(mixed.re[slot][first until first + count], highRe[first until first + count])
+                Slice.copy(mixed.im[slot][first until first + count], highIm[first until first + count])
             }
         }
 
         // Parametric stereo filters the lowest bands ahead of the access unit.
         for slot in slots until slots + LeadColumns
         {
-            Memory.copy(ref mixed.re[slot, 0], ref low.re[slot + AdjustDelay, 0], PsSplitBands * #sizeof(f32))
-            Memory.copy(ref mixed.im[slot, 0], ref low.im[slot + AdjustDelay, 0], PsSplitBands * #sizeof(f32))
+            Slice.copy(mixed.re[slot][until PsSplitBands], low.re[slot + AdjustDelay][until PsSplitBands])
+            Slice.copy(mixed.im[slot][until PsSplitBands], low.im[slot + AdjustDelay][until PsSplitBands])
         }
 
         if isActive
         {
-            Memory.copy(ref channel.highRe[0, 0], ref scratch.high.re[slots, 0], #sizeof(channel.highRe))
-            Memory.copy(ref channel.highIm[0, 0], ref scratch.high.im[slots, 0], #sizeof(channel.highIm))
+            Slice.copy(channel.highRe, scratch.high.re[slots until slots + LeadColumns])
+            Slice.copy(channel.highIm, scratch.high.im[slots until slots + LeadColumns])
         }
     }
 }
@@ -1231,12 +1231,12 @@ private func generate(low: *const QmfGrid, high: *QmfGrid, bands: *const SbrBand
         var phi01re, phi01im, phi02re, phi02im, phi12re, phi12im, phi11, phi22: Simd.F32x4
         for slot in slots + cast(s32, QmfHistory) - 2
         {
-            let re0 = Simd.load(ref low.re[slot + 2, at])
-            let im0 = Simd.load(ref low.im[slot + 2, at])
-            let re1 = Simd.load(ref low.re[slot + 1, at])
-            let im1 = Simd.load(ref low.im[slot + 1, at])
-            let re2 = Simd.load(ref low.re[slot, at])
-            let im2 = Simd.load(ref low.im[slot, at])
+            let re0 = Slice.loadAt!{Simd.F32x4}(low.re[slot + 2], at)
+            let im0 = Slice.loadAt!{Simd.F32x4}(low.im[slot + 2], at)
+            let re1 = Slice.loadAt!{Simd.F32x4}(low.re[slot + 1], at)
+            let im1 = Slice.loadAt!{Simd.F32x4}(low.im[slot + 1], at)
+            let re2 = Slice.loadAt!{Simd.F32x4}(low.re[slot], at)
+            let im2 = Slice.loadAt!{Simd.F32x4}(low.im[slot], at)
             phi01re += re0 * re1 + im0 * im1
             phi01im += im0 * re1 - re0 * im1
             phi02re += re0 * re2 + im0 * im2
@@ -1312,18 +1312,16 @@ private func generate(low: *const QmfGrid, high: *QmfGrid, bands: *const SbrBand
             {
                 let at   = 4 * group
                 let from = source + at
-                let re1  = Simd.load(ref low.re[column - 1, from])
-                let im1  = Simd.load(ref low.im[column - 1, from])
-                let re2  = Simd.load(ref low.re[column - 2, from])
-                let im2  = Simd.load(ref low.im[column - 2, from])
-                let b0re = Simd.load(ref a0re[at])
-                let b0im = Simd.load(ref a0im[at])
-                let b1re = Simd.load(ref a1re[at])
-                let b1im = Simd.load(ref a1im[at])
-                Simd.store(ref high.re[slot, target + at],
-                           Simd.load(ref low.re[column, from]) + b0re * re1 - b0im * im1 + b1re * re2 - b1im * im2)
-                Simd.store(ref high.im[slot, target + at],
-                           Simd.load(ref low.im[column, from]) + b0re * im1 + b0im * re1 + b1re * im2 + b1im * re2)
+                let re1  = Slice.loadAt!{Simd.F32x4}(low.re[column - 1], from)
+                let im1  = Slice.loadAt!{Simd.F32x4}(low.im[column - 1], from)
+                let re2  = Slice.loadAt!{Simd.F32x4}(low.re[column - 2], from)
+                let im2  = Slice.loadAt!{Simd.F32x4}(low.im[column - 2], from)
+                let b0re = Slice.loadAt!{Simd.F32x4}(a0re, at)
+                let b0im = Slice.loadAt!{Simd.F32x4}(a0im, at)
+                let b1re = Slice.loadAt!{Simd.F32x4}(a1re, at)
+                let b1im = Slice.loadAt!{Simd.F32x4}(a1im, at)
+                Slice.storeAt(high.re[slot], target + at, Slice.loadAt!{Simd.F32x4}(low.re[column], from) + b0re * re1 - b0im * im1 + b1re * re2 - b1im * im2)
+                Slice.storeAt(high.im[slot], target + at, Slice.loadAt!{Simd.F32x4}(low.im[column], from) + b0re * im1 + b0im * re1 + b1re * im2 + b1im * re2)
             }
         }
     }
@@ -1331,8 +1329,8 @@ private func generate(low: *const QmfGrid, high: *QmfGrid, bands: *const SbrBand
     // Vectors reach past the last range, where a dropped one leaves silence.
     for slot in begin until end
     {
-        Simd.store(ref high.re[slot, bands.patches.last()], Simd.splat(0.0_f32))
-        Simd.store(ref high.im[slot, bands.patches.last()], Simd.splat(0.0_f32))
+        Slice.storeAt(high.re[slot], bands.patches.last(), Simd.splat(0.0_f32))
+        Slice.storeAt(high.im[slot], bands.patches.last(), Simd.splat(0.0_f32))
     }
 }
 
@@ -1382,11 +1380,11 @@ private impl SbrElement
         #[Swag.Inline]
         func smooth(rows: *const ([SmoothSlots + QmfColumns, RowWidth] f32), row, at: s32)->Simd.F32x4
         {
-            return Simd.load(ref (deref rows)[row, at]) * 0.33333333_f32 +
-                   Simd.load(ref (deref rows)[row - 1, at]) * 0.30150283_f32 +
-                   Simd.load(ref (deref rows)[row - 2, at]) * 0.21816950_f32 +
-                   Simd.load(ref (deref rows)[row - 3, at]) * 0.11516383_f32 +
-                   Simd.load(ref (deref rows)[row - 4, at]) * 0.03183050_f32
+            return Slice.loadAt!{Simd.F32x4}((deref rows)[row], at) * 0.33333333_f32 +
+                   Slice.loadAt!{Simd.F32x4}((deref rows)[row - 1], at) * 0.30150283_f32 +
+                   Slice.loadAt!{Simd.F32x4}((deref rows)[row - 2], at) * 0.21816950_f32 +
+                   Slice.loadAt!{Simd.F32x4}((deref rows)[row - 3], at) * 0.11516383_f32 +
+                   Slice.loadAt!{Simd.F32x4}((deref rows)[row - 4], at) * 0.03183050_f32
         }
 
         let data     = ref .frame.channels[index]
@@ -1433,17 +1431,17 @@ private impl SbrElement
                 gains[history]      = current.gain
                 noiseGains[history] = current.noise
                 let column  = slot
-                let noiseRe = cast([*] const f32, ref g_NoiseRe[channel.noiseIndex + 1])
-                let noiseIm = cast([*] const f32, ref g_NoiseIm[channel.noiseIndex + 1])
+                let noiseRe = g_NoiseRe[channel.noiseIndex + 1 to]
+                let noiseIm = g_NoiseIm[channel.noiseIndex + 1 to]
                 for group in (count + 3) / 4
                 {
                     let at     = 4 * group
-                    let gain   = smooths and not isAttack ? smooth(ref gains, history, at) : Simd.load(ref current.gain[at])
-                    let amount = (smooths and not isAttack ? smooth(ref noiseGains, history, at) : Simd.load(ref current.noise[at])) * Simd.load(ref current.mask[at])
-                    let re     = ref high.re[column, first + at]
-                    let im     = ref high.im[column, first + at]
-                    Simd.store(re, Simd.load(re) * gain + amount * Simd.load(noiseRe + at))
-                    Simd.store(im, Simd.load(im) * gain + amount * Simd.load(noiseIm + at))
+                    let gain   = smooths and not isAttack ? smooth(ref gains, history, at) : Slice.loadAt!{Simd.F32x4}(current.gain, at)
+                    let amount = (smooths and not isAttack ? smooth(ref noiseGains, history, at) : Slice.loadAt!{Simd.F32x4}(current.noise, at)) * Slice.loadAt!{Simd.F32x4}(current.mask, at)
+                    let re     = high.re[column][first + at to]
+                    let im     = high.im[column][first + at to]
+                    Slice.storeAt(re, 0, Slice.loadAt!{Simd.F32x4}(re, 0) * gain + amount * Slice.loadAt!{Simd.F32x4}(noiseRe, at))
+                    Slice.storeAt(im, 0, Slice.loadAt!{Simd.F32x4}(im, 0) * gain + amount * Slice.loadAt!{Simd.F32x4}(noiseIm, at))
                 }
 
                 // The tones turn by a quarter each column, the other way in every second band.
@@ -1470,8 +1468,8 @@ private impl SbrElement
         // Vectors reach a few bands past the replicated range, which stay silent.
         for slot in begin until end
         {
-            Simd.store(ref high.re[slot, first + count], Simd.splat(0.0_f32))
-            Simd.store(ref high.im[slot, first + count], Simd.splat(0.0_f32))
+            Slice.storeAt(high.re[slot], first + count, Simd.splat(0.0_f32))
+            Slice.storeAt(high.im[slot], first + count, Simd.splat(0.0_f32))
         }
 
         for slot in SmoothSlots
@@ -1493,7 +1491,7 @@ private impl SbrElement
             channel.noiseLevels[band] = data.noiseLevels[grid.noises - 1, band]
         }
 
-        Memory.clear(ref channel.hasSine, #sizeof(channel.hasSine))
+        Slice.clear(channel.hasSine)
         for band in count
         {
             channel.hasSine[first + band] = hasSine[band]
@@ -1565,8 +1563,8 @@ private impl SbrElement
             var total = Simd.splat(0.0_f32)
             for slot in slotBegin until slotEnd
             {
-                let re = Simd.load(ref high.re[slot, first + 4 * group])
-                let im = Simd.load(ref high.im[slot, first + 4 * group])
+                let re = Slice.loadAt!{Simd.F32x4}(high.re[slot], first + 4 * group)
+                let im = Slice.loadAt!{Simd.F32x4}(high.im[slot], first + 4 * group)
                 total += re * re + im * im
             }
 

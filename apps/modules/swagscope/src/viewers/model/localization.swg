@@ -44,6 +44,7 @@ struct Texts
     cmd_ResetCamera:               string = "Recenter Camera"
     cmd_SelectCamera:              string = "Select Camera"
     cmd_ReadCameras:               string = "List Cameras"
+    cmd_UnrealReport:              string = "Unreal Import Report"
     ui_Camera:                     string = "Camera"
     ui_FreeCamera:                 string = "Free Camera"
     ui_CameraNumber:               string = "Camera %"     // Camera without a name.

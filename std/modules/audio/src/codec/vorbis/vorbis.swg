@@ -3,6 +3,7 @@
 //! Not supported: The comment header, which is skipped, and chained streams beyond their first link.
 //! Role: This file owns Vorbis packet syntax, spectral reconstruction, lapping, and PCM output.
 //
+#global #[Swag.StrictSafety]
 #global namespace Vorbis
 
 using Core, Core.Errors, Core.Math
@@ -11,7 +12,7 @@ internal const MaxChannels    = 8_u32
 private const MinBlockSize    = 64_u32
 private const MaxBlockSize    = 8192_u32
 private const MaxCodewordBits = 32_u32
-private const MaxPageWorkers  = 3_u64
+internal const MaxPageWorkers = 3_u64
 
 // Vorbis transmits a codeword's first bit in the low bit of the packet window.
 private const PrefixBits  = 8_u32
@@ -60,7 +61,8 @@ private func unpackFloat(raw: u32)->f32
 // matters rather than failing on the spot.
 internal struct BitReader
 {
-    data:    maybe [*] const u8
+    #[Swag.View]
+    data:    [..] const u8
     size:    u64
     bitPos:  u64
     overran: bool
@@ -68,7 +70,7 @@ internal struct BitReader
 
 private impl BitReader
 {
-    func create(payload: [..] const u8)->BitReader => BitReader{payload.buffer, payload.count, 0, false}
+    func create(payload: [..] const u8)->BitReader => BitReader{payload, payload.count, 0, false}
 
     mtd const remainingBits()->u64 => .size * 8 - .bitPos
 
@@ -94,7 +96,7 @@ private impl BitReader
             let bitOffset = cast(u32, (.bitPos & 7))
             let available = 8 - bitOffset
             let take      = Math.min(available, count - got)
-            let value     = (cast(u32, .data![.bitPos >> 3]) >> bitOffset) & ((1_u32 << take) - 1)
+            let value     = (cast(u32, .data[.bitPos >> 3]) >> bitOffset) & ((1_u32 << take) - 1)
             result  |= value << got
             got     += take
             .bitPos += take
@@ -298,7 +300,7 @@ private impl Codebook
         func pack(child: s32, depth: u32)->s32
             => child < 0 ? -(((-child - 1) << LeafBits) | cast(s32, depth)) : child
 
-        let children = .children.storage()
+        let children = .children.toSlice()
         .prefixes[0] = pack(children[0], 1)
         .prefixes[1] = pack(children[1], 1)
 
@@ -331,10 +333,8 @@ private impl Codebook
         let offset   = position >> 3
         if reader.size - offset >= 2
         {
-            let data = unwrap reader.data
-            var window: u16
-            Memory.copy(ref window, data + offset, #sizeof(u16))
-            let prefix = (cast(u32, Math.littleEndianToNative(window)) >> cast(u32, position & 7)) & PrefixMask
+            let window = Math.readLittleEndian!{u16}(reader.data, offset)
+            let prefix = (cast(u32, window) >> cast(u32, position & 7)) & PrefixMask
             let child  = .prefixes[prefix]
             if child < 0
             {
@@ -360,16 +360,14 @@ private impl Codebook
             return -1
         }
 
-        let children = .children.storage()
+        let children = .children.toSlice()
         var node     = startNode
         let position = reader.bitPos
         let byteAt   = position >> 3
         if depth >= PrefixBits and not reader.overran and reader.size - byteAt >= 4
         {
             // Past the prefix, all remaining tree bits fit in one unaligned word.
-            var packed: u32
-            Memory.copy(ref packed, unwrap reader.data + byteAt, #sizeof(u32))
-            var bits = Math.littleEndianToNative(packed) >> cast(u32, position & 7)
+            var bits = Math.readLittleEndian!{u32}(reader.data, byteAt) >> cast(u32, position & 7)
             for step in depth until MaxCodewordBits
             {
                 let child = children[cast(u64, node) * 2 + (bits & 1)]
@@ -420,11 +418,9 @@ private impl Codebook
         let offset   = position >> 3
         if reader.size - offset >= 2
         {
-            let data = unwrap reader.data
-            var window: u16
-            Memory.copy(ref window, data + offset, #sizeof(u16))
-            let bits  = cast(u32, Math.littleEndianToNative(window)) >> cast(u32, position & 7)
-            let child = .prefixes[bits & PrefixMask]
+            let window = Math.readLittleEndian!{u16}(reader.data, offset)
+            let bits   = cast(u32, window) >> cast(u32, position & 7)
+            let child  = .prefixes[bits & PrefixMask]
             if child < 0
             {
                 let leaf = -child
@@ -617,7 +613,6 @@ private struct Floor
     amplitudeOffset: u32
     books:           Array!{u32}
     barkBands:       [2] Array!{BarkBand}     // Contiguous Bark bands for each block size.
-    barkHalf:        [2] u32     // The half-block lengths represented by these bands.
 
     // Type 1: a piecewise linear curve through posts on a fixed grid.
     partitions:      u32
@@ -654,7 +649,6 @@ private impl Floor
 
     mtd parseType0(reader: *BitReader, codebooks: u32) fail
     {
-        .barkHalf        = [0_u32, 0_u32]
         .order           = reader.read(8)
         .rate            = reader.read(16)
         .barkMapSize     = reader.read(16)
@@ -812,8 +806,6 @@ private impl Floor
                 previous = bin
             }
         }
-
-        .barkHalf[which] = half
     }
 }
 
@@ -834,6 +826,15 @@ private struct Residue
 
 private impl Residue
 {
+    // Returns the largest number of partition classes that a block of this size needs, with `wordSize` in each codeword.
+    mtd const classCount(half: u32, channels: u32, wordSize: u64)->u64
+    {
+        let size       = cast(u64, half) * (.kind == 2 ? channels : 1)
+        let partitions = (Math.min(cast(u64, .end), size) - Math.min(cast(u64, .begin), size)) / .partitionSize
+        let words      = (partitions + wordSize - 1) / wordSize
+        return words * wordSize * (.kind == 2 ? 1 : channels)
+    }
+
     mtd parse(reader: *BitReader, codebooks: [..] const Codebook) fail
     {
         .kind = reader.read(16)
@@ -1009,27 +1010,16 @@ private struct Mode
     mapping:   u32
 }
 
-private alias PcmPointer = maybe [*] u16
-private alias PageWorker = maybe *Codec
-
-// Offsets of one complete packet within its Ogg page body.
-private struct PagePacketSpan
-{
-    begin, end: u32
-}
-
 // Decodes Vorbis packets, one run of Ogg pages or one raw packet per call.
 //
 // The codec keeps the lapping state of the previous block and, when it decodes page runs, the
 // granule position the last run ended on, which is what lets it trim the first and last runs
 // exactly as the container promised.
 #[Swag.NoCopy, Swag.ReflectPublic]
-private struct Codec
+// Decodes the packets of a stream one after the other. It has no part of the registry, so that a task can have one of its own.
+internal struct PacketDecoder
 {
-    // Every registered codec starts with the registry's own header: a voice destroys one through
-    // this, reading back the concrete type and the allocator the instance was made with.
-    using base: Audio.Codec
-
+    isPrecise:  bool     // The output has 32-bit floating-point samples, and 16-bit integers otherwise.
     channels:   u32
     sampleRate: u32
     blockSizes: [2] u32
@@ -1048,60 +1038,44 @@ private struct Codec
     saved:        [MaxChannels] Array!{f32}     // Right half of the previous windowed block.
     previousSize: u32                           // Zero before the first block has been decoded.
 
-    floorPosts:      [MaxChannels] Array!{s32}       // Floor 1 post values of every channel.
-    floorUsed:       [MaxChannels] Array!{bool}      // Whether each post takes part in the rendering.
-    floorCurve:      [MaxChannels] Array!{f32}       // Floor 0 coefficients, with the amplitude last.
-    floorCosines:    Array!{f64}                     // Scratch space for one Floor 0 channel.
-    floorPresent:    [MaxChannels] bool              // The channel's floor was coded in the current block.
-    nonzero:         [MaxChannels] bool              // The channel carries residue, coded or through coupling.
-    classes:         Array!{u32}                     // Residue partition classes of the current pass.
-    entries:         Array!{s32}                     // Codeword entries of one vector-sliced partition.
-    output:          Array!{u8}                      // Interleaved samples of the run being decoded.
-    packet:          Array!{u8}                      // Packet being assembled across pages.
-    pageWorkers:     [MaxPageWorkers] PageWorker     // Independent overlap state for later packet batches.
-    pageWorkerCount: u64
+    floorPosts:   [MaxChannels] Array!{s32}      // Floor 1 post values of every channel.
+    floorUsed:    [MaxChannels] Array!{bool}     // Whether each post takes part in the rendering.
+    floorCurve:   [MaxChannels] Array!{f32}      // Floor 0 coefficients, with the amplitude last.
+    floorCosines: Array!{f64}                    // Scratch space for one Floor 0 channel.
+    floorPresent: [MaxChannels] bool             // The channel's floor was coded in the current block.
+    nonzero:      [MaxChannels] bool             // The channel carries residue, coded or through coupling.
+    classes:      Array!{u32}                    // Residue partition classes of the current pass.
+    entries:      Array!{s32}                    // Codeword entries of one vector-sliced partition.
+    output:       Array!{u8}                     // Interleaved samples of the run being decoded.
 
-    serial:                   u32
+    serial: u32
     firstAudioSequence:       u32
     headerPacketsOnAudioPage: u32
-    granule:                  u64
-    granuleKnown:             bool
 }
 
-impl Codec
+internal struct Codec
 {
-    mtd opDrop()
-    {
-        .clearPageWorkers()
-    }
+    // Every registered codec starts with the registry's own header: a voice destroys one through
+    // this, reading back the concrete type and the allocator the instance was made with.
+    using base:    Audio.Codec
+    using decoder: PacketDecoder
+
+    packet:       Array!{u8}             // Packet being assembled across pages.
+    pageWorkers:  Array!{PageWorker}     // Independent overlap state for later packet batches.
+    granule:      u64
+    granuleKnown: bool
 }
 
-private impl Codec
+private impl PacketDecoder
 {
-    mtd clearPageWorkers()
-    {
-        for index in .pageWorkerCount
-        {
-            if let worker = .pageWorkers[index]
-            {
-                Memory.delete(worker)
-                .pageWorkers[index] = null
-            }
-        }
-
-        .pageWorkerCount = 0
-    }
-
     mtd resetState()
     {
         for channel in MaxChannels
         {
-            Memory.set(.saved[channel].storage(), 0, .saved[channel].count * #sizeof(f32))
+            Slice.clear(.saved[channel].toSlice())
         }
 
         .previousSize = 0
-        .granuleKnown = false
-        .packet.clear()
     }
 
     // Reads the identification header and sizes the buffers it implies.
@@ -1257,6 +1231,55 @@ private impl Codec
         {
             fail InvalidFormatError{"Vorbis setup header has no framing bit"}
         }
+
+        if prepareSamples
+        {
+            .prepareScratch()
+        }
+    }
+
+    // Sizes the buffers of the floors and residues for a long block, once the setup header is read.
+    mtd prepareScratch()
+    {
+        let longHalf = .blockSizes[1] / 2
+        var curve, posts: u64
+        for floor in .floors.count
+        {
+            if .floors[floor].kind == 0
+            {
+                curve = Math.max(curve, cast(u64, .floors[floor].order) + 1)
+                for which in 2
+                {
+                    .floors[floor].buildBarkBands(which, .blockSizes[which] / 2)
+                }
+            }
+            else
+            {
+                posts = Math.max(posts, .floors[floor].posts.count)
+            }
+        }
+
+        .floorCosines.resize(curve)
+        for channel in .channels
+        {
+            .floorCurve[channel].resize(curve)
+            .floorPosts[channel].resize(posts)
+            .floorUsed[channel].resize(posts)
+        }
+
+        var classes, entries: u64
+        for residue in .residues.count
+        {
+            let wordSize = .codebooks[.residues[residue].classbook].dimensions
+            classes = Math.max(classes, .residues[residue].classCount(longHalf, .channels, wordSize))
+            if .residues[residue].kind == 0
+            {
+                entries = Math.max(entries, cast(u64, Math.min(.residues[residue].partitionSize, longHalf)))
+            }
+        }
+
+        .classes.resize(classes)
+        .entries.resize(entries)
     }
 
     // Reads the three header packets out of the pages the container recorded, or out of the
@@ -1264,7 +1287,6 @@ private impl Codec
     mtd readConfig(config: [..] const u8, prepareSamples = true) fail
     {
         var headers: [3] Array!{u8}
-        var identification, setup: [..] const u8
         if config.count >= 4 and
            config[0] == 'O' and
            config[1] == 'g' and
@@ -1347,8 +1369,8 @@ private impl Codec
                 fail InvalidFormatError{"Vorbis stream ends inside its header packets"}
             }
 
-            identification = headers[0].toSlice()
-            setup = headers[2].toSlice()
+            try .readIdentification(headers[0].toSlice(), prepareSamples)
+            try .readSetup(headers[2].toSlice(), prepareSamples)
         }
         else if config.count >= 3 and config[0] == 2
         {
@@ -1393,16 +1415,13 @@ private impl Codec
 
             let firstEnd  = offset + sizes[0]
             let secondEnd = firstEnd + sizes[1]
-            identification = config[offset until firstEnd]
-            setup = config[secondEnd until config.count]
+            try .readIdentification(config[offset until firstEnd], prepareSamples)
+            try .readSetup(config[secondEnd until config.count], prepareSamples)
         }
         else
         {
             fail InvalidFormatError{"Vorbis configuration is neither Ogg pages nor laced headers"}
         }
-
-        try .readIdentification(identification, prepareSamples)
-        try .readSetup(setup, prepareSamples)
     }
 
     // Reads the floor of one channel and returns whether the channel carries audio in this block.
@@ -1436,8 +1455,7 @@ private impl Codec
             fail InvalidFormatError{"Vorbis floor 0 names a codebook that carries no vectors"}
         }
 
-        let curve = ref .floorCurve[channel]
-        curve.resize(cast(u64, floor.order) + 1)
+        let curve = .floorCurve[channel].toSlice()
         var index = 0_u32
         while index < floor.order
         {
@@ -1449,8 +1467,8 @@ private impl Codec
 
             for dimension in book.dimensions where index < floor.order
             {
-                (deref curve)[index] = book.values[cast(u64, entry) * book.dimensions + dimension]
-                index += 1
+                curve[index] = book.values[cast(u64, entry) * book.dimensions + dimension]
+                index        += 1
             }
         }
 
@@ -1461,15 +1479,15 @@ private impl Codec
         {
             for book.dimensions where index < floor.order
             {
-                (deref curve)[index] += last
-                index += 1
+                curve[index] += last
+                index        += 1
             }
 
-            last = (deref curve)[index - 1]
+            last = curve[index - 1]
         }
 
         let maximum = cast(f64, ((1_u32 << floor.amplitudeBits) - 1))
-        (deref curve)[floor.order] = cast(f32, (cast(f64, amplitude) / maximum * cast(f64, floor.amplitudeOffset)))
+        curve[floor.order] = cast(f32, (cast(f64, amplitude) / maximum * cast(f64, floor.amplitudeOffset)))
         return true
     }
 
@@ -1484,12 +1502,10 @@ private impl Codec
         let range = Ranges[floor.multiplier - 1]
         let bits  = Math.bitWidth(range - 1)
         let count = floor.posts.count
-        let posts = ref .floorPosts[channel]
-        let used  = ref .floorUsed[channel]
-        posts.resize(count)
-        used.resize(count)
-        (deref posts)[0] = cast(s32, reader.read(bits))
-        (deref posts)[1] = cast(s32, reader.read(bits))
+        let posts = .floorPosts[channel].toSlice()
+        let used  = .floorUsed[channel].toSlice()
+        posts[0] = cast(s32, reader.read(bits))
+        posts[1] = cast(s32, reader.read(bits))
 
         var offset = 2_u64
         for partition in floor.partitions
@@ -1522,11 +1538,11 @@ private impl Codec
                         return false
                     }
 
-                    (deref posts)[offset + dimension] = decoded
+                    posts[offset + dimension] = decoded
                 }
                 else
                 {
-                    (deref posts)[offset + dimension] = 0
+                    posts[offset + dimension] = 0
                 }
             }
 
@@ -1535,21 +1551,21 @@ private impl Codec
 
         // Every later post is coded against the line through its neighbors, and a zero means it
         // sits on that line and does not bend the curve.
-        (deref used)[0] = true
-        (deref used)[1] = true
+        used[0] = true
+        used[1] = true
         for index in 2_u64 until count
         {
             let low       = floor.lowNeighbor[index]
             let high      = floor.highNeighbor[index]
             let predicted = renderPoint(cast(s32, floor.posts[low]),
                                         cast(s32, floor.posts[high]),
-                                        (deref posts)[low],
-                                        (deref posts)[high],
+                                        posts[low],
+                                        posts[high],
                                         cast(s32, floor.posts[index]))
             let highRoom = cast(s32, range) - predicted
             let lowRoom  = predicted
             let room     = Math.min(highRoom, lowRoom) * 2
-            var value    = (deref posts)[index]
+            var value    = posts[index]
             if value
             {
                 if value >= room
@@ -1565,15 +1581,15 @@ private impl Codec
                     value >>= 1
                 }
 
-                (deref posts)[index] = (predicted + value) & 0x7FFF
-                (deref used)[index]  = true
-                (deref used)[low]    = true
-                (deref used)[high]   = true
+                posts[index] = (predicted + value) & 0x7FFF
+                used[index]  = true
+                used[low]    = true
+                used[high]   = true
             }
             else
             {
-                (deref posts)[index] = predicted
-                (deref used)[index]  = false
+                posts[index] = predicted
+                used[index]  = false
             }
         }
 
@@ -1581,22 +1597,16 @@ private impl Codec
     }
 
     // Multiplies the spectrum of a channel by the curve its floor 0 describes.
-    mtd applyFloor0(floor: *Floor, which: u32, channel: u32, half: u32)
+    mtd applyFloor0(floor: *Floor, which: u32, channel: u32)
     {
-        if floor.barkHalf[which] != half
-        {
-            floor.buildBarkBands(which, half)
-        }
-
         let bands     = floor.barkBands[which].toSlice()
-        let curve     = .floorCurve[channel].storage()
-        let spectrum  = .spectrum[channel].storage()
+        let curve     = .floorCurve[channel].toSlice()
+        let spectrum  = .spectrum[channel].toSlice()
         let order     = floor.order
         let amplitude = cast(f64, curve[order])
         let offset    = cast(f64, floor.amplitudeOffset)
 
-        .floorCosines.resize(order)
-        let cosines = .floorCosines.storage()
+        let cosines = .floorCosines.toSlice()
         for index in order
         {
             cosines[index] = Math.cos(cast(f64, curve[index]))
@@ -1655,9 +1665,9 @@ private impl Codec
             return
         }
 
-        let posts    = .floorPosts[channel].storage()
-        let used     = .floorUsed[channel].storage()
-        let spectrum = .spectrum[channel].storage()
+        let posts    = .floorPosts[channel].toSlice()
+        let used     = .floorUsed[channel].toSlice()
+        let spectrum = .spectrum[channel].toSlice()
         var lowX     = 0_u32
         var highX    = 0_u32
         var lowY     = Math.clamp(posts[0] * cast(s32, floor.multiplier), 0, 255)
@@ -1755,14 +1765,12 @@ private impl Codec
         }
 
         let partitions      = (limitEnd - limitBegin) / residue.partitionSize
-        let classbook       = ref .codebooks[residue.classbook]
-        let wordSize        = cast(u64, classbook.dimensions)
+        let wordSize        = cast(u64, .codebooks[residue.classbook].dimensions)
         let words           = (partitions + wordSize - 1) / wordSize
         let partitionValues = residue.partitionValues
-
-        .classes.resize(vectors * words * wordSize)
-        let classes     = .classes.storage()
-        let classDigits = residue.classDigits.storage()
+        let classbook       = ref .codebooks[residue.classbook]
+        let classes         = .classes.toSlice()
+        let classDigits     = residue.classDigits.toSlice()
         for pass in residue.stages
         {
             var partition = 0_u64
@@ -1779,10 +1787,10 @@ private impl Codec
                             return
                         }
 
-                        let target = classes + (vector * words + word) * wordSize
+                        let target = classes[(vector * words + word) * wordSize to]
                         if residue.classDigits.count
                         {
-                            let digits = classDigits + cast(u64, decoded) * wordSize
+                            let digits = classDigits[cast(u64, decoded) * wordSize to]
                             for digit in wordSize
                             {
                                 target[digit] = digits[digit]
@@ -1815,11 +1823,11 @@ private impl Codec
                             var complete: bool
                             #static if Kind == 0
                             {
-                                complete = .decodeInterleaved(codebook, reader, .spectrum[active[vector]].storage() + offset, residue.partitionSize)
+                                complete = .decodeInterleaved(codebook, reader, .spectrum[active[vector]].toSlice()[offset to], residue.partitionSize)
                             }
                             else if Kind == 1
                             {
-                                let target = .spectrum[active[vector]].storage() + offset
+                                let target = .spectrum[active[vector]].toSlice()[offset to]
                                 #static if Surround
                                 {
                                     complete = .decodePackedSequential(codebook, reader, target, residue.partitionSize)
@@ -1857,10 +1865,10 @@ private impl Codec
     }
 
     // Residue type 0: every vector spreads its values one dimension apart across the partition.
-    mtd decodeInterleaved(book: *Codebook, reader: *BitReader, target: [*] f32, count: u32)->bool
+    mtd decodeInterleaved(book: *Codebook, reader: *BitReader, target: [..] f32, count: u32)->bool
     {
-        let step = count / book.dimensions
-        .entries.resize(step)
+        let step    = count / book.dimensions
+        let entries = .entries.toSlice()
         for index in step
         {
             let entry = book.decode(reader)
@@ -1869,7 +1877,7 @@ private impl Codec
                 return false
             }
 
-            .entries[index] = entry
+            entries[index] = entry
         }
 
         for dimension in book.dimensions
@@ -1879,7 +1887,7 @@ private impl Codec
                 let position = dimension * step + index
                 if position < count
                 {
-                    target[position] += book.values[cast(u64, .entries[index]) * book.dimensions + dimension]
+                    target[position] += book.values[cast(u64, entries[index]) * book.dimensions + dimension]
                 }
             }
         }
@@ -1888,7 +1896,7 @@ private impl Codec
     }
 
     // The common type 1 surround lookup books store whole pairs or groups of four.
-    mtd decodePackedSequential(book: *Codebook, reader: *BitReader, target: [*] f32, count: u32)->bool
+    mtd decodePackedSequential(book: *Codebook, reader: *BitReader, target: [..] f32, count: u32)->bool
     {
         if book.dimensions == 2 and (count & 1) == 0
         {
@@ -1904,7 +1912,7 @@ private impl Codec
     }
 
     // Residue type 1: every vector fills the next `dimensions` values.
-    mtd decodeSequential(book: *Codebook, reader: *BitReader, target: [*] f32, count: u32)->bool
+    mtd decodeSequential(book: *Codebook, reader: *BitReader, target: [..] f32, count: u32)->bool
     {
         var index = 0_u32
         while index < count
@@ -1926,11 +1934,11 @@ private impl Codec
     }
 
     // An aligned partition can add one whole lookup vector at a time.
-    mtd decodeWholeVectors!{Width: u32}(book: *Codebook, reader: *BitReader, target: [*] f32, count: u32)->bool
+    mtd decodeWholeVectors!{Width: u32}(book: *Codebook, reader: *BitReader, target: [..] f32, count: u32)->bool
     {
-        let values       = book.values.storage()
+        let values       = book.values.toSlice()
         let fastBoundary = reader.size < 8 ? 0 : (reader.size - 7) * 8
-        var output       = target
+        var at           = 0_u64
         var cursorOffset = reader.bitPos
         var windowBits   = 0_u64
         var available    = 0_u32
@@ -1940,9 +1948,7 @@ private impl Codec
             {
                 let byteAt    = cursorOffset >> 3
                 let alignment = cast(u32, cursorOffset & 7)
-                var rawWindow: u64
-                Memory.copy(ref rawWindow, unwrap reader.data + byteAt, #sizeof(u64))
-                windowBits = Math.littleEndianToNative(rawWindow) >> alignment
+                windowBits = Math.readLittleEndian!{u64}(reader.data, byteAt) >> alignment
                 available  = 64 - alignment
             }
 
@@ -1979,18 +1985,18 @@ private impl Codec
                 available    = 0
             }
 
-            let vector = values + cast(u64, entry) * Width
+            let vector = values[cast(u64, entry) * Width to]
             #static if Width == 2
             {
-                output[0] += vector[0]
-                output[1] += vector[1]
+                target[at]     += vector[0]
+                target[at + 1] += vector[1]
             }
             else
             {
-                Simd.store(output, Simd.load(output) + Simd.load(vector))
+                Slice.storeAt(target, at, Slice.loadAt!{Simd.F32x4}(target, at) + Slice.loadAt!{Simd.F32x4}(vector, 0))
             }
 
-            output += Width
+            at += Width
         }
 
         reader.bitPos = cursorOffset
@@ -2000,12 +2006,12 @@ private impl Codec
     // A five-value codeword fills one spectral bin in a five-channel submap.
     mtd decodeFiveAcrossChannels(book: *Codebook, reader: *BitReader, active: [MaxChannels] const u32, partitionOffset: u64, count: u32)->bool
     {
-        let first    = .spectrum[active[0]].storage()
-        let second   = .spectrum[active[1]].storage()
-        let third    = .spectrum[active[2]].storage()
-        let fourth   = .spectrum[active[3]].storage()
-        let fifth    = .spectrum[active[4]].storage()
-        let values   = book.values.storage()
+        let first    = .spectrum[active[0]].toSlice()
+        let second   = .spectrum[active[1]].toSlice()
+        let third    = .spectrum[active[2]].toSlice()
+        let fourth   = .spectrum[active[3]].toSlice()
+        let fifth    = .spectrum[active[4]].toSlice()
+        let values   = book.values.toSlice()
         let binLimit = (partitionOffset + count) / 5
         let firstBin = partitionOffset / 5
         for bin in firstBin until binLimit
@@ -2016,7 +2022,7 @@ private impl Codec
                 return false
             }
 
-            let vector = values + cast(u64, entry) * 5
+            let vector = values[cast(u64, entry) * 5 to]
             first[bin]  += vector[0]
             second[bin] += vector[1]
             third[bin]  += vector[2]
@@ -2033,13 +2039,13 @@ private impl Codec
         let channels = Stereo ? 2_u32 : width
         let limit    = (offset + count) / channels
         var index    = offset / channels
-        let values   = book.values.storage()
+        let values   = book.values.toSlice()
 
         // A stereo codeword with an even dimension contains whole left/right pairs.
         if Stereo and (book.dimensions & 1) == 0
         {
-            let left  = .spectrum[active[0]].storage()
-            let right = .spectrum[active[1]].storage()
+            let left  = .spectrum[active[0]].toSlice()
+            let right = .spectrum[active[1]].toSlice()
             let pairs = book.dimensions / 2
             if pairs == 1
             {
@@ -2051,7 +2057,7 @@ private impl Codec
                         return false
                     }
 
-                    let vector = values + cast(u64, entry) * 2
+                    let vector = values[cast(u64, entry) * 2 to]
                     left[index]  += vector[0]
                     right[index] += vector[1]
                     index        += 1
@@ -2070,7 +2076,7 @@ private impl Codec
                         return false
                     }
 
-                    let vector = values + cast(u64, entry) * 4
+                    let vector = values[cast(u64, entry) * 4 to]
                     left[index]      += vector[0]
                     right[index]     += vector[1]
                     left[index + 1]  += vector[2]
@@ -2089,13 +2095,13 @@ private impl Codec
                         return false
                     }
 
-                    let vector      = values + cast(u64, entry) * 8
-                    let first       = cast #bit(Simd.U32x4, Simd.load(vector))
-                    let second      = cast #bit(Simd.U32x4, Simd.load(vector + 4))
+                    let vector      = values[cast(u64, entry) * 8 to]
+                    let first       = cast #bit(Simd.U32x4, Slice.loadAt!{Simd.F32x4}(vector, 0))
+                    let second      = cast #bit(Simd.U32x4, Slice.loadAt!{Simd.F32x4}(vector, 4))
                     let leftValues  = cast #bit(Simd.F32x4, Simd.deinterleaveEven(first, second))
                     let rightValues = cast #bit(Simd.F32x4, Simd.deinterleaveOdd(first, second))
-                    Simd.store(left + index, Simd.load(left + index) + leftValues)
-                    Simd.store(right + index, Simd.load(right + index) + rightValues)
+                    Slice.storeAt(left, index, Slice.loadAt!{Simd.F32x4}(left, index) + leftValues)
+                    Slice.storeAt(right, index, Slice.loadAt!{Simd.F32x4}(right, index) + rightValues)
                     index += 4
                 }
             }
@@ -2108,7 +2114,7 @@ private impl Codec
                     return false
                 }
 
-                let vector = values + cast(u64, entry) * book.dimensions
+                let vector = values[cast(u64, entry) * book.dimensions to]
                 let frames = Math.min(cast(u64, pairs), limit - index)
                 for frame in frames
                 {
@@ -2131,7 +2137,7 @@ private impl Codec
                 return false
             }
 
-            let vector = values + cast(u64, entry) * book.dimensions
+            let vector = values[cast(u64, entry) * book.dimensions to]
             for dimension in book.dimensions where index < limit
             {
                 .spectrum[active[channel]][index] += vector[dimension]
@@ -2149,7 +2155,8 @@ private impl Codec
 
     // Decodes one audio packet, appends the samples it completes to `.output`, and returns how
     // many sample frames those are.
-    mtd decodeAudioPacket(packet: [..] const u8)->u64 fail
+    internal mtd decodeAudioPacket(packet: [..] const u8)->u64 fail
+        where ends .output
     {
         var reader = BitReader.create(packet)
         if reader.readFlag()
@@ -2184,7 +2191,7 @@ private impl Codec
 
         for channel in .channels
         {
-            Memory.set(.spectrum[channel].storage(), 0, cast(u64, half) * #sizeof(f32))
+            Slice.clear(.spectrum[channel].toSlice()[until half])
             let floor = ref .floors[mapping.submapFloor[mapping.mux[channel]]]
             .floorPresent[channel] = try .decodeFloor(floor, ref reader, channel)
             .nonzero[channel]      = .floorPresent[channel]
@@ -2237,8 +2244,8 @@ private impl Codec
             let bins             = Math.max(activeBins[magnitudeChannel], activeBins[angleChannel])
             activeBins[magnitudeChannel] = bins
             activeBins[angleChannel]     = bins
-            let magnitudes = .spectrum[magnitudeChannel].storage()
-            let angles     = .spectrum[angleChannel].storage()
+            let magnitudes = .spectrum[magnitudeChannel].toSlice()
+            let angles     = .spectrum[angleChannel].toSlice()
             let zero       = Simd.splat(0_f32)
 
             // The signs select the reconstructed value and the channel that receives it.
@@ -2246,13 +2253,13 @@ private impl Codec
             var line = 0_u32
             while line < bins
             {
-                let magnitude     = Simd.load(magnitudes + line)
-                let angle         = Simd.load(angles + line)
+                let magnitude     = Slice.loadAt!{Simd.F32x4}(magnitudes, line)
+                let angle         = Slice.loadAt!{Simd.F32x4}(angles, line)
                 let positiveAngle = angle > zero
                 let addAngle      = (magnitude > zero) ^ positiveAngle
                 let combined      = Simd.select(addAngle, magnitude + angle, magnitude - angle)
-                Simd.store(magnitudes + line, Simd.select(positiveAngle, magnitude, combined))
-                Simd.store(angles + line, Simd.select(positiveAngle, combined, magnitude))
+                Slice.storeAt(magnitudes, line, Simd.select(positiveAngle, magnitude, combined))
+                Slice.storeAt(angles, line, Simd.select(positiveAngle, combined, magnitude))
                 line += 4
             }
         }
@@ -2262,14 +2269,14 @@ private impl Codec
         {
             if not .floorPresent[channel]
             {
-                Memory.set(.spectrum[channel].storage(), 0, cast(u64, half) * #sizeof(f32))
+                Slice.clear(.spectrum[channel].toSlice()[until half])
                 continue
             }
 
             let floor = ref .floors[mapping.submapFloor[mapping.mux[channel]]]
             if floor.kind == 0
             {
-                .applyFloor0(floor, which, channel, half)
+                .applyFloor0(floor, which, channel)
             }
             else
             {
@@ -2277,10 +2284,10 @@ private impl Codec
                 if .channels == 8
                 {
                     // The floor's positive gain leaves a positive zero unchanged.
-                    let spectrum = .spectrum[channel].storage()
+                    let spectrum = .spectrum[channel].toSlice()
                     while limit >= 4
                     {
-                        let bits = cast #bit(Simd.U64x2, Simd.load(spectrum + (limit - 4)))
+                        let bits = cast #bit(Simd.U64x2, Slice.loadAt!{Simd.F32x4}(spectrum, (limit - 4)))
                         if bits[0] | bits[1]
                         {
                             break
@@ -2323,33 +2330,38 @@ private impl Codec
 
         let outputFrames = .previousSize ? cast(u64, .previousSize) / 4 + n / 4 : 0
 
-        // Every channel writes all of its new samples before the next packet.
-        let output    = .output.emplaceAddress(cast(u32, outputFrames * .frameBytes()))
-        let pcm       = cast([*] s16, output)
-        let isPrecise = .base.writesFloat32()
-        let time      = .timeDomain.storage()
+        let written = .output.count
+        #[Swag.Trusted("The loop below writes the new samples of every channel, and nothing fails before its end")]
+        {
+            .output.resizeUninitialized(written + outputFrames * .frameBytes())
+        }
+
+        let output    = .output.toSlice()[written to]
+        let pcm       = samplesOf!{u16}(output)
+        let isPrecise = .isPrecise
+        let time      = .timeDomain.toSlice()
         let stereo    = .channels == 2
         let fusedLeft = stereo and .previousSize == n and leftStart == 0 and leftEnd == half
-        let left      = .slopes[leftSlope].storage()
-        let right     = .slopes[rightSlope].storage()
+        let left      = .slopes[leftSlope].toSlice()
+        let right     = .slopes[rightSlope].toSlice()
         const Reverse = cast(Simd.U32x4, [3_u32, 2, 1, 0])
         for channel in .channels
         {
-            .transforms[which].inverse(.spectrum[channel].storage(), time)
-            let saved = .saved[channel].storage()
+            .transforms[which].inverse(.spectrum[channel].toSlice(), time)
+            let saved = .saved[channel].toSlice()
             if not fusedLeft
             {
                 if leftStart
                 {
-                    Memory.clear(time, cast(u64, leftStart) * #sizeof(f32))
+                    Slice.clear(time[until cast(u64, leftStart)])
                 }
 
                 var index = leftStart
                 while index < leftEnd
                 {
-                    let samples = Simd.load(time + index)
-                    let gain    = Simd.load(left + (index - leftStart))
-                    Simd.store(time + index, samples * gain)
+                    let samples = Slice.loadAt!{Simd.F32x4}(time, index)
+                    let gain    = Slice.loadAt!{Simd.F32x4}(left, (index - leftStart))
+                    Slice.storeAt(time, index, samples * gain)
                     index += 4
                 }
             }
@@ -2365,12 +2377,12 @@ private impl Codec
                 {
                     // The steady overlap covers the entire left window. Multiply and
                     // overlap in one pass while saving this channel's PCM plane.
-                    let plane = .spectrum[channel].storage()
+                    let plane = .spectrum[channel].toSlice()
                     var frame = 0_u32
                     while frame < half
                     {
-                        let current = Simd.load(time + frame) * Simd.load(left + frame)
-                        Simd.store(plane + frame, current + Simd.load(saved + frame))
+                        let current = Slice.loadAt!{Simd.F32x4}(time, frame) * Slice.loadAt!{Simd.F32x4}(left, frame)
+                        Slice.storeAt(plane, frame, current + Slice.loadAt!{Simd.F32x4}(saved, frame))
                         frame += 4
                     }
                 }
@@ -2378,24 +2390,24 @@ private impl Codec
                 {
                     // The spectrum is dead after the inverse transform. Reuse it as one
                     // PCM plane until every channel is ready to interleave.
-                    let plane = .spectrum[channel].storage()
+                    let plane = .spectrum[channel].toSlice()
                     if overlapStart
                     {
-                        Memory.copy(plane, saved, overlapStart * #sizeof(f32))
+                        Slice.copy(plane[until overlapStart], saved[until overlapStart])
                     }
 
                     if overlapEnd < outputFrames
                     {
                         let tail = cast(u64, cast(s64, overlapEnd) + shift)
-                        Memory.copy(plane + overlapEnd, time + tail, (outputFrames - overlapEnd) * #sizeof(f32))
+                        Slice.copy(plane[overlapEnd until overlapEnd + (outputFrames - overlapEnd)], time[tail until tail + (outputFrames - overlapEnd)])
                     }
 
-                    let current = time + cast(u64, cast(s64, overlapStart) + shift)
+                    let current = time[cast(u64, cast(s64, overlapStart) + shift) to]
                     var frame   = overlapStart
                     while frame < overlapEnd
                     {
-                        let sum = Simd.load(saved + frame) + Simd.load(current + (frame - overlapStart))
-                        Simd.store(plane + frame, sum)
+                        let sum = Slice.loadAt!{Simd.F32x4}(saved, frame) + Slice.loadAt!{Simd.F32x4}(current, (frame - overlapStart))
+                        Slice.storeAt(plane, frame, sum)
                         frame += 4
                     }
                 }
@@ -2403,8 +2415,8 @@ private impl Codec
                 {
                     // Mono goes straight to the output. Surround PCM is
                     // interleaved after every channel plane is available.
-                    let packed  = .channels == 1 ? cast([*] u16, pcm) : cast([*] u16, .spectrum[channel].storage())
-                    let current = time + cast(u64, cast(s64, overlapStart) + shift)
+                    let packed  = .channels == 1 ? pcm : pcmPlane(.spectrum[channel].toSlice())
+                    let current = time[cast(u64, cast(s64, overlapStart) + shift) to]
                     writePcmPlane(packed, saved, current, overlapStart, overlapEnd, outputFrames)
                 }
             }
@@ -2413,30 +2425,30 @@ private impl Codec
             // writing it to the overlap buffer rather than modifying it in timeDomain.
             if rightStart > half
             {
-                Memory.copy(saved, time + half, cast(u64, rightStart - half) * #sizeof(f32))
+                Slice.copy(saved[until cast(u64, rightStart - half)], time[half until half + cast(u64, rightStart - half)])
             }
 
             if rightEnd < n
             {
-                Memory.clear(saved + (rightEnd - half), cast(u64, n - rightEnd) * #sizeof(f32))
+                Slice.clear(saved[rightEnd - half until half])
             }
 
             var index = rightStart
             while index < rightEnd
             {
-                let samples = Simd.load(time + index)
-                let gain    = Simd.load(right + (rightEnd - index - 4))
-                Simd.store(saved + (index - half), samples * Simd.permute(gain, Reverse))
+                let samples = Slice.loadAt!{Simd.F32x4}(time, index)
+                let gain    = Slice.loadAt!{Simd.F32x4}(right, (rightEnd - index - 4))
+                Slice.storeAt(saved, (index - half), samples * Simd.permute(gain, Reverse))
                 index += 4
             }
         }
 
-        if isPrecise
+        if isPrecise and outputFrames
         {
             for channel in .channels
             {
-                let plane  = .spectrum[channel].storage()
-                let target = cast([*] f32, output) + ChannelSlots[.channels, channel]
+                let plane  = .spectrum[channel].toSlice()
+                let target = samplesOf!{f32}(output)[ChannelSlots[.channels, channel] to]
                 for frame in outputFrames
                 {
                     target[frame * .channels] = plane[frame]
@@ -2454,20 +2466,19 @@ private impl Codec
                 return Simd.truncateToS32(clamped)
             }
 
-            let left   = .spectrum[0].storage()
-            let right  = .spectrum[1].storage()
-            let output = cast([*] u16, pcm)
-            var frame  = 0_u64
+            let left  = .spectrum[0].toSlice()
+            let right = .spectrum[1].toSlice()
+            var frame = 0_u64
             while frame < outputFrames
             {
-                let leftLow   = toPcm32(Simd.load(left + frame))
-                let leftHigh  = toPcm32(Simd.load(left + frame + 4))
-                let rightLow  = toPcm32(Simd.load(right + frame))
-                let rightHigh = toPcm32(Simd.load(right + frame + 4))
+                let leftLow   = toPcm32(Slice.loadAt!{Simd.F32x4}(left, frame))
+                let leftHigh  = toPcm32(Slice.loadAt!{Simd.F32x4}(left, frame + 4))
+                let rightLow  = toPcm32(Slice.loadAt!{Simd.F32x4}(right, frame))
+                let rightHigh = toPcm32(Slice.loadAt!{Simd.F32x4}(right, frame + 4))
                 let leftPcm   = cast #bit(Simd.U16x8, Simd.packSigned(leftLow, leftHigh))
                 let rightPcm  = cast #bit(Simd.U16x8, Simd.packSigned(rightLow, rightHigh))
-                Simd.store(output + 2 * frame, Simd.interleaveLow(leftPcm, rightPcm))
-                Simd.store(output + 2 * frame + 8, Simd.interleaveHigh(leftPcm, rightPcm))
+                Slice.storeAt(pcm, 2 * frame, Simd.interleaveLow(leftPcm, rightPcm))
+                Slice.storeAt(pcm, 2 * frame + 8, Simd.interleaveHigh(leftPcm, rightPcm))
                 frame += 8
             }
         }
@@ -2501,215 +2512,229 @@ private impl Codec
     }
 
     // Returns the size of one interleaved sample frame of the output.
-    mtd const frameBytes()->u64 => .channels * .base.sampleBytes()
+    internal mtd const frameBytes()->u64 => .channels * (.isPrecise ? #sizeof(f32) : #sizeof(s16))
 
     // Vorbis gives both odd layouts the center between the front pair. WAVE puts it after them.
-    mtd interleaveThreePcm(pcm: [*] s16, frames: u64)
+    mtd interleaveThreePcm(output: [..] u16, frames: u64)
     {
-        let left   = cast([*] const u16, .spectrum[0].storage())
-        let right  = cast([*] const u16, .spectrum[2].storage())
-        let center = cast([*] const u16, .spectrum[1].storage())
-        let out    = cast([*] u16, pcm)
+        let left   = pcmPlane(.spectrum[0].toSlice())
+        let right  = pcmPlane(.spectrum[2].toSlice())
+        let center = pcmPlane(.spectrum[1].toSlice())
         var frame  = 0_u64
         while frame < frames
         {
-            let a      = Simd.load(left + frame)
-            let b      = Simd.load(right + frame)
-            let c      = Simd.load(center + frame)
+            let a      = Slice.loadAt!{Simd.U16x8}(left, frame)
+            let b      = Slice.loadAt!{Simd.U16x8}(right, frame)
+            let c      = Slice.loadAt!{Simd.U16x8}(center, frame)
             let low    = Simd.interleaveLow(a, b)
             let high   = Simd.interleaveHigh(a, b)
             let middle = Simd.permute2(low, high, cast(Simd.U16x8, [6_u16, 7, 8, 9, 10, 11, 12, 13]))
-            let target = out + 3 * frame
-            Simd.store(target, Simd.permute2(low, c, cast(Simd.U16x8, [0_u16, 1, 8, 2, 3, 9, 4, 5])))
-            Simd.store(target + 8, Simd.permute2(middle, c, cast(Simd.U16x8, [10_u16, 0, 1, 11, 2, 3, 12, 4])))
-            Simd.store(target + 16, Simd.permute2(high, c, cast(Simd.U16x8, [3_u16, 13, 4, 5, 14, 6, 7, 15])))
+            let target = output[3 * frame to]
+            Slice.storeAt(target, 0, Simd.permute2(low, c, cast(Simd.U16x8, [0_u16, 1, 8, 2, 3, 9, 4, 5])))
+            Slice.storeAt(target, 8, Simd.permute2(middle, c, cast(Simd.U16x8, [10_u16, 0, 1, 11, 2, 3, 12, 4])))
+            Slice.storeAt(target, 16, Simd.permute2(high, c, cast(Simd.U16x8, [3_u16, 13, 4, 5, 14, 6, 7, 15])))
             frame += 8
         }
     }
 
-    mtd interleaveFivePcm(pcm: [*] s16, frames: u64)
+    mtd interleaveFivePcm(output: [..] u16, frames: u64)
     {
         #[Swag.Inline]
-        func storeFrames(target: [*] u16, first, second, last: Simd.U16x8)
+        func storeFrames(target: [..] u16, first, second, last: Simd.U16x8)
         {
             // Insert the fifth channel after each of four already interleaved pairs of pairs.
             let middle = Simd.permute2(first, second, cast(Simd.U16x8, [7_u16, 8, 9, 10, 11, 12, 0, 0]))
             let tail   = Simd.permute2(second, last, cast(Simd.U16x8, [5_u16, 6, 7, 11, 0, 0, 0, 0]))
-            Simd.store(target, Simd.permute2(first, last, cast(Simd.U16x8, [0_u16, 1, 2, 3, 8, 4, 5, 6])))
-            Simd.store(target + 8, Simd.permute2(middle, last, cast(Simd.U16x8, [0_u16, 9, 1, 2, 3, 4, 10, 5])))
-            Simd.storeLow8(cast([*] u8, target + 16), cast #bit(Simd.U8x16, tail))
+            Slice.storeAt(target, 0, Simd.permute2(first, last, cast(Simd.U16x8, [0_u16, 1, 2, 3, 8, 4, 5, 6])))
+            Slice.storeAt(target, 8, Simd.permute2(middle, last, cast(Simd.U16x8, [0_u16, 9, 1, 2, 3, 4, 10, 5])))
+            Slice.storeAt(target, 16, cast #bit(Simd.U64x2, tail)[0])
         }
 
-        let first  = cast([*] const u16, .spectrum[0].storage())
-        let second = cast([*] const u16, .spectrum[2].storage())
-        let third  = cast([*] const u16, .spectrum[1].storage())
-        let fourth = cast([*] const u16, .spectrum[3].storage())
-        let fifth  = cast([*] const u16, .spectrum[4].storage())
-        let out    = cast([*] u16, pcm)
+        let first  = pcmPlane(.spectrum[0].toSlice())
+        let second = pcmPlane(.spectrum[2].toSlice())
+        let third  = pcmPlane(.spectrum[1].toSlice())
+        let fourth = pcmPlane(.spectrum[3].toSlice())
+        let fifth  = pcmPlane(.spectrum[4].toSlice())
         var frame  = 0_u64
         while frame < frames
         {
-            let a      = Simd.load(first + frame)
-            let b      = Simd.load(second + frame)
-            let c      = Simd.load(third + frame)
-            let d      = Simd.load(fourth + frame)
-            let e      = Simd.load(fifth + frame)
+            let a      = Slice.loadAt!{Simd.U16x8}(first, frame)
+            let b      = Slice.loadAt!{Simd.U16x8}(second, frame)
+            let c      = Slice.loadAt!{Simd.U16x8}(third, frame)
+            let d      = Slice.loadAt!{Simd.U16x8}(fourth, frame)
+            let e      = Slice.loadAt!{Simd.U16x8}(fifth, frame)
             let abLow  = cast #bit(Simd.U32x4, Simd.interleaveLow(a, b))
             let cdLow  = cast #bit(Simd.U32x4, Simd.interleaveLow(c, d))
             let abHigh = cast #bit(Simd.U32x4, Simd.interleaveHigh(a, b))
             let cdHigh = cast #bit(Simd.U32x4, Simd.interleaveHigh(c, d))
             let tail   = Simd.permute(e, cast(Simd.U16x8, [4_u16, 5, 6, 7, 0, 1, 2, 3]))
-            let target = out + 5 * frame
+            let target = output[5 * frame to]
             storeFrames(target, cast #bit(Simd.U16x8, Simd.interleaveLow(abLow, cdLow)), cast #bit(Simd.U16x8, Simd.interleaveHigh(abLow, cdLow)), e)
-            storeFrames(target + 20, cast #bit(Simd.U16x8, Simd.interleaveLow(abHigh, cdHigh)), cast #bit(Simd.U16x8, Simd.interleaveHigh(abHigh, cdHigh)), tail)
+            storeFrames(target[20 to], cast #bit(Simd.U16x8, Simd.interleaveLow(abHigh, cdHigh)), cast #bit(Simd.U16x8, Simd.interleaveHigh(abHigh, cdHigh)), tail)
             frame += 8
         }
     }
 
-    mtd interleaveSevenPcm(pcm: [*] s16, frames: u64)
+    mtd interleaveSevenPcm(output: [..] u16, frames: u64)
     {
         #[Swag.Inline]
-        func storeFrames(target: [*] u16, group: {first, second, third: Simd.U16x8}, last: Simd.U16x8)
+        func storeFrames(target: [..] u16, group: {first, second, third: Simd.U16x8}, last: Simd.U16x8)
         {
             // Add the seventh channel to four frames whose first six channels are interleaved.
             let second = Simd.permute2(group.first, group.second, cast(Simd.U16x8, [7_u16, 8, 9, 10, 11, 12, 13, 0]))
             let third  = Simd.permute2(group.second, group.third, cast(Simd.U16x8, [6_u16, 7, 8, 9, 10, 11, 12, 0]))
             let tail   = Simd.permute2(group.third, last, cast(Simd.U16x8, [5_u16, 6, 7, 11, 0, 0, 0, 0]))
-            Simd.store(target, Simd.permute2(group.first, last, cast(Simd.U16x8, [0_u16, 1, 2, 3, 4, 5, 8, 6])))
-            Simd.store(target + 8, Simd.permute2(second, last, cast(Simd.U16x8, [0_u16, 1, 2, 3, 4, 9, 5, 6])))
-            Simd.store(target + 16, Simd.permute2(third, last, cast(Simd.U16x8, [0_u16, 1, 2, 3, 10, 4, 5, 6])))
-            Simd.storeLow8(cast([*] u8, target + 24), cast #bit(Simd.U8x16, tail))
+            Slice.storeAt(target, 0, Simd.permute2(group.first, last, cast(Simd.U16x8, [0_u16, 1, 2, 3, 4, 5, 8, 6])))
+            Slice.storeAt(target, 8, Simd.permute2(second, last, cast(Simd.U16x8, [0_u16, 1, 2, 3, 4, 9, 5, 6])))
+            Slice.storeAt(target, 16, Simd.permute2(third, last, cast(Simd.U16x8, [0_u16, 1, 2, 3, 10, 4, 5, 6])))
+            Slice.storeAt(target, 24, cast #bit(Simd.U64x2, tail)[0])
         }
 
-        var lanes: [7] PcmPointer
+        var lanes: [7] [..] u16 = [[], [], [], [], [], [], []]
         for channel in 7
         {
-            lanes[ChannelSlots[7, channel]] = cast([*] u16, .spectrum[channel].storage())
+            lanes[ChannelSlots[7, channel]] = pcmPlane(.spectrum[channel].toSlice())
         }
 
-        let l0     = unwrap lanes[0]
-        let l1     = unwrap lanes[1]
-        let l2     = unwrap lanes[2]
-        let l3     = unwrap lanes[3]
-        let l4     = unwrap lanes[4]
-        let l5     = unwrap lanes[5]
-        let l6     = unwrap lanes[6]
-        let output = cast([*] u16, pcm)
-        var frame  = 0_u64
+        let l0    = lanes[0]
+        let l1    = lanes[1]
+        let l2    = lanes[2]
+        let l3    = lanes[3]
+        let l4    = lanes[4]
+        let l5    = lanes[5]
+        let l6    = lanes[6]
+        var frame = 0_u64
         while frame < frames
         {
-            let a      = Simd.load(l0 + frame)
-            let b      = Simd.load(l1 + frame)
-            let c      = Simd.load(l2 + frame)
-            let d      = Simd.load(l3 + frame)
-            let e      = Simd.load(l4 + frame)
-            let f      = Simd.load(l5 + frame)
-            let g      = Simd.load(l6 + frame)
-            let target = output + 7 * frame
+            let a      = Slice.loadAt!{Simd.U16x8}(l0, frame)
+            let b      = Slice.loadAt!{Simd.U16x8}(l1, frame)
+            let c      = Slice.loadAt!{Simd.U16x8}(l2, frame)
+            let d      = Slice.loadAt!{Simd.U16x8}(l3, frame)
+            let e      = Slice.loadAt!{Simd.U16x8}(l4, frame)
+            let f      = Slice.loadAt!{Simd.U16x8}(l5, frame)
+            let g      = Slice.loadAt!{Simd.U16x8}(l6, frame)
+            let target = output[7 * frame to]
             let low    = packSixOfSevenFrames(Simd.interleaveLow(a, b), Simd.interleaveLow(c, d), Simd.interleaveLow(e, f))
             let high   = packSixOfSevenFrames(Simd.interleaveHigh(a, b), Simd.interleaveHigh(c, d), Simd.interleaveHigh(e, f))
             let tail   = Simd.permute(g, cast(Simd.U16x8, [4_u16, 5, 6, 7, 0, 1, 2, 3]))
             storeFrames(target, low, g)
-            storeFrames(target + 28, high, tail)
+            storeFrames(target[28 to], high, tail)
             frame += 8
         }
     }
 
-    mtd interleaveQuadPcm(pcm: [*] s16, outputFrames: u64)
+    mtd interleaveQuadPcm(output: [..] u16, outputFrames: u64)
     {
-        let l0     = cast([*] const u16, .spectrum[0].storage())
-        let l1     = cast([*] const u16, .spectrum[1].storage())
-        let l2     = cast([*] const u16, .spectrum[2].storage())
-        let l3     = cast([*] const u16, .spectrum[3].storage())
-        let output = cast([*] u16, pcm)
-        var frame  = 0_u64
+        let l0    = pcmPlane(.spectrum[0].toSlice())
+        let l1    = pcmPlane(.spectrum[1].toSlice())
+        let l2    = pcmPlane(.spectrum[2].toSlice())
+        let l3    = pcmPlane(.spectrum[3].toSlice())
+        var frame = 0_u64
         while frame < outputFrames
         {
-            let a          = Simd.load(l0 + frame)
-            let b          = Simd.load(l1 + frame)
-            let c          = Simd.load(l2 + frame)
-            let d          = Simd.load(l3 + frame)
+            let a          = Slice.loadAt!{Simd.U16x8}(l0, frame)
+            let b          = Slice.loadAt!{Simd.U16x8}(l1, frame)
+            let c          = Slice.loadAt!{Simd.U16x8}(l2, frame)
+            let d          = Slice.loadAt!{Simd.U16x8}(l3, frame)
             let firstLow   = cast #bit(Simd.U32x4, Simd.interleaveLow(a, b))
             let secondLow  = cast #bit(Simd.U32x4, Simd.interleaveLow(c, d))
             let firstHigh  = cast #bit(Simd.U32x4, Simd.interleaveHigh(a, b))
             let secondHigh = cast #bit(Simd.U32x4, Simd.interleaveHigh(c, d))
-            let target     = output + 4 * frame
-            Simd.store(target, cast #bit(Simd.U16x8, Simd.interleaveLow(firstLow, secondLow)))
-            Simd.store(target + 8, cast #bit(Simd.U16x8, Simd.interleaveHigh(firstLow, secondLow)))
-            Simd.store(target + 16, cast #bit(Simd.U16x8, Simd.interleaveLow(firstHigh, secondHigh)))
-            Simd.store(target + 24, cast #bit(Simd.U16x8, Simd.interleaveHigh(firstHigh, secondHigh)))
+            let target     = output[4 * frame to]
+            Slice.storeAt(target, 0, cast #bit(Simd.U16x8, Simd.interleaveLow(firstLow, secondLow)))
+            Slice.storeAt(target, 8, cast #bit(Simd.U16x8, Simd.interleaveHigh(firstLow, secondLow)))
+            Slice.storeAt(target, 16, cast #bit(Simd.U16x8, Simd.interleaveLow(firstHigh, secondHigh)))
+            Slice.storeAt(target, 24, cast #bit(Simd.U16x8, Simd.interleaveHigh(firstHigh, secondHigh)))
             frame += 8
         }
     }
 
-    mtd interleaveSurroundPcm(pcm: [*] s16, outputFrames: u64)
+    mtd interleaveSurroundPcm(output: [..] u16, outputFrames: u64)
     {
-        var lanes: [6] PcmPointer
+        var lanes: [6] [..] u16 = [[], [], [], [], [], []]
         for channel in 6
         {
-            lanes[ChannelSlots[6, channel]] = cast([*] u16, .spectrum[channel].storage())
+            lanes[ChannelSlots[6, channel]] = pcmPlane(.spectrum[channel].toSlice())
         }
 
-        let output = cast([*] u16, pcm)
-        let l0     = unwrap lanes[0]
-        let l1     = unwrap lanes[1]
-        let l2     = unwrap lanes[2]
-        let l3     = unwrap lanes[3]
-        let l4     = unwrap lanes[4]
-        let l5     = unwrap lanes[5]
-        var frame  = 0_u64
+        let l0    = lanes[0]
+        let l1    = lanes[1]
+        let l2    = lanes[2]
+        let l3    = lanes[3]
+        let l4    = lanes[4]
+        let l5    = lanes[5]
+        var frame = 0_u64
         while frame < outputFrames
         {
-            let a      = Simd.load(l0 + frame)
-            let b      = Simd.load(l1 + frame)
-            let c      = Simd.load(l2 + frame)
-            let d      = Simd.load(l3 + frame)
-            let e      = Simd.load(l4 + frame)
-            let f      = Simd.load(l5 + frame)
-            let target = output + 6 * frame
+            let a      = Slice.loadAt!{Simd.U16x8}(l0, frame)
+            let b      = Slice.loadAt!{Simd.U16x8}(l1, frame)
+            let c      = Slice.loadAt!{Simd.U16x8}(l2, frame)
+            let d      = Slice.loadAt!{Simd.U16x8}(l3, frame)
+            let e      = Slice.loadAt!{Simd.U16x8}(l4, frame)
+            let f      = Slice.loadAt!{Simd.U16x8}(l5, frame)
+            let target = output[6 * frame to]
             storeFourSurroundFrames(target, Simd.interleaveLow(a, b), Simd.interleaveLow(c, d), Simd.interleaveLow(e, f))
-            storeFourSurroundFrames(target + 24, Simd.interleaveHigh(a, b), Simd.interleaveHigh(c, d), Simd.interleaveHigh(e, f))
+            storeFourSurroundFrames(target[24 to], Simd.interleaveHigh(a, b), Simd.interleaveHigh(c, d), Simd.interleaveHigh(e, f))
             frame += 8
         }
     }
 
-    mtd interleaveEightPcm(pcm: [*] s16, outputFrames: u64)
+    mtd interleaveEightPcm(output: [..] u16, outputFrames: u64)
     {
-        var lanes: [8] PcmPointer
+        var lanes: [8] [..] u16 = [[], [], [], [], [], [], [], []]
         for channel in 8
         {
-            lanes[ChannelSlots[8, channel]] = cast([*] u16, .spectrum[channel].storage())
+            lanes[ChannelSlots[8, channel]] = pcmPlane(.spectrum[channel].toSlice())
         }
 
-        let output = cast([*] u16, pcm)
-        let l0     = unwrap lanes[0]
-        let l1     = unwrap lanes[1]
-        let l2     = unwrap lanes[2]
-        let l3     = unwrap lanes[3]
-        let l4     = unwrap lanes[4]
-        let l5     = unwrap lanes[5]
-        let l6     = unwrap lanes[6]
-        let l7     = unwrap lanes[7]
-        var frame  = 0_u64
+        let l0    = lanes[0]
+        let l1    = lanes[1]
+        let l2    = lanes[2]
+        let l3    = lanes[3]
+        let l4    = lanes[4]
+        let l5    = lanes[5]
+        let l6    = lanes[6]
+        let l7    = lanes[7]
+        var frame = 0_u64
         while frame < outputFrames
         {
-            let a      = Simd.load(l0 + frame)
-            let b      = Simd.load(l1 + frame)
-            let c      = Simd.load(l2 + frame)
-            let d      = Simd.load(l3 + frame)
-            let e      = Simd.load(l4 + frame)
-            let f      = Simd.load(l5 + frame)
-            let g      = Simd.load(l6 + frame)
-            let h      = Simd.load(l7 + frame)
-            let target = output + 8 * frame
+            let a      = Slice.loadAt!{Simd.U16x8}(l0, frame)
+            let b      = Slice.loadAt!{Simd.U16x8}(l1, frame)
+            let c      = Slice.loadAt!{Simd.U16x8}(l2, frame)
+            let d      = Slice.loadAt!{Simd.U16x8}(l3, frame)
+            let e      = Slice.loadAt!{Simd.U16x8}(l4, frame)
+            let f      = Slice.loadAt!{Simd.U16x8}(l5, frame)
+            let g      = Slice.loadAt!{Simd.U16x8}(l6, frame)
+            let h      = Slice.loadAt!{Simd.U16x8}(l7, frame)
+            let target = output[8 * frame to]
             storeFourEightChannelFrames(target, Simd.interleaveLow(a, b), Simd.interleaveLow(c, d), Simd.interleaveLow(e, f), Simd.interleaveLow(g, h))
-            storeFourEightChannelFrames(target + 32,
+            storeFourEightChannelFrames(target[32 to],
                                         Simd.interleaveHigh(a, b),
                                         Simd.interleaveHigh(c, d),
                                         Simd.interleaveHigh(e, f),
                                         Simd.interleaveHigh(g, h))
             frame += 8
         }
+    }
+}
+
+private impl Codec
+{
+    mtd createPageWorkers(config: [..] const u8) fail
+    {
+        .pageWorkers.resize(Math.min(MaxPageWorkers, cast(u64, Swag.workerCount())))
+        for ref worker in .pageWorkers
+        {
+            worker.decoder.isPrecise = .decoder.isPrecise
+            try worker.decoder.readConfig(config)
+        }
+    }
+
+    mtd resetStream()
+    {
+        .decoder.resetState()
+        .granuleKnown = false
+        .packet.clear()
     }
 
     mtd decodePage!{Collect: bool}(body: [..] const u8, page: *const Ogg.PageHeader, headersToSkip: u32)->u64 fail
@@ -2765,81 +2790,10 @@ private impl Codec
 
         #static if Collect
         {
-            produced += try .decodeCompletePackets(body, packets[0 until count])
-        }
-
-        return produced
-    }
-
-    // Use one predecessor to reconstruct each worker's overlap without emitting a frame for it.
-    mtd decodeWorkerPackets(body: [..] const u8, packets: [..] const PagePacketSpan) fail
-    {
-        .output.clear()
-        .previousSize = 0
-        for span in packets
-        {
-            discard try .decodeAudioPacket(body[span.begin until span.end])
-        }
-    }
-
-    mtd decodeCompletePackets(body: [..] const u8, packets: [..] const PagePacketSpan)->u64 fail
-    {
-        var produced = 0_u64
-        let lanes    = Math.min(.pageWorkerCount + 1, Math.max(1_u64, packets.count / 8))
-        if lanes == 1
-        {
-            for span in packets
-            {
-                produced += try .decodeAudioPacket(body[span.begin until span.end])
-            }
-
-            return produced
-        }
-
-        var errors: [MaxPageWorkers] Swag.Error
-        var jobs:   Swag.TaskGroup
-        for index in lanes - 1
-        {
-            let worker = unwrap .pageWorkers[index]
-            let first  = packets.count * (index + 1) / lanes
-            let end    = packets.count * (index + 2) / lanes
-            let batch  = packets[first - 1 until end]
-            let error  = ref errors[index]
-            jobs.spawn(func|worker, body, batch, error|()
-            {
-                catch worker.decodeWorkerPackets(body, batch) as ex
-                {
-                    error.capture(ex)
-                }
-            })
-        }
-
-        for span in packets[0 until packets.count / lanes]
-        {
-            produced += try .decodeAudioPacket(body[span.begin until span.end])
-        }
-
-        try jobs.join()
-
-        // A failed batch is observed in packet order, independently of which thread finished first.
-        for index in lanes - 1
-        {
-            try errors[index].raise()
-        }
-
-        for index in lanes - 1
-        {
-            let worker = unwrap .pageWorkers[index]
-            produced += worker.output.count / .frameBytes()
-            .output.add(worker.output.toSlice())
-        }
-
-        let last = unwrap .pageWorkers[lanes - 2]
-        .previousSize = last.previousSize
-        let savedBytes = cast(u64, .previousSize) / 2 * #sizeof(f32)
-        for channel in .channels
-        {
-            Memory.copy(.saved[channel].storage(), last.saved[channel].storage(), savedBytes)
+            // The workers leave their place while the tasks have them.
+            var workers = #move .pageWorkers
+            defer .pageWorkers = #move workers
+            produced += try decodeCompletePackets(ref .decoder, workers.toSlice(), body, packets[0 until count])
         }
 
         return produced
@@ -2879,7 +2833,7 @@ private impl Codec
 
                 let body = run[offset + page.headerBytes until offset + pageBytes]
                 let headersToSkip = page.sequence == .firstAudioSequence ? .headerPacketsOnAudioPage : 0_u32
-                if .pageWorkerCount and page.segments >= 32
+                if .pageWorkers.count and page.segments >= 32
                 {
                     produced += try .decodePage!{true}(body, ref page, headersToSkip)
                 }
@@ -2926,8 +2880,8 @@ private impl Codec
                 // samples asks for the start of the stream to be cut, which is how an encoder
                 // states a negative offset. When this run also ends the stream, the final granule
                 // trims packet padding at the end instead.
-                let first = .output.storage()
-                Memory.copyOverlapping(first, first + excess * .frameBytes(), expected * .frameBytes())
+                let samples = .output.toSlice()
+                Slice.copyOverlapping(samples[until expected * .frameBytes()], samples[excess * .frameBytes() until produced * .frameBytes()])
             }
 
             .output.resize(expected * .frameBytes())
@@ -2936,7 +2890,7 @@ private impl Codec
         else if known and produced < expected
         {
             .output.resize(expected * .frameBytes())
-            Memory.clear(.output.storage() + produced * .frameBytes(), (expected - produced) * .frameBytes())
+            Slice.clear(.output.toSlice()[produced * .frameBytes() to])
 
             produced = expected
         }
@@ -2981,9 +2935,14 @@ private func pcmExactLanes(value: Simd.F32x4)->Simd.S32x4
 private func pcmExactEight(first, second: Simd.F32x4)->Simd.U16x8
     => cast #bit(Simd.U16x8, Simd.packSigned(pcmExactLanes(first), pcmExactLanes(second)))
 
+// Returns the samples in PCM16 that take the place of the spectrum of a channel.
+#[Swag.Inline]
+private func pcmPlane(spectrum: [..] f32)->[..] u16
+    where result from spectrum => samplesOf!{u16}(Slice.asMutableBytes(spectrum))
+
 // All three overlap spans are multiples of eight frames.
 #[Swag.Inline]
-private func writePcmSpan!{Add: bool}(output: [*] u16, source: [*] const f32, frames: u64, other: maybe [*] const f32 = null)
+private func writePcmSpan!{Add: bool}(output: [..] u16, source: [..] const f32, frames: u64, other: [..] const f32 = [])
 {
     #static if not Add
     {
@@ -2993,25 +2952,25 @@ private func writePcmSpan!{Add: bool}(output: [*] u16, source: [*] const f32, fr
     var frame = 0_u64
     while frame < frames
     {
-        var first  = Simd.load(source + frame)
-        var second = Simd.load(source + frame + 4)
+        var first  = Slice.loadAt!{Simd.F32x4}(source, frame)
+        var second = Slice.loadAt!{Simd.F32x4}(source, frame + 4)
         #static if Add
         {
-            let overlap = unwrap other
-            first  += Simd.load(overlap + frame)
-            second += Simd.load(overlap + frame + 4)
+            let overlap = other
+            first  += Slice.loadAt!{Simd.F32x4}(overlap, frame)
+            second += Slice.loadAt!{Simd.F32x4}(overlap, frame + 4)
         }
 
-        Simd.store(output + frame, pcmExactEight(first, second))
+        Slice.storeAt(output, frame, pcmExactEight(first, second))
         frame += 8
     }
 }
 
-private func writePcmPlane(output: [*] u16, saved, current: [*] const f32, overlapStart, overlapEnd, frames: u64)
+private func writePcmPlane(output: [..] u16, saved, current: [..] const f32, overlapStart, overlapEnd, frames: u64)
 {
     writePcmSpan!{false}(output, saved, overlapStart)
-    writePcmSpan!{true}(output + overlapStart, saved + overlapStart, overlapEnd - overlapStart, current)
-    writePcmSpan!{false}(output + overlapEnd, current + (overlapEnd - overlapStart), frames - overlapEnd)
+    writePcmSpan!{true}(output[overlapStart to], saved[overlapStart to], overlapEnd - overlapStart, current)
+    writePcmSpan!{false}(output[overlapEnd to], current[overlapEnd - overlapStart to], frames - overlapEnd)
 }
 
 // Packs the first six channels of four seven-channel frames.
@@ -3031,7 +2990,7 @@ private func packSixOfSevenFrames(a, b, c: Simd.U16x8)->{first, second, third: S
 
 // Interleaves four six-channel frames. Each lane holds one adjacent channel pair.
 #[Swag.Inline]
-private func storeFourSurroundFrames(output: [*] u16, a, b, c: Simd.U16x8)
+private func storeFourSurroundFrames(output: [..] u16, a, b, c: Simd.U16x8)
 {
     let x      = cast #bit(Simd.U32x4, a)
     let y      = cast #bit(Simd.U32x4, b)
@@ -3039,14 +2998,14 @@ private func storeFourSurroundFrames(output: [*] u16, a, b, c: Simd.U16x8)
     let first  = Simd.permute2(x, y, cast(Simd.U32x4, [0_u32, 4, 1, 1]))
     let middle = Simd.permute2(y, x, cast(Simd.U32x4, [1_u32, 1, 6, 2]))
     let last   = Simd.permute2(x, y, cast(Simd.U32x4, [3_u32, 3, 7, 3]))
-    Simd.store(output, cast #bit(Simd.U16x8, Simd.permute2(first, z, cast(Simd.U32x4, [0_u32, 1, 4, 3]))))
-    Simd.store(output + 8, cast #bit(Simd.U16x8, Simd.permute2(middle, z, cast(Simd.U32x4, [0_u32, 5, 2, 3]))))
-    Simd.store(output + 16, cast #bit(Simd.U16x8, Simd.permute2(last, z, cast(Simd.U32x4, [6_u32, 1, 2, 7]))))
+    Slice.storeAt(output, 0, cast #bit(Simd.U16x8, Simd.permute2(first, z, cast(Simd.U32x4, [0_u32, 1, 4, 3]))))
+    Slice.storeAt(output, 8, cast #bit(Simd.U16x8, Simd.permute2(middle, z, cast(Simd.U32x4, [0_u32, 5, 2, 3]))))
+    Slice.storeAt(output, 16, cast #bit(Simd.U16x8, Simd.permute2(last, z, cast(Simd.U32x4, [6_u32, 1, 2, 7]))))
 }
 
 // Join pairs into four-channel halves, then join two halves into each frame.
 #[Swag.Inline]
-private func storeFourEightChannelFrames(output: [*] u16, a, b, c, d: Simd.U16x8)
+private func storeFourEightChannelFrames(output: [..] u16, a, b, c, d: Simd.U16x8)
 {
     let pa         = cast #bit(Simd.U32x4, a)
     let pb         = cast #bit(Simd.U32x4, b)
@@ -3056,10 +3015,10 @@ private func storeFourEightChannelFrames(output: [*] u16, a, b, c, d: Simd.U16x8
     let secondLow  = cast #bit(Simd.U64x2, Simd.interleaveLow(pc, pd))
     let firstHigh  = cast #bit(Simd.U64x2, Simd.interleaveHigh(pa, pb))
     let secondHigh = cast #bit(Simd.U64x2, Simd.interleaveHigh(pc, pd))
-    Simd.store(output, cast #bit(Simd.U16x8, Simd.interleaveLow(firstLow, secondLow)))
-    Simd.store(output + 8, cast #bit(Simd.U16x8, Simd.interleaveHigh(firstLow, secondLow)))
-    Simd.store(output + 16, cast #bit(Simd.U16x8, Simd.interleaveLow(firstHigh, secondHigh)))
-    Simd.store(output + 24, cast #bit(Simd.U16x8, Simd.interleaveHigh(firstHigh, secondHigh)))
+    Slice.storeAt(output, 0, cast #bit(Simd.U16x8, Simd.interleaveLow(firstLow, secondLow)))
+    Slice.storeAt(output, 8, cast #bit(Simd.U16x8, Simd.interleaveHigh(firstLow, secondLow)))
+    Slice.storeAt(output, 16, cast #bit(Simd.U16x8, Simd.interleaveLow(firstHigh, secondHigh)))
+    Slice.storeAt(output, 24, cast #bit(Simd.U16x8, Simd.interleaveHigh(firstHigh, secondHigh)))
 }
 
 private func buildFloorReciprocals()->[256] u64
@@ -3078,7 +3037,7 @@ private const FloorReciprocals = #run buildFloorReciprocals()
 // Multiplies `target` by the line from `(x0, y0)` to `(x1, y1)`, stepping through the amplitude
 // table exactly as the specification's integer walk does. Both endpoints are clamped to valid
 // table indices before the interpolation, so every intermediate value is in range.
-private func renderLine(limit: u32, x0, x1: u32, y0, y1: s32, target: [*] f32)
+private func renderLine(limit: u32, x0, x1: u32, y0, y1: s32, target: [..] f32)
 {
     let end = Math.min(limit, x1)
     if end <= x0
@@ -3093,7 +3052,7 @@ private func renderLine(limit: u32, x0, x1: u32, y0, y1: s32, target: [*] f32)
         var line  = x0
         while line + 4 <= end
         {
-            Simd.store(target + line, Simd.load(target + line) * gain4)
+            Slice.storeAt(target, line, Slice.loadAt!{Simd.F32x4}(target, line) * gain4)
             line += 4
         }
 
@@ -3124,17 +3083,28 @@ private func renderLine(limit: u32, x0, x1: u32, y0, y1: s32, target: [*] f32)
     }
 }
 
+// The bits of the amplitudes, which a gather reads.
+private const Floor1InverseBits: [Floor1InverseDb.count] u32 = #run
+{
+    var bits: [Floor1InverseDb.count] u32
+    for value, index in Floor1InverseDb
+    {
+        bits[index] = cast #bit(u32, value)
+    }
+
+    return bits
+}
+
 #[Swag.Inline]
-private func renderFloorSlope!{FractionBits: u32}(x0, end: u32, y0, sign: s32, slope: u64, target: [*] f32)
+private func renderFloorSlope!{FractionBits: u32}(x0, end: u32, y0, sign: s32, slope: u64, target: [..] f32)
 {
     var x = x0
     if end - x >= 4
     {
-        let base       = Simd.splat(y0)
-        let direction  = Simd.splat(sign)
-        let step       = Simd.splat(cast(u32, slope & 0xFFFFFFFF))
-        let amplitudes = cast([*] const s32, ref Floor1InverseDb[0])
-        var offsets    = cast(Simd.U32x4, [0_u32, 1, 2, 3])
+        let base      = Simd.splat(y0)
+        let direction = Simd.splat(sign)
+        let step      = Simd.splat(cast(u32, slope & 0xFFFFFFFF))
+        var offsets   = cast(Simd.U32x4, [0_u32, 1, 2, 3])
         while x + 4 <= end
         {
             var distance: Simd.U32x4
@@ -3150,8 +3120,8 @@ private func renderFloorSlope!{FractionBits: u32}(x0, end: u32, y0, sign: s32, s
             }
 
             let indices = cast #bit(Simd.U32x4, base + cast #bit(Simd.S32x4, distance) * direction)
-            let gain    = cast #bit(Simd.F32x4, Simd.gather(amplitudes, indices))
-            Simd.store(target + x, Simd.load(target + x) * gain)
+            let gain    = cast #bit(Simd.F32x4, Slice.gather(Floor1InverseBits, indices))
+            Slice.storeAt(target, x, Slice.loadAt!{Simd.F32x4}(target, x) * gain)
             offsets += Simd.splat(4_u32)
             x       += 4
         }
@@ -3168,13 +3138,14 @@ private func renderFloorSlope!{FractionBits: u32}(x0, end: u32, y0, sign: s32, s
 // against the block size of the packet before it.
 internal struct DurationProbe
 {
-    codec:    Codec
+    codec:    PacketDecoder
     previous: u32     // Block size of the previous packet, zero before the first one.
 }
 
 internal impl DurationProbe
 {
     mtd initialize(config: [..] const u8) fail
+        where ends .codec
     {
         try .codec.readConfig(config, prepareSamples: false)
     }
@@ -3209,6 +3180,7 @@ internal impl DurationProbe
 
 // Offline Ogg reads can decode two independent batches from a single page.
 internal func enablePageBatches(decoder: IPacketCodec, config: [..] const u8) fail
+    where ends decoder
 {
     if not (decoder is Codec) or
        config.count < 4 or
@@ -3221,19 +3193,12 @@ internal func enablePageBatches(decoder: IPacketCodec, config: [..] const u8) fa
     }
 
     let codec = try cast(*Codec, decoder)
-    if codec.pageWorkerCount
+    if codec.pageWorkers.count
     {
         return
     }
 
-    codec.pageWorkerCount = Math.min(MaxPageWorkers, cast(u64, Swag.workerCount()))
-    for index in codec.pageWorkerCount
-    {
-        let worker = Memory.new!{Codec}()
-        codec.pageWorkers[index] = worker
-        worker.base.configure(.Vorbis, codec.base.destinationEncoding, #typeof(Codec), unwrap Swag.getContext().allocator)
-        try worker.readConfig(config)
-    }
+    try codec.createPageWorkers(config)
 }
 
 impl IPacketCodec for Codec
@@ -3241,23 +3206,29 @@ impl IPacketCodec for Codec
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .Vorbis
 
     mtd impl initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
+        where ends .codebooks
+        where ends .packet
+        where ends me
     {
+        .decoder.isPrecise = .base.writesFloat32()
         try .readConfig(config)
         if .sampleRate != sampleRateHz or .channels != channels
         {
             fail InvalidFormatError{"Vorbis stream shape differs from its container track"}
         }
 
-        .resetState()
-        .clearPageWorkers()
+        .resetStream()
+        .pageWorkers.clear()
     }
 
-    mtd impl reset() => .resetState()
+    mtd impl reset()
+        where ends me => .resetStream()
 
-    mtd impl decodePacket(target: [..] u8, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
+        where ends .output
+        where ends .packet
+        where ends me
     {
-        let destination: [*] void = target.buffer
-        let destinationSize = target.count
         .output.clear()
         var frames: u64
         if packet.count >= 4 and
@@ -3275,14 +3246,14 @@ impl IPacketCodec for Codec
 
         // A container's index is the authority on what a packet contributes: a trailing
         // padding it declares, or a rounding of its own clock, shortens what the packet decodes to.
-        let produced = Math.min(frames * .frameBytes(), destinationSize)
+        let produced = Math.min(frames * .frameBytes(), destination.count)
         if produced
         {
-            Memory.copy(destination, .output.storage(), produced)
+            Slice.copy(destination[until produced], .output.toSlice()[until produced])
         }
 
         return produced
     }
 }
 
-internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(prepareOffline: ref enablePageBatches, canWriteFloat32: true)
+internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(hasPageBatches: true, canWriteFloat32: true)

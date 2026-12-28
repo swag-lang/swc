@@ -52,6 +52,7 @@ public interface IPacketCodec
 
     // Restores the state used before the first access unit.
     mtd reset()
+        where ends me
 
     // Decodes one complete access unit to interleaved PCM16 at the start of `destination`, and returns bytes written.
     mtd decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
@@ -165,7 +166,7 @@ public struct AacFormat
 // a stream that [[Audio.PacketDecoder.aacLc]] does not decode.
 public func aacFormat(config: [..] const u8, source: *ByteSource, packets: [..] const SoundPacket)->AacFormat fail
     where ends source.window
-    => try Aac.streamFormat(config, false, source, packets)
+        => try Aac.streamFormat(config, false, source, packets)
 
 // Describes the sound of an ALAC stream.
 public struct AlacFormat
@@ -361,8 +362,8 @@ public func packetFrameCount(encoding: SoundFileEncoding, packet: [..] const u8)
 public struct PacketDurationProbe
 {
     encoding: SoundFileEncoding
-    vorbis:   Own!{Vorbis.DurationProbe}     // The Vorbis stream state, once a stream of Vorbis is configured.
-    wavPack:  u32             // Version of the blocks, which a container without it leaves in the packets.
+    vorbis:   Vorbis.DurationProbe     // The Vorbis stream state, once a stream of Vorbis is configured.
+    wavPack:  u32     // Version of the blocks, which a container without it leaves in the packets.
     alac:     Alac.StreamConfig
     aac:      u32     // Sample frames of the coded channels in every AAC packet.
 }
@@ -393,9 +394,7 @@ public impl PacketDurationProbe
             return
         }
 
-        var probe: Vorbis.DurationProbe
-        try probe.initialize(config)
-        .vorbis = Own!{Vorbis.DurationProbe}.create(#move probe)
+        try .vorbis.initialize(config)
     }
 
     // Returns the number of sample frames `packet` decodes to.
@@ -407,7 +406,7 @@ public impl PacketDurationProbe
         switch .encoding
         {
         case .Vorbis:
-            return try .vorbis.getMutable().frames(packet)
+            return try .vorbis.frames(packet)
 
         case .Alac:
             return try Alac.packetFrameCount(.alac, packet)
@@ -593,7 +592,7 @@ func destroyCodec(codec: IPacketCodec)
 // Returns the samples of type `T` that the bytes of a buffer hold, without the rest that is no whole sample.
 #[Swag.Inline]
 func samplesOf!{T}(bytes: [..] u8)->[..] T
-    where T == s16 or T == s32 or T == f32
+    where T == s16 or T == u16 or T == s32 or T == f32
     where result from bytes
     where never writes
 {

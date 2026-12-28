@@ -15,6 +15,7 @@ impl ModelCommands
     const Grid            = "scope.model.grid"
     const SelectCamera    = "scope.model.camera.select"
     const ReadCameras     = "scope.model.camera.get"
+    const UnrealReport    = "scope.model.unreal.report"
     const ReplayAnimation = "scope.model.animation.replay"
 
     const MoveCamera            = Prism.ViewCommands.MoveCamera.name

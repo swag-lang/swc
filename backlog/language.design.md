@@ -87,20 +87,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: `.buffer` uses are classified by receiver type, the payload-pointer nullability
   contract is documented, and the resulting migration plus compiler and module tests agree.
 
-### language.design.045 — A scalar `is/as` binding reads like a value but binds a pointer
-
-- Tags: #design #language
-- Evidence: the language reference writes `if value is s32 as number where deref number > 0 do`
-  ([005_001_if.swg](../reference/modules/language/src/005_001_if.swg)). The name `number`
-  suggests an `s32`, yet the binding has pointer type and needs `[]` even for a comparison.
-- Elsewhere: Rust identifier patterns copy or move a matched value by default; `ref` requests a
-  borrow explicitly ([Rust patterns](https://doc.rust-lang.org/reference/patterns.html#identifier-patterns)).
-- Next: decide whether scalar `is/as` bindings should copy the value while aggregate bindings
-  keep borrowing, and how a caller requests a mutable view. Check `where` guards, `const any`
-  sources, and pointer-valued payloads before choosing syntax.
-- Done when: the binding type and mutation rules are explicit in the reference and JIT/native tests,
-  and the example can compare a scalar without an unexplained dereference.
-
 ### language.design.048 — Flag side effects inside a disabled-by-configuration assertion
 
 - Tags: #feature #design #safety #language #compiler #tooling
@@ -649,31 +635,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the misread chain is either valid or reported in every case.
 - Related: language.design.050.
 
-### language.design.081 — Accept a blank before the colon of a named argument
-
-- Tags: #design #language #compiler #tooling
-- Evidence: `f(a: 1)` and `f(a:1)` name an argument, but `f(a :1)` and `f(a : 1)` report a missing comma,
-  because the parser checks that the name touches the colon. Declarations have no such rule. The
-  conditional operator does not need it: at the start of an argument, a name followed by `:` cannot be
-  one of its parts, since its `?` always comes first.
-- Proposed contract: a name followed by `:` at the start of an argument names it, whatever the blanks.
-- Next: remove the check in the parser and let `swc format` write the usual form.
-- Done when: the two spellings give the same tree, with tests that include `f(c ? a : b, b: 2)`.
-
-### language.design.085 — Decide whether a declaration and a lent name of one scope clash
-
-- Tags: #design #language #compiler
-- Evidence: a scope keeps what it declares over what a `using` lends it, without a report. A module
-  declares `Barrier` while its files write `using Swag`, which lends another one, and `Barrier` is the
-  declared one. About 240 pairs of a source and a name of the workspaces do this, mostly types that a
-  module shares with `Swag`, `Gui`, `Pixel`, or a sibling codec namespace. A lent name that would win
-  over a declaration is already an error.
-- Proposed contract: keep "declared comes first" in one scope, which a reader can tell without the
-  lent scope, unless a case shows that it surprises.
-- Next: decide between that rule and an error, which needs a qualifier at those uses.
-- Done when: the rule is decided, and the reference keeps stating it.
-- Related: std.compiler.056.
-
 ### language.design.088 — A `#run` value that writes a global depends on the file names
 
 - Tags: #bug #design #language #compiler
@@ -696,37 +657,17 @@ propose language declarations where they can express facts that the compiler can
 - Next: resolve the independent names of generic bodies and count the reports in the workspaces.
 - Done when: the generic above is reported without any instantiation.
 
-### language.design.092 — Let `{` after a condition or a return type always open the body
+### language.design.092 — Let `{` after a control header always open the body
 
 - Tags: #design #language
-- Evidence: `func f()->P{ return {1} }` and `if x{` read `{` as an initializer because it touches the name,
-  then report `keyword 'return' does not belong here` or a missing block. With a blank, both are valid.
-  `atGluedInitializer` is in [parser.swg](../std/modules/compiler/src/syntax/parser.swg).
-- Proposed contract: in a return type and in the header of `if`, `while`, `for` and `switch`, `{` opens the
-  body. An initializer there takes parentheses.
-- Next: apply the rule in the two places and build the workspaces.
-- Done when: the two spellings give the same tree.
-
-### language.design.093 — A `?` that touches a name is read as the retired nullable suffix
-
-- Tags: #bug #design #language
-- Evidence: `let x = c? 1 : 2` reports that a nullable type is written with `maybe`, while `f()? 1 : 2` and
-  `n > 2? 1 : 2` compile. `c ?.A : .B` is read as an optional access, because `?.` is one token.
-- Proposed contract: an expression never looks for the old `T?` form, which stays reported in a type.
-- Next: remove the recovery from expressions and decide how `? .A` is told from `?.`.
-- Done when: the three conditions compile alike.
-
-### language.design.094 — Spell the negated type test `is not`
-
-- Tags: #design #language
-- Evidence: `a is not s32` does not exist, so the negation is `not (a is s32)`.
-- Evidence: the parser rejects the forms of `not`, `orelse`, comparisons and arithmetic beside shifts
-  or bit operators that read as something else, instead of giving them a new meaning
-  ([003_006_operators.swg](../reference/modules/language/src/003_006_operators.swg)).
-- Next: parse `is not T` as `not (a is T)`, and reject `as` after it. Then decide whether `not a == b`
-  and `a orelse b > 5` stay rejected or take the proposed meaning, and whether shifts beside `&`, `^`
-  or `|` need parentheses too.
-- Done when: `is not` exists, or is refused as a decision, and both questions are answered.
+- Evidence: `if x{` reads `{` as an initializer because it touches the name, then reports a missing block.
+  A space makes the same statement valid. The expression path is `parsePostfix` in
+  [parser.swg](../std/modules/compiler/src/syntax/parser.swg).
+- Proposed contract: in the header of `if`, `while`, `for` and `switch`, `{` at the header's delimiter depth
+  opens the body. A typed initializer at that depth takes parentheses.
+- Next: use the parser's header depth, and migrate unparenthesized initializers in conditions and ranges.
+  Include the GUI, Pixel, applications and Prism shaders, and preserve the initializer accepted by `with`.
+- Done when: both brace spacings produce the same tree and the migrated workspaces build.
 
 ### language.design.095 — Separate the items of every list by the same rule
 
@@ -871,3 +812,17 @@ propose language declarations where they can express facts that the compiler can
 - Decisions: whether a user-defined pattern is worth its cost in the language.
 - Next: measure the slot reads that a generated accessor per kind would already make safe.
 - Done when: a wrong slot for a kind cannot compile, by a pattern or by generated accessors.
+
+### language.design.107 — Read the operands of an operator from left to right
+
+- Tags: #bug #design #safety #language #compiler
+- Evidence: an operator reads a variable on its left after the call on its right. With `g[0] = 1` and a function `set(v)` that writes 100 in
+  `g[0]` and returns `v`, `g[0] + set(5)` is 105 in the program and at compile time, and so is `l + bump(ref l)` for a local variable. `-g[0] + set(5)`,
+  `[g[0], set(5)]`, `(g[0], set(5))` and `show(g[0], set(5))` read `g[0]` first, as the reference says for a literal
+  ([006_009](../reference/modules/language/src/006_009_custom_copy_and_move.swg)). So a sign before the variable changes the moment of its read.
+- Evidence: the strict checker follows the code, and refuses `.list[i] <= .edge(h).x` when `edge` can end the list, while the source seems right.
+- Proposed contract: the left operand is read before the right one runs, for every operator but the ones that write (`+=`).
+- Decision: whether the language promises this order.
+- Next: detach the left operand in `joinOperands` of [operator.swg](../std/modules/compiler/src/semantic/operator.swg) when the right one can write
+  (a call), then compare the programs that change, and the code size.
+- Done when: the order is written in the reference, with tests for each kind of operand, at compile time and in the program.

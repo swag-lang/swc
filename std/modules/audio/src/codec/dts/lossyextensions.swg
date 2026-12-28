@@ -3,6 +3,7 @@
 //! Not supported: Bands with vector codes, whose codebook the document does not print. They stay silent.
 //! Role: This file adds what these parts say to the subbands of the core, and takes the added channels out of its sound. ETSI TS 102 114, clauses 6.2 to 6.5.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dts
 
 using Core, Core.Errors
@@ -130,7 +131,7 @@ func embeddedRate(packet: [..] const u8, header: *const FrameHeader, isSwapped: 
     var offset = 0_u64
     while offset + HeaderBytes <= packet.count
     {
-        var reader = BitReader{data: packet.buffer + offset, byteSize: packet.count - offset, littleEndianWords: isSwapped}
+        var reader = BitReader{data: packet[offset until], littleEndianWords: isSwapped}
         if reader.read(32) == RateSync and reader.read(12) + 1 == packet.count - offset
         {
             return packet[offset until]
@@ -150,7 +151,7 @@ func isKnownRate(bytes: [..] const u8, isEmbedded, isSwapped: bool)->bool
         return false
     }
 
-    var reader = BitReader{data: bytes.buffer, byteSize: bytes.count, littleEndianWords: isSwapped}
+    var reader = BitReader{data: bytes, littleEndianWords: isSwapped}
     let isRate = reader.read(32) == RateSync
     discard reader.read(isEmbedded ? 12 : 6)
     let revision = reader.read(4)
@@ -168,8 +169,9 @@ struct Refinement
 impl Refinement
 {
     mtd reset()
+        where ends .bands
     {
-        Memory.clear(ref .history, #sizeof(.history))
+        Slice.clear(Slice.asMutableBytes(.history))
         .bands.clear()
         .noise = 0
     }
@@ -177,8 +179,9 @@ impl Refinement
 
 // Returns a reader of the core syntax for one set of an extension.
 private func setReader(bytes: [..] const u8, start, end: u64)->BitReader
-    =>
-{data: bytes.buffer, byteSize: Math.min(end, bytes.count), bytePosition: start}
+    where result from bytes
+        =>
+{data: bytes[until Math.min(end, bytes.count)], bytePosition: start}
 
 impl Codec
 {
@@ -235,7 +238,7 @@ impl Codec
             var core     = setReader(bytes, position, end)
             core.skip(cast(u32, reader.bit & 7))
             .subbands.resize(cast(u64, base + set.channels) * header.frames)
-            Memory.clear(.subbands.storage() + cast(u64, base) * header.frames, cast(u64, set.channels) * header.frames * #sizeof(f64))
+            Slice.clear(.subbands.toSlice()[cast(u64, base) * header.frames until])
             try .decodeChannels(ref core, header, base, base + set.channels, body)
             result.sets[index] = set
             result.count       += 1
@@ -355,7 +358,7 @@ impl Codec
                             let change = hasTransitions ? .transitions[base + channel, subframe, band] : 0
                             let scale  = scales[channel, band, change and subsubframe >= change ? 1 : 0]
                             let factor = quantFactor(StepSizeLossless[bits] * scale)
-                            var output = .subbands.storage() + cast(u64, base + channel) * header.frames + band * blocks + position + subsubframe * SamplesPerSubband
+                            var output = .subbands.toSlice()[cast(u64, base + channel) * header.frames + band * blocks + position + subsubframe * SamplesPerSubband to]
                             for sample in SamplesPerSubband
                             {
                                 output[sample] += Math.clamp(Math.floor(cast(f64, audio[sample]) * factor + 0.5), SubbandMinimum, SubbandMaximum)
@@ -378,7 +381,7 @@ impl Codec
     mtd decodeDoubledRate(bytes: [..] const u8, header: *const FrameHeader, channels: u32, isEmbedded, isSwapped: bool) fail
         where ends .refinement.bands
     {
-        var top   = BitReader{data: bytes.buffer, byteSize: bytes.count, littleEndianWords: isSwapped}
+        var top   = BitReader{data: bytes, littleEndianWords: isSwapped}
         var sets  = 1_u32
         var start = 6_u64
         var setBytes: [MaxSets] u64
@@ -416,7 +419,7 @@ impl Codec
         let blocks = header.frames / 32
         let stride = cast(u64, RateSubbands) * blocks
         .refinement.bands.resize(stride * channels)
-        Memory.clear(.refinement.bands.storage(), .refinement.bands.count * #sizeof(f64))
+        Slice.clear(.refinement.bands.toSlice())
         var ends: [MaxCodedChannels] u32
         var base: u32
         for index in sets
@@ -446,8 +449,8 @@ impl Codec
 
         for channel in channels
         {
-            let core   = .subbands.storage() + cast(u64, channel) * header.frames
-            var output = .refinement.bands.storage() + stride * channel
+            let core   = .subbands.toSlice()[cast(u64, channel) * header.frames to]
+            var output = .refinement.bands.toSlice()[stride * channel to]
             for sample in cast(u64, MaxSubbands) * blocks
             {
                 output[sample] += core[sample]
@@ -459,7 +462,7 @@ impl Codec
     {
         let blocks   = header.frames / 32
         let stride   = cast(u64, RateSubbands) * blocks
-        let bands    = .refinement.bands.storage()
+        let bands    = .refinement.bands.toSlice()
         let isFine   = reader.read(1) != 0
         let first    = revision < FirstRateVersion ? reader.read(5) : MaxSubbands
         let channels = base + count
@@ -599,7 +602,7 @@ impl Codec
             {
                 for band in first until Math.max(first, cast(s32, (deref ends)[channel]))
                 {
-                    var output = bands + stride * channel + band * blocks + position
+                    var output = bands[stride * channel + cast(u64, band) * blocks + position to]
                     if not allocation[channel, band]
                     {
                         for sample in samples
@@ -629,7 +632,7 @@ impl Codec
                         let audio  = try reader.readBand(bits, bits <= 10 ? selectors[channel, bits - 1] : 0)
                         let step   = header.bitRateIndex == 31 ? StepSizeLossless[bits] : StepSizeLossy[bits]
                         let factor = quantFactor(step * scales[channel, band])
-                        var output = bands + stride * channel + band * blocks + position + part * SamplesPerSubband
+                        var output = bands[stride * channel + cast(u64, band) * blocks + position + part * SamplesPerSubband to]
                         for sample in SamplesPerSubband
                         {
                             output[sample] = Math.clamp(Math.floor(cast(f64, audio[sample]) * factor + 0.5), SubbandMinimum, SubbandMaximum)
@@ -644,7 +647,7 @@ impl Codec
             {
                 for band in first until Math.max(first, cast(s32, (deref ends)[channel])) where predictors[channel, band]
                 {
-                    let row = bands + stride * channel + band * blocks
+                    let row = bands[stride * channel + cast(u64, band) * blocks to]
                     var recent: [4] f64
                     for index in 4
                     {
@@ -658,13 +661,13 @@ impl Codec
                         }
                     }
 
-                    predictBand(row + position, samples, predictors[channel, band] - 1, recent)
+                    predictBand(row[position to], samples, predictors[channel, band] - 1, recent)
                 }
 
                 for band in (deref ends)[channel] until joint[channel] ? Math.max((deref ends)[channel], (deref ends)[joint[channel] - 1]) : (deref ends)[channel]
                 {
-                    let source = bands + stride * (joint[channel] - 1) + band * blocks + position
-                    scaleBand(bands + stride * channel + band * blocks + position, source, gains[channel, band], samples)
+                    let source = bands[stride * (joint[channel] - 1) + band * blocks + position to]
+                    scaleBand(bands[stride * channel + cast(u64, band) * blocks + position to], source, gains[channel, band], samples)
                 }
             }
 
@@ -680,7 +683,8 @@ impl Codec
         {
             for band in RateSubbands
             {
-                Memory.copy(ref .refinement.history[channel, band, 0], bands + stride * channel + band * blocks + blocks - 4, 4 * #sizeof(f64))
+                let end = stride * channel + (band + 1) * blocks
+                Slice.copy(.refinement.history[channel, band], bands[end - 4 until end])
             }
         }
     }
@@ -688,7 +692,7 @@ impl Codec
 
 // Takes the channels of `added` out of the ones before them, and gives those their own level again.
 // `samples` has `count` samples of each channel, and `speakers` names the channels.
-func separateChannels(added: *const AddedChannels, samples: [*] s32, count: u32, speakers: [..] const u32)
+func separateChannels(added: *const AddedChannels, samples: [..] s32, count: u32, speakers: [..] const u32)
 {
     var own = added.count
     while own
@@ -715,7 +719,7 @@ func separateChannels(added: *const AddedChannels, samples: [*] s32, count: u32,
                 continue
             }
 
-            var output = samples + cast(u64, target) * count
+            var output = samples[cast(u64, target) * count to]
             var rows:  [MaxCodedChannels] u32
             var gains: [MaxCodedChannels] f64
             var total: u32

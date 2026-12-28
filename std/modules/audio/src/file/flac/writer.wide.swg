@@ -2,6 +2,7 @@
 //! Supported: Constant, verbatim, and fixed subframes of orders one through four, with left/side and side/right stereo.
 //! Role: This file measures the predictors of a block of samples wider than 16 bits and writes the smallest one.
 //
+#global #[Swag.StrictSafety]
 #global namespace Flac
 
 using Core
@@ -79,7 +80,31 @@ private impl Writer
         checksum.update(bytes[until used])
     }
 
+    // Gives `samples` the precision of a 24-bit file.
+    func widenSamples!{T}(output: [..] s32, samples: [..] const T)
+    {
+        for sample, index in samples
+        {
+            #static if #typeof(T) == s16
+            {
+                output[index] = cast(s32, sample) << 8
+            }
+            else
+            {
+                output[index] = quantizeSample(sample, WidePeak)
+            }
+        }
+    }
+
     mtd appendWide!{T}(samples: [..] const T) fail
+        where ends .frame
+        where ends .pending
+        where ends .widePending
+        where ends .planeScratch
+        where ends .residuals
+        where ends .widePlanes
+        where ends .sink
+        where ends any ConcatBuffer
     {
         let blockSamples = cast(u64, WriterBlockFrames) * .channels
         var offset       = 0_u64
@@ -88,38 +113,31 @@ private impl Writer
             let used = .widePending.count
             let take = Math.min(blockSamples - used, samples.count - offset)
             .widePending.growResize(used + take)
-            let output = .widePending.storage() + used
-            for index in take
-            {
-                #static if #typeof(T) == s16
-                {
-                    output[index] = cast(s32, samples[offset + index]) << 8
-                }
-                else
-                {
-                    output[index] = quantizeSample(samples[offset + index], WidePeak)
-                }
-            }
+            let output = .widePending.toSlice()[used until used + take]
+            widenSamples(output, samples[offset until offset + take])
 
-            addWideChecksum(ref .checksum, Swag.makeSlice(cast([*] const s32, output), take))
+            addWideChecksum(ref .checksum, output)
             offset += take
             if .widePending.count == blockSamples
             {
-                try .writePending()
+                try .writeBlock()
             }
         }
     }
 
-    mtd writeWideFrame() fail
+    // Codes `count` buffered sample frames, without the end of their FLAC frame.
+    mtd encodeWideFrame(count: u32)
+        where ends .widePlanes
+        where ends .residuals
+        where ends .frame
     {
         let channelCount = cast(u32, .channels)
-        let count        = cast(u32, .widePending.count) / channelCount
         .widePlanes.growResize(cast(u64, count) * (channelCount == 2 ? 3 : channelCount))
-        let planes = .widePlanes.storage()
-        let source = .widePending.storage()
+        let planes = .widePlanes.toSlice()
+        let source = .widePending.toSlice()
         for channel in channelCount
         {
-            let plane = planes + channel * count
+            let plane = planes[channel * count to]
             for index in count
             {
                 plane[index] = source[index * channelCount + channel]
@@ -131,16 +149,15 @@ private impl Writer
             .beginFrame(count, .channels - 1)
             for channel in channelCount
             {
-                .writeWideChannel(planes + channel * count, count, 24)
+                .writeWideChannel(planes[channel * count to], count, 24)
             }
 
-            try .endFrame(count)
             return
         }
 
         // Any two of the left, right and difference signals give the sound back.
-        let right = planes + count
-        let side  = right + count
+        let right = planes[count to]
+        let side  = planes[2 * count to]
         for index in count
         {
             side[index] = planes[index] - right[index]
@@ -167,12 +184,10 @@ private impl Writer
             .writeWideChannel(side, count, 25)
             .writeWideChannel(right, count, 24)
         }
-
-        try .endFrame(count)
     }
 
     // Sums the second differences of a signal, which follow the size of its subframe.
-    func wideActivity(plane: [*] const s32, count: u32)->u64
+    func wideActivity(plane: [..] const s32, count: u32)->u64
     {
         if count < 3
         {
@@ -189,7 +204,7 @@ private impl Writer
     }
 
     // Writes one signal of `depth` bits as the smallest subframe. The plane is scratch space after that.
-    mtd writeWideChannel(plane: [*] s32, count, depth: u32)
+    mtd writeWideChannel(plane: [..] s32, count, depth: u32)
     {
         var used    = 0_u32
         var changes = 0_s32
@@ -219,7 +234,7 @@ private impl Writer
         }
 
         let plan          = .planWideResiduals(plane, count, codedDepth)
-        let residuals     = .residuals.storage() + (plan.order ? plan.order - 1 : 0) * count
+        let residuals     = .residuals.toSlice()[(plan.order ? plan.order - 1 : 0) * count to]
         var parameters: [WideMaxPartitions] u32
         var sizes:      [WideMaxPartitions] u64
         var parameterBits = 4_u32
@@ -230,7 +245,7 @@ private impl Writer
             for part in 1_u32 << plan.partitionOrder
             {
                 let length = partitionLength(count, plan.partitionOrder, plan.order, part)
-                let run    = Swag.makeSlice(cast([*] const u32, residuals + start), length)
+                let run    = residuals[start until start + length]
                 let choice = chooseWideParameter(run)
                 sizes[part]      = choice.bits
                 parameters[part] = choice.parameter
@@ -271,7 +286,7 @@ private impl Writer
         {
             let length = partitionLength(count, plan.partitionOrder, plan.order, part)
             .writeBits(parameters[part], parameterBits)
-            .writeRiceRun(Swag.makeSlice(cast([*] const u32, residuals + start), length), parameters[part], sizes[part])
+            .writeRiceRun(residuals[start until start + length], parameters[part], sizes[part])
             start += length
         }
     }
@@ -289,7 +304,7 @@ private impl Writer
     // Fills the residuals of every order, one after the other, and estimates the best way to write one.
     //
     // The estimate uses the sums of the residuals alone. An order of zero means that no predictor applies.
-    mtd planWideResiduals(plane: [*] const s32, count, depth: u32)->WidePlan
+    mtd planWideResiduals(plane: [..] const s32, count, depth: u32)->WidePlan
     {
         .residuals.growResize(cast(u64, count) * WideMaxOrder)
         let finest = Math.min(WideMaxPartitionOrder, cast(u32, Swag.trailingZeros(count)))
@@ -305,7 +320,7 @@ private impl Writer
             }
 
             var sums: [WideMaxPartitions] u64
-            fillWideResiduals(plane, count, order, partitionOrder, .residuals.storage() + (order - 1) * count, ref sums[0])
+            fillWideResiduals(plane, count, order, partitionOrder, .residuals[(order - 1) * count to], sums)
             while true
             {
                 let parts = 1_u32 << partitionOrder
@@ -339,20 +354,19 @@ private impl Writer
         return best
     }
 
-    func fillWideResiduals(plane: [*] const s32, count, order, partitionOrder: u32, output: [*] u32, sums: [*] u64)
+    func fillWideResiduals(plane: [..] const s32, count, order, partitionOrder: u32, output: [..] u32, sums: [..] u64)
     {
         let size = count >> partitionOrder
         for index in order until count
         {
-            let sample     = plane + index
-            let difference = sample[0] - (sample - 1)[0]
+            let difference = plane[index] - plane[index - 1]
             var residual: s32
             switch order
             {
             case 1:  residual = difference
-            case 2:  residual = difference - (sample - 1)[0] + (sample - 2)[0]
-            case 3:  residual = sample[0] - 3 * ((sample - 1)[0] - (sample - 2)[0]) - (sample - 3)[0]
-            default: residual = sample[0] - 4 * ((sample - 1)[0] + (sample - 3)[0]) + 6 * (sample - 2)[0] + (sample - 4)[0]
+            case 2:  residual = difference - plane[index - 1] + plane[index - 2]
+            case 3:  residual = plane[index] - 3 * (plane[index - 1] - plane[index - 2]) - plane[index - 3]
+            default: residual = plane[index] - 4 * (plane[index - 1] + plane[index - 3]) + 6 * plane[index - 2] + plane[index - 4]
             }
 
             let folded = foldDelta(residual)

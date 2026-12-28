@@ -53,7 +53,7 @@ private struct BuiltLighting
     volume:         Prism.BakedLightVolume
 }
 
-func readMapBuiltLighting(scene: *Prism.Scene, root: string, map: *const Package, nodes: [..] const s32, uvSets: [..] const s32, lights: *const HashTable!{Guid128, u32}) fail
+func readMapBuiltLighting(scene: *Prism.Scene, mounts: *ProjectMounts, map: *const Package, nodes: [..] const s32, uvSets: [..] const s32, lights: *const HashTable!{Guid128, u32}) fail
 {
     if map.version or map.renderingVersion != RenderingVersion426
     {
@@ -81,7 +81,7 @@ func readMapBuiltLighting(scene: *Prism.Scene, root: string, map: *const Package
         return
     }
 
-    let package = try Package.load(try projectAsset(root, asset.toString()))
+    let package = try Package.load(try projectAsset(mounts, asset.toString()))
 
     // The UE4.26 editor layout has one virtual-texture reference, the mobile light volume
     // layers and a nullable encoded mobile cube reference after each full HDR cube.

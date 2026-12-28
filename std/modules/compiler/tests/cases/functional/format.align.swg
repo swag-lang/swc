@@ -359,6 +359,43 @@
     requireFormat(Source, Expected, Style)
 }
 
+// An attribute between adjacent struct fields does not start a new comment group.
+#test
+{
+    const Source = """
+        struct Record
+        {
+            a: u32 // first
+            #[Swag.View]
+            longName: *u32 // second
+            b: u32 // third
+
+            c: u32 // new group
+        }
+
+        """
+
+    const Expected = """
+        struct Record
+        {
+            a: u32             // first
+            #[Swag.View]
+            longName: *u32     // second
+            b: u32             // third
+
+            c: u32     // new group
+        }
+
+        """
+
+    const Style = """
+        align-trailing-comments = true
+        trailing-comment-min-spaces = 5
+
+        """
+    requireFormat(Source, Expected, Style)
+}
+
 // Trailing comments break on indentation.
 #test
 {

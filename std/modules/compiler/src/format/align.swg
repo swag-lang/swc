@@ -453,8 +453,12 @@ private impl Aligner
             let isTrailing = line.end != line.start and
                              .model.pieces[line.end].comment != .None and
                              .model.canEditGap(line.end)
-            let column = isTrailing ? .model.indentColumns(line.start) : 0_u32     // The line can have moved
-            if line.breaks > 1 or not isTrailing or column != indent
+            // A standalone attribute belongs to the declaration below it.
+            let isAttribute = line.hasAttribute and
+                              .model.pieces[line.start].has(.AttrOpen) and
+                              .model.pieces[line.end].has(.AttrClose)
+            let column = isTrailing or isAttribute ? .model.indentColumns(line.start) : 0_u32     // The line can have moved
+            if line.breaks > 1 or not (isTrailing or isAttribute) or column != indent
             {
                 .flushComments(spaces)
             }

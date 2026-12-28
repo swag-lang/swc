@@ -2233,3 +2233,70 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   first drawable cut, CPU streaming time, storage bytes and GPU time against the mapped
   upload path on each target.
 - Related: std.assets.013, std.prism.streaming.074, std.prism.streaming.153
+
+### std.prism.streaming.157 — Bound the cost of making a dense cell visible
+
+- Tags: #optim #memory #3d #streaming
+- Next: time resource discovery, instance insertion and removal separately in
+  [WorldStreaming](../std/modules/prism/src/renderer/streaming/worldstreaming.swg).
+  Activation calls `world.add` for every placement after prefetch. Compare one large cell
+  with many small cells of equal total count, then queue preparation by instance and time
+  budgets. Keep the previous representation visible until the incoming set can draw.
+- Done when: a burst, reversal, cancellation and teleport respect the configured preparation
+  budget per frame, never expose a partial cell or a hole, and release all abandoned handles.
+  Report activation p95/p99, time to visibility and peak overlapping bytes before and after.
+- Related: std.prism.streaming.084, std.prism.geometry.084, std.prism.validation.019
+
+### std.prism.streaming.158 — Compact cell-local scatter transforms in world packs
+
+- Tags: #optim #memory #3d #streaming
+- Next: prototype a versioned 16–24 byte record for uniform-scale scatter with a local
+  prototype index, quantized position, rotation and scale. Compare with the 68-byte
+  `StreamCellPlacement` layout. Keep the full affine path for unsupported transforms.
+- Done when: legacy packs still load, malformed ranges fail cleanly and eligible records
+  fit the target. For a 24 m cell check each decoded position component within 0.5 mm,
+  bound crown-tip displacement at maximum scale, and verify tilted normals, pivots, cell
+  seams and rebasing. Report disk, decoded and resident bytes plus decode time at 1 M and 10 M.
+- Related: std.prism.streaming.159, std.prism.validation.018
+
+### std.prism.streaming.159 — Cook large vegetation packs with bounded placement memory
+
+- Tags: #optim #memory #3d #streaming
+- Next: trace peak live transforms, placement arrays and crown data through `cookForest`
+  and [WorldPack.write](../std/modules/prism/src/renderer/streaming/worldpack.swg).
+  The driver retains every cell payload until the write. Try incremental region writes
+  with a final index and shared catalog. Stream crown data alongside the cells.
+- Done when: increasing the cell count at fixed batch size keeps live payload memory within
+  the batch budget. Account for index growth separately. Random cell reads reproduce the
+  original transforms and catalog mapping, and interrupted cooks leave no partial published pack.
+- Related: std.prism.streaming.158, std.prism.validation.018
+
+### std.prism.streaming.160 — Bound repeated sampling during terrain cooking
+
+- Tags: #optim #memory #3d #streaming
+- Next: count sampler and displacement calls by level in [buildTile](../std/modules/prism/src/renderer/terrain/terrainregion.swg).
+  Separate normal stencils and skirt envelopes. Try rolling rows keyed by absolute lattice
+  position and cascade spacing with a deterministic sampler. Compare cheap and procedural inputs.
+- Evidence: a finest 32-quad tile makes 5,445 main reads for 1,221 distinct coordinates.
+  A 16,384 m region at 1 m spacing needs at least 1.90 billion main reads across levels.
+- Done when: report cook throughput, call counts and peak memory at 1,024 and 4,096 m
+  before scaling to 16,384 m. Require less work on the procedural route, bounded scratch
+  space and identical heights, edge envelopes, paint, normals and error bounds across
+  adjacent positive and negative origins, including spacing-dependent displacement.
+- Related: std.prism.streaming.161, std.prism.geometry.002
+
+### std.prism.streaming.161 — Bound terrain catalogue growth during long journeys
+
+- Tags: #optim #memory #3d #streaming
+- Next: mount successive 1 m regions along a one-way route, then revisit the start.
+  Keep the active window fixed. Measure CPU catalogue, error tables and mount time
+  separately from live, reserved and retiring geometry, images and traced proxies.
+  Compare contiguous and interleaved mounts. Track clear and full teardown separately.
+- Evidence: TerrainStreaming.clear keeps mounted indexes. At 32 m cells a single
+  32,768 m region needs 1,398,101 nodes and 138.67 MiB under checkHlodIndex, exceeding
+  the default 64 MiB limit. Use aligned smaller regions for the traversal.
+- Done when: report permanent bytes per region and enforce a declared working-set bound.
+  If growth exceeds it, retire distant catalogues after the last reader and remount on
+  demand. Verify shared material lifetime, cancellation, old handles and repeat visits
+  with no missing roots, stale proxies or unbounded growth across repeated loops.
+- Related: std.prism.geometry.002, std.prism.streaming.001, std.prism.validation.020

@@ -3,6 +3,7 @@
 //! Not supported: Independent coupling in HE-AAC sound.
 //! Role: This file reads what a coupling channel adds to the other channels, and adds it.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aac
 #global internal
 
@@ -92,8 +93,8 @@ impl Coupling
         .scale    = reader.get(2)
     }
 
-    // Reads the gains that come after the channel. `books` are the codebooks of its bands, `bandCount` of them.
-    mtd readGains(reader: *BitReader, books: [*] const s32, bandCount: s32) fail
+    // Reads the gains that come after the channel. `books` are the codebooks of its bands.
+    mtd readGains(reader: *BitReader, books: [..] const s32) fail
     {
         // A step of the gains is an eighth, a fourth, a half, or the whole of a factor of two.
         let step = -0.125 * cast(f64, 1_u32 << .scale)
@@ -108,7 +109,7 @@ impl Coupling
                 factor = cast(f32, Math.pow(2.0, step * cast(f64, gain)))
             }
 
-            for band in bandCount
+            for band in books.count
             {
                 if not books[band]
                 {
@@ -152,7 +153,7 @@ impl Coupling
     }
 
     // Adds this channel to one channel of `element`. `target` has the lines or the samples of that channel.
-    mtd const add(element: ChannelElement, isRight: bool, offsets: [..] const u16, shortLines: s32, target: [*] f32)
+    mtd const add(element: ChannelElement, isRight: bool, offsets: [..] const u16, shortLines: s32, target: [..] f32)
     {
         for item in .targets[until .targetCount] where item.kind == element.kind and item.tag == element.tag
         {

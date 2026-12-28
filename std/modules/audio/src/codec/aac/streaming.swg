@@ -2,6 +2,7 @@
 //! Supported: arbitrarily chunked interleaved PCM16 at 44.1 or 48 kHz, mono or stereo.
 //! Role: This file buffers capture input into AAC access units with sample-clock metadata.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aac
 #global export
 
@@ -144,7 +145,9 @@ impl StreamEncoder
             return 0
         }
 
-        Memory.copy(ref .pending[cast(u64, .pendingFrames) * .channels], samples.buffer, frames * .channels * #sizeof(s16))
+        let pendingSamples = cast(u64, .pendingFrames) * .channels
+        let addedSamples   = frames * .channels
+        Slice.copy(.pending[pendingSamples until pendingSamples + addedSamples], samples[until addedSamples])
         .pendingFrames += cast(u32, frames)
         .inputFrames   += frames
         if .pendingFrames == 1_024
@@ -215,13 +218,13 @@ private impl StreamEncoder
 {
     mtd bufferPacket(packet: *Array!{u8}) fail
     {
-        let pending = Swag.makeSlice(ref .pending[0], 1_024_u64 * .channels)
+        let pending = .pending[until 1_024_u64 * .channels]
         if .bufferedFrames
         {
             try .emitWindowed(.buffered.toSlice(), pending, packet, .bufferedFrames)
         }
 
-        Memory.copy(.buffered.storage(), pending.buffer, pending.count * #sizeof(s16))
+        Slice.copy(.buffered.toSlice(), pending)
         .bufferedFrames = .pendingFrames
         .pendingFrames  = 0
     }
@@ -243,8 +246,8 @@ private impl StreamEncoder
             }
         }
 
-        Memory.clear(ref .pending, #sizeof(.pending))
-        let silence = Swag.makeSlice(ref .pending[0], samples)
+        Slice.clear(.pending[to])
+        let silence = .pending[until samples]
         if .bufferedFrames
         {
             try .emitWindowed(.buffered.toSlice(), silence, packet, .bufferedFrames)
@@ -324,7 +327,7 @@ private impl StreamEncoder
 
     mtd emit(packet: *Array!{u8}, validFrames: u32) fail
     {
-        let samples = Swag.makeSlice(ref .pending[0], 1_024_u64 * .channels)
+        let samples = .pending[until 1_024_u64 * .channels]
         if .packetBudget
         {
             let available = .packetBudget + .packetCredit

@@ -143,6 +143,7 @@ struct CompositionStorageBuffer
     presentation:   maybe *IPresentationBuffer
     memoryHandle:   HANDLE
     availableEvent: HANDLE
+    width, height:  u32
 }
 
 impl CompositionStorageBuffer
@@ -253,6 +254,8 @@ impl CompositionStorageWindow
                                            BindFlags: D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE,
                                            MiscFlags: D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE}
         var result: #returntype
+        result.width  = width
+        result.height = height
         try checkComposition(device.lpVtbl.CreateTexture2D(device, ref desc, null, ref result.texture),
                              "ID3D11Device.CreateTexture2D (composition buffer)")
         let texture  = compositionUnknown(unwrap result.texture)
@@ -283,6 +286,10 @@ impl CompositionStorageWindow
         let manager = unwrap .manager
         try checkComposition(context.lpVtbl.Wait(context, fence, value), "ID3D11DeviceContext4.Wait (composition buffer)")
         try checkComposition(surface.lpVtbl.SetBuffer(surface, unwrap buffer.presentation), "IPresentationSurface.SetBuffer")
+
+        // A surface shows no pixel of its buffer until it is told which ones.
+        let source = RECT{left: 0, top: 0, right: cast(s32, buffer.width), bottom: cast(s32, buffer.height)}
+        try checkComposition(surface.lpVtbl.SetSourceRect(surface, ref source), "IPresentationSurface.SetSourceRect")
         try checkComposition(manager.lpVtbl.Present(manager), "IPresentationManager.Present")
     }
 

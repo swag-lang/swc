@@ -113,8 +113,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: a public generic, macro or mixin shows a field when its name is after a dot, before the value of an argument or in a pattern. A name alone
   counts only in a mixin and in code that has a `using`: before, a local variable `item` of a macro of `pixel` made each field `item` of the module
   shown, and the names of arguments and patterns were not seen at all (`memory.hidden_same_name.swg`).
-- Decided: `list[i] <= .edge(id).x` reads `list[i]` after the call, so that a method of the module that ends `list` in silence refuses it when `edge` does
-  not say `never writes`. The error proposes this clause (`memory.never_writes_said.swg`).
+- Decided: when a call ends a view because its signature does not say that it ends nothing, the error proposes `never writes`
+  (`memory.never_writes_said.swg`).
 - Open: right code is refused in a loop over an array of 8 elements or less: an unknown element is any part of any of them, so that a view put in one
   field counts as what another field has (`tests/strict/open/memory.short_array.swg`). Expected: a place of its own for each field, as in a longer array.
 - Decided: a wait on a condition ends the views of what its lock guards (`memory.guarded_wait.swg`). Before, only the lock was looked for in the
@@ -666,7 +666,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a tile of a splitter that is in an array was not looked at, so a turn could give the same tile as the others (`threads.parts_in_array.swg`).
   Splitters in an array are refused now, also when each index is right: each one needs a name of its own.
 - Open: splitters in the named fields of one structure are refused too since then. The loop would have to know that the fields show places that are
-  apart, which only the function that made the structure knows. The planes of `jxr` (`low.swg` of `pixel`) need it: a trusted block until then.
+  apart, which only the function that made the structure knows, and no trusted block answers for a turn. The planes of `jxr` (`low.swg` of `pixel`)
+  need one buffer with a part for each turn, or a closure that several tasks run, which a trusted block can answer for.
 - Decided: the segments of `jpg` (`sequentialsegments`) copy an encoder to give it another output, and would need to say that a function
   writes nothing behind one of its parameters. There is no word for one loop: it stays refused.
 - Decided: `rendercpu.swg` is cut in what a band reads and one target for each band, and one loop, `TargetPlanes.drawParts`, runs all the

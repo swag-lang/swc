@@ -403,11 +403,15 @@ internal impl Renderer
                 meshes.ready.resize(kept)
             }
 
-            if meshes.hasClusters and budget.hasRoom()
+            let trimClusters = trimming or blockedBase
+            let clusterRoomKnown = not meshes.planner or meshes.active.items.isEmpty() or
+                                   meshes.planner.appliedPolicy.matches(MeshPlanPolicy.capture(meshes, .meshPlanBudget()))
+            // Keep the resident cut while the classic plan recalculates how much room it leaves.
+            if meshes.hasClusters and budget.hasRoom() and (trimClusters or clusterRoomKnown)
             {
                 let clusters = .frameProfiler.beginJob("stream clusters")
                 defer .frameProfiler.endJob(clusters)
-                catch .pumpMeshClusters(meshes, trimming or blockedBase ? 0 : meshes.clusterBudget, ref meshUploaded, budget) as error
+                catch .pumpMeshClusters(meshes, trimClusters ? 0 : meshes.clusterBudget, ref meshUploaded, budget) as error
                 {
                     if not (error is GpuMemoryBudgetError)
                     {

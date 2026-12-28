@@ -377,6 +377,7 @@ private const SelfText = """
 
     namespace Swag
     {
+    var __isInterpreted: u64
     var __process: ProcessInfo
     func __processOf()->*ProcessInfo => ref __process
 

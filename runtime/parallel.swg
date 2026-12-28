@@ -1756,9 +1756,13 @@ internal func __parallelTryAutoFill(values: [..] u32, begin, end: u64, base, fac
         return false
     }
 
-    var boundError: Error
-    let past = catch parallelComputeEnd(values.count, begin, end, inclusive) into boundError orelse begin
-    if not boundError.isEmpty() or (past != begin and cast(u64, factor) * (past - 1) + cast(u64, base) > U32.Max)
+    var past: u64
+    catch { past = try parallelComputeEnd(values.count, begin, end, inclusive) } as error
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+    if past != begin and cast(u64, factor) * (past - 1) + cast(u64, base) > U32.Max
     {
         if trace { trace.decision.reason = .Unsupported }
         return false
@@ -1911,9 +1915,8 @@ internal func __parallelTryAutoTransform(kernel: *const ShaderCode, values: [..]
         return false
     }
 
-    var boundError: Error
-    let past = catch parallelComputeEnd(Swag.min(values.count, source.count), begin, end, inclusive) into boundError orelse begin
-    if not boundError.isEmpty()
+    var past: u64
+    catch { past = try parallelComputeEnd(Swag.min(values.count, source.count), begin, end, inclusive) } as error
     {
         if trace { trace.decision.reason = .Unsupported }
         return false

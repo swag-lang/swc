@@ -184,14 +184,14 @@ func assertHistogramsMatch(actual, reference: *const ImageHistogram)
 
 const NearestTestExtents = [[1, 1], [17, 9], [0, 1], [23, 0], [7, 29], [19, 13]]
 
-func weightedResizeInput(format: PixelFormat)->Image
+func weightedResizeInput(format: PixelFormat, alphaMode = AlphaMode.Straight)->Image
 {
-    if format == .RGBA8
+    if format == .RGBA8 or format == .BGRA8
     {
         return colorTableInput(format)
     }
 
-    var image = Image.create(17, 9, format)
+    var image = Image.create(17, 9, format, alphaMode: alphaMode)
     image.setColorEncoding(.Linear)
     for i in image.byteCount / 16
     {
@@ -199,7 +199,8 @@ func weightedResizeInput(format: PixelFormat)->Image
         let green = (cast(f32, (101 * i) % 257) - 128.0) / 128.0
         let blue  = (cast(f32, (151 * i) % 257) - 128.0) / 128.0
         let alpha = i < 3 ? cast #bit(f32, cast(u32, i)) : cast(f32, (97 * i) % 257) / 256.0
-        Slice.storeAt(image.pixels.toSlice(), i * 16, cast(Math.Simd.F32x4, [red, green, blue, alpha]))
+        let exposure = alphaMode == .Premultiplied ? 32752.0_f32 * alpha : 1.0_f32
+        Slice.storeAt(image.pixels.toSlice(), i * 16, cast(Math.Simd.F32x4, [red * exposure, green * exposure, blue * exposure, alpha]))
     }
 
     return image
@@ -212,7 +213,7 @@ func assertWeightedResize(actual, reference: *const Image)
     Swag.require(actual.colorEncoding == reference.colorEncoding)
     let samples  = actual.pixels.toSlice()
     let expected = reference.pixels.toSlice()
-    if reference.pixelFormat == .RGBA8
+    if reference.pixelFormat == .RGBA8 or reference.pixelFormat == .BGRA8
     {
         for byte, index in samples
         {
@@ -226,7 +227,7 @@ func assertWeightedResize(actual, reference: *const Image)
     {
         let a = Slice.loadAt!{f32}(samples, index * 4)
         let b = Slice.loadAt!{f32}(expected, index * 4)
-        let agrees = index % 4 == 3 ? cast #bit(u32, a) == cast #bit(u32, b) : Math.abs(a - b) <= 1.0e-6_f32
+        let agrees = index % 4 == 3 or reference.alphaMode == .Premultiplied ? cast #bit(u32, a) == cast #bit(u32, b) : Math.abs(a - b) <= 1.0e-6_f32
         if not agrees
         {
             Console.printf("weighted resize %x% sample % actual % (%) expected % (%)\n", actual.width, actual.height,

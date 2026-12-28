@@ -7,8 +7,8 @@ public impl Image
     // Resizes in place and returns the compute placement used.
     //
     // Cpu and Auto use the eager [[Pixel.Image.resize]] implementation. Gpu supports nearest
-    // sampling on valid packed images and bilinear sampling on straight RGBA8 and normalized
-    // RGBAF32 images within the compute buffer limit. Bilinear requires strict 32-bit float controls.
+    // sampling on valid packed images and weighted sampling on straight RGBA8 or BGRA8
+    // and bounded RGBAF32 images. Weighted modes require strict 32-bit float controls.
     // The operation borrows a supplied hardware compute device for the call. Failure leaves the
     // previous image untouched.
     mtd resize(width, height: s32, mode: ResizeMode, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
@@ -85,9 +85,15 @@ impl Image
     private mtd const resizedOnHardware(width, height: s32, mode: ResizeMode, device: maybe *Gpu.VulkanDevice)->Image fail
         where waits
     {
-        if mode != .Nearest and mode != .Bilinear
+        if mode != .Nearest
         {
-            fail ImageProcessingError{"GPU image resizing supports nearest and bilinear sampling"}
+            switch mode
+            {
+            case .Bilinear, .Bicubic, .Gaussian, .Quadratic, .Hermite, .Hamming, .CatmullRom, .Area:
+                try .checkWeightedResizeFormat()
+            default:
+                fail ImageProcessingError{"Unknown GPU image resampling mode"}
+            }
         }
 
         let map = try .nearestPixelMap(width, height)
@@ -107,12 +113,12 @@ impl Image
 
     private mtd const resizeOnDevice(map: ImagePixelMap, mode: ResizeMode, device: Gpu.IDevice)->Image fail
     {
-        if mode == .Bilinear
+        if mode == .Nearest
         {
-            return try .bilinearGpu(map.width, map.height, device)
+            return try .rearrangedGpu(map, device)
         }
 
-        return try .rearrangedGpu(map, device)
+        return try .weightedResizeGpu(map.width, map.height, mode, device)
     }
 
     internal mtd const nearestPixelMap(width, height: s32)->ImagePixelMap fail

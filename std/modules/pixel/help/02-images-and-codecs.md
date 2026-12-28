@@ -30,6 +30,10 @@ on the CPU and GPU.
 Their packed GPU path preserves unselected bytes and uses the eager implementation's
 format-specific rounding for channel means.
 
+[[Pixel.Image.lightness]] accepts the placement for straight RGBA8 and BGRA8 and uses the
+same signed byte offset as the CPU. [[Pixel.Image.grayscale]] also supports full conversion
+of those formats with the same byte weights and unchanged alpha.
+
 The fallible overload of [[Pixel.Image.orient]] also accepts the placement. It can apply any
 EXIF orientation to packed images on the GPU, including the formats that store individual
 pixels in one, two or three bytes. It preserves the encoded samples and updates dimensions
@@ -45,12 +49,13 @@ thresholds and clamped regions as the eager CPU path. A cancelled GPU call retur
 without publishing partial counts.
 
 The fallible [[Pixel.Image.resize]], [[Pixel.Image.resized]] and [[Pixel.Image.resizedInto]]
-overloads support forced GPU placement for nearest-neighbor and bilinear sampling. A zero
-width or height derives that dimension from the source aspect ratio. Nearest preserves all
-packed source bytes. Bilinear supports straight RGBA8 and RGBAF32 with RGB in [-1, 1] and
-alpha in [0, 1]. It shares the CPU weights, rounds each product and sum separately, and
-requires hardware support for strict 32-bit floating-point controls. Unsupported GPU modes,
-formats or capabilities give an error. Cpu and Auto retain the native resize modes.
+overloads support forced GPU placement. A zero width or height derives that dimension from
+the source aspect ratio. Nearest preserves all packed source bytes. Weighted modes support
+straight RGBA8 and BGRA8, and RGBAF32 with alpha in [0, 1]. Straight float RGB lies in [-1, 1].
+Premultiplied float RGB may range from -65,504 to 65,504 and is filtered in its stored
+association. The GPU uses the CPU weights and rounding order and requires strict 32-bit
+floating-point controls. Unsupported formats or capabilities give an error. Cpu and Auto retain
+the native resize modes and format support.
 
 The headless `pixel-compute.swgs` example combines crop, nearest resize, gamma correction and
 histogram using one placement policy. Run it in Auto or require a compatible hardware adapter.

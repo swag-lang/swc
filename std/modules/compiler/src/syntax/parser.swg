@@ -3663,28 +3663,29 @@ private impl SyntaxParser
     mtd parseConstraints(isFunction = false)->u32
     {
         let mark = .scratch.count
-        while .kind == .KwdWhere
+        while .kind == .KwdWhere or .kind == .CompilerWhen
         {
+            let explicitCondition = .kind == .CompilerWhen
             let token = .consume()
             if .kind == .SymLeftCurly
             {
                 .pushNode(.add(.ConstraintBlock, token, .parseList(.Statements, .SymLeftCurly)))
             }
-            else if isFunction and .startsClause()
+            else if not explicitCondition and isFunction and .startsClause()
             {
                 .pushNode(.parseClause(token))
             }
             else
             {
                 let subject = .parseExpression()
-                if isFunction and .isWord("keeps")
+                if not explicitCondition and isFunction and .isWord("keeps")
                 {
                     let word = .consume()
                     let kept = .scratch.count
                     .pushNode(.parsePostfix())
                     .pushNode(.tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(kept), 0))
                 }
-                else if isFunction and .isWord("apart")
+                else if not explicitCondition and isFunction and .isWord("apart")
                 {
                     let word  = .consume()
                     let named = .scratch.count

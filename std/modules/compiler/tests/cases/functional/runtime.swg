@@ -117,8 +117,8 @@ func expectText(source, output: string, error = "", exitCode = 0_s32, caller = #
 #test
 {
     expectText("#main\n{\n    var x = 2_000_000_000\n    Swag.print(\"before\")\n    x += x\n}\n", "before", "a.swg:5:7: error: integer overflow\n", 102)
-    expectText("#main { var x = 0; Swag.print(1 / x) }", "", "a.swg:1:33: error: division by zero\n", 102)
-    expectText("#main { let a = [1, 2]; var i = 2; Swag.print(a[i]) }", "", "a.swg:1:49: error: index is outside the collection\n", 102)
+    expectText("#main { var x = 0\n    Swag.print(1 / x) }", "", "a.swg:2:18: error: division by zero\n", 102)
+    expectText("#main { let a = [1, 2]\n    var i = 2\n    Swag.print(a[i]) }", "", "a.swg:3:18: error: index is outside the collection\n", 102)
     expectText("\r\n\r#main\n{ Swag.assert(false) }", "", "a.swg:4:8: error: assertion does not hold\n", 102)
 }
 

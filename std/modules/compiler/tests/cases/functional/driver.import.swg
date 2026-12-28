@@ -89,7 +89,7 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     requireError("func f(p: *Beta.P)->s32 => p.low()\n", "error[sema_err_unknown_public_member]: struct 'P' comes from another module and has no public member 'low'")
 
     // The field without a value is not named: the module cannot give it one.
-    requireError("func f() { let h = Beta.Hiding{}; discard h }\n", "error[sema_err_type_requires_init]: type 'Hiding' needs complete initialization")
+    requireError("func f() { let h = Beta.Hiding{}\n    discard h }\n", "error[sema_err_type_requires_init]: type 'Hiding' needs complete initialization")
 
     // An `impl` in another module adds functions to a type, and opens nothing.
     requireError("impl Beta.P { mtd more()->s32 => .z }\nfunc f(p: *Beta.P)->s32 => p.more()\n", "error[sema_err_field_private]: field 'z' is private to 'P'")
@@ -101,7 +101,7 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
 #test
 {
     const Named = "#global public\ninterface INamed { mtd size()->s32, }\nstruct Far { v: s32 }\nstruct Box!{T} { v: T }\nstruct Outer!{T}\n{\n    v: T\n    struct In { w: s32 }\n}\n"
-    const Use   = "func f(x: Delta.INamed)->s32 => x.size()\n#main { var p: % Swag.print(f(p) == 4 ? \"right\\n\" : \"wrong\\n\") }\n"
+    const Use   = "func f(x: Delta.INamed)->s32 => x.size()\n#main { var p: %\n    Swag.print(f(p) == 4 ? \"right\\n\" : \"wrong\\n\") }\n"
     for text, index in ["impl Delta.INamed for Beta.P { mtd impl size()->s32 => 4 }\n",
                         "struct Q { v: s32 }\nimpl Delta.INamed for Q { mtd impl size()->s32 => 4 }\n",
                         "struct Q { using p: Beta.P }\nimpl Delta.INamed for Q { mtd impl size()->s32 => 4 }\n",
@@ -112,7 +112,7 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
                         "impl Delta.INamed for Delta.Outer!{s32}.In { mtd impl size()->s32 => 4 }\n"]
     {
         var work: DriverWorkspace
-        prepare(ref work, String.join(text, index == 1 or index == 2 ? Format.toString(Use, "Q;").toString() : "#main {}\n"))
+        prepare(ref work, String.join(text, index == 1 or index == 2 ? Format.toString(Use, "Q").toString() : "#main {}\n"))
         work.add("w/modules/delta/src/n.swg", Named)
         let actual = work.run("sema -w w -m alpha")
         let refused: [?] string = ["P", "", "", "", "Far", "P", "Box", "In"]
@@ -129,7 +129,7 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
 
     // The module of the struct gives it the interface of another module, and a third one uses it.
     var work: DriverWorkspace
-    prepare(ref work, Format.toString(Use, "Beta.P;"))
+    prepare(ref work, Format.toString(Use, "Beta.P"))
     work.add("w/modules/delta/src/n.swg", Named)
     work.add("w/modules/beta/src/c.swg", "impl Delta.INamed for P { mtd impl size()->s32 => 4 }\n")
     let actual = work.run("run -w w -m alpha")
@@ -227,7 +227,7 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
 #test
 {
     var work: DriverWorkspace
-    prepare(ref work, "#main { var m: Beta.Many; m.x = 1; m.first.y = 2; Swag.print(m.z == 131073 and m.pair.y == 2 ? \"right\\n\" : \"wrong\\n\") }\n")
+    prepare(ref work, "#main { var m: Beta.Many\n    m.x = 1\n    m.first.y = 2\n    Swag.print(m.z == 131073 and m.pair.y == 2 ? \"right\\n\" : \"wrong\\n\") }\n")
     work.add("w/modules/beta/src/u.swg", "public struct Many { public using first: union { public using pair: struct { public x: s16, public y: s16 }, public z: s32 }, w: s32 }\n")
     let actual = work.run("run -w w -m alpha")
     Swag.require(Utf8.contains(cast([..] const u8, actual), "right\nrun ok: jit\n"), actual.toString())

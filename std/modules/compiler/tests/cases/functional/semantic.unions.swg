@@ -86,9 +86,15 @@
             }
             #main
             {
-                show(make(0)); show(make(-1)); show(make(4)); show(.Number)
+                show(make(0))
+                show(make(-1))
+                show(make(4))
+                show(.Number)
                 let p = Point{3, 4}
-                show(.Point{p}); show(.Point{x: 1, y: 2}); show(.Other{a: 1, b: 0.5}); show(value: .Text{"named"})
+                show(.Point{p})
+                show(.Point{x: 1, y: 2})
+                show(.Other{a: 1, b: 0.5})
+                show(value: .Text{"named"})
                 Swag.print("\\n")
                 var list: [3] Value = [.Number{1}, .None, .Point{x: 8, y: 0}]
                 for ref item in list { Swag.print(width(item), " ") }
@@ -237,28 +243,41 @@
                 case .More:   more:   s32 = 4
             }
             struct Holder { using value: Value = .None }
-            func a0() { var g: Value = .None{1}; discard g }
-            func a1() { var g: Value = .Number{"x"}; discard g }
-            func a2() { var g: Value = .Text; discard g }
-            func a3() { var g: Value = .Number{1, 2}; discard g }
-            func a4() { var g: Value = .Point{1, "x"}; discard g }
-            func a5() { const Kept: Value = .Number{1}; discard Kept.text }
-            func a6() { discard Value{number: 1}; discard 3_s32 is .Number }
-            func a7() { var t: Value; discard Swag.kindOf(t) }
-            func b1(v: Value)->s32 { if v is .Text { return v.number }; return 0 }
-            func b2(v: Value)->s32 { if v is .Number { return unwrap v.number }; return 0 }
-            func b3(h: Holder) { if h.value is .Number { discard h.number; discard h.text } }
+            func a0() { var g: Value = .None{1}
+                discard g }
+            func a1() { var g: Value = .Number{"x"}
+                discard g }
+            func a2() { var g: Value = .Text
+                discard g }
+            func a3() { var g: Value = .Number{1, 2}
+                discard g }
+            func a4() { var g: Value = .Point{1, "x"}
+                discard g }
+            func a5() { const Kept: Value = .Number{1}
+                discard Kept.text }
+            func a6() { discard Value{number: 1}
+                discard 3_s32 is .Number }
+            func a7() { var t: Value
+                discard Swag.kindOf(t) }
+            func b1(v: Value)->s32 { if v is .Text { return v.number }
+                return 0 }
+            func b2(v: Value)->s32 { if v is .Number { return unwrap v.number }
+                return 0 }
+            func b3(h: Holder) { if h.value is .Number { discard h.number
+                discard h.text } }
             func b4(v: Value)
             {
                 var a = v
-                if a is .Text { for 2 { discard a.text; a = .None } }
+                if a is .Text { for 2 { discard a.text
+                    a = .None } }
             }
             func b5(v: Value)
             {
                 switch v
                 {
                 case .Number, .More: discard v.number
-                case .Text: discard v.text; fallthrough
+                case .Text: discard v.text
+                fallthrough
                 case .Point: discard v.point
                 default: discard v.text
                 }
@@ -267,46 +286,51 @@
             func b6(v: Value)
             {
                 var a = v
-                if a is .Point { change(ref a); discard a.point.x }
+                if a is .Point { change(ref a)
+                    discard a.point.x }
             }
             func b7(v: Value)
             {
                 var a = v
                 while not (a is .Text) { a = v }
-                if a is .Number or a is .More { return; }
+                if a is .Number or a is .More
+                {
+                    return
+                }
                 Swag.assert(a is .Point)
                 discard a.point.x
             }
             func b8(v: Value)
             {
-                switch v { case .Number: discard v.number; case .None: break }
+                switch v { case .Number: discard v.number
+                    case .None: break }
             }
             """
     expectMessages(source,
                    """
                        11:28 sema_err_tagged_case_no_payload: case 'Kind.None' has no payload to initialize; [help] write the case without braces
-                       12:36 sema_err_cannot_cast: cannot cast from 'string' to 's32'
-                       13:28 sema_err_tagged_case_needs_payload: case 'Kind.Text' needs a payload, because 'text' has no default value; [help] initialize it with braces after the case
-                       14:28 sema_err_tagged_case_scalar_payload: case 'Kind.Number' holds a single value in its braces, found 2
-                       15:38 sema_err_cannot_cast: value for field 'y' of 'Point' has type 'string', but the field needs 's32'
-                       16:58 sema_err_tagged_constant_case: this constant tagged union holds case 'Kind.Number', so payload 'text' is not active
-                       17:21 sema_err_tagged_union_literal: a tagged union is built from one of its cases; [help] name the case with a leading dot, followed by its payload in braces when it has one
-                       17:47 sema_err_tagged_is_subject: 'is' followed by a leading-dot case needs a tagged union, found 's32'
-                       18:47 sema_err_definite_init_use: 't' may be observed before it is definitely initialized; [help] assign it on every path before this use
-                       19:51 sema_err_tagged_payload_unproven: access to payload 'number' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
-                       20:51 sema_err_tagged_case_already_proven: 'unwrap' asserts the active case of payload 'number', which is already proven here; [help] remove 'unwrap'
-                       21:74 sema_err_tagged_payload_unproven: access to payload 'text' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
-                       25:39 sema_err_tagged_payload_unproven: access to payload 'text' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
-                       31:36 sema_err_tagged_payload_unproven: access to payload 'number' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
-                       33:28 sema_err_tagged_payload_unproven: access to payload 'point' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
-                       34:24 sema_err_tagged_payload_unproven: access to payload 'text' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
-                       41:47 sema_err_tagged_payload_unproven: access to payload 'point' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
-                       53:5 sema_err_switch_complete_enum_not_exhaustive: switch on enum 'Kind' is not exhaustive; [help] add the missing enum cases and give each its intended behavior
-                       53:5 sema_note_switch_missing_enum_value: missing enum value 'Kind.Text'
+                       13:36 sema_err_cannot_cast: cannot cast from 'string' to 's32'
+                       15:28 sema_err_tagged_case_needs_payload: case 'Kind.Text' needs a payload, because 'text' has no default value; [help] initialize it with braces after the case
+                       17:28 sema_err_tagged_case_scalar_payload: case 'Kind.Number' holds a single value in its braces, found 2
+                       19:38 sema_err_cannot_cast: value for field 'y' of 'Point' has type 'string', but the field needs 's32'
+                       22:18 sema_err_tagged_constant_case: this constant tagged union holds case 'Kind.Number', so payload 'text' is not active
+                       23:21 sema_err_tagged_union_literal: a tagged union is built from one of its cases; [help] name the case with a leading dot, followed by its payload in braces when it has one
+                       24:13 sema_err_tagged_is_subject: 'is' followed by a leading-dot case needs a tagged union, found 's32'
+                       26:25 sema_err_definite_init_use: 't' may be observed before it is definitely initialized; [help] assign it on every path before this use
+                       27:51 sema_err_tagged_payload_unproven: access to payload 'number' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
+                       29:51 sema_err_tagged_case_already_proven: 'unwrap' asserts the active case of payload 'number', which is already proven here; [help] remove 'unwrap'
+                       32:15 sema_err_tagged_payload_unproven: access to payload 'text' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
+                       36:39 sema_err_tagged_payload_unproven: access to payload 'text' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
+                       43:36 sema_err_tagged_payload_unproven: access to payload 'number' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
+                       46:28 sema_err_tagged_payload_unproven: access to payload 'point' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
+                       47:24 sema_err_tagged_payload_unproven: access to payload 'text' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
+                       55:19 sema_err_tagged_payload_unproven: access to payload 'point' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
+                       70:5 sema_err_switch_complete_enum_not_exhaustive: switch on enum 'Kind' is not exhaustive; [help] add the missing enum cases and give each its intended behavior
+                       70:5 sema_note_switch_missing_enum_value: missing enum value 'Kind.Text'
                        1:27 sema_note_switch_missing_enum_value_here: missing enum value is declared here
-                       53:5 sema_note_switch_missing_enum_value: missing enum value 'Kind.Point'
+                       70:5 sema_note_switch_missing_enum_value: missing enum value 'Kind.Point'
                        1:33 sema_note_switch_missing_enum_value_here: missing enum value is declared here
-                       53:5 sema_note_switch_missing_enum_value: missing enum value 'Kind.More'
+                       70:5 sema_note_switch_missing_enum_value: missing enum value 'Kind.More'
                        1:40 sema_note_switch_missing_enum_value_here: missing enum value is declared here
                        """)
 }
@@ -319,12 +343,14 @@
             enum State { Ready = 1, Done }
             func missing(state: State)->bool
             {
-                switch state { case .Ready: return true; case .Done: return false }
+                switch state { case .Ready: return true
+                    case .Done: return false }
             }
             enum Whole { A, B }
             func whole(w: Whole)->s32
             {
-                switch w { case .A: return 1; case .B: return 2 }
+                switch w { case .A: return 1
+                    case .B: return 2 }
             }
             """
     expectMessages(source,
@@ -342,7 +368,8 @@
             enum Kind { None, Number, Text }
             union Value(Kind) { case .Number: number: s32, case .Text: text: string }
             func read(v: Value)->s32 => unwrap v.number
-            #main { Swag.print(read(.Number{3})); Swag.print(read(.None)) }
+            #main { Swag.print(read(.Number{3}))
+                Swag.print(read(.None)) }
             """
     expectTrap(source, .WrongCase, 3, 38)
 }
@@ -408,7 +435,9 @@
             }
             union Only { item: Item, whole: u64 }
             struct Holder { first: Only, second: union { item: Item, low: u8 } }
-            func show() { while trace != 0 { Swag.print(trace & 15, ","); trace >>= 4 }; Swag.print(" ") }
+            func show() { while trace != 0 { Swag.print(trace & 15, ",")
+                trace >>= 4 }
+                Swag.print(" ") }
             func make(n: u64)->Only => {item: {n}}
             #main
             {
@@ -433,7 +462,7 @@
             }
             """
     expectOutput(source, "9, 7,1, 10,1, 7, 7,2,7, 10, 4 6,2,2,4, ")
-    expectMessages("struct Item { a: s32 }\nimpl Item { mtd opDrop() { } }\nunion Two { a, b: Item }\n#main { var t: Two; discard t }",
+    expectMessages("struct Item { a: s32 }\nimpl Item { mtd opDrop() { } }\nunion Two { a, b: Item }\n#main { var t: Two\n    discard t }",
                    "3:16 sema_err_not_supported: a union with several fields that have a lifetime is not supported yet by this compiler")
 }
 
@@ -443,7 +472,9 @@
     let source =
         #raw """
             struct Range { using bounds: union { signed: { low: s32, high: s32 } = {low: 1, high: 2}, word: u32 = 7 } }
-            #main { var r: Range; let made = Range{}; Swag.print(r.word, " ", made.signed.low, " ", r.signed.high, "\n") }
+            #main { var r: Range
+                let made = Range{}
+                Swag.print(r.word, " ", made.signed.low, " ", r.signed.high, "\n") }
             """
     expectOutput(source, "7 7 2\n")
 }
@@ -454,7 +485,8 @@
     let source =
         #raw """
             union U { a: string, b: u32 }
-            #main { let mixed: U = {a: "x", b: 1}; Swag.print(mixed.b, " ", mixed.a.count, "\n") }
+            #main { let mixed: U = {a: "x", b: 1}
+                Swag.print(mixed.b, " ", mixed.a.count, "\n") }
             """
     expectOutput(source, "1 1\n")
     expectMessages("union U { a: string, b: u32 }\nconst Mixed: U = {a: \"x\", b: 1}",

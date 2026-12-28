@@ -37,8 +37,8 @@ func terrainCenterHeight(renderer: *Renderer, world: *const RenderWorld, camera:
     return hit.position.y
 }
 
-// A visible patch first uses the coarse height map, then receives its fine mip with
-// a stationary camera. Reusing the already loaded texture must give the same surface.
+// A visible patch first uses the painted layer's coarse height map, then receives its
+// fine mip with a stationary camera. A newly built patch must give the same surface.
 #test
 {
     var files = documentFiles()
@@ -51,11 +51,13 @@ func terrainCenterHeight(renderer: *Renderer, world: *const RenderWorld, camera:
     addImageFile(ref scene, texture)
     scene.textures.add(Texture{image: 0})
     scene.textures.add(Texture{image: 0})
-    scene.materials.add(Material{metallic: 0, terrain: {layers: [1, NoMaterial, NoMaterial, NoMaterial]}})
+    scene.materials.add(Material{metallic: 0, terrain: {layers: [1, 2, NoMaterial, NoMaterial]}})
+    scene.materials.add(Material{metallic: 0})
     var layer = Material{metallic: 0}
     layer.setTexture(.MetallicRoughness, {texture: 0})
     scene.materials.add(layer)
-    expect scene.writeTerrain(path, {0, 0}, 0, func||(_, _) fail => TerrainSample{}, {cellSize: 4, quads: 4, material: 0, texturePeriod: 512})
+    expect scene.writeTerrain(path, {0, 0}, 0, func||(_, _) fail => TerrainSample{weights: {0, 1, 0, 0}},
+                              {cellSize: 4, quads: 4, material: 0, texturePeriod: 512})
     var region = expect TerrainRegion.open(path, 4)
 
     let device = expect openCpuTestDevice()
@@ -94,7 +96,7 @@ func terrainCenterHeight(renderer: *Renderer, world: *const RenderWorld, camera:
     settleTerrainRelief(ref renderer, ref terrain, ref world, ref camera, target, fineImage: true)
     let warmHeight = terrainCenterHeight(ref renderer, ref world, camera)
     Swag.require(Math.abs(lateHeight - coarseHeight) > 0.002)
-    Swag.require(Math.abs(lateHeight - warmHeight) < 1e-4)
+    Swag.require(Math.abs(lateHeight - warmHeight) < 1e-4, "rebaking the painted layer changed its geometry")
 }
 
 func sampleTerrainAnchor(renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: OrbitCamera,

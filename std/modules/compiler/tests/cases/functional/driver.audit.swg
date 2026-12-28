@@ -19,7 +19,10 @@ using Core
             pair:   struct { left: *Node, right: u32 }
         }
         impl Swag.IAllocator for Both { }
-        impl Node { mtd clear() where ends .next where never allocates { .next = null; opens(); .opens(); one(null) } }
+        impl Node { mtd clear() where ends .next where never allocates { .next = null
+            opens()
+            .opens()
+            one(null) } }
 
         """)
     work.add("b.swg", """
@@ -28,7 +31,8 @@ using Core
         func two()
         {
             #[Trusted("Short name")] { }
-            #[Swag.Safety(.All, false)] { let local: maybe *u8 = null; discard local }
+            #[Swag.Safety(.All, false)] { let local: maybe *u8 = null
+                discard local }
             opens()
         }
         #[Swag.NeedsTrust("The number is not written")] #[Swag.Inline] public func opens() {}
@@ -42,8 +46,8 @@ using Core
                      syntax ok: 2 files
                      trusted block: b.swg:1:3: "Nothing else has it"
                      trusted block: b.swg:5:7: "Short name"
-                     needs trust: b.swg:9:3: "The number is not written"
-                     unchecked allocator: b.swg:11:1: Pool
+                     needs trust: b.swg:10:3: "The number is not written"
+                     unchecked allocator: b.swg:12:1: Pool
                      audit ok: 2 files, 1 strict, 2 trusted blocks, 2 clauses, 2 marked fields, 4 unmarked pointer fields, 1 function to call only in trusted code, 2 calls by name in strict sources
                      command ok: audit 2 files
                      exit 0

@@ -2,7 +2,7 @@ using Core
 
 // Views that outlive what they show, and programs near them that are right.
 
-// Expects `body`, the content of a source, to be refused by the message `id` at the only line that ends with `//!`.
+// Expects `body`, the content of a source, to be refused by the message `id` at a line that ends with `//!`.
 private func expectEscape(source: string, id: DiagnosticId, caller = #callerlocation)
 {
     var file = SourceFile.fromText("t.swg", source)
@@ -93,7 +93,8 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
             var last = Node{value: 3}
             link(node, ref last)     //!
         }
-        #main { var node: Node; grow(ref node) }
+        #main { var node: Node
+            grow(ref node) }
         """, .SanityErrBorrowEscape)
     expectEscape("""
         struct Pair!{T} { p: maybe *T }
@@ -107,7 +108,10 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
             var v: T
             fill(pair, ref v, 2)     //!
         }
-        #main { var a: Pair!{s32}; var b: Pair!{u8}; give(ref a); give(ref b) }
+        #main { var a: Pair!{s32}
+            var b: Pair!{u8}
+            give(ref a)
+            give(ref b) }
         """, .SanityErrBorrowEscape)
 }
 
@@ -182,7 +186,8 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
                 return result
             }
 
-            func lend()->s32 { var v = 4; return borrow(ref v) }
+            func lend()->s32 { var v = 4
+                return borrow(ref v) }
 
             func last(node: *Node)->*Node
             {
@@ -265,7 +270,8 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
 
             struct Job { input: maybe *const s32 }
             struct Pool { items: [2] maybe *Job }
-            impl Job { mtd run(input: *const s32)->s32 { .input = input; return deref input * 2 } }
+            impl Job { mtd run(input: *const s32)->s32 { .input = input
+                return deref input * 2 } }
             var ended: maybe *const Ender
             struct Ender { v: s32 }
             impl Ender { mtd opDrop() { ended = me } }
@@ -301,7 +307,8 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
         {
             return (#copy deref data).values     //!
         }
-        #main { var d: Data; discard get(ref d) }
+        #main { var d: Data
+            discard get(ref d) }
         """, .SanityErrBorrowTemporary)
     expectEscape("""
         struct Bag { items: maybe [*] maybe *s32, count: u64, store: [4] maybe *s32 }
@@ -314,8 +321,10 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
                 .count += 1
             }
         }
-        func fill(bag: *Bag) { var v = 1; bag.add(ref v) }     //!
-        #main { var bag: Bag; fill(ref bag) }
+        func fill(bag: *Bag) { var v = 1     //!
+            bag.add(ref v) }     //!
+        #main { var bag: Bag
+            fill(ref bag) }
         """, .SanityErrBorrowEscape)
     expectEscape("""
         struct Bad { v: s32 }
@@ -326,7 +335,8 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
             catch work() into one
             deref goal = one.value()     //!
         }
-        #main { var a: maybe any; keep(ref a) }
+        #main { var a: maybe any
+            keep(ref a) }
         """, .SanityErrBorrowEscape)
 }
 
@@ -394,9 +404,11 @@ const ListText = """
     struct List { count: u64, data: maybe [*] u64 }
     impl List
     {
-       mtd opDrop() { if .data != null { release(.data); .data = null } }
+       mtd opDrop() { if .data != null { release(.data)
+           .data = null } }
        mtd opPostMove() {}
-       mtd open(count: u64) { .data = take(count); .count = count }
+       mtd open(count: u64) { .data = take(count)
+           .count = count }
        mtd storage()->[*] u64 => unwrap .data
     }
     var g_Pool: [64] u64
@@ -407,7 +419,8 @@ const ListText = """
        g_Used += count
        return cast([*] u64, ref g_Pool[from])
     }
-    func release(data: [*] u64) { discard data; g_Used = 0 }
+    func release(data: [*] u64) { discard data
+        g_Used = 0 }
 
     """
 
@@ -514,15 +527,19 @@ const ListText = """
         struct Pool { words: [64] u64, used: u64 }
         impl IPool for Pool
         {
-        mtd impl open(count: u64)->[*] u64 { .used += count; return cast([*] u64, ref .words[0]) }
-        mtd impl close(list: *List) { .used -= list.count; list.data = null }
+        mtd impl open(count: u64)->[*] u64 { .used += count
+            return cast([*] u64, ref .words[0]) }
+        mtd impl close(list: *List) { .used -= list.count
+            list.data = null }
         }
         var g_Pool: Pool
         impl List
         {
         mtd opDrop() { if .data { .free() } }
         mtd free() { .pool!.close(me) }
-        mtd open(count: u64) { .pool = ref g_Pool; .data = .pool.open(count); .count = count }
+        mtd open(count: u64) { .pool = ref g_Pool
+            .data = .pool.open(count)
+            .count = count }
         mtd storage()->[*] u64 => unwrap .data
         }
         struct Rows { first, second: [*] u64, list: List }
@@ -625,9 +642,21 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
 // A block that was released is not used again, whatever name its address has.
 #test
 {
-    expectReleases("""#main { let p = take(); give(p); deref p = 1 }     //!""", [.SanityErrUseAfterFree])
-    expectReleases("""#main { let p = take(); let q = p; give(p); give(q) }     //!""", [.SanityErrDoubleFree])
-    expectReleases("""#main { var v = 1; give(ref v) }     //!""", [.SanityErrFreeBorrowed])
+    expectReleases("""
+        #main { let p = take()     //!
+            give(p)     //!
+            deref p = 1 }     //!
+        """, [.SanityErrUseAfterFree])
+    expectReleases("""
+        #main { let p = take()     //!
+            let q = p     //!
+            give(p)     //!
+            give(q) }     //!
+        """, [.SanityErrDoubleFree])
+    expectReleases("""
+        #main { var v = 1     //!
+            give(ref v) }     //!
+        """, [.SanityErrFreeBorrowed])
     expectReleases("""
         var g: s32
         #main { give(ref g) }     //!
@@ -639,7 +668,9 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
         func back(p: *s32, depth: u32)->*s32 => pass(p, depth)
         #[Swag.NoInline]
         func end(p: *s32) { give(pass(p, 2)) }
-        #main { let p = take(); end(p); deref p = 1 }     //!
+        #main { let p = take()     //!
+            end(p)     //!
+            deref p = 1 }     //!
         """, [.SanityErrUseAfterFree])
 }
 
@@ -649,13 +680,15 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
     expectReleases("""
         var held: maybe *s32
         #[Swag.NoInline]
-        func reset() { give(unwrap held); held = null }
+        func reset() { give(unwrap held)
+            held = null }
         func resetOn(isTwice: bool)
         {
           give(unwrap held)
           if isTwice { reset() }
         }
-        #main { held = take(); resetOn(false) }     //!
+        #main { held = take()     //!
+            resetOn(false) }     //!
         """, [])
 }
 
@@ -679,7 +712,9 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
         #main
         {
           clear(null)
-          for 3 { let p = take(); deref p = 1; give(p) }
+          for 3 { let p = take()
+              deref p = 1
+              give(p) }
           var p = take()
           give(p)
           p = take()
@@ -692,10 +727,29 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
 // A pointer can receive its own value.
 #test
 {
-    expectReleases("""#main { var p = take(); p = p; give(p) }""", [])
-    expectReleases("""#main { var p = take(); let q = take(); p = deref q == 1 ? p : q; give(p) }""", [])
-    expectReleases("""#main { var p = take(); for 3 { let t = p; p = t }; give(p) }""", [])
-    expectReleases("""#main { var p = take(); p = p; give(p); deref p = 1 }     //!""", [.SanityErrUseAfterFree])
+    expectReleases("""
+        #main { var p = take()
+            p = p
+            give(p) }
+        """, [])
+    expectReleases("""
+        #main { var p = take()
+            let q = take()
+            p = deref q == 1 ? p : q
+            give(p) }
+        """, [])
+    expectReleases("""
+        #main { var p = take()
+            for 3 { let t = p
+            p = t }
+            give(p) }
+        """, [])
+    expectReleases("""
+        #main { var p = take()     //!
+            p = p     //!
+            give(p)     //!
+            deref p = 1 }     //!
+        """, [.SanityErrUseAfterFree])
 }
 
 // The note about a name that the caller of a macro writes is in the source of the caller, not of the macro.
@@ -721,7 +775,8 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
             for element in bag { kept = ref element.b }
             return kept ? deref kept : 0
         }
-        #main { var bag: Bag; discard get(ref bag) }
+        #main { var bag: Bag
+            discard get(ref bag) }
         """)
     var one, two: SyntaxUnit
     one.parse(ref bag)
@@ -746,7 +801,7 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
 {
     expectEscape("""
         #[Swag.Foreign(module: "c", callconv: .C), Swag.BorrowSummary(1)]
-        func strrchr(s: [*] const u8, c: s32)->maybe [*] const u8;
+        func strrchr(s: [*] const u8, c: s32)->maybe [*] const u8
         func get()->maybe [*] const u8
         {
             var a: [4] u8 = [65, 66, 0, 0]
@@ -756,7 +811,7 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
         """, .SanityErrBorrowEscape)
     expectEscape("""
         #[Swag.Foreign(module: "c", callconv: .C), Swag.BorrowSummary(0, stores: 2)]
-        func keep(n: u64, p: *void);
+        func keep(n: u64, p: *void)
         func get()
         {
             var v = 1
@@ -766,21 +821,24 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
         """, .SanityErrBorrowEscape)
     expectEscape("""
         #[Swag.Foreign(module: "c", callconv: .C), Swag.BorrowSummary(0, into: 0x400)]
-        func put(text: string, target: **void);
+        func put(text: string, target: **void)
         #[Swag.Foreign(module: "c", callconv: .C), Swag.BorrowSummary(0, into: 0x400)]
-        func link(n: u64, target: **void, from: *void);
+        func link(n: u64, target: **void, from: *void)
         func get(target: **void)
         {
             var v = 1
             link(1, target, ref v)     //!
         }
-        #main { var v = 1; var p: *void = ref v; get(ref p); put("", ref p) }
+        #main { var v = 1
+            var p: *void = ref v
+            get(ref p)
+            put("", ref p) }
         """, .SanityErrBorrowEscape)
     expectEscape("""
         #[Swag.Foreign(module: "c", callconv: .C), Swag.BorrowSummary(0, frees: 1)]
-        func free(p: *void);
+        func free(p: *void)
         #[Swag.Foreign(module: "c", callconv: .C)]
-        func malloc(size: u64)->*void;
+        func malloc(size: u64)->*void
         func get()->u8
         {
             let p = malloc(8)
@@ -797,16 +855,17 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
     let source =
         """
             #[Swag.Foreign(module: "c", callconv: .C), Swag.BorrowSummary(1)]
-            func strrchr(s: [*] const u8, c: s32)->maybe [*] const u8;
+            func strrchr(s: [*] const u8, c: s32)->maybe [*] const u8
             #[Swag.Foreign(module: "c", callconv: .C)]
-            func memchr(s: [*] const u8, c: s32, n: u64)->maybe [*] const u8;
+            func memchr(s: [*] const u8, c: s32, n: u64)->maybe [*] const u8
             func same(s: [*] const u8)->maybe [*] const u8 => strrchr(s, 66)
             func other()->maybe [*] const u8
             {
                 var a: [4] u8 = [65, 66, 0, 0]
                 return memchr(ref a[0], 66, 4)
             }
-            #main { discard same(("ab").buffer); discard other() }
+            #main { discard same(("ab").buffer)
+                discard other() }
             """
     let file = SourceFile.fromText("t.swg", source)
     var unit: SyntaxUnit
@@ -827,23 +886,25 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
         #main { discard get(1) }
 
         """
-    for body in ["b.items[i].p = ref x; return b.items[3].p",
-                 "b.items[3].p = ref x; return b.items[i].p",
-                 "b.items[3].p = ref x; return first(ref b, i)",
-                 "b.items[1].q = ref x; let c = b.items[i]; return c.q",
-                 "b.items[2].p = ref x; for e in b.items where e.n == i { return e.p }; return null",
-                 "var n: N; n.rows[2].items[3].p = ref x; return n.rows[i].items[i].p"]
+    for body in ["b.items[i].p = ref x\nreturn b.items[3].p",
+                 "b.items[3].p = ref x\nreturn b.items[i].p",
+                 "b.items[3].p = ref x\nreturn first(ref b, i)",
+                 "b.items[1].q = ref x\nlet c = b.items[i]\nreturn c.q",
+                 "b.items[2].p = ref x\nfor e in b.items where e.n == i { return e.p }\nreturn null",
+                 "var n: N\nn.rows[2].items[3].p = ref x\nreturn n.rows[i].items[i].p"]
     {
-        expectEscape(Format.toString("%func get(i: u64)->maybe *const s32 { var x = 1; var b: B; b.h[0] = i; % } //!\n", Types, body).toString(),
+        var marked = String.from(body)
+        marked.replace("\n", " //!\n")
+        expectEscape(Format.toString("%func get(i: u64)->maybe *const s32 { var x = 1\n    var b: B\n    b.h[0] = i\n    % } //!\n", Types, marked).toString(),
                      .SanityErrBorrowEscape)
     }
 
-    for body in ["b.tail = ref x; discard b.tail; return b.items[i].p",
-                 "b.far = ref x; discard b.far; return b.items[i].p",
-                 "b.far = ref x; discard b.far; return first(ref b, i)",
-                 "b.far = ref x; discard b.far; for e in b.items where e.n == i { return e.p }; return null"]
+    for body in ["b.tail = ref x\ndiscard b.tail\nreturn b.items[i].p",
+                 "b.far = ref x\ndiscard b.far\nreturn b.items[i].p",
+                 "b.far = ref x\ndiscard b.far\nreturn first(ref b, i)",
+                 "b.far = ref x\ndiscard b.far\nfor e in b.items where e.n == i { return e.p }\nreturn null"]
     {
-        let source = Format.toString("%func get(i: u64)->maybe *const s32 { var x = 1; var b: B; b.h[0] = i; % }\n", Types, body)
+        let source = Format.toString("%func get(i: u64)->maybe *const s32 { var x = 1\n    var b: B\n    b.h[0] = i\n    % }\n", Types, body)
         var file   = SourceFile.fromText("t.swg", source.toString())
         var unit: SyntaxUnit
         unit.parse(ref file)
@@ -862,7 +923,10 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
         {
         mtd opDrop()
         {
-        if not .data { return; }
+        if not .data
+        {
+            return
+        }
         var request: AllocatorRequest
         request.address = .data
         request.size    = 8
@@ -884,7 +948,8 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
         struct Reader { text: string, rank: u64 }
         impl Reader
         {
-        mtd start(text: string) { .text = text; .rank = 1 }
+        mtd start(text: string) { .text = text
+            .rank = 1 }
         mtd const peek()->u8 => .text[0]
         }
         func use(text: string)->u8 => text[0]
@@ -893,25 +958,27 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
         """
 
     // The variable, a known element, any element, a field, what a method kept, and the next turn of a loop.
-    for body in ["var v = \"b\"; if i == 1 { let s = make(); v = s.view() }; return v[0]",
-                 "var v = [\"b\", \"c\"]; if i == 1 { let s = make(); v[1] = s.view() }; return use(v[1])",
-                 "var v = [\"b\", \"c\"]; if i == 1 { let s = make(); v[i] = s.view() }; return v[i][0]",
-                 "var v = [\"b\", \"c\"]; if i == 1 { let s = make(); v[1] = s.view() }; for t in v where t[0] == 'a' { return 1 }; return 0",
-                 "var r = Reader{\"b\", 0}; if i == 1 { let s = make(); r.text = s.view() }; return r.text[0]",
-                 "var r = Reader{\"b\", 0}; if i == 1 { let s = make(); r.start(s.view()) }; return r.peek()",
-                 "var v = \"b\"; for _ in 3 { discard use(v); let s = make(); v = s.view() }; return 0"]
+    for body in ["var v = \"b\"\nif i == 1 { let s = make()\n    v = s.view() }\nreturn v[0]",
+                 "var v = [\"b\", \"c\"]\nif i == 1 { let s = make()\n    v[1] = s.view() }\nreturn use(v[1])",
+                 "var v = [\"b\", \"c\"]\nif i == 1 { let s = make()\n    v[i] = s.view() }\nreturn v[i][0]",
+                 "var v = [\"b\", \"c\"]\nif i == 1 { let s = make()\n    v[1] = s.view() }\nfor t in v where t[0] == 'a' { return 1 }\nreturn 0",
+                 "var r = Reader{\"b\", 0}\nif i == 1 { let s = make()\n    r.text = s.view() }\nreturn r.text[0]",
+                 "var r = Reader{\"b\", 0}\nif i == 1 { let s = make()\n    r.start(s.view()) }\nreturn r.peek()",
+                 "var v = \"b\"\nfor _ in 3 { discard use(v)\n    let s = make()\n    v = s.view() }\nreturn 0"]
     {
-        expectEscape(Format.toString("%func get(i: u64)->u8 { % } //!\n", Types, body).toString(), .SanityErrBorrowScopeEscape)
+        var marked = String.from(body)
+        marked.replace("\n", " //!\n")
+        expectEscape(Format.toString("%func get(i: u64)->u8 { % } //!\n", Types, marked).toString(), .SanityErrBorrowScopeEscape)
     }
 
     // The value moved out, the view was replaced or read in the block, or only what is beside it is read.
-    for body in ["var v = \"b\"; var o: Text; if i == 1 { var s = make(); v = s.view(); o = #move s }; return v[0] + cast(u8, o.count)",
-                 "var v = [\"b\", \"c\"]; if i == 1 { let s = make(); v[1] = s.view() }; v[1] = \"d\"; return v[1][0]",
-                 "var v = [\"b\", \"c\"]; if i == 1 { let s = make(); v[1] = s.view() }; return v[0][0]",
-                 "var v = [\"b\", \"c\"]; var n: u8; for j in 2 { let s = make(); v[j] = s.view(); n += v[j][0] }; return n",
-                 "var r = Reader{\"b\", 0}; var n: u8; for _ in 2 { let s = make(); r.start(s.view()); n += r.peek() }; return n"]
+    for body in ["var v = \"b\"\nvar o: Text\nif i == 1 { var s = make()\n    v = s.view()\n    o = #move s }\nreturn v[0] + cast(u8, o.count)",
+                 "var v = [\"b\", \"c\"]\nif i == 1 { let s = make()\n    v[1] = s.view() }\nv[1] = \"d\"\nreturn v[1][0]",
+                 "var v = [\"b\", \"c\"]\nif i == 1 { let s = make()\n    v[1] = s.view() }\nreturn v[0][0]",
+                 "var v = [\"b\", \"c\"]\nvar n: u8\nfor j in 2 { let s = make()\n    v[j] = s.view()\n    n += v[j][0] }\nreturn n",
+                 "var r = Reader{\"b\", 0}\nvar n: u8\nfor _ in 2 { let s = make()\n    r.start(s.view())\n    n += r.peek() }\nreturn n"]
     {
-        let source = Format.toString("%func get(i: u64)->u8 { discard i; % }\n", Types, body)
+        let source = Format.toString("%func get(i: u64)->u8 { discard i\n    % }\n", Types, body)
         var file   = SourceFile.fromText("t.swg", source.toString())
         var unit: SyntaxUnit
         unit.parse(ref file)

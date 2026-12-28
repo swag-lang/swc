@@ -28,14 +28,14 @@ using Core
 #test
 {
     var work: DriverWorkspace
-    work.add("t.swg", "#test\n{\n    var a: [2] s32\n    var i = 4; i += 1\n    Swag.require(a[i] == 0)\n}\n\n#test { Swag.require(true) }\n")
+    work.add("t.swg", "#test\n{\n    var a: [2] s32\n    var i = 4\n    i += 1\n    Swag.require(a[i] == 0)\n}\n\n#test { Swag.require(true) }\n")
     for engine in ["jit", "interpreter"]
     {
         let actual = work.run(Format.toString("test -f t.swg -e %", engine))
         let bytes  = cast([..] const u8, actual)
-        Swag.require(Utf8.contains(bytes, "t.swg:5:20-21: error[safety_err_runtime]: index is outside the collection\n    Swag.require(a[i] == 0)\n"), actual.toString())
+        Swag.require(Utf8.contains(bytes, "t.swg:6:20-21: error[safety_err_runtime]: index is outside the collection\n    Swag.require(a[i] == 0)\n"), actual.toString())
         Swag.require(Utf8.contains(bytes, "event=fail executed=1 failed=1 name=t.swg:1\n"), actual.toString())
-        Swag.require(Utf8.contains(bytes, "event=pass executed=2 failed=1 name=t.swg:8\n"), actual.toString())
+        Swag.require(Utf8.contains(bytes, "event=pass executed=2 failed=1 name=t.swg:9\n"), actual.toString())
         Swag.require(Utf8.contains(bytes, "test error: 1 passed, 1 did not pass\n"), actual.toString())
         Swag.require(Utf8.contains(bytes, "exit 5\n"), actual.toString())
     }
@@ -45,7 +45,7 @@ using Core
 #test
 {
     var work: DriverWorkspace
-    work.add("t.swg", "func check(isMet: bool) { Swag.assert(isMet) }\n\n#test\n{\n    var i = 4; i += 1\n    check(i == 4)\n}\n")
+    work.add("t.swg", "func check(isMet: bool) { Swag.assert(isMet) }\n\n#test\n{\n    var i = 4\n    i += 1\n    check(i == 4)\n}\n")
     for configuration in ["devmode", "release"]
     {
         let actual = work.run(Format.toString("test -f t.swg -bc %", configuration))

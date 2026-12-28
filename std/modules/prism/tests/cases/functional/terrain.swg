@@ -150,6 +150,42 @@ func terrainOffset(x: f64, _: f64, spacing: f64)->f32 fail
     Swag.require(region.errors[2].meters == 0)
 }
 
+struct TerrainCookCalls
+{
+    samples:      u32
+    displacement: u32
+}
+
+// Adjacent stencils and skirt segments can reuse samples at the same spacing.
+#test
+{
+    var files = documentFiles()
+    let path  = Path.combine(files.directory, "sample-work.terrain")
+    files.names.add("sample-work.terrain")
+
+    var calls:  TerrainCookCalls
+    let reads = ref calls
+    let sample: TerrainSampler = func|reads|(x, z) fail
+    {
+        reads.samples += 1
+        return TerrainSample{height: cast(f32, x + z)}
+    }
+
+    let displacement: TerrainDisplacement = func|reads|(_, _, spacing) fail
+    {
+        reads.displacement += 1
+        return cast(f32, spacing)
+    }
+
+    var scene: Scene
+    expect scene.writeTerrain(path, {-2, 2}, 1, sample, {cellSize: 4, quads: 4, displacement})
+
+    // Five surface tiles use at most 305 samples. The skirts add at most 36 on the
+    // displaced parent and 32 where the children follow the coarser outer edges.
+    Swag.require(calls.samples > 0 and calls.samples <= 373)
+    Swag.require(calls.displacement == calls.samples)
+}
+
 // Coarse coverage appears first. The traced proxies of all four children are
 // ready before the terrain swaps representations. Rebase and eviction keep budgets.
 #test

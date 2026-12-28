@@ -1,6 +1,6 @@
 # Prism CPU cooking measurements
 
-Compiler: version 0.1.1194, older than the current `swc`. Not measured again since.
+The mesh and texture measurements use compiler version 0.1.1194.
 
 Produced by [`bench/render-benchmark`](../README.md).
 
@@ -1025,3 +1025,37 @@ cooked texture payloads and mesh cuts byte for byte, and hold pack writes
 to verify early delivery, queue saturation and fallback on write failure.
 The two focused Vulkan cases passed on both versions, comparing the
 cold and cached texture frames for the CPU and Vulkan cooking paths.
+
+## Streamed terrain cooking
+
+Native Linux Release with swc 0.1.1203, a four-core quota and the same pack writer on both
+sides of the comparison. The control was `eb32fcd255`. Each cook wrote an aligned region at
+(-256,000,000 m, +256,000,000 m), with 32 quads per tile, a one-metre finest spacing and
+four paint weights. The cheap sampler used a plane and constant weights. The procedural
+sampler and spacing-dependent displacement came from the [alpine flight](../terrain/flight.swg).
+Times include writing the pack. The report uses median wall time and maximum process RSS over
+three fresh processes at 1,024 m, and one fresh process at 4,096 m.
+
+| Region | Sampler | Wall seconds before → after | Peak RSS MiB before → after |
+| --- | --- | ---: | ---: |
+| 1,024 m | Plane | 0.69 → 0.44 | 28.0 → 28.2 |
+| 1,024 m | Alpine | 11.32 → 6.48 | 28.3 → 28.4 |
+| 4,096 m | Plane | 11.97 → 9.62 | 32.3 → 32.5 |
+| 4,096 m | Alpine | 177.60 → 92.09 | 31.6 → 32.0 |
+
+| Region | Sampler | Surface and normal reads before → after | Skirt reads before → after |
+| --- | --- | ---: | ---: |
+| 1,024 m | Plane | 7,432,425 → 3,107,049 | 416,640 → 199,296 |
+| 1,024 m | Alpine | 7,432,425 → 3,107,049 | 557,952 → 284,436 |
+| 4,096 m | Plane | 118,946,025 → 49,740,009 | 6,908,800 → 3,247,232 |
+| 4,096 m | Alpine | 118,946,025 → 49,740,009 | 9,222,272 → 4,658,108 |
+
+The finest cascade uses 1,221 reads per tile, down from 5,445. Coarser surface normal stencils
+use 5,445 reads per tile. The surface counts follow from those per-level totals. Subtracting them
+from the instrumented sampler totals gives the skirt counts. The alpine displacement ran once per
+sample. Scratch space is bounded by three rows of up to 131 samples and one edge's cascade entries.
+
+The complete packs matched byte for byte in all four comparisons. For the 4,096 m alpine pack,
+the shared SHA-256 was `b377161598a2328b10e2051fe9be9c6f0d90805ec59b419f52561bd14430c8da`.
+The native terrain tests also checked shared normals at signed region coordinates, paint, spacing-
+dependent displacement, skirt coverage and geometric error.

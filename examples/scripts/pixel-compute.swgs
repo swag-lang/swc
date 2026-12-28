@@ -1,0 +1,26 @@
+#import("pixel", location: "swag@std")
+
+using Pixel
+
+#main
+{
+    // Image storage starts with the bottom row. Crop takes top-left coordinates.
+    let samples: [8] u8 = [1, 2, 3, 4, 0, 10, 100, 255]
+    var image = Image.create(4, 2, .Gray8, samples)
+    image.crop(1, 0, 2, 1)
+    image.resize(4, 3)
+    image.invert()
+
+    Swag.require(image.width == 4 and image.height == 3)
+    for row in 3
+    {
+        let offset = 4 * row
+        Swag.require(image.pixels[offset] == 245 and image.pixels[offset + 1] == 245)
+        Swag.require(image.pixels[offset + 2] == 155 and image.pixels[offset + 3] == 155)
+    }
+
+    let histogram = image.histogram()
+    let gray      = histogram.channel(.Luminance)
+    Swag.require(histogram.pixelCount == 12 and gray.count == 12)
+    Swag.require(gray.bins[155] == 6 and gray.bins[245] == 6)
+}

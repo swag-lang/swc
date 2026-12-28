@@ -185,6 +185,13 @@ Regular terrain trees derive child indices, tile origins and placements from the
 A contiguous region needs one mesh-base index alongside its geometric errors. Interleaved mounts
 retain one mesh index per tile.
 
+For a bounded route, mount only the regions that fit the working set. Open upcoming terrain files
+on a loading thread. After the camera leaves a mounted region, pass its origin and an opened
+replacement to [[Prism.TerrainStreaming.replaceRegion]] between frames. Keep the current cut
+drawable while a slot retires. A successful replacement reuses the catalog slots. This keeps
+unrelated mesh IDs stable and bounds the catalog by the number of initially mounted regions.
+Reopen an evicted region when visiting it again.
+
 The cook measures each tile's elevation error against its descendants, including displacement.
 The controller estimates that error in pixels using the projection, viewport and distance to the
 tile's bounds. A nearby range keeps finer paint samples even on flat ground. Tune the threshold

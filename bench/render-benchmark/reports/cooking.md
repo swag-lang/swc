@@ -1236,6 +1236,12 @@ bound includes the mesh mapping needed when the region's IDs are noncontiguous.
 Both routes drew the first root again on revisit. Clearing released all resident geometry
 and retained the catalogue. The noncontiguous mapping added one four-byte index per tile.
 
+The slot-reuse route mounts two regions, then opens and replaces the inactive slot while the other
+still supplies the current cut. Across two laps of 32 source files it retains 682 primitive and
+stream rows and two error tables. The combined lower bound is 684,728 bytes with a 105,792-byte
+peak of resident geometry. The test visits the start again and checks the packed source for the
+currently drawn tile. The counts exclude files held by cancelled loader requests until retirement.
+
 ## Paint at forced terrain levels
 
 The native Release cook used a flat height field and a two-layer paint weight

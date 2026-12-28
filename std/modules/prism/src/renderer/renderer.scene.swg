@@ -557,6 +557,33 @@ impl Renderer
         }
     }
 
+    // Rebinds one dormant terrain mesh without changing any renderer table indices.
+    internal mtd replaceTerrainMesh(mesh: u32, part: *Primitive)
+    {
+        let primitive = .meshFirst[mesh]
+        let streaming = unwrap .meshStreaming
+        let entry = ref streaming.meshes[streaming.byPrimitive[primitive]]
+        let material = part.material < .defaultMaterial ? part.material : .defaultMaterial
+        let bounds = part.bounds()
+        let gpu = ref .primitives[primitive]
+        deref gpu = {material: material, center: bounds.center()}
+        .setDeferredStreams(gpu, ref part.deferred)
+        var file = Shared!{PrimitiveFile}.create(#move part.deferred)
+        let data = unwrap file.getMutable()
+        deref entry = {primitive: primitive, file: data, terrainFile: #move file, profileName: #move entry.profileName,
+                       stage: .Dormant, levelRevision: entry.levelRevision + 1, proxyBound: entry.proxyBound}
+
+        if .rayScene.uploaded
+        {
+            .rayScene.rebindStreamedMaterial(primitive, material)
+        }
+
+        if let images = .imageStreaming where primitive < images.texelScales.count
+        {
+            images.texelScales[primitive] = [0, 0, 0, 0]
+        }
+    }
+
     // Writes the vertex streams and the indices of primitive `index` to the GPU, and derives its
     // shader key from the streams it has. The primitive is drawn from then on.
     internal mtd writeGeometry(index: u32, geometry: GeometryView) fail

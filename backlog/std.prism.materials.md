@@ -36,7 +36,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   Hill fit, or a plain clamp), encodes sRGB exactly, and composites over the display background
   by coverage. `Prism.Exposure` derives its scale from EV100 or from aperture, shutter time and
   ISO. Surfaces are lit by the bound environment through the material functions of
-  `src/renderer/shaders/material.glsl` (std.prism.materials.002), times occlusion; the hemisphere is gone.
+  `src/renderer/shaders/material.swg` (std.prism.materials.002), times occlusion; the hemisphere is gone.
   An OpenGL white furnace test checks that a white dielectric and a smooth white metal under a
   uniform environment reflect what an unlit white surface shows. Side by side with the reference
   screenshots, `DamagedHelmet`, `FlightHelmet`, `MetalRoughSpheres` and the Compare* scenes read
@@ -165,6 +165,10 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   radiance beyond the 16-bit float range (which would also remove the sun aliasing above), and
   dering the harmonics. Score the Compare* and assets tiers against the Sample Viewer under its own
   environment once std.prism.validation.001 can render it.
+- Next: Use the [Arc corpus](../bench/render-benchmark/reports/intel-arc-corpus.md) as a
+  historical control. The materials tier averages 0.01229 FLIP, 0.99009 SSIM and 0.97471
+  silhouette IoU at 640 × 360. Recheck object masks and edge crops at higher resolutions before
+  tuning lobes. Retain the exclusions for defective reference normals until corrected.
 - Done when: the Compare* scenes and the assets tier match the glTF Sample Viewer under the same
   environment within an agreed FLIP score.
 - Related: std.prism.validation.001, std.prism.materials.002, std.prism.gi.001, std.prism.materials.003
@@ -175,13 +179,11 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Evidence: `Prism.Material` carries the parameters and textures of every ratified material
   extension and the importer fills them, with `KHR_texture_transform` and
   `KHR_materials_variants`; `Material.features()` and `Material.textureMask()` give the bits a
-  shader permutation is built from. The renderer drew only the metallic-roughness core.
-- Decision: material evaluation is a set of GLSL functions that do not depend on the pass
-  (`src/renderer/shaders/material.glsl`): `evaluateMaterial` turns interpolated surface
-  attributes into a `MaterialInfo`, and `shadeEnvironment`, `shadeLight` and `shadeEmission`
-  turn it into radiance, after the glTF Sample Viewer's formulas and in its layer order. The
-  opaque, transparent and any later pass (a visibility buffer resolve, std.prism.materials.003) call the
-  same functions. Material parameters are one std140 record per material in a material table
+  shader permutation is built from. Verify the combinations across passes in std.prism.validation.033.
+- Decision: share surface evaluation across opaque, transparent and visibility paths.
+  Compare the `SurfaceCore` returned by `core` in `src/renderer/shaders/material.swg`
+  before testing the lighting and layer order against the glTF Sample Viewer.
+  Material parameters occupy one table record per material
   (`MaterialConstants` in `src/renderer/shaders/material.swg`), indexed per draw, with each texture's
   coordinate set and transform rows; it is laid out to become a storage buffer read by index when
   the Vulkan backend arrives. Blocks and samplers carry explicit set and binding numbers in a GLSL
@@ -962,6 +964,11 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   hardware tail write the 64-bit buffer from its fragments. Clip near-plane triangles in
   compute. Frames past 2^25 chunks fall back to the hardware pass. Within the tail, coplanar
   ties resolve in the order its triangles were appended, not in draw order.
+- Next: Sweep internal dimensions in both directions across 1920 × 1080 and 1936 × 1089.
+  AlphaResources limits two ordered layers to 32 MiB at 16 bytes per pixel. Charge the weighted
+  tail and optical depth separately (51.42 or 67.24 MiB total at 1080p). Compare per-tile
+  allocation with full storage at equal peak bytes. Check the transition using
+  std.prism.validation.035 and separate mixed-pane limits in std.prism.materials.042.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
 - Evidence (visibility buffer on Vitrine, lavapipe, 4 shared cores, load 10 to 14, 640x360,
@@ -983,6 +990,11 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Next: use the fuller skin and groom fixtures to judge a diffuse-only screen-space diffusion
   pass and grazing fiber highlights. Compare marble against the same random-walk reference,
   and measure the cost on a physical GPU at fixed resolution.
+- Next: Reproduce the [Mitsuba comparison](../bench/render-benchmark/organic.md) with the 360
+  long fibers and 1,100 short fibers. Separate support shading, tessellation coverage, primary
+  highlight and inter-fiber transport. Compare frontal and rim fur crops to the 0.0786 and
+  0.0710 full RGB MAE controls. Inspect cast-shadow edges on skin and thin ears under
+  backlighting. Protect specular detail when diffusing the base layer.
 - Done when: the skin, marble and groom scenes match offline references within the benchmark's
   image thresholds, remain stable in motion and meet the frame budget on a physical GPU.
 - Related: std.prism.materials.002, std.prism.gi.002
@@ -1029,6 +1041,10 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   - Keep procedural puffs for light smoke, use six-way lit flipbooks for mid-range smoke, and
     budget resolution, self-shadowing and fallback for textured volumes or local fluid grids.
     Share the scene's fog and glass composition.
+- Next: Force internal resolution above 2,097,152 pixels and test MSAA 2× and 4×, missing
+  fragment int64 atomics and a pending capture pipeline. Resolve particle compatibility before
+  committing the view size or select a documented fallback. Keep simulation time continuous and
+  verify no late draw failure in renderer.drawview.swg on supported configurations.
 - Done when: lit sprites, ribbons and smoke stay legible in front of, behind and between glass
   panes at the target resolution. Reversing submission order and moving emitters preserve
   composition within the image tolerance, and the dense moving view meets its hardware budget.
@@ -1236,6 +1252,10 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   preserve the minimal transmission path in the neutral
   variant without assigning the card to the opaque pane
   depth passes.
+- Next: Hold compilation in ShaderKey.fallback on a cold launch. Inspect the selected key,
+  background-copy dependency and first HDR output for the last transmissive Blend draw. Release
+  the pipeline during a camera pan and repeat after mip promotion. Compare silhouette and
+  refracted background to a prewarmed pipeline from frame one.
 - Done when: both shader states show the transmitted
   backdrop, plain alpha blending still works, and opaque-mode
   panes retain their existing depth ordering.
@@ -1252,6 +1272,10 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   view and in an off-screen mirror. Include a second UV set and a
   texture promotion. Carry the inputs through the traced material and
   preserve colored F0 across ReSTIR receiver storage.
+- Next: Cross the screen boundary with a red dielectric, black and white specular mask in alpha
+  and a transformed UV2 tint. Compare renderer/shaders/material.swg with
+  RayScene.tracedMaterial, a probe hit and an offscreen mirror. Record F0 before lighting on
+  both sides of the transition and repeat after eviction and restoration.
 - Done when: both traversals preserve the mask and tint, including
   the distinction between a black F0 and zero specular weight at
   grazing incidence. A metal should remain unaffected.
@@ -1288,7 +1312,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   at screen exits, depth edges and lens crossings against the reference. Verify continuous
   extinction of submerged foreground objects and record cost with reflections disabled.
 - Related: std.prism.gi.001, std.prism.materials.003, std.prism.materials.020,
-  std.prism.materials.028, std.prism.materials.029, std.prism.validation.024
+  std.prism.materials.028, std.prism.validation.024
 
 ### std.prism.materials.020 — Measure water quality and frame cost on matched views
 
@@ -1418,7 +1442,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   100 m and one at 500 m. Subtracting the datum after sampling loses the wave.
 - Done when: keep RMS height error below 1 mm for this probe, preserve crest-to-trough
   height and match the sea-level crossing sequence, wet marks and shading after translation.
-- Related: std.prism.materials.008, std.prism.materials.020, std.prism.materials.029
+- Related: std.prism.materials.008, std.prism.materials.020, std.prism.validation.024
 
 ### std.prism.materials.028 — Match water normals to the blended shoreline position
 
@@ -1433,21 +1457,6 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   corners, reversed currents and ring changes with moving waves and check for finite
   normals and continuous reflected highlights against the displaced mesh.
 - Related: std.prism.materials.019, std.prism.materials.033
-
-### std.prism.materials.029 — Use parallel optical paths for orthographic immersion
-
-- Tags: #bug #test #gpu #rendering #3d
-- Next: look vertically up from 2 m below a flat surface with a 0.1 m near plane,
-  extinction 0.35 per metre and uniform background. Isolate direct transmission.
-  Compare paintWaterMedium and the underside in paintWater. Use the per-pixel near
-  origin for orthographic rays independently of the perspective crossing mask.
-- Evidence: viewport.z selects orthographic projection and viewport.w marks the mask.
-  The latter alone selects the underside origin. The formula gives 49.66% at centre
-  and 15.19% at a 5 m offset, versus 51.43% along each parallel 1.9 m segment.
-- Done when: transmission stays within one percentage point of the reference across
-  the plane and remains continuous at an opaque foreground edge. Preserve perspective
-  crossings and total internal reflection with and without multisampling.
-- Related: std.prism.materials.019, std.prism.validation.024
 
 ### std.prism.materials.030 — Reduce numerical damping of shallow waves
 
@@ -1531,19 +1540,6 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   independent views. Record history bytes, GPU time and coverage against matched footage.
 - Related: std.prism.materials.018, std.prism.materials.032, std.prism.materials.034
 
-### std.prism.materials.036 — Preserve extinction over long clear-water paths
-
-- Tags: #bug #test #rendering #3d
-- Next: compare waterOptics with Beer–Lambert on known receiver distances below,
-  at and above 80 m. Separate the missing-depth fallback from a measured path.
-  Compare an extinction-based cutoff with direct evaluation for finite paths.
-- Evidence: the 80 m cap gives 44.93% direct transmission over 200 m at 0.01 per
-  metre versus 13.53% analytically. Test clear water alongside the default coefficients.
-- Done when: known finite paths match the per-channel reference to one percentage
-  point, including camera immersion. Define the sky and absent-depth cases explicitly
-  and keep scattering finite at zero extinction.
-- Related: std.prism.validation.024, std.prism.materials.029
-
 ### std.prism.materials.037 — Bound water capture and caustic work by visible bodies
 
 - Tags: #optim #gpu #rendering #3d
@@ -1588,3 +1584,74 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   Match depth, discharge, foam and wetness within recorded numerical tolerances through
   tile changes and delayed GPU completion.
 - Related: std.prism.materials.021, std.prism.validation.023, std.prism.materials.027
+
+### std.prism.materials.040 — Reduce the fixed cost of sparse material records
+
+- Tags: #optim #memory #gpu #rendering #3d
+- Next: Measure native MaterialConstants stride, live records and bytes uploaded per frame slot.
+  Compare identity transforms stored implicitly, shared immutable UV transforms and a compact
+  core with optional extensions. Include the extra lookup in fragment and visibility timings.
+- Evidence: Field sizes imply 1,120 bytes per raster record including 672 for mapping rows. At
+  100,000 distinct records that is 106.81 MiB per copy before alignment. TracedMaterial asserts
+  432 bytes.
+- Done when: Publish memory and p95 against std.prism.validation.034. Sparse materials use fewer
+  bytes at equal output. Mutating a shared transform, animated factor or texture binding updates
+  only its owners and preserves in-flight views.
+- Related: std.prism.streaming.114, std.prism.validation.034
+
+### std.prism.materials.041 — Bound material permutations and first-use pipeline stalls
+
+- Tags: #optim #gpu #rendering #startup #3d
+- Next: Group requests by feature bits, map mask, vertex attributes, pass and sample count in
+  forward/pipelinecache.swg. Identify redundant keys, compare canonicalization with predicted
+  warmup and keep neutral shaders available during compilation.
+- Evidence: The [shader-key timing](../bench/render-benchmark/reports/cooking.md#shader-keys)
+  covers source registration alone. A first-view stall can occur after a cache hit on that step.
+- Done when: Report distinct keys, queue depth, cold pipeline p95, time to first correct pixel,
+  fallback frames and retained bytes after switching worlds. Value-only changes reuse compatible
+  shaders. Capture cost separately for registration, compilation and pipeline creation.
+- Related: std.prism.materials.015, std.prism.shaders.012, std.prism.validation.034
+
+### std.prism.materials.042 — Preserve glass overlap as the pane depth budget changes
+
+- Tags: #feature #optim #memory #gpu #rendering #3d
+- Next: In renderer.transparency.swg compare paneOverlap against an uncapped depth reference.
+  Move two crossing panes and a third rear pane between sparse tiles. Add a blended card or
+  particles and sweep 1280 × 720 to 1376 × 774. Test both sides of the 98,304 pure and 196,608
+  mixed index budgets including particle indices.
+- Evidence: The 8 MiB depth policy allows 2,097,152 pixels for panes alone and 1,048,576 in
+  mixed views. This can change the number of depth passes before ordered alpha runs out of
+  storage.
+- Done when: Bound depth memory while preserving pane order and rear refraction at the
+  threshold. Compare occupied-tile and whole-view paths on Vitrine, record p95, pixels missing a
+  layer and differences after reversing submission. Document overflow behavior.
+- Related: std.prism.materials.003, std.prism.materials.013, std.prism.validation.035
+
+### std.prism.materials.043 — Filter specular roughness consistently across normal encodings
+
+- Tags: #test #investigate #gpu #rendering #image #3d
+- Next: Compare alternating opposite slopes with mean Z = 0.9 in RGB, source BC5, cooked BC5
+  plus BC4 Z and supplied KTX2 mips. In material.swg isolate tilted and filteredRoughness from
+  geometric derivatives. Repeat at several normal scales and compare an alternating roughness
+  pair against supersampled GGX.
+- Evidence: At unit scale, roughness 0.1 and zero geometric variation, mean length 0.9 gives
+  about 0.566 filtered roughness. Reconstructing Z from zero mean XY gives length 1 and
+  roughness 0.1. The source encoding determines which information survives.
+- Done when: Measure angular error, highlight width, integrated energy and motion residual at
+  each mip. Select a variance representation that limits shimmer without widening a constant
+  normal. Check base, coat, visibility and traced receivers.
+- Related: std.prism.streaming.164, std.prism.gi.037, std.prism.validation.030
+
+### std.prism.materials.044 — Spend parallax and anisotropic samples where the surface resolves them
+
+- Tags: #optim #validate #gpu #rendering #image #3d
+- Next: Instrument the relief loop in material.swg on a grazing pavement. Bin iterations and
+  cache misses by view angle. Compare early termination and distance fade at 4×, 8× and 16×
+  anisotropy. Test UV0 against transformed height, albedo and normal inputs on distinct
+  coordinate sets.
+- Evidence: The loop requests roughly 8 to 30 steps after the initial sample and offsets UV0.
+  Linear mip sampling can request up to 16× anisotropy on supporting devices.
+- Done when: Publish a cost and error crossover against a dense reference on integrated and
+  discrete GPUs. Preserve authored nearest and base-only filters. Track edge drift and motion
+  shimmer as the grazing fade or internal resolution changes.
+- Related: std.prism.streaming.006, std.prism.streaming.051, std.prism.validation.033

@@ -1314,15 +1314,21 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         return refuseKernel(body, node, "'#simd [4] u32' input elements, a captured mask and bitwise '&', '|' or '^'")
     }
 
-    if inputs.floating and
-       (tree.kindOf(node) != .BinaryExpr or
-        modifiers != 0 or
-        (body.operatorOf(node) != .SymPlus and body.operatorOf(node) != .SymAsterisk))
+    var floatOp: IrOp
+    if inputs.floating
     {
-        return refuseKernel(body,
-                            node,
-                            inputs.vector ? "'#simd [4] f32' input elements, a captured vector, addition or multiplication"
-                            : "f32 input elements, scalar values, addition or multiplication")
+        let operator = tree.kindOf(node) == .BinaryExpr and modifiers == 0 ? body.operatorOf(node) : TokenKind.Invalid
+        switch operator
+        {
+        case .SymPlus:     floatOp = .AddF
+        case .SymMinus:    floatOp = .SubF
+        case .SymAsterisk: floatOp = .MulF
+        default:
+            return refuseKernel(body,
+                                node,
+                                inputs.vector ? "'#simd [4] f32' input elements, a captured vector, addition, subtraction or multiplication"
+                                : "f32 input elements, scalar values, addition, subtraction or multiplication")
+        }
     }
 
     if tree.kindOf(node) != .BinaryExpr or (modifiers != 0 and modifiers != NodeModifier.Wrap)
@@ -1355,13 +1361,12 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
 
     if inputs.floating
     {
-        let op = body.operatorOf(node) == .SymPlus ? IrOp.AddF : IrOp.MulF
         if inputs.vector
         {
-            return {emitDeviceLanes(builder, op, .F32x4, a.value, b.value)}
+            return {emitDeviceLanes(builder, floatOp, .F32x4, a.value, b.value)}
         }
 
-        return {builder.compute(op, .F32, a.value, b.value, imm: RoundedFloat)}
+        return {builder.compute(floatOp, .F32, a.value, b.value, imm: RoundedFloat)}
     }
 
     // The host checked the operations and the runtime checks that the absolute index

@@ -80,6 +80,16 @@ internal func verifyFloatGridDevice(device: IDevice)->bool
             target[cell.index] = source[cell.mirroredIndex(1, -1)]
         }
         Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
+
+        parallel for #cpu |const source, ref native, factor| cell in grid
+        {
+            native[cell.index] = source[cell.clampedIndex(-1, 1)] - source[cell.index] * factor
+        }
+        expect parallel for #gpu |const source, ref target, factor| cell in grid
+        {
+            target[cell.index] = source[cell.clampedIndex(-1, 1)] - source[cell.index] * factor
+        }
+        Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
     }
     return strict
 }

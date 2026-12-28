@@ -65,5 +65,24 @@ internal func verifyFloatMapDevice(device: IDevice)->bool
         target[i] = input[i]
     }
     Swag.require(Slice.equals(Slice.asBytes(target[7 until 63]), Slice.asBytes(input[7 until 63])))
+    // With epsilon = 2^-23, a rounded (1 + epsilon)^2 minus (1 + epsilon)
+    // is exactly epsilon. Fusing these operations leaves one extra bit.
+    let next = cast #bit(f32, 0x3F80_0001_u32)
+    let scale: F32x4 = [next, -1, 2, 0.5]
+    input[3] = [next, 0, cast #bit(f32, 1_u32), 9]
+    parallel for #cpu |const input, ref native, scale| i in 3 to 67
+    {
+        let product = input[i] * scale
+        native[i] = product - input[i]
+    }
+    expect parallel for #gpu |const input, ref target, scale| i in 3 to 67
+    {
+        let product = input[i] * scale
+        target[i] = product - input[i]
+    }
+    Swag.require(cast #bit(u32, native[3].x) == 0x3400_0000)
+    Swag.require(cast #bit(u32, native[3].y) == 0x8000_0000)
+    Swag.require(cast #bit(u32, native[3].z) == 1)
+    Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
     return true
 }

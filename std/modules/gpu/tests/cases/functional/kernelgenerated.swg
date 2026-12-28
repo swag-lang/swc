@@ -308,6 +308,15 @@ private func strictProductPlusOne(left, right: f32)->f32
     }
     // A fused multiply-add would leave a nonzero result at index eight.
     Swag.require(cast #bit(u32, output[8]) == 0)
+
+    // The corresponding positive input at index seven rounds to one before
+    // subtraction. A fused multiply-subtract would keep a nonzero residual.
+    expect parallel for #gpu |const input, ref output, scale| i in 7 until 72
+    {
+        output[i] = input[i] * scale - 1.0_f32
+    }
+    Swag.require(cast #bit(u32, output[7]) == 0)
+    Swag.require(output[8] == -2 and output[6] == 99 and output[72] == 99)
     for value, index in input
     {
         Swag.require(cast #bit(u32, value) == cast #bit(u32, before[index]))

@@ -1,12 +1,12 @@
 #global private
 
-// Read the actual device code. Even when the multiply and add share operands
+// Read the actual device code. Even when two operations share operands
 // they must remain distinct and round after each step.
-private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedProducts: u32)
+private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedProducts: u32, expectedSubs: u32 = 0)
 {
     requireValidSpirv(shader)
     let words = shader.words.toSlice()
-    var modes, rounded, adds, products: u32
+    var modes, rounded, adds, products, subs: u32
     var at    = 5_u64
     while at < words.count
     {
@@ -29,6 +29,10 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
         {
             products += 1
         }
+        else if op == cast(u32, SpvOp.FSub)
+        {
+            subs += 1
+        }
         else if op == cast(u32, SpvOp.FAdd)
         {
             adds += 1
@@ -40,7 +44,8 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
     Swag.require(modes == 7 and
                  adds == expectedAdds and
                  products == expectedProducts and
-                 rounded == expectedAdds + expectedProducts)
+                 subs == expectedSubs and
+                 rounded == expectedAdds + expectedProducts + expectedSubs)
 }
 
 // Test the host ABI without a device, including a signed zero and the smallest
@@ -120,7 +125,7 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
             {
                 var a, b: [20] F32x4
                 let scale: F32x4 = [1, 2, 4, 8]
-                expect parallel for #gpu |ref b, const a, scale| i in 12 { b[i] = a[i] - scale }
+                expect parallel for #gpu |ref b, const a, scale| i in 12 { b[i] = -a[i] + scale }
                 expect parallel for #gpu |ref b, const a, scale| i in 12 { b[i] = a[i] / scale }
                 expect parallel for #gpu |ref b, const a| i in 12 { b[i] = a[i + 1] }
                 expect parallel for #gpu |ref b, const a| i in 12 { b[i] = a[i] * 2.0 }
@@ -132,11 +137,11 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
             """
     let expected =
         """
-            6:71 sema_err_parallel_gpu: 'parallel for #gpu' needs '#simd [4] f32' input elements, a captured vector, addition or multiplication
-            7:71 sema_err_parallel_gpu: 'parallel for #gpu' needs '#simd [4] f32' input elements, a captured vector, addition or multiplication
+            6:71 sema_err_parallel_gpu: 'parallel for #gpu' needs '#simd [4] f32' input elements, a captured vector, addition, subtraction or multiplication
+            7:71 sema_err_parallel_gpu: 'parallel for #gpu' needs '#simd [4] f32' input elements, a captured vector, addition, subtraction or multiplication
             8:64 sema_err_parallel_gpu: 'parallel for #gpu' needs an access to the captured input at the loop index
-            9:71 sema_err_parallel_gpu: 'parallel for #gpu' needs '#simd [4] f32' input elements, a captured vector, addition or multiplication
-            10:64 sema_err_parallel_gpu: 'parallel for #gpu' needs '#simd [4] f32' input elements, a captured vector, addition or multiplication
+            9:71 sema_err_parallel_gpu: 'parallel for #gpu' needs '#simd [4] f32' input elements, a captured vector, addition, subtraction or multiplication
+            10:64 sema_err_parallel_gpu: 'parallel for #gpu' needs '#simd [4] f32' input elements, a captured vector, addition, subtraction or multiplication
             11:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' and one 'const' array of '#simd [4] f32' and optionally one vector of that type
             13:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' and one 'const' array of '#simd [4] f32' and optionally one vector of that type
             """
@@ -229,9 +234,46 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
             """
     let expected =
         """
-            7:23 sema_err_parallel_gpu: 'parallel for #gpu' needs f32 input elements, scalar values, addition or multiplication
+            7:23 sema_err_parallel_gpu: 'parallel for #gpu' needs f32 input elements, scalar values, addition, subtraction or multiplication
             11:25 sema_err_parallel_gpu: 'parallel for #gpu' needs literal wrappedIndex offsets of -1, 0 or 1
             13:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' u32 volume destination, optionally a 'const' u32 input and one u32 value with that input
             """
     expectMessages(source, expected)
+}
+
+// A product adjacent to a difference must not become a fused multiply-subtract.
+// Exercise both operand orders and the same strict controls for every layout.
+#test
+{
+    let source =
+        #raw """
+            #global #[Swag.StrictFloat]
+            alias V = #simd [4] f32
+            #main
+            {
+                var a, b: [17] f32
+                let scale = 1.25_f32
+                expect parallel for #gpu |const a, ref b, scale| i in 17
+                {
+                    b[i] = a[i] * scale - a[i]
+                }
+                expect parallel for #gpu |const a, ref b, scale| at in Swag.grid2(3, 5)
+                {
+                    b[at.index] = a[at.wrappedIndex(-1, 0)] - a[at.index] * scale
+                }
+                var x, y: [17] V
+                let factors: V = [1, 2, 3, 4]
+                expect parallel for #gpu |const x, ref y, factors| i in 17
+                {
+                    y[i] = x[i] * factors - x[i]
+                }
+            }
+            """
+    var parsed  = ParsedSources.from([source])
+    var program = lowerSources(parsed.sources.toSlice())
+    Swag.require(program.errorCount == 0 and program.shaders.count == 3)
+    for ref shader in program.shaders
+    {
+        checkFloatOps(shader, 0, 1, 1)
+    }
 }

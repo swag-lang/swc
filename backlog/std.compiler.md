@@ -1056,7 +1056,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   Four-lane unsigned SIMD copies and bitwise maps use the existing U32x4 alias and a 16-byte
   storage stride. Both engines accept a borrowed const mask or an immutable by-value snapshot,
   evaluated once in capture order. The snapshot lives through the synchronous join. Strict F32x4
-  maps accept copy, addition and multiplication. Fixtures verify separate rounding, 16-byte layout
+  maps accept copy, addition, subtraction and multiplication. Fixtures verify separate rounding,
+  signed zero, 16-byte layout
   and all three required device controls.
 - Next: generalize typed kernel construction to additional scalar and vector arrays and pure typed
   calls, keeping index independence, exact numerical contracts and checked failure.

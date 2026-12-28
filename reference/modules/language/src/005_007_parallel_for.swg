@@ -143,8 +143,9 @@ immutable inputs may overlap, and each must be disjoint from the output.
 
 With '#gpu', a transform can also use two 'f32' arrays and one optional 'f32'
 value capture. Read the cell, an immediate clamped or wrapped neighbor, or
-its mirror. Copy values or combine them using addition and multiplication.
-This uses the strict floating-point controls of the numeric-range form.
+its mirror. Copy values or combine them using addition, subtraction and
+multiplication. This uses the strict floating-point controls of the
+numeric-range form.
 */
 #test
 {
@@ -414,8 +415,8 @@ GPU. A value expression initializes its immutable snapshot once before the
 turns start. Each turn still writes only 'output[i]'.
 
 'Core.Math.Simd.F32x4' works with the same direct reads and writes for copy,
-addition and multiplication. Use 'Swag.StrictFloat' when comparing a native
-result with the strict GPU result. The GPU provider needs rounding-to-nearest,
+addition, subtraction and multiplication. Use 'Swag.StrictFloat' when comparing
+a native result with the strict GPU result. The provider needs rounding-to-nearest,
 denormal handling and signed-zero, infinity and NaN preservation.
 */
 
@@ -424,8 +425,8 @@ denormal handling and signed-zero, infinity and NaN preservation.
 
 For a numeric range, '#gpu' also accepts two fixed arrays of 'f32' and
 one optional 'f32' captured by value. Read 'input[i]' and write 'output[i]'.
-Use addition, multiplication, floating-point literals and simple 'let'
-bindings. For a literal binding, write 'let bias = 1.0_f32' or
+Use addition, subtraction, multiplication, floating-point literals and simple
+'let' bindings. For a literal binding, write 'let bias = 1.0_f32' or
 'let bias: f32 = 1.0'. The arrays follow the same bounds and overlap
 rules as the integer transform.
 

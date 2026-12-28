@@ -253,3 +253,39 @@ func apertureLights(camera: OrbitCamera)->Scene
 
     Swag.require(blueDifference <= 2, Format.toString("the lamp moves the aperture's foreground coverage by % blue levels", blueDifference))
 }
+
+// A focused line stays visible through the uncovered part of a blurred post.
+#test
+{
+    let camera = OrbitCamera{nearClip: 0.025, verticalFov: Angle.fromDegrees(30)}
+    var scene: Scene
+    var mesh:  Mesh
+    scene.materials.add(Material{baseColor: {0.02, 0.02, 0.02, 1}, unlit: true})
+    scene.materials.add(Material{baseColor: {0.85, 0.85, 0.85, 1}, unlit: true})
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, unlit: true})
+    apertureQuad(ref mesh, camera, 0.07, 0, {0, 0, Width, Height})
+    apertureQuad(ref mesh, camera, 0.0699, 1, {8, 26, 89, 34})
+    apertureQuad(ref mesh, camera, 0.05, 2, {43, 4, 53, 61})
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, brdfTableSize: 16, brdfTableSamples: 32, cook: {enabled: false}})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.depthOfField = {enabled: true, aperture: 1.2, focusDistance: 0.07}
+    expect renderer.upload(ref scene)
+    let display = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(display)
+    expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
+    let image = expect Prism.readTarget(gpu, display)
+
+    let visible = srgbValue(image.pixelColor(16, 29).r)
+    let through = srgbValue(image.pixelColor(48, 29).r)
+    Swag.require(through > visible * 0.6, "the line continues through the blurred post")
+    let outside = srgbValue(image.pixelColor(48, 20).r)
+    Swag.require(outside < visible * 0.06, "the line stays in focus around the post")
+}

@@ -208,7 +208,8 @@ impl ImageStreaming
             let visible = image.demand != UnseenDemand
             let detail  = base ? 0 : .levelPriority(image, image.resident - 1, 1)
             let urgent  = base and (visible or image.handoffRefs != 0)
-            output.add({StreamingUpload.rank(visible or urgent, base, image.coverage, image.priority, detail), cast(u32, index), true, urgent})
+            output.add({StreamingUpload.rank(visible or urgent, base, image.coverage, image.priority, detail),
+                        cast(u32, index), true, urgent, raise.fallback})
             baseReady = baseReady or urgent
         }
 

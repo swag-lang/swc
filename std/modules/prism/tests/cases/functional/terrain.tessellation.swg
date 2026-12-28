@@ -193,6 +193,32 @@ func tessellatedTestTile(amount: f32, materialHeight = false)->TessellatedTestTi
     Swag.require(maxLift > 0.025)
 }
 
+func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: OrbitCamera, target: TargetHandle)
+{
+    let height = 9_u32
+    for 6
+    {
+        discard expect terrain.updateView(camera, height, 0.025)
+        expect renderer.render(world, camera, target, {})
+    }
+    Swag.require(not terrain.refinement.ticket.isValid() and terrain.streamingStats().refinedPatches == 1)
+    let request = terrain.refinement.wanted[0]
+
+    let finish = func||(failure: string) { Swag.require(failure == "") }
+    expect renderer.renderPrepared(world, func||(_: Threading.TaskJob) fail {},
+                                   {camera: camera, target: target, settings: renderer.settings, background: {0, 0, 0, 1}}, finish)
+    Swag.require(renderer.hasFrameInFlight())
+
+    let options = terrain.options.tessellation
+    terrain.refinement.begin(ref terrain.cells, options.relief)
+    Swag.require(renderer.hasFrameInFlight())
+    terrain.refinement.wanted.add(request)
+    expect terrain.refinement.update(ref terrain.cells, options, 0.025)
+    Swag.require(renderer.hasFrameInFlight() and not terrain.refinement.ticket.isValid())
+
+    renderer.finishFrames()
+}
+
 // A resident tile grows a patch and returns to the same streamed allocation.
 // Its world instance and traced coverage remain present while the new indexed
 // geometry is consumed by the visibility rasterizer.
@@ -209,6 +235,9 @@ func tessellatedTestTile(amount: f32, materialHeight = false)->TessellatedTestTi
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 16, brdfTableSamples: 16})
     renderer.settings = cpuRenderSettings()
     renderer.settings.visibilityBuffer = true
@@ -280,6 +309,10 @@ func tessellatedTestTile(amount: f32, materialHeight = false)->TessellatedTestTi
     expect renderer.setVisibilityRasterCounting(false)
     expect renderer.render(ref world, camera, target, {})
     Swag.require(not (expect renderer.visibilityRasterStats()).computeTriangles)
+
+    renderer.deviceThread = ref executor
+    checkSettledTerrainKeepsFrame(ref renderer, ref terrain, ref world, camera, target)
+    renderer.deviceThread = null
 
     camera.target.y = 25
     Threading.waitUntil("the terrain patch returns to the streamed tile", func|renderer = ref renderer, terrain = ref terrain,

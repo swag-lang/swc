@@ -1149,15 +1149,15 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.097 — Avoid unnecessary frame joins for settled terrain
 
 - Tags: #optim #investigate #concurrency #gpu #3d #streaming
-- Next: time Renderer.finishFrames from TerrainRefinement.begin/update and TerrainMorph.
-  Count pending slots, completed tickets, published buffers and actual waits on a fixed
-  camera, during flight and on reversal. Separate CPU job joins from GPU dependencies.
-- Evidence: resident patches can reach finishFrames before the ticket check and again
-  before deciding whether any new commands are needed, even at full blend.
-- Done when: quantify p95 and p99 waits with refinement off, steady and changing. If joins
-  stall the steady path, skip unchanged work and retire replaced buffers after their last
-  reader. Verify camera, depth and shadow agreement under delayed completion and cancellation.
-  Close with a trace if no avoidable stalls reproduce.
+- Next: profile TerrainRefinement and TerrainMorph during flight, reversal, and a
+  stationary camera at the geometry budget. Count pending slots, completed tickets,
+  published buffers and actual waits. Separate CPU job joins from GPU dependencies.
+- Evidence: a selected patch that fails the geometry budget can still trigger a frame
+  join before allocation. Active transitions also join when publishing or retiring
+  buffers a renderer job can still borrow.
+- Done when: quantify p95 and p99 waits with refinement off, steady and changing.
+  Skip joins for requests that cannot allocate if the trace shows a stall. Verify
+  camera, depth and shadow agreement under delayed completion and cancellation.
 - Related: std.prism.geometry.098, std.prism.validation.020
 
 ### std.prism.geometry.098 — Adapt near terrain subdivision to projected relief

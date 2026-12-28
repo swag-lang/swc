@@ -320,7 +320,7 @@ struct WaterPass
 
 impl WaterPass
 {
-    func of(surface: *const WaterSurface, d: *const ViewDraw, environment: Shading.EnvironmentConstants, sun: RenderLight)->WaterPass
+    func of(surface: *const WaterSurface, d: *const ViewDraw, environment: Shading.EnvironmentConstants, sun: RenderLight, waterline: {medium, clips: bool}, margin: f32)->WaterPass
     {
         let exposure = d.frame.exposure.x
         var center   = surface.center
@@ -328,12 +328,8 @@ impl WaterPass
         var result: WaterPass
         result.simulation = surface.simulation
         let simulated = surface.simulation.texture.isValid()
-        let near      = d.camera.depthRange().nearPlane
-        let ortho     = d.camera.isOrthographic()
-        let margin    = ortho ? near * 2.5 : near + d.camera.halfHeightAt(near) * (1 + cast(f32, d.width) / d.height)
-        let waterline = cameraWaterline(surface, d.eye, margin)
         result.canImmerse   = waterline.medium
-        result.clipsSurface = waterline.clips and not ortho
+        result.clipsSurface = waterline.clips and not d.camera.isOrthographic()
         if surface.geometry == .Ocean
         {
             baseCell = Math.clamp(surface.wavelength / 24, 0.16, 0.75)
@@ -377,7 +373,7 @@ impl WaterPass
         constants.shallowTexel          = [surface.simulation.cells.x, surface.simulation.cells.y, 0, 0]
         constants.bounds                = [surface.halfSize.x, surface.halfSize.y, 0, 0]
         constants.flow                  = [surface.current.x, surface.current.y, surface.roughness, surface.shore.runup]
-        constants.absorption            = [surface.absorption.x, surface.absorption.y, surface.absorption.z, 80]
+        constants.absorption            = [surface.absorption.x, surface.absorption.y, surface.absorption.z, 0]
         constants.scattering            = [surface.scattering.x, surface.scattering.y, surface.scattering.z, surface.foam]
         constants.suspended             = [suspended.x, suspended.y, suspended.z, surface.turbidity]
         constants.viewport              = [cast(f32, d.width), cast(f32, d.height), d.camera.isOrthographic() ? 1.0_f32 : 0.0, 0]
@@ -642,16 +638,23 @@ internal impl Renderer
             }
         }
 
+        let near   = d.camera.depthRange().nearPlane
+        let margin = d.camera.isOrthographic() ? near * 2.5
+                     : near + d.camera.halfHeightAt(near) * (1 + cast(f32, d.width) / d.height)
         for ref body in d.request.waterBodies
         {
+            let waterline = WaterPass.cameraWaterline(body, d.eye, margin)
             let waveReach = body.waveHeight + body.shore.runup
             let bounds    = WorldBox{{body.center.x, body.elevation, body.center.y},
                                      {body.halfSize.x + waveReach, Math.max(waveReach, 0.001), body.halfSize.y + waveReach}}
-            if body.geometry == .Ocean or
+
+            // A submerged view still needs the medium when its surface is behind the view.
+            if waterline.medium or
+               body.geometry == .Ocean or
                body.simulation.texture.isValid() or
                planes.classify(bounds) != .Outside
             {
-                water.add(WaterPass.of(body, d, environment, sun))
+                water.add(WaterPass.of(body, d, environment, sun, waterline, margin))
             }
         }
 

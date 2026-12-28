@@ -99,7 +99,8 @@ impl StreamingBudgets
         func settle(current, next: u64)->u64
         {
             let change = current > next ? current - next : next - current
-            return change * 16 >= current ? next : current
+            // Compared through a division: a budget the caller set may be the largest value.
+            return not current or change > (current - 1) / 16 ? next : current
         }
 
         return {settle(.mesh, derived.mesh), settle(.image, derived.image)}

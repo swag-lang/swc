@@ -1280,6 +1280,8 @@ window samples the scene texture directly. Headless callers can request CPU read
   workers slept in one other wait: a wait that nothing ends, not a long computation. The build had no symbols.
 - Evidence: not reproduced since. The one batch of the last case ran 900 times alone without it, and eight whole passes on
   `024f596e1a` and `64d3d1a3f0` had none, four of them with a print on the joins of `runtime/scheduler.swg` that wait more than 30 s.
+- Evidence: on 2026-12-28 the golden pass stopped the same way in `golden/cpu.animation.properties.swg:58`: 0.7 s of CPU,
+  21 threads, until the 1200 s limit. The test passes alone. The build had no symbols.
 - Next: when it happens again, keep the process, and read its stacks from a build with `--debug`.
 - Done when: the wait that nothing ends is named and corrected, with a test that shows it.
 

@@ -151,8 +151,8 @@ var terrain = try Prism.TerrainStreaming.create(ref renderer, ref world, {0, 0},
 var prepared = try Prism.TerrainRegion.open("valley.terrain", 64)
 try terrain.mount(ref prepared)
 
-// Between successive frame submissions. Use the actual viewport height in pixels.
-let budget = try terrain.updateView(camera, viewportHeight, elapsedSeconds)
+// Between successive frame submissions. Use the actual viewport size in pixels.
+let budget = try terrain.updateView(camera, viewportHeight, elapsedSeconds, viewportWidth: viewportWidth)
 try renderer.render(ref world, camera, target, {})
 ```
 
@@ -172,6 +172,8 @@ tile's bounds. A nearby range keeps finer paint samples even on flat ground. Tun
 with [[Prism.TerrainStreamingOptions.pixelError]]. The coarsening threshold is lower to keep a
 stable choice while the camera hovers near a boundary. The cut gives the tiles near the eye first
 claim on the budget, then ranks candidates by projected error across the mounted regions.
+When both viewport dimensions are supplied, the view and a margin around it receive priority
+while offscreen tiles remain eligible.
 Existing packs without error data still
 open and use cell distance. Recook them to use camera-dependent selection.
 

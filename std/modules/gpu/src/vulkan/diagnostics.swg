@@ -129,6 +129,12 @@ public func setAsyncCompute(device: *VulkanDevice, value: bool)
 }
 
 #[Swag.NoDoc]
+public func setIndirectFirstInstance(device: *VulkanDevice, value: bool)
+{
+    device.caps.indirectFirstInstance = value
+}
+
+#[Swag.NoDoc]
 public func setIndirectCount(device: *VulkanDevice, value: bool)
 {
     device.caps.indirectCount = value

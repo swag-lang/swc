@@ -235,6 +235,17 @@ impl Renderer
             return
         }
 
+        if .shadows.virtual.marking
+        {
+            // A page bucket's indirect arguments name its compacted list with a first instance.
+            let features = .device.features()
+            if not features.indirectFirstInstance and not features.indirectCount
+            {
+                culling.active = false
+                return
+            }
+        }
+
         var candidates: [..] const bool = []
         if let source = frame.clusterSeeds where .gpuCulling.cutsOnGpu and source.count and source.seeds.count == .primitives.count
         {

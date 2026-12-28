@@ -159,6 +159,59 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     return limit
 }
 
+// A page bucket names its compacted instances with a first instance in the indirect arguments.
+// On a reduced device profile the CPU lists still feed virtual pages and camera culling stays on.
+#[Swag.TestTag("integration.renderer.vulkan.indirectprofile")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let features = gpu.features()
+    if not features.compute or not features.indirect or not features.sampledDepth
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene = virtualShadowScene()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let camera = virtualShadowCamera()
+    let target = expect gpu.createTarget({width: VirtualSize, height: VirtualSize})
+    defer gpu.destroyTarget(target)
+    Gpu.Diagnostics.setIndirectCount(device, false)
+    defer Gpu.Diagnostics.setIndirectCount(device, features.indirectCount)
+    if features.indirectFirstInstance
+    {
+        var capable = virtualShadowRenderer(gpu, ref scene, true)
+        capable.settings.gpuCulling = true
+        capable.settings.gpuOcclusion = false
+        let stats = renderVirtualFrame(ref capable, ref world, camera, target)
+        Swag.require(stats.drawn != 0 and capable.viewState.shadowCulling.buckets.count != 0)
+    }
+
+    Gpu.Diagnostics.setIndirectFirstInstance(device, false)
+    defer Gpu.Diagnostics.setIndirectFirstInstance(device, features.indirectFirstInstance)
+    var reduced = virtualShadowRenderer(gpu, ref scene, true)
+    reduced.settings.gpuCulling = true
+    reduced.settings.gpuOcclusion = false
+    let stats = renderVirtualFrame(ref reduced, ref world, camera, target)
+    Swag.require(stats.drawn != 0 and stats.casterDraws != 0)
+    Swag.require(not reduced.viewState.shadowCulling.active and reduced.viewState.shadowCulling.buckets.isEmpty())
+    Swag.require(livePasses(ref reduced, "instance culling") == 1)
+    let fallback = expect Prism.readTarget(gpu, target)
+
+    var reference = virtualShadowRenderer(gpu, ref scene, true)
+    reference.settings.gpuCulling = true
+    reference.settings.gpuOcclusion = false
+    reference.settings.gpuShadowCulling = false
+    discard renderVirtualFrame(ref reference, ref world, camera, target)
+    let expected = expect Prism.readTarget(gpu, target)
+    Swag.require(differingPixels(fallback, expected, 0) == 0)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // A sunlit scene shadows its ground through the pages of a virtual shadow map from its first
 // frame: the GPU allocates and draws the pages the depth of the frame marks before the shading
 // reads them, with no cascade, and a static frame after it draws none, every page cached, through

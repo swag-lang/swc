@@ -22,9 +22,14 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Evidence: Vulkan validates zero and single draws, multi-draw support, argument and count
   ranges, and the maximum record count. A native test reads a GPU count above the recorded
   maximum. GPU-produced arguments can still carry nonzero firstInstance on single draws.
-- Next: Expose the enabled first-instance feature separately from counted draws. Trace its use
-  in Prism's generated arguments, notably shadow buckets and page gates. Exercise the physical
-  count limit with a bucket above it.
+- Progress: DeviceFeatures reports the enabled first-instance feature independently of counted
+  draws. Virtual shadow pages take their casters from the CPU lists when indirect arguments
+  cannot name a nonzero first instance. Native tests keep the GPU page buckets when only counted
+  draws are disabled. They compare the reduced profile with CPU caster lists pixel for pixel.
+  A Lavapipe replay with the Vulkan feature disabled at device creation also keeps regular shadow
+  buckets and camera culling working.
+- Next: Exercise the physical record count limit with a bucket above it and validate all draw
+  identifiers at the split or fallback boundary.
 - Done when: Devices without the first-instance feature either select a legal producer or reject
   incompatible workloads before submission. Split only where draw IDs, instance offsets and
   visibility IDs survive. Compare shadow and picking results with direct draws.

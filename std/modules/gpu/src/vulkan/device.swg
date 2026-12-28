@@ -1136,6 +1136,7 @@ internal impl VulkanDevice
         features.features.samplerAnisotropy                 = supported.samplerAnisotropy
         features.features.multiDrawIndirect                 = supported.multiDrawIndirect
         features.features.drawIndirectFirstInstance         = supported.drawIndirectFirstInstance
+        .caps.indirectFirstInstance                         = features.features.drawIndirectFirstInstance != 0
         features.features.pipelineStatisticsQuery           = supported.pipelineStatisticsQuery
         .caps.pipelineStatistics                            = supported.pipelineStatisticsQuery != 0
         features.features.fragmentStoresAndAtomics          = supported.fragmentStoresAndAtomics

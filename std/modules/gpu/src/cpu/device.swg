@@ -453,6 +453,7 @@ internal impl CpuDevice
             .storageBuffers                    = true
             .maxStorageBufferBytes             = cast(u64, Swag.U32.Max)
             .indirect                          = true
+            .indirectFirstInstance             = true
             .indirectCount                     = true
             .timestamps                        = true
             .calibratedTimestamps              = true

@@ -3,10 +3,9 @@
 
 using Core
 
-#[Swag.TestTag("integration.image.compute.hardware")]
-#test
+func checkResidentVulkanChain(requireHardware: bool)
 {
-    let device = expect Gpu.VulkanDevice.open({requireHardwareCompute: true, validation: not #hastag("Pixel.DisableVulkanValidation")})
+    let device = expect Gpu.VulkanDevice.open({requireHardwareCompute: requireHardware, validation: not #hastag("Pixel.DisableVulkanValidation")})
     defer Gpu.VulkanDevice.close(device)
 
     let input = colorTableInput(.RGBA8)
@@ -27,4 +26,18 @@ using Core
     assertHistogramsMatch(ref actual.histogram, ref histogram)
     Swag.require(actual.uploadedHistogramStateBytes == 8192 + 5128 and actual.downloadedHistogramBytes == 5128)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+
+#[Swag.TestTag("integration.image.compute.hardware")]
+#test
+{
+    checkResidentVulkanChain(true)
+}
+
+// This separate path also runs with a software Vulkan implementation.
+#[Swag.TestTag("integration.image.compute.vulkan")]
+#test
+{
+    checkResidentVulkanChain(false)
 }

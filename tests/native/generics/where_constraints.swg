@@ -67,7 +67,7 @@ struct MovingWindow!{T, Count: s32}
 
 impl MovingWindow
 {
-    func push(me, value: T)
+    mtd push(value: T)
     {
         .values[.next] = value
         .next = (.next + 1) % Count
@@ -77,20 +77,20 @@ impl MovingWindow
         }
     }
 
-    func at!{Index: s32}(const me)->T
+    mtd const at!{Index: s32}()->T
         when Index >= 0
         when Index < Count
     {
         return .values[Index]
     }
 
-    func echoTyped!{U = T}(const me, value: U)->U
+    mtd const echoTyped!{U = T}(value: U)->U
         when T == U
     {
         return value
     }
 
-    func average(const me)->T
+    mtd const average()->T
         when Count >= 2
     {
         var total: T = 0
@@ -114,20 +114,20 @@ struct SensorChannel!{T, Count: s32}
 
 impl SensorChannel
 {
-    func ingest(me, raw: T)->T
+    mtd ingest(raw: T)->T
     {
         let adjusted = clampToRange(raw * .scale + .offset, .safe)
         .window.push(adjusted)
         return adjusted
     }
 
-    func deviation!{U = T}(const me, baseline: U)->T
+    mtd const deviation!{U = T}(baseline: U)->T
         when T == U
     {
         return .window.average() - baseline
     }
 
-    func latest(const me)->T
+    mtd const latest()->T
         when Count > 0
     {
         let index = (.window.next + Count - 1) % Count

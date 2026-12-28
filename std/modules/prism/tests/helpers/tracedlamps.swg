@@ -10,10 +10,10 @@ private const LampQuerySource = """
         params: U32x4
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(8)]
+    #[Swag.Shader.Compute(8)]
     func compareLampQuery(push: LampQueryPush)
     {
-        let pixel = Swag.Gpu.globalInvocationId().x
+        let pixel = Swag.Shader.globalInvocationId().x
         let query = bufferAt!{F32x4}(push.tables.x)[pixel]
         let place = query.xyz
         var expected, actual: F32x3
@@ -39,7 +39,7 @@ private const LampQuerySource = """
             candidates += 1
         }
 
-        Swag.Gpu.store(imageAt!{.Rgba32F}(push.tables.y), [cast(s32, pixel), 0], withAlpha(actual - expected, cast(f32, candidates)))
+        Swag.Shader.store(imageAt!{.Rgba32F}(push.tables.y), [cast(s32, pixel), 0], withAlpha(actual - expected, cast(f32, candidates)))
     }
     """
 

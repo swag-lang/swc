@@ -22,6 +22,7 @@ struct TextureCook
     format:      TextureFormat     // Fallback when no candidate fits.
     candidate:   TextureFormat     // BC1 or BC5 to try first, RGBA8 when there is no candidate.
     linearLight: bool              // Whether finer levels average color in linear light: images only read as color.
+    maskCutoff:  u32               // First passing RGBA8 alpha code of a shared fixed cutoff, zero for ordinary filtering.
 }
 
 // The descriptor of a cooked texture in its pack.
@@ -72,6 +73,11 @@ impl TextureCook
         // Distinguish the BC7 and RGBA8 recipes.
         result.addNumber("blocks", .format == .Bc7 ? 1 : 0)
         result.addNumber("linearLight", .linearLight ? 1 : 0)
+        if .maskCutoff
+        {
+            result.addNumber("maskCutoff", .maskCutoff)
+        }
+
         if .format == .Bc4
         {
             result.addNumber("bc4", 1)
@@ -105,7 +111,8 @@ impl TextureCook
         var head: CookedTextureDescriptor
         Memory.copy(ref head, descriptor.buffer, #sizeof(CookedTextureDescriptor))
         let format = head.format == cast(u32, .format) or
-                     (.candidate != .Rgba8 and head.format == cast(u32, .candidate))
+                     (.candidate != .Rgba8 and head.format == cast(u32, .candidate)) or
+                     (.maskCutoff != 0 and .format == .Bc7 and head.format == cast(u32, TextureFormat.Rgba8))
         return format and
                head.width and
                head.height and
@@ -132,7 +139,7 @@ impl TextureCook
     // to their format keeps them, which adds no error, and filters the smaller levels from the
     // decoded texels. A cook whose `context` is cancelled stops before its next level and returns
     // none.
-    mtd const cook(image: Pixel.Image, encoder: maybe *VulkanBc7Encoder = null, context: maybe *const Streaming.DecodeContext = null, blocks: maybe *const Pixel.CompressedTextureSource = null, baseFormat: maybe *const TextureFormat = null)->CookedLevels fail
+    mtd const cook(image: Pixel.Image, encoder: maybe *VulkanBc7Encoder = null, context: maybe *const Streaming.DecodeContext = null, blocks: maybe *const Pixel.CompressedTextureSource = null, baseFormat: maybe *const TextureFormat = null, reducedMask: MaskCoverage = {})->CookedLevels fail
     {
         if context and context.isCancelled()
         {
@@ -150,7 +157,24 @@ impl TextureCook
         // The validated tail already records the format selected for the whole chain.
         if let format = baseFormat
         {
+            // Reproduce the original base representation from the validated tail.
             return try .cookLevels(level, deref format, encoder, context, blocks, baseOnly: true)
+        }
+
+        if .maskCutoff != 0
+        {
+            let mask = reducedMask.cutoff != 0 ? reducedMask : MaskCoverage.from(level, .maskCutoff)
+            let reduced = reducedMask.cutoff != 0
+            if .format == .Bc7
+            {
+                var compressed = try .cookLevels(level, .Bc7, null, context, blocks, mask: mask, reduced: reduced)
+                if compressed.levels.count or (context and context.isCancelled())
+                {
+                    return #move compressed
+                }
+            }
+
+            return try .cookLevels(level, .Rgba8, null, context, null, mask: mask, reduced: reduced)
         }
 
         if .candidate == .Bc1 and
@@ -171,7 +195,7 @@ impl TextureCook
     // Cooks one format for the entire chain. A BC1 attempt that exceeds the error limit
     // returns no levels, so even the coarsest level uses the fallback. A cancelled cook returns none
     // either.
-    private mtd const cookLevels(source: *const Pixel.Image, format: TextureFormat, encoder: maybe *VulkanBc7Encoder, context: maybe *const Streaming.DecodeContext, blocks: maybe *const Pixel.CompressedTextureSource, baseOnly = false)->CookedLevels fail
+    private mtd const cookLevels(source: *const Pixel.Image, format: TextureFormat, encoder: maybe *VulkanBc7Encoder, context: maybe *const Streaming.DecodeContext, blocks: maybe *const Pixel.CompressedTextureSource, baseOnly = false, mask: MaskCoverage = {}, reduced = false)->CookedLevels fail
     {
         var result: #returntype
         result.format = format
@@ -186,7 +210,7 @@ impl TextureCook
             // The pack stores rows top first. Flip once, then filter in that order
             // and transfer each finished buffer directly to the pack.
             var top = source.flipped()
-            for count - 1
+            for index in count - 1
             {
                 if context and context.isCancelled()
                 {
@@ -194,8 +218,18 @@ impl TextureCook
                 }
 
                 var next = halve(ref top, curve, topDown: true)
+                if mask.cutoff and (index != 0 or reduced)
+                {
+                    mask.preserve(ref top)
+                }
+
                 result.levels.add(#move top.pixels)
                 top = #move next
+            }
+
+            if mask.cutoff and (count > 1 or reduced)
+            {
+                mask.preserve(ref top)
             }
 
             result.levels.add(#move top.pixels)
@@ -209,6 +243,25 @@ impl TextureCook
             if context and context.isCancelled()
             {
                 return {}
+            }
+
+            var next: Pixel.Image
+            let adjust = mask.cutoff != 0 and (index != 0 or reduced)
+            if adjust
+            {
+                // The next mip always filters the original alpha of this level.
+                if index + 1 < count
+                {
+                    next = halve(level, curve)
+                }
+
+                if index == 0
+                {
+                    filtered = deref level
+                    level = ref filtered
+                }
+
+                mask.preserve(ref filtered)
             }
 
             var bytes: Array!{u8}
@@ -248,6 +301,15 @@ impl TextureCook
             else
             {
                 let encoded = try encodeCookedBlocks(level, format)
+                if mask.cutoff
+                {
+                    let decoded = try encoded.decode()
+                    if not mask.matches(level, ref decoded)
+                    {
+                        return {}
+                    }
+                }
+
                 bytes.add(encoded.data())
             }
 
@@ -255,8 +317,16 @@ impl TextureCook
 
             if index + 1 < count
             {
-                filtered = halve(level, curve)
-                level    = ref filtered
+                if adjust
+                {
+                    filtered = #move next
+                }
+                else
+                {
+                    filtered = halve(level, curve)
+                }
+
+                level = ref filtered
             }
         }
 
@@ -613,7 +683,7 @@ private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve
 
 // Decodes a whole image file and cooks its levels, which it delivers largest first, as a
 // streamed range of levels; publishes them as the pack of `cook` in `cache` when it has a key.
-func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *VulkanBc7Encoder)->{format: TextureFormat, partial: bool} fail
+func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *VulkanBc7Encoder)->struct {format: TextureFormat, partial: bool} fail
     where ends cache
 {
     if cook.enabled
@@ -624,9 +694,11 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
     var image = try Pixel.Image.decode(context.input)
     let limit = cook.enabled and not cook.key.isEmpty() ? cache.localPackLimit() : 0
     var partial = false
+    var reducedMask: MaskCoverage
     if limit
     {
-        let smallest = cook.candidate == .Bc1 ? TextureFormat.Bc1 :
+        let smallest = cook.maskCutoff != 0 ? TextureFormat.Rgba8 :
+                       cook.candidate == .Bc1 ? TextureFormat.Bc1 :
                        cook.candidate == .Bc5 ? TextureFormat.Bc5 : cook.format
         let curve = cook.linearLight ? ref g_SrgbTransfer : null
 
@@ -653,6 +725,11 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
                 image = image.convertedSamplesTo(.RGBA8)
             }
 
+            if not partial
+            {
+                reducedMask = MaskCoverage.from(ref image, cook.maskCutoff)
+            }
+
             image = halve(ref image, curve)
             partial = true
         }
@@ -675,7 +752,7 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
         }
     }
 
-    let cooked = try cook.cook(image, partial ? null : encoder, context, blocks)
+    let cooked = try cook.cook(image, partial ? null : encoder, context, blocks, reducedMask: reducedMask)
     if context.isCancelled()
     {
         return {cooked.format, partial}
@@ -890,7 +967,7 @@ internal impl ImageStreaming
         {
             .useCpuCookKey(image)
         }
-        else if .vulkanBc7 and image.cook.format == .Bc7 and image.cook.cpuKey.isEmpty()
+        else if .vulkanBc7 and image.cook.format == .Bc7 and image.cook.maskCutoff == 0 and image.cook.cpuKey.isEmpty()
         {
             image.cook.cpuKey = lookup.key
             .requestCookLookup(image, true)

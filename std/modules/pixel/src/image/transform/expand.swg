@@ -4,12 +4,12 @@ using Core
 
 impl Image
 {
-    internal mtd const expandedDimensions(l, t, r, b: s32)->{width, height: s64}
+    internal mtd const expandedDimensions(l, t, r, b: s32)->struct { width, height: s64 }
     {
         return {cast(s64, .width) + l + r, cast(s64, .height) + t + b}
     }
 
-    mtd const expandedSize(l, t, r, b: s32)->{w, h: s32}
+    mtd const expandedSize(l, t, r, b: s32)->struct { w, h: s32 }
     {
         let size = .expandedDimensions(l, t, r, b)
         Swag.assert(size.width > 0 and

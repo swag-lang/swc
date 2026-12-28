@@ -53,7 +53,7 @@ struct ElementaryTrack
 impl ElementaryTrack
 {
     // Returns the kind of picture stream that four characters name, if it is one read here.
-    func kindOf(code: u32)->{ isKnown: bool, kind: PictureKind }
+    func kindOf(code: u32)->struct { isKnown: bool, kind: PictureKind }
     {
         let upper = Video.upperFourCc(code)
         if Slice.contains(AvcFourCcs, upper)

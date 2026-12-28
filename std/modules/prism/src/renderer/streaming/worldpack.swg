@@ -163,7 +163,7 @@ impl WorldPack
         return result
     }
 
-    internal mtd const placementLayout(resource, firstMesh, limit: u32)->{count: u64, compactSide: f32} fail
+    internal mtd const placementLayout(resource, firstMesh, limit: u32)->struct {count: u64, compactSide: f32} fail
     {
         let descriptor  = .index.descriptor(resource)
         var compactSide = 0.0_f32

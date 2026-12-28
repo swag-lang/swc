@@ -183,7 +183,7 @@ private func rsaDecodeNumber(bytes: [..] const u8, context: *RsaMontgomery)->[64
 }
 
 #[Swag.Inline]
-private func rsaMultiplyAdd(left, right, addend, carry: u64)->{word: u64, carry: u64}
+private func rsaMultiplyAdd(left, right, addend, carry: u64)->struct {word: u64, carry: u64}
 {
     var high: u64
     let word = Swag.mulWide(left, right, addend, carry, ref high)

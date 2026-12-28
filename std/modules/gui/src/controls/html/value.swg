@@ -297,7 +297,7 @@ private func htmlReadCssEscape(source: string, index: *u64)->rune
 
 // Reads a CSS string starting at its quote. Scanners can skip a string without allocating it.
 // An unescaped newline ends a bad string token and remains available to the surrounding parser.
-func htmlScanCssString(source: string, start: u64, output: maybe *String = null)->{ next: u64, valid: bool }
+func htmlScanCssString(source: string, start: u64, output: maybe *String = null)->struct { next: u64, valid: bool }
 {
     let quote  = source[start]
     var index  = start + 1
@@ -339,7 +339,7 @@ func htmlScanCssString(source: string, start: u64, output: maybe *String = null)
 }
 
 // Resolves a generated content value made entirely of quoted strings.
-func htmlDecodeCssText(value: string)->{ text: String, valid: bool }
+func htmlDecodeCssText(value: string)->struct { text: String, valid: bool }
 {
     var result: #returntype
     var index = 0_u64
@@ -426,7 +426,7 @@ func htmlSplitValue(value: string, separator: u8 = ' ')->Array!{String}
 }
 
 // Returns the argument list of `name(...)`, or an empty array when the text is another value.
-func htmlFunctionArguments(value: string, name: string)->{ arguments: Array!{String}, matched: bool }
+func htmlFunctionArguments(value: string, name: string)->struct { arguments: Array!{String}, matched: bool }
 {
     var result: #returntype
     if value.count <= name.count + 1
@@ -454,7 +454,7 @@ func htmlFunctionArguments(value: string, name: string)->{ arguments: Array!{Str
 // CSS has no exponent notation, so the numeric prefix is delimited here rather than handed whole
 // to a general float reader: `2em` is the number two followed by a unit, and a reader that
 // accepts exponents would take `2e` for the start of one and answer something else.
-func htmlParseNumber(text: string)->{ value: f32, eat: u64 }
+func htmlParseNumber(text: string)->struct { value: f32, eat: u64 }
 {
     var result: #returntype
     var index  = 0_u64
@@ -498,7 +498,7 @@ func htmlParseNumber(text: string)->{ value: f32, eat: u64 }
 }
 
 // Converts an absolute CSS unit to pixels, given the font sizes it may refer to.
-private func htmlAbsoluteUnit(value: f32, unit: string, context: HtmlLengthContext)->{ pixels: f32, matched: bool }
+private func htmlAbsoluteUnit(value: f32, unit: string, context: HtmlLengthContext)->struct { pixels: f32, matched: bool }
 {
     var result: #returntype
     result.matched = true
@@ -523,7 +523,7 @@ private func htmlAbsoluteUnit(value: f32, unit: string, context: HtmlLengthConte
 
 // Parses one length component into a math node, so a `calc()` operand and a plain length share
 // the same reading.
-private func htmlParseCalcTerm(text: string, context: HtmlLengthContext)->{ node: HtmlCalcNode, matched: bool }
+private func htmlParseCalcTerm(text: string, context: HtmlLengthContext)->struct { node: HtmlCalcNode, matched: bool }
 {
     var result: #returntype
     let trimmed = Latin1.trim(text)
@@ -791,7 +791,7 @@ private func htmlFoldCalcArguments(pool: *HtmlValuePool, arguments: [..] const S
 }
 
 // Parses a length, a percentage, a keyword size, or a math expression.
-func htmlParseLength(pool: *HtmlValuePool, text: string, context: HtmlLengthContext, foldAbsoluteCalc = true)->{ length: HtmlLength, matched: bool }
+func htmlParseLength(pool: *HtmlValuePool, text: string, context: HtmlLengthContext, foldAbsoluteCalc = true)->struct { length: HtmlLength, matched: bool }
     where ends pool.calc
 {
     var result: #returntype

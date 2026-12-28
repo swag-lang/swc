@@ -1224,7 +1224,7 @@ private impl View
     }
 
     // Lays out the two step buttons and the value between them at the trailing end of a row.
-    internal mtd stepperParts(rect: Math.Rectangle)->{decrease: Math.Rectangle, value: Math.Rectangle, increase: Math.Rectangle}
+    internal mtd stepperParts(rect: Math.Rectangle)->struct {decrease: Math.Rectangle, value: Math.Rectangle, increase: Math.Rectangle}
     {
         let metrics = .themeMetrics()
         let side    = Math.round(rect.height * 0.75)

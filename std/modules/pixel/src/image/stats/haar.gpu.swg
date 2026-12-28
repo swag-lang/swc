@@ -95,7 +95,7 @@ private func checkHaarGpu(image: *const Image, windowSize: u32)->u32 fail
 // The thumbnail and all detail bands stay on the device until the coefficients are requested.
 // Cpu and Auto use the native implementation and require no graphics driver.
 public func extractHaarFeatures(image: Image, placement: Swag.ComputePlacement, windowSize: u32 = 128,
-                                device: maybe *Gpu.VulkanDevice = null)->{features: HaarFeatures, placement: Swag.ComputePlacement} fail
+                                device: maybe *Gpu.VulkanDevice = null)->struct { features: HaarFeatures, placement: Swag.ComputePlacement } fail
     where waits
 {
     if placement != .Gpu

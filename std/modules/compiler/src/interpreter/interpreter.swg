@@ -625,7 +625,7 @@ private impl Interpreter
     }
 
     // Finds the function or the host function that the program calls by its address.
-    mtd findCallee(address: u64, signature: u32)->{function: u32, host: u32}
+    mtd findCallee(address: u64, signature: u32)->struct {function: u32, host: u32}
     {
         let index = .functionAt(address)
         if index != NoValue

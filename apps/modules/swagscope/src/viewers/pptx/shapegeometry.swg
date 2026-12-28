@@ -120,7 +120,7 @@ impl GeometryPath
     }
 
     // An open path can carry arrowheads. Returns its end point and the point it is approached from.
-    mtd const strokeEnd(tail: bool)->{at: Math.Vector2, from: Math.Vector2, open: bool}
+    mtd const strokeEnd(tail: bool)->struct {at: Math.Vector2, from: Math.Vector2, open: bool}
     {
         for ref command, index in .commands where command.kind == .Close or (command.kind == .Move and index > 0)
         {

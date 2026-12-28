@@ -19,7 +19,7 @@ public impl Image
     }
 
     // Returns a vertically flipped copy and the processor used. See [[Pixel.Image.flip]].
-    mtd const flipped(placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+    mtd const flipped(placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         if placement != .Gpu
@@ -45,7 +45,7 @@ public impl Image
     }
 
     // Returns a left-to-right mirrored copy and the processor used. See [[Pixel.Image.mirror]].
-    mtd const mirrored(placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+    mtd const mirrored(placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         if placement != .Gpu
@@ -71,7 +71,7 @@ public impl Image
     }
 
     // Returns a rotated copy and the processor used. See [[Pixel.Image.rotate]].
-    mtd const rotated(angle: Rotation, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+    mtd const rotated(angle: Rotation, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         if placement != .Gpu
@@ -82,7 +82,7 @@ public impl Image
     }
 
     // Returns an upright copy for an EXIF Orientation and the processor used. See [[Pixel.Image.orient]].
-    mtd const oriented(orientation: u32, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+    mtd const oriented(orientation: u32, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         if placement != .Gpu

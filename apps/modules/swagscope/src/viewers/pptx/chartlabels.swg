@@ -298,7 +298,7 @@ impl ChartLabels
 {
     mtd read(scan: *Package.Scanner, theme: *const SlideTheme, pointLimit: u64)
     {
-        func readPoint(scan: *Package.Scanner, theme: *const SlideTheme)->{index: u64, style: ChartLabelStyle}
+        func readPoint(scan: *Package.Scanner, theme: *const SlideTheme)->struct {index: u64, style: ChartLabelStyle}
         {
             var result: #returntype
             result.index = Swag.U64.Max

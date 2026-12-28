@@ -32,7 +32,7 @@ func verifyVulkanGradient(hardware: bool) fail
     let strict = features.float32Rte and features.float32DenormPreserve and features.float32SignedZeroInfNanPreserve
     for format in [PixelFormat.RGBA8, .BGRA8]
     {
-        let cases: [2] {corners: FillGradient4Context, width, height: s32} =
+        let cases: [2] struct { corners: FillGradient4Context, width, height: s32 } =
             [{gradientWideCorners(), 1025, 4}, {gradientContrastCorners(), 17, 19}]
         for test, index in cases
         {

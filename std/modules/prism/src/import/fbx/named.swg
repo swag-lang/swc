@@ -86,7 +86,7 @@ impl ObjectGraph
     }
 
     // Returns the span an animation stack plays, both ends at zero when it states none.
-    mtd const spanOf(stack: u32)->{start, stop: s64}
+    mtd const spanOf(stack: u32)->struct {start, stop: s64}
     {
         if .document.isNamed()
         {

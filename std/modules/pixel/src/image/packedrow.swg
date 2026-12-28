@@ -547,7 +547,7 @@ private func changedByteMask(first, second: [..] const u8, offset: s32, channels
 }
 
 // Finds the first and last changed byte in one packed row, optionally ignoring alpha.
-func changedPackedRow(first, second: [..] const u8, rowBytes: s32, ignoreAlpha: bool)->{ left, right: s32 }
+func changedPackedRow(first, second: [..] const u8, rowBytes: s32, ignoreAlpha: bool)->struct { left, right: s32 }
 {
     let channels  = ignoreAlpha ? 0x7777_u32 : 0xFFFF_u32
     let vectorEnd = rowBytes & ~15

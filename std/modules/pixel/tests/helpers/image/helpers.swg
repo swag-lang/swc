@@ -122,7 +122,7 @@ func colorTableInput(format: PixelFormat)->Image
     return image
 }
 
-const CropTestRegions: [5] {x, y, width, height: s32} =
+const CropTestRegions: [5] struct { x, y, width, height: s32 } =
 [
     {0, 0, 17, 9},
     {2, -3, 11, 5},

@@ -332,12 +332,12 @@ impl IntrinsicKind
     }
 
     // Returns the name after `Swag.`, or an empty string for [[Compiler.IntrinsicKind.None]].
-    func name(me)->string => me == .None ? "" : IntrinsicInfos[cast(u32, me) - 1].name
+    mtd name()->string => me == .None ? "" : IntrinsicInfos[cast(u32, me) - 1].name
 
     // Returns the number of arguments a call that passes `actual` of them must have.
     //
     // The result equals `actual` when the call is well formed.
-    func requiredCount(me, actual: u32)->u32
+    mtd requiredCount(actual: u32)->u32
     {
         if me == .None
         {

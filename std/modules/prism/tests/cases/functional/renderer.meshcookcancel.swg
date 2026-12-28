@@ -53,7 +53,7 @@ enum MeshCookOwner
             MeshStreaming.close(streaming)
         }
 
-        var outcome: {cancelled: bool, bytes: u64}
+        var outcome: struct {cancelled: bool, bytes: u64}
         let result  = ref outcome
         let job     = ref cook
         let request = streaming.loader.request({key: 1, after: requests.toSlice(), decode: func|file, job, store, started, proceed, complete, result, owner|(context: *Streaming.DecodeContext) fail

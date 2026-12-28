@@ -52,7 +52,7 @@ private const MaxDefaultRootNames = 4_u32
 // Returns the operating-system identifier of the running process.
 internal func currentProcessId()->u32 => cast(u32, Process.currentProcessId())
 
-internal func findRunArgumentIn(arguments: [..] const string, name: string)->{ found: bool, value: String }
+internal func findRunArgumentIn(arguments: [..] const string, name: string)->struct { found: bool, value: String }
     where never locks
 {
     var result: #returntype

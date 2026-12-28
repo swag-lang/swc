@@ -141,7 +141,7 @@ impl VideoCaptureSession
 
     // Returns the size of the pictures recorded for `area`: its own size, or that size reduced
     // proportionally to even sides when one of them exceeds 4096 pixels.
-    func pictureSize(area: Math.Rectangle)->{ width, height: s32 }
+    func pictureSize(area: Math.Rectangle)->struct { width, height: s32 }
     {
         let width   = cast(s32, area.width)
         let height  = cast(s32, area.height)

@@ -116,7 +116,7 @@ func patternShade(name: string, ink, paper: u32)->u32
     return Color.lerp(Color.fromArgb(paper), Color.fromArgb(ink), cast(f32, count) / 64).argb
 }
 
-private func patternImage(bitmap: *const ShapeBitmap)->{image: Image, known: bool}
+private func patternImage(bitmap: *const ShapeBitmap)->struct {image: Image, known: bool}
 {
     var image = Image.create(8, 8, .BGRA8)
     var known = true

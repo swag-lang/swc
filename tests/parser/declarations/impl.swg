@@ -13,9 +13,9 @@ impl I for A
 
 impl GenericSample
 {
-    func pairWith!{U}(me, other: U)->U => other
-    func makeTriple!{U, V}(me, other: U, tail: V)->V => tail
-    func pickPair!{Left: s32, Right: s32}(me)->s32 => Left + Right
-    func makeIndexedTriple!{U, V, Left: s32, Right: s32}(me, other: U, tail: V)->s32 => Left + Right
+    mtd pairWith!{U}(other: U)->U => other
+    mtd makeTriple!{U, V}(other: U, tail: V)->V => tail
+    mtd pickPair!{Left: s32, Right: s32}()->s32 => Left + Right
+    mtd makeIndexedTriple!{U, V, Left: s32, Right: s32}(other: U, tail: V)->s32 => Left + Right
     mtd tagged!{U, N: s32}(other: U)->s32 => N
 }

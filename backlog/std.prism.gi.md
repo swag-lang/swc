@@ -2320,7 +2320,11 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   full-list and spatially restricted candidates from std.prism.gi.157.
 - Evidence: The primary budget excludes visibility queries. For 131,072 general probe hits and
   16 contributing lamps a single bounce could request 2,097,152 lamp visibility tests before
-  other paths.
+  other paths. At one hit, consecutive contributing lamps casting the same ray now share its
+  visibility in the probes, final gather and traced reflections. In the
+  [coincident-lamp fixture](../std/modules/prism/tests/cases/functional/shaderstages.traceprobes.swg),
+  64 coincident points share one query. A farther lamp on that ray and a lamp in a different
+  direction each keep their own visibility. The candidate scan still evaluates each lamp.
 - Done when: GI with 64 lights costs within 30% of the two-light control with matched mean light
   and no additional settled noise. Report shadow rays, candidate selection time, variance and
   bias on moving blockers, foliage and glossy receivers.
@@ -3391,6 +3395,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Evidence: The [binding contract](../std/modules/prism/help/04-atmospheric-lighting.md#attach-an-irradiance-atlas)
   permits independent residency of directional and shadow textures. The functional fixture
   covers atlas-to-volume fallback and restoration of atlas, directional and keyed shadow data.
+  The [capture upload fixture](../std/modules/prism/tests/cases/functional/authoredlighting.swg)
+  covers a refused cube shared by multiple placements, a refused capture table, and restored
+  captures on scene upload. Live capture eviction and its overlap with shadow and atlas changes
+  remain to be exercised.
 - Done when: The moving shadows and reflection handoff remain coherent with the diffuse
   precedence across atlas islands. Log texture residency, mip changes, linear radiance jumps
   and fallback duration with a fully resident control.

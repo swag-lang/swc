@@ -767,7 +767,7 @@ impl Recorder
     }
 
     // Returns the frame geometry outside the current area, in physical screen pixels.
-    private mtd chromeGeometry()->{outer: Math.Rectangle, thick: f32, scale: f32}
+    private mtd chromeGeometry()->struct {outer: Math.Rectangle, thick: f32, scale: f32}
     {
         let scale = Env.monitorForPoint({.area.horzCenter(), .area.vertCenter()}).scaleFactor
         let thick = Math.ceil(RecordFrameWidth * scale)

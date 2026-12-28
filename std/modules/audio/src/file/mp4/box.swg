@@ -9,8 +9,8 @@
 using Core, Core.Errors
 
 // Builds the big-endian value an ISO-BMFF box stores for a four-character identifier.
-#[Swag.NoDoc]
-#[Swag.ConstExpr]
+#[Swag.NoDoc,
+  Swag.ConstExpr]
 func fourCc(a, b, c, d: u32)->u32 => (a << 24) | (b << 16) | (c << 8) | d
 
 #[Swag.NoDoc]

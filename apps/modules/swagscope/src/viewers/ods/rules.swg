@@ -846,7 +846,7 @@ impl RuleReader
     }
 
     // Reads the `sparkline-groups` of the sheet named `own`, and returns the rows and columns that they need.
-    mtd readSparklines(source, own: string)->{rows: u32, columns: u32}
+    mtd readSparklines(source, own: string)->struct {rows: u32, columns: u32}
     {
         const Attributes = [["type", "type"],
                             ["display-empty-cells-as", "displayEmptyCellsAs"],

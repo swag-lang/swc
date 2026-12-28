@@ -280,7 +280,7 @@ impl HtmlMatchContext
         }
     }
 
-    mtd const elementPosition(element: u32)->{ index: u32, count: u32 }
+    mtd const elementPosition(element: u32)->struct { index: u32, count: u32 }
     {
         if element >= (.elementIndex).count or not .elementIndex[element]
         {
@@ -290,7 +290,7 @@ impl HtmlMatchContext
         return {index: .elementIndex[element], count: .elementCount[element]}
     }
 
-    mtd const typePosition(element: u32)->{ index: u32, count: u32 }
+    mtd const typePosition(element: u32)->struct { index: u32, count: u32 }
     {
         if element >= (.typeIndex).count or not .typeIndex[element]
         {
@@ -1384,7 +1384,7 @@ impl HtmlStyleSheet
     }
 
     // Parses everything a compound selector holds, stopping at the next combinator.
-    private mtd parseCompound(selector: string, index: *u64)->{ part: HtmlSelectorPart, matched: bool }
+    private mtd parseCompound(selector: string, index: *u64)->struct { part: HtmlSelectorPart, matched: bool }
     {
         var result: #returntype
         var read:   bool

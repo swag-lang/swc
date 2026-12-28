@@ -677,7 +677,7 @@ struct ModelView
     requestedFrame:             u64
     collectedFrame:             u64
     displayedFrame:             u64
-    displayedSize:              {width: u32, height: u32}
+    displayedSize:              struct {width: u32, height: u32}
     commandTarget:              String
     timingNotice:               maybe *Toast
     resetNotice:                maybe *Toast
@@ -1004,7 +1004,7 @@ impl ModelView
     mtd identity()->String
     {
         var result = Format.toString(texts().ui_Identity, .triangleCount, .meshCount, .nodeCount)
-        let parts: [7] {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
+        let parts: [7] struct {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
                                                      {.lineCount, texts().ui_LineCount},
                                                      {.skippedCount, texts().ui_SkippedPrimitives},
                                                      {.missingUnrealMeshes, texts().ui_MissingUnrealMeshes},
@@ -1481,7 +1481,7 @@ impl ModelView
         return {frameRequest: .displayedFrame, width: .displayedSize.width, height: .displayedSize.height}
     }
 
-    mtd pickCoordinates(position: Math.Point)->{x: u32, y: u32, valid: bool}
+    mtd pickCoordinates(position: Math.Point)->struct {x: u32, y: u32, valid: bool}
     {
         let rect = .clientRect()
         let size = .displayedSize

@@ -106,7 +106,7 @@ impl StandardFont
     //
     // A subset prefix such as `ABCDEF+` is ignored, and both the `Arial` and `TimesNewRoman`
     // spellings map to the metrically compatible standard face.
-    func fromBaseName(name: string)->{ font: StandardFont, found: bool }
+    func fromBaseName(name: string)->struct { font: StandardFont, found: bool }
     {
         var plain = name
         if plain.count > 7 and plain[6] == '+'

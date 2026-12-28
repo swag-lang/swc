@@ -36,7 +36,7 @@ func maxU64(values: [*] const u64, count: u64, seed: u64)->u64
 }
 
 #[Swag.NoInline]
-func minMaxU64(values: [*] const u64, count: u64, low, high: u64)->{minimum, maximum: u64}
+func minMaxU64(values: [*] const u64, count: u64, low, high: u64)->struct {minimum, maximum: u64}
 {
     var minimum = low
     var maximum = high
@@ -57,7 +57,7 @@ func minMaxU64(values: [*] const u64, count: u64, low, high: u64)->{minimum, max
 }
 
 #[Swag.NoInline]
-func minU64MaxS64(values: [*] const u64, count: u64, low: u64, high: s64)->{minimum: u64, maximum: s64}
+func minU64MaxS64(values: [*] const u64, count: u64, low: u64, high: s64)->struct {minimum: u64, maximum: s64}
 {
     var minimum = low
     var maximum = high

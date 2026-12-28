@@ -350,10 +350,11 @@ private func traceGlass!{Mode: TraceMode}(push: *const GlassTracePush, cell: U32
             let directions = frame.counts.z
             let back       = -reflected
             tracer.guard = [surface.geometric.x, surface.geometric.y, surface.geometric.z, 1]
+            var visibility: LampVisibility
             for i in directions + near.count
             {
                 let light = i < directions ? push.scene.lamp!{false}(i, surface.position) : near.samples[i - directions]
-                radiance += tracer.shadowedLight(ref surface, back, light)
+                radiance += tracer.shadowedLight(ref surface, back, light, ref visibility)
             }
 
             radiance += push.scene.indirectLight(ref surface, back, push.probeVolume)

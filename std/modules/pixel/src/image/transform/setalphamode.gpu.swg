@@ -80,7 +80,7 @@ public impl Image
 
     // Returns a copy with the requested alpha association and the processor used.
     mtd const convertedAlphaTo(newMode: AlphaMode, placement: Swag.ComputePlacement,
-                                device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+                                device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         if placement == .Gpu

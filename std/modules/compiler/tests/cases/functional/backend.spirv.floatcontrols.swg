@@ -7,8 +7,7 @@ private func arithmetic(attributes: string)->ShaderReport
     let source = Format.toString("""
             struct Push { target: u32, factor: f32 }
 
-            #[Swag.Shader.Compute]
-            %
+            #[%Swag.Shader.Compute]
             func controlled(push: Push)
             {
                 let index = Swag.Shader.globalInvocationId().x
@@ -56,12 +55,12 @@ private func floatControls(report: *const ShaderReport)->u32
 
 #test
 {
-    let controlled = arithmetic("#[Swag.Shader.StrictFloat32]")
+    let controlled = arithmetic("Swag.Shader.StrictFloat32, ")
     Swag.require(floatControls(ref controlled) == 63)
     Swag.require(controlled.countDecorated(.NoContraction) == 2)
     Swag.require(controlled.count(.ExecutionMode) == 4)
 
-    let strict = arithmetic("#[Swag.StrictFloat]")
+    let strict = arithmetic("Swag.StrictFloat, ")
     Swag.require(strict.countDecorated(.NoContraction) == 2)
     Swag.require(floatControls(ref strict) == 0 and strict.count(.ExecutionMode) == 1)
 

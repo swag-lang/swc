@@ -91,9 +91,9 @@ struct EditBox
 
             using inputMode: union(EditBoxInputMode)     // Current validation mode and bounds of numeric input.
             {
-                case .SignedInteger: minMaxS64: {min, max: s64} = {min: Swag.S64.Min, max: Swag.S64.Max}          // Signed integer bounds
-                case .UnsignedInteger, .Hexadecimal: minMaxU64: {min, max: u64} = {min: 0, max: Swag.U64.Max}     // Unsigned integer bounds
-                case .FloatingPoint: minMaxF64: {min, max: f64} = {min: -Swag.F64.Max, max: Swag.F64.Max}         // Floating-point bounds
+                case .SignedInteger: minMaxS64: struct {min, max: s64} = {min: Swag.S64.Min, max: Swag.S64.Max}          // Signed integer bounds
+                case .UnsignedInteger, .Hexadecimal: minMaxU64: struct {min, max: u64} = {min: 0, max: Swag.U64.Max}     // Unsigned integer bounds
+                case .FloatingPoint: minMaxF64: struct {min, max: f64} = {min: -Swag.F64.Max, max: Swag.F64.Max}         // Floating-point bounds
             } = .Text
         }
     }
@@ -1429,7 +1429,7 @@ internal impl EditBox
     // Caret rectangle and the visible edit rectangle it is clipped against, both in
     // widget space after the current horizontal scroll (i.e. exactly what paint draws
     // and clips). Exposed for tests asserting the caret is not clipped at either edge.
-    mtd caretClip()->{ caret: Math.Rectangle, view: Math.Rectangle }
+    mtd caretClip()->struct { caret: Math.Rectangle, view: Math.Rectangle }
         where ends any FontCache.fonts
         where ends any FontCache.glyphCaches
     {
@@ -1747,7 +1747,7 @@ impl EditBox
     }
 
     // Returns the selected byte range; `end` is the caret and may precede `start`.
-    mtd const selection()->{ start: u64, end: u64 } => {start: .selBeg, end: .selEnd}
+    mtd const selection()->struct { start: u64, end: u64 } => {start: .selBeg, end: .selEnd}
 
     // Returns whether the current content is valid.
     mtd const isValid()->bool => not .isInvalid

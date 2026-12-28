@@ -64,9 +64,10 @@ func resolveSignature(program: *Program, index: u32)
     var params: Array!{Parameter}
     if info.isMethod
     {
-        let type = receiverType(program, info.receiver, flags & NodeFlag.FuncConst != 0)
+        let isConst = flags & NodeFlag.FuncConst != 0
+        let type = receiverType(program, info.receiver, isConst)
         let name = program.types.kindOf(info.receiver) == .Interface ? 0_u32 : ReceiverName
-        params.add(Parameter{name: name, token: NoToken, type: type, isMe: true})
+        params.add(Parameter{name: name, token: NoToken, type: type, isConst: isConst, isMe: true})
     }
 
     let list = isPlain ? tree.child(info.node, Slot.FunctionDecl.Params) : tree.child(info.node, Slot.AttrDecl.Params)
@@ -169,19 +170,6 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
         let kind  = tree.kindOf(child)
         switch kind
         {
-        case .FunctionParamMe:
-            if body.receiver == Native.Invalid or body.program.types.kindOf(body.receiver) == .Interface
-            {
-                body.report(.SemaErrTokOutsideImpl, child, {"tok", "me"})
-                continue
-            }
-
-            param.name    = ReceiverName
-            param.isMe    = true
-            param.isConst = tree.node(child).flags & NodeFlag.MeConst != 0
-            param.type    = receiverType(program, body.receiver, param.isConst)
-            params.add(param)
-
         case .SingleVarDecl, .MultiVarDecl:
             var typeNode = tree.slot(child, 1)
             if tree.node(child).modifiers & NodeModifier.StoreLate != 0

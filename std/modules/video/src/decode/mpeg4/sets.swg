@@ -215,7 +215,7 @@ const DcChromaPrefixes: CodePrefixes = #run buildCodePrefixes(DcChromaTree)
 private const ExtendedAspect = 15_u32
 
 // Sample aspect ratios by code, table 6-12. The first one is forbidden, those past the last reserved.
-private const SampleAspects: [6] { width, height: u32 } = [{0, 0}, {1, 1}, {12, 11}, {10, 11}, {16, 11}, {40, 33}]
+private const SampleAspects: [6] struct { width, height: u32 } = [{0, 0}, {1, 1}, {12, 11}, {10, 11}, {16, 11}, {40, 33}]
 
 // What the setup headers of one video object layer state.
 struct Layer

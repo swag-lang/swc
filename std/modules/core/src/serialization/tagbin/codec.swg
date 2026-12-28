@@ -967,7 +967,7 @@ namespace TagBin
 
     // Reads the type ID and the schema version that start a record or extension payload. The input
     // holds the whole type ID.
-    private func readSchemaId(input: *ByteStream)->{ typeId: Guid128, version: u32 } fail
+    private func readSchemaId(input: *ByteStream)->struct { typeId: Guid128, version: u32 } fail
     {
         let typeId = readTypeId(input.remainingBytes())
         input.advance(#sizeof(Guid128))

@@ -945,8 +945,8 @@ using Core
 {
     let source =
         """
-            #main { let r: {x: s32, y: s32} = {1, 2}
-             let s: {y: s32, x: s64} = r
+            #main { let r: struct {x: s32, y: s32} = {1, 2}
+             let s: struct {y: s32, x: s64} = r
              Swag.print(s.x, s.y) }
             """
     expectOutput(source, "12")
@@ -958,7 +958,7 @@ using Core
         """
             #main { var a, b = 3
              let r = {b, a}
-             let s: {a: s32, b: s32} = r
+             let s: struct {a: s32, b: s32} = r
              Swag.print(s.a, s.b) }
             """
     expectOutput(source, "33")
@@ -1361,7 +1361,7 @@ using Core
 {
     let source =
         """
-            func f()->{ a, b: s32 } { var r: #returntype
+            func f()->struct { a, b: s32 } { var r: #returntype
              r.a = 1
              r.b = 2
              return r }

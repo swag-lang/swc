@@ -17,7 +17,7 @@ public impl Image
 
     // Returns a fitted copy and the processor used. See [[Pixel.Image.fitInside]].
     mtd const fittedInside(width, height: s32, mode: ResizeMode, placement: Swag.ComputePlacement,
-                            device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+                            device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         let extent = try .checkedFitExtent(width, height, false)
@@ -48,7 +48,7 @@ public impl Image
 
     // Returns a covered copy and the processor used. See [[Pixel.Image.cover]].
     mtd const covered(width, height: s32, mode: ResizeMode, placement: Swag.ComputePlacement,
-                       device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+                       device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         let extent = try .checkedFitExtent(width, height, true)
@@ -63,7 +63,7 @@ public impl Image
 
 impl Image
 {
-    private mtd const checkedFitExtent(width, height: s32, cover: bool)->{width, height: s32} fail
+    private mtd const checkedFitExtent(width, height: s32, cover: bool)->struct { width, height: s32 } fail
     {
         if not .isValid() or width <= 0 or height <= 0
         {

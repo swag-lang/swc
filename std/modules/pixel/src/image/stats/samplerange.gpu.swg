@@ -91,7 +91,7 @@ public impl Image
     // reports cancellation as a failure. Empty regions after clipping and nominal integer
     // ranges return the constant result on Cpu without opening a device.
     mtd const sampleRange(region: Math.Rectangle, placement: Swag.ComputePlacement,
-                          device: maybe *Gpu.VulkanDevice = null)->{minimum, maximum: f32, placement: Swag.ComputePlacement} fail
+                          device: maybe *Gpu.VulkanDevice = null)->struct { minimum, maximum: f32, placement: Swag.ComputePlacement } fail
         where waits
     {
         if placement != .Gpu or not .isValid() or not .pixelFormat.isFloat()
@@ -136,7 +136,7 @@ impl Image
         }
     }
 
-    internal mtd const sampleRangeGpu(region: Math.Rectangle, device: Gpu.IDevice)->{minimum, maximum: f32} fail
+    internal mtd const sampleRangeGpu(region: Math.Rectangle, device: Gpu.IDevice)->struct { minimum, maximum: f32 } fail
         where waits
     {
         try .checkSampleRangeGpu()

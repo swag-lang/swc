@@ -393,7 +393,7 @@ impl ShaderGraph
     mtd const isShader(prim: u32)->bool => .builder.stage.prims[prim].typeName == "Shader"
 
     // Returns what attribute `name` of `prim` is connected to; its prim is `NoPrim` when nothing.
-    mtd const connection(prim: u32, name: string)->{ prim: u32, property: String }
+    mtd const connection(prim: u32, name: string)->struct { prim: u32, property: String }
     {
         let property = .builder.stage.prims[prim].property(name)
         if property == null or property.isRelationship

@@ -29,7 +29,7 @@ public impl Image
     }
 
     // Returns a resized copy and the compute placement used, with the source metadata intact.
-    mtd const resized(width, height: s32, mode: ResizeMode, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+    mtd const resized(width, height: s32, mode: ResizeMode, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         if placement != .Gpu
@@ -128,7 +128,7 @@ impl Image
     }
 }
 
-internal func imageResizeExtent(sourceWidth, sourceHeight, width, height: s32)->{width, height: s32} fail
+internal func imageResizeExtent(sourceWidth, sourceHeight, width, height: s32)->struct { width, height: s32 } fail
 {
     if width < 0 or height < 0 or (width == 0 and height == 0)
     {

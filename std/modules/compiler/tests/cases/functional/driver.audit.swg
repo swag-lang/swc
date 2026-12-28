@@ -35,7 +35,7 @@ using Core
                 discard local }
             opens()
         }
-        #[Swag.NeedsTrust("The number is not written")] #[Swag.Inline] public func opens() {}
+        #[Swag.NeedsTrust("The number is not written"), Swag.Inline] public func opens() {}
         struct Pool { }
         impl Swag.IAllocator for Pool { }
         impl IWriter for Pool { }

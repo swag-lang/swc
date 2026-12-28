@@ -614,7 +614,7 @@ func meshTailBase(capacity: u64, buckets: u32)->u64 => 8 + capacity + 2 * (cast(
 func tailBytesOf(capacity: u64, buckets: u32, meshWords: u64)->u64 => (meshTailBase(capacity, buckets) + meshWords) * #sizeof(u32)
 
 // Returns the groups of a dispatch of `groups` groups, in rows of [[VisibilityRaster.RowGroups]].
-private func dispatchGroups(groups: u32)->{x: u32, y: u32}
+private func dispatchGroups(groups: u32)->struct {x: u32, y: u32}
 {
     let x = Math.clamp(groups, 1, VisibilityRaster.RowGroups)
     return {x, (groups + x - 1) / x}

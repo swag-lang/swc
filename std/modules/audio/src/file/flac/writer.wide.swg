@@ -376,7 +376,7 @@ private impl Writer
     }
 
     // Measures the parameters around the one that the mean suggests.
-    func chooseWideParameter(residuals: [..] const u32)->{bits: u64, parameter: u32}
+    func chooseWideParameter(residuals: [..] const u32)->struct {bits: u64, parameter: u32}
     {
         var total = 0_u64
         for residual in residuals

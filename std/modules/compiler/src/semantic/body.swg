@@ -688,7 +688,7 @@ impl Body
     }
 
     // Returns the registers that hold a string or a slice.
-    mtd pair(value: Operand)->{ first: IrValue, second: IrValue }
+    mtd pair(value: Operand)->struct { first: IrValue, second: IrValue }
         where ends .builder.guards
         where ends .builder.marks.counts
         where ends .builder.marks.ranges

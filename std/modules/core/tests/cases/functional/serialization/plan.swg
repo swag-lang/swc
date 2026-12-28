@@ -22,8 +22,8 @@ attr DisplayCategory(name: string)
 
 struct PlanLookupProbe
 {
-    #[DisplayCategory("Presentation")]
-    #[Serialization.Key("wire-value")]
+    #[DisplayCategory("Presentation"),
+      Serialization.Key("wire-value")]
     value: s32
 
     #[DisplayCategory("Presentation")]

@@ -139,7 +139,7 @@ internal impl RenderWorld
     mtd const isDeformed(slot: u64)->bool => .jointCounts[slot] != 0 or .weightCounts[slot] != 0
 
     // Returns the element where the joint matrices of `slot` start, then the one of its weights.
-    mtd const deformationOf(slot: u64)->{joints: u32, weights: u32}
+    mtd const deformationOf(slot: u64)->struct {joints: u32, weights: u32}
     {
         let first = .deformFirst[slot]
         return {first, first + .jointCounts[slot] * 3}

@@ -183,7 +183,7 @@ public impl Image
 
     // Returns a halved copy and the compute placement used, with source metadata.
     // See the fallible [[Pixel.Image.halve]] overload for the precision and device contract.
-    mtd const halved(placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+    mtd const halved(placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         if placement != .Gpu

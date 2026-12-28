@@ -11,9 +11,14 @@ const WarmFrames = 5_u32
 struct Sample
 {
     frame:       u64
+    frameMs:     f64
     tableMs:     f64
+    prepMs:      f64
+    drawsMs:     f64
+    cullsMs:     f64
     hierarchyMs: f64
     publishMs:   f64
+    gpuCullMs:   f64
 }
 
 func measure(device: IDevice, vulkan: maybe *VulkanDevice, perFrame: u32) fail
@@ -61,8 +66,10 @@ func measure(device: IDevice, vulkan: maybe *VulkanDevice, perFrame: u32) fail
     renderer.profiler().setEnabled(true)
     renderer.profiler().setFrameObserver(func|profiling|(stats: *const FrameStats)
     {
-        profiling.add({stats.frameIndex, stats.jobMs("draw table upload"), stats.jobMs("draw table hierarchy"),
-                       stats.jobMs("publish draw hierarchy")})
+        profiling.add({stats.frameIndex, stats.frameMs, stats.jobMs("draw table upload"),
+                       stats.jobMs("prepare draw records"), stats.jobMs("write draw records"),
+                       stats.jobMs("write cull records"), stats.jobMs("draw table hierarchy"),
+                       stats.jobMs("publish draw hierarchy"), stats.passMs("instance culling")})
     })
     defer renderer.profiler().setFrameObserver(null)
 
@@ -109,7 +116,9 @@ func measure(device: IDevice, vulkan: maybe *VulkanDevice, perFrame: u32) fail
 
     for sample in deref profiling where sample.frame >= WarmFrames and sample.frame <= frame
     {
-        Console.printf("table frame=% ms=% hierarchy_ms=%\n", sample.frame, sample.tableMs, sample.hierarchyMs)
+        Console.printf("table frame=% ms=% hierarchy_ms=% prep_ms=% draws_ms=% culls_ms=% gpu_cull_ms=% frame_ms=%\n",
+                       sample.frame, sample.tableMs, sample.hierarchyMs, sample.prepMs, sample.drawsMs,
+                       sample.cullsMs, sample.gpuCullMs, sample.frameMs)
     }
 
     for sample in deref profiling where sample.publishMs > 0

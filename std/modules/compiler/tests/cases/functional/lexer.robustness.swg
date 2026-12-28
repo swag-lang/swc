@@ -300,7 +300,7 @@ private func requireSound(text: string)
 // A token reads the same whatever its offset, before the end of the text or before others.
 #test
 {
-    const Pieces: [?] { text: string, kind: TokenKind } = [
+    const Pieces: [?] struct { text: string, kind: TokenKind } = [
         {"x",                        .Identifier},
         {"sixteen_letters_",         .Identifier},
         {"seventeen_letters",        .Identifier},

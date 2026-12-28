@@ -405,7 +405,7 @@ impl TextIndex
 
     // Returns the byte offset in the page text nearest a page-space point, with how far the
     // answering run was. `Swag.U64.Max` when the page holds no text.
-    mtd const positionAt(displayed: Point)->{ offset: u64, distance: f32 }
+    mtd const positionAt(displayed: Point)->struct { offset: u64, distance: f32 }
     {
         let point = turnedPagePoint(displayed, .pageSize, .quarterTurns)
         var result: #returntype
@@ -525,7 +525,7 @@ impl TextIndex
     }
 
     // Returns the word around a byte offset of the page text, the double-click gesture.
-    mtd const wordRangeAt(offset: u64)->{ start: u64, end: u64 }
+    mtd const wordRangeAt(offset: u64)->struct { start: u64, end: u64 }
     {
         var result: #returntype
         let source = .text.toString()

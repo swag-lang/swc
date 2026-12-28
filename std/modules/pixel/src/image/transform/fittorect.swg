@@ -54,7 +54,7 @@ public impl Image
     }
 }
 
-internal func fitImageExtent(imageAspect: f32, width, height: s32, cover: bool)->{scaled: f32, scaleWidth: bool}
+internal func fitImageExtent(imageAspect: f32, width, height: s32, cover: bool)->struct { scaled: f32, scaleWidth: bool }
 {
     let targetAspect = width / cast(f32, height)
     let scaleWidth = (imageAspect > targetAspect) == cover

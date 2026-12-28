@@ -37,6 +37,14 @@ internal impl TerrainAnchorField
     }
 }
 
+private struct TerrainScatterSurface
+{
+    field, child, relief: TerrainAnchorField
+    origin, childOrigin: WorldCell
+    share: f32
+    stamp: [4] u64
+}
+
 private func scatterTerrainCell(coordinate: s32, ratio: s64)->s32
 {
     let cell = cast(s64, coordinate)
@@ -45,18 +53,105 @@ private func scatterTerrainCell(coordinate: s32, ratio: s64)->s32
 
 impl TerrainStreaming
 {
-    // Moves a registered scatter cell with the published near-field relief.
+    private mtd const scatterLattice(tile: u64, width: f64)->TerrainAnchorField
+    {
+        let found = .cells.cells.tryFind(tile)
+        if not found
+        {
+            return {}
+        }
+
+        let renderer = unwrap .cells.renderer
+        let streaming = unwrap renderer.meshStreaming
+        let mesh = found.value.placements[0].mesh
+        let entry = ref streaming.meshes[renderer.streamedPrimitivesOf(mesh)[0]]
+        return {entry.scatterAnchorHeights.toSlice(), entry.scatterAnchorQuads, cast(f32, width), 1}
+    }
+
+    private mtd const scatterSurfaceAt(cell: WorldCell)->TerrainScatterSurface
+    {
+        let relief = .refinement.anchorField(cell, .cellSize, .options.tessellation.relief)
+        let authored = TerrainScatterSurface{relief: relief, origin: cell, stamp: [0, 0, 0, relief.revision]}
+        if not .rootLevel
+        {
+            return authored
+        }
+
+        var level = .rootLevel
+        let mask = cast #bit (s32, ~((1_u32 << level) - 1))
+        var origin = WorldCell{cell.x & mask, cell.z & mask}
+        let found = .trees.tryFind(origin.id())
+        if not found or not .active.contains(origin.id())
+        {
+            return authored
+        }
+
+        let first = found.value.first
+        var index: u64
+        while level
+        {
+            let tile = first + index
+            let quadrant = terrainQuadrant(cell, level)
+            let childIndex = index + 1 + quadrant * terrainTileCount(level - 1)
+            let child = first + childIndex
+            let childOrigin = terrainChildOrigin(origin, level, quadrant)
+            let parentVisible = .cells.isVisible(tile)
+            let childVisible = .cells.isVisible(child)
+            let morph = .morph.find(tile)
+            // A published geomorph has only the child geometry visible. A
+            // dither fade has both endpoints visible throughout the handoff.
+            let morphing = childVisible and morph != Swag.U64.Max and .morph.groups[morph].published
+            let fade = .cells.fades.tryFind(tile)
+            let fading = parentVisible and childVisible and fade
+            if parentVisible or morphing
+            {
+                let width = cast(f64, .cellSize) * (1_u32 << level)
+                let field = .scatterLattice(tile, width)
+                if not field.relief.count
+                {
+                    return authored
+                }
+
+                if morphing or fading
+                {
+                    let childGrid = .scatterLattice(child, width * 0.5)
+                    if childGrid.relief.count
+                    {
+                        let share = morphing ? terrainMorphWeight(.morph.groups[morph].share) : fade!.value.share
+                        return {field, child: childGrid, origin: origin, childOrigin: childOrigin, share: share,
+                                stamp: [tile, child, cast #bit (u32, share), 0]}
+                    }
+                }
+
+                let detail = .refinement.anchorField(origin, width, .options.tessellation.relief)
+                return {field, relief: detail, origin: origin, stamp: [tile, 0, 0, detail.revision]}
+            }
+
+            if not childVisible and not .requested.contains(child)
+            {
+                return authored
+            }
+
+            index = childIndex
+            origin = childOrigin
+            level -= 1
+        }
+
+        return authored
+    }
+
+    // Moves a registered scatter cell with the published terrain surface.
     //
-    // Use [[Prism.TerrainTessellationOptions.scatterAnchors]] and cook the placements
-    // with [[Prism.TerrainRegion.scatterSurface]]. The scatter streamer must share the
-    // terrain's renderer, world and grid origin. Its cell size must divide the terrain's
-    // finest tile width. Use this after the terrain
-    // update, before showing the cell or submitting a frame. Call it for both sides
-    // of a mesh-to-impostor handoff.
+    // Cook the placements with [[Prism.TerrainRegion.scatterSurface]], with each
+    // placement's origin on the cooked terrain. The coarse surface supplies the
+    // anchor's height when a coarse tile covers its cell. At the finest level
+    // the anchor keeps its authored height and follows the published relief.
     //
-    // This adds the rendered relief to the authored vertical placement. If the
-    // finest tile has no sampled patch, it uses the authored placements. A missing
-    // registration needs no update. A different grid fails with BadParameterError.
+    // The scatter streamer must share the terrain's renderer, world and grid
+    // origin. Its cell size must divide the terrain's finest tile width. Use this
+    // after the terrain update, before showing the cell or submitting a frame.
+    // Call it for both sides of a mesh-to-impostor handoff. A different grid fails
+    // with BadParameterError. An unregistered cell needs no update.
     mtd const alignScatterCell(stream: *WorldStreaming, id: u64) fail
     {
         let ratio = cast(s64, .cellSize / stream.cellSize)
@@ -79,10 +174,11 @@ impl TerrainStreaming
         }
 
         let tile = WorldCell{scatterTerrainCell(cell.coordinate.x, ratio), scatterTerrainCell(cell.coordinate.z, ratio)}
-        let field = .refinement.anchorField(tile, .cellSize, .options.tessellation.relief)
+        let surface = .scatterSurfaceAt(tile)
         let owner = .cells.mountId
-        if (field.revision == cell.terrainAnchorRevision and cell.terrainAnchorOwner == owner) or
-           (not field.revision and cell.terrainAnchorBase.isEmpty())
+        let grounded = surface.stamp != [0_u64, 0, 0, 0]
+        if (surface.stamp == cell.terrainAnchorStamp and cell.terrainAnchorOwner == owner) or
+           (not grounded and cell.terrainAnchorBase.isEmpty())
         {
             return
         }
@@ -98,12 +194,25 @@ impl TerrainStreaming
         }
 
         let world = unwrap stream.world
-        let dx = cast(f32, cast(s64, cell.coordinate.x) - cast(s64, tile.x) * ratio) * stream.cellSize
-        let dz = cast(f32, cast(s64, cell.coordinate.z) - cast(s64, tile.z) * ratio) * stream.cellSize
+        let dx = cast(f32, cast(s64, cell.coordinate.x) - cast(s64, surface.origin.x) * ratio) * stream.cellSize
+        let dz = cast(f32, cast(s64, cell.coordinate.z) - cast(s64, surface.origin.z) * ratio) * stream.cellSize
+        let childX = cast(f32, cast(s64, surface.origin.x) - surface.childOrigin.x) * .cellSize
+        let childZ = cast(f32, cast(s64, surface.origin.z) - surface.childOrigin.z) * .cellSize
         for ref placement, index in cell.placements
         {
-            let offset = field.revision ? field.offset(dx + placement.transform.m[3, 0], dz + placement.transform.m[3, 2]) : 0
-            let y = cell.terrainAnchorBase[index] + offset
+            let x = dx + placement.transform.m[3, 0]
+            let z = dz + placement.transform.m[3, 2]
+            var y = surface.field.relief.count ? surface.field.offset(x, z) : cell.terrainAnchorBase[index]
+            if surface.child.relief.count
+            {
+                y = Math.lerp(y, surface.child.offset(x + childX, z + childZ), surface.share)
+            }
+
+            if surface.relief.revision
+            {
+                y += surface.relief.offset(x, z)
+            }
+
             if y == placement.transform.m[3, 1]
             {
                 continue
@@ -124,8 +233,8 @@ impl TerrainStreaming
 
         cell.prepared.clear()
         cell.terrainAnchorOwner = owner
-        cell.terrainAnchorRevision = field.revision
-        if not field.revision
+        cell.terrainAnchorStamp = surface.stamp
+        if not grounded
         {
             cell.terrainAnchorBase.free()
         }

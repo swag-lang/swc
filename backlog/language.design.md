@@ -646,11 +646,17 @@ propose language declarations where they can express facts that the compiler can
 
 - Tags: #refactor #design #language
 - Evidence: `#[A, B]` and `#[A] #[B]` compile, as do
-  `func g(const me)` and `mtd const g()`, `{x: s32}` and `struct {x: s32}`, `for 3`, `for i in 3` and the C
+  `{x: s32}` and `struct {x: s32}`, `for 3`, `for i in 3` and the C
   form of `for`, `for {}` and `while true`.
 - Proposed contract: one spelling for each, the others reported with the edit that writes it. A public
   function states its return type instead of inferring it from `=>`.
-- Next: count each pair in the workspaces, choose the one to keep, and let `swc format` rewrite the other.
+- Implemented: each declaration or parameter takes one comma-separated attribute list. The parser
+  reports adjacent lists with a source edit that the formatter applies. Module interface exports
+  add their foreign binding to the same list.
+- Implemented: anonymous struct types start with `struct`. The parser supplies the missing keyword
+  as an edit and the formatter applies it. Brace initializers use `{ ... }`.
+- Next: choose the canonical spelling for equivalent loop forms and require an explicit return type
+  on public expression-bodied functions.
 - Done when: the listed pairs have one accepted form.
 
 ### language.design.098 — `fail` after a function type binds to the inner type

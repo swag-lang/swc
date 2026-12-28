@@ -108,7 +108,7 @@ func trace(image: *const Image, options: TraceOptions = {})->Document
     }
 
     // Trace each color from most to least frequent, painting details over large fills.
-    var colors: Array!{{ key: u32, stats: TraceColorStats }}
+    var colors: Array!{struct { key: u32, stats: TraceColorStats }}
     for key, stats in colorStats
     {
         colors.add({key, stats})
@@ -473,7 +473,7 @@ private func simplifyPath(path: *LinePath, tolerance: f32)
     keep[0], keep[points.count - 1] = true
 
     // Iterative stack instead of recursion.
-    var stack: Array!{{ first: u64, last: u64 }}
+    var stack: Array!{struct { first: u64, last: u64 }}
     stack.add({first: 0, last: points.count - 1})
 
     while stack.count

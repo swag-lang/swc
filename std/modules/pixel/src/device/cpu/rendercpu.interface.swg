@@ -39,7 +39,7 @@ impl IRenderer for RenderCpu
         .clearImpl()
     }
 
-    mtd impl targetSize()->{ width, height: s32 } => .targetSizeImpl()
+    mtd impl targetSize()->struct { width, height: s32 } => .targetSizeImpl()
 
     mtd impl setScissorRect(rect: Math.Rectangle)
     {

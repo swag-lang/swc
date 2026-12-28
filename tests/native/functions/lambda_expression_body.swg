@@ -241,8 +241,8 @@ func genericLocal!{T}(value: T)->Generic!{T}
 
 #test
 {
-    let named   = func(x: u32)->{x: u64, y: f64} => {x: x, y: 2.5}
-    let ordered = func(x: u32)->{x: u64, y: u8, z: u64} => {x, 3, 4}
+    let named   = func(x: u32)->struct {x: u64, y: f64} => {x: x, y: 2.5}
+    let ordered = func(x: u32)->struct {x: u64, y: u8, z: u64} => {x, 3, 4}
 
     let pair = named(6)
     Swag.require(pair.x == 6 and pair.y == 2.5)

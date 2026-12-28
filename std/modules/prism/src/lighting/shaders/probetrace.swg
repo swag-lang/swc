@@ -204,6 +204,7 @@ impl ProbeTracer
         }
 
         var result: ProbeBounce
+        var lampVisibility: LampVisibility
         var source = 0_u32
         while not isSky or source == 0
         {
@@ -219,6 +220,7 @@ impl ProbeTracer
             var reach      = ProbeMissDistance
             var sheet      = NoSheet
             var isMesh     = false
+            var isLamp     = false
             var isIndirect = false
             if isSky
             {
@@ -286,6 +288,7 @@ impl ProbeTracer
                     direction = light.direction
                     origin    = traceOffset(position, request.geometric, direction)
                     reach     = cast #bit (f32, cast #bit (u32, Swag.max(light.distance, 1e-8)) - 1)
+                    isLamp    = true
                 }
 
                 let isFront = Swag.vecDot(request.geometric, direction) > 0
@@ -304,7 +307,18 @@ impl ProbeTracer
                 continue
             }
 
-            value *= .shareTo(origin, direction, reach, sheet, isMesh)
+            // For a lamp the sheet side, offset and reach depend only on this hit and ray.
+            var share = lampVisibility.share
+            if not isLamp or not lampVisibility.matches(direction, reach)
+            {
+                share = .shareTo(origin, direction, reach, sheet, isMesh)
+                if isLamp
+                {
+                    lampVisibility = {direction, reach, share}
+                }
+            }
+
+            value *= share
             if isIndirect
             {
                 result.indirect += value

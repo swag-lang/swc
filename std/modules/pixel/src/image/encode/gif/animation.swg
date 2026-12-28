@@ -299,7 +299,7 @@ private impl AnimationWriter
     }
 
     // Compares packed RGB channels with different pixel strides or channel orders.
-    func changedMixedRow(first, second: [..] const u8, width: s32, firstStep, secondStep: u8, swap: bool)->{ left, right: s32 }
+    func changedMixedRow(first, second: [..] const u8, width: s32, firstStep, secondStep: u8, swap: bool)->struct { left, right: s32 }
     {
         const CopyRGB = cast(Math.Simd.U8x16, [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 128, 128, 128, 128])
         const SwapRGB = cast(Math.Simd.U8x16, [2_u8, 1, 0, 5, 4, 3, 8, 7, 6, 11, 10, 9, 128, 128, 128, 128])
@@ -348,7 +348,7 @@ private impl AnimationWriter
     }
 
     // Returns the smallest rectangle holding every pixel whose colour differs, alpha ignored.
-    func changedArea(before, after: Image)->{ x: s32, y: s32, width: s32, height: s32 }
+    func changedArea(before, after: Image)->struct { x: s32, y: s32, width: s32, height: s32 }
     {
         let first      = before.pixels.toSlice()
         let second     = after.pixels.toSlice()

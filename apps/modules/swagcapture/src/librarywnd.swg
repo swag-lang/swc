@@ -1577,7 +1577,7 @@ impl LibraryWnd
 {
     // Counts the loaded captures per source application and per tag, in one pass over the
     // library, for the sidebar groups. Both lists are sorted by name.
-    mtd collectNamedFilters()->{applications: Array!{LibraryNamedFilter}, tags: Array!{LibraryNamedFilter}}
+    mtd collectNamedFilters()->struct {applications: Array!{LibraryNamedFilter}, tags: Array!{LibraryNamedFilter}}
     {
         // Counts one more capture under `name`, combining case variants through the lookup key.
         func count(entries: *Array!{LibraryNamedFilter},

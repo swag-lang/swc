@@ -99,7 +99,7 @@ internal impl AreaScratch
         }
     }
 
-    mtd resolve(row: s32, width: s32)->{values: [*] f32, first, end: u64}
+    mtd resolve(row: s32, width: s32)->struct {values: [*] f32, first, end: u64}
     {
         let values = .coverage.storage()
         let cells  = ref .rows[row]

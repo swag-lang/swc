@@ -279,7 +279,7 @@ private impl BuiltLighting
 
     mtd attachToScene(scene: *Prism.Scene, map: *const Package, nodes: [..] const s32, uvSets: [..] const s32, package: *const Package, lights: *const HashTable!{Guid128, u32}) fail
     {
-        var shadowPlacements: Array!{{node: u32, id: Guid128}}
+        var shadowPlacements: Array!{struct {node: u32, id: Guid128}}
         for object, index in map.exports where not (object.flags & 0x30)
         {
             try checkCancellation()
@@ -691,7 +691,7 @@ private func reorientCube(side: u32, pixels: [..] const u8)->Prism.ReflectionCub
             {
                 for x in edge
                 {
-                    var coord: {x: u64, y: u64}
+                    var coord: struct {x: u64, y: u64}
                     switch face
                     {
                     case 0:    coord = {x: y, y: x}

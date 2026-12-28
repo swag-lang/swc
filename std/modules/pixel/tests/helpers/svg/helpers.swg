@@ -3,7 +3,7 @@
 using Swag, Core
 
 // Renders `source` on a square of `side` pixels and returns the bounds and the count of its mostly opaque pixels.
-func svgInkBounds(source: string, side = 100_s32)->{ minX, minY, maxX, maxY: s32, area: s32 }
+func svgInkBounds(source: string, side = 100_s32)->struct { minX, minY, maxX, maxY: s32, area: s32 }
 {
     var result: #returntype
     result.minX = side

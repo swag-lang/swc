@@ -2,7 +2,7 @@
 
 using Core
 
-const ColorizeTestParameters: [9] {hue, saturation, strength: f32} =
+const ColorizeTestParameters: [9] struct { hue, saturation, strength: f32 } =
 [
     {0.0, 0.0, 1.0},
     {0.3, 0.72, 1.0},

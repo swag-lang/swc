@@ -65,7 +65,7 @@ using Core
     Swag.require(field.offset(1, 1) == 0)
 }
 
-// A device without compute keeps the authors' placement, even when anchor capture is requested.
+// The streamed coarse surface anchors scatter even on a device without compute.
 #test
 {
     var device: RecordingDevice
@@ -83,8 +83,8 @@ using Core
     var world: RenderWorld
     world.extract(ref scene)
     let cell = WorldCell{}
-    var terrain = expect TerrainStreaming.create(ref renderer, ref world, cell, 4, 0,
-                        {regionRadius: 0, maxTiles: 1, tessellation: {maxPatches: 1, scatterAnchors: true}})
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, cell, 4, 1,
+                        {regionRadius: 0, maxTiles: 1, tessellation: {maxPatches: 1}})
     var scatter = expect WorldStreaming.create(ref renderer, ref world)
     expect terrain.setScatterOrigin(ref scatter, 4)
     let authored = Core.Math.Matrix4x4.createTranslation({1.25, 0.3, 1.75})
@@ -95,5 +95,26 @@ using Core
 
     let placed = unwrap scatter.cells.tryFind(cell.id())
     let instance = placed.value.instances[0]
+    Swag.require(world.transforms[instance.slot].m == authored.m)
+
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "coarse-anchor.terrain")
+    files.names.add("coarse-anchor.terrain")
+    expect scene.writeTerrain(path, cell, 1, func||(_, _) fail => TerrainSample{height: 0.3},
+                              {cellSize: 4, quads: 4, displacement: func||(_, _, spacing) fail => spacing > 1 ? 0.25_f32 : 0})
+    var region = expect TerrainRegion.open(path, 4)
+    expect terrain.mount(ref region)
+    let camera = OrbitCamera{target: {2, 0, 2}, distance: 4, halfHeight: 1, sceneRadius: 8}
+    Threading.waitUntil("the coarse terrain with no compute is drawable", func|renderer = ref renderer, terrain = ref terrain, cell, camera = ref camera|()->bool
+    {
+        let cut = expect terrain.updateView(deref camera, 32, 0.05)
+        discard expect renderer.serviceStreaming()
+        Swag.require(cut.refinedBytes == 0 and not terrain.refinement.pipeline.isValid())
+        return terrain.hasCoverage(cell, 1)
+    })
+    expect terrain.alignScatterCell(ref scatter, cell.id())
+    Swag.require(Core.Math.abs(world.transforms[instance.slot].m[3, 1] - 0.55) < 1e-5)
+    terrain.clear()
+    expect terrain.alignScatterCell(ref scatter, cell.id())
     Swag.require(world.transforms[instance.slot].m == authored.m)
 }

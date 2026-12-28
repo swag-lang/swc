@@ -357,7 +357,7 @@ impl MaterialReader
     // Reports whether the fragment shades a pixel of the visibility buffer.
     private mtd const isResolved()->bool => .options.pass() == .VisibilityResolve
 
-    private mtd const coordinateSteps(set: u32)->{dx, dy: F32x2}
+    private mtd const coordinateSteps(set: u32)->struct {dx, dy: F32x2}
     {
         if .isResolved()
         {
@@ -369,7 +369,7 @@ impl MaterialReader
     }
 
     // Returns the derivatives of the coordinates where the resolve reads `map`.
-    private mtd const steps(map: SurfaceMap)->{dx, dy: F32x2}
+    private mtd const steps(map: SurfaceMap)->struct {dx, dy: F32x2}
     {
         let place = cast(u32, map) * 2
         let row   = .material.mappings[place]
@@ -386,7 +386,7 @@ impl MaterialReader
     }
 
     // Returns the derivatives of `place`, the one of the surface in the world.
-    mtd const placeSteps(place: F32x3)->{dx, dy: F32x3}
+    mtd const placeSteps(place: F32x3)->struct {dx, dy: F32x3}
     {
         return .isResolved() ? {.quad.placeDx, .quad.placeDy} : {Swag.Shader.dFdx(place), Swag.Shader.dFdy(place)}
     }

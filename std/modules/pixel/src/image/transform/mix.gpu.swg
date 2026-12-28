@@ -100,7 +100,7 @@ public impl Image
     // Returns a composited copy and the compute placement used, with destination metadata.
     // See the fallible [[Pixel.Image.mix]] overload for the precision and device contract.
     mtd const mixed(srcImage: Image, x, y: s32, mode: MixMode, placement: Swag.ComputePlacement,
-                    device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+                    device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         if placement != .Gpu

@@ -40,19 +40,19 @@ struct Duo!{A, B}
 impl Rect
 {
     // Return type 'Rect' is deduced as Rect!{T}
-    func center(const me)->Vec2
+    mtd const center()->Vec2
     {
         return {x: (me.min.x + me.max.x) / 2, y: (me.min.y + me.max.y) / 2}
     }
 
     // Parameter type 'Vec2' and return type 'Rect' deduced from context
-    func translate(const me, offset: Vec2)->Rect
+    mtd const translate(offset: Vec2)->Rect
     {
         return {min: {x: me.min.x + offset.x, y: me.min.y + offset.y},
                 max: {x: me.max.x + offset.x, y: me.max.y + offset.y}}
     }
 
-    func scale(const me, factor: T)->Rect
+    mtd const scale(factor: T)->Rect
     {
         return {min: {x: me.min.x * factor, y: me.min.y * factor},
                 max: {x: me.max.x * factor, y: me.max.y * factor}}
@@ -71,17 +71,17 @@ impl Vec2
     }
 
     // Return type 'Vec2' is deduced as Vec2!{T} (self-type)
-    func add(const me, other: Vec2)->Vec2
+    mtd const add(other: Vec2)->Vec2
     {
         return {x: me.x + other.x, y: me.y + other.y}
     }
 
-    func negate(const me)->Vec2
+    mtd const negate()->Vec2
     {
         return {x: -me.x, y: -me.y}
     }
 
-    func doubled(const me)->Vec2
+    mtd const doubled()->Vec2
     {
         return Vec2.make(me.x + me.x, me.y + me.y)
     }
@@ -93,7 +93,7 @@ impl Vec2
 
 impl Wrapper
 {
-    func get(const me)->T
+    mtd const get()->T
     {
         return me.inner
     }
@@ -112,7 +112,7 @@ struct Container!{T}
 impl Container
 {
     // Vec2 is deduced as Vec2!{T} (T matches)
-    func getVec(const me)->Vec2
+    mtd const getVec()->Vec2
     {
         return me.val
     }

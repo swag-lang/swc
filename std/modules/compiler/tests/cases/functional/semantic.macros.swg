@@ -1038,8 +1038,8 @@
 {
     let source =
         """
-            #[Swag.Macro]
-            #[Swag.Propagate]
+            #[Swag.Macro,
+              Swag.Propagate]
             func mm() fail {}
             #main { }
             """

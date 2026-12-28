@@ -91,7 +91,7 @@ func microseconds(watch: *const Time.Stopwatch)->f64
 // microseconds the fastest frame takes on each side, posing the world, then updating the material
 // table and the traced scene, and the animated materials the renderer follows. A steady frame
 // allocates nothing.
-func measure(materials: u32)->{pose: f64, draw: f64, followed: u64, revision: u64}
+func measure(materials: u32)->struct {pose: f64, draw: f64, followed: u64, revision: u64}
 {
     var scene           = litGrid(materials)
     var device: RecordingDevice

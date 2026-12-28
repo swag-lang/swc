@@ -342,7 +342,7 @@ func buildCall(name: string, flags: u32, kind: u16, symbol: string)->Array!{u8}
     addFile(ref work, "ctors.obj", buildCall(".ctors", IsConstant, 1, "run").toSlice())
     let again = buildCoff([CoffSection{".text", IsCode, Returns, [], 0}], [CoffSymbol{"run", 0, 1}, CoffSymbol{"missing", 0, 1}])
     addFile(ref work, "again.obj", again.toSlice())
-    const Cases: [..] const {link, more, message: string} = [
+    const Cases: [..] const struct {link, more, message: string} = [
         {link: "none.lib",    more: "",          message: "the archive 'none.lib' cannot be read"},
         {link: "text.lib",    more: "",          message: "'text.lib' is not an object for Windows on x86-64"},
         {link: "missing.obj", more: "",          message: "'missing.obj' needs 'missing', which no archive and no library defines"},

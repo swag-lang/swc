@@ -12,7 +12,7 @@ internal impl Properties
     // Resolve, for the current context-menu row (.menuItem), the enclosing array item and the
     // clicked element row (either may be null). Right-clicking an element's field still targets
     // the element, via resolveArrayElement walking ancestors.
-    mtd menuArrayContext()->{ arrItem: maybe *PropertiesItem, arrElem: maybe *PropertiesItem }
+    mtd menuArrayContext()->struct { arrItem: maybe *PropertiesItem, arrElem: maybe *PropertiesItem }
     {
         var result: #returntype
         if not .menuItem

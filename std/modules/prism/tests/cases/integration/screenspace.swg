@@ -59,7 +59,7 @@ func addBoxes(scene: *Prism.Scene, boxes: [..] const ScreenTestBox, material: u3
 }
 
 // Returns the pixel of a `width` by `height` image where `camera` sees `point`, from its top left.
-func pixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32)->{x: s32, y: s32}
+func pixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32)->struct {x: s32, y: s32}
 {
     let m = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, width) / height))
     let p = [point.x, point.y, point.z, 1_f32]
@@ -78,7 +78,7 @@ func pixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32)->{x:
 }
 
 // Returns the mean red of the five by five pixels around `at`.
-func meanRed(image: Pixel.Image, at: {x: s32, y: s32})->f32
+func meanRed(image: Pixel.Image, at: struct {x: s32, y: s32})->f32
 {
     var total = 0_f32
     for dy in 5
@@ -738,7 +738,7 @@ func antiAliasingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, antiAliasing:
 
 // Returns how many pixels of `image` have a red between 10 and 90 percent of `full`, the red of a
 // covered pixel, and the mean absolute difference of their red with `other`.
-func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, difference: f32}
+func partialPixels(image, other: Pixel.Image, full: f32)->struct {count: u32, difference: f32}
 {
     var result: #returntype
     var sum = 0_f32
@@ -1044,7 +1044,7 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
 
 // Returns the mean and the standard deviation of the red of the pixels of `image` from
 // `low` to `high`, excluded.
-func redMoments(image: Pixel.Image, low, high: {x: s32, y: s32})->{mean: f32, deviation: f32}
+func redMoments(image: Pixel.Image, low, high: struct {x: s32, y: s32})->struct {mean: f32, deviation: f32}
 {
     var sum     = 0_f32
     var squares = 0_f32
@@ -1066,7 +1066,7 @@ func redMoments(image: Pixel.Image, low, high: {x: s32, y: s32})->{mean: f32, de
 
 // Returns the mean linear red, from 0 to 1, of the five by five pixels around `at` of an sRGB
 // image, which compares an aliased image with an anti-aliased one by the light they show.
-func meanLinearRed(image: Pixel.Image, at: {x: s32, y: s32})->f32
+func meanLinearRed(image: Pixel.Image, at: struct {x: s32, y: s32})->f32
 {
     var total = 0_f32
     for dy in 5
@@ -1301,7 +1301,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
 
 // Returns the standard deviation of the linear red of the pixels of `image` from `low` to `high`,
 // excluded: the contrast a pattern keeps.
-func linearContrast(image: Pixel.Image, low, high: {x: s32, y: s32})->f32
+func linearContrast(image: Pixel.Image, low, high: struct {x: s32, y: s32})->f32
 {
     var sum     = 0_f32
     var squares = 0_f32

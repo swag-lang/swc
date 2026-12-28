@@ -25,7 +25,8 @@ const Provider = """
     var Place: maybe *s32
     private var hidden = 5_s32
 
-    func bump(by = 1_s32)->s32 where ends Place where never allocates { Count += by
+    #[Swag.NoInline,]
+    public func bump(by = 1_s32)->s32 where ends Place where never allocates { Count += by
         return Count }
     func secret()->s32 where ends hidden => hidden
     func refuse(code: s32)->s32 fail
@@ -184,7 +185,7 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
         Swag.require(not Utf8.contains(cast([..] const u8, text), gone), gone)
     }
 
-    for kept in ["#[Swag.Foreign(\"provider\", \"Provider.bump\")] func bump(by = 1_s32)->s32 where ends Place where never allocates\n", "Count += hidden", "private var hidden"]
+    for kept in ["#[Swag.NoInline, Swag.Foreign(\"provider\", \"Provider.bump\")]\npublic func bump(by = 1_s32)->s32 where ends Place where never allocates\n", "Count += hidden", "private var hidden"]
     {
         Swag.require(Utf8.contains(cast([..] const u8, text), kept), kept)
     }
@@ -201,7 +202,7 @@ const Declarations = """
     func shortSizeOf(box: Box = {})->s32 => box.size
     var Kept: s32
     func keep(box: Box = {}) { Kept += box.size }
-    func bothOf(box: Box = {})->{first, second: s32} { return {box.size, box.size + 1} }
+    func bothOf(box: Box = {})->struct {first, second: s32} { return {box.size, box.size + 1} }
     func pass(box: #fwd Box)->s32 => box.size
 
     namespace First { func same()->s32 => 1 }
@@ -311,7 +312,7 @@ private func makeDeclarations()->DriverWorkspace
 #test
 {
     var work = makeWorkspace()
-    const Cases: [..] const {options, message: string} = [
+    const Cases: [..] const struct {options, message: string} = [
         {options: "--module consumer --import-api-dir none",                                  message: "cannot import module 'provider'"},
         {options: "-f consumer/src/consumer.swg --import-api-file consumer/src/consumer.swg", message: "it belongs to no interface"},
         {options: "-f source/provider/src/provider.swg --import-api-file none.swg",           message: "it belongs to no interface"},

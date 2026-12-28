@@ -50,7 +50,8 @@ A comma can also follow the last declaration before the closing brace.
 /**
 # Anonymous Structs
 
-Structs can be declared anonymously when used as variable types.
+Write 'struct { ... }' to declare an anonymous struct type. Use a brace literal such as
+'{1, 2}' to initialize a value of that type.
 This is particularly useful for lightweight, temporary groupings of data.
 */
 #test

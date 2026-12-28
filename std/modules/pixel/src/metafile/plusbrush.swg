@@ -10,7 +10,7 @@ private const TextureSideLimit = 4096.0_f64
 impl PlusPlayer
 {
     // The paint of a brush that an element of the drawing can hold, or a plain color in its place.
-    mtd plainPaint(device: *Device, brush: *PlusBrush)->{paint: Paint, isExact: bool}
+    mtd plainPaint(device: *Device, brush: *PlusBrush)->struct {paint: Paint, isExact: bool}
         where ends device.canvas
     {
         var paint = Paint{color: brush.color & 0xFFFFFF, alpha: brush.color >> 24}

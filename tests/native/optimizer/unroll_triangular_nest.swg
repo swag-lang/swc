@@ -15,8 +15,8 @@ struct Cell
 }
 
 // Ten pairs over five cells: each pair exchanges a share of its weights.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func exchange(cells: [*] Cell)
 {
     for i in N
@@ -33,8 +33,8 @@ func exchange(cells: [*] Cell)
 }
 
 // The inner start does not follow the outer counter, so nothing fixes its trip count.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func exchangeFrom(cells: [*] Cell, first: s64)
 {
     for i in N
@@ -49,8 +49,8 @@ func exchangeFrom(cells: [*] Cell, first: s64)
 }
 
 // Sixteen elements make a hundred and twenty pairs: too much code, the nest stays.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func pairSum(values: [*] s64)->s64
 {
     var total = 0_s64
@@ -67,8 +67,8 @@ func pairSum(values: [*] s64)->s64
 }
 
 // A loop that runs exactly once keeps its body and nothing else.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func lastCell(cells: [*] Cell)->s64
 {
     var total = 0_s64

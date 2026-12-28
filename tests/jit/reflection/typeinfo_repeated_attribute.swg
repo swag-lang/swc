@@ -3,8 +3,8 @@
 #[Swag.AttrMulti]
 attr Label(value: s32)
 
-#[Label(1), Label(2)]
-#[Label(3)]
+#[Label(1), Label(2),
+  Label(3)]
 struct Labeled {}
 
 const LabeledInfo = cast(*const Swag.TypeInfoStruct, #typeof(Labeled))

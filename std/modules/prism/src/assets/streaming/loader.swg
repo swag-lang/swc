@@ -301,8 +301,8 @@ internal enum RequestFailureKind
 }
 
 // One load, shared by the handles of its holders.
-#[Swag.NoDoc]
-#[Swag.NoCopy]
+#[Swag.NoDoc,
+  Swag.NoCopy]
 struct LoadEntry
 {
     decodeWorker:       u32    = Swag.U32.Max
@@ -729,7 +729,7 @@ impl Loader
     }
 
     // The failed request keeps the message alive until released.
-    internal mtd requestFailure(request: Request)->{kind: RequestFailureKind, message: string}
+    internal mtd requestFailure(request: Request)->struct {kind: RequestFailureKind, message: string}
     {
         .lock()
         defer .unlock()

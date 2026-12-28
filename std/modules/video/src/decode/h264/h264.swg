@@ -1558,7 +1558,7 @@ impl Decoder
     // Reads a parameter set from either a container packet or an Annex B index scan.
     //
     // Returns its identifier, and whether its definition differs from the one in force.
-    mtd readParameterSet(nal: [..] const u8, readVuiTiming = false)->{ id: u32, isNew: bool } fail
+    mtd readParameterSet(nal: [..] const u8, readVuiTiming = false)->struct { id: u32, isNew: bool } fail
         where ends .ppsSet
         where ends .spsSet
     {

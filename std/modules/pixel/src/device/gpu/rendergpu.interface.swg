@@ -114,7 +114,7 @@ public impl IRenderer for RenderGpu
 
     mtd impl clear() => expect .clearDirect()
 
-    mtd impl targetSize()->{width, height: s32}
+    mtd impl targetSize()->struct {width, height: s32}
     {
         let target = .targetTexture()
         return {target.width, target.height}

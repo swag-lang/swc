@@ -427,8 +427,8 @@ impl Array
     //
     // The pointer is mutable whatever the receiver, exactly like reading the field was: a
     // container that hands out its storage hands out the storage itself.
-    #[Swag.NeedsTrust("nothing says how many elements this address has, nor when it ends")]
-    #[Inline]
+    #[Swag.NeedsTrust("nothing says how many elements this address has, nor when it ends"),
+      Inline]
     mtd const storage()->[*] T
         where never writes => .buffer orelse cast([*] T, cast(u64, #alignof(T)))
 
@@ -519,8 +519,8 @@ impl Array
     // elements: a boolean, a rune or an enumeration has bytes that are none of its values, and needs [[Core.Array.resize]]. The first elements
     // stay as they are, and a growth follows [[Core.Array.grow]]: reserve before to choose the capacity. A place that was
     // written through [[Core.Array.storage]] below the capacity keeps what was written there.
-    #[Swag.NeedsTrust("nothing wrote the new elements")]
-    #[Swag.Inline]
+    #[Swag.NeedsTrust("nothing wrote the new elements"),
+      Swag.Inline]
     mtd resizeUninitialized(newCount: u64)
         when Slice.isRecordValue(T)
         where ends .buffer

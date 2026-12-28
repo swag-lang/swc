@@ -54,9 +54,9 @@ enum ColorEncoding: u8
 
 impl PixelFormat
 {
-    internal func chromaWidth(me, width: s32)->s32 => me == .Yuv444 ? width : width / 2 + width % 2
+    internal mtd chromaWidth(width: s32)->s32 => me == .Yuv444 ? width : width / 2 + width % 2
 
-    internal func chromaHeight(me, height: s32)->s32 => me == .Yuv420 ? height / 2 + height % 2 : height
+    internal mtd chromaHeight(height: s32)->s32 => me == .Yuv420 ? height / 2 + height % 2 : height
 
     // Reports whether one pixel occupies a whole number of consecutive bytes.
     //
@@ -64,7 +64,7 @@ impl PixelFormat
     // [[Pixel.Image.rowStride]] needs this to hold. A planar format is carried by a texture and
     // by [[Pixel.YuvPlanarView]], never by an image.
     #[ConstExpr]
-    func isPacked(me)->bool
+    mtd isPacked()->bool
         where never writes
     {
         switch #complete me
@@ -96,7 +96,7 @@ impl PixelFormat
     // A planar format answers its average, which is not the size of anything addressable: twelve
     // bits is what 4:2:0 costs per pixel over a whole picture.
     #[ConstExpr]
-    func bitsPerPixel(me)->u8
+    mtd bitsPerPixel()->u8
         where never writes
     {
         switch #complete me
@@ -127,7 +127,7 @@ impl PixelFormat
 
     // Returns the number of stored color channels.
     #[ConstExpr]
-    func channels(me)->u8
+    mtd channels()->u8
         where never writes
     {
         switch #complete me
@@ -156,7 +156,7 @@ impl PixelFormat
 
     // Returns the bit depth of each channel.
     #[ConstExpr]
-    func bitDepth(me)->u8
+    mtd bitDepth()->u8
         where never writes
     {
         switch #complete me
@@ -185,7 +185,7 @@ impl PixelFormat
 
     // Reports whether the format stores an alpha channel.
     #[ConstExpr]
-    func hasAlpha(me)->bool
+    mtd hasAlpha()->bool
         where never writes
     {
         switch #complete me
@@ -214,7 +214,7 @@ impl PixelFormat
 
     // Reports whether channels use an IEEE floating-point representation.
     #[ConstExpr]
-    func isFloat(me)->bool
+    mtd isFloat()->bool
         where never writes => me == .GrayF16 or
                               me == .GrayAlphaF16 or
                               me == .GrayF32 or
@@ -226,11 +226,11 @@ impl PixelFormat
 
     // Reports whether channels use one unsigned normalized integer representation.
     #[ConstExpr]
-    func isNormalizedInteger(me)->bool => me.isPacked() and not me.isFloat()
+    mtd isNormalizedInteger()->bool => me.isPacked() and not me.isFloat()
 
     // Reports whether the format stores one luminance channel instead of separate RGB channels.
     #[ConstExpr]
-    func isGrayscale(me)->bool => me == .Gray8 or
+    mtd isGrayscale()->bool => me == .Gray8 or
                                   me == .GrayAlpha8 or
                                   me == .Gray16 or
                                   me == .GrayAlpha16 or

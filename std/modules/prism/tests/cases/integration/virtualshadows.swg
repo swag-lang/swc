@@ -381,7 +381,7 @@ func swungBar(step: u32)->Matrix4x4
 
     // Moves the boxes for a few frames, and returns the last image, and the draws and the moving page
     // slots those frames took. The coarse levels take their moving slots in their turn alone.
-    func moveBoxes(merges: bool)->{image: Pixel.Image, draws: u64, slots: u32, merges: bool}
+    func moveBoxes(merges: bool)->struct {image: Pixel.Image, draws: u64, slots: u32, merges: bool}
     {
         let device = openTestDevice()
         defer closeTestDevice(device)
@@ -1169,7 +1169,7 @@ func streamedShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, directory: 
 // Draws frames of `world` until the clusters of `renderer` stop streaming and its virtual shadow
 // maps, if any, settle, and returns the frames it took and the pages the streamed clusters
 // invalidated along the way.
-func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: TargetHandle)->{frames: u32, invalidated: u32}
+func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: TargetHandle)->struct {frames: u32, invalidated: u32}
 {
     var result: #returntype
     var quiet  = 0_u32

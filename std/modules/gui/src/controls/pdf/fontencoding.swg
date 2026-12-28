@@ -15,7 +15,7 @@ enum BaseEncoding
 }
 
 // Codes of StandardEncoding that differ from ASCII, paired with the character they name.
-private const StandardEncodingHigh: [56] { code: u8, value: u16 } = [
+private const StandardEncodingHigh: [56] struct { code: u8, value: u16 } = [
     {code: 0x27, value: 0x2019}, {code: 0x60, value: 0x2018}, {code: 0xA1, value: 0x00A1}, {code: 0xA2, value: 0x00A2}, {code: 0xA3, value: 0x00A3}, {code: 0xA4, value: 0x2044},
     {code: 0xA5, value: 0x00A5}, {code: 0xA6, value: 0x0192}, {code: 0xA7, value: 0x00A7}, {code: 0xA8, value: 0x00A4}, {code: 0xA9, value: 0x0027}, {code: 0xAA, value: 0x201C},
     {code: 0xAB, value: 0x00AB}, {code: 0xAC, value: 0x2039}, {code: 0xAD, value: 0x203A}, {code: 0xAE, value: 0xFB01}, {code: 0xAF, value: 0xFB02}, {code: 0xB1, value: 0x2013},
@@ -42,7 +42,7 @@ private const MacRomanEncodingHigh: [128] u16 = [
 //
 // A `/Differences` array names glyphs instead of characters, so text extraction needs this
 // table to turn an overridden code back into text.
-private const GlyphNames: [243] { name: string, value: u16 } = [
+private const GlyphNames: [243] struct { name: string, value: u16 } = [
     {name: "space", value: 0x0020}, {name: "exclam", value: 0x0021}, {name: "quotedbl", value: 0x0022}, {name: "numbersign", value: 0x0023},
     {name: "dollar", value: 0x0024}, {name: "percent", value: 0x0025}, {name: "ampersand", value: 0x0026}, {name: "quotesingle", value: 0x0027},
     {name: "parenleft", value: 0x0028}, {name: "parenright", value: 0x0029}, {name: "asterisk", value: 0x002A}, {name: "plus", value: 0x002B},

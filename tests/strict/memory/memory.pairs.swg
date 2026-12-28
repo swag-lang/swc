@@ -15,10 +15,10 @@ struct Two
 struct Kept
 {
     #[Swag.View]
-    pair: {left: *u32, right: *u32}
+    pair: struct {left: *u32, right: *u32}
     two:  Two
     #[Swag.View]
-    one: {left: *u32, right: u32}
+    one: struct {left: *u32, right: u32}
 }
 
 public func a(list: *Array!{u32}, kept: *Kept)

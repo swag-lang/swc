@@ -30,7 +30,7 @@ func runtimeChoiceScore(choice: RuntimeChoice)->u64
     return choice.text.length + choice.text.first + choice.id.count
 }
 
-func runtimeResolved(parent: *RuntimeNode)->{parent: *RuntimeNode, name: RuntimeText}
+func runtimeResolved(parent: *RuntimeNode)->struct {parent: *RuntimeNode, name: RuntimeText}
 {
     return {parent, name: "vault"}
 }

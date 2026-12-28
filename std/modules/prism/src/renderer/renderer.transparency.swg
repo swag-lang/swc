@@ -242,7 +242,7 @@ internal impl Renderer
     // Bounds the full-resolution ray work before dispatch. Large or near-plane-crossing volumes
     // keep the layered screen result.
     mtd const glassRefractionRegion(world: *const RenderWorld, viewProjection: Matrix4x4, width, height: u32)
-        ->{region: TransmissionRegion, nearest: f32}
+        ->struct {region: TransmissionRegion, nearest: f32}
     {
         if width > 65535 or height > 65535
         {
@@ -293,7 +293,7 @@ internal impl Renderer
 
     // Finds the transmissive draws and the sorted prefix entirely behind their world bounds.
     mtd const transmissionDraws(world: *const RenderWorld, eye, forward: Vector3, bounds: maybe *Bounds, particles = false)
-        ->{needed: bool, backgroundDraws: u32, glossy: bool, farthest: f32}
+        ->struct {needed: bool, backgroundDraws: u32, glossy: bool, farthest: f32}
     {
         let absForward = forward.absolute()
         var first      = .transparentKeys.count

@@ -194,7 +194,7 @@ public impl Image
 
     // Returns a converted copy and the compute placement used, with source metadata.
     mtd const convertedTo(newPf: PixelFormat, placement: Swag.ComputePlacement,
-                          device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+                          device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         if placement != .Gpu
@@ -210,7 +210,7 @@ public impl Image
     // Returns a sample-converted copy and the compute placement used.
     // The GPU supports the same integer formats as the fallible [[Pixel.Image.convertedTo]].
     mtd const convertedSamplesTo(newPf: PixelFormat, placement: Swag.ComputePlacement,
-                                 device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+                                 device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         if placement != .Gpu

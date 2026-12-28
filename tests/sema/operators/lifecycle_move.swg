@@ -121,7 +121,7 @@ struct ForeachTrackedValues
 impl ForeachTrackedValues
 {
     #[Macro]
-    func opVisit!{ptr: bool}(me, stmt: #code(item, index))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index))
     {
         #static if ptr
         {

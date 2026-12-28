@@ -443,7 +443,7 @@ impl MaterialLibrary
         return {texture: index, texCoord: input.coordinate, transform: input.transform}
     }
 
-    private mtd roughMetal(scene: *Prism.Scene, mounts: *ProjectMounts, roughness, metallic: *const SurfaceValue)->{image: Prism.TextureRef, differentCoordinates: bool} fail
+    private mtd roughMetal(scene: *Prism.Scene, mounts: *ProjectMounts, roughness, metallic: *const SurfaceValue)->struct {image: Prism.TextureRef, differentCoordinates: bool} fail
     {
         let rough = .texture(scene, mounts, roughness, .Data)
         let metal = .texture(scene, mounts, metallic, .Data)

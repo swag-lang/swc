@@ -22,8 +22,8 @@ struct Scale
 }
 
 // The slice header is read once: the stores go through the pointer it holds, never to it.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func advance(bodies: [..] Body, dt: f64)
 {
     for i in bodies.count
@@ -49,8 +49,8 @@ func advance(bodies: [..] Body, dt: f64)
 }
 
 // The destination is written on every trip; the text pointer and length stay in registers.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func upperInto(dst: [*] u8, text: string)->u64
 {
     var count = 0_u64
@@ -70,8 +70,8 @@ func upperInto(dst: [*] u8, text: string)->u64
 }
 
 // Three fields of a struct parameter, read around stores to an output that does not overlap it.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func scaleInto(dst: [*] s64, src: [*] const s64, scale: Scale)->s64
 {
     var total = 0_s64
@@ -94,8 +94,8 @@ func touch(value: u64)
 }
 
 // The same three fields, read around a store to the output and a call that may run anything.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func scaleAround(dst: [*] s64, src: [*] const s64, scale: Scale)->s64
 {
     var total = 0_s64
@@ -109,8 +109,8 @@ func scaleAround(dst: [*] s64, src: [*] const s64, scale: Scale)->s64
     return total
 }
 
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func countAround(text: string)->u64
 {
     var total = text.count
@@ -132,8 +132,8 @@ func byteAt(text: string, index: u64)->u64
     return cast(u64, text[index])
 }
 
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func sumForwarded(dst: [*] u64, text: string)->u64
 {
     var total = 0_u64
@@ -165,8 +165,8 @@ func nudge(worker: *Worker, round: s64)
     }
 }
 
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func pollUntilEnd(worker: *const Worker, same: *Worker)->s64
 {
     var round = 0_s64
@@ -185,8 +185,8 @@ func pollUntilEnd(worker: *const Worker, same: *Worker)->s64
 
 // An array parameter is a view of the caller's storage: the callee writes through it, and
 // the reads that follow must see those writes.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func prefixSums(values: [6] s64)->s64
 {
     for i in 1 until 6
@@ -200,8 +200,8 @@ func prefixSums(values: [6] s64)->s64
 #[Swag.NoInline]
 func fieldSum(scale: *const Scale)->s64 => scale.factor + scale.bias
 
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func sumThroughAddress(dst: [*] s64, scale: Scale)->s64
 {
     var total = 0_s64

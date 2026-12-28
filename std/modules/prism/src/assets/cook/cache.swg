@@ -245,8 +245,8 @@ internal struct LocalPromotion
     source: String
 }
 
-#[Swag.NoDoc]
-#[Swag.NoCopy]
+#[Swag.NoDoc,
+  Swag.NoCopy]
 struct CacheTier
 {
     path:       String
@@ -486,8 +486,8 @@ enum TierJobKind
 }
 
 // One operation on a shared tier, owned by its waiter until it gives up, then by the tier.
-#[Swag.NoDoc]
-#[Swag.NoCopy]
+#[Swag.NoDoc,
+  Swag.NoCopy]
 struct TierJob
 {
     kind:      TierJobKind
@@ -933,7 +933,7 @@ impl Cache
     // Returns the manifest of the result of `cooker` whose source key is `sourceKey`.
     //
     // `found` is false when no tier holds a valid one.
-    mtd readManifest(cooker: Cooker, sourceKey: Key)->{found: bool, manifest: Manifest}
+    mtd readManifest(cooker: Cooker, sourceKey: Key)->struct {found: bool, manifest: Manifest}
     {
         var result: #returntype
         let name  = resultName(cooker.name, sourceKey, ManifestExtension)
@@ -1351,7 +1351,7 @@ internal impl Cache
     // Finds the file `name` in the readable tiers, in order; a pack is checked against `producer`
     // and `key` (zero for another kind of file). Copies a file found in a shared tier to the first
     // writable local one when the options ask for it.
-    mtd find(name: string, producer, key: u64, profile: maybe *StreamingPhases = null, coalesceTouch = false, copyShared = true, allowEncodedShared = false)->{tier: u32, path: String, data: Array!{u8}}
+    mtd find(name: string, producer, key: u64, profile: maybe *StreamingPhases = null, coalesceTouch = false, copyShared = true, allowEncodedShared = false)->struct {tier: u32, path: String, data: Array!{u8}}
         where ends profile.entries
     {
         var result: #returntype

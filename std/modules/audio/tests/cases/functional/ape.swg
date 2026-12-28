@@ -3,7 +3,7 @@
 using Core, Hash
 
 // The checksums of the PCM16 samples of the Monkey's Audio fixtures.
-const Fixtures: [..] const {name: string, rate, channels: u32, frames: u64, crc: u32} = [
+const Fixtures: [..] const struct {name: string, rate, channels: u32, frames: u64, crc: u32} = [
     {name: "ape-fast-stereo-44100.ape",        rate: 44100, channels: 2, frames: 12000, crc: 0x41C9E8E6},
     {name: "ape-normal-stereo-44100.ape",      rate: 44100, channels: 2, frames: 12000, crc: 0x41C9E8E6},
     {name: "ape-high-mono-48000.ape",          rate: 48000, channels: 1, frames: 9000,  crc: 0xA0DFE59F},

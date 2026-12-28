@@ -330,7 +330,7 @@ A literal and a structure without a name have no meaning of their own, so they n
 #test
 {
     let place: CastPlace   = {x: 1, y: 2}
-    let pair:  {x, y: f32} = place
+    let pair:  struct {x, y: f32} = place
     Swag.require(pair.x == 1 and pair.y == 2)
 }
 

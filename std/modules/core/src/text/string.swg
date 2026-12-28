@@ -76,8 +76,8 @@ impl String
     // A String with no buffer returns a non-null sentinel aligned for bytes. That address must
     // not be dereferenced. An empty String may still own storage; check 'isNullOrEmpty' before
     // reading bytes.
-    #[Swag.NeedsTrust("nothing says how many bytes this address has, nor when it ends")]
-    #[Inline]
+    #[Swag.NeedsTrust("nothing says how many bytes this address has, nor when it ends"),
+      Inline]
     mtd const storage()->[*] u8 => .buffer orelse cast([*] u8, cast(u64, 1))
 
     // Selects the allocator of the storage, for a string that has no storage yet.
@@ -583,8 +583,8 @@ impl String
     //
     // The first bytes stay as they are, and a growth follows [[Core.String.grow]]: reserve before to choose the capacity.
     // A byte that was written through [[Core.String.storage]] below the capacity stays as it was written.
-    #[Swag.NeedsTrust("nothing wrote the new bytes")]
-    #[Swag.Inline]
+    #[Swag.NeedsTrust("nothing wrote the new bytes"),
+      Swag.Inline]
     mtd resizeUninitialized(newLength: u64)
         where ends .buffer
     {
@@ -1072,7 +1072,7 @@ impl String
 
 impl Hash.IHash32 for String
 {
-    func impl compute(const me)->u32
+    mtd const impl compute()->u32
     {
         // Same function as the one used for 'string', so a 'String' and the text it
         // holds always hash alike.

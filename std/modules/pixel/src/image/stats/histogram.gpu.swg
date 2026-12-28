@@ -123,7 +123,7 @@ public impl Image
     // cancellation. Gpu supports valid, straight RGBA8 and BGRA8 images within the compute extent
     // limits. A supplied hardware compute device is borrowed for this call. Cancellation or
     // failure of a forced GPU call returns an error before publishing a histogram.
-    mtd const histogram(options: ImageHistogramOptions, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->{histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
+    mtd const histogram(options: ImageHistogramOptions, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->struct { histogram: ImageHistogram, placement: Swag.ComputePlacement } fail
         where waits
     {
         if placement != .Gpu
@@ -203,7 +203,7 @@ impl Image
 }
 
 private func byteHistogramPush(image, ties: Gpu.Descriptor, sourceWidth, sourceHeight: s32, format: PixelFormat,
-                               area: {x, y, width, height: s32}, thresholds: ClippingThresholds)->HistogramImagePush fail
+                               area: struct { x, y, width, height: s32 }, thresholds: ClippingThresholds)->HistogramImagePush fail
 {
     let width  = cast(u32, area.width)
     let height = cast(u32, area.height)
@@ -214,7 +214,7 @@ private func byteHistogramPush(image, ties: Gpu.Descriptor, sourceWidth, sourceH
             shadowCount: levels.shadowCount, firstHighlight: levels.firstHighlight}
 }
 
-internal func byteClippingLevels(thresholds: ClippingThresholds)->{shadowCount, firstHighlight: u32}
+internal func byteClippingLevels(thresholds: ClippingThresholds)->struct { shadowCount, firstHighlight: u32 }
 {
     var result: #returntype = {0, ByteBinCount}
     for sample in ByteBinCount
@@ -274,7 +274,7 @@ public impl ImageHistogram
     // Gpu accepts straight RGBA8 and BGRA8 with the format this histogram was created for.
     // Cancellation or failure before GPU readback leaves the existing counts intact.
     mtd add(image: *const Image, region: Math.Rectangle, placement: Swag.ComputePlacement,
-            device: maybe *Gpu.VulkanDevice = null)->{completed: bool, placement: Swag.ComputePlacement} fail
+            device: maybe *Gpu.VulkanDevice = null)->struct { completed: bool, placement: Swag.ComputePlacement } fail
         where lends me
         where waits
     {

@@ -71,7 +71,7 @@ struct MsdfElement
 //
 // A control point coincident with its endpoint carries no direction; the next-best tangent is
 // the one the other control or the chord gives.
-func msdfTangent(dx0, dy0, dx1, dy1, chordX, chordY: f64)->{x: f64, y: f64}
+func msdfTangent(dx0, dy0, dx1, dy1, chordX, chordY: f64)->struct {x: f64, y: f64}
 {
     func isShort(dx, dy: f64)->bool => Math.isZeroEpsilon(cast(f32, dx)) and Math.isZeroEpsilon(cast(f32, dy))
 
@@ -612,7 +612,7 @@ func msdfResolveBoundary(segs: [..] const MsdfSeg, contourStarts: [..] const u32
 }
 
 // Signed distance from a point to a directed segment (msdfgen LinearEdge::signedDistance).
-func msdfSegSignedDistance(s: *const MsdfSeg, px, py: f64)->{ sd: f64, dt: f64, param: f64 }
+func msdfSegSignedDistance(s: *const MsdfSeg, px, py: f64)->struct { sd: f64, dt: f64, param: f64 }
 {
     let aqx = px - s.x0
     let aqy = py - s.y0
@@ -834,7 +834,7 @@ impl MsdfBest
 // unsigned distance to the nearest segment.
 //
 // `seed` carries the previous sample's winners in and this sample's winners out.
-func msdfChannelDistances(segs: [..] const MsdfSeg, px, py: f64, seed: *MsdfSeed)->{ r, g, b, trueDist: f64 }
+func msdfChannelDistances(segs: [..] const MsdfSeg, px, py: f64, seed: *MsdfSeed)->struct { r, g, b, trueDist: f64 }
 {
     var best: MsdfBest
     best.start()

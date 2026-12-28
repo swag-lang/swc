@@ -449,7 +449,7 @@
             impl P
             {
                 mtd inc() { .x += 1 }
-                func two(me)->s32 => .x * 2
+                mtd two()->s32 => .x * 2
             }
 
             func bump(p: *P)
@@ -745,7 +745,7 @@
 {
     let source =
         """
-            func f()->{x: s32, y: string} { return {x: 4, y: "k"} }
+            func f()->struct {x: s32, y: string} { return {x: 4, y: "k"} }
             #main
             {
                 let {x, y} = f()
@@ -1072,7 +1072,7 @@
     let source =
         """
             enum Color: u8 { Red = 3, Green, Blue = 10 }
-            impl Color { func isRed(me)->bool => me == .Red }
+            impl Color { mtd isRed()->bool => me == .Red }
             #main
             {
                 var c = Color.Green
@@ -1308,7 +1308,7 @@
 {
     let source =
         """
-            func parse(isWhole: bool)->{ count: s32, weight: f32 = -1, isDone: bool }
+            func parse(isWhole: bool)->struct { count: s32, weight: f32 = -1, isDone: bool }
             {
                 if isWhole
                 {

@@ -47,7 +47,7 @@ const StdAcChrominanceValues: [?] u8 = [
 
 internal impl Decoder
 {
-    func compileHuffMap!{BITS: s32, PACK_AMPLITUDE: bool}(counts, symbols: [..] const u8)->{ lookup: [1 << BITS] s32, tree: [512] s32 }
+    func compileHuffMap!{BITS: s32, PACK_AMPLITUDE: bool}(counts, symbols: [..] const u8)->struct { lookup: [1 << BITS] s32, tree: [512] s32 }
     {
         var result: #returntype
         buildHuffMap(counts.buffer, symbols.buffer, result.lookup, result.tree, BITS, PACK_AMPLITUDE)
@@ -65,7 +65,7 @@ internal impl Decoder
                Memory.compare(symbols, standardSymbols.buffer, standardSymbols.count) == 0
     }
 
-    func standardHuffMap(index: s32, counts, symbols: [*] const u8)->{ lookup: maybe [..] const s32, tree: maybe [..] const s32 }
+    func standardHuffMap(index: s32, counts, symbols: [*] const u8)->struct { lookup: maybe [..] const s32, tree: maybe [..] const s32 }
         where result from nothing
     {
         switch index

@@ -4,8 +4,8 @@
 using Core, Pixel
 
 // X11 resources owned by one GUI surface; the drawable borrows the GUI event connection.
-#[Swag.Opaque]
-#[Swag.NoCopy]
+#[Swag.Opaque,
+  Swag.NoCopy]
 internal struct NativeSurface
 {
     windowId:                 u32

@@ -175,7 +175,7 @@ impl PropWnd
 {
     // Reports whether the settings are scrolled under the presets above them, and whether more
     // of them lie below the visible part.
-    mtd scrollEdges()->{above: bool, below: bool}
+    mtd scrollEdges()->struct {above: bool, below: bool}
     {
         let scroll = .grid.scrollWnd
         let shown  = scroll.view.clientRect().height

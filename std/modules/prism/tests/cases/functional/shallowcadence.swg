@@ -16,49 +16,52 @@ using Core, Core.Math
         deref level = -0.36 + cast(f32, i / Width) * 0.10
     }
 
-    for cadence in [24_f64, 60_f64, 120_f64, 0_f64]
+    for quality in [RenderQuality.High, RenderQuality.Reference]
     {
-        var reference  = expect ShallowWater.create(desc, bed)
-        var simulation = expect ShallowWater.create(desc, bed)
-        let jitter = [0.003_f64, 0.039, 0.009, 0.71, 0.011, 0.023]
-        var elapsed, shown = 0.0_f64
-        var frame = 0_u64
-        var limited = false
-        for sample in 5
+        for cadence in [24_f64, 60_f64, 120_f64, 0_f64]
         {
-            let checkpoint = (sample + 1) * 0.61_f64
-            discard expect reference.advanceFrame(0.61, 1024)
-            while elapsed < checkpoint
+            var reference  = expect ShallowWater.create(desc, bed, quality)
+            var simulation = expect ShallowWater.create(desc, bed, quality)
+            let jitter = [0.003_f64, 0.039, 0.009, 0.71, 0.011, 0.023]
+            var elapsed, shown = 0.0_f64
+            var frame = 0_u64
+            var limited = false
+            for sample in 5
             {
-                let wall = cadence > 0 ? 1 / cadence : jitter[frame % jitter.count]
-                let end  = Math.min(elapsed + wall, checkpoint)
-                let work = expect simulation.advanceFrame(end - elapsed, 4)
-                limited = limited or work == 4
-                Swag.require(work <= 4 and simulation.displayTime() >= shown and simulation.displayTime() <= simulation.time())
-                Swag.require(Math.abs(simulation.time() + simulation.queuedTime() - end) < 1e-12)
-                let markLag = simulation.displayTime() - simulation.wetnessTime
-                Swag.require(markLag <= 1.0_f64 / 30 and markLag >= -1.0_f64 / 45 - 1e-8)
-                shown   = simulation.displayTime()
-                elapsed = end
-                frame  += 1
+                let checkpoint = (sample + 1) * 0.61_f64
+                discard expect reference.advanceFrame(0.61, 1024)
+                while elapsed < checkpoint
+                {
+                    let wall = cadence > 0 ? 1 / cadence : jitter[frame % jitter.count]
+                    let end  = Math.min(elapsed + wall, checkpoint)
+                    let work = expect simulation.advanceFrame(end - elapsed, 4)
+                    limited = limited or work == 4
+                    Swag.require(work <= 4 and simulation.displayTime() >= shown and simulation.displayTime() <= simulation.time())
+                    Swag.require(Math.abs(simulation.time() + simulation.queuedTime() - end) < 1e-12)
+                    let markLag = simulation.displayTime() - simulation.wetnessTime
+                    Swag.require(markLag <= 1.0_f64 / 30 and markLag >= -1.0_f64 / 45 - 1e-8)
+                    shown   = simulation.displayTime()
+                    elapsed = end
+                    frame  += 1
+                }
+
+                while (expect simulation.advanceFrame(0, 4)) == 4
+                {
+                }
+
+                Swag.require(simulation.time() == reference.time())
+                Swag.require(Math.abs(simulation.displayTime() - reference.displayTime()) < 1e-12)
+                for state, i in simulation.cells
+                {
+                    let expected = reference.cells[i]
+                    Swag.require(state.x == expected.x and state.y == expected.y and state.z == expected.z and state.w == expected.w)
+                    Swag.require(simulation.wetness[i] == reference.wetness[i])
+                }
             }
 
-            while (expect simulation.advanceFrame(0, 4)) == 4
-            {
-            }
-
-            Swag.require(simulation.time() == reference.time())
-            Swag.require(Math.abs(simulation.displayTime() - reference.displayTime()) < 1e-12)
-            for state, i in simulation.cells
-            {
-                let expected = reference.cells[i]
-                Swag.require(state.x == expected.x and state.y == expected.y and state.z == expected.z and state.w == expected.w)
-                Swag.require(simulation.wetness[i] == reference.wetness[i])
-            }
+            Swag.require(cadence != 0 or limited)
+            Swag.require((expect simulation.sample(0, 1)).foam > 0 and (expect simulation.sample(0, 3)).wetness > 0)
         }
-
-        Swag.require(cadence != 0 or limited)
-        Swag.require((expect simulation.sample(0, 1)).foam > 0 and (expect simulation.sample(0, 3)).wetness > 0)
     }
 }
 
@@ -97,6 +100,9 @@ using Core, Core.Math
     let bed: [4] f32 = [-0.5, -0.5, -0.5, -0.5]
     var simulation = expect ShallowWater.create({width: 4, height: 1, cellSize: 0.5}, bed)
     simulation.cells[2] = {0.24, 0.32, 0, 0.08}
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    var texture = expect ShallowWaterTexture.create(device, ref simulation)
     let elapsed = 1.0_f64 / 30
     Swag.require((expect simulation.advanceFrame(elapsed)) == 1)
     let completed = simulation.time()
@@ -106,10 +112,9 @@ using Core, Core.Math
     let after  = simulation.cells[2]
     let blend  = (before + after) * 0.5
 
-    let device = expect openCpuTestDevice()
-    defer closeCpuTestDevice(device)
-    var texture = expect ShallowWaterTexture.create(device, ref simulation)
-    expect texture.updateInterpolated(ref simulation)
+    expect texture.update(ref simulation)
+    let displayedTexture = expect ShallowWaterTexture.create(device, ref simulation)
+    Swag.require(texture.texels[2 * 4 + 1] == displayedTexture.texels[2 * 4 + 1])
     let depth = Gpu.halfToFloat(texture.texels[2 * 4 + 1])
     let flow  = Gpu.halfToFloat(texture.flow[2 * 4])
     let foam  = Gpu.halfToFloat(texture.texels[2 * 4 + 2])
@@ -121,7 +126,7 @@ using Core, Core.Math
     Swag.require(Math.abs(foam - blend.w / blend.x) < 0.0002)
     Swag.require(simulation.time() == completed and simulation.cells[2] == after)
 
-    let timed = expect texture.updateTimed(ref simulation, interpolated: true)
+    let timed = expect texture.updateTimed(ref simulation)
     Swag.require(timed.uploadBytes == 4 * 16 and timed.wetnessUs == 0)
     Swag.require(Gpu.halfToFloat(texture.texels[2 * 4 + 1]) == depth)
     let wet = expect ShallowWater.create({width: 4, height: 1, cellSize: 0.5, dryingTime: 2}, bed)
@@ -129,9 +134,9 @@ using Core, Core.Math
     let wetTiming = expect wetTexture.updateTimed(ref wet)
     Swag.require(wetTiming.uploadBytes == 4 * 24 and wetTiming.interpolationUs == 0)
 
-    expect texture.update(ref simulation)
-    Swag.require(Math.abs(Gpu.halfToFloat(texture.texels[2 * 4 + 1]) - after.x) < 0.0002)
     expect simulation.advance(0.01)
+    expect texture.update(ref simulation)
+    Swag.require(Math.abs(Gpu.halfToFloat(texture.texels[2 * 4 + 1]) - simulation.cells[2].x) < 0.0002)
     Swag.require(simulation.queuedTime() == 0 and simulation.displayTime() == simulation.time())
     Swag.require(Math.abs(simulation.time() - (elapsed + 0.01)) < 1e-8)
 }

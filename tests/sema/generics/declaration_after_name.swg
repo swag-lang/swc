@@ -38,12 +38,12 @@ impl Box
 {
     mtd const get()->T => .value
 
-    func pair!{U}(const me, other: U)->{first: T, second: U}
+    mtd const pair!{U}(other: U)->struct {first: T, second: U}
     {
         return {first: me.value, second: other}
     }
 
-    func at!{Index: s32}(const me)->T
+    mtd const at!{Index: s32}()->T
         when Index >= 0
         when Index < 1
     {

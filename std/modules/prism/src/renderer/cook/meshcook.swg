@@ -683,7 +683,7 @@ func appendCookedMesh(output: *Array!{u8}, cooked: CookedMesh, pagedPack: bool)
 }
 
 // Returns the levels a cooking decode delivered in `data`, coarsest first, and their parts.
-func cookedLevelsOf(data: [..] const u8)->{levels: [..] const CookedMeshLevel, parts: Array!{[..] const u8}, pagedPack: bool} fail
+func cookedLevelsOf(data: [..] const u8)->struct {levels: [..] const CookedMeshLevel, parts: Array!{[..] const u8}, pagedPack: bool} fail
 {
     var head: CookedMeshDescriptor
     if data.count <= #sizeof(CookedMeshDescriptor)

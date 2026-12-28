@@ -16,7 +16,7 @@ impl Tracer
     }
 
     // Returns the part of a light that a surface sends back toward `view`, with its shadow.
-    mtd shadowedLight(surface: *const TraceSurface, view: F32x3, light: LightSample)->F32x3
+    mtd shadowedLight(surface: *const TraceSurface, view: F32x3, light: LightSample, visibility: *LampVisibility)->F32x3
     {
         let value = surface.reflected(view, light.direction) * light.radiance * surface.bakedShadows.forLight(light.bakedShadowKey)
         if Swag.vecAll(value == 0)
@@ -24,21 +24,37 @@ impl Tracer
             return value
         }
 
-        var aimed  = light
-        let origin = traceOffset(surface.position, surface.geometric, light.direction)
-        let reach  = aimed.aim(surface.position, origin)
-        if (Mode & .Films) != .None
+        var share = visibility.share
+        if not visibility.matches(light.direction, light.distance)
         {
-            return value * .lightThrough(origin, aimed.direction, reach)
+            var aimed  = light
+            let origin = traceOffset(surface.position, surface.geometric, light.direction)
+            let reach  = aimed.aim(surface.position, origin)
+            if (Mode & .Films) != .None
+            {
+                share = .lightThrough(origin, aimed.direction, reach)
+            }
+            else
+            {
+                share = .isBlocked(origin, aimed.direction, reach) ? splat3(0) : splat3(1)
+            }
+
+            deref visibility = {light.direction, light.distance, share}
         }
 
-        return .isBlocked(origin, aimed.direction, reach) ? splat3(0) : value
+        if (Mode & .Films) == .None
+        {
+            return share.x == 0 ? splat3(0) : value
+        }
+
+        return value * share
     }
 
     // Returns the light of the punctual lights that a surface sends back toward `view`.
     mtd punctualLight(surface: *const TraceSurface, view: F32x3)->F32x3
     {
         var result: F32x3
+        var visibility: LampVisibility
         var lamps = .scene.lampsAt()
         while true
         {
@@ -48,7 +64,7 @@ impl Tracer
                 break
             }
 
-            result += .shadowedLight(surface, view, .scene.lamp!{false}(index, surface.position))
+            result += .shadowedLight(surface, view, .scene.lamp!{false}(index, surface.position), ref visibility)
         }
 
         return result

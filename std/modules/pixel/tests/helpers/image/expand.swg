@@ -2,7 +2,7 @@
 
 using Core
 
-const ExpandTestMargins: [8] {left, top, right, bottom: s32} =
+const ExpandTestMargins: [8] struct { left, top, right, bottom: s32 } =
 [
     {1, 2, 3, 4},
     {-2, -1, 3, 2},

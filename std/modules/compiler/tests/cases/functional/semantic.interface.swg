@@ -158,10 +158,10 @@
 {
     let source =
         """
-            interface Store { mtd get(index: u64)->{value: s32, isLast: bool} fail
+            interface Store { mtd get(index: u64)->struct {value: s32, isLast: bool} fail
              mtd count()->u64 }
             struct Table { values: [3] s32 = [4, 5, 6] }
-            impl Store for Table { mtd impl get(index: u64)->{value: s32, isLast: bool} fail { if index >= .count() { fail "too far" }
+            impl Store for Table { mtd impl get(index: u64)->struct {value: s32, isLast: bool} fail { if index >= .count() { fail "too far" }
              return {.values[index], index + 1 == .count()} }
              mtd impl count()->u64 => .values.count }
             func total(store: Store)->s32 fail { var sum = 0

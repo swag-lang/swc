@@ -122,7 +122,7 @@ public impl Image
     // straight packed floats for channel, composite and opaque views. It also accepts
     // unmarked luminance of straight RGBA8 and BGRA8.
     mtd const inspected(inspection: ImageInspection, placement: Swag.ComputePlacement,
-                        device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+                        device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         if placement != .Gpu

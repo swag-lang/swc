@@ -152,7 +152,7 @@ impl CameraFrame
     // Both the screen lighting and shutter blur use the opaque depth and motion of the view.
     mtd const usesGBuffer()->bool => .screenSpace or .motionBlur
 
-    func renderSize(width, height: u32, scale: f32, upscaling: bool)->{width: u32, height: u32}
+    func renderSize(width, height: u32, scale: f32, upscaling: bool)->struct {width: u32, height: u32}
     {
         if not upscaling or scale >= 1
         {

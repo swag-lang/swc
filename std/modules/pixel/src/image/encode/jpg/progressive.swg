@@ -236,7 +236,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    private mtd flatProgressiveMcuSamples(source: [*] const u8)->{y, cb, cr: s32}
+    private mtd flatProgressiveMcuSamples(source: [*] const u8)->struct {y, cb, cr: s32}
     {
         let red   = cast(s32, source[.redOffset])
         let green = cast(s32, source[1])

@@ -21,7 +21,7 @@ impl DeviceTable
 }
 
 // Prepares an image to the end, and reports whether the driver's refusal kept its kind.
-func prepareImage(device: *VulkanDevice)->{ready, budget, native: bool}
+func prepareImage(device: *VulkanDevice)->struct {ready, budget, native: bool}
 {
     // Large enough to need its own allocation from the driver.
     let desc = TextureDesc{width: 8192, height: 4096, format: .Rgba8, mipmaps: false}

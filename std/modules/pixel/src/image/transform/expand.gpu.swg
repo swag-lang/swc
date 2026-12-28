@@ -120,7 +120,7 @@ public impl Image
     // Returns a copy with changed margins and the compute placement used, with source metadata.
     // See the fallible [[Pixel.Image.expand]] overload for the precision and device contract.
     mtd const expanded(l, t, r, b: s32, placement: Swag.ComputePlacement, color: Color = Color.fromArgb(Argb.White),
-                       device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+                       device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         if placement != .Gpu
@@ -136,7 +136,7 @@ public impl Image
 
 impl Image
 {
-    private mtd const checkExpandCompute(l, t, r, b: s32)->{width, height: s32} fail
+    private mtd const checkExpandCompute(l, t, r, b: s32)->struct { width, height: s32 } fail
     {
         try .checkPixelMapCompute()
         let size = .expandedDimensions(l, t, r, b)

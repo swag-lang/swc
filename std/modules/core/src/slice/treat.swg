@@ -68,7 +68,7 @@ func fold!{T, A}(values: [..] const T, initial: A, combine: func||(A, T)->A)->A
 // Returns the smallest element and its index.
 //
 // When several elements are the smallest, the first one is returned. The slice must not be empty.
-func min!{T}(values: [..] const T)->{ value: T, index: u64 }
+func min!{T}(values: [..] const T)->struct { value: T, index: u64 }
 {
     Swag.assert(values.count > 0, "cannot get the minimum of an empty slice")
     var result: #returntype
@@ -88,7 +88,7 @@ func min!{T}(values: [..] const T)->{ value: T, index: u64 }
 // Returns the greatest element and its index.
 //
 // When several elements are the greatest, the first one is returned. The slice must not be empty.
-func max!{T}(values: [..] const T)->{ value: T, index: u64 }
+func max!{T}(values: [..] const T)->struct { value: T, index: u64 }
 {
     Swag.assert(values.count > 0, "cannot get the maximum of an empty slice")
     var result: #returntype

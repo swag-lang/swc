@@ -14,7 +14,7 @@ const Rem16 = cast([16] u16, Wide % 257_u16)
 #assert(Div16[0] == 255 and Div16[15] == 255 and Rem16[15] == 0)
 
 #[Swag.NoInline]
-func scalarDivRem(dividend, divisor: u16)->{quotient: u16, remainder: u16}
+func scalarDivRem(dividend, divisor: u16)->struct {quotient: u16, remainder: u16}
 {
     return {quotient: dividend / divisor, remainder: dividend % divisor}
 }

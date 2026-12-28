@@ -139,7 +139,7 @@ impl Ktx2Levels
     // `metadata` holds this file's first `metadataSize` bytes. `target` selects the block format
     // for Basis Universal sources. `available` is false for texels or a chain whose block rows
     // cannot be oriented throughout. Fails when the required metadata is incomplete or invalid.
-    mtd const topDownBlockFormat(metadata: [..] const u8, target = CompressedTextureTarget.BC7)->{available: bool, format: CompressedTextureFormat} fail
+    mtd const topDownBlockFormat(metadata: [..] const u8, target = CompressedTextureTarget.BC7)->struct {available: bool, format: CompressedTextureFormat} fail
     {
         if not .levelCount or metadata.count < .metadataSize
         {

@@ -271,7 +271,7 @@ func compareClusterCuts(gpu: IDevice, isExact: bool, patterns: [..] const u32 = 
 
 // Returns the draws the last cut of `renderer` appended to the camera's buckets: the clusters,
 // then the instances drawn at their classic level.
-func cameraCutDraws(gpu: IDevice, renderer: *Renderer)->{clusters: u64, classic: u64}
+func cameraCutDraws(gpu: IDevice, renderer: *Renderer)->struct {clusters: u64, classic: u64}
 {
     let culling  = ref renderer.viewState.gpuCulling
     let cut      = ref culling.cut

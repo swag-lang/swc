@@ -531,7 +531,7 @@ internal func findFrameEnd(source: *ByteSource,
 // Only the read window of the source is held at a time, so indexing a long album costs its
 // index and not its audio. Returns the sample frames of the complete frames, which stop before
 // `mediaEnd` when it cuts the last one.
-private func readFrameIndex(source: *ByteSource, firstFrame, mediaEnd: u64, packets: *Array!{SoundPacket})->{total: u64, cut: bool} fail
+private func readFrameIndex(source: *ByteSource, firstFrame, mediaEnd: u64, packets: *Array!{SoundPacket})->struct {total: u64, cut: bool} fail
 {
     var found: Array!{SoundPacket}
     var start = firstFrame

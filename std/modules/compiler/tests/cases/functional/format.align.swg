@@ -267,7 +267,7 @@
             using shape: union(Kind)
             {
                 case .Circle: radius: f32
-                case .Rect, .Square: size: {w, h: f32}
+                case .Rect, .Square: size: struct {w, h: f32}
             }
         }
 
@@ -279,7 +279,7 @@
             using shape: union(Kind)
             {
                 case .Circle:        radius: f32
-                case .Rect, .Square: size:   {w, h: f32}
+                case .Rect, .Square: size:   struct {w, h: f32}
             }
         }
 

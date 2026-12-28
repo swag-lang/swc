@@ -123,7 +123,7 @@ public impl ImageBatch
     // A supplied device is borrowed. Otherwise Gpu opens a device for the call.
     mtd const run(source: *const Image, placement = Swag.ComputePlacement.Auto,
                   device: maybe *Gpu.VulkanDevice = null, profile: maybe *const Swag.ComputeProfile = null,
-                  trace: maybe *ImageBatchTrace = null)->{image: Image, placement: Swag.ComputePlacement} fail
+                  trace: maybe *ImageBatchTrace = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
         where ends trace
     {
@@ -142,7 +142,7 @@ public impl ImageBatch
     // branches together; on a GPU failure it can restart both on the CPU from the original source.
     mtd const runPair(source: *const Image, other: *const ImageBatch, placement = Swag.ComputePlacement.Auto,
                       device: maybe *Gpu.VulkanDevice = null, profile: maybe *const Swag.ComputeProfile = null,
-                      trace: maybe *ImageBatchTrace = null)->{first: Image, second: Image, placement: Swag.ComputePlacement} fail
+                      trace: maybe *ImageBatchTrace = null)->struct { first: Image, second: Image, placement: Swag.ComputePlacement } fail
         where waits
         where ends trace
     {
@@ -195,7 +195,7 @@ public impl ImageBatch
     // GPU histogram returns an error. A native histogram can return a partial count.
     mtd const runWithHistogram(source: *const Image, options: ImageHistogramOptions = {}, placement = Swag.ComputePlacement.Auto,
                                device: maybe *Gpu.VulkanDevice = null, profile: maybe *const Swag.ComputeProfile = null,
-                               trace: maybe *ImageBatchTrace = null)->{image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
+                               trace: maybe *ImageBatchTrace = null)->struct { image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement } fail
         where waits
         where ends trace
     {
@@ -207,7 +207,7 @@ impl ImageBatch
 {
     private mtd const evaluate(source: *const Image, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice,
                                options: maybe *const ImageHistogramOptions, profile: maybe *const Swag.ComputeProfile,
-                               trace: maybe *ImageBatchTrace)->{image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
+                               trace: maybe *ImageBatchTrace)->struct { image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement } fail
         where waits
     {
         if placement == .Gpu
@@ -276,7 +276,7 @@ impl ImageBatch
 
     private mtd const evaluatePairHardware(source: *const Image, other: *const ImageBatch, device: maybe *Gpu.VulkanDevice,
                                            requested: Swag.ComputePlacement, decision: Swag.ComputeDecision,
-                                           trace: maybe *ImageBatchTrace)->{first: Image, second: Image, placement: Swag.ComputePlacement} fail
+                                           trace: maybe *ImageBatchTrace)->struct { first: Image, second: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         let first  = try .preflight(source, true, false)
@@ -297,7 +297,7 @@ impl ImageBatch
 
     internal mtd const evaluatePairOnComputeDevice(source: *const Image, other: *const ImageBatch, device: Gpu.IDevice,
                                                     trace: maybe *ImageBatchTrace = null)
-        ->{first: Image, second: Image, placement: Swag.ComputePlacement} fail
+        ->struct { first: Image, second: Image, placement: Swag.ComputePlacement } fail
         where ends trace
     {
         let first  = try .preflight(source, true, false)
@@ -307,7 +307,7 @@ impl ImageBatch
 
     private mtd const evaluateHardware(source: *const Image, device: maybe *Gpu.VulkanDevice,
                                        options: maybe *const ImageHistogramOptions, requested: Swag.ComputePlacement,
-                                       decision: Swag.ComputeDecision, trace: maybe *ImageBatchTrace)->{image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
+                                       decision: Swag.ComputeDecision, trace: maybe *ImageBatchTrace)->struct { image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement } fail
         where waits
     {
         let plan = try .preflight(source, true, options != null)
@@ -327,7 +327,7 @@ impl ImageBatch
 
     internal mtd const evaluateOnComputeDevice(source: *const Image, device: Gpu.IDevice,
                                                options: maybe *const ImageHistogramOptions = null,
-                                               trace: maybe *ImageBatchTrace = null)->{image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
+                                               trace: maybe *ImageBatchTrace = null)->struct { image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement } fail
         where ends trace
     {
         let plan = try .preflight(source, true, options != null)
@@ -611,7 +611,7 @@ private func batchColorTable(step: ImageBatchStep)->[256] u8
 private func executeImageBatchPlan(plan: *const ImageBatchPlan, source: *const Image, device: Gpu.IDevice,
                                    options: maybe *const ImageHistogramOptions, requested = Swag.ComputePlacement.Gpu,
                                    decision = Swag.ComputeDecision{.Gpu, .RequestedGpu},
-                                   trace: maybe *ImageBatchTrace = null)->{image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
+                                   trace: maybe *ImageBatchTrace = null)->struct { image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement } fail
 {
     var result = try source.executeImagePassesGpu(plan.passes.toSlice(), device, options, trace != null)
     if let report = trace
@@ -656,7 +656,7 @@ private func executeImageBatchPairPlans(first, second: *const ImageBatchPlan, so
                                         requested = Swag.ComputePlacement.Gpu,
                                         decision = Swag.ComputeDecision{.Gpu, .RequestedGpu},
                                         trace: maybe *ImageBatchTrace = null)
-    ->{first: Image, second: Image, placement: Swag.ComputePlacement} fail
+    ->struct { first: Image, second: Image, placement: Swag.ComputePlacement } fail
 {
     var result = try source.executeImagePassPairGpu(first.passes.toSlice(), second.passes.toSlice(), device, trace != null)
     if let report = trace

@@ -65,7 +65,7 @@ private func skipString(source: *ByteSource) fail
 private func readCustomThreads(header: [..] const u8, version: string, colors: [..] u32)->u32 fail
 {
     var source = ByteSource.openMemory(header)
-    var offsets: {afterMetadata: u64, afterImage: u64, hasHoop: bool}
+    var offsets: struct {afterMetadata: u64, afterImage: u64, hasHoop: bool}
     switch version
     {
     case "0050", "0055", "0056": offsets = {24, 24, false}
@@ -248,7 +248,7 @@ impl StitchReader
     }
 
     #[Swag.Inline]
-    mtd read()->{dx: s32, dy: s32, kind: Command} fail
+    mtd read()->struct {dx: s32, dy: s32, kind: Command} fail
     {
         let first = try .readByte()
         if first == 0xFF

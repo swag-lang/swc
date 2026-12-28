@@ -1043,20 +1043,17 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.019 — Preserve cutout coverage in cooked mask mips
 
 - Tags: #bug #rendering #image #3d #streaming
-- Evidence: `TextureCook` averages alpha without knowing the mask
-  cutoff. At a cutoff of 0.5, a footprint with one opaque and three
-  transparent texels becomes alpha 0.25 and loses all covered area.
-  Texture usage metadata groups masked and blended base color under
-  the same alpha flag.
-- Next: measure surviving coverage across mips of a foliage card with
-  varying density. Compare coverage-preserving mask mips with plain
-  averaging, including a blended control and a shared image with
-  multiple cutoffs.
+- Evidence: For a fixed, shared cutoff the streamed texture cook selects the nearest coverage
+  attainable by rescaling filtered alpha at each level. It checks BC7 against that cutoff and
+  uses RGBA8 when compression changes which texels pass. The cooked recipe carries the cutoff
+  separately from ordinary opacity, including for two images of the same source.
+  Eagerly uploaded decoded images use the same coverage adjustment when on-demand texture
+  cooking is enabled. Supplied block-compressed chains retain their authored mip levels.
 - Next: Sweep cutoffs 0.25, 0.5 and 0.75 on leaves, fences and hair cards. Track visible area
-  over a large repeating chart, shadow maps and ray hits through animated mip transitions.
-  Compare per-level coverage correction and temporally stable stochastic testing. Target under
-  two percentage points of mean coverage drift where representable. Check atlas padding for
-  transparent edge color bleed.
+  over a repeating chart, shadow maps and ray hits through animated mip transitions. Compare
+  temporally stable stochastic testing where ties between equal alpha texels limit coverage.
+  Include mixed cutoffs, animated opacity and atlas padding. Target under two
+  percentage points of mean drift where the alpha distribution can represent the coverage.
 - Done when: masked silhouettes retain representative coverage as
   mips change and blended materials preserve their intended opacity.
 - Related: std.prism.streaming.001, std.prism.materials.003
@@ -2273,8 +2270,20 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   upload from 52.90 ms to 13.74 ms and its p95 from 149.36 ms to 103.20 ms. The GPU scans
   the current slots while the hierarchy rebuilds, then uses the new tree 2–4 frames after
   retirement. Peak sampled device bytes in use rose from 58.7 to 85.6 MiB, with 193 MiB reserved.
-- Next: bring the final publication tail within 18 ms. Measure culling during the fallback,
-  GPU handoff and residency on a camera teleport on a physical GPU.
+- Evidence: growing the Vulkan draw buffers now copies their unchanged prefix on the GPU.
+  The paired arrival p95 fell from 102.48 ms to 42.57 ms. The median time to write draw
+  records on growth frames fell from 25.62 ms to 0.20 ms.
+- Evidence: retaining the change log through growth and preallocating the CPU mirrors reduced
+  the paired arrival p95 from 74.82 ms to 20.50 ms. The median arrival with log growth fell
+  from 50.99 ms to 2.29 ms.
+- Evidence: waiting for a quiet update before taking the hierarchy snapshot and parallelizing
+  draw record preparation brought the paired arrival p95 from 40.90 ms to 20.55 ms.
+  The median first arrival fell from 16.70 to 3.58 ms.
+- Evidence: across 120 Release arrivals with the updated code, the table upload measured
+  3.79 ms at p50, 15.14 ms at p95 and 23.80 ms at p99. Five arrivals exceeded 18 ms.
+  A separate diagnostic found CPU mirror and upload work in the remaining outliers.
+- Next: reduce the remaining publication outliers. Measure fallback culling, GPU handoff
+  and residency on a camera teleport on a physical GPU.
 - Done when: a burst, reversal, cancellation and teleport respect the configured preparation
   budget per frame, never expose a partial cell or a hole, and release all abandoned handles.
   Report activation p95/p99, time to visibility and peak overlapping bytes before and after.
@@ -2286,15 +2295,15 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Next: exercise catalogue slot reuse on a native GPU with material changes and delayed
   proxy publication. Measure reserved and retiring geometry, images and traced proxies
   independently.
-  Extend the replacement control from 32 to 128 and 1,000 regions over three
-  laps with a fixed live window. Compare append-only and reused slots, tracking
-  catalogue, mapping, retained file and decode ownership after each lap. Hold a
-  reader past replacement and check the old generation cannot publish into the new one.
 - Evidence: 32 contiguous 512 m regions with 1 m sampling retained at least 10.36 MiB of
   CPU catalogue records after `clear`. Interleaving mounts in pairs added 43,648 B for mesh
   mappings. Both routes drew one root at 105,792 geometry bytes and revisited the start.
   A sealed catalogue reuses two inactive slot ranges across two laps of the same
   route. It retains 682 primitive and stream rows while the active cut draws one root.
+  Three laps over 128 and 1,000 smaller regions retain two sealed slots, ten file
+  descriptors and 10,520 counted bytes. The append-only control reaches 5,260,000 bytes
+  at 1,000 regions. Each lap ends with zero outstanding decode owners. The old file
+  stays readable while the slot publishes the new material and vertex data.
   [Catalogue measurements](../bench/render-benchmark/reports/cooking.md#mounted-terrain-catalogues)
 - Done when: report permanent bytes per region and enforce a declared working-set bound.
   If growth exceeds it, retire distant catalogues after the last reader and remount on

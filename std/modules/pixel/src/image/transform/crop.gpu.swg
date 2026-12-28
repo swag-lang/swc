@@ -40,7 +40,7 @@ impl Image
     //
     // Clamping, placement and device borrowing follow the fallible [[Pixel.Image.crop]] overload.
     // The copy retains the source image's metadata. The source remains unchanged.
-    public mtd const cropped(x, y, w, h: s32, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+    public mtd const cropped(x, y, w, h: s32, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         if placement != .Gpu
@@ -54,7 +54,7 @@ impl Image
     }
 
     // Returns a copy cropped to a top-left pixel rectangle and the compute placement used.
-    public mtd const cropped(rectangle: Math.Rectangle, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+    public mtd const cropped(rectangle: Math.Rectangle, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
     {
         return try .cropped(cast(s32, rectangle.x), cast(s32, rectangle.y), cast(s32, rectangle.width), cast(s32, rectangle.height), placement, device)

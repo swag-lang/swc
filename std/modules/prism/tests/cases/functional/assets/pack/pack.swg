@@ -67,7 +67,7 @@ func testPack()->TestPack
 }
 
 // Reads `size` bytes of `resource` from `offset` through a manual loader.
-func loadRange(source: *Streaming.Pack.Source, resource: string, offset, size: u64)->{ok: bool, bytes: Array!{u8}}
+func loadRange(source: *Streaming.Pack.Source, resource: string, offset, size: u64)->struct {ok: bool, bytes: Array!{u8}}
 {
     var loader  = Streaming.Loader.create({manual: true})
     let request = loader.request({source: source, resource: resource, offset: offset, size: size})
@@ -244,7 +244,7 @@ func parses(bytes: [..] const u8)->bool
     source.open(index, "pack", ref memory)
     let chunk = cast(u64, Streaming.Pack.ChunkSize)
     let base  = index.part(texture, 4).offset
-    let cases: [6] {offset: u64, size: u64} = [
+    let cases: [6] struct {offset: u64, size: u64} = [
         {0,                1},
         {base - 10,        20},
         {base + chunk - 1, 2},

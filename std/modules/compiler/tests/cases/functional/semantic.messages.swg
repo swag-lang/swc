@@ -2598,7 +2598,7 @@
         """
             struct H { n: u64 }
             impl H { mtd opDrop() { Swag.print(.n) } }
-            func make(l: [..] const u8)->{levels: [..] const u8, parts: H, count: u64}
+            func make(l: [..] const u8)->struct {levels: [..] const u8, parts: H, count: u64}
             {
                 var result: #returntype
                 result.levels = l

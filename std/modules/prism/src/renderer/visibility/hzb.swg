@@ -34,7 +34,7 @@ impl HzbLayout
     }
 
     // Returns the texels of level `level`, at least one along each axis.
-    mtd const levelSize(level: u32)->{width: u32, height: u32} => {Math.max(.width >> level, 1), Math.max(.height >> level, 1)}
+    mtd const levelSize(level: u32)->struct {width: u32, height: u32} => {Math.max(.width >> level, 1), Math.max(.height >> level, 1)}
 
     // Returns the image texels one texel of level `level` spans along each axis.
     func span(level: u32)->u32 => 2_u32 << level

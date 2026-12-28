@@ -6148,7 +6148,7 @@ impl ExplorerGrid
         return result
     }
 
-    mtd visibleRange()->{first: u64, end: u64}
+    mtd visibleRange()->struct {first: u64, end: u64}
     {
         if .board == .Album
         {

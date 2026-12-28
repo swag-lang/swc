@@ -28,7 +28,7 @@ func texelDirection(texel: U32x2, texels: u32)->F32x3 => probeDecode((cast(F32x2
 // Returns the texels of the border of a map `size` across that repeat a texel of its edge, counted from its first interior texel: an edge folds
 // onto itself, mirrored, a corner onto the opposite corner. Bilinear filtering across the edges of a map then reads the texels the sphere
 // puts there.
-func borderTexels(texel: S32x2, size: s32)->{side, end, corner: S32x2}
+func borderTexels(texel: S32x2, size: s32)->struct {side, end, corner: S32x2}
 {
     let mirrored = size - 1 - texel.yx
     let isFirst  = texel == 0

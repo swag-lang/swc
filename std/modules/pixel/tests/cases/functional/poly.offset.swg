@@ -92,7 +92,7 @@ func regularPolygon(sides: u32, radius: f64)->ClipperPath
 }
 
 // Runs one offset over one contour and returns the area its solution covers.
-func offsetArea(contour: ClipperPath, delta: f64, joinType: JoinType)->{area: f64, contours: u64}
+func offsetArea(contour: ClipperPath, delta: f64, joinType: JoinType)->struct {area: f64, contours: u64}
 {
     var result: #returntype
 

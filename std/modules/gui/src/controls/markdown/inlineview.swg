@@ -1024,7 +1024,7 @@ impl InlineView
     // of a line is what would otherwise absorb the whole stretch and leave the last word short of
     // the edge. The bound is the one Pixel's own justified text uses, so a line the two engines
     // both refuse to stretch is refused for the same reason.
-    private mtd measureJustification(first, last: u64, right, line: f32, wrapped: bool)->{ step: f32, firstInk: u64, lastInk: u64 }
+    private mtd measureJustification(first, last: u64, right, line: f32, wrapped: bool)->struct { step: f32, firstInk: u64, lastInk: u64 }
     {
         var result: #returntype
         result.firstInk = Swag.U64.Max
@@ -1616,7 +1616,7 @@ impl InlineView
     // `distance` is zero when the point landed inside a rendered atom. A point beside a line
     // answers with that line's nearest atom, so a drag leaving the text keeps selecting the line
     // it travels along rather than jumping to another block.
-    mtd textPositionAt(point: Math.Point)->{ offset: u64, distance: f32 }
+    mtd textPositionAt(point: Math.Point)->struct { offset: u64, distance: f32 }
     {
         var result: #returntype
         result.distance = Swag.F32.Max
@@ -1671,7 +1671,7 @@ impl InlineView
     }
 
     // Returns the run of the view's text one word around `offset` covers.
-    mtd wordRangeAt(offset: u64)->{ start: u64, end: u64 }
+    mtd wordRangeAt(offset: u64)->struct { start: u64, end: u64 }
     {
         var result: #returntype
         let source = .text()

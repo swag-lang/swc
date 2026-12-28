@@ -163,7 +163,7 @@ impl Capture
     }
 
     // The coordinate of `candidates` nearest to `value`, and how far it is.
-    func nearestSnap(value: f32, candidates: [..] const s32)->{distance: f32, coord: f32}
+    func nearestSnap(value: f32, candidates: [..] const s32)->struct {distance: f32, coord: f32}
     {
         var result: #returntype
         result.distance = Swag.F32.Max

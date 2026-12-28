@@ -430,7 +430,7 @@ private impl RayScene
     primitive.indices.add([0, 1, 2])
 
     // The coordinate that the panel reads, and whether each wrapping gives white there.
-    let cases: [4] {u: f32, white: [3] bool} = [
+    let cases: [4] struct {u: f32, white: [3] bool} = [
         {2.1,  [false, true, false]},
         {-0.1, [true, false, false]},
         {1.1,  [false, true, true]},

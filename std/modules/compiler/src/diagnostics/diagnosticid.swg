@@ -47,6 +47,7 @@ enum DiagnosticId: u16
     ParserErrExpectedClosing
     ParserErrExpectedClosingBefore
     ParserErrInvalidType
+    ParserErrAnonymousStructNeedsKeyword
     ParserErrExpectedArrayDim
     ParserErrExpectedSepStmt
     ParserErrEmptyLiteralSuffix
@@ -90,6 +91,8 @@ enum DiagnosticId: u16
     ParserErrVarStruct
     ParserErrInterfaceMethodMustUseMtd
     ParserErrMeAlreadyDeclared
+    ParserErrExplicitReceiver
+    ParserErrStackedAttributes
     ParserErrFwdParamOnly
     ParserErrFwdOutside
     ParserErrMtdMissingCapture
@@ -260,7 +263,6 @@ enum DiagnosticId: u16
     SemaErrIndexOutOfRange
     SemaErrRangeInvalidBounds
     SemaErrMethodOutsideImpl
-    SemaErrTokOutsideImpl
     SemaErrControlFlowLeavesDefer
     SemaErrBreakLeavesParallelFor
     SemaErrReturnLeavesParallelFor
@@ -707,6 +709,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrExpectedClosingBefore,              "parser_err_expected_closing_before",                .Error,   "expected closing '{expect-tok}' before {tok-fam} '{tok}'; [help] insert '{expect-tok}' to close the current construct"},
     {.ParserErrInvalidType,                        "parser_err_invalid_type",                           .Error,   "expected a type {because}; found {tok-fam} '{tok}'; [help] types can start with a builtin type, identifier or qualified name, pointer, array, 'func', 'mtd', 'struct', or 'union'"},
     {.ParserErrInvalidType,                        "parser_err_invalid_type",                           .Error,   "expected a type here; found {tok-fam} '{tok}'; [help] types can start with a builtin type, identifier or qualified name, pointer, array, 'func', 'mtd', 'struct', or 'union'"},
+    {.ParserErrAnonymousStructNeedsKeyword,       "parser_err_anonymous_struct_needs_keyword",       .Error,   "an anonymous struct type starts with 'struct'; [help] write 'struct { ... }' for the type"},
     {.ParserErrExpectedArrayDim,                   "parser_err_expected_array_dim",                     .Error,   "expected an array dimension or array specifier inside '[]'"},
     {.ParserErrExpectedSepStmt,                    "parser_err_expected_sep_stmt",                      .Error,   "a statement needs a line break before the next statement"},
     {.ParserErrEmptyLiteralSuffix,                 "parser_err_empty_literal_suffix",                   .Error,   "empty literal suffix after '_'; [help] remove the '_', or add a suffix such as 's32', 'u64', 'f64', 'bool', or 'rune'"},
@@ -733,7 +736,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrCaseBrace,                          "parser_err_case_brace",                               .Error,   "a switch label needs ':' before its body; [help] write ': scope { ... }' to keep the block"},
     {.ParserErrMultipleInitializers,               "parser_err_multiple_initializers",                    .Error,   "a declaration with grouped names needs one initializer; [help] declare the variables separately, or write 'var (a, b) = (first, second)'"},
     {.ParserErrElifSpelling,                       "parser_err_elif_spelling",                            .Error,   "'elif' does not continue an 'if' statement; [help] write 'else if'"},
-    {.ParserErrConstParameter,                     "parser_err_const_parameter",                          .Error,   "'const' can only precede the 'me' receiver in a parameter list; [help] write 'name: Type', or 'name: const Type' to qualify the type"},
+    {.ParserErrConstParameter,                     "parser_err_const_parameter",                          .Error,   "'const' cannot precede a parameter name; [help] write 'name: Type' and qualify the type where needed"},
     {.ParserErrRangeSpelling,                      "parser_err_range_spelling",                          .Error,   "a range needs 'to' or 'until' between its bounds; [help] write 'to' to include the last value, or 'until' to exclude it"},
     {.ParserErrReturnTypeNeedsArrow,                "parser_err_return_type_needs_arrow",                .Error,   "a return type needs '->' after the parameter list; [help] write '->' before the return type"},
     {.ParserErrSpacedPostfix,                       "parser_err_spaced_postfix",                         .Error,   "postfix '{tok}' needs to touch its target; [help] attach '{tok}' to the preceding expression"},
@@ -752,6 +755,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrVarStruct,                          "parser_err_var_struct",                             .Error,   "field declarations in structs and unions do not use 'var'; [help] remove 'var' and keep the field name and type"},
     {.ParserErrInterfaceMethodMustUseMtd,          "parser_err_interface_method_must_use_mtd",          .Error,   "interface methods use 'mtd', not 'func'; [help] replace 'func' with 'mtd'"},
     {.ParserErrMeAlreadyDeclared,                  "parser_err_me_already_declared",                    .Error,   "'mtd' already declares 'me'; [help] remove the parameter, and write 'mtd const' for a read-only receiver"},
+    {.ParserErrStackedAttributes,                  "parser_err_stacked_attributes",                    .Error,   "a declaration takes one attribute list; [help] put the attributes inside the same '#[...]' and separate them with commas"},
+    {.ParserErrExplicitReceiver,                   "parser_err_explicit_receiver",                     .Error,   "the receiver is implicit in a method declaration; [help] write '{value}' and remove the receiver parameter"},
     {.ParserErrFwdParamOnly,                       "parser_err_fwd_param_only",                         .Error,   "'#fwd' is only allowed on a function parameter type; [help] declare the parameter type as '#fwd <type>' in a function declaration"},
     {.ParserErrFwdOutside,                         "parser_err_fwd_outside",                            .Error,   "'#fwd' can only be used inside a function that declares a '#fwd' parameter; [help] declare a parameter with '#fwd', or use '#move'"},
     {.ParserErrMtdMissingCapture,                  "parser_err_mtd_missing_capture",                    .Error,   "expected a capture list after 'mtd'; [help] write 'mtd||(...)' for no captures, or 'mtd|a, b|(...)' to capture values"},
@@ -978,7 +983,6 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrIndexOutOfRange,                      "sema_err_index_out_of_range",                       .Error,   "index {value} is out of range for a sequence of size {count}"},
     {.SemaErrRangeInvalidBounds,                   "sema_err_range_invalid_bounds",                     .Error,   "range lower bound {left} is greater than upper bound {right}; [help] swap or adjust the bounds"},
     {.SemaErrMethodOutsideImpl,                    "sema_err_method_outside_impl",                      .Error,   "method declaration is outside an implementation block; [help] declare it inside an 'impl <Type> { ... }' block"},
-    {.SemaErrTokOutsideImpl,                       "sema_err_tok_outside_impl",                         .Error,   "'{tok}' can only be used inside an implementation block; [help] move it into an 'impl <Type> { ... }' block"},
     {.SemaErrControlFlowLeavesDefer,               "sema_err_control_flow_leaves_defer",                .Error,   "'{tok}' cannot leave a 'defer' body, which runs while its scope is already being left; [help] keep the deferred statement free of '{tok}', or move the decision before the 'defer'"},
     {.SemaErrBreakLeavesParallelFor,               "sema_err_break_leaves_parallel_for",                .Error,   "'break' cannot leave a 'parallel for' body; [help] a partition that stops early skips indices the loop runs exactly once, so record each partition's result separately or synchronize shared writes, then select the result after the loop"},
     {.SemaErrReturnLeavesParallelFor,              "sema_err_return_leaves_parallel_for",               .Error,   "'return' cannot leave a 'parallel for' body; [help] a 'return' here would end one partition and leave the others running, so collect per-index results or synchronize shared writes, then return after the loop"},

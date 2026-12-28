@@ -226,7 +226,7 @@ public impl Image
     // compute device. The optional trace describes the histogram or blur dispatch.
     mtd const smartCropRect(aspect: f32, mode: SmartCropMode, placement: Swag.ComputePlacement,
                             device: maybe *Gpu.VulkanDevice = null, trace: maybe *Gpu.ComputeDispatchTrace = null)
-        ->{rect: Math.Rectangle, placement: Swag.ComputePlacement} fail
+        ->struct { rect: Math.Rectangle, placement: Swag.ComputePlacement } fail
         where waits
         where ends trace
     {

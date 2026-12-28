@@ -195,7 +195,7 @@ struct StorageBag
 impl StorageBag
 {
     #[Swag.Macro]
-    func opVisit!{ptr: bool}(me, stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         #static if ptr
         {

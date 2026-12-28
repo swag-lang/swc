@@ -850,7 +850,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 {
     const Text =
         """
-            % #[Swag.Shader.Compute]
+            #[%Swag.Shader.Compute]
             func gather(push: Push)
             {
                 let i      = Shader.globalInvocationId().x
@@ -865,7 +865,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     let free = shaders(Format.toString(Text, "").toString())
     Swag.require(free.count(.ExtInst) == 1 and free.count(.FAdd) == 0 and free.count(.FSub) == 3)
 
-    let strict = shaders(Format.toString(Text, "#[Swag.StrictFloat]").toString())
+    let strict = shaders(Format.toString(Text, "Swag.StrictFloat, ").toString())
     Swag.require(strict.count(.ExtInst) == 0 and strict.count(.FAdd) == 2 and strict.count(.FSub) == 2)
 }
 

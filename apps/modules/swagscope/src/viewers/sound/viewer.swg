@@ -1269,7 +1269,7 @@ impl Panel
     //
     // The wave keeps to the foot of the page and the name never runs into it: a short window
     // gives up the air above the cover first.
-    mtd pageLayout()->{cover: Math.Rectangle, titleTop: f32, titleSize: u32, showCredits: bool, wave: Math.Rectangle}
+    mtd pageLayout()->struct {cover: Math.Rectangle, titleTop: f32, titleSize: u32, showCredits: bool, wave: Math.Rectangle}
         where ends any FontCache.fonts
         where ends any FontCache.glyphCaches
     {
@@ -2078,7 +2078,7 @@ impl Panel
 
     // Edits the viewport independently of the transport, keeping the opening playhead as the
     // origin of any relative address entered while the recording is playing.
-    mtd createWaveformRangeDialog()->{dialog: *FormDlg, start: *EditBox, end: *EditBox}
+    mtd createWaveformRangeDialog()->struct {dialog: *FormDlg, start: *EditBox, end: *EditBox}
     {
         let strings = texts()
         let origin  = .playbackPosition()

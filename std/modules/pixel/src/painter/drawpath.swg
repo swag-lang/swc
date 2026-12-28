@@ -2381,7 +2381,7 @@ public impl Painter
     // These are the two axes of the line, not of the drawing. A layer or a cell reserving room
     // around a cap wants [[Pixel.Painter.capStyleRadius]] instead, unless it knows which way the
     // line runs.
-    func capStyleExtent(capStyle: LineCapStyle, lineSize, capScaleX: f32, capScaleY: f32 = 2)->{ w: f32, l: f32 }
+    func capStyleExtent(capStyle: LineCapStyle, lineSize, capScaleX: f32, capScaleY: f32 = 2)->struct { w: f32, l: f32 }
     {
         let half = lineSize * 0.5
         switch #complete capStyle

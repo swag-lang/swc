@@ -171,7 +171,7 @@ impl BeamTessellator
 
     // Returns a tessellator for `beams` and `balls` spheres, and the size of their surface. A larger
     // lattice gets fewer sides.
-    func fit(beams: [..] const BeamShape, balls: u64)->{tessellator: BeamTessellator, size: SurfaceSize}
+    func fit(beams: [..] const BeamShape, balls: u64)->struct {tessellator: BeamTessellator, size: SurfaceSize}
     {
         var result: #returntype
         for sides in [16_u32, 12, 8, 6]

@@ -166,7 +166,7 @@ public impl Image
     // Returns a convolved copy and the compute placement used. The copy preserves image metadata.
     // See the fallible [[Pixel.Image.applyKernel]] overload for the precision and device contract.
     mtd withKernelApplied(kernel: Kernel, placement: Swag.ComputePlacement,
-                          device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+                          device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where lends me
         where waits
     {

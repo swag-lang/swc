@@ -146,7 +146,7 @@ impl PageGallery
         .invalidate()
     }
 
-    mtd visibleRange()->{first: u64, end: u64}
+    mtd visibleRange()->struct {first: u64, end: u64}
     {
         let count = .panel.pageCount
         let first = cast(u64, Math.max(0.0, .scrollPos.y) / .cell.y) * .columns

@@ -73,7 +73,7 @@ func requireSymbols(source: string, language: SourceLanguage, expected: string, 
         private impl IReader for Panel
         {
          mtd impl open(name: string)->bool => name == "{"
-         mtd const size()->{w: f32, h: f32}
+         mtd const size()->struct {w: f32, h: f32}
          {
              let nested = func|name|(value: u64) { discard value }
              func helper(a: u32)->u32 => a

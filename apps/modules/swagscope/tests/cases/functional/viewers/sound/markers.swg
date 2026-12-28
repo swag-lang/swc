@@ -104,7 +104,7 @@ func quietWav()->Array!{u8}
     return pcm16Wav(samples.toSlice())
 }
 
-func openMarkedWindow(host: *Testing.HeadlessHost, fileName: string)->{ window: *ViewerWindow, sound: *Sound.Panel }
+func openMarkedWindow(host: *Testing.HeadlessHost, fileName: string)->struct { window: *ViewerWindow, sound: *Sound.Panel }
 {
     let window = framedViewerWindow(host, fileName, false)
     let sound  = expect cast(*Sound.Panel, window.currentView)

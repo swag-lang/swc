@@ -26,7 +26,7 @@
         union U(Kind)
         {
             case .A: a: s32
-            case .B, .C: b: {w, h: f32}
+            case .B, .C: b: struct {w, h: f32}
         }
 
         """
@@ -414,7 +414,7 @@
         struct MultiNameStruct { const Before = 1
             x, y: s32,
             z: s32 }
-        var inlineTuple: { x: s32, y: s32 }
+        var inlineTuple: struct { x: s32, y: s32 }
         func inline() { first() }
         func block()
         { first() }
@@ -440,7 +440,7 @@
             x, y: s32,
             z: s32
         }
-        var inlineTuple: { x: s32, y: s32 }
+        var inlineTuple: struct { x: s32, y: s32 }
         func inline() { first() }
         func block()
         {
@@ -1010,12 +1010,12 @@
 #test
 {
     const Source = """
-        func foo()->{ x: f32, y: f32 }
+        func foo()->struct { x: f32, y: f32 }
         {
             var result: #returntype
             return result
         }
-        var g: { a: s32, b: s32 }
+        var g: struct { a: s32, b: s32 }
 
         """
 
@@ -1330,13 +1330,13 @@
 #test
 {
     const Source = """
-        var id: HashTable!{string, Array!{{ count: u32,
+        var id: HashTable!{string, Array!{struct { count: u32,
         name: string }}}
 
         """
 
     const Expected = """
-        var id: HashTable!{string, Array!{{ count: u32,
+        var id: HashTable!{string, Array!{struct { count: u32,
             name: string }}}
 
         """
@@ -1377,4 +1377,20 @@
         """
 
     requireFormat(Source, Expected, "break-before-where = true")
+}
+
+// Methods declare their receiver in the keyword, including when another parameter follows.
+#test
+{
+    const Source = "impl Item {\n    func read!{N: u32}(const me, bias: u32) => N + bias\n    func reset(me) {}\n}\n"
+    const Expected = "impl Item {\n    mtd const read!{N: u32}(bias: u32) => N + bias\n    mtd reset() {}\n}\n"
+    requireFormat(Source, Expected, "")
+}
+
+// An anonymous type has a struct keyword. Its brace initializer is already valid.
+#test
+{
+    const Source = "var size: {w, h: f32} = {1, 2}\n"
+    const Expected = "var size: struct {w, h: f32} = {1, 2}\n"
+    requireFormat(Source, Expected, "")
 }

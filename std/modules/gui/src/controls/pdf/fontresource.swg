@@ -192,7 +192,7 @@ impl FontResource
     }
 
     // Returns the embedded TrueType glyph index for a PDF character code.
-    mtd const glyphIndex(code: u32)->{index: u32, found: bool}
+    mtd const glyphIndex(code: u32)->struct {index: u32, found: bool}
     {
         if .identityGlyphs
         {
@@ -214,7 +214,7 @@ impl FontResource
     // simple font by the glyph name its encoding gives the code. Only when neither answers
     // is the code resolved through a character map, which is how a symbolic TrueType subset
     // with no usable names is reached.
-    mtd const glyphFor(font: *Font, code: u32)->{index: u32, found: bool}
+    mtd const glyphFor(font: *Font, code: u32)->struct {index: u32, found: bool}
         where ends any TrueType.Face
     {
         if .codeBytes > 1

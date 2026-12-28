@@ -295,6 +295,8 @@ internal struct StreamedMesh
     primitive:        u32                         // Index in `Renderer.primitives`.
     file:             maybe *PrimitiveFile        // Stable storage borrowed by loader workers.
     terrainFile:      Shared!{PrimitiveFile}     // Holds a terrain descriptor also owned by in-flight loads.
+    scatterAnchorQuads:   u32                       // Terrain lattice width when coarse scatter needs samples.
+    scatterAnchorHeights: Array!{f32}               // Heights of the resident base lattice.
     eager:            maybe *EagerMeshCook        // Admitted input, transferred to the cold cook request.
     eagerIndices:     u32                         // Original index count for an already uploaded primitive.
     eagerBytes:       u64                         // Conventional buffers held until a streamed level can replace them.
@@ -2043,7 +2045,7 @@ internal func decodeGeometry(context: *Streaming.DecodeContext, file: *const Pri
 }
 
 // Returns the streams the decode of a streamed primitive delivered in `data`, and their head.
-internal func geometryOf(data: [..] const u8)->{head: StreamedGeometry, view: GeometryView} fail
+internal func geometryOf(data: [..] const u8)->struct {head: StreamedGeometry, view: GeometryView} fail
 {
     var result: #returntype
     if data.count < #sizeof(StreamedGeometry)
@@ -2220,6 +2222,7 @@ impl Renderer
                 streaming.wholeBytes -= streamed.wholeBytes
                 streamed.wholeBytes  = 0
                 streamed.whole       = false
+                streamed.scatterAnchorHeights.free()
                 streamed.resident    = cast(u32, streamed.levels.count)
                 streamed.target      = Math.min(streamed.proxy, streamed.resident)
                 streamed.reopen      = false
@@ -2514,7 +2517,7 @@ internal impl Renderer
     // local unit covers at the nearest point of its box and the share of the screen its box
     // covers, for a view where a unit at a distance of one covers `pixels`; not seen when it has
     // no box.
-    mtd const screenMeasure(world: *const RenderWorld, instance, primitive: u32, eye: Vector3, depth: Vector4, pixels, screenArea: f32)->{scale: f32, coverage: f32, seen: bool}
+    mtd const screenMeasure(world: *const RenderWorld, instance, primitive: u32, eye: Vector3, depth: Vector4, pixels, screenArea: f32)->struct {scale: f32, coverage: f32, seen: bool}
     {
         var result: #returntype
         let transform = world.transforms[instance]
@@ -2589,7 +2592,7 @@ internal impl Renderer
     // away from the light: its level is chosen from the size of the view's texels at the caster,
     // with the rule of the camera and the error of [[Prism.Renderer.setMeshShadowLevelError]], and
     // switched rather than faded; the caster moves by the error of that level, in world units.
-    mtd shadowLevel(world: *const RenderWorld, view: *const ShadowView, instance, primitive: u32)->{level: u32, offset: f32}
+    mtd shadowLevel(world: *const RenderWorld, view: *const ShadowView, instance, primitive: u32)->struct {level: u32, offset: f32}
     {
         var result: #returntype
         result.level = NoLevel
@@ -2628,7 +2631,7 @@ internal impl Renderer
     // scale of the instance's transform. The size of a texel depends on the light and the caster,
     // and on the camera only through how near it comes to the view's receivers
     // ([[ShadowView.texelLimit]]), so the level a caster draws does not change as the camera turns.
-    mtd const shadowMeasure(world: *const RenderWorld, view: *const ShadowView, instance, primitive: u32)->{texels: f32, worldScale: f32}
+    mtd const shadowMeasure(world: *const RenderWorld, view: *const ShadowView, instance, primitive: u32)->struct {texels: f32, worldScale: f32}
     {
         var result: #returntype
         let transform = world.transforms[instance]
@@ -2654,7 +2657,7 @@ internal impl Renderer
     // Returns the texels of shadow view `view` a world unit covers where the clip w is one, at most
     // those the screen resolves at its receivers ([[ShadowView.texelLimit]]), and the
     // clip w of a world point `p` as `dot(p, depth.xyz) + depth.w`: one for an orthographic view.
-    func shadowTexels(view: *const ShadowView)->{pixels: f32, depth: Vector4}
+    func shadowTexels(view: *const ShadowView)->struct {pixels: f32, depth: Vector4}
     {
         // With row vectors, clip x, y and w grow along the first, second and fourth columns.
         let m      = view.viewProjection.m
@@ -3050,6 +3053,17 @@ internal impl Renderer
             }
 
             .publishGeometry(streamed.primitive, geometry.view, buffers)
+            if streamed.scatterAnchorQuads
+            {
+                let side = cast(u64, streamed.scatterAnchorQuads) + 1
+                let samples = geometry.view.vertices[until side * side]
+                streamed.scatterAnchorHeights.resize(samples.count)
+                for vertex, index in samples
+                {
+                    streamed.scatterAnchorHeights[index] = vertex.position.y
+                }
+            }
+
             if streamed.proxyBound >= 0 and .rayScene.uploaded
             {
                 .rayScene.stage(streamed.primitive, geometry.view, 0, streamed.proxyBound)

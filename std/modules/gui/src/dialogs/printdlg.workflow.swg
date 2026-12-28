@@ -445,7 +445,7 @@ private func settings(from: *Surface, kind: ContentKind, devices: [..] const Pri
     return dlg.doModal()
 }
 
-internal func parseRange(value: string, pageCount: u64)->{first: u64, end: u64} fail
+internal func parseRange(value: string, pageCount: u64)->struct {first: u64, end: u64} fail
 {
     if not value.count
     {

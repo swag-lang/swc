@@ -3,7 +3,7 @@
 using Swag, Core, Core.Errors
 
 // Lossless sounds, the width of their samples, and the checksum of the Float32 ones that another decoder gives.
-const Lossless: [..] const {name: string, bits: u32, crc: u32} = [
+const Lossless: [..] const struct {name: string, bits: u32, crc: u32} = [
     {name: "flac-mono-4bit-11025.flac",        bits: 4,  crc: 0x058C_0B15},
     {name: "flac-stereo-8bit-12345.flac",      bits: 8,  crc: 0x57EA_8110},
     {name: "flac-3ch-12bit-192000.flac",       bits: 12, crc: 0x29CD_15B9},
@@ -264,7 +264,7 @@ const Voices: [..] const VoiceCase = [
 }
 
 // Elementary streams that the file decoder shares between threads when they are long.
-const Shared: [..] const {name: string, copies: u32} = [
+const Shared: [..] const struct {name: string, copies: u32} = [
     {name: "ac3-phase-48000.ac3",     copies: 60},
     {name: "ac3-5.1-48000.ac3",       copies: 8},
     {name: "mp3-stereo-44100.mp3",    copies: 8},

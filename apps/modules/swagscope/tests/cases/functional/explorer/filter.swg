@@ -223,7 +223,7 @@ func explorerShowsEntry(explorer: *Explorer, name: string)->bool
 // Taking one criterion out of a query leaves the others as they were written.
 #test
 {
-    let cases: [7] {query, removed, rest: string} = [
+    let cases: [7] struct {query, removed, rest: string} = [
         {"alpha ext:md size:>2KB", "ext:md",    "alpha size:>2KB"},
         {"alpha ext:md size:>2KB", "alpha",     "ext:md size:>2KB"},
         {"ext:md two words",       "two words", "ext:md"},

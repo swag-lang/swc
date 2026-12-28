@@ -207,7 +207,7 @@ impl SceneLights
 
 // Returns where a table of `size` entries holds a view of cosine `nv` and a perceptual roughness: the first of its four nearest texels,
 // and the share of the next one on each axis.
-func cosinePlace(size: S32x2, nv, roughness: f32)->{texel: S32x2, share: F32x2}
+func cosinePlace(size: S32x2, nv, roughness: f32)->struct {texel: S32x2, share: F32x2}
 {
     let last  = cast(F32x2, size - 1)
     let at    = clamp(cast(F32x2, [roughness, Swag.sqrt(Swag.max(1 - nv, 0))]) * last, splat2(0), last)

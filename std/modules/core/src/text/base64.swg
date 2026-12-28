@@ -177,7 +177,7 @@ private func decodeInto(output: [..] u8, text: string, maxOutputBytes: u64)->u64
     }
 
     #[Swag.Inline]
-    func decodeBlock(input: [..] const u8, index: u64)->{ decoded: Simd.U8x16, valid: bool }
+    func decodeBlock(input: [..] const u8, index: u64)->struct { decoded: Simd.U8x16, valid: bool }
     {
         let bytes   = Slice.loadAt!{Simd.U8x16}(input, index)
         let high    = cast #bit(Simd.U8x16, cast #bit(Simd.U16x8, bytes) >> 4) & 15

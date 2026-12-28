@@ -44,7 +44,6 @@ enum AstKind: u8
     GenericParamType          // A type parameter
     GenericParamValue         // A compile-time value parameter
     FunctionParamList         // `(params)`
-    FunctionParamMe           // The `me` parameter
     NamedArgument             // `name: value`
     LambdaParam               // A parameter of a function value or type
     InterfaceDecl             // `interface Name { ... }`
@@ -52,7 +51,7 @@ enum AstKind: u8
     AggregateBody             // The members of a struct or a union
     StructDecl                // `struct Name { ... }`
     UnionDecl                 // `union Name(Tag) { ... }`
-    AnonymousStructDecl       // `struct { ... }` or `{ ... }` as a type
+    AnonymousStructDecl       // `struct { ... }` as a type
     AnonymousUnionDecl        // `union { ... }` as a type
     TaggedUnionCase           // `case .A: member: T` in a union
     EnumDecl                  // `enum Name: T { ... }`
@@ -443,19 +442,19 @@ private const AstLayouts: KindTable!{AstKind, AstLayout, AstKind.count} = #run b
 impl AstKind
 {
     // Returns the slots of the nodes of this kind.
-    func layout(me)->AstLayout => AstLayouts.at(me)
+    mtd layout()->AstLayout => AstLayouts.at(me)
 
     // Returns the number of slots of the nodes of this kind.
-    func slotCount(me)->u32 => AstLayouts.at(me).count
+    mtd slotCount()->u32 => AstLayouts.at(me).count
 
     #[Swag.Inline]
     internal
     {
         // Returns where the slots of the nodes of this kind are described.
-        func layoutPtr(me)->*const AstLayout => ref AstLayouts.values[cast(u64, me)]
+        mtd layoutPtr()->*const AstLayout => ref AstLayouts.values[cast(u64, me)]
 
         // Returns whether the nodes of this kind have more slots than a node holds.
-        func isWide(me)->bool
+        mtd isWide()->bool
             where never writes => AstLayouts.values[cast(u64, me)].count > 2
     }
 }

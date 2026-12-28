@@ -226,7 +226,7 @@ impl RuneClass
 {
     // Returns the class of one POSIX name, without its brackets, or an empty result
     // when the name is not a POSIX class.
-    func posix(name: string)->{ value: RuneClass, known: bool }
+    func posix(name: string)->struct { value: RuneClass, known: bool }
     {
         var result: #returntype
 
@@ -303,7 +303,7 @@ impl RuneClass
 
     // Returns the class of one Unicode property name, or an empty result when the name is
     // not a supported property.
-    func unicodeProperty(name: string)->{ value: RuneClass, known: bool }
+    func unicodeProperty(name: string)->struct { value: RuneClass, known: bool }
     {
         var result: #returntype
 

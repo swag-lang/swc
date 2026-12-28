@@ -41,7 +41,7 @@ func day6A0()
     let lines    = expect File.readAllLines(dataPath)
 
     var freq: [8, 26] u32
-    var best: [8] { val: u8, freq: u32 }
+    var best: [8] struct { val: u8, freq: u32 }
 
     for l in lines
     {

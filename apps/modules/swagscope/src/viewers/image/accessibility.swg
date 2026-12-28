@@ -37,7 +37,7 @@ impl Panel
     mtd describePanActions(entries: *Viewer.LensEntries)
     {
         let local = texts()
-        const directions: [4] {delta: Math.Point, id: WndId, key: Input.Key, icon: ThemeIcons} = [
+        const directions: [4] struct {delta: Math.Point, id: WndId, key: Input.Key, icon: ThemeIcons} = [
             {{-1, 0}, "scope.image.panLeft",  .Left,  .ChevronLeft},
             {{1, 0},  "scope.image.panRight", .Right, .ChevronRight},
             {{0, -1}, "scope.image.panUp",    .Up,    .ChevronUp},

@@ -299,7 +299,7 @@ impl Image
         let pairBudget = (budget - columnBytes) / (cast(u64, .height) * 4)
 
         var columns: Array!{u32}
-        var pairs: Array!{{bottom, top: u32}}
+        var pairs: Array!{struct { bottom, top: u32 }}
         columns.resize(.width)
         let low  = lower.pixels.toSlice()
         let high = upper.pixels.toSlice()

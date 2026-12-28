@@ -41,7 +41,7 @@ func checkWaterBudget(simulation: *const ShallowWater, initial: f64, budget: Sha
         }
 
         var simulation = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.3,
-                                                     level: datum, drag: 0, reconstructWaves: true}, bed)
+                                                     level: datum, drag: 0}, bed, .Reference)
         let start = waterVolume(ref simulation)
         var budget: ShallowWaterBudget
         expect simulation.advanceWithBudget(2.5, ref budget)
@@ -71,7 +71,7 @@ func checkWaterBudget(simulation: *const ShallowWater, initial: f64, budget: Sha
         deref level = -Depth
     }
 
-    for reconstructWaves in [false, true]
+    for quality in [RenderQuality.High, RenderQuality.Reference]
     {
         for direction in [Vector2{1, 0}, Vector2{0, 1}, Vector2{1, 1}]
         {
@@ -79,7 +79,7 @@ func checkWaterBudget(simulation: *const ShallowWater, initial: f64, budget: Sha
             {
                 let near = sign > 0 ? entry : exit
                 let far  = sign > 0 ? exit : entry
-                var desc = ShallowWaterDesc{width: Side, height: Side, cellSize: Cell, drag: 0, reconstructWaves: reconstructWaves}
+                var desc = ShallowWaterDesc{width: Side, height: Side, cellSize: Cell, drag: 0}
                 if direction.x != 0
                 {
                     desc.west = near
@@ -91,7 +91,7 @@ func checkWaterBudget(simulation: *const ShallowWater, initial: f64, budget: Sha
                     desc.south = far
                 }
 
-                var simulation = expect ShallowWater.create(desc, bed)
+                var simulation = expect ShallowWater.create(desc, bed, quality)
                 for ref cell in simulation.cells
                 {
                     cell.y = direction.x * sign * Depth * Speed
@@ -123,11 +123,11 @@ func checkWaterBudget(simulation: *const ShallowWater, initial: f64, budget: Sha
         deref level = -Depth + 0.05 * Math.max(x - 24, 0)
     }
 
-    for reconstructWaves in [false, true]
+    for quality in [RenderQuality.High, RenderQuality.Reference]
     {
         for downstream in [0_f32, 0.08_f32]
         {
-            var simulation = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.16, drag: 0, reconstructWaves: reconstructWaves}, bed)
+            var simulation = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.16, drag: 0}, bed, quality)
             for ref cell, i in simulation.cells where i % Width >= 16
             {
                 cell.x = Math.min(downstream, cell.x)
@@ -156,18 +156,21 @@ func checkWaterBudget(simulation: *const ShallowWater, initial: f64, budget: Sha
         deref level = -Depth
     }
 
-    var simulation = expect ShallowWater.create({width: 4, height: 3, cellSize: Cell}, bed)
-    let initial = waterVolume(ref simulation)
-    var budget: ShallowWaterBudget
-    expect simulation.advanceWithBudget(0.01, ref budget)
-    Swag.require(budget.substeps == 1 and budget.inflow == 0 and budget.outflow == 0)
-    Swag.require(Math.abs(budget.dryLoss - initial) < 1e-12 and waterVolume(ref simulation) == 0)
-    checkWaterBudget(ref simulation, initial, budget)
+    for quality in [RenderQuality.High, RenderQuality.Reference]
+    {
+        var simulation = expect ShallowWater.create({width: 4, height: 3, cellSize: Cell}, bed, quality)
+        let initial = waterVolume(ref simulation)
+        var budget: ShallowWaterBudget
+        expect simulation.advanceWithBudget(0.01, ref budget)
+        Swag.require(budget.substeps == 1 and budget.inflow == 0 and budget.outflow == 0)
+        Swag.require(Math.abs(budget.dryLoss - initial) < 1e-12 and waterVolume(ref simulation) == 0)
+        checkWaterBudget(ref simulation, initial, budget)
 
-    var filling = expect ShallowWater.create({width: 4, height: 3, cellSize: Cell, drag: 0,
-                                              west: {open: true, level: 0.40, inwardSpeed: 0.28}}, bed)
-    var fillingBudget: ShallowWaterBudget
-    expect filling.advanceWithBudget(0.20, ref fillingBudget)
-    Swag.require(fillingBudget.inflow > 0.04 and fillingBudget.outflow == 0)
-    checkWaterBudget(ref filling, initial, fillingBudget)
+        var filling = expect ShallowWater.create({width: 4, height: 3, cellSize: Cell, drag: 0,
+                                                  west: {open: true, level: 0.40, inwardSpeed: 0.28}}, bed, quality)
+        var fillingBudget: ShallowWaterBudget
+        expect filling.advanceWithBudget(0.20, ref fillingBudget)
+        Swag.require(fillingBudget.inflow > 0.04 and fillingBudget.outflow == 0)
+        checkWaterBudget(ref filling, initial, fillingBudget)
+    }
 }

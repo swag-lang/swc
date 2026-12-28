@@ -499,7 +499,7 @@ const ListText = """
         #main { discard toOther() }
         """), .SanityErrBorrowEscape)
     expectEscape(Format.toString("% %", ListText, """
-        func ofBytes()->{first: *u64, list: List}
+        func ofBytes()->struct {first: *u64, list: List}
         {
         var list: List
         list.open(8)

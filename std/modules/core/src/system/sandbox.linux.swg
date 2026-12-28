@@ -3,7 +3,7 @@
 #global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Linux startup publishes argv before module initialization, in both JIT and native runs.
-internal func findRunArgument(name: string)->{ found: bool, value: String } => findRunArgumentIn(Swag.args(), name)
+internal func findRunArgument(name: string)->struct { found: bool, value: String } => findRunArgumentIn(Swag.args(), name)
 
 // Gives the path that `path` leads to without any link, and returns whether it exists.
 private func resolveLinks(path: *const String, result: *String)->bool

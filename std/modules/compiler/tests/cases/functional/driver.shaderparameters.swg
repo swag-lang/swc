@@ -8,8 +8,7 @@ private const Source = """
     struct Large { count, target: u32, values: [33] Pair }
     struct Settings { mask: u32 }
 
-    #[Swag.Shader.StrictFloat32]
-    #[Swag.Shader.Compute(8)]
+    #[Swag.Shader.StrictFloat32, Swag.Shader.Compute(8)]
     func large(push: Large, #[Swag.Shader.Specialize] config: Settings)
     {
         let i = Swag.Shader.globalInvocationId().x

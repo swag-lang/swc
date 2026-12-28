@@ -433,7 +433,7 @@ private func gpuColorMask(mask: ColorMask)->Gpu.ColorWriteMask
     return flags
 }
 
-private func fixedGpuBlend(mode: BlendingMode)->{mode: Gpu.BlendMode, programmable: bool}
+private func fixedGpuBlend(mode: BlendingMode)->struct {mode: Gpu.BlendMode, programmable: bool}
 {
     switch mode
     {

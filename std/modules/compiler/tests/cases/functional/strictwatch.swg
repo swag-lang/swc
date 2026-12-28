@@ -45,7 +45,7 @@ private func watch(source: string)->String
     return result
 }
 
-private const Programs: [..] const {wanted: string, source: string} = [
+private const Programs: [..] const struct {wanted: string, source: string} = [
     {"StrictFault.Released at line 6",  """
         func work()
         {
@@ -235,7 +235,7 @@ private const Programs: [..] const {wanted: string, source: string} = [
 }
 
 // Whether the checkers must find a fault in every program that has it. Who makes a checker do it says it here.
-private const Judged: [..] const {fault: StrictFault, isJudged: bool} = [
+private const Judged: [..] const struct {fault: StrictFault, isJudged: bool} = [
     {.EndedView, true},
     {.Released,  true},
     {.Race,      true},

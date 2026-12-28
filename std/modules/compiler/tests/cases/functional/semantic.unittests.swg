@@ -213,7 +213,7 @@
         """
             enum E { R, B }
             const R = 5
-            impl E { func isR(me)->bool => me == R }
+            impl E { mtd isR()->bool => me == R }
             #main { Swag.print(E.isR(E.R)) }
             """
     expectOutput(source, "true")
@@ -240,8 +240,8 @@
     let source =
         """
             enum E { R, B }
-            impl E { func isR(me) => me == R
-             func isB(me)->bool => me == B
+            impl E { mtd isR() => me == R
+             mtd isB()->bool => me == B
              const D = R
              func other(x: E)->bool { let e: E = B
                  return e == x or x == R } }

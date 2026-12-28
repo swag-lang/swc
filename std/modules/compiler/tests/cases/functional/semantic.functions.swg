@@ -470,7 +470,7 @@
             {
                 mtd run(k: s32)->s32
                 {
-                    func one(me, a: s32)->s32 => .n + a
+                    mtd one(a: s32)->s32 => .n + a
                     mtd const two(a: s32)->s32 => .n * a
                     mtd rec(a: s32)->s32 { if a == 0 { return 0 }
              .n += 1

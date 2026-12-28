@@ -509,7 +509,7 @@ impl ScreenSpaceLighting
     // Uploads the fog volumes of `world` that reach the cells of `camera`, in view and up to `far` in
     // front of it, the nearest first, at most [[Prism.MaxFogVolumes]], and returns how many.
     private mtd uploadFogVolumes(device: IDevice, world: *const RenderWorld, camera: *const CameraFrame, grid: ParticleFogGrid,
-                                 particles: [..] const ParticleVolume, limit: u32)->{scenes, particles: u32, bins: bool} fail
+                                 particles: [..] const ParticleVolume, limit: u32)->struct {scenes, particles: u32, bins: bool} fail
     {
         let far = grid.far
         let eye     = camera.view.inverted().transformPoint({0, 0, 0})

@@ -208,7 +208,7 @@ private impl OverflowFlags
             let b      = .second(def)
             let r      = Factor{result}
             let isSum  = def.op == .Add
-            let pairs: [2] {x, y: Factor} = [isSum ? {a, r} : {a, b}, isSum ? {b, r} : {a, r}]
+            let pairs: [2] struct {x, y: Factor} = [isSum ? {a, r} : {a, b}, isSum ? {b, r} : {a, r}]
             let isMade = .isPair(first, pairs[0].x, pairs[0].y) and .isPair(second, pairs[1].x, pairs[1].y) or .isPair(second, pairs[0].x, pairs[0].y) and .isPair(first, pairs[1].x, pairs[1].y)
             if not isMade
             {

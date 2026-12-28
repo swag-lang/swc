@@ -123,7 +123,7 @@ impl VulkanDevice
     }
 
     // Returns the SPIR-V of `request` when no compilation is needed for it.
-    mtd findStage(request: StageRequest)->{found: bool, words: StageWords}
+    mtd findStage(request: StageRequest)->struct {found: bool, words: StageWords}
     {
         var result: #returntype
         if request.code

@@ -312,7 +312,7 @@ private func releaseImageComputeBuffers(device: Gpu.IDevice, buffers: [..] const
 private func recordImagePasses(source: *const Image, passes: [..] const ImageComputePass, storage: ImagePassStorage,
                                 device: Gpu.IDevice, compute: *Gpu.ComputeContext, tracker: *Gpu.ComputeResourceTracker,
                                 commands: *Gpu.CommandList, buffers: *Array!{ImageComputeBuffer})
-    ->{buffer: ImageComputeBuffer, tableBytes: u64} fail
+    ->struct { buffer: ImageComputeBuffer, tableBytes: u64 } fail
     where ends buffers
     where ends tracker
     where ends commands.commands
@@ -397,7 +397,7 @@ private func recordPairOutput(commands: *Gpu.CommandList, tracker: *Gpu.ComputeR
 }
 
 private func observeImageCommands(device: Gpu.IDevice, commands: *const Gpu.CommandList, trace: bool)
-    ->{barriers, copies, memory: u64}
+    ->struct { barriers, copies, memory: u64 }
 {
     var result: #returntype
     if trace

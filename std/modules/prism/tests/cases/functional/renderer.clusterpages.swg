@@ -159,7 +159,7 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
 // when the range of the primitive makes both requirements impossible in grid coordinates.
 #test
 {
-    let cases: [4] {points: [3] Vector3, exact: bool} = [
+    let cases: [4] struct {points: [3] Vector3, exact: bool} = [
         {points: [{0, 0, 0}, {0.000001, 0, 0}, {0, 1, 0}],                    exact: false},
         {points: [{0, 0, 0}, {1, 0, 0}, {0.5, 0.000001, 0}],                  exact: false},
         {points: [{-1024, 0, 0}, {1024, 0, 0}, {0, 0.0000006, 0}],            exact: true},

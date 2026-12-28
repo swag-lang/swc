@@ -152,6 +152,7 @@ internal struct LightSlice
     edges:   Array!{Vector2}     // View-space X bounds of each tile column, then Y bounds of each tile row, over the slice.
     near:    f32                 // View depth where the slice starts.
     far:     f32                 // View depth where it ends.
+    shared:  bool                // Every tile of this slice has the same exact list.
     pairs:   Array!{u64}         // Cluster in the slice, high bits, and light, low bits, of every hit.
     counts:  Array!{u32}         // Hits per cluster of the slice, then their prefix sums.
     indices: Array!{u32}         // GPU light indices, cluster by cluster.
@@ -232,6 +233,7 @@ struct LightGrid
     // Cluster lists built on the GPU.
     clustersOnGpu:    bool                   // The last build left the cluster table and the index list to [[LightGrid.recordClusters]].
     indexCapacity:    u64                    // Most light indices the GPU lists of the last build can hold.
+    sharedSlices:     u32                    // Bit per slice whose lights cover every tile.
     buildWords:       Array!{u32}            // Inputs of the GPU build, as `shaders/lightclusters.swg` reads them.
     buildFirst:       u64                    // Word of the uploaded light data where they start.
     clusterPipelines: [3] PipelineHandle     // The passes that count, place and list the lights of each cluster.
@@ -316,6 +318,7 @@ impl LightGrid
     {
         .clustersOnGpu = false
         .indexCapacity = 0
+        .sharedSlices  = 0
         .buildWords.clear()
         .viewport      = LightViewport.from(view, world)
         .shadowAtlas   = {}
@@ -806,14 +809,7 @@ internal impl LightGrid
         var count = 0_u32
         for bound in .bounds where bound.onScreen
         {
-            if bound.rangeBound or not bound.plane.isZero()
-            {
-                return false
-            }
-
-            let farthest = Vector3{Math.abs(bound.center.x) + width, Math.abs(bound.center.y) + height,
-                                   Math.max(Math.abs(bound.center.z - .view.nearPlane), Math.abs(bound.center.z - .view.farPlane))}
-            if farthest.lengthSquared() >= bound.radius * bound.radius
+            if not coversTiles(bound, width, height, .view.nearPlane, .view.farPlane)
             {
                 return false
             }
@@ -839,6 +835,21 @@ internal impl LightGrid
         }
 
         return true
+    }
+
+    // A view slab encloses every tile box at those depths. Test its farthest corner from
+    // the center to prove full coverage without visiting individual tiles.
+    func coversTiles(bound: *const LightBound, width, height, near, far: f32)->bool
+    {
+        if bound.rangeBound or not bound.plane.isZero()
+        {
+            return false
+        }
+
+        let center = bound.center
+        let corner = Vector3{Math.abs(center.x) + width, Math.abs(center.y) + height,
+                             Math.max(Math.abs(center.z - near), Math.abs(center.z - far))}
+        return corner.lengthSquared() < bound.radius * bound.radius
     }
 
     // Lists in each slice the local lights that cross it.
@@ -897,6 +908,25 @@ internal impl LightGrid
             slice.edges[.tilesX + y] = tileBounds(y, .tilesY, .tanY, .spread(near), .spread(far))
         }
 
+        let span   = .spread(far)
+        let width  = .tanX * span
+        let height = .tanY * span
+        slice.shared = not slice.lights.isEmpty()
+        for index in slice.lights
+        {
+            if not coversTiles(ref .bounds[index], width, height, near, far)
+            {
+                slice.shared = false
+                break
+            }
+        }
+
+        if slice.shared
+        {
+            slice.rects.clear()
+            return
+        }
+
         slice.rects.resize(slice.lights.count)
         for boundIndex, index in slice.lights
         {
@@ -944,6 +974,7 @@ internal impl LightGrid
         let slice = ref .slices[sliceIndex]
         slice.pairs.clear()
         slice.indices.clear()
+        slice.shared = false
         for ref count in slice.counts
         {
             deref count = 0
@@ -955,6 +986,16 @@ internal impl LightGrid
         }
 
         .clipSlice(sliceIndex)
+        if slice.shared
+        {
+            for index in slice.lights
+            {
+                slice.indices.add(.localLights[index])
+            }
+
+            return
+        }
+
         let near    = slice.near
         let far     = slice.far
         let edges   = slice.edges.toSlice()
@@ -1060,8 +1101,16 @@ internal impl LightGrid
         where ends .buildWords
     {
         let tiles = .tilesX + .tilesY
-        for slice in .slices
+        for slice, number in .slices
         {
+            if slice.shared
+            {
+                .sharedSlices |= 1_u32 << number
+                .indexCapacity += slice.lights.count
+                .buildWords.add([bits(slice.near), bits(slice.far), 0_u32, cast(u32, slice.lights.count)])
+                continue
+            }
+
             var count = 0_u32
             for rect in slice.rects where rect != NoTiles
             {
@@ -1100,6 +1149,16 @@ internal impl LightGrid
             let count  = .buildWords[header + 1]
             let first  = cast(u32, (.buildWords.count - base) / 2)
             .buildWords[header] = first
+            if slice.shared
+            {
+                for index in slice.lights
+                {
+                    .buildWords.add([index, NoTiles])
+                }
+
+                continue
+            }
+
             if count >= 32 and bins > 1
             {
                 slice.counts.resize(bins)
@@ -1226,8 +1285,8 @@ internal impl LightGrid
             for tileIndex in tiles
             {
                 // After the sort, each count is the end of its cluster in the slice.
-                let end     = slice.counts[tileIndex]
-                let first   = tileIndex ? slice.counts[tileIndex - 1] : 0
+                let end     = slice.shared ? cast(u32, slice.indices.count) : slice.counts[tileIndex]
+                let first   = not slice.shared and tileIndex ? slice.counts[tileIndex - 1] : 0
                 let cluster = tileIndex + cast(u32, sliceIndex) * tiles
                 .clusters[cluster * 2]     = base + first
                 .clusters[cluster * 2 + 1] = end - first
@@ -1297,7 +1356,7 @@ internal impl LightClusterPass
     {
         return {buffer: grid.buffer,
                 groups: (grid.tilesX * grid.tilesY * LightGrid.Slices + LightGrid.ClusterGroup - 1) / LightGrid.ClusterGroup,
-                constants: {grid.descriptor.index, cast(u32, grid.buildFirst), cast(u32, grid.bounds.count), 0},
+                constants: {grid.descriptor.index, cast(u32, grid.buildFirst), cast(u32, grid.bounds.count), grid.sharedSlices},
                 pipelines: grid.clusterPipelines}
     }
 

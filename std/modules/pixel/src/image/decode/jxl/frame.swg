@@ -426,7 +426,7 @@ struct LaneParts
 }
 
 // Inclusive range of the smallest shift of the planes that a section holds.
-alias ShiftRange = {low, high: s32}
+alias ShiftRange = struct {low, high: s32}
 
 const LowShifts: ShiftRange = {3, 1000}
 

@@ -526,7 +526,7 @@ private impl MathParser
         return node
     }
 
-    mtd readRune()->{ value: rune, start: u64 } fail
+    mtd readRune()->struct { value: rune, start: u64 } fail
     {
         var result: #returntype
         result.start = .pos

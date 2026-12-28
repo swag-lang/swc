@@ -34,7 +34,7 @@ private func addLoop(module: *IrModule, name: string, size, padding: u32)
 }
 
 // Returns the place and the size of the loop in the code of a function, from its short jump back.
-private func loopOf(code: [..] const u8, first, size: u32)->{start, size: u32}
+private func loopOf(code: [..] const u8, first, size: u32)->struct {start, size: u32}
 {
     var at = first + size - 2
     while at > first

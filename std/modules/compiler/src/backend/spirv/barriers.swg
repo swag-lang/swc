@@ -110,7 +110,7 @@ func checkBarriers(function: *const IrFunction, size: [3] u32, result: *SpirvSha
         return
     }
 
-    var events: Array!{{site: u32, lane: u32}}
+    var events: Array!{struct { site: u32, lane: u32 }}
     var values: Array!{LaneValue}
     var budget = 262_144_u64
     for lane in lanes

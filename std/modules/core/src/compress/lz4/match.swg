@@ -45,7 +45,7 @@ impl ChainMatchFinder
         return link
     }
 
-    mtd find(source: [..] const u8, start, lastStart, matchEnd: u64)->{at: u64, distance: u64, length: u64}
+    mtd find(source: [..] const u8, start, lastStart, matchEnd: u64)->struct {at: u64, distance: u64, length: u64}
     {
         // Index bytes consumed by the previous match so they remain available to later matches.
         var indexed = .indexedTo
@@ -80,7 +80,7 @@ impl ChainMatchFinder
     }
 
     #[Swag.Inline]
-    mtd probe(source: [..] const u8, at, matchEnd: u64)->{at: u64, distance: u64, length: u64}
+    mtd probe(source: [..] const u8, at, matchEnd: u64)->struct {at: u64, distance: u64, length: u64}
     {
         const Probes     = 3
         const NiceLength = 64

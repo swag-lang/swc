@@ -2,7 +2,7 @@
 
 using Core
 
-func keyOutTestPairs()->[6] {ground, foreground: Color}
+func keyOutTestPairs()->[6] struct { ground, foreground: Color }
 {
     return [
         {Color.fromRgb(17, 83, 149), Color.fromRgb(210, 160, 35)},

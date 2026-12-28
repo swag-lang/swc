@@ -2,7 +2,7 @@
 
 using Core
 
-const ByteMixPositions: [10] {x, y: s32} =
+const ByteMixPositions: [10] struct { x, y: s32 } =
     [{0, 0}, {8, 1}, {-3, 5}, {-3, -2}, {11, -2}, {15, 7}, {-7, -4}, {81, 11},
      {Swag.S32.Min, 5}, {6, Swag.S32.Max}]
 

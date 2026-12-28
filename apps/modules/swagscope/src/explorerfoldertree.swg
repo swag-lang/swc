@@ -870,7 +870,7 @@ impl ExplorerFolderTree
 
     // Finds the row nearest to the first folder of `chain`, and how many folders it lacks to
     // reach it. The deepest drive holding the folder wins, so a folder has one place only.
-    private mtd nearestRow(chain: [..] const String, unfold = false)->{ line: maybe *ListLine, missing: u64 }
+    private mtd nearestRow(chain: [..] const String, unfold = false)->struct { line: maybe *ListLine, missing: u64 }
     {
         for ref ancestor, index in chain
         {

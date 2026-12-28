@@ -2,7 +2,7 @@
 
 using Core
 
-internal func clampedImageCrop(sourceWidth, sourceHeight, x, y, w, h: s32)->{x, y, width, height: s32}
+internal func clampedImageCrop(sourceWidth, sourceHeight, x, y, w, h: s32)->struct { x, y, width, height: s32 }
 {
     let cx = Math.clamp(x, 0, sourceWidth - 1)
     let cy = Math.clamp(y, 0, sourceHeight - 1)
@@ -11,7 +11,7 @@ internal func clampedImageCrop(sourceWidth, sourceHeight, x, y, w, h: s32)->{x, 
 
 impl Image
 {
-    internal mtd const cropBounds(x, y, w, h: s32)->{x, y, width, height: s32}
+    internal mtd const cropBounds(x, y, w, h: s32)->struct { x, y, width, height: s32 }
     {
         return clampedImageCrop(.width, .height, x, y, w, h)
     }

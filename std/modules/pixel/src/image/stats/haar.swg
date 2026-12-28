@@ -10,7 +10,7 @@ internal func haarPair(first, second: f32, detail: bool)->f32
 }
 
 #[Swag.Inline]
-internal func haarSampleAxis(at, extent: s32, scale: f32)->{first, second: s32, fraction: f32}
+internal func haarSampleAxis(at, extent: s32, scale: f32)->struct { first, second: s32, fraction: f32 }
 {
     let sample = Math.clamp((cast(f32, at) + 0.5) * scale - 0.5, 0, cast(f32, extent - 1))
     let first = cast(s32, sample)

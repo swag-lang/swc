@@ -89,7 +89,7 @@ private impl DrawGrid
         return result
     }
 
-    mtd const render(pageWidth: f32)->{html: String, reading: String}
+    mtd const render(pageWidth: f32)->struct {html: String, reading: String}
     {
         var result: #returntype
         var known   = 0.0_f64

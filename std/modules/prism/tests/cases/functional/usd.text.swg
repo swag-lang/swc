@@ -347,7 +347,7 @@ func fixture(name: string, loc = #callerlocation)->Array!{u8}
 // Invalid documents fail with their line and the element at fault.
 #test
 {
-    let failures: [?] {body, message: string} = [
+    let failures: [?] struct {body, message: string} = [
         {"def \"A\" {\nint a = x }",                               "line 3: a number is expected"},
         {"def \"A\" { int a = 3000000000 }",                       "3000000000 is out of range"},
         {"def \"A\" { uchar a = -1 }",                             "out of range"},

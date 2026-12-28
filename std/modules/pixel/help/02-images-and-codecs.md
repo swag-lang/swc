@@ -178,6 +178,13 @@ validates and unpacks the source rows on the CPU. The default `.Auto` converts t
 without loading a graphics driver. `.Gpu` requires a hardware compute device when decoding
 pixels in either of those formats.
 
+Set `DecodeOptions.blockPlacement` to expand unsigned BC1 through BC5 DDS textures to
+RGBA8 on a hardware GPU. `Image.decode` and `ImageReader` produce the same bytes as CPU
+decoding, including clipped edge blocks. `.Auto` and `.Cpu` use the native decoder and
+work without a graphics driver. Metadata and compressed payload reads stay on the CPU.
+Other compressed DDS formats return a typed error when their block expansion is forced
+onto the GPU.
+
 The filename extension selects the decoder or encoder. Built-in decoding covers BMP,
 DDS, EXR, GIF, ICO, JPEG, KTX2, PNG, PSD, QOI, TGA, TIFF, WebP, and camera RAW
 previews. PSD and camera RAW have no built-in encoders.

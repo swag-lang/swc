@@ -45,6 +45,13 @@ private struct ChromaSurface
     offset, pitch: u64
 }
 
+private struct BlockSurface
+{
+    format: TextureBlocks.Format
+    offset, length: u64
+    alphaToRed: bool
+}
+
 internal struct Decoder
 {
     bytes:  maybe [..] const u8
@@ -593,7 +600,7 @@ func copyRows(image: *Image, buffer: [..] const u8, offset, pitch: u64, forceOpa
 
 impl Decoder
 {
-    private mtd readSurface(buffer: [..] const u8, options: DecodeOptions, selected: u32 = 0, collect = false, compressedTarget: maybe *CompressedTextureSource = null, compressedReady: maybe *bool = null, chroma: maybe *ChromaSurface = null)->Image fail
+    private mtd readSurface(buffer: [..] const u8, options: DecodeOptions, selected: u32 = 0, collect = false, compressedTarget: maybe *CompressedTextureSource = null, compressedReady: maybe *bool = null, chroma: maybe *ChromaSurface = null, blockSurface: maybe *BlockSurface = null)->Image fail
         where ends .frames
         where ends compressedTarget.blocks
     {
@@ -989,17 +996,15 @@ impl Decoder
             return result
         }
 
-        result.allocPixels()
-
         if blocks != .None
         {
-            try TextureBlocks.decode(ref result, buffer[offset until offset + selectedLength], blocks)
-            if fourCc == RxgbCode
-            {
-                moveAlphaToRed(ref result)
-            }
+            deref unwrap blockSurface = {blocks, offset, selectedLength, fourCc == RxgbCode}
+            return result
         }
-        else if packed != .None
+
+        result.allocPixels()
+
+        if packed != .None
         {
             if selectedPitch * height > buffer.count - offset
             {
@@ -1035,11 +1040,27 @@ impl Decoder
         where waits
     {
         var chroma: ChromaSurface
-        var result = try .readSurface(buffer, options, selected, chroma: ref chroma)
+        var blocks: BlockSurface
+        var result = try .readSurface(buffer, options, selected, chroma: ref chroma, blockSurface: ref blocks)
         if chroma.layout != .None
         {
             result.allocPixels()
             try decodePackedChroma(ref result, buffer[chroma.offset to], chroma.pitch, chroma.layout == .Yuy2, options.yuvPlacement)
+        }
+        else if blocks.format != .None
+        {
+            if options.blockPlacement == .Gpu
+            {
+                discard try TextureBlocks.checkBcGpu(ref result, blocks.length, blocks.format)
+            }
+
+            result.allocPixels()
+            let source = buffer[blocks.offset until blocks.offset + blocks.length]
+            discard try TextureBlocks.decode(ref result, source, blocks.format, options.blockPlacement)
+            if blocks.alphaToRed
+            {
+                moveAlphaToRed(ref result)
+            }
         }
 
         return result

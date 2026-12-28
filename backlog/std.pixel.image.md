@@ -432,9 +432,15 @@ ships; history lives in Git, not here.
   bounded or tiled decoding, and Auto and forced GPU without a driver. DecodeOptions.yuvPlacement
   reuses YuvPlanarView for byte-exact DDS YUY2/UYVY upsampling and RGB conversion. DDS parsing, row
   unpacking and metadata probes remain on the host. Fixtures exercise both byte orders and odd widths.
-- Next: inventory and implement the other pixel-producing and pixel-consuming stages, including block
-  expansion, predictors, planar reconstruction, subsampling, transfer, color conversion and compositing.
-  Pick a packed block or tile conversion with identical native decoded bytes for the next physical test.
+  DecodeOptions.blockPlacement expands unsigned BC1 through BC5 DDS pixels to RGBA8 exactly with the
+  shared TextureBlocks decoder. Partial blocks and both row directions match the native oracle under
+  SoftGpu and Vulkan software. DDS metadata and compressed reads stay on the CPU. Headless tests
+  exercise Auto and typed forced-placement failures. The hardware suite covers Image.decode,
+  ImageReader and RXGB's channel order.
+- Next: apply the same placement to KTX2 native BC1–BC5 blocks, including the separately loaded level
+  path and its orientation metadata. Inventory the remaining block formats, predictors, planar
+  reconstruction, subsampling, transfer, color conversion and compositing. Record physical-device
+  evidence for each implemented stage.
 - Thread the caller’s Auto, Cpu or Gpu policy through internal image operations. Keep file access,
   container parsing, metadata and validation on the host. Distinguish those stages from actual pixel
   processing in traces. Validate dimensions, pitches, offsets, allocation limits and truncated input

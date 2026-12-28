@@ -30,6 +30,14 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
         let autoDds = expect Image.decode("packed.dds", dds)
         Swag.require(Slice.equals(autoDds.pixels.toSlice(), nativeDds.pixels.toSlice()))
 
+        let payload = bcPlacementPayload(.BC3, 7, 5)
+        let blocks = syntheticBcPlacementDds(77, 7, 5, payload.toSlice())
+        let cpuBlocks = expect Image.decode("blocks.dds", blocks.toSlice(), {blockPlacement: .Cpu})
+        let autoBlocks = expect Image.decode("blocks.dds", blocks.toSlice())
+        assertExpandedStorage(ref autoBlocks, ref cpuBlocks)
+        let blockProbe = expect Image.decode("blocks.dds", blocks.toSlice(), {blockPlacement: .Gpu, decodePixels: false})
+        Swag.require(blockProbe.width == 7 and blockProbe.height == 5 and not blockProbe.pixels.count)
+
         let maps = expect File.readAllText("/proc/self/maps")
         Swag.require(Utf8.contains(maps.toString(), "[stack]"))
         Swag.require(not Utf8.contains(maps.toString(), "libvulkan.so"), "CPU processing must leave the Vulkan loader unmapped")
@@ -66,6 +74,9 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
         Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
 
         discard catch Image.decode("packed.dds", dds, {yuvPlacement: .Gpu}) into codecFailure
+        Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
+
+        discard catch Image.decode("blocks.dds", blocks.toSlice(), {blockPlacement: .Gpu}) into codecFailure
         Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
 
         Env.exit(0)

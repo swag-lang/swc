@@ -443,6 +443,9 @@ of simplicity when every useful helper needs an unchecked contract.
   no-provider behavior. Empty ranges keep the initial total and do not open a device.
 - Evidence: unsigned `min` and `max` use atomic partition merges on CPU and GPU workgroup partials.
   The initial value participates once. An empty domain leaves it in place.
+- Evidence: `Core.Slice.minMax` returns both signed `s32` extrema from one native or device pass.
+  The checked seeded overload includes its initial bounds once, including for empty input. The GPU
+  path reads eight bytes per workgroup after one copy and wait. Tests distinguish the unseeded empty error from the seeded no-device case.
 - Evidence: `Core.Slice.gather` and `scatter` for `u32` snapshot overlapping
   read views, reject invalid indices before duplicate scatter destinations, and preserve the
   output on failure. Successful scatter preserves unselected cells. CPU and Auto run without a

@@ -62,6 +62,10 @@ struct ShallowWater
     cells:         Array!{Vector4}     // Depth, X and Z discharge, and foam mass per unit area.
     next:          Array!{Vector4}
     clock:         f64
+    requestedTime: f64
+    previousTime:  f64
+    wetnessTime:   f64
+    hasFramePair:  bool
     rate:          f32
     boundarySpeed: f32
     wetness:       Array!{Vector2}     // Relative height of the wet mark and remaining wetness.
@@ -103,6 +107,8 @@ private impl ShallowWater
     const WetnessInterval = 1.0_f64 / 30
     const ContactSlope    = 0.38_f32
     const ContactSpeed    = 0.25_f32
+
+    mtd const stableStep()->f32 => Math.min(MaxStep, Courant * .desc.cellSize / Math.max(Math.max(.rate, .boundarySpeed), 0.001))
 
     func velocity(cell: Vector4)->Vector2
     {
@@ -539,22 +545,31 @@ impl ShallowWater
         .rate = limit
     }
 
-    // Advances numerical time with as many stable substeps as needed.
+    // Advances numerical time with as many stable substeps as needed, including any
+    // time queued by [[Prism.ShallowWater.advanceFrame]]. Resets display interpolation.
     // Fails before advancing for a negative or nonfinite duration.
     mtd advance(seconds: f64) fail => try .advanceWithBudget(seconds, null)
 
     internal mtd advanceWithBudget(seconds: f64, budget: maybe *ShallowWaterBudget) fail
     {
-        if not (seconds >= 0 and Math.isFinite(seconds)) or not Math.isFinite(.clock + seconds)
+        let duration = .queuedTime() + seconds
+        if not (seconds >= 0 and Math.isFinite(.clock + duration))
         {
             fail Errors.BadParameterError{"shallow-water time needs a finite nonnegative duration"}
         }
 
-        var remaining   = seconds
-        var lastWetness = .clock
+        defer
+        {
+            .requestedTime = .clock
+            .wetnessTime   = .clock
+            .hasFramePair  = false
+        }
+
+        var remaining   = duration
+        var lastWetness = .hasFramePair ? .wetnessTime : .clock
         while remaining > 1e-8
         {
-            let limit = Math.min(MaxStep, Courant * .desc.cellSize / Math.max(Math.max(.rate, .boundarySpeed), 0.001))
+            let limit = .stableStep()
             let dt    = cast(f32, Math.min(remaining, cast(f64, limit)))
             if not (dt > 0 and Math.isFinite(dt)) or .clock + dt <= .clock
             {
@@ -580,6 +595,66 @@ impl ShallowWater
             .recordWetness(cast(f32, .clock - lastWetness))
         }
     }
+
+    // Adds elapsed wall time and consumes only complete, stable solver substeps.
+    // Called at any display cadence, it generates the same physics states at the
+    // same solver times. Boundary forcing, foam and wet marks follow solver time.
+    // Returns the number of completed substeps. At most `maxSubsteps` run per call.
+    // Excess time remains queued. Call with zero seconds to drain it.
+    // Fails for a negative or nonfinite duration or a zero work budget.
+    mtd advanceFrame(seconds: f64, maxSubsteps = 16_u32)->u32 fail
+    {
+        let target = .requestedTime + seconds
+        if not (seconds >= 0 and Math.isFinite(target)) or maxSubsteps == 0
+        {
+            fail Errors.BadParameterError{"shallow-water frames need a finite nonnegative duration and a positive substep budget"}
+        }
+
+        .requestedTime = target
+        var steps = 0_u32
+        while steps < maxSubsteps
+        {
+            let dt  = .stableStep()
+            let end = .clock + dt
+            if not (dt > 0) or end <= .clock
+            {
+                fail Errors.BadParameterError{"shallow-water time step is below numerical precision"}
+            }
+
+            // Equivalent sums of frame durations can land on either side of the same step.
+            let tolerance = Math.min(1e-12_f64, cast(f64, dt) * 1e-6)
+            if end - target > tolerance
+            {
+                break
+            }
+
+            .previousTime = .clock
+            .step(dt, null)
+            .hasFramePair = true
+            steps += 1
+            if .wetness.count and .clock - .wetnessTime >= WetnessInterval
+            {
+                .recordWetness(cast(f32, .clock - .wetnessTime))
+                .wetnessTime = .clock
+            }
+        }
+
+        return steps
+    }
+
+    // Returns elapsed time still queued for the cadence-independent solver.
+    mtd const queuedTime()->f64 => Math.max(.requestedTime - .clock, 0)
+
+    // Returns the time of the interpolated surface used by
+    // [[Prism.ShallowWaterTexture.updateInterpolated]]. It lags behind the most
+    // recent solver state by at most one completed step and stops at that state
+    // while the solver catches up after a long frame.
+    mtd const displayTime()->f64
+    {
+        return .hasFramePair ? Math.lerp(.previousTime, .clock, .frameBlend()) : .clock
+    }
+
+    internal mtd const frameBlend()->f64 => .hasFramePair ? Math.saturate(.queuedTime() / .stableStep()) : 1
 
     // Returns the elapsed simulation time, in seconds.
     mtd const time()->f64 => .clock

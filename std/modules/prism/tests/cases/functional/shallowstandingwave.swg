@@ -25,7 +25,8 @@ using Core, Core.Math
         return {amplitude, depth}
     }
 
-    for cadence in [24_f64, 60_f64, 120_f64]
+    // The accumulator receives 60 Hz frame times and runs its native CFL steps.
+    for cadence in [24_f64, 60_f64, 120_f64, 0_f64]
     {
         var retained: [3] f64
         for resolution in [16_u32, 32_u32, 64_u32, 128_u32]
@@ -59,13 +60,20 @@ using Core, Core.Math
                 let end = (cycle + 1) * period
                 while end - elapsed > 1e-8
                 {
-                    let seconds = Math.min(1 / cadence, end - elapsed)
+                    let seconds = Math.min(1 / (cadence > 0 ? cadence : 60), end - elapsed)
                     if report
                     {
                         timer.start()
                     }
 
-                    expect simulation.advanceWithBudget(seconds, ref budget)
+                    if cadence > 0
+                    {
+                        expect simulation.advanceWithBudget(seconds, ref budget)
+                    }
+                    else
+                    {
+                        budget.substeps += expect simulation.advanceFrame(seconds)
+                    }
                     if report
                     {
                         timer.stop()
@@ -95,13 +103,15 @@ using Core, Core.Math
             let phaseError = Math.abs(crossing / period - 0.25)
             Swag.check(crossing > 0 and phaseError < 0.02 and drift < 0.000002,
                        Format.toString("% Hz, % cells: phase error % periods, mass drift %", cadence, resolution, phaseError, drift))
-            Swag.require(Math.abs(simulation.time() - 3 * period) < 0.00001)
-            Swag.require(budget.substeps >= cast(u64, 3 * period * cadence))
+            Swag.require(Math.abs(simulation.time() + simulation.queuedTime() - 3 * period) < 0.00001)
+            Swag.require(simulation.queuedTime() < 1 / 45.0 and budget.substeps > 0 and budget.substeps >= cast(u64, 3 * period * cadence))
             Swag.require(budget.inflow == 0 and budget.outflow == 0 and budget.depthRestored == 0 and budget.dryLoss == 0)
             if report
             {
                 let milliseconds = (cast(f64, timer.elapsedTicks()) * 1000) / Time.monotonicFrequency()
-                Console.println(Format.toString("standing-wave % Hz % cells % substeps % ms", cadence, resolution, budget.substeps, milliseconds))
+                let clock = cadence > 0 ? Format.toString("% Hz", cadence) : String.from("adaptive")
+                Console.println(Format.toString("standing-wave % % cells % substeps % ms, retained % / % / %",
+                                                clock, resolution, budget.substeps, milliseconds, retained[0], retained[1], retained[2]))
             }
         }
     }

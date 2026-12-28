@@ -274,7 +274,9 @@ impl GraphTuner
 struct GraphBalance
 {
     costs:        Array!{GraphPassCost}
-    keys:         Array!{u64}     // Key of each declared pass of the frame.
+    costIndices:  HashTable!{u64, u32}     // One past the retained cost index by key.
+    nextKeys:     HashTable!{string, u64}  // Next key of a name while assigning a frame's keys.
+    keys:         Array!{u64}             // Key of each declared pass of the frame.
     frame:        u64
     tuner:        GraphTuner     // Parts the frame aims at for each worker.
     minPartTicks: u64            // Fewest predicted ticks a part takes; zero for 250 microseconds.
@@ -292,47 +294,67 @@ impl GraphBalance
     // Returns the index of the cost of a pass, creating it, and marks it seen in this frame.
     mtd costOf(key: u64)->u32
         where ends .costs
+        where ends .costIndices
     {
-        for ref cost, index in .costs where cost.key == key
+        let entry = .costIndices.findOrAdd(key)
+        if entry.value
         {
-            cost.seen = .frame
-            return cast(u32, index)
+            let index = entry.value - 1
+            .costs[index].seen = .frame
+            return index
         }
 
         .costs.add({key: key, seen: .frame})
-        return cast(u32, .costs.count - 1)
+        entry.value = cast(u32, .costs.count)
+        return entry.value - 1
     }
 
     // Starts a frame of `passes`: drops the costs of passes long gone, and gives each pass its key.
     mtd begin(passes: [..] const GraphPassEntry)
         where ends .keys
+        where ends .nextKeys
     {
         .frame += 1
-        var index = 0_u64
-        while index < .costs.count
+        var kept = 0_u64
+        for ref cost, index in .costs
         {
-            if .frame - .costs[index].seen > ForgetFrames
+            if .frame - cost.seen > ForgetFrames
             {
-                .costs.removeAt(index)
+                .costIndices.remove(cost.key)
+                continue
+            }
+
+            if kept != index
+            {
+                .costs[kept] = deref cost
+                let entry = unwrap .costIndices.tryFind(cost.key)
+                entry.value = cast(u32, kept + 1)
+            }
+
+            kept += 1
+        }
+
+        .costs.resize(kept)
+        .keys.clear()
+        for pass in passes
+        {
+            if let entry = .nextKeys.tryFind(pass.name)
+            {
+                .keys.add(entry.value)
+                entry.value = followingKey(entry.value)
             }
             else
             {
-                index += 1
+                let key = Hash.xxHash64(cast([..] const u8, pass.name))
+                .keys.add(key)
+                discard .nextKeys.add(pass.name, followingKey(key))
             }
         }
 
-        .keys.clear()
-        for pass, current in passes
-        {
-            var key = Hash.xxHash64(cast([..] const u8, pass.name))
-            for earlier in current where passes[earlier].name == pass.name
-            {
-                key = key * #wrap 0x9E37_79B9_7F4A_7C15 + #wrap 1
-            }
-
-            .keys.add(key)
-        }
+        .nextKeys.clear()
     }
+
+    private func followingKey(key: u64)->u64 => key * #wrap 0x9E37_79B9_7F4A_7C15 + #wrap 1
 
     // Returns the ticks a part aims at, for a frame whose live passes are predicted to take
     // `total` ticks.

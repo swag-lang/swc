@@ -629,3 +629,17 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   preserve all required state. Report the smallest conflicting pair and compare rendered IDs and
   coverage.
 - Related: std.prism.021, std.prism.materials.041, std.prism.geometry.116
+
+### std.prism.shaders.109 — Isolate a Lavapipe shader compilation stall on the Medium test scene
+
+- Tags: #optim #robustness #test #gpu #rendering
+- Evidence: On Mesa Lavapipe 25.0.7 with LLVM 19, the 64 × 48 `foggySky` fixture in
+  `volumetricfog.swg` submits its first frame and waits past 75 seconds on readback. The renderer
+  thread is waiting on the Vulkan fence. A driver thread is in LLVM `CoroSplitPass` and
+  `buildCoroutineFrame`, and the test process grows past 4 GiB RSS in the broader run. The same
+  wait occurs before local fog binning and with fog or multisampling disabled independently.
+- Next: Identify the dispatch and its SPIR-V, compare current Mesa and a physical Vulkan adapter,
+  and measure cold compilation time and peak memory independently from frame execution.
+- Done when: The fixture reaches readback with bounded compiler memory, and any shader change
+  preserves the pixels and its cold and warm cost on the supported adapters.
+- Related: std.prism.shaders.103, std.prism.postprocess.018

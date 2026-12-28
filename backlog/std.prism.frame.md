@@ -141,12 +141,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.010 — Index repeated pass names and learned recording costs
 
 - Tags: #optim #test #3d
-- Next: Profile GraphBalance.begin and costOf with 64, 128, 256, 512 and 1,024 passes.
-  Mix unique names, repeated cascades, dead passes and conditional insertions. Compare an
-  occurrence counter and indexed stable keys with the current scans. Include small graphs.
-- Evidence: Counting earlier names visits 130,816 pairs at 512 declarations. Looking up
-  512 distinct live keys in a table of those keys takes 131,328 sequential visits in total.
-  These are loop counts before measuring CPU time.
+- Progress: GraphBalance advances one next key per exact pass name and indexes retained costs
+  by key. Dead declarations still count toward the ordinal. Expiration compacts the costs in one
+  sweep and keeps the remaining samples. A 1,024-pass fixture covers keys and expiry together.
+- Evidence: A Release fixture alternating two layouts, with repeated names and dead passes,
+  measured a median of 1,510 to 31 µs and a p95 of 1,893 to 90 µs at 1,024 passes. At 512
+  passes the median fell from 363 to 14 µs. At 16 passes both medians were 0.47 µs. These
+  are the medians of three runs of GraphBalance.begin and costOf, with matching cost indices.
+- Next: Measure whole-frame allocation and planning costs on an editor view family that alternates
+  lights and minimaps.
 - Done when: Publish elapsed compilation cost, allocations and lookup work. Preserve key
   identity and expiration through removal and reinsertion. Check prediction error when
   alternating a minimap and a main view. Keep the simpler path where indexing costs more.

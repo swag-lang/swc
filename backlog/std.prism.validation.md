@@ -341,18 +341,37 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 ### std.prism.validation.017 — Add Unreal editor maps to scene import coverage
 
 - Tags: #test #conformance #rendering #3d
-- Evidence: Action Roguelike's GameplayLevel shows only the supported rocks, TestLevel's recent
-  revision can place 206 meshes after its local dependencies are present, and Obstacle Assault's
-  Lvl_ThirdPerson and Lvl_Platforming exercise distinct World Partition layouts and Oodle payloads.
-  Action Roguelike's AnimPerfTests has 24 skeletal components and produces no static scene.
-- Next: pin package revisions and dependency lists for these cases, an engine-primitives-only map
-  and an unavailable asset. Check authored and imported placement counts, diagnostic reasons, a
-  representative displayed image and a displayed camera change through the native Scope reader.
-  Use fixtures with redistribution permission. Exercise the missing-decoder case independently
-  of the run with a compatible native decoder.
-- Done when: the import suite detects when a map loses an actor sidecar, terrain patch, material
-  or camera frame, and the checks run with the editor packages in their original layout.
-- Related: std.prism.import.001, app.scope.model.015, app.scope.model.016.
+- Evidence: focused tests exercise separate reader paths. They need a reproducible native map
+  corpus that covers dependency trees and native Scope viewing. Candidate fixtures from the audit
+  exercise different failure modes.
+  - [Action Roguelike UE4.25](https://github.com/TomLooman/ActionRoguelike/tree/7e16197eda3a6b73fad95fa27a3e7b3c4becf9d4/Content)
+    covers Blueprint placements and absent engine content.
+    [Action Roguelike UE5](https://github.com/TomLooman/ActionRoguelike/tree/42a9f05f678373fddc86346b1470e3147d14ace9/Content/ActionRoguelike)
+    supplies TestLevel, the authored menu camera and AnimPerfTests with 24 reference-pose
+    mannequins and no imported skins or clips.
+  - [Obstacle Assault](https://github.com/Prasham-Desai/ObstacleAssault/tree/2446f986095ca1e571365ee6d36bceb9d55e6bed)
+    exercises original FBX and collision fallbacks in Lvl_ThirdPerson and a missing Marketplace
+    pack in Lvl_ObstacleAssault. [ExFrameWork](https://github.com/dxerr/SampleProject/tree/eda0f2b18c7657db9a9d8fc26f7539c204aa250d)
+    exercises /Game references from a map under Plugins/GameFeatures.
+  - [Level-Streaming](https://github.com/m-abdullahabid/Level-Streaming/tree/b1adc45e03be885e06ef23b90c8b185f3d179aec),
+    [Unreal_LevelStreaming](https://github.com/MoonHJ98/Unreal_LevelStreaming/tree/624504e05d37f46e9a328c465fbf1a9f94088d560)
+    and [LSMDemo](https://github.com/Dexied/LSMDemo/tree/56e98fabc9217f08ba2576740df3f3b032a4394f)
+    exercise classic sublevels, external Level Instances and 16 Landscape patches from collision.
+  - [Asian Village UE5.5](https://github.com/FahimKamal/UE5_HybridRPG/tree/e755e25cceb72186b53cf8b177979082cf67d975/HybridRPG/Content/Asian_Village)
+    exercises legacy RawMesh props, saved foliage, water, 64 collision height patches and
+    Oodle-backed weights and textures. The same map with the historical PNG texture packages
+    exercises the dominant-layer fallback with readable layer textures (app.scope.model.019).
+- Next: record package hashes, required mounts and sidecars, source and use rights, Unreal version,
+  and camera and exposure settings. Run no-decoder, readable source and compatible-decoder
+  cases separately. Add small native fixtures for visibility holes, five-layer paint, Data Layers,
+  spline water, a bound animation and a missing baked-lighting package.
+- Done when: native Scope tests check actor identities, transforms, terrain heights and paint,
+  meaningful material and geometry diagnostics, and at least two displayed camera frames. Matched
+  Unreal and Scope captures use the same camera, exposure and texture inputs and are saved as
+  downloadable references. The corpus preserves original package layout and documents which larger
+  files and decoder must be supplied locally.
+- Related: std.prism.import.001, app.scope.model.015, app.scope.model.016, app.scope.model.017,
+  app.scope.model.019, app.scope.model.022, app.scope.model.025, app.scope.model.031, app.scope.model.035.
 
 ### std.prism.validation.018 — Measure scatter preparation from receiver to render world
 

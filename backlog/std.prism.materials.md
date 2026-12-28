@@ -997,7 +997,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   need additional material inputs.
 - Done when: a projected marking on a wall or floor has the authored size and orientation,
   preserves the expected surface response, and costs per pixel only where it lies.
-- Related: app.scope.model.016, std.prism.shadows.001.
+- Related: app.scope.model.028, std.prism.shadows.001.
 
 ### std.prism.materials.006 — Render particles and volumetric effects lit like the scene
 
@@ -1344,7 +1344,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: the two imported surfaces retain their own recognizable optical properties and
   motion across view changes. Confirm bounds, flow direction and per-body fallbacks
   when one pool lacks an optical parameter.
-- Related: app.scope.model.016, std.prism.materials.010, std.prism.materials.019,
+- Related: app.scope.model.027, std.prism.materials.010, std.prism.materials.019,
   std.prism.gi.007, std.prism.materials.038
 
 ### std.prism.materials.023 — Preserve leaf coverage and shading across imported foliage levels

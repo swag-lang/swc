@@ -26,6 +26,24 @@ The incremental writer compresses each chunk as it arrives and holds the payload
 while assembling the index. The final file replaces its target in a single rename. The elapsed
 times are single runs with three runtime workers on a Linux cloud host.
 
+## Compact world placement records
+
+The paired native Release packs used the same catalog and batches of 1,000 varying rotations,
+scales and elevations in 24 m cells. Compact records store 24 bytes each before chunk compression.
+The reader visited all cells in a permuted order from the same host filesystem. Each read and
+decode time includes opening and decompressing cell ranges. The maximum resident placement
+payload during the sequential traversal was 68,000 bytes for a decoded cell in either format.
+
+| Placements | Full pack | Compact pack | Decoded bytes | Full read and decode | Compact read and decode |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000,000 | 76,355,523 B | 39,469,022 B | 68,000,000 B | 2.96 s | 3.61 s |
+| 10,000,000 | 593,807,299 B | 224,927,710 B | 680,000,000 B | 31.69 s | 32.94 s |
+
+The placement test checks tilted trees at scale four and a 15 m crown point. Horizontal error
+is within 0.5 mm and crown displacement stays below 8 mm. The affine path preserves transforms
+for cells with nonuniform scale. The synchronous and asynchronous results agree at shared edges
+and through an origin shift.
+
 ## Scatter preparation and extraction
 
 The seed was 91, with the generated forest GLB and zero frames. Both paths emitted identical
@@ -47,6 +65,24 @@ square, densities 0.5, 2, 16 and 96 requested 4,529, 18,116, 144,932 and 869,594
 last case emitted 200,000 under the cap. A separate million-placement cell conversion hashed
 to `16104059222620586439` on both paths and produced 68 MB of records. The extract stage dominated
 the largest case. Discrete and integrated GPU throughput require their own measurements.
+
+## Forest spacing across 24 m cell boundaries
+
+The 128-by-128 forest cook produced 447,078 unspaced crowns. Of the 18,204 pairs within one
+metre, 1,129 crossed the original cell grid. Four offset grids crossed 1,096 to 1,168 pairs.
+
+A second native Release replay used the same terrain and six canopy prototypes with unit-scale
+radii between 0.44 and 0.59 m. The density was 0.047 placements per square metre and the cap was
+26 placements per cell. Each seed used the same candidate stream for the two spacing settings.
+An independent spatial pass over the emitted transforms found zero prohibited pairs for both
+seeds, including pairs belonging to different cells.
+
+| Seed | Spacing | Candidates | Emitted | Spacing rejects | Cap rejects |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 39 | Off | 447,075 | 425,984 | 0 | 21,091 |
+| 39 | On | 447,075 | 418,209 | 22,269 | 6,597 |
+| 93 | Off | 447,247 | 425,984 | 0 | 21,263 |
+| 93 | On | 447,247 | 418,175 | 22,342 | 6,730 |
 
 ## Cumulative check, 15 December 2026
 

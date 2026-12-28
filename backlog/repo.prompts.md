@@ -20,7 +20,6 @@ watch"; its number works too.
 | `swag-health` | [7. Swag code health](#7-swag-code-health-swag-health) | Review runtime and app-used standard modules, including APIs |
 | `exe-size` | [8. Executable size](#8-executable-size-exe-size) | Reduce Release executable size across Linux and Windows without losing speed or safety |
 | `release` | [9. Official release](#9-official-release-release) | Validate a frozen snapshot of master and publish it as the next official release |
-| `gpu` | [10. Portable compute and Pixel](#10-portable-compute-and-pixel-gpu) | Run one Swag algorithm and every Pixel image operation on CPU or GPU, including on machines without Vulkan |
 
 Assign an idea by its intended result. A faster compiler belongs to 4; a mechanically equivalent
 cleanup of swc belongs to 6, even in the same file. Campaigns 4 and 5 constrain each other: speed
@@ -1319,83 +1318,3 @@ Progress and final report
 ```
 
 ---
-
-## 10. Portable compute and Pixel (`gpu`)
-
-```
-Read and follow the common rules in backlog/repo.prompts.md.
-Read AGENTS.md, the applicable skills, tools/README.md, docs/design/gpu/README.md and
-docs/design/shaders/README.md. Start with design.gpu.012 in backlog/design.gpu.md. Read the
-entries below in backlog/<domain>.md. If an entry has gone, check its code, tests and Git
-history before choosing the next unfinished outcome.
-
-Implement portable parallel computation and shader integration. Make the entire Pixel image
-processing API usable on CPU and GPU independently of the window renderer. An agent should
-write the algorithm once. A human should see its domain, equations, mutations and dependencies.
-Keep explicit low-level GPU control available. Deliver working code, tests, examples and reference
-documentation in each round.
-
-Run multiple agents in parallel
-
-You are the coordinator. Spawn three implementation agents when capacity permits. Use fewer
-workers and take the remaining work yourself if necessary. Assign disjoint files before each
-round. Start these three jobs together.
-
-1. Compiler agent. Own std/modules/compiler and runtime shader declarations. Extend the typed
-   bindings and effects in std.compiler.132. Keep F32x3 and the other Core.Math.Simd aliases.
-   Keep shader attributes, types and intrinsics in Swag.Shader, and the execution services in
-   Gpu and Gpu.Canvas.
-2. GPU agent. Own std/modules/gpu and the Fluid fixtures. Preserve the one-writer regression
-   and the physical pressure baseline documented under bench/parallel-compute-benchmark.
-   Extend the windowless dispatch service in design.gpu.014 and resource tracking in
-   design.gpu.015. Measure actual barriers, copies and waits.
-3. Pixel agent. Own std/modules/pixel. Use tests/image-processing-coverage.md to track public
-   operations, formats, alpha modes, regions and destination variants with CPU oracles. Exercise
-   Image.invert first. Cover filters, color, transforms, stats, effects, tiled chains and codec
-   pixel stages through std.pixel.060 to 064, std.pixel.012, std.pixel.019 and std.pixel.image.104.
-
-Own runtime/parallel.swg, the placement contract in language.parallelism.019, integration tests
-and cross-module decisions yourself. Start with CPU-only and missing-device tests. Agree on
-the typed manifest, execution policy, resource lifetimes and error model before hooking the
-modules together. Give each shared file one writer, including examples, tests and generated
-sources. Schedule the symbol migration as a single coordinated change. Serialize compiler
-rebuilds and shared output writes. Keep independent tests running in separate output locations.
-Only the coordinator integrates changes, manages Git and edits shared backlog entries.
-
-Integrate in dependency order
-
-- First keep examples/scripts/gpu-compute.swgs as the explicit reference. Add a windowless
-  typed call for the same 13 values, 100 + 3*i. Verify binding errors before submission and
-  preserve the last working shader on incompatible reload. Connect the first Pixel filter.
-- With typed dispatch and the runtime contract ready, implement std.compiler.133 and 134.
-  Generate native and SPIR-V variants of one parallel for with explicit captures. Use # modifiers
-  for placement and attributes for declarations. Test aliasing, empty and odd ranges, partial
-  workgroups and barriers. Keep joins, bounds, numerical semantics and visible effects intact.
-- Use design.gpu.015 for resident grids, Coral, Fluid and a Pixel crop, resize, filter and
-  histogram chain. Test both 23 and 24 pressure iterations. Keep intermediates on device
-  until observed. Never replay partially committed mutations after a device failure.
-- Measure placement before changing existing loop defaults under language.parallelism.020.
-  Extend reductions and collective algorithms in language.parallelism.021. Take fusion,
-  vectorization and tiling in std.compiler.135 only with measured gains and parity.
-  Continue Pixel coverage while these independent changes proceed.
-
-Prove the result in every round
-
-Cpu must never probe Vulkan. Auto must run headlessly without a GPU, loader, driver, display or
-software ICD. It should leave tiny host jobs on CPU. Forced Gpu must use compatible hardware
-or report an explicit failure without corrupting inputs. Test these policies in separate processes
-and verify the actual backend per stage with design.gpu.016. Use SoftGpu and lavapipe for
-additional checks only. Run on physical integrated and discrete devices. Compare exact integer
-outputs and documented floating tolerances. Include startup, transfers, peak memory and waits
-in cold and warm timings. Keep CPU goldens and test all six scenes of examples/scripts/shaders.swgs.
-
-At each handoff collect changed paths, precise commands, results, open risks and the next
-independent task. Review the combined diff, test dependent consumers and commit coherent
-batches with the [prompt 10] prefix. Reassign agents as dependencies clear. Continue while
-any independent work remains. If hardware is missing, finish the CPU and software checks,
-provide the exact remaining hardware commands and keep the affected outcomes open.
-
-Finish only when the portable examples, six scenes and full Pixel matrix meet the contracts on
-the required hosts. Report revisions, hosts, actual devices, commands, parity and performance
-evidence, and any unverified cases. A skipped or emulated hardware test cannot close a row.
-```

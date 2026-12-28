@@ -78,3 +78,33 @@ using Core
         }
     }
 }
+
+// Floating-point output follows the native runtime in every execution mode.
+#test
+{
+    const Source = #raw """
+
+        func samples()
+        {
+            Swag.print(0.125000005_f64, " ", 5e-9_f64, " ", -5e-9_f64, " ", 0.999999999_f64, " ",
+                       9.21e18_f64, " ", cast(f64, Swag.S64.Min), " ", 1.0e19_f64, " ", -2.0e20_f64, " ",
+                       Swag.F64.Inf, " ", Swag.F64.NegInf, " ", Swag.F64.NaN, "\n")
+        }
+        #run { samples() }
+        #main { samples() }
+
+        """
+    let line = String.join("0.12500000 0.0 -0.0 1.0 9210000000000000000.0 -9223372036854775808.0 ",
+                           "1.0000000000000000e+19 -2.0000000000000000e+20 inf -inf nan\n")
+    let expected = String.join(line, line, "exit 0\n")
+
+    var work: DriverWorkspace
+    work.add("floats.swg", Source)
+    for configuration in ["devmode", "release"]
+    {
+        for execution in ["jit", "interpreter", "native"]
+        {
+            work.require(Format.toString("run -s -f floats.swg -od out -bc % -e %", configuration, execution), expected)
+        }
+    }
+}

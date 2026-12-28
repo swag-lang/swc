@@ -1176,7 +1176,11 @@
     let source =
         """
             struct S { a: u8, b: u32, c: u8 }
-            func fill(x: u8)->u64 { var a: [64] u8; for i in 64 { a[i] = x }; var s = 0_u64; for v in a { s += v }; return s }
+            func fill(x: u8)->u64 { var a: [64] u8
+                for i in 64 { a[i] = x }
+                var s = 0_u64
+                for v in a { s += v }
+                return s }
             func make(x: u8)->S { return {x, x, x} }
             func look(x: u8)->u64
             {
@@ -1209,7 +1213,7 @@
         }
 
         """, "0 129 24 8 16")
-    expectOutput("struct S { value: union { a: s32, b: u8, } }\n#main { let s: S = {{258}}; Swag.print(s.value.b) }", "2")
+    expectOutput("struct S { value: union { a: s32, b: u8, } }\n#main { let s: S = {{258}}\n    Swag.print(s.value.b) }", "2")
 }
 
 // The default value of a large struct is cleared or copied, for what it holds.
@@ -1467,7 +1471,9 @@
         var m: [?] const u32 = [[1, 2], [3, 4], [5, 6]]
         const C: [?] const string = ["a", "b"]
         struct T { f: [?] const u32 = [1, 2, 3, 4] }
-        func next()->u32 { global kept: [?] u32 = [1, 2]; kept[1] += 1; return kept[1] }
+        func next()->u32 { global kept: [?] u32 = [1, 2]
+            kept[1] += 1
+            return kept[1] }
         #main
         {
         let a: [?] const u32 = [7, 8]
@@ -1491,14 +1497,14 @@
         Swag.print(#typeof(a).name, a[1], " ", #typeof(b).name, b[1])
         }
         """, "[2] const u322 [2] u324")
-    expectMessages("#main { let a: [?] const u32 = [1, 2]; a[0] = 3 }",
-                   "1:40 sema_err_assign_to_const: cannot assign to read-only storage")
+    expectMessages("#main { let a: [?] const u32 = [1, 2]\n    a[0] = 3 }",
+                   "2:5 sema_err_assign_to_const: cannot assign to read-only storage")
     // Only an array has a size to give.
-    expectMessages("#main { let a: [?] u32 = 5; discard a }",
+    expectMessages("#main { let a: [?] u32 = 5\n    discard a }",
                    "1:26 sema_err_cannot_cast: 'a' needs '[?] u32', but its initial value has type 'integer'")
     expectMessages("var a: [?] u32 = 5\n#main { discard a }",
                    "1:18 sema_err_cannot_cast: 'a' needs '[?] u32', but its initial value has type 'integer'")
-    expectMessages("struct T { a: [?] u32 = 5 }\n#main { var t: T; discard t }",
+    expectMessages("struct T { a: [?] u32 = 5 }\n#main { var t: T\n    discard t }",
                    "1:25 sema_err_cannot_cast: cannot cast from 'integer' to '[?] u32'")
     expectMessages("var x: [?] u32 = name\n#main { discard x }",
                    "1:18 sema_err_unknown_symbol: unknown name 'name'")

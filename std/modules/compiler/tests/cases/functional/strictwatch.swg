@@ -7,7 +7,7 @@ const Support = #include("../../../../../../tests/strict/support/core.swg")
 // Runs the function `work` of a source of the namespace `Attack`, with each order of its tasks.
 private func watch(source: string)->String
 {
-    let text    = Format.toString("#global namespace Attack\nusing Core\n%\nvar g_Sum: Swag.AtomicValue!{u32}\nfunc use(value: u32) { g_Sum.add(value); }", source)
+    let text    = Format.toString("#global namespace Attack\nusing Core\n%\nvar g_Sum: Swag.AtomicValue!{u32}\nfunc use(value: u32) { g_Sum.add(value) }", source)
     let sources = ParsedSources.from([text.toString(), Swag.makeString(ref Support[0], Support.count)])
     var program = lowerSources(sources.sources.toSlice(), {skipsValues: true})
     for ref item in sources.units[0].diagnostics.items where item.severity == .Error
@@ -133,7 +133,7 @@ private const Programs: [..] const {wanted: string, source: string} = [
         {
         var total = 0_u32
         var group: Swag.TaskGroup
-        group.spawn(func|ref total|() { total += 1; })
+        group.spawn(func|ref total|() { total += 1 })
         total += 1
         try group.join()
         }
@@ -143,7 +143,7 @@ private const Programs: [..] const {wanted: string, source: string} = [
         {
         var total = 0_u32
         var group: Swag.TaskGroup
-        group.spawn(func|ref total|() { total += 1; })
+        group.spawn(func|ref total|() { total += 1 })
         try group.join()
         total += 1
         }
@@ -153,8 +153,8 @@ private const Programs: [..] const {wanted: string, source: string} = [
         {
         var total = 0_u32
         var group: Swag.TaskGroup
-        group.spawn(func|ref total|() { total += 1; })
-        group.spawn(func|ref total|() { total += 1; })
+        group.spawn(func|ref total|() { total += 1 })
+        group.spawn(func|ref total|() { total += 1 })
         try group.join()
         }
         """},
@@ -187,7 +187,8 @@ private const Programs: [..] const {wanted: string, source: string} = [
         var lock: Swag.Mutex
         var total = 0_u32
         var group: Swag.TaskGroup
-        group.spawn(func|ref lock, ref total|() { Swag.scopedLock(ref lock); total += 1; })
+        group.spawn(func|ref lock, ref total|() { Swag.scopedLock(ref lock)
+            total += 1 })
         scope
         {
         Swag.scopedLock(ref lock)
@@ -201,7 +202,7 @@ private const Programs: [..] const {wanted: string, source: string} = [
         {
         var lock: Swag.Mutex
         var group: Swag.TaskGroup
-        group.spawn(func|ref lock|() { Swag.scopedLock(ref lock); })
+        group.spawn(func|ref lock|() { Swag.scopedLock(ref lock) })
         Swag.scopedLock(ref lock)
         try group.join()
         }

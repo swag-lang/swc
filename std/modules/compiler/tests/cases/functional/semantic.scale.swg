@@ -113,7 +113,7 @@ private func withMany(rest: string)->String
     var result: String
     for i in ManyFunctions
     {
-        result.appendFormat("struct Q% { x: s32 }; func f(_: *const Q%)->s32 => 200\n", i, i)
+        result.appendFormat("struct Q% { x: s32 }\nfunc f(_: *const Q%)->s32 => 200\n", i, i)
     }
 
     result.append(rest)
@@ -190,16 +190,16 @@ private func withMany(rest: string)->String
         """
     expectMessages(withMany(Program), """
 
-        52:12 sema_err_ambiguous_symbol: ambiguous function name 'f'
-        44:6 sema_note_could_be: could refer to a function 'f'
-        45:6 sema_note_could_be: could refer to a function 'f'
-        53:12 sema_err_no_overload_match: no overload of 'f' accepts the supplied arguments
-        53:30 sema_note_overload_candidate_too_many_arguments: candidate 'func(: *const Derived, : s32)->s32' stops here: accepts 2 arguments, found 3
-        53:30 sema_note_overload_candidate_too_many_arguments: candidate 'func(: *const Derived, : f32)->s32' stops here: accepts 2 arguments, found 3
-        53:27 sema_note_overload_candidate_too_many_arguments: candidate 'func(: *const Q0)->s32' stops here: accepts 1 argument, found 3
-        53:27 sema_note_overload_candidate_too_many_arguments: candidate 'func(: *const Q1)->s32' stops here: accepts 1 argument, found 3
-        53:27 sema_note_overload_candidate_too_many_arguments: candidate 'func(: *const Q2)->s32' stops here: accepts 1 argument, found 3
-        53:12 sema_note_too_many_overloads: ... and 39 more overloads
+        92:12 sema_err_ambiguous_symbol: ambiguous function name 'f'
+        84:6 sema_note_could_be: could refer to a function 'f'
+        85:6 sema_note_could_be: could refer to a function 'f'
+        93:12 sema_err_no_overload_match: no overload of 'f' accepts the supplied arguments
+        93:30 sema_note_overload_candidate_too_many_arguments: candidate 'func(: *const Derived, : s32)->s32' stops here: accepts 2 arguments, found 3
+        93:30 sema_note_overload_candidate_too_many_arguments: candidate 'func(: *const Derived, : f32)->s32' stops here: accepts 2 arguments, found 3
+        93:27 sema_note_overload_candidate_too_many_arguments: candidate 'func(: *const Q0)->s32' stops here: accepts 1 argument, found 3
+        93:27 sema_note_overload_candidate_too_many_arguments: candidate 'func(: *const Q1)->s32' stops here: accepts 1 argument, found 3
+        93:27 sema_note_overload_candidate_too_many_arguments: candidate 'func(: *const Q2)->s32' stops here: accepts 1 argument, found 3
+        93:12 sema_note_too_many_overloads: ... and 39 more overloads
 
         """)
 }
@@ -230,7 +230,8 @@ private func withMany(rest: string)->String
 {
     expectMessages("""
 
-        func clear(p: *maybe *s32)->bool { deref p = null; return true }
+        func clear(p: *maybe *s32)->bool { deref p = null
+            return true }
         func test(a, b: maybe *s32)->s32
         {
         var p = a
@@ -246,7 +247,7 @@ private func withMany(rest: string)->String
 
         """, """
 
-            9:24 sema_err_nullable_deref: cannot dereference 'maybe *s32', which can still be null; [help] test the pointer against null before dereferencing. Use '!' only when null would break an invariant
+            10:24 sema_err_nullable_deref: cannot dereference 'maybe *s32', which can still be null; [help] test the pointer against null before dereferencing. Use '!' only when null would break an invariant
 
             """)
 }

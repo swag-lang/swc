@@ -74,10 +74,11 @@ internal struct DrawPipelines
 // The second draw of a draw in a crossfade, added once the camera's draws are compacted.
 internal struct FadeDraw
 {
-    source: u32     // Index of the draw it doubles in `Renderer.drawItems`.
-    level:  u32     // Entry of `Renderer.meshLevels` it draws: the incoming level.
-    fade:   f32     // Signed dither threshold, as the first draw uses with the opposite sign.
-    key:    u64     // Sort key of the source, without its index.
+    source:       u32     // Index of the draw it doubles in `Renderer.drawItems`.
+    level:       u32     // Entry in `Renderer.meshLevels` for the incoming level.
+    fade:        f32     // Signed dither threshold, as the first draw uses with the opposite sign.
+    transparent: bool    // Whether the incoming level belongs to the transparent pass.
+    key:         u64     // Sort key of the source, without its index.
 }
 
 // An environment the renderer baked, kept for when it is asked for again.

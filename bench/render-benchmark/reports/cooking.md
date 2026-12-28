@@ -84,6 +84,22 @@ seeds, including pairs belonging to different cells.
 | 93 | Off | 447,247 | 425,984 | 0 | 21,263 |
 | 93 | On | 447,247 | 418,175 | 22,342 | 6,730 |
 
+## Publishing streamed cell visibility
+
+Short Linux Release runs repeatedly showed and hid a prefetched cell containing one shared
+mesh. The program ran on a CPU device. Each result is the median of 27 timed visibility
+changes after warmup, with the two versions interleaved.
+
+| Placements | Add per instance revision | Add per cell revision | Remove per instance revision | Remove per cell revision |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 115 µs | 100 µs | 15 µs | 12 µs |
+| 10,000 | 1,794 µs | 1,176 µs | 154 µs | 123 µs |
+| 100,000 | 17,910 µs | 17,879 µs | 2,434 µs | 2,150 µs |
+
+The cell publishes one placement revision and trims free tail slots once per hide. Every slot
+still has its normal change record. A single cell at 100,000 placements exceeds the 16.67 ms
+frame budget during insertion, so this batch path leaves per-frame preparation budgeting open.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus

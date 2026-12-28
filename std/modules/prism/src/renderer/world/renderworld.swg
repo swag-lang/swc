@@ -547,11 +547,19 @@ impl RenderWorld
     mtd remove(instance: InstanceHandle)
         where ends .freeSlots
     {
+        .removeInstance(instance)
+        .dropFreeTail()
+        .notePlacementChange()
+    }
+
+    private mtd removeInstance(instance: InstanceHandle)
+        where ends .freeSlots
+    {
         Swag.assert(.contains(instance), "the instance was removed")
         let slot = instance.slot
-        .cellFades[slot]   = 0
-        .moving[slot]      = false
-        .meshes[slot]      = NoMesh
+        .cellFades[slot] = 0
+        .moving[slot]    = false
+        .meshes[slot]    = NoMesh
         if not .irradianceSlots.isEmpty()
         {
             .irradianceSlots.remove(slot)
@@ -561,9 +569,7 @@ impl RenderWorld
         .boxes[slot]       = WorldBox.from({})
         .logChange(slot)
         .pushFreeSlot(slot)
-        .liveCount -= 1
-        .dropFreeTail()
-        .notePlacementChange()
+        .liveCount     -= 1
         .depthRevision += 1
     }
 
@@ -723,6 +729,40 @@ impl RenderWorld
 
 internal impl RenderWorld
 {
+    // Publishes one placement revision for the whole cell. The per-slot change log still
+    // records each added or removed instance for incremental renderer updates.
+    mtd addStreamPlacements(placements: [..] const StreamCellPlacement, offset: Vector3, handles: *Array!{InstanceHandle})
+    {
+        if not placements.count
+        {
+            return
+        }
+
+        handles.reserve(handles.count + placements.count)
+        for placement in placements
+        {
+            handles.add(.appendInstance(placement.mesh, placement.translated(offset), 0, 0))
+        }
+
+        .notePlacementChange()
+    }
+
+    mtd removeStreamPlacements(handles: [..] const InstanceHandle)
+        where ends .freeSlots
+    {
+        let before = .liveCount
+        for handle in handles where .contains(handle)
+        {
+            .removeInstance(handle)
+        }
+
+        if .liveCount != before
+        {
+            .dropFreeTail()
+            .notePlacementChange()
+        }
+    }
+
     // Camera dithering draws both levels during a fade. Transport follows
     // the majority representation, preferring detail at an exact tie.
     func tracesCell(fade: f32)->bool => fade == 0 or fade >= 0.5 or (fade < 0 and fade > -0.5)

@@ -66,7 +66,7 @@ impl ComputeResourceTracker
         .transitionScopes(commands, accesses, false)
     }
 
-    // Opt into mip scopes only after checking the actual shader bindings.
+    // Opt into subresources only after checking the actual shader bindings.
     internal mtd transitionScopes(commands: *CommandList, accesses: [..] const ComputeAccess, preciseMips: bool)
         where ends commands.commands
     {
@@ -78,10 +78,9 @@ impl ComputeResourceTracker
                 continue
             }
 
-            if isMip(change) and (not preciseMips or .includesWholeTexture(change, accesses))
+            if isMip(change)
             {
-                change.level = 0
-                change.levelCount = 0
+                change = preciseMips ? .enclosingScope(change, accesses) : wholeTexture(change)
             }
 
             var seen = false
@@ -102,8 +101,8 @@ impl ComputeResourceTracker
                 break
             }
 
-            // A whole access first returns any written mips to the common resting state.
-            let restoredMip = change.resource == .Texture and not isMip(change) and .restoreMips(commands, change)
+            // Restore narrower writes before transitioning their containing scope as one.
+            let restored = change.resource == .Texture and not isLayer(change) and .restoreNarrower(commands, change)
             var active = .written.count
             for recorded, place in .written where containsScope(change, deref recorded)
             {
@@ -125,7 +124,7 @@ impl ComputeResourceTracker
                     .written.add(restore)
                 }
 
-                if restoredMip
+                if restored
                 {
                     commands.separateBarrier(change)
                 }
@@ -142,20 +141,21 @@ impl ComputeResourceTracker
         }
     }
 
-    private mtd const includesWholeTexture(mip: Barrier, accesses: [..] const ComputeAccess)->bool
+    private mtd const enclosingScope(change: Barrier, accesses: [..] const ComputeAccess)->Barrier
     {
-        for use in accesses where not isMip(use.change) and sameResource(mip, use.change)
+        var covered = change
+        for use in accesses
         {
-            return true
+            covered = enclose(covered, use.change)
         }
-        for written in .written where not isMip(deref written) and sameResource(mip, deref written)
+        for written in .written
         {
-            return true
+            covered = enclose(covered, deref written)
         }
-        return false
+        return covered
     }
 
-    private mtd restoreMips(commands: *CommandList, texture: Barrier)->bool
+    private mtd restoreNarrower(commands: *CommandList, covered: Barrier)->bool
         where ends commands.commands
     {
         var restored = false
@@ -163,7 +163,7 @@ impl ComputeResourceTracker
         while index < .written.count
         {
             let change = .written[index]
-            if isMip(change) and sameResource(texture, change)
+            if containsScope(covered, change) and not containsScope(change, covered)
             {
                 commands.barrier(change)
                 .written.removeAt(index)
@@ -214,7 +214,36 @@ private func sameResource(left, right: Barrier)->bool
 
 private func isMip(change: Barrier)->bool => change.resource == .Texture and change.levelCount == 1
 
+private func isLayer(change: Barrier)->bool => isMip(change) and change.faceCount == 1
+
+private func wholeTexture(change: Barrier)->Barrier
+{
+    var result = change
+    result.level, result.levelCount = 0
+    result.face, result.faceCount = 0
+    return result
+}
+
 private func containsScope(primary, other: Barrier)->bool
 {
-    return sameResource(primary, other) and (not isMip(primary) or (isMip(other) and primary.level == other.level))
+    return sameResource(primary, other) and
+           (not isMip(primary) or
+            (isMip(other) and primary.level == other.level and
+             (not isLayer(primary) or (isLayer(other) and primary.face == other.face))))
+}
+
+private func enclose(covered, other: Barrier)->Barrier
+{
+    if not containsScope(other, covered) or containsScope(covered, other)
+    {
+        return covered
+    }
+    if not isMip(other)
+    {
+        return wholeTexture(covered)
+    }
+
+    var result = covered
+    result.face, result.faceCount = 0
+    return result
 }

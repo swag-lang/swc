@@ -101,13 +101,13 @@ The shared GPU architecture and its validation are documented in the [GPU design
   stays within propagated floating-point and half-store bounds. Each run records one batch
   submit and wait with no intermediate copies, plus one distinct terminal texture observation.
   Physical Coral evidence remains open.
-- Next: extend the version and observation contract beyond the resident Pixel chain and the
-  single-mip texture binding. The backends can represent per-layer barriers. Layer-scoped hazards
-  also need a storage view that limits which layers the shader can address. Expose a restricted
-  view for array textures on Vulkan and SoftGpu. Validate the resource, mip, first layer and
-  layer count, and keep the descriptor alive through its final submission. Use the same view to
-  resolve shader bindings and tracker ranges. Test disjoint, overlapping and invalid layer views,
-  including whole-resource fallback, before extending queue ownership tracking.
+- Layer-scoped storage views of 2D arrays restrict shader access on Vulkan and SoftGpu.
+  `bindLayer` exposes one layer as `Swag.Shader.image2D` with local coordinates. The tracker
+  orders hazards at layer scope and restores pending writes before promoting to mip or whole
+  texture scope. A three-pass fixture uses three scoped transitions where whole-resource
+  ordering uses four. Raw descriptors also support multi-layer views for array-image SPIR-V.
+- Next: add a typed Swag storage-array image binding to use multi-layer views in named shaders.
+  Verify the layer fixtures on both physical adapters before extending queue ownership tracking.
 - Track last writer, outstanding readers, state, queue and subresource or byte range. Order RAW, WAR and
   WAW hazards, state changes and ownership transfers with release, wait and acquire. Merge compatible
   reads. Use conservative scope for unknown bindless indices. A mutable argument may also read, as in

@@ -54,3 +54,39 @@ interface IBindings
     // Returns the bytes of the push constant block of the draw or dispatch being run.
     mtd pushConstants()->[..] const u8
 }
+
+internal struct StorageImageView
+{
+    texture:    maybe *Image.Texture
+    level:      u32
+    firstLayer: u32
+    layerCount: u32      // Zero means every layer.
+}
+
+internal impl StorageImageView
+{
+    // An out-of-view layer stays out of the texture after remapping.
+    mtd const arrayLayer(layer: u32)->u32
+    {
+        if not .layerCount
+        {
+            return layer
+        }
+        return layer < .layerCount ? .firstLayer + layer : U32.Max
+    }
+}
+
+// Older stand-alone interpreter bindings continue to expose whole mip levels.
+internal interface IStorageImageBindings
+{
+    mtd storageImage(set, binding, index: u32)->StorageImageView
+}
+
+internal func resolveStorageImage(bindings: IBindings, set, binding, index: u32)->StorageImageView
+{
+    if bindings is IStorageImageBindings as scoped
+    {
+        return scoped.storageImage(set, binding, index)
+    }
+    return {bindings.texture(set, binding, index), bindings.level(set, binding, index)}
+}

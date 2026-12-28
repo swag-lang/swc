@@ -176,6 +176,20 @@ impl IDevice for VulkanDevice
             garbage.views.add(view)
         }
 
+        if owned.layerViews
+        {
+            for ref binding in .storageDescriptorViews where binding.texture == texture
+            {
+                garbage.views.add(binding.view)
+                deref binding = {}
+                owned.layerViews -= 1
+                if not owned.layerViews
+                {
+                    break
+                }
+            }
+        }
+
         .discardLater(#move garbage)
         deref owned = {}
         .freeTextures.add(resourceSlot(texture.id))
@@ -616,6 +630,31 @@ impl IDevice for VulkanDevice
         return descriptor
     }
 
+    mtd impl createStorageTextureDescriptor(texture: TextureHandle, level, firstLayer, layerCount: u32)->Descriptor fail
+    {
+        if not .storageImages
+        {
+            fail Swag.SystemError{"the Vulkan device has no storage textures"}
+        }
+
+        let owned = try .texture(texture)
+        try checkStorageTextureLayers(owned.dimension, owned.image.storage, owned.image.levels, owned.image.faces,
+                                      level, firstLayer, layerCount)
+        let viewType = layerCount == 1 ? VkImageViewType.VK_IMAGE_VIEW_TYPE_2D : VkImageViewType.VK_IMAGE_VIEW_TYPE_2D_ARRAY
+        let view = try .createView(owned.image, viewType, level, 1, firstLayer, layerCount)
+        defer #fail .vkd.vkDestroyImageView(.device, view, null)
+        let descriptor = try .takeDescriptor(.StorageTexture)
+        if descriptor.index >= .storageDescriptorViews.count
+        {
+            .storageDescriptorViews.resize(cast(u64, descriptor.index) + 1)
+        }
+
+        .storageDescriptorViews[descriptor.index] = {texture, view}
+        owned.layerViews += 1
+        .writeStorageImage(descriptor.index, view)
+        return descriptor
+    }
+
     mtd impl createAccelerationStructureDescriptor(structure: AccelerationStructureHandle)->Descriptor fail
     {
         let owned = try .structure(structure)
@@ -691,7 +730,24 @@ impl IDevice for VulkanDevice
 
         // Release CPU ownership immediately. The native entry remains readable until retirement.
         owners[descriptor.index] = 0
-        .discardLater(VulkanGarbage{tableKind: table + 1, tableIndex: descriptor.index})
+        var garbage = VulkanGarbage{tableKind: table + 1, tableIndex: descriptor.index}
+        if descriptor.kind == .StorageTexture and descriptor.index < .storageDescriptorViews.count
+        {
+            let binding = ref .storageDescriptorViews[descriptor.index]
+            if binding.texture.isValid()
+            {
+                let texture = findResource(ref .textures, binding.texture.id)
+                if texture
+                {
+                    texture.layerViews -= 1
+                }
+
+                garbage.views.add(binding.view)
+                deref binding = {}
+            }
+        }
+
+        .discardLater(#move garbage)
     }
 
     mtd impl createQueryPool(count: u32)->QueryPoolHandle fail

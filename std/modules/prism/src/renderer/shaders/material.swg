@@ -365,7 +365,7 @@ impl MaterialReader
         }
 
         let uv = .texCoords[set]
-        return {Swag.Gpu.dFdx(uv), Swag.Gpu.dFdy(uv)}
+        return {Swag.Shader.dFdx(uv), Swag.Shader.dFdy(uv)}
     }
 
     // Returns the derivatives of the coordinates where the resolve reads `map`.

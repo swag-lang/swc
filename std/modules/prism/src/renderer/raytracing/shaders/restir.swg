@@ -164,10 +164,10 @@ impl EmissivePush
         let reflectance = clamp(value, splat3(0), splat3(1))
         if Swag.vecAll(reflectance == reflectance.x)
         {
-            return Swag.Gpu.packHalf2x16([reflectance.x, 0])
+            return Swag.Shader.packHalf2x16([reflectance.x, 0])
         }
 
-        let code = cast(U32x3, Swag.Gpu.roundEven(Swag.sqrt(reflectance) * 31))
+        let code = cast(U32x3, Swag.Shader.roundEven(Swag.sqrt(reflectance) * 31))
         return 0x8000 | code.x | (code.y << 5) | (code.z << 10)
     }
 
@@ -175,7 +175,7 @@ impl EmissivePush
     {
         if (word & 0x8000) == 0
         {
-            return splat3(Swag.Gpu.unpackHalf2x16(word).x)
+            return splat3(Swag.Shader.unpackHalf2x16(word).x)
         }
 
         let codes: U32x3 = [word & 31, (word >> 5) & 31, (word >> 10) & 31]

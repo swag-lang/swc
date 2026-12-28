@@ -440,3 +440,42 @@ func waterWetnessFrames()->[4] Pixel.Image
     Swag.require(coast.triangleCount() > 70000 and coast.meshes.count >= 8)
     Swag.require(bounds.min.y < -2 and bounds.max.y > 2 and bounds.min.z < -25 and bounds.max.z > 25)
 }
+
+// A shoreline's normal includes the change from one surface height and chop to the other.
+#test
+{
+    const Step = 0.001_f32
+    let offset: Shading.F32x3 = [0.30, 0.25, -0.18]
+    let dx:     Shading.F32x3 = [1, 0, 0]
+    let dz:     Shading.F32x3 = [0, 0, 1]
+    func blendAt(position, inverseExtent: Shading.F32x2)->Shading.F32x3
+        => Shading.shallowWaterBlend(position * inverseExtent, inverseExtent)
+
+    for extent in [cast(Shading.F32x2, [12, 12]), cast(Shading.F32x2, [3, 5])]
+    {
+        let inverse = 1 / extent
+        for x in [0_f32, 0.55, 1.1, extent.x / 2, extent.x - 1.1, extent.x - 0.55, extent.x]
+        {
+            for z in [0_f32, 0.55, 1.1, extent.y / 2, extent.y - 1.1, extent.y - 0.55, extent.y]
+            {
+                let point                = cast(Shading.F32x2, [x, z])
+                let blend                = blendAt(point, inverse)
+                let stepX: Shading.F32x2 = [Step, 0]
+                let stepZ: Shading.F32x2 = [0, Step]
+                let gradientX            = (blendAt(point + stepX, inverse).x - blendAt(point - stepX, inverse).x) / (2 * Step)
+                let gradientZ            = (blendAt(point + stepZ, inverse).x - blendAt(point - stepZ, inverse).x) / (2 * Step)
+                for excursion in [offset, -offset]
+                {
+                    let tangents  = Shading.shallowWaterTangents(dx, dz, excursion, blend.yz)
+                    let normal    = Shading.normalize(Swag.vecCross(tangents.z, tangents.x))
+                    let reference = Shading.normalize(Swag.vecCross(dz + excursion * gradientZ, dx + excursion * gradientX))
+                    Swag.require(Swag.vecLength(normal - reference) < 0.001)
+                }
+            }
+        }
+    }
+
+    let flat  = blendAt([1.1, 6], [1.0 / 12, 1.0 / 12])
+    let angle = Angle.fromRadians(Math.atan(0.25 * flat.y)).toDegrees()
+    Swag.require(Math.abs(angle - 9.67) < 0.1 and Math.abs(flat.z) < 1e-5)
+}

@@ -74,6 +74,7 @@ one shape a primitive of a placed mesh, registered with the overlay once.
 struct DebugViews
 {
     late overlay: *Prism.DebugDraw.Overlay     // Borrowed; it outlives the views or stops drawing first.
+    late wires:   *Prism.DebugDraw.Overlay     // Borrowed, holds the wireframe alone so that one pane of a split view can draw it.
 
     bounds:    Prism.DebugDraw.Batch
     normals:   Prism.DebugDraw.Batch
@@ -96,11 +97,13 @@ impl DebugViews
     const NormalColor:    Vector4 = {0.35, 0.7, 1, 0.9}
     const WireframeColor: Vector4 = {0.85, 0.85, 0.85, 0.7}
 
-    // Draws through `overlay`.
-    mtd attach(overlay: *Prism.DebugDraw.Overlay)
+    // Draws through `overlay`, and the wireframe through `wires`.
+    mtd attach(overlay, wires: *Prism.DebugDraw.Overlay)
         where .overlay keeps overlay
+        where .wires keeps wires
     {
         .overlay = overlay
+        .wires   = wires
     }
 
     // Writes the batches of `scene`, whose radius is `radius`, in place of those of the scene
@@ -116,7 +119,7 @@ impl DebugViews
         .writeNormals(ref frame, scene, placed, radius)
         .normals = .overlay.addBatch(ref frame, settings.isOn(.Normals))
         .writeWireframe(ref frame, scene, placed)
-        .wireframe = .overlay.addBatch(ref frame, settings.isOn(.Wireframe))
+        .wireframe = .wires.addBatch(ref frame, true)
     }
 
     // Removes the batches and the shapes of the scene shown.
@@ -129,10 +132,10 @@ impl DebugViews
 
         .overlay.removeBatch(.bounds)
         .overlay.removeBatch(.normals)
-        .overlay.removeBatch(.wireframe)
+        .wires.removeBatch(.wireframe)
         for shape in .shapes
         {
-            .overlay.releaseShape(shape)
+            .wires.releaseShape(shape)
         }
 
         .bounds    = {}
@@ -152,7 +155,6 @@ impl DebugViews
 
         .overlay.showBatch(.bounds, settings.isOn(.Bounds))
         .overlay.showBatch(.normals, settings.isOn(.Normals))
-        .overlay.showBatch(.wireframe, settings.isOn(.Wireframe))
     }
 }
 
@@ -277,7 +279,7 @@ private impl DebugViews
                 firstShape[placement.mesh] = .shapes.count
                 for primitive in scene.meshes[placement.mesh].primitives where primitive.positions.count and primitive.indices.count >= 3
                 {
-                    .shapes.add(.overlay.registerShape(primitive.positions.toSlice(), primitive.indices.toSlice()))
+                    .shapes.add(.wires.registerShape(primitive.positions.toSlice(), primitive.indices.toSlice()))
                 }
 
                 endShape[placement.mesh] = .shapes.count

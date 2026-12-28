@@ -51,8 +51,10 @@ func debugViewScene()->Prism.Scene
 {
     let overlay = Memory.new!{Prism.DebugDraw.Overlay}()
     defer Memory.delete(overlay)
+    let wires = Memory.new!{Prism.DebugDraw.Overlay}()
+    defer Memory.delete(wires)
     var views: Viewers.Model.DebugViews
-    views.attach(overlay)
+    views.attach(overlay, wires)
 
     var scene = debugViewScene()
 
@@ -64,7 +66,7 @@ func debugViewScene()->Prism.Scene
 
     var settings: Viewers.Model.ViewerSettings
     views.build(scene, scene.bounds().radius(), settings)
-    Swag.require(views.bounds.id == 1 and views.normals.id == 2 and views.wireframe.id == 3)
+    Swag.require(views.bounds.id == 1 and views.normals.id == 2 and views.wireframe.id == 1)
     Swag.require(views.counts.boxes == 5 and views.counts.normals == 12 and views.counts.normalStride == 1)
     Swag.require(views.counts.wires == 4 and views.counts.shapes == 1 and views.shapes.count == 1)
     Swag.require(views.counts.dropped == 0)
@@ -73,7 +75,7 @@ func debugViewScene()->Prism.Scene
     // A new scene replaces the batches and the shapes of the previous one.
     let first = views.shapes[0]
     views.build(scene, scene.bounds().radius(), settings)
-    Swag.require(views.bounds.id == 4 and views.wireframe.id == 6 and views.shapes[0].id == first.id + 1)
+    Swag.require(views.bounds.id == 3 and views.wireframe.id == 2 and views.shapes[0].id == first.id + 1)
 
     views.release()
     Swag.require(views.bounds.id == 0 and views.normals.id == 0 and views.wireframe.id == 0)
@@ -87,8 +89,10 @@ func debugViewScene()->Prism.Scene
 {
     let overlay = Memory.new!{Prism.DebugDraw.Overlay}()
     defer Memory.delete(overlay)
+    let wires = Memory.new!{Prism.DebugDraw.Overlay}()
+    defer Memory.delete(wires)
     var views: Viewers.Model.DebugViews
-    views.attach(overlay)
+    views.attach(overlay, wires)
 
     const Vertices = 200000
     var cloud: Prism.Primitive

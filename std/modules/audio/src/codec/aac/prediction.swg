@@ -3,6 +3,7 @@
 //! Not supported: Long-term prediction of short windows, 960-sample frames, and low-delay frames.
 //! Role: This file reads what a channel says about its prediction, and keeps the memory both tools predict from.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aac
 #global internal
 
@@ -87,7 +88,7 @@ impl MainPredictor
     // Adds the prediction to the bands that use it, and adapts every predictor to the result.
     //
     // `books` tells the bands that hold noise, which has nothing to predict.
-    mtd process(data: *const PredictionData, ics: *const Ics, rateIndex: s32, books: [*] const s32, spectrum: [*] f32)
+    mtd process(data: *const PredictionData, ics: *const Ics, rateIndex: s32, books: [..] const s32, spectrum: [..] f32)
     {
         if ics.windowSequence == 2
         {
@@ -188,7 +189,7 @@ impl LongTermPredictor
     //
     // `overlap` is the end of the previous frame, windowed but without the start of this one. Nothing
     // is known after it.
-    mtd const estimate(data: *const PredictionData, overlap: [*] const f32, output: [*] f32)
+    mtd const estimate(data: *const PredictionData, overlap: [..] const f32, output: [..] f32)
     {
         const HistoryFrames = cast(s32, LongTermHistoryFrames)
         let known = Math.min(FrameSamples + data.lag, 2 * FrameSamples)
@@ -198,17 +199,14 @@ impl LongTermPredictor
             output[index] = data.gain * (source < 0 ? .history[HistoryFrames + source] : overlap[source])
         }
 
-        for index in known until 2 * FrameSamples
-        {
-            output[index] = 0
-        }
+        Slice.clear(output[known until 2 * FrameSamples])
     }
 
     // Remembers one more frame.
-    mtd add(samples: [*] const f32)
+    mtd add(samples: [..] const f32)
     {
         const Kept = LongTermHistoryFrames - FrameSamples
-        Memory.copy(ref .history[0], ref .history[FrameSamples], Kept * #sizeof(f32))
-        Memory.copy(ref .history[Kept], samples, FrameSamples * #sizeof(f32))
+        Slice.copyOverlapping(.history[until Kept], .history[FrameSamples until])
+        Slice.copy(.history[Kept until], samples[until FrameSamples])
     }
 }

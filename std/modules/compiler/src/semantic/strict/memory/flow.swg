@@ -1146,9 +1146,19 @@ impl MemoryChecker
         }
         else
         {
-            let clause = found != NoValue ? .apartText(region, ref .events[found]) : String{}
-            let symbol = name != 0 ? String.from(.program!.names.get(name)) : String{}
-            if name != 0 and not clause.isEmpty()
+            // What the call ends is hidden: only its own signature can tell that it ends nothing.
+            let isHidden = found != NoValue and .events[found].isHidden and .isOfThisModule(.events[found].callee)
+            let clause   = found != NoValue ? .apartText(region, ref .events[found]) : String{}
+            let symbol   = name != 0 ? String.from(.program!.names.get(name)) : String{}
+            if name != 0 and isHidden
+            {
+                .reportAt(.StrictErrEndedView, place, {"sym", symbol}, {"call", what})
+            }
+            else if isHidden
+            {
+                .reportAt(.StrictErrEndedView, place, {"call", what})
+            }
+            else if name != 0 and not clause.isEmpty()
             {
                 .reportAt(.StrictErrEndedView, place, {"sym", symbol}, {"what", what}, {"tok", clause})
             }
@@ -1165,6 +1175,18 @@ impl MemoryChecker
                 .reportAt(.StrictErrEndedView, place, {"what", what})
             }
         }
+    }
+
+    // Returns whether a function has a signature that the module can change.
+    private mtd const isOfThisModule(function: u32)->bool
+    {
+        if function == NoValue
+        {
+            return false
+        }
+
+        let info = ref .program!.functions[function]
+        return info.kind == .Normal and not info.isClosure and .program.units[info.unit].isOfModule()
     }
 
     private mtd reportMoved(at, move, position: u32)

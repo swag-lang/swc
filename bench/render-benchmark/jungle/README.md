@@ -198,8 +198,10 @@ python3 bench/render-benchmark/jungle/horizon.py \
 The report verifies coverage on every frame, foreground turnover, and release at the panorama.
 It records placement payload bytes, geometry and texture reads, peak residency, transition
 frames, camera and shadow triangles, and Vulkan render timings for each leg. It also reports
-render and world-update times for the frames in which the camera moves. Wind and shadows
-are enabled by default. For a software replay, use `--allow-software --forward` and set a lower
+render and world-update times for the frames in which the camera moves. The foreground report
+includes distributions for planning time, visited and ranked tiles across both camera views,
+capture direction selections and bytes reserved by the capture caches. Wind and shadows are
+enabled by default. For a software replay, use `--allow-software --forward` and set a lower
 resolution and density as needed.
 
 ## Bake and check mesh impostors

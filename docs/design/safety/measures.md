@@ -570,5 +570,29 @@ No error more or less with every source strict. Time of three runs each, in ms: 
 **Numbers that the tasks read (C32).** Sources as they are, in millions of instructions of the whole command, before / after: `core` 3,914.1 / 3,914.2,
 `pixel` 10,800 / 10,802. The strict suite has one program more, and `strictwatch` with 25 seeds accepts no fault.
 
+**`apart from`, the variables of a loop, and an end in a new object.** Same commands and sources, in millions of instructions:
+
+| Module | Whole command | `checkStrict` alone |
+| --- | --- | --- |
+| `core` | 7,063 / 7,110 | 1,897 / 1,944 |
+| the compiler | 30,311 / 30,765 | 17,987 / 18,440 |
+| `swagvault` | 25,395 / 25,478 | 10,381 / 10,463 |
+
+With every source strict, these rules add 58 errors in `core`, 87 in the compiler, 1 in `swagvault` and 81 in `gui`, and take 76, 157, 1 and 98 away.
+Time of three runs each, in ms, on a machine that did other work: `gui` 18,436, 17,721 and 17,597 before, 18,555, 18,482 and 17,763 after.
+
+**A name shows a hidden field only where it can be a field.** Same commands and sources, in millions of instructions:
+
+| Module | Whole command | `checkStrict` alone |
+| --- | --- | --- |
+| `core` | 7,117 / 7,196 | 1,944 / 2,019 |
+| the compiler | 30,777 / 30,783 | 18,440 / 18,447 |
+| `swagvault` | 25,506 / 25,516 | 10,463 / 10,472 |
+
+More fields are hidden, so that 21 functions of `core` are judged once more. With every source strict, it adds 4 errors in `core`, 11 in the compiler and 10 in
+`gui`, and takes 3, 11 and 12 away.
+Time of three runs each, in ms, on the same machine: `gui` 17,717, 18,687 and 18,514 before, 18,486, 18,554 and 18,518 after. `strictwatch` with 25 seeds
+accepts no fault, and refuses 4,513 of the right programs for 7,637 accepted, in 1 min 47 s.
+
 **Elements that show the same storage (C41), quiet methods of an interface (C43).** Same sources and unit, before / after: `core` 3,936.3 / 3,935.4, `pixel`
 10,792 / 10,837. One function of `pixel` and two of `audio` owed a clause or another shape. Nothing else in std and the applications is refused.

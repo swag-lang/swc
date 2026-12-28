@@ -217,8 +217,17 @@ internal impl Renderer
         var meshUploaded = 0_u64
         var blockedBase  = false
 
-        // Maintenance or planning may consume the entire window. Allow
-        // one visible base attempt, never an extra detail upload.
+        // An expired window still gets one visible base attempt. If the previous
+        // attempt stalled, start with the next urgent base in the ranked uploads.
+        var reserved = 0_u64
+        let next = .streamReserveNext
+        .streamReserveNext = 0
+        if next and next < .streamUploads.count and .streamUploads[next].urgent and not budget.hasRoom()
+        {
+            reserved = next
+            .streamUploads.swap(0, reserved)
+        }
+
         var attempted = false
         for upload in .streamUploads
         {
@@ -237,7 +246,16 @@ internal impl Renderer
                 }
 
                 var raise = textures.raises[upload.index]
+                let image = ref textures.images[raise.image]
+                let changes = textures.changes
+                let preparation = image.preparation
+                let sequence    = image.transfer.sequence
                 attempted = true
+                if expired
+                {
+                    .streamReserveNext = reserved + 1
+                }
+
                 if (expired or baseOnly) and upload.urgent and raise.partCount > 1
                 {
                     raise.first     = textures.images[raise.image].tailFirst
@@ -253,6 +271,12 @@ internal impl Renderer
                     }
 
                     blockedBase = blockedBase or upload.urgent
+                    continue
+                }
+
+                if expired and (textures.changes != changes or image.preparation != preparation or image.transfer.sequence != sequence)
+                {
+                    .streamReserveNext = 0
                 }
 
                 continue
@@ -266,7 +290,16 @@ internal impl Renderer
                 continue
             }
 
+            let written  = meshUploaded
+            let resident = mesh.resident
+            let stage    = mesh.stage
+            let sequence = mesh.uploadSequence
             attempted = true
+            if expired
+            {
+                .streamReserveNext = reserved + 1
+            }
+
             catch .writeDelivery(geometry, delivery, ref meshUploaded,
                                  baseOnly: (expired or baseOnly) and upload.urgent, urgent: upload.urgent) as error
             {
@@ -278,6 +311,11 @@ internal impl Renderer
                 // Leave the published level usable until its replacement can be written.
                 blockedBase = blockedBase or upload.urgent
                 continue
+            }
+
+            if expired and (meshUploaded != written or mesh.resident != resident or mesh.stage != stage or mesh.uploadSequence != sequence)
+            {
+                .streamReserveNext = 0
             }
         }
 

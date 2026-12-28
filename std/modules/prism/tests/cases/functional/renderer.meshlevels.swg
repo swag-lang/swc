@@ -887,7 +887,7 @@ func checkCookedLevels(subdivisions: u32)
 #test
 {
     var files = documentFiles()
-    let path  = writeSpheresDocument(ref files, 2, 0)
+    let path  = writeSpheresDocument(ref files, 3, 0)
     let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     let largePrimitive = spherePrimitive(4)
     let smallPrimitive = spherePrimitive(2)
@@ -903,15 +903,17 @@ func checkCookedLevels(subdivisions: u32)
     Swag.require(large.byteCount() >= MeshStreaming.MinUploadBytes and vertexBytes + small.byteCount() <= large.byteCount())
     Swag.require(small.streams()[0].count < Math.min(vertexBytes, indexBytes) and small.streams()[2].count < indexBytes)
 
-    for deniedSize in [vertexBytes, indexBytes]
+    for deniedSize, attempt in [vertexBytes, indexBytes, vertexBytes]
     {
         var device: RecordingDevice
         var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
         renderer.setMeshUploadBudget(large.byteCount())
         expect renderer.upload(ref scene)
         let streaming = unwrap renderer.meshStreaming
-        let payloads  = [largeBytes.toSlice(), smallBytes.toSlice()]
-        for index in 2_u32
+        let payloads  = [largeBytes.toSlice(), smallBytes.toSlice(), smallBytes.toSlice()]
+        let coverages: [3] f32 = [1, 0.1, 0.05]
+        let expired   = attempt == 2
+        for index in (expired ? 3_u32 : 2_u32)
         {
             let mesh = ref streaming.meshes[index]
             let data = payloads[index]
@@ -921,18 +923,42 @@ func checkCookedLevels(subdivisions: u32)
             mesh.request  = load
             mesh.stage    = .Whole
             mesh.seen     = true
-            mesh.coverage = index == 0 ? 1 : 0.1
+            mesh.coverage = coverages[index]
             streaming.loader.waitFor(load)
         }
 
         device.refusedBufferSize = deniedSize
         device.bufferBudgetDenial = true
-        expect renderer.pumpStreaming(null, streaming, capped: true)
+        let budget = StreamingFrameBudget.start(expired, 33)
+        if expired
+        {
+            Threading.Thread.sleep(5_ms)
+            Swag.require(not budget.hasRoom())
+        }
+
+        expect renderer.pumpStreaming(null, streaming, capped: true, budget: budget)
+        if expired
+        {
+            // The first reserved turn tried the higher-ranked base and wrote nothing.
+            Swag.require(renderer.primitives[1].indexCount == 0 and streaming.bytes == 0)
+            expect renderer.pumpStreaming(null, streaming, capped: true, budget: budget)
+        }
+
         Swag.require(renderer.primitives[0].indexCount == 0 and not streaming.meshes[0].whole)
         Swag.require(renderer.primitives[1].indexCount == smallPrimitive.indices.count and streaming.meshes[1].whole,
                      "the refused base left no upload room for the smaller base")
         let abandoned = deniedSize == indexBytes ? vertexBytes : 0_u64
         Swag.require(streaming.bytes == abandoned + small.byteCount(), "the pass must count the copies it recorded")
         Swag.require(renderer.meshResidentBytes() == small.byteCount())
+
+        if expired
+        {
+            Swag.require(renderer.primitives[2].indexCount == 0, "one expired pass may publish only one base")
+            // A successful reserved turn restores the usual priority order for the next one.
+            expect renderer.pumpStreaming(null, streaming, capped: true, budget: budget)
+            Swag.require(renderer.primitives[2].indexCount == 0)
+            expect renderer.pumpStreaming(null, streaming, capped: true, budget: budget)
+            Swag.require(renderer.primitives[2].indexCount == smallPrimitive.indices.count)
+        }
     }
 }

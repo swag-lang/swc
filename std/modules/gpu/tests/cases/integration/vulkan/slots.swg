@@ -2,7 +2,7 @@
 
 using Core, Gpu.Vulkan
 
-#[Swag.Shader(.Compute), Swag.Workgroup(1)]
+#[Swag.Shader.Compute(1)]
 func emptyCompute() {}
 
 // Reuses released Vulkan slots without consuming a second slot on repeated destruction.

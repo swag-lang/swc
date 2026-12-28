@@ -9,6 +9,7 @@ model, asset import, the renderer, and the GPU abstraction under them.
 | --- | --- |
 | [Animation and crowds](std.prism.animation.md) | Clip playback, bulk movement, locomotion, CPU and GPU poses, skinning and morph targets. |
 | [Sky, atmosphere and clouds](std.prism.atmosphere.md) | Solar lighting, atmospheric scattering, aerial perspective and weather. |
+| [Frame graph and game engine integration](std.prism.frame.md) | Host ownership, task scheduling, command recording, graph compilation and cache locality. |
 | [Virtualized geometry](std.prism.geometry.md) | Prism’s Nanite-like geometry path, with GPU culling, clusters, the visibility buffer and hierarchical LOD. |
 | [Global illumination](std.prism.gi.md) | Indirect lighting, probes, radiance caches, reflected light, emissive sampling and signal reconstruction. |
 | [Scene import](std.prism.import.md) | Coverage, diagnostics and scale validation for Maya, Blender and GoZ. |
@@ -284,6 +285,10 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Next: run the same comparison on a GPU driver whose recording scales (Intel Arc, Windows),
   where the tuner should settle on more parts than one per pass; then cut the cost per translated
   command (about 1 us on lavapipe).
+  Compare whole, fixed and balanced passes with 1, 2, 4 and 8 available workers.
+  Sweep 4,095 and 4,096 items at the default 2,048 setting before learning, then vary
+  command density within a pass. Track last worker completion, resumed passes, binds
+  per list, native translation and frame interval. Include std.prism.frame.012.
 - Related: std.prism.geometry.001
 
 ### std.prism.021 — Compile shaders and pipeline states without hitches
@@ -406,6 +411,11 @@ window samples the scene texture directly. Headless callers can request CPU read
   ambient occlusion, probes) still compile on the frame path when material pipelines are not
   deferred. Reduce the remaining cost of trace variants for mixed materials and give the
   shaders in Swag a DXIL backend beside SPIR-V when Direct3D 12 comes.
+  Build a level manifest of canonical variants and replay cold, SPIR-V-only warm and
+  native-warm entries. Change driver identity and one shader source separately. Count
+  synchronous builds, neutral fallback frames and first correct material at each camera.
+  Stress the 64 blocks of 256 pipeline indices with aliases and unique keys at the limit.
+  Verify a predictable failure or fallback without a wrapped sort key or wrong coverage.
 - Done when: opening every showcase scene compiles nothing on the frame path, and a second run
   loads every pipeline from the cache.
 - Related: std.prism.010, std.prism.011, std.prism.materials.002, std.prism.materials.003
@@ -484,6 +494,10 @@ window samples the scene texture directly. Headless callers can request CPU read
   medians, and a switch over `View.setProfiling`. Run the per-pass benchmark on GPU machines.
   Calibrate the D3D12 backend when it lands. Time copy-queue passes (the copy queue cannot reset
   queries: reset them from the host instead).
+  Correlate simulation tick, render serial, view, GPU tickets and displayed serial.
+  Distinguish runnable delay, worker time, device executor waits, slot reuse and actual
+  presentation. Preserve missing transfer timestamps as unavailable. Check a trace with
+  overlapping queues and a dropped frame against the host in std.prism.frame.018.
 - Done when: a benchmark report on a GPU machine gives, per scene, the time of each pass and job,
   and Swag Scope shows them live.
 - Related: std.prism.validation.001
@@ -768,6 +782,10 @@ window samples the scene texture directly. Headless callers can request CPU read
   dependencies by waiting at their first reader in the next frame.
   Heaps only grow, so a resize keeps the largest heap; resources used on several queues are not
   placed, and the aliasing wait covers all earlier commands rather than the passes that used the memory.
+  Use std.prism.frame.005 to check imports before moving more work. Compare probes
+  on graphics, blends only on compute and the complete update on compute at fixed
+  quality. Collect overlap, total GPU span, p90, bandwidth, clocks and power. Test a
+  glass view and a single-queue fallback. Gate each move on whole-frame cost.
 - Done when: on a GPU with an asynchronous compute queue the frame time falls measurably on
   Sponza with all lighting on.
 - Related: std.prism.026
@@ -866,6 +884,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   Use `VK_AMD_buffer_marker` or `VK_NV_device_diagnostic_checkpoints` where available to report
   the last completed pass on `VK_ERROR_DEVICE_LOST`. Recreate the device and re-upload the scene
   from the render world and the cook cache without restarting the host.
+  Inject failure before recording, between two submissions and during presentation
+  while a target is leased. Verify the host receives one terminal result per frame and
+  a stale ticket cannot unlock a target after device recreation (std.prism.frame.007).
 - Done when: a deliberately hung test pass is named in the report, and Swag Scope shows the
   scene again after the device is recreated.
 - Related: std.prism.026
@@ -907,6 +928,10 @@ window samples the scene texture directly. Headless callers can request CPU read
   `VK_KHR_present_id` and `VK_KHR_present_wait` where available, select the present mode
   (FIFO, mailbox, immediate) and the number of frames in flight per use, and start CPU work for a
   frame as late as the measured GPU time allows.
+  Replay a fixed input sequence with one to four frame slots where supported.
+  Measure event-to-present p50/p95/p99, missed refreshes, queue depth, repeated images
+  and simulation stalls. Compare FIFO and latest-ready policies with a slow presenter.
+  Keep CPU completion, GPU completion and actual presentation separate.
 - Done when: a camera moving at constant speed shows even frame intervals under load, and the
   measured input latency is reported and lower than with the default queue depth. Submission
   can continue while an older image finishes whenever a compatible slot is available.
@@ -966,6 +991,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   first frame of each renderer bakes the studio environment.
 - Next: decide between a documented reset of the histories on upload and a public reset call, and
   add a test that renders scene A then scene B and equals B on a fresh renderer.
+  Switch scenes while the presenter still holds a previous target. Include a minimap
+  that skipped the last batch, an interrupted fade and a camera cut. Compare first-use
+  motion, exposure, fog and probes per view with a fresh renderer at the same tick.
 - Done when: one renderer renders any sequence of scenes with the output of a fresh renderer.
 - Related: std.prism.validation.008
 
@@ -1042,6 +1070,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   submission separately. Batch keys, level selection and draw records using an immutable
   frame snapshot. Keep pipeline resolution and ordered publication on the device thread,
   and compare grouped workers with the serial path including scheduling and joins.
+  Sweep 8,191, 8,192 and 8,193 draws with and without separate shadow and transparent
+  lists. Time serial pipeline resolution, compaction, stable key generation, sort and
+  publication. Verify equal keys retain order and compare worker time with elapsed time.
 - Done when: independent preparation overlaps other work before submission and measurably
   reduces the frame interval on draw-heavy scenes, with identical draw and picking results
   and no regression on small scenes.
@@ -1058,6 +1089,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   Publish completed records and hit areas together for the matching viewport, and reuse
   the latest ready batch when the worker is busy. Compare total CPU work, frame timing
   and pointer response with inline generation.
+  Reuse the same HUD overlay instance in four cameras. Compare per-view storage with
+  the separate frame slot fallback of beginViewBatch. Trace waits at slot wrap and
+  verify mapped records stay unchanged until their final reader retires.
 - Done when: a frame never waits for HUD layout, uploaded records and hit testing agree,
   and publication reduces device-thread work without increasing frame time or adding
   visible interaction lag.
@@ -1130,6 +1164,11 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Next: measure `DirtyRecords.write` and `VirtualShadows.mergeInvalidations` on a scene that changes
   ten thousand records per frame. Prototype the set for `DirtyRecords` alone, where a duplicate mark
   costs a sort, and compare both on that scene and on one that changes sixty-four records.
+  Separate the journal path from DrawTable.refreshAll. With an already sized table,
+  expire the cursor and change only the first and last of a million records. The span
+  exceeds the quarter-table threshold, so 288 useful bytes can lead to a 137.33 MiB
+  draw write. Compare a block bitmap and merged runs at 0.01%, 1%, 10% and 100% dirty,
+  clustered and scattered. Report bytes, ranges, CPU time and cull hierarchy validity.
 - Done when: the measured callers share the set and none is slower, or the measurements reject it.
 - Related: std.prism.025
 

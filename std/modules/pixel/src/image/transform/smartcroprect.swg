@@ -20,31 +20,24 @@ public impl Image
     mtd const smartCropRect(aspect: f32, mode = SmartCropMode.Attention)->Math.Rectangle
     {
         Swag.assert(.isValid() and Math.isFinite(aspect) and aspect > 0)
-        let width  = cast(f32, .width)
-        let height = cast(f32, .height)
         if mode == .None
         {
-            return {0, 0, width, height}
+            return {0, 0, cast(f32, .width), cast(f32, .height)}
         }
-
-        let cropWidth  = Math.min(width, height * aspect)
-        let cropHeight = Math.min(height, width / aspect)
-        if cropWidth == width and cropHeight == height
+        let window = .smartCropWindow(aspect)
+        if not window.needsCrop()
         {
-            return {0, 0, width, height}
+            return {0, 0, window.sourceWidth, window.sourceHeight}
         }
 
-        var center = Math.Point{width * 0.5, height * 0.5}
+        var center = window.center()
         switch #complete mode
         {
-        case .Attention:     center = .attentionCropCenter(cropWidth / width, cropHeight / height)
-        case .Entropy:       center = .entropyCropCenter(cropWidth / width, cropHeight / height)
+        case .Attention:     center = .attentionCropCenter(window.width / window.sourceWidth, window.height / window.sourceHeight)
+        case .Entropy:       center = .entropyCropCenter(window)
         case .Center, .None: break
         }
-
-        return {Math.clamp(center.x - cropWidth * 0.5, 0, width - cropWidth),
-                Math.clamp(center.y - cropHeight * 0.5, 0, height - cropHeight),
-                cropWidth, cropHeight}
+        return window.place(center)
     }
 }
 
@@ -146,63 +139,139 @@ private impl Image
         return {(best.x + 0.5) * .width / AttentionSide, (best.y + 0.5) * .height / AttentionSide}
     }
 
-    // Greedy entropy cropping compares equal-sized strips at the two ends of the trim axis.
-    mtd const entropyCropCenter(widthFraction, heightFraction: f32)->Math.Point
+    mtd const entropyCropCenter(window: SmartCropWindow)->Math.Point
     {
-        func stripEntropy(sample: *const Image, start, length: s32, across: bool)->f32
+        let plan = planEntropyCrop(.width, .height, window)
+        if plan.rounds == 0
         {
-            var histogram: [256] u32
-            let breadth = across ? sample.height : sample.width
-            for line in start until start + length
+            return window.center()
+        }
+
+        let sample = .resized(plan.width, plan.height, .Bilinear)
+        let sampleView = ref sample
+        let score = func|sampleView, plan|(trimmed, strip: s32, fromEnd: bool)->f32
+        {
+            var bins: [256] u32
+            let start = fromEnd ? plan.length - trimmed - strip : trimmed
+            for line in start until start + strip
             {
-                for at in breadth
+                for at in plan.breadth
                 {
-                    let color = across ? sample.pixelColor(line, at) : sample.pixelColor(at, line)
-                    let luma  = (77_u32 * color.r + 150_u32 * color.g + 29_u32 * color.b) / 256
-                    let bin   = luma * color.a / 255
-                    histogram[bin] += 1
+                    let color = plan.across ? sampleView.pixelColor(line, at) : sampleView.pixelColor(at, line)
+                    bins[entropyColorBin(color.argb)] += 1
                 }
             }
-
-            let count = cast(f32, length * breadth)
-            var score: f32
-            for frequency in histogram where frequency != 0
-            {
-                let p = cast(f32, frequency) / count
-                score -= p * Math.log2(p)
-            }
-
-            return score
+            return entropyHistogramScore(bins, strip * plan.breadth)
         }
-
-        const MaxSide = 160
-        let scale  = Math.min(1.0_f32, cast(f32, MaxSide) / Math.max(.width, .height))
-        let sample = .resized(Math.max(1, Math.roundS32(.width * scale)),
-                              Math.max(1, Math.roundS32(.height * scale)),
-                              .Bilinear)
-        let across = widthFraction < heightFraction
-        let length = across ? sample.width : sample.height
-        let keep   = Math.max(1, Math.roundS32(length * Math.min(widthFraction, heightFraction)))
-        let step   = (length - keep + 7) / 8
-        var start  = 0
-        var end    = length
-        while end - start > keep
-        {
-            let strip = Math.min(step, end - start - keep)
-            let first = stripEntropy(ref sample, start, strip, across)
-            let last  = stripEntropy(ref sample, end - strip, strip, across)
-            if first < last or (first == last and start < length - end)
-            {
-                start += strip
-            }
-            else
-            {
-                end -= strip
-            }
-        }
-
-        let position = cast(f32, start + end) * 0.5 / length
-        return {across ? position * .width : cast(f32, .width) * 0.5,
-                across ? cast(f32, .height) * 0.5 : position * .height}
+        return window.entropyCenter(plan.across, entropyCropPosition(plan, score))
     }
+}
+
+internal struct SmartCropWindow
+{
+    sourceWidth, sourceHeight: f32
+    width, height:             f32
+}
+
+internal impl SmartCropWindow
+{
+    mtd const needsCrop()->bool => .width != .sourceWidth or .height != .sourceHeight
+
+    mtd const center()->Math.Point => {.sourceWidth * 0.5, .sourceHeight * 0.5}
+
+    mtd const entropyCenter(across: bool, position: f32)->Math.Point
+    {
+        return {across ? position * .sourceWidth : .sourceWidth * 0.5,
+                across ? .sourceHeight * 0.5 : position * .sourceHeight}
+    }
+
+    mtd const place(center: Math.Point)->Math.Rectangle
+    {
+        return {Math.clamp(center.x - .width * 0.5, 0, .sourceWidth - .width),
+                Math.clamp(center.y - .height * 0.5, 0, .sourceHeight - .height),
+                .width, .height}
+    }
+}
+
+internal impl Image
+{
+    mtd const smartCropWindow(aspect: f32)->SmartCropWindow
+    {
+        let width  = cast(f32, .width)
+        let height = cast(f32, .height)
+        return {sourceWidth: width, sourceHeight: height, width: Math.min(width, height * aspect), height: Math.min(height, width / aspect)}
+    }
+}
+
+internal struct EntropyCropPlan
+{
+    width, height:   s32
+    length, breadth: s32
+    keep, step:      s32
+    rounds, tail:    s32
+    across:          bool
+}
+
+internal func planEntropyCrop(sourceWidth, sourceHeight: s32, window: SmartCropWindow)->EntropyCropPlan
+{
+    const MaxSide = 160
+    let scale  = Math.min(1.0_f32, cast(f32, MaxSide) / Math.max(sourceWidth, sourceHeight))
+    let width  = Math.max(1, Math.roundS32(sourceWidth * scale))
+    let height = Math.max(1, Math.roundS32(sourceHeight * scale))
+    let widthFraction  = window.width / window.sourceWidth
+    let heightFraction = window.height / window.sourceHeight
+    let across  = widthFraction < heightFraction
+    let length  = across ? width : height
+    let breadth = across ? height : width
+    let keep    = Math.max(1, Math.roundS32(length * Math.min(widthFraction, heightFraction)))
+    let trim    = length - keep
+    let step    = (trim + 7) / 8
+    let rounds  = step != 0 ? (trim + step - 1) / step : 0
+    let tail    = step != 0 ? trim - (rounds - 1) * step : 0
+    return {width, height, length, breadth, keep, step, rounds, tail, across}
+}
+
+// The exact byte bin is shared with the shader. Color.argb is 0xAARRGGBB.
+internal func entropyColorBin(argb: u32)->u32
+{
+    let red   = (argb >> 16) & 255
+    let green = (argb >> 8) & 255
+    let blue  = argb & 255
+    let alpha = argb >> 24
+    let luma  = (77 * red + 150 * green + 29 * blue) / 256
+    return luma * alpha / 255
+}
+
+internal func entropyHistogramScore(histogram: [..] const u32, length: s32)->f32
+{
+    let count = cast(f32, length)
+    var score: f32
+    for frequency in histogram where frequency != 0
+    {
+        let p = cast(f32, frequency) / count
+        score -= p * Math.log2(p)
+    }
+    return score
+}
+
+// Greedy entropy cropping compares equal-sized strips at the two ends of the trim axis.
+internal func entropyCropPosition(plan: EntropyCropPlan, score: func||(s32, s32, bool)->f32)->f32
+{
+    var start = 0
+    var end   = plan.length
+    while end - start > plan.keep
+    {
+        let strip = Math.min(plan.step, end - start - plan.keep)
+        let first = score(start, strip, false)
+        let last  = score(plan.length - end, strip, true)
+        if first < last or (first == last and start < plan.length - end)
+        {
+            start += strip
+        }
+        else
+        {
+            end -= strip
+        }
+    }
+    return cast(f32, start + end) * 0.5 / plan.length
 }

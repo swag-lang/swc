@@ -172,6 +172,10 @@ read-only and returns only the completed packed image.
 A GPU with strict float32 controls resamples a grayscale thumbnail, decomposes its bands in one
 submission, and reads only the final coefficients. Cpu and Auto use the native path.
 
+`Image.smartCropRect` accepts a processor choice for Entropy mode. It can count the candidate
+strip histograms on a hardware GPU. The host prepares the thumbnail and applies the same entropy
+and tie rules to select the rectangle. Center and None need no device.
+
 ## Load, transform, save
 
 Set `DecodeOptions.orientationPlacement` to select the processor for turning decoded TIFF and

@@ -728,7 +728,7 @@ window samples the scene texture directly. Headless callers can request CPU read
 
 - Tags: #feature #gpu #rendering #3d
 - Next: Combine the physical sky and local medium in Sponza and a valley with a lake. Start with
-  the transmission controls in std.prism.postprocess.009 and std.prism.postprocess.013, then
+  the transmission controls in std.prism.postprocess.009, then
   verify the clear atmosphere before adding local density. Lock exposure and capture noon and
   grazing light with and without clouds.
 - Evidence: The Preetham dome and the height profile have separate controls. Blended surfaces

@@ -233,21 +233,7 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Done when: Along a common ray, all three stop accumulating at the same endpoint within 0.01
   absolute transmission. Check corners, orthographic views, surfaces inside the grid and horizon
   zero. Define behavior for a horizon shorter than the grid.
-- Related: std.prism.postprocess.013, std.prism.validation.027
-
-### std.prism.postprocess.013 — Keep near-camera fog independent of the distant grid limit
-
-- Tags: #bug #gpu #rendering #3d
-- Next: Vary maxDistance from 120 to 500 and 1,000 with a fixed near plane of 0.1 and cards at
-  1, 5 and 10. Define the integration origin for each projection. Compare an explicit first
-  segment with redistributed logarithmic slices, including local density around the camera.
-- Evidence: FogSlices.of in fog.swg starts at max(near, far × 0.01). Integration skips the
-  preceding segment. At range 120 and extinction 0.05 the axial transmission at 1.2 is 1 instead
-  of about 0.942 from the eye.
-- Done when: Uniform absorption agrees with Beer–Lambert within 0.01 for fixed visible distances
-  throughout the sweep. Check the first slice on either side, off-axis rays, glass, opaque and
-  blended surfaces and an eye inside a smoke volume.
-- Related: std.prism.postprocess.009, std.prism.validation.027
+- Related: std.prism.validation.027
 
 ### std.prism.postprocess.014 — Respond to fast light and wind changes without persistent fog trails
 

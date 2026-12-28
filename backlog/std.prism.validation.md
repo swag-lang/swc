@@ -500,7 +500,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   absorption. Cover both projections, sky, opaque, blended and glass paths. At 30, 60 and 120 Hz
   compare changed footprints to history-free frames and report decay, edge error and static
   variance separately.
-- Related: std.prism.postprocess.007, std.prism.postprocess.009, std.prism.postprocess.013,
+- Related: std.prism.postprocess.007, std.prism.postprocess.009,
   std.prism.postprocess.014
 
 ### std.prism.validation.028 — Measure cloud detail, temporal reconstruction and shadow alignment

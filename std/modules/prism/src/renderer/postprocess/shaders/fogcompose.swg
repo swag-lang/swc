@@ -33,7 +33,7 @@ func composeFog(push: FogComposePush)->F32x4
     let slice   = Swag.min(slices.at(depth), count)
     let uv      = texelCenter(pixel, cast(F32x2, push.size))
 
-    // A slice holds the medium up to its far end. In the first one, the medium appears from the camera on.
+    // A slice holds the medium up to its far end. Inside the first slice, interpolate from clear air at the near plane.
     let volume = Swag.Shader.texture3D(TableSet, TextureTable, push.fog)
     var medium = Swag.Shader.sampleLevel(volume, view.linear().sampler(), [uv.x, uv.y, (Swag.max(slice, 1) - 0.5) / count], 0)
     if slice < 1

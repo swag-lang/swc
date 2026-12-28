@@ -13,7 +13,12 @@ using Core
 // Adds an operation on numbers of type `type`, on each lane when it is a vector.
 private func emitEach(body: *Body, op: IrOp, type: IrType, a: IrValue, b = NoValue, c = NoValue)->IrValue
 {
-    let builder = ref body.builder
+    return emitDeviceLanes(ref body.builder, op, type, a, b, c)
+}
+
+// The same lane operations also serve independent generated range kernels.
+func emitDeviceLanes(builder: *FunctionBuilder, op: IrOp, type: IrType, a: IrValue, b = NoValue, c = NoValue)->IrValue
+{
     if not hasLanes(type)
     {
         return builder.compute(op, type, a, b, c != NoValue ? cast(u64, c) : 0_u64)

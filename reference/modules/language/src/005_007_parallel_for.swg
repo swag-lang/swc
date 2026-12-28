@@ -385,6 +385,19 @@ bounds as for a single input.
 }
 
 /**
+# A Four-Lane Unsigned SIMD Map
+
+Use a fixed array of 'Core.Math.Simd.U32x4' values, the alias for
+'#simd [4] u32', for the source and destination. The source and destination
+slices must be disjoint. A forced GPU body can copy 'input[i]' or combine
+its lanes with '&', '^' and '|', using an optional immutable vector mask.
+
+Capture the mask as 'const mask' to use the same capture list on CPU and GPU.
+With '#gpu', a value expression can also initialize the mask once before
+dispatch. Each turn still writes only 'output[i]'.
+*/
+
+/**
 # Transforming Floating-Point Values
 
 For a numeric range, '#gpu' also accepts two fixed arrays of 'f32' and

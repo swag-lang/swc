@@ -63,7 +63,8 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe
     var captures: Array!{ClosureCapture}
     var values:   Array!{Operand}
     body.destination = {}
-    if isClosure and not gatherCaptures(body, tree.childList(node, Slot.ClosureExpr.Captures), flags & NodeFlag.FuncParallelBody != 0, ref captures, ref values, gridWidth, gridHeight, isVolume)
+    if isClosure and not gatherCaptures(body, tree.childList(node, Slot.ClosureExpr.Captures), flags & NodeFlag.FuncParallelBody != 0,
+                                        ref captures, ref values, gridWidth, gridHeight, isVolume, partition != null)
     {
         return Operand.error()
     }
@@ -172,7 +173,8 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe
 }
 
 // Evaluates what a closure captures, and gives a place to each value.
-private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartition: bool, captures: *Array!{ClosureCapture}, values: *Array!{Operand}, gridWidth, gridHeight: IrValue, isVolume: bool)->bool
+private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartition: bool, captures: *Array!{ClosureCapture},
+                            values: *Array!{Operand}, gridWidth, gridHeight: IrValue, isVolume, deviceRange: bool)->bool
 {
     let program = body.program
     let tree    = body.tree()
@@ -205,7 +207,7 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartitio
         }
 
         writeContract(body, node, 0)
-        let value = readCapture(body, node, renamed == NoToken, ref item)
+        var value = readCapture(body, node, renamed == NoToken, ref item)
         if value.isError()
         {
             isRight = false
@@ -222,6 +224,22 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartitio
             }
 
             item.reduction = reductionOp(body, sign)
+        }
+
+        // A forced device range uses its closure solely to check the body. The
+        // eight-byte-aligned capture area cannot hold a vector by value. Keep
+        // a read-only pointer to an aligned snapshot, never to the original.
+        if deviceRange and
+           flags == 0 and
+           isVector(program, value.type) and
+           body.typeOf(value.type).element == Native.U32 and
+           body.typeOf(value.type).count == 4
+        {
+            let copy = body.addStorage(value.type)
+            body.store(copy, value)
+            value          = copy
+            item.isAddress = true
+            item.isLent    = true
         }
 
         item.type    = value.type

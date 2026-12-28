@@ -66,6 +66,24 @@ last case emitted 200,000 under the cap. A separate million-placement cell conve
 to `16104059222620586439` on both paths and produced 68 MB of records. The extract stage dominated
 the largest case. Discrete and integrated GPU throughput require their own measurements.
 
+## Forest spacing across 24 m cell boundaries
+
+The 128-by-128 forest cook produced 447,078 unspaced crowns. Of the 18,204 pairs within one
+metre, 1,129 crossed the original cell grid. Four offset grids crossed 1,096 to 1,168 pairs.
+
+A second native Release replay used the same terrain and six canopy prototypes with unit-scale
+radii between 0.44 and 0.59 m. The density was 0.047 placements per square metre and the cap was
+26 placements per cell. Each seed used the same candidate stream for the two spacing settings.
+An independent spatial pass over the emitted transforms found zero prohibited pairs for both
+seeds, including pairs belonging to different cells.
+
+| Seed | Spacing | Candidates | Emitted | Spacing rejects | Cap rejects |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 39 | Off | 447,075 | 425,984 | 0 | 21,091 |
+| 39 | On | 447,075 | 418,209 | 22,269 | 6,597 |
+| 93 | Off | 447,247 | 425,984 | 0 | 21,263 |
+| 93 | On | 447,247 | 418,175 | 22,342 | 6,730 |
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus

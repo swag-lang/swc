@@ -450,9 +450,11 @@ denormal handling and signed-zero, infinity and NaN preservation.
 /**
 # Transforming Floating-Point Values
 
-For a numeric range, '#gpu' also accepts two fixed arrays of 'f32' and
-one optional 'f32' captured by value. Read 'input[i]' and write 'output[i]'.
-Use addition, subtraction, multiplication, floating-point literals and simple
+For a numeric range, '#gpu' also accepts fixed arrays of 'f32'. Read 'input[i]'
+and write 'output[i]'. Capture one optional 'f32' by value or a second 'const'
+array of 'f32' read at the same index. The two inputs can share storage. The active
+parts of both inputs must be disjoint from the destination. Use addition,
+subtraction, multiplication, floating-point literals and simple
 'let' bindings. For a literal binding, write 'let bias = 1.0_f32' or
 'let bias: f32 = 1.0'. The arrays follow the same bounds and overlap
 rules as the integer transform.

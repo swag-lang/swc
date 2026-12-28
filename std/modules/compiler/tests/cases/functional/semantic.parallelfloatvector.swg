@@ -616,7 +616,7 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
                 }
                 expect parallel for #gpu |const a, const b, ref d| i in 117
                 {
-                    d[i] = a[i] + b[i]
+                    d[i] = a[i] / b[i]
                 }
             }
             """
@@ -627,7 +627,7 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
             16:51 sema_err_parallel_gpu: 'parallel for #gpu' needs an access to the captured input at cell.index
             18:37 sema_err_unused_capture: unused closure capture 'a'; [help] remove it from the capture list
             20:23 sema_err_parallel_gpu: 'parallel for #gpu' needs a read from each captured grid input
-            22:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' f32 array, one 'const' f32 input and optionally one f32 value
+            24:16 sema_err_parallel_gpu: 'parallel for #gpu' needs f32 input elements, scalar values, addition, subtraction or multiplication
             """
     expectMessages(source, expected)
 }
@@ -805,4 +805,71 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
         checkFloatOps(shader, 0, shader.constantSize == 28 ? 1_u32 : 0_u32)
         checkPackedTriple(shader)
     }
+}
+
+// A strict binary 1D map carries two descriptors after count and first.
+// Bounds and alias failures must precede even a missing provider.
+#test
+{
+    let source =
+        #raw """
+            var probes: u32
+            func observe(shader: *const Swag.ShaderCode, values: [..] f32, left, right: [..] const f32, first: u32) fail
+            {
+                probes += 1
+                Swag.require(first == 3 and values.count == 65 and left.count == 65 and right.count == 65)
+                Swag.require(left[0] == 99 and right[0] == 17)
+                Swag.require(shader.constantSize == 20 and shader.hasResourceInfo and shader.resources.count == 3)
+                Swag.require(shader.workgroup[0] == 64 and shader.workgroup[1] == 1)
+                var seen: u32
+                for r in shader.resources
+                {
+                    Swag.require(r.set == 0 and r.binding == 2 and r.stride == 4)
+                    switch r.descriptorOffset
+                    {
+                    case 0:  Swag.require(r.access == .Write)
+                        seen |= 1
+                    case 12: Swag.require(r.access == .Read)
+                        seen |= 2
+                    case 16: Swag.require(r.access == .Read)
+                        seen |= 4
+                    }
+                }
+                Swag.require(seen == 7)
+            }
+            #[Swag.StrictFloat]
+            func product(x, y: f32)->f32 { return x * y }
+            #main
+            {
+                var a, dst: [73] f32
+                var b: [68] f32
+                a[3] = 17
+                b[3] = 99
+                dst[3] = 33
+                expect parallel for #gpu |ref dst, const a, const b| i in 4 until 4 { dst[i] = a[i] * b[i] }
+                catch parallel for #gpu |const a, ref dst, const other = dst| i in 1 { dst[i] = a[i] * other[i] }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError) }
+                catch parallel for #gpu |const first = dst, ref dst, const b| i in 1 { dst[i] = first[i] * b[i] }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError) }
+                catch parallel for #gpu |ref dst, const a, const b| i in 3 to 68 { dst[i] = a[i] * b[i] }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError) }
+                catch parallel for #gpu |ref dst, const a, const b| i in 3 to 67 { dst[i] = a[i] * b[i] }
+                as e { Swag.require(e is Swag.ParallelComputeUnavailable) }
+                Swag.registerParallelFloatBinaryTransformProvider(ref observe)
+                expect parallel for #gpu |const b, ref dst, const a| i in 3 until 68 { dst[i] = product(a[i], b[i]) }
+                Swag.require(probes == 1 and dst[3] == 33)
+                let profile = Swag.ComputeProfile{nativeUnitsPerMs: 1, gpuUnitsPerMs: 10000, uploadBytesPerMs: 10000, downloadBytesPerMs: 10000}
+                Swag.setParallelComputeProfile(ref profile)
+                parallel for |ref dst, const a, const b| i in 3 to 67 { dst[i] = product(a[i], b[i]) }
+                Swag.require(probes == 1 and dst[3] == 1683)
+            }
+            """
+    var parsed  = ParsedSources.from([source])
+    var program = lowerSources(parsed.sources.toSlice())
+    Swag.require(program.errorCount == 0 and program.shaders.count == 6)
+    for ref shader in program.shaders
+    {
+        checkFloatOps(shader, 0, 1)
+    }
+    expectOutput(source, "")
 }

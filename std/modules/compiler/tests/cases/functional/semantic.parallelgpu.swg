@@ -637,7 +637,7 @@
             """
     let expected =
         """
-            4:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' f32 array, one 'const' f32 input and optionally one f32 value
+            4:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' f32 array and either two 'const' f32 inputs or one input and an optional f32 value
             5:67 sema_err_parallel_gpu: 'parallel for #gpu' needs f32 input elements, scalar values, addition, subtraction or multiplication
             6:67 sema_err_parallel_gpu: 'parallel for #gpu' needs an access to the captured input at the loop index
             7:68 sema_err_parallel_gpu: 'parallel for #gpu' needs an '_f32' suffix or a 'f32' annotation for a literal binding

@@ -419,10 +419,11 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 
     let binaryGrid = grid and not volume
-    if floating and (not valid or source.name == 0 or (second.name != 0 and not binaryGrid))
+    if floating and (not valid or source.name == 0 or (second.name != 0 and volume))
     {
         let what = binaryGrid ? "one 'ref' f32 grid and either two 'const' f32 inputs or one input and an optional f32 value"
-                   : "one 'ref' f32 array, one 'const' f32 input and optionally one f32 value"
+                   : volume ? "one 'ref' f32 array, one 'const' f32 input and optionally one f32 value"
+                   : "one 'ref' f32 array and either two 'const' f32 inputs or one input and an optional f32 value"
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", what})
         return
     }
@@ -484,7 +485,8 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
 
     discard loadContext(program)
     let transform      = source.name != 0
-    let transformEntry = second.name != 0 ? "__parallelBinaryTransform"
+    let transformEntry = second.name != 0 and floating ? "__parallelFloatBinaryTransform"
+                         : second.name != 0 ? "__parallelBinaryTransform"
                          : lanes == 2 and floating ? "__parallelF32x2Transform"
                          : lanes == 2 ? "__parallelU32x2Transform"
                          : lanes == 3 and floating ? "__parallelF32x3Transform"
@@ -807,6 +809,7 @@ private func rangeKernel(body: *Body, loop, node: NodeId, bindings: [..] const N
     let volumePush      = scalar != 0 ? "ParallelVolumeTransformScalarPush" : source != 0 ? "ParallelVolumeTransformPush" : "ParallelVolumePush"
     let name            = binary and grid and floating ? "ParallelFloatBinaryGridTransformPush"
                           : binary and grid ? "ParallelBinaryGridTransformPush"
+                          : binary and floating ? "ParallelFloatBinaryTransformPush"
                           : binary ? "ParallelBinaryTransformPush"
                           : inputs.lanes == 2 and floating ? floatPairPush
                           : inputs.lanes == 2 ? pairPush

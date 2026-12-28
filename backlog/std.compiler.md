@@ -1053,8 +1053,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.133 — Compile an independent parallel loop to native code and SPIR-V
 
 - Tags: #feature #test #safety #concurrency #gpu #language #compiler
-- Evidence: generated one-dimensional transforms accept one or two contiguous u32 inputs, or one
-  strict f32 input, with a separate output and bounded scalar and local expressions. The runtime
+- Evidence: generated one-dimensional transforms accept one or two contiguous inputs of u32 or
+  strict f32, with a separate output and bounded scalar and local expressions. The runtime
   checks overlap with each read-only input. Tests compare emitted kernels with native bodies.
   Unsigned SIMD copies and bitwise maps use the existing U32x2, U32x3 and U32x4 aliases with
   eight-, twelve- and sixteen-byte storage strides. Three-lane buffers use scalar storage with

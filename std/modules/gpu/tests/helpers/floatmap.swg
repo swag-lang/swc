@@ -17,6 +17,7 @@ internal func verifyFloatMapDevice(device: IDevice)->bool
     defer FloatMapDevice = null
     verifyFloatPair()
     verifyFloatTriple()
+    verifyFloatBinaryRange()
     Swag.registerParallelF32x4TransformProvider(ref runFloatMapShader)
     defer Swag.registerParallelF32x4TransformProvider(ref parallelF32x4TransformHardware)
 
@@ -185,4 +186,66 @@ private func verifyFloatTriple()
     expect parallel for #gpu |const input, ref target| i in 4 until 61 { target[i] = input[i] }
     Swag.require(Slice.equals(Slice.asBytes(target[4 until 61]), Slice.asBytes(input[4 until 61])))
     Swag.require(Slice.equals(Slice.asBytes(input), Slice.asBytes(snapshot)))
+}
+
+func runFloatBinaryRangeShader(shader: *const Swag.Shader.Code, result: [..] f32, left, right: [..] const f32, first: u32) fail
+{
+    try parallelBinaryTransformOn(unwrap FloatMapDevice, shader, result, left, right, first)
+}
+
+private func verifyFloatBinaryRange()
+{
+    Swag.registerParallelFloatBinaryTransformProvider(ref runFloatBinaryRangeShader)
+    defer Swag.registerParallelFloatBinaryTransformProvider(ref parallelFloatBinaryTransformHardware)
+    var a, b, native, target: [71] f32
+    for i in a.count
+    {
+        a[i] = cast(f32, i) * 0.125
+        b[i] = 100 - cast(f32, i)
+        native[i] = 81
+        target[i] = 81
+    }
+
+    a[3] = cast #bit(f32, 0x3F80_0001_u32)
+    b[3] = a[3]
+    a[4] = 0
+    b[4] = -1
+    a[5] = cast #bit(f32, 1_u32)
+    b[5] = 2
+    let originalA = a
+    let originalB = b
+    parallel for #cpu |const a, ref native, const b| i in 3 to 67
+    {
+        let product = a[i] * b[i]
+        native[i] = product - a[i]
+    }
+    Swag.require(cast #bit(u32, native[3]) == 0x3400_0000)
+    Swag.require(cast #bit(u32, native[4]) == 0x8000_0000)
+    Swag.require(cast #bit(u32, native[5]) == 1)
+
+    var rejected: Swag.Error
+    catch parallel for #gpu |const b, ref target, const a| i in 3 to 67
+    {
+        let product = a[i] * b[i]
+        target[i] = product - a[i]
+    }
+    as error { rejected.capture(error) }
+
+    let caps = (unwrap FloatMapDevice).features()
+    if not (caps.float32Rte and caps.float32DenormPreserve and caps.float32SignedZeroInfNanPreserve)
+    {
+        Swag.require(rejected.value() is Errors.BadParameterError)
+        for value in target { Swag.require(value == 81) }
+        return
+    }
+
+    Swag.require(rejected.isEmpty())
+    Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
+
+    // Both read-only captures can name the same slice.
+    parallel for #cpu |const a, ref native| i in 4 until 61 { native[i] = a[i] + a[i] }
+    expect parallel for #gpu |const a, const second = a, ref target| i in 4 until 61 { target[i] = a[i] + second[i] }
+    Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
+    Swag.require(Slice.equals(Slice.asBytes(a), Slice.asBytes(originalA)))
+    Swag.require(Slice.equals(Slice.asBytes(b), Slice.asBytes(originalB)))
 }

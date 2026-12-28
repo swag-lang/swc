@@ -12,24 +12,42 @@ func appendPrinted(text: *String, value: f64)
         return
     }
 
-    let size = Math.abs(value)
-    if size >= 9.2e18
+    // Use the signed range and rounding steps of __ftoa in runtime/print.swg.
+    if value >= cast(f64, Swag.S64.Max) or value < cast(f64, Swag.S64.Min)
     {
         appendScientific(text, value)
         return
     }
 
-    var integer = cast(u64, size)
-    var decimal = cast(u64, (size - cast(f64, integer)) * 1e8 + 0.5)
-    if decimal >= 100_000_000
+    const FractionDigits = 8
+    const FractionScale  = 100_000_000_s64
+
+    var integer  = cast(s64, value)
+    var fraction = Math.abs(value - cast(f64, integer))
+    for FractionDigits
     {
-        integer += 1
+        fraction *= 10
+    }
+
+    var decimal = cast(s64, fraction)
+    if fraction - cast(f64, decimal) > 0.5
+    {
+        decimal += 1
+    }
+
+    if decimal == FractionScale
+    {
+        integer += value < 0 ? -1 : 1
         decimal = 0
     }
 
-    text.append(value < 0 ? "-" : "")
+    if integer == 0 and value < 0
+    {
+        text.append("-")
+    }
+
     text.appendFormat("%.", integer)
-    var place = 10_000_000_u64
+    var place = FractionScale / 10
     while decimal != 0 and decimal < place
     {
         text.append("0")

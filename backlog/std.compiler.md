@@ -882,10 +882,10 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.105 — Name the fix for the habits of other languages
 
 - Tags: #feature #robustness #language #compiler #tooling
-- Evidence: `expected ';' to separate statements` obscures forms such as `S<s32>`, `x := 3`
-  and `a as s32`. Others cascade or name an unrelated token: `i++`, `a[1:2]`, `orelse return`,
-  `case 1 {`, `var a, b = 1, 2`, `elif`, `#if`, `func f(const x: s32)`, `E::A`, and `/*` inside a
-  comment, such as in `path/*.swg`, which only reports an unclosed comment.
+- Evidence: `expected ';' to separate statements` obscures forms such as `S<s32>` and `a as s32`.
+  Others cascade or name an unrelated token: `i++`, `orelse return`, `case 1 {`, `var a, b = 1, 2`,
+  `elif`, `#if`, `func f(const x: s32)`, and `/*` inside a comment, such as in `path/*.swg`, which
+  only reports an unclosed comment.
 - Next: report the foreign spelling, recover at its logical end, and offer an edit when the repair is unique.
 - Done when: each form has one report in `tests/errors/parser` that shows what to write.
 
@@ -921,15 +921,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   the receiver of a method.
 - Done when: each of these shapes takes about twice the time for twice as many items.
 
-### std.compiler.111 — Print floats identically at compile time and in executables
-
-- Tags: #bug #dedup #conformance #language #compiler
-- Next: make `semantic/printedtext.swg` follow `runtime/print.swg`, and add a parity test over
-  rounding and scientific thresholds.
-- Done when: `swc run`, `#run` and a built executable print the same text.
-- Evidence: the algorithms differ: 0.125000005 and 5e-9 should diverge (computed outside `swc`, to
-  reproduce first).
-
 ### std.compiler.112 — Compile the runtime files instead of copying them
 
 - Tags: #refactor #dedup #compiler
@@ -956,13 +947,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `Hash.Crc32`.
 - Done when: emitted values are unchanged, pinned by a test.
 - Evidence: both compute bit by bit what Core computes by slices.
-
-### std.compiler.115 — Do not resolve source paths through symbolic links lexically
-
-- Tags: #bug #dedup #investigate #linux #compiler
-- Next: reproduce a source path with `..` behind a linked directory against `driver/sourceset.swg`.
-- Done when: it resolves as the file system does, or the lexical rule is documented and tested.
-- Evidence: `absolutePath` collapses `..`, which `Path.absolute` avoids on Linux; not reproduced.
 
 ### std.compiler.117 — Share the dependency scheduler
 

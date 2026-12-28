@@ -61,26 +61,32 @@ impl LandscapeReader
         if paintMaterial and (tile.weightMaps.count or collision.layers.count)
         {
             var paint: LandscapePaint
-            var dominant = false
+            var weightFailure: String
             catch
             {
                 paint = try .weightPaint(package, mounts, ref tile, quads)
             } as error
             {
                 try checkCancellation()
-                paintReason = String.from(Errors.message(error))
-                if not collision.quads
-                {
-                    collision = catch readLandscapeCollision(package, object, ref tile) orelse LandscapeCollision{}
-                }
-
+                weightFailure = String.from(Errors.message(error))
+                var collisionFailure = String.from("The collision data has no usable dominant layers.")
                 catch
                 {
+                    if not collision.quads
+                    {
+                        collision = try readLandscapeCollision(package, object, ref tile)
+                    }
+
                     paint = try landscapeDominantPaint(ref collision, quads)
-                    dominant = not paint.colors.isEmpty()
-                }
+                } as fallbackError
                 {
                     try checkCancellation()
+                    collisionFailure = String.from(Errors.message(fallbackError))
+                }
+
+                if paint.colors.isEmpty()
+                {
+                    paintReason = Format.toString("Landscape paint was omitted. % %", weightFailure, collisionFailure)
                 }
             }
 
@@ -88,13 +94,13 @@ impl LandscapeReader
             {
                 catch
                 {
-                    part.material = try library.landscapeMaterial(scene, mounts, package, paintMaterial, paint.layers)
-                    if part.material == Prism.NoMaterial
+                    let palette = try library.landscapeMaterial(scene, mounts, package, paintMaterial, paint.layers)
+                    if palette == Prism.NoMaterial
                     {
-                        part.material = material
-                        fail UnsupportedFormatError{"The Unreal landscape paint layers could not be matched to the material graph."}
+                        fail UnsupportedFormatError{"The Unreal landscape material has no paint palette."}
                     }
 
+                    part.material = palette
                     for ref uv in part.texCoordSets[0]
                     {
                         uv.x = cast(f32, tile.sectionX) + uv.x * tile.quads
@@ -106,14 +112,18 @@ impl LandscapeReader
                         part.colors = #move paint.colors
                     }
 
-                    if dominant
+                    if not weightFailure.isEmpty()
                     {
-                        paintReason = Format.toString("Used authored dominant collision layers. %", paintReason)
+                        paintReason = Format.toString("Used authored dominant collision layers. %", weightFailure)
                     }
                 } as error
                 {
                     try checkCancellation()
-                    paintReason = String.from(Errors.message(error))
+                    let materialFailure = Errors.message(error)
+                    paintReason = weightFailure.isEmpty() ?
+                        Format.toString("Landscape paint was omitted. %", materialFailure) :
+                        Format.toString("Landscape paint was omitted. % The dominant collision layers were read. %",
+                                        weightFailure, materialFailure)
                 }
             }
         }
@@ -142,7 +152,16 @@ impl LandscapeReader
             }
 
             result.layers[index] = entry.layer
-            let source = try .image(package, mounts, tile.weightMaps[entry.texture])
+            let reference = tile.weightMaps[entry.texture]
+            let source = catch .image(package, mounts, reference) as error
+            {
+                try checkCancellation()
+                let texture = reference > 0 and cast(u64, reference) <= package.exports.count ?
+                    Format.toString("% [%]", package.name(package.exports[cast(u64, reference - 1)].nameIndex), reference) :
+                    landscapeObjectKey(package, reference)
+                let reason = Format.toString("Landscape weightmap '%' is unavailable. %", texture, Errors.message(error))
+                fail UnsupportedFormatError{Errors.mkString(reason)}
+            }
             // Weightmaps keep duplicated vertices at subsection boundaries, unlike geometry.
             for y in side
             {

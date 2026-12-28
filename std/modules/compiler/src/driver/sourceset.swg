@@ -208,7 +208,10 @@ func appendDirectory(result: *Array!{String}, options: *const Options, directory
     }
 }
 
-// Returns an absolute path without `.` and `..`, from the directory that a relative one starts from.
+// Resolves a relative path against `directory` and returns an absolute path.
+//
+// On Linux, paths with a `..` component are resolved through the filesystem. If resolution
+// fails, the absolute spelling is preserved so later file operations resolve the same path.
 func absolutePath(directory, path: string)->String
 {
     var whole = Path.isRooted(path) ? String.from(path) : Path.combine(directory, path)
@@ -219,11 +222,32 @@ func absolutePath(directory, path: string)->String
     var parts: Array!{string}
     for part in Tokenize.split(whole[root until whole.count], '/'_u8)
     {
-        if part == ".." and not parts.isEmpty()
+        if part == ".."
         {
-            parts.removeBack()
+            #static if #os == Swag.TargetOs.Linux
+            {
+                if not Path.isValidPathName(whole)
+                {
+                    return whole
+                }
+
+                if let resolved = Linux.realpath(whole.storage(), null)
+                {
+                    defer Linux.free(resolved)
+                    return String.from(cast(string, cast(cstring, resolved)))
+                }
+
+                return whole
+            }
+            else
+            {
+                if not parts.isEmpty()
+                {
+                    parts.removeBack()
+                }
+            }
         }
-        else if part != "." and part != ".."
+        else if part != "."
         {
             parts.add(part)
         }

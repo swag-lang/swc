@@ -2,14 +2,38 @@
 
 using Core
 
+private var g_ResidentGeneration: Swag.AtomicValue!{u64}
+
+// Names typed storage owned by one open [[Gpu.ResidentCompute]] recorder.
+// Closing the recorder invalidates every token it created.
+#[Swag.Opaque]
+struct ResidentBuffer!{T}
+{
+    generation: u64
+    slot:       u32
+    count:      u32
+}
+
+// Arguments of a named [[Gpu.ResidentCompute.transform]] shader.
+struct ResidentTransform!{S, T}
+{
+    public readonly
+    {
+        input:       Canvas.ConstElements!{S}
+        output:      Canvas.Elements!{T}
+        inputCount:  u32
+        outputCount: u32
+    }
+}
+
 // Records a bounded sequence of named compute passes on a borrowed device.
 //
 // The passes share one graphics-queue command list. Declare all whole-buffer and
 // whole-texture dependencies in their resting states. See [[Gpu.ComputeResourceTracker]]
-// for supported aliases and states. The caller owns the buffers, textures, and descriptors.
-// Keep them valid and their bindings unchanged until [[Gpu.ResidentCompute.wait]],
+// for supported aliases and states. Keep manually bound resources and descriptors valid and
+// their bindings unchanged until [[Gpu.ResidentCompute.wait]],
 // [[Gpu.ResidentCompute.observeBuffer]] or [[Gpu.ResidentCompute.close]] completes.
-// Close the windowless recorder before the device.
+// The recorder owns the typed buffers it allocates. Close the recorder before the device.
 #[Swag.Opaque, Swag.NoCopy]
 struct ResidentCompute
 {
@@ -21,12 +45,15 @@ struct ResidentCompute
     passes:             u32
     maxPasses:          u32
     maxAccessesPerPass:  u32
+    buffers:            Array!{CollectiveBuffer}
+    generation:         u64
+    maxBuffers:         u32
 }
 
 impl ResidentCompute
 {
-    // Borrows the device and sets the pass and declared-access limits for every recording.
-    mtd open(device: IDevice, maxPasses = 128_u32, maxAccessesPerPass = 16_u32) fail
+    // Borrows the device. Pass and access limits apply per recording; the buffer limit applies until close.
+    mtd open(device: IDevice, maxPasses = 128_u32, maxAccessesPerPass = 16_u32, maxBuffers = 64_u32) fail
         where .device keeps device
         where .context keeps device
     {
@@ -34,10 +61,69 @@ impl ResidentCompute
         {
             fail Errors.BadParameterError{"The resident compute recorder is already open"}
         }
+        let generation = try nextResidentGeneration()
         try .context.open(device)
         .device = device
         .maxPasses = maxPasses
         .maxAccessesPerPass = maxAccessesPerPass
+        .maxBuffers = maxBuffers
+        .generation = generation
+    }
+
+    // Copies a nonempty host slice into a new typed buffer.
+    mtd upload!{T}(source: [..] const T)->ResidentBuffer!{T} fail
+    {
+        return try .createBuffer!{T}(source.count, source)
+    }
+
+    // Allocates a nonempty buffer of numbers or SIMD values, optionally initialized from data.
+    //
+    // The device snapshots data during this call. Elements after data start at zero.
+    // The buffer can be reused across recordings and is released at close.
+    mtd createBuffer!{T}(count: u64, data: [..] const T = [])->ResidentBuffer!{T} fail
+    {
+        let device = try .recordingDevice()
+        if count == 0 or count > Swag.U32.Max
+        {
+            fail Errors.BadParameterError{"The resident compute buffer needs between 1 and 2^32 - 1 elements"}
+        }
+        if data.count > count
+        {
+            fail Errors.BadParameterError{"The initial data exceeds the resident compute buffer length"}
+        }
+        if .buffers.count >= .maxBuffers
+        {
+            fail Errors.BadParameterError{"The resident compute recorder exceeds its buffer limit"}
+        }
+        let bytes = try computeStorageSize(device.features(), count, #sizeof(T))
+        let storage = try createCollectiveBuffer(device, bytes, .Storage | .CopySource, Slice.asBytes(data))
+        let slot = cast(u32, .buffers.count)
+        .buffers.add(storage)
+        return {.generation, slot, cast(u32, count)}
+    }
+
+    // Runs one invocation per output element, with automatically ordered input and output buffers.
+    //
+    // The named shader takes a [[Gpu.ResidentTransform]] of the buffers' element types. It must
+    // guard trailing invocations and stay within the two supplied lengths. The compiled effects
+    // must resolve to these two bindings. Source and destination must be disjoint.
+    #[Swag.Macro]
+    mtd transform!{S, T}(entry: #code, input: ResidentBuffer!{S}, output: ResidentBuffer!{T}) fail
+    {
+        try .transformCode(Swag.Shader.of!{ResidentTransform!{S, T}, .Compute}(entry), input, output)
+    }
+
+    // Typed observation has the same copy, wait, and publication contract as observeBuffer.
+    mtd observe!{T}(buffer: ResidentBuffer!{T}, output: [..] T) fail
+        where waits
+    {
+        discard try .recordingDevice()
+        let resource = try .residentStorage(buffer)
+        if output.count != buffer.count
+        {
+            fail Errors.BadParameterError{"The resident compute output length differs from its buffer"}
+        }
+        try .observeBuffer(resource.handle, 0, Slice.asMutableBytes(output))
     }
 
     // Adds a named pass with its complete resource declarations.
@@ -48,7 +134,7 @@ impl ResidentCompute
     mtd dispatch!{P}(entry: #code, push: P, accesses: [..] const ComputeAccess,
                      width: u32, height: u32 = 1, depth: u32 = 1) fail
     {
-        try .dispatchCode(Swag.shaderOf(entry, P), push, accesses, width, height, depth)
+        try .dispatchCode(Swag.Shader.of!{P, .Compute}(entry), push, accesses, width, height, depth)
     }
 
     // Adds a pass with separately compiled code and its exact push record.
@@ -148,6 +234,13 @@ impl ResidentCompute
     {
         defer
         {
+            if let device = .device
+            {
+                for storage in .buffers
+                {
+                    storage.release(device)
+                }
+            }
             .context.close()
             deref me = {}
         }
@@ -155,8 +248,52 @@ impl ResidentCompute
     }
 }
 
+// Assigns an open recorder an identity even when its storage is later reused.
+private func nextResidentGeneration()->u64 fail
+{
+    while true
+    {
+        let generation = g_ResidentGeneration.load()
+        if generation == Swag.U64.Max
+        {
+            fail Swag.SystemError{"The resident compute recorder identities are exhausted"}
+        }
+        let next = generation + 1
+        if g_ResidentGeneration.compareExchange(generation, next) == generation
+        {
+            return next
+        }
+    }
+}
+
 private impl ResidentCompute
 {
+    mtd const residentStorage!{T}(buffer: ResidentBuffer!{T})->CollectiveBuffer fail
+    {
+        if buffer.generation == 0 or buffer.generation != .generation or buffer.slot >= .buffers.count
+        {
+            fail Errors.BadParameterError{"The typed buffer does not belong to this resident compute recorder"}
+        }
+        return .buffers[buffer.slot]
+    }
+
+    mtd transformCode!{S, T}(shader: *const Swag.ShaderCode, input: ResidentBuffer!{S}, output: ResidentBuffer!{T}) fail
+        where .context keeps shader
+    {
+        discard try .recordingDevice()
+        let source = try .residentStorage(input)
+        let target = try .residentStorage(output)
+        if source.handle == target.handle
+        {
+            fail Errors.BadParameterError{"Resident compute transform buffers must be disjoint"}
+        }
+        try checkResidentEffects!{S, T}(shader)
+        let args = ResidentTransform!{S, T}{try Canvas.ConstElements!{S}.fromDescriptor(source.descriptor),
+                                          try Canvas.Elements!{T}.fromDescriptor(target.descriptor),
+                                          input.count, output.count}
+        try .dispatchCode(shader, args, [ComputeAccess.read(source.handle), ComputeAccess.write(target.handle)], output.count)
+    }
+
     mtd const recordingDevice()->IDevice fail
         where result from .device
     {
@@ -181,5 +318,28 @@ private impl ResidentCompute
         defer .clear()
         .ticket = try device.submit({lists: [ref .commands]})
         return .ticket
+    }
+}
+
+
+// Checks that the shader's complete descriptor effects fit the typed binding contract.
+private func checkResidentEffects!{S, T}(shader: *const Swag.ShaderCode) fail
+{
+    if not shader.hasResourceInfo
+    {
+        fail Errors.BadParameterError{"A resident compute transform needs complete shader resource metadata"}
+    }
+
+    const InputOffset  = #offsetof(ResidentTransform!{S, T}.input)
+    const OutputOffset = #offsetof(ResidentTransform!{S, T}.output)
+    for resource in shader.resources
+    {
+        let input = resource.descriptorOffset == InputOffset and resource.kind == .ReadBuffer and
+                    resource.stride == #sizeof(S) and resource.access == .Read
+        let output = resource.descriptorOffset == OutputOffset and resource.kind == .Buffer and resource.stride == #sizeof(T)
+        if resource.set != 0 or resource.binding != 2 or not (input or output)
+        {
+            fail Errors.BadParameterError{"A resident compute transform uses a resource outside its typed bindings"}
+        }
     }
 }

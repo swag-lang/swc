@@ -1397,6 +1397,11 @@ internal impl MeshStreaming
         }
     }
 
+    mtd const hasPendingPackRetirement()->bool
+    {
+        return not .retiredPacks.isEmpty() or (.planner?.retireWork.isPending() orelse false)
+    }
+
     // Releases the source of the old pack after its outstanding reads.
     mtd retireLevelPack(streamed: *StreamedMesh)
         where .retiredPacks keeps streamed

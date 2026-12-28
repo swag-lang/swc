@@ -925,3 +925,137 @@ func refuseStreamedImageCreate(_: Gpu.Vulkan.VkDevice, _: maybe *const Gpu.Vulka
         Swag.require(renderer.isStreamingSettled())
     }
 }
+
+// A released texture read can return its pack lease after the last image has stopped streaming.
+struct RetiringTextureRead
+{
+    source:      Prism.Streaming.MemorySource
+    entered:     Swag.AtomicFlag
+    read:        maybe *Prism.Streaming.Read
+    completions: maybe *Prism.Streaming.CompletionQueue
+}
+
+impl Prism.Streaming.ISource for RetiringTextureRead
+{
+    mtd impl decompresses(_: Prism.Streaming.Codec)->bool => false
+
+    mtd impl submit(reads: [..] const (*Prism.Streaming.Read), completions: *Prism.Streaming.CompletionQueue)
+    {
+        Swag.require(reads.count == 1)
+        .read = reads[0]
+        .completions = completions
+        discard .entered.raise()
+    }
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    expect Prism.Cook.enablePackLeases(directory.toString())
+    let path = Path.combine(directory, "texture.pack")
+    var writer = Prism.Streaming.Pack.Writer.create(7, 42)
+    let payload: [1] [..] const u8 = [cast([..] const u8, "mip0")]
+    writer.addRaw(7, "texture", payload, [], 1)
+    let bytes = writer.finish()
+    let index = expect Prism.Streaming.Pack.Index.parse(bytes.toSlice())
+    var storage: RetiringTextureRead
+    storage.source.add(path, bytes.toSlice())
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    var renderer = expect Prism.Renderer.create(device, {quality: .Reference, streamOnUpload: false})
+    let gpu: Prism.IDevice = device
+    let images = Prism.ImageStreaming.create(gpu.features(), null, false, device: device, scheduler: renderer.streamingScheduler())
+    renderer.imageStreaming = images
+    images.images.resize(1)
+    let texture = ref images.images[0]
+    let pack = Memory.new!{Prism.Streaming.Pack.Source}()
+    pack.open(index, path, ref storage, localCook: true)
+    Swag.require(pack.packLease.slot != null)
+    texture.pack = pack
+    texture.whole = images.loader.request({source: pack, resource: "texture", size: 4})
+    Threading.waitUntil("the texture pack has an outstanding read", func|storage = ref storage|()->bool => storage.entered.isRaised())
+    images.stop(texture)
+    images.retirePack(texture)
+    Swag.require(images.retiredPacks.count == 1 and not pack.isIdle())
+    Swag.require(expect renderer.serviceStreaming(viewDemandOnly: true))
+
+    let read = unwrap storage.read
+    let reads: [1] *Prism.Streaming.Read = [read]
+    let memory: Prism.Streaming.ISource = ref storage.source
+    memory.submit(reads, unwrap storage.completions)
+    Threading.waitUntil("the cancelled read completed without a delivery", func|images, pack|()->bool => images.loader.isIdle() and pack.isIdle())
+    Swag.require(expect renderer.serviceStreaming(viewDemandOnly: true), "the retired source still holds its pack lease")
+    let idle = func|renderer = ref renderer|()->bool => not (expect renderer.serviceStreaming(viewDemandOnly: true))
+    Threading.waitUntil("deferred service releases the last texture pack", idle)
+    Swag.require(images.retiredPacks.isEmpty() and renderer.isStreamingSettled())
+    let lease = expect Prism.Cook.lockPackConversion(path)
+    Swag.require(lease.isOpen())
+}
+
+// Mesh pack destruction runs on the planner's executor, at most one source per pass.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    expect Prism.Cook.enablePackLeases(directory.toString())
+    let first = Path.combine(directory, "first.pack")
+    let second = Path.combine(directory, "second.pack")
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    var renderer = expect Prism.Renderer.create(device, {quality: .Reference, streamOnUpload: false})
+    let scene = expect Prism.Scene.load(testFixturePath("cube.glb"), {deferMeshBuffers: true})
+    expect renderer.upload(ref scene)
+    let idle = func|renderer = ref renderer|()->bool => not (expect renderer.serviceStreaming())
+    Threading.waitUntil("the inactive mesh stream settles", idle)
+
+    let meshes  = unwrap renderer.meshStreaming
+    let planner = unwrap meshes.planner
+    let mesh    = ref meshes.meshes[0]
+    for path in [first.toString(), second.toString()]
+    {
+        let pack = Memory.new!{Prism.Streaming.Pack.Source}()
+        pack.packLease = expect Prism.Cook.PackLease.pin(path)
+        Swag.require(pack.packLease.slot != null)
+        mesh.pack = pack
+        meshes.retireLevelPack(mesh)
+    }
+
+    var gate = Sync.Event.create()
+    var work: Swag.Work
+    planner.scheduler!.submit(ref work, func|gate = ref gate|() { gate.wait() })
+    defer
+    {
+        gate.signal()
+        work.wait()
+    }
+
+    Swag.require(expect renderer.serviceStreaming(), "deferred service ignored two idle mesh pack sources")
+    Threading.waitUntil("the first source is handed to the retirement worker", func|renderer = ref renderer, meshes|()->bool
+    {
+        Swag.require(expect renderer.serviceStreaming())
+        return meshes.retiredPacks.count == 1
+    })
+    Swag.require(planner.retireWork.isPending() and not renderer.isStreamingSettled())
+    gate.signal()
+    Threading.waitUntil("both mesh packs retire without another render", idle)
+    Swag.require(meshes.retiredPacks.isEmpty() and not planner.retireWork.isPending() and renderer.isStreamingSettled())
+    for path in [first.toString(), second.toString()]
+    {
+        let lease = expect Prism.Cook.lockPackConversion(path)
+        Swag.require(lease.isOpen())
+    }
+}

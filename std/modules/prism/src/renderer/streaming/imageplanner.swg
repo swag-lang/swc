@@ -234,6 +234,8 @@ impl ImageStreaming
     {
         if .active.items.isEmpty()
         {
+            // No worker plan will collect the packs of images that have all been stopped.
+            .collectPacks()
             return
         }
 

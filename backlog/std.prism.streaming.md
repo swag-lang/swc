@@ -1486,23 +1486,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: obsolete feedback cannot raise demand after the
   discontinuity and valid feedback from the fixed view survives.
 
-### std.prism.streaming.088 — Finish retiring idle pack sources during deferred service
-
-- Tags: #bug #memory #archive #3d #streaming
-- Evidence: a mesh plan can retire one pack per service pass
-  while the loader is idle. The service predicate omits the
-  retirement queue and worker, so further idle packs can remain
-  allocated after all deliveries settle. A cancelled image read
-  can also free a lease without increasing the delivery count
-  used to schedule another collection.
-- Next: queue two mesh pack retirements and complete a cancelled
-  image read while continuing only service calls. Track eligible
-  retirements as pending service work until their source leases
-  and staging memory are released.
-- Done when: every eligible pack retires before service reports
-  settled with no new render or asset requests.
-- Related: std.prism.streaming.039
-
 ### std.prism.streaming.090 — Charge the residency delta of a recooked texture
 
 - Tags: #bug #memory #image #3d #streaming

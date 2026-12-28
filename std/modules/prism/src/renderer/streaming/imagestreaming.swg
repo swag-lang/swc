@@ -1331,6 +1331,11 @@ impl Renderer
 
         if active
         {
+            if streaming.active.items.isEmpty()
+            {
+                streaming.loader.setStagingReuse(true)
+            }
+
             streaming.active.add(index)
             image.stage = .Paused
             streaming.setPriority(index, image.priority)
@@ -1343,6 +1348,11 @@ impl Renderer
         image.readRetry    = 0
         image.cook.enabled = image.cook.cacheable     // A pack may be published before the next activation.
         streaming.active.remove(index)
+        if streaming.active.items.isEmpty()
+        {
+            streaming.loader.setStagingReuse(false)
+        }
+
         streaming.loader.release(image.head)
         image.head = {}
         .releaseImageLevels(index, image)

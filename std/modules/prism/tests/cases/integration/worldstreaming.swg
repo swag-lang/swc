@@ -413,6 +413,10 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
         }
     })
     Swag.require(renderer.imageStreamingStats().resident == 0 and renderer.meshStreamingStats().residentBytes == 0)
+    let meshStaging  = (unwrap renderer.meshStreaming).loader.stats().stagingCapacity
+    let imageStaging = (unwrap renderer.imageStreaming).loader.stats().stagingCapacity
+    Console.printf("unmounted world staging: % mesh bytes, % image bytes\n", meshStaging, imageStaging)
+    Swag.require(meshStaging == 0 and imageStaging == 0, "inactive streamers kept their staging arenas")
     Console.printf("world packs: % byte budget, % byte peak, % denied commitments\n", Budget, stats.peakAllocatedBytes, stats.budgetDenials)
 }
 

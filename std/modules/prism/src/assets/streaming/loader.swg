@@ -62,6 +62,7 @@ struct Loader
     memoryWaitCount: AtomicValue!{u32}
     delivery:        Array!{u32}            // Heap of completed ticket indices, most urgent first.
     staging:         StagingArena           // Memory the reads land in, reused from one read to the next.
+    stagingReuse:    bool = true
     sequence:        u64     // Order of creation, which breaks priority ties.
     readsInFlight:   u32
     decodesInFlight: u32
@@ -828,6 +829,19 @@ impl Loader
         return readStagingBytes(.readQueue[0]) > room and not .fittingRead(room)
     }
 
+    // Lets an inactive owner release free staging blocks. In-flight reads and decodes
+    // return their own blocks on completion, using the same retention setting.
+    internal mtd setStagingReuse(enabled: bool)
+    {
+        .lock()
+        defer .unlock()
+        .stagingReuse = enabled
+        if not enabled
+        {
+            .staging.trim(0)
+        }
+    }
+
     // Returns whether no load is queued, read or decoded.
     //
     // Every request is then ready, failed or released.
@@ -1397,7 +1411,7 @@ private impl Loader
     // that the loader never keeps more than its budget for reads to come.
     mtd trimStaging()
     {
-        let budget = .options.stagingBudget
+        let budget = .stagingReuse ? .options.stagingBudget : 0
         .staging.trim(budget - Math.min(budget, .statistics.stagingBytes))
     }
 

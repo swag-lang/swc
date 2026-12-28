@@ -127,3 +127,54 @@ using Core, Swag
     Swag.require(loader.state(request) == .Ready and cast(string, loader.data(request)) == "ready")
     Swag.require(Swag.atomicLoad(ref attempts) == 2)
 }
+
+// An inactive streamer releases cached blocks immediately and returns a borrowed
+// block only after the cancelled decoder has stopped using it.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var source: Streaming.MemorySource
+    source.add("cached", "cached")
+    var bytes: [8192] u8
+    bytes[0] = 33
+    source.add("live", bytes)
+    var loader = Streaming.Loader.create({submitOnWorker: true}, "Inactive staging", decodeWorkers: 1)
+    let cached = loader.request({source: ref source, resource: "cached", size: 6})
+    loader.waitFor(cached)
+    loader.release(cached)
+    Swag.require(loader.stats().stagingCapacity == 4096)
+
+    var entered = Sync.Event.create()
+    var leave   = Sync.Event.create()
+    let live = loader.request({source: ref source, resource: "live", size: 8192,
+                                decode: func|ref entered, ref leave|(context: *Streaming.DecodeContext)
+    {
+        entered.signal()
+        leave.wait()
+        Swag.require(context.input[0] == 33)
+    }})
+    defer leave.signal()
+    Swag.require(expect entered.waitFor(30_s))
+    Swag.require(loader.stats().stagingCapacity == 12288)
+
+    loader.setStagingReuse(false)
+    Swag.require(loader.stats().stagingCapacity == 8192)
+    loader.release(live)
+    leave.signal()
+    Threading.waitUntil("the inactive loader returns the last staging block", func|loader = ref loader|()->bool
+    {
+        let stats = loader.stats()
+        return stats.decoding == 0 and stats.stagingCapacity == 0
+    })
+    Swag.require(loader.state(live) == .Released)
+
+    loader.setStagingReuse(true)
+    let resumed = loader.request({source: ref source, resource: "cached", size: 6})
+    loader.waitFor(resumed)
+    loader.release(resumed)
+    Swag.require(loader.stats().stagingCapacity == 4096)
+}

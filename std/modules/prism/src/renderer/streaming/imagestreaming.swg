@@ -1763,12 +1763,19 @@ internal impl Renderer
         // Each frame reads the material table written in queue order: frames already recorded
         // keep the old entry, which is destroyed once they complete.
         let streaming = unwrap .imageStreaming
+        var changedHeight = false
         for binding in streaming.bindingsOf(index)
         {
             let slot     = binding.slot
             let material = binding.material
             let pass     = isColorSlot(slot) ? 0 : 1
             let entry    = .slotEntry(replacements[pass].entry, slot)
+            if slot == cast(u32, TextureSlot.MetallicRoughness) and .materials[material].maps[slot].x != entry
+            {
+                .materials[material].heightRevision += 1
+                changedHeight = true
+            }
+
             .materials[material].maps[slot].x     = entry
             .materialTable[material].maps[slot].x = entry
             .materialTable[material].mappings[slot * 2 + 1].w = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
@@ -1810,6 +1817,11 @@ internal impl Renderer
             let image = ref streaming.images[index]
             .releaseNormalZ(image.normalZ)
             image.normalZ = replacements[1].normalZ
+        }
+
+        if changedHeight
+        {
+            discard .terrainHeightChanges.add(1)
         }
     }
 

@@ -13,7 +13,7 @@ struct WaterCapturePush
 struct WaterCausticBody
 {
     origin:        F32x4     // XZ center, elevation, and grid cell size (zero for a bounded body).
-    bounds:        F32x4     // Half extent in XY, clear-water extinction in Z.
+    bounds:        F32x4     // Half extent, clear-water extinction and simulation elevation datum.
     shore:         F32x4     // Offshore direction, depth at the center and slope.
     flow:          F32x4     // Current, turbidity and runup.
     wind:          F32x4     // Wind direction in XY and ripple strength in W.
@@ -79,7 +79,9 @@ private impl WaterCausticBody
         let sun        = view.sun.xyz
         let cosSun     = Swag.sqrt(1 - AirToWater * AirToWater * (1 - sun.y * sun.y))
         let lightSlope = sun.xz * (AirToWater / cosSun)
-        var level      = .origin.y
+        let datum      = .bounds.w - .origin.y
+        let receiverY  = receiver.y - .origin.y
+        var level      = 0.0_f32
         var wet        = 1.0_f32
         var atWeight   = 0.0_f32
         if .maps.x != 0
@@ -89,13 +91,13 @@ private impl WaterCausticBody
             if atWeight > 0
             {
                 let field = sampleTexture(.maps.x, view.sampler, uv)
-                level = mix(level, field.x, atWeight)
+                level = (datum + field.x) * atWeight
                 wet   = mix(1.0_f32, smoothstep(0.008, 0.07, field.y), atWeight)
             }
         }
 
         wet *= .coverage(receiver.xz, atWeight)
-        let depth      = level - receiver.y
+        let depth      = level - receiverY
         let extinction = (.bounds.z + .flow.z) / cosSun
         if wet <= 0 or depth <= 0.025 or depth * extinction >= 5.5
         {
@@ -122,7 +124,7 @@ private impl WaterCausticBody
             {
                 let field = sampleTexture(.maps.x, view.sampler, uv)
                 visibility *= mix(1.0_f32, smoothstep(0.008, 0.07, field.y), sourceWeight)
-                height     = mix(.origin.y, field.x, sourceWeight)
+                height     = (datum + field.x) * sourceWeight
                 source     += lightSlope * (height - level)
                 if visibility <= 0.004
                 {
@@ -134,7 +136,7 @@ private impl WaterCausticBody
                 let middle = (receiver.xz + source) * 0.5
                 let bedUv  = (middle - .shallowDomain.xy) * .shallowDomain.zw
                 let bed    = sampleTexture(.maps.x, view.sampler, bedUv)
-                let gap    = (height + receiver.y) * 0.5 - (bed.x - bed.y)
+                let gap    = (height + receiverY) * 0.5 - (datum + bed.x - bed.y)
                 visibility *= mix(1.0_f32, smoothstep(0.02, 0.13, gap), Swag.min(atWeight, sourceWeight))
 
                 let curvature = sampleTexture(.maps.y, view.sampler, uv).zw
@@ -172,7 +174,7 @@ private impl WaterCausticBody
 
         // Linearize Snell's law about level water. An oblique sun stretches the
         // sensitivity along its projected direction.
-        let bend       = (height - receiver.y) * (AirToWater * sun.y / cosSun - 1)
+        let bend       = (height - receiverY) * (AirToWater * sun.y / cosSun - 1)
         let projectedX = cast(F32x2, [1, 0]) + bend * (slopeX + Swag.vecDot(slopeX, lightSlope) * lightSlope)
         let projectedZ = cast(F32x2, [0, 1]) + bend * (slopeZ + Swag.vecDot(slopeZ, lightSlope) * lightSlope)
         let area       = projectedX.x * projectedZ.y - projectedX.y * projectedZ.x
@@ -182,7 +184,7 @@ private impl WaterCausticBody
         let areaSize = Swag.abs(area)
         let ridge    = 1 - smoothstep(0.11, 0.74, areaSize)
         let contrast = 1.65 * ridge * ridge + 0.26 * clamp(1 - areaSize, -0.75, 0.18)
-        return {[source.x, height, source.y], contrast * visibility}
+        return {[source.x, height + .origin.y, source.y], contrast * visibility}
     }
 }
 
@@ -319,10 +321,10 @@ private func projectedCaustic(push: WaterCapturePush, pixel: F32x2, depth: f32)-
 
 struct WaterCausticPush
 {
+    extent:  U32x2
     depth:   u32
     samples: u32
     view:    ConstElements!{WaterCausticView}
-    extent:  U32x2
 }
 
 #[Swag.Shader(.Fragment)]

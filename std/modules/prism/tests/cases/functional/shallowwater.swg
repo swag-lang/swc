@@ -429,3 +429,97 @@ using Core, Core.Math
     expect particles.advance(1, {}, 1.65, {0, -9.80665, 0})
     Swag.require(particles.sprites().count == 0)
 }
+
+// A half-float upload preserves the same small waves after translating the grid in world Y.
+#test
+{
+    const Side      = 40_u32
+    const ProbeSide = 32_u32
+    const Padding   = (Side - ProbeSide) / 2
+    const Samples   = ProbeSide * ProbeSide
+    const Dry       = Padding * Side + Padding - 1
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+    let levels       = [0_f32, 100, -500, 500, -1000, 1000, -2000, 2000]
+
+    for level in levels
+    {
+        var bed: [Side * Side] f32
+        for ref height in bed
+        {
+            deref height = level - 0.75
+        }
+
+        bed[Dry] = level + 0.5
+        let grid = ShallowWaterDesc{width: Side, height: Side, cellSize: 0.5,
+                                    origin: {-17, -13}, level: level, dryingTime: 8}
+        var simulation = expect ShallowWater.create(grid, bed)
+        var waves: [Samples] f32
+        for ref height, index in waves
+        {
+            let phase = ConstF32.Pi * 2 * cast(f32, index) / Samples
+            let x     = cast(u32, index % ProbeSide) + Padding
+            let z     = cast(u32, index / ProbeSide) + Padding
+            deref height = 0.1 * Math.sin(phase)
+            simulation.cells[z * Side + x].x += deref height
+        }
+
+        var texture = expect ShallowWaterTexture.create(gpu, ref simulation)
+        let surface = texture.surface()
+        let dryAt   = grid.origin + Vector2{cast(f32, Padding) - 0.5, cast(f32, Padding) + 0.5} * grid.cellSize
+        let dry     = surface.elevationRange(dryAt, 0)
+        Swag.require(dry.known and Math.abs(dry.low - level) < 0.001)
+
+        let wetness     = expect gpu.readTextureTexels({surface.wetness.texture})
+        var squareError = 0.0_f64
+        var slopeError  = 0.0_f32
+        var previous    = 0.0_f32
+        var crossings   = 0_u32
+        var lowest      = Swag.F32.Max
+        var highest     = -Swag.F32.Max
+        for wave, index in waves
+        {
+            let point = Vector2{cast(f32, index % ProbeSide) + Padding + 0.5,
+                                cast(f32, index / ProbeSide) + Padding + 0.5}
+            let range = surface.elevationRange(grid.origin + point * grid.cellSize, 0)
+            Swag.require(range.known and range.low == range.high)
+            let height = range.low - level
+            let error  = cast(f64, height - wave)
+            squareError += error * error
+            lowest      = Math.min(lowest, height)
+            highest     = Math.max(highest, height)
+            if index % ProbeSide != 0
+            {
+                let expectedSlope = (wave - waves[index - 1]) / grid.cellSize
+                let slope         = (height - previous) / grid.cellSize
+                slopeError = Math.max(slopeError, Math.abs(slope - expectedSlope))
+            }
+
+            // Avoid an exact zero, whose sign can change at the quantization threshold.
+            if (height > 0.0075) != (wave > 0.0075)
+            {
+                crossings += 1
+            }
+
+            let x          = cast(u32, index % ProbeSide) + Padding
+            let z          = cast(u32, index / ProbeSide) + Padding
+            let texel      = Gpu.readTexel(wetness.format, wetness.bytes.storage(), z * Side + x)
+            let filmHeight = (surface.wetness.elevation - level) + texel[2]
+            Swag.require(Math.abs(filmHeight - height) < 0.0002)
+            previous = height
+        }
+
+        let rms = Math.sqrt(squareError / Samples)
+        Swag.check(rms < 0.001 and Math.abs(highest - lowest - 0.2) < 0.001,
+                   Format.toString("At % m the RMS error is % m and the wave height is % m",
+                                   level,
+                                   rms,
+                                   highest - lowest))
+        Swag.check(slopeError < 0.001 and crossings == 0,
+                   Format.toString("At % m the slope error is % and % phases cross the wrong side",
+                                   level,
+                                   slopeError,
+                                   crossings))
+    }
+}

@@ -349,7 +349,7 @@ def periodic_noise(rng, nx, ny):
     return sample
 
 
-def texture(kind, variant, normal_map=False):
+def texture(kind, variant, normal_map=False, cutout=False):
     width = 128
     pixels = bytearray()
     rng = random.Random(901 + variant * 7)
@@ -385,8 +385,13 @@ def texture(kind, variant, normal_map=False):
                 value = 0.76 + 0.21 * mottling + 0.085 * rib + fine
                 thickness = min(1, 0.66 * rib + 0.48 * veins)
                 transmission = (0.81 + 0.17 * mottling) * (1 - 0.74 * thickness)
+                opacity = transmission
+                if cutout:
+                    # The leaf card is wider than its serrated alpha silhouette.
+                    edge = 0.39 + 0.035 * math.sin(v * 18 * math.tau) - 0.055 * abs(2 * v - 1)
+                    opacity = min(1, max(0, 0.5 + (edge - distance) * width))
                 pixels.extend((channel(value * (0.89 + 0.12 * mottling)), channel(value),
-                               channel(0.84 * value), channel(transmission)))
+                               channel(0.84 * value), channel(opacity)))
             else:
                 value = 0.50 + 0.49 * relief(u, v) + fine
                 warmth = macro(u, v) - 0.5
@@ -473,12 +478,14 @@ class Catalog:
         textures.append({'source': len(images) - 1})
         return {'index': len(textures) - 1}
 
-    def material(self, name, kind, color, variant, *, transmission=0, roughness=0.86):
-        base = self.image_texture(texture(kind, variant))
+    def material(self, name, kind, color, variant, *, transmission=0, roughness=0.86, cutout=False):
+        base = self.image_texture(texture(kind, variant, cutout=cutout))
         leaf = kind == 'leaf'
         pbr = {'baseColorFactor': [*color, 1], 'baseColorTexture': base,
                'metallicFactor': 0, 'roughnessFactor': roughness}
         material = {'name': name, 'pbrMetallicRoughness': pbr, 'doubleSided': leaf}
+        if cutout:
+            material.update(alphaMode='MASK', alphaCutoff=0.5)
         if not leaf:
             normal = self.image_texture(texture(kind, variant, normal_map=True))
             material['normalTexture'] = {**normal, 'scale': 0.75 if kind == 'bark' else 0.52}
@@ -490,8 +497,9 @@ class Catalog:
                     self.doc['extensionsUsed'].append(key)
             # The RGB describes leaf pigment; alpha attenuates transmission at the veins.
             transmitted = [min(1.0, value * scale) for value, scale in zip(color, (1.38, 1.24, 0.67))]
+            transmitted_texture = self.image_texture(texture(kind, variant)) if cutout else base
             material['extensions'] = {extension: {'diffuseTransmissionFactor': transmission,
-                                                 'diffuseTransmissionTexture': base,
+                                                 'diffuseTransmissionTexture': transmitted_texture,
                                                  'diffuseTransmissionColorFactor': transmitted,
                                                  'diffuseTransmissionColorTexture': base},
                                       directional_extension: {'directionality': 0.78}}
@@ -530,7 +538,7 @@ class Catalog:
             stream.write(self.data)
 
 
-def generate(output, *, forest=False, forest_lods=False):
+def generate(output, *, forest=False, forest_lods=False, masked_crown=False):
     catalog = Catalog()
     ground_materials = []
     distant = []
@@ -539,7 +547,8 @@ def generate(output, *, forest=False, forest_lods=False):
         bark = catalog.material(f'{name} bark', 'bark', (0.24, 0.20, 0.143), variant)
         palm_bark = catalog.material(f'{name} palm stem', 'bark', (0.26, 0.225, 0.171), variant + 3)
         canopy_tint = [(0.16, 0.29, 0.074), (0.22, 0.34, 0.094), (0.112, 0.265, 0.103)][variant]
-        canopy = catalog.material(f'{name} canopy', 'leaf', canopy_tint, variant, transmission=0.40, roughness=0.49)
+        canopy = catalog.material(f'{name} canopy', 'leaf', canopy_tint, variant, transmission=0.40,
+                                  roughness=0.49, cutout=masked_crown and variant == 0)
         palm_leaf = catalog.material(f'{name} palm leaves', 'leaf', (0.16, 0.30, 0.081), variant + 3, transmission=0.51, roughness=0.47)
         fern_leaf = catalog.material(f'{name} fern leaves', 'leaf', (0.19, 0.32, 0.082), variant + 6, transmission=0.50, roughness=0.58)
         stone = catalog.material(f'{name} stone', 'rock', (0.29, 0.287, 0.24), variant)
@@ -592,4 +601,6 @@ def generate(output, *, forest=False, forest_lods=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path, help='Catalog GLB to generate')
-    generate(parser.parse_args().output)
+    parser.add_argument('--masked-crown', action='store_true', help='Give the Emerald crown alpha-tested foliage')
+    args = parser.parse_args()
+    generate(args.output, masked_crown=args.masked_crown)

@@ -287,7 +287,7 @@ impl IRenderPass for WaterCausticPass
         let depth  = graph.depthDescriptor(.depth).index
         commands.beginTexturePass([{graph.texture(.output)}], {})
         commands.setPipeline(.pipeline)
-        commands.setPushConstants(Shading.WaterCausticPush{depth: depth, samples: .samples, view: record, extent: .extent})
+        commands.setPushConstants(Shading.WaterCausticPush{extent: .extent, depth: depth, samples: .samples, view: record})
         commands.draw(3)
         commands.endPass()
     }
@@ -370,7 +370,7 @@ impl WaterPass
         constants.eye                   = [d.eye.x, d.eye.y, d.eye.z, cast(f32, d.request.waterTime)]
         constants.origin                = [center.x, surface.elevation, center.y, baseCell]
         constants.shallowDomain         = vectorOf(surface.simulation.domain)
-        constants.shallowTexel          = [surface.simulation.cells.x, surface.simulation.cells.y, 0, 0]
+        constants.shallowTexel          = [surface.simulation.cells.x, surface.simulation.cells.y, surface.simulation.elevationDatum, 0]
         constants.bounds                = [surface.halfSize.x, surface.halfSize.y, 0, 0]
         constants.flow                  = [surface.current.x, surface.current.y, surface.roughness, surface.shore.runup]
         constants.absorption            = [surface.absorption.x, surface.absorption.y, surface.absorption.z, 0]
@@ -453,7 +453,7 @@ impl WaterPass
                                                 .constants.absorption.y + .constants.scattering.y,
                                                 .constants.absorption.z + .constants.scattering.z}
         let attenuation = Math.max(Swag.vecDot(vectorOf(clearExtinction), Shading.Luminance), 0.10)
-        return {origin: .constants.origin, bounds: [.constants.bounds.xy, attenuation, 0], shore: .constants.shore,
+        return {origin: .constants.origin, bounds: [.constants.bounds.xy, attenuation, .simulation.elevationDatum], shore: .constants.shore,
                 flow: [.constants.flow.xy, .constants.suspended.w, .constants.flow.w],
                 wind: .constants.wind, shallowDomain: .constants.shallowDomain,
                 maps: [.simulation.descriptor.index, .simulation.velocityDescriptor.index, 0, 0]}

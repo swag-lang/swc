@@ -136,3 +136,80 @@ func checkWaterOpticalPaths(gpu: IDevice)
         }
     }
 }
+
+// A simulated wave focuses the same direct light after shifting the whole scene in world Y.
+func checkWaterTranslatedCaustics(gpu: IDevice)
+{
+    const Size = 24_u32
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                brdfTableSize: 16, brdfTableSamples: 16})
+    let target = expect gpu.createTarget({width: Size, height: Size})
+    defer gpu.destroyTarget(target)
+    let sun      = Vector3{0.22, 0.93, 0.29}.normalized()
+    let view     = renderer.createView()
+    var settings = cpuRenderSettings()
+    settings.shadows = {enabled: false, atlasSize: 256, cascadeCount: 1, cascadeSize: 256, virtual: {enabled: false}}
+    var waveImages: [2] Pixel.Image
+    for level, i in [0_f32, 2000_f32]
+    {
+        var floor = primitiveOf(0)
+        addQuad(ref floor, {-6, level - 1, -6}, {0, 0, 12}, {12, 0, 0})
+        var parts: Array!{Primitive}
+        parts.add(#move floor)
+        var scene: Scene
+        scene.materials.add(Material{baseColor: {0.58, 0.53, 0.45, 1}, unlit: true})
+        placeMesh(ref scene, #move parts)
+        expect renderer.upload(ref scene)
+        var world: RenderWorld
+        world.extract(ref scene)
+        discard world.addLight({kind: .Directional, intensity: 3},
+                               Matrix4x4.createLookAt({}, -sun, {0, 1, 0}).inverted())
+
+        var bed: [Size * Size] f32
+        for ref height in bed
+        {
+            deref height = level - 1
+        }
+
+        let grid       = ShallowWaterDesc{width: Size, height: Size, cellSize: 0.4, origin: {-4.8, -4.8}, level: level}
+        var simulation = expect ShallowWater.create(grid, bed)
+        var texture    = expect ShallowWaterTexture.create(gpu, ref simulation)
+        let water: [1] WaterSurface = [{elevation: level + 0.3, halfSize: {4.8, 4.8}, simulation: texture.surface(),
+                                        waveHeight: 0, foam: 0, rippleStrength: 0, scattering: {}}]
+        let camera = OrbitCamera{target: {0, level - 1, 0}, pitch: Angle.fromDegrees(34), distance: 1.15, sceneRadius: 16}
+        let views: [1] RenderView = [{view, camera, target, settings: settings, waterBodies: water}]
+        expect renderer.renderViews(ref world, views)
+        let flat = expect Prism.readTarget(gpu, target)
+
+        for ref cell, index in simulation.cells
+        {
+            cell.x += 0.1 * Math.cos(1.8 * cast(f32, index % Size))
+        }
+
+        expect texture.update(ref simulation)
+        expect renderer.renderViews(ref world, views)
+        Swag.require(livePasses(ref renderer, "water caustics") == 1)
+        waveImages[i] = expect Prism.readTarget(gpu, target)
+        var variation = 0_s32
+        for y in 4 until Size - 4
+        {
+            for x in 4 until Size - 4
+            {
+                variation += Math.abs(cast(s32, waveImages[i].pixelColor(x, y).r) - flat.pixelColor(x, y).r)
+            }
+        }
+
+        Swag.check(variation > 32, Format.toString("At % m the wave changed the red sum by %", level, variation))
+    }
+
+    var error = 0_s32
+    for y in 4 until Size - 4
+    {
+        for x in 4 until Size - 4
+        {
+            error += Math.abs(cast(s32, waveImages[0].pixelColor(x, y).r) - waveImages[1].pixelColor(x, y).r)
+        }
+    }
+
+    Swag.check(error < 2 * (Size - 8) * (Size - 8), Format.toString("Translating the wave changed the red sum by %", error))
+}

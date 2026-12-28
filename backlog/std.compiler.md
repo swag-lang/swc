@@ -957,13 +957,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: emitted values are unchanged, pinned by a test.
 - Evidence: both compute bit by bit what Core computes by slices.
 
-### std.compiler.115 — Do not resolve source paths through symbolic links lexically
-
-- Tags: #bug #dedup #investigate #linux #compiler
-- Next: reproduce a source path with `..` behind a linked directory against `driver/sourceset.swg`.
-- Done when: it resolves as the file system does, or the lexical rule is documented and tested.
-- Evidence: `absolutePath` collapses `..`, which `Path.absolute` avoids on Linux; not reproduced.
-
 ### std.compiler.117 — Share the dependency scheduler
 
 - Tags: #refactor #dedup #design #concurrency #compiler

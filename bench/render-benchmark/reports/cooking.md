@@ -247,6 +247,16 @@ arrivals the paired p50 / p95 changed from 12.50 / 40.90 ms to 5.26 / 20.55 ms.
 The tree was published two frames after retirement in each updated run.
 Peak sampled device memory stayed at 81.3 MiB used and 193 MiB reserved.
 
+Two additional four-run series used the same updated Release binary on the same
+ten-cell burst without the diagnostic clock calls. Across all 120 arrivals,
+the draw-table job measured 3.79 ms at p50, 15.14 ms at p95, and 23.80 ms at p99.
+Five arrivals exceeded 18 ms, with a maximum of 45.86 ms. The software GPU
+instance culling pass measured 22.55 ms at p50 and 55.37 ms at p95.
+
+A separate Linux diagnostic build measured the issuing thread's CPU time.
+Four of six draw-table jobs above 18 ms spent at least 18 ms on that thread.
+The diagnostic series is reported separately from the Release timings.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus

@@ -371,15 +371,15 @@ func parallelGridTransformHardware(kernel: *const Swag.Shader.Code, values: [..]
     try parallelGridTransformOn(device, kernel, values, source, width, height, scalar)
 }
 
-private struct ParallelBinaryGridTransformPush
+private struct ParallelBinaryGridTransformPush!{T}
 {
-    values: Canvas.Elements!{u32}
+    values: Canvas.Elements!{T}
     width, height: u32
-    left, right: Canvas.ConstElements!{u32}
+    left, right: Canvas.ConstElements!{T}
 }
 
-func parallelBinaryGridTransformOn(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] u32,
-                                   left, right: [..] const u32, width, height: u32) fail
+func parallelBinaryGridTransformOn!{T}(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] T,
+                                       left, right: [..] const T, width, height: u32) fail
     where waits
 {
     var compute: ComputeContext
@@ -388,11 +388,11 @@ func parallelBinaryGridTransformOn(device: IDevice, kernel: *const Swag.Shader.C
     try parallelBinaryGridWithContext(ref compute, kernel, values, left, right, width, height)
 }
 
-func parallelBinaryGridWithContext(compute: *ComputeContext, kernel: *const Swag.Shader.Code, values: [..] u32,
-                                    left, right: [..] const u32, width, height: u32) fail
+func parallelBinaryGridWithContext!{T}(compute: *ComputeContext, kernel: *const Swag.Shader.Code, values: [..] T,
+                                       left, right: [..] const T, width, height: u32) fail
     where waits
 {
-    let bind = func|width, height|(lhs, rhs: Canvas.ConstElements!{u32}, target: Canvas.Elements!{u32})->ParallelBinaryGridTransformPush
+    let bind = func|width, height|(lhs, rhs: Canvas.ConstElements!{T}, target: Canvas.Elements!{T})->ParallelBinaryGridTransformPush!{T}
     {
         return {target, width, height, lhs, rhs}
     }
@@ -401,6 +401,14 @@ func parallelBinaryGridWithContext(compute: *ComputeContext, kernel: *const Swag
 
 func parallelBinaryGridTransformHardware(kernel: *const Swag.Shader.Code, values: [..] u32,
                                          left, right: [..] const u32, width, height: u32) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    try parallelBinaryGridTransformOn(device, kernel, values, left, right, width, height)
+}
+
+func parallelFloatBinaryGridTransformHardware(kernel: *const Swag.Shader.Code, values: [..] f32,
+                                              left, right: [..] const f32, width, height: u32) fail
 {
     let device = try VulkanDevice.open({requireHardwareCompute: true})
     defer VulkanDevice.close(device)
@@ -538,6 +546,7 @@ func parallelSumHardware(source: [..] const u32)->u64 fail
     Swag.registerParallelVolumeTransformProvider(ref parallelVolumeTransformHardware)
     Swag.registerParallelGridTransformProvider(ref parallelGridTransformHardware)
     Swag.registerParallelBinaryGridTransformProvider(ref parallelBinaryGridTransformHardware)
+    Swag.registerParallelFloatBinaryGridTransformProvider(ref parallelFloatBinaryGridTransformHardware)
     Swag.registerParallelFloatGridTransformProvider(ref parallelFloatGridTransformHardware)
     Swag.registerParallelAutoGridProvider(ref parallelAutoGridTransform, ref parallelAutoTransformState)
     Swag.registerParallelAutoBinaryGridProvider(ref parallelAutoBinaryGrid, ref parallelAutoTransformState)

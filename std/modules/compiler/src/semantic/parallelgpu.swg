@@ -406,9 +406,11 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         return
     }
 
-    if floating and (not valid or source.name == 0 or second.name != 0)
+    if floating and (not valid or source.name == 0 or (second.name != 0 and not grid))
     {
-        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' f32 array, one 'const' f32 input and optionally one f32 value"})
+        let what = grid ? "one 'ref' f32 grid and either two 'const' f32 inputs or one input and an optional f32 value"
+                   : "one 'ref' f32 array, one 'const' f32 input and optionally one f32 value"
+        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", what})
         return
     }
 
@@ -475,7 +477,8 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
                          : floating ? "__parallelFloatTransform"
                          : "__parallelTransform"
     let rangeEntry = affine ? "__parallelFill" : transform ? transformEntry : "__parallelKernel"
-    let gridEntry  = second.name != 0 ? "__parallelBinaryGridTransform"
+    let gridEntry  = second.name != 0 and floating ? "__parallelFloatBinaryGridTransform"
+                     : second.name != 0 ? "__parallelBinaryGridTransform"
                      : floating ? "__parallelFloatGridTransform" : transform ? "__parallelGridTransform" : "__parallelGridKernel"
     let volumeEntry = transform ? "__parallelVolumeTransform" : "__parallelVolumeKernel"
     let entry       = volume ? volumeEntry : grid ? gridEntry : rangeEntry
@@ -780,7 +783,8 @@ private func rangeKernel(body: *Body, loop, node: NodeId, bindings: [..] const N
     let floatGridPush   = scalar != 0 ? "ParallelFloatGridTransformScalarPush" : "ParallelFloatGridTransformPush"
     let gridPush        = scalar != 0 ? "ParallelGridTransformScalarPush" : source != 0 ? "ParallelGridTransformPush" : "ParallelGridPush"
     let volumePush      = scalar != 0 ? "ParallelVolumeTransformScalarPush" : source != 0 ? "ParallelVolumeTransformPush" : "ParallelVolumePush"
-    let name            = binary and grid ? "ParallelBinaryGridTransformPush"
+    let name            = binary and grid and floating ? "ParallelFloatBinaryGridTransformPush"
+                          : binary and grid ? "ParallelBinaryGridTransformPush"
                           : binary ? "ParallelBinaryTransformPush"
                           : inputs.vector and floating ? floatVectorPush
                           : inputs.vector ? vectorPush

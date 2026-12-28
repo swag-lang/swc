@@ -488,3 +488,139 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
             """
     expectMessages(source, expected)
 }
+
+// A second descriptor occupies the scalar slot. Check the real argument
+// order and reject both overlap directions and short arrays before probing.
+#test
+{
+    let source =
+        #raw """
+            var probes: u32
+            func observe(shader: *const Swag.ShaderCode, values: [..] f32, left, right: [..] const f32, width, height: u32) fail
+            {
+                probes += 1
+                Swag.require(width == 13 and height == 9 and values.count == 117)
+                Swag.require(left.count == values.count and right.count == values.count)
+                Swag.require(left[0] == 99 and right[0] == 17)
+                Swag.require(shader.constantSize == 20 and shader.hasResourceInfo and shader.resources.count == 3)
+                Swag.require(shader.workgroup[0] == 8 and shader.workgroup[1] == 8)
+                var seen: u32
+                for r in shader.resources
+                {
+                    Swag.require(r.set == 0 and r.binding == 2 and r.stride == 4)
+                    switch r.descriptorOffset
+                    {
+                    case 0:  Swag.require(r.access == .Write)
+                        seen |= 1
+                    case 12: Swag.require(r.access == .Read)
+                        seen |= 2
+                    case 16: Swag.require(r.access == .Read)
+                        seen |= 4
+                    }
+                }
+                Swag.require(seen == 7)
+            }
+            #[Swag.StrictFloat]
+            func product(x, y: f32)->f32
+            {
+                let value = x * y
+                return value
+            }
+            #main
+            {
+                var a, dst: [125] f32
+                var b: [117] f32
+                a[0] = 17
+                b[0] = 99
+                dst[0] = 33
+                let grid = Swag.grid2(13, 9)
+                catch parallel for #gpu |ref dst, const a, const b| at in grid
+                {
+                    dst[at.index] = a[at.index] * b[at.index]
+                }
+                as error { Swag.require(error is Swag.ParallelComputeUnavailable) }
+                Swag.registerParallelFloatBinaryGridTransformProvider(ref observe)
+                expect parallel for #gpu |ref dst, const a, const b| at in Swag.grid2(0, 9)
+                {
+                    dst[at.index] = a[at.index] * b[at.index]
+                }
+                catch parallel for #gpu |const a, ref dst, const other = dst| at in grid
+                {
+                    dst[at.index] = a[at.index] * other[at.index]
+                }
+                as error { Swag.require(error is Swag.ParallelComputeRangeError) }
+                catch parallel for #gpu |const first = dst, ref dst, const b| at in grid
+                {
+                    dst[at.index] = first[at.index] * b[at.index]
+                }
+                as error { Swag.require(error is Swag.ParallelComputeRangeError) }
+                catch parallel for #gpu |const a, const b, ref dst| at in Swag.grid2(12, 10)
+                {
+                    dst[at.index] = a[at.index] * b[at.index]
+                }
+                as error { Swag.require(error is Swag.ParallelComputeRangeError) }
+                expect parallel for #gpu |const b, ref dst, const a| at in grid
+                {
+                    let x = at.sampleOr(a, -1, 0, -0.0_f32)
+                    dst[at.index] = product(x, b[at.wrappedIndex(1, -1)])
+                }
+                Swag.require(probes == 1 and dst[0] == 33)
+                parallel for |ref dst, const a, const b| at in grid
+                {
+                    dst[at.index] = a[at.index] * b[at.index]
+                }
+                Swag.require(probes == 1 and dst[0] == 1683)
+            }
+            """
+    var parsed  = ParsedSources.from([source])
+    var program = lowerSources(parsed.sources.toSlice())
+    Swag.require(program.errorCount == 0 and program.shaders.count == 6)
+    for ref shader in program.shaders
+    {
+        checkFloatOps(shader, 0, 1)
+    }
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        #raw """
+            #main
+            {
+                var a, b, d: [117] f32
+                let grid = Swag.grid2(13, 9)
+                let outside = 0.125_f32
+                expect parallel for #gpu |const a, const b, ref d, outside| at in grid
+                {
+                    d[at.index] = a[at.index] + at.sampleOr(b, 1, 0, outside)
+                }
+                expect parallel for #gpu |const a, const b, ref d| at in grid
+                {
+                    d[at.index] = a[at.index] + b[at.mirroredIndex(2, 0)]
+                }
+                expect parallel for #gpu |const a, const b, ref d| at in grid
+                {
+                    d[at.index] = a[at.index] + b[at.index] + d[at.index]
+                }
+                expect parallel for #gpu |const a, const b, ref d| at in grid
+                {
+                    d[at.index] = b[at.clampedIndex(1, 0)]
+                }
+                expect parallel for #gpu |const a, const b, ref d| i in 117
+                {
+                    d[i] = a[i] + b[i]
+                }
+            }
+            """
+    let expected =
+        #raw """
+            6:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' f32 grid and either two 'const' f32 inputs or one input and an optional f32 value
+            12:39 sema_err_parallel_gpu: 'parallel for #gpu' needs literal mirroredIndex offsets of -1, 0 or 1
+            16:51 sema_err_parallel_gpu: 'parallel for #gpu' needs an access to the captured input at cell.index
+            18:37 sema_err_unused_capture: unused closure capture 'a'; [help] remove it from the capture list
+            20:23 sema_err_parallel_gpu: 'parallel for #gpu' needs a read from each captured grid input
+            22:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' f32 array, one 'const' f32 input and optionally one f32 value
+            """
+    expectMessages(source, expected)
+}

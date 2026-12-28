@@ -17,7 +17,7 @@ struct TonemapPush
     source, sampler:                    u32       // Table entries of the resolved scene color.
     shadowRange:                        f32
     grade:                              [8] u32     // Three gain and power pairs per range, then film controls, as pairs of half floats.
-    effects:                            u32         // Dither mode in bits 0–1, dispersion in bits 2–15, vignette coefficient as float16 above.
+    effects:                            u32         // Display format in bits 0–1, dispersion in bits 2–15, vignette coefficient as float16 above.
 }
 
 private func saturate(x: F32x3)->F32x3 => clamp(x, splat3(0), splat3(1))
@@ -220,15 +220,36 @@ private func toneMap(push: *const TonemapPush, linear: F32x3)->F32x3
     return toneMapPbrNeutral(color)
 }
 
-// Triangular noise from -1 to 1. The fixed phase spreads display quantization without flicker,
-// and the grain uses a separate phase for each frame.
-private func triangularNoise(p: U32x2, phase: u32)->f32
+private func displayNoise(p: U32x2, phase: u32)->u32
 {
     var h = (p.x * #wrap 1597334677) ^ (p.y * #wrap 3812015801) ^ (phase * #wrap 1013904223)
     h = h * #wrap 747796405 + #wrap 2891336453
     h = ((h >> ((h >> 28) + 4)) ^ h) * #wrap 277803737
-    h ^= h >> 22
+    return h ^ (h >> 22)
+}
+
+// Triangular noise from -1 to 1. The fixed phase spreads display quantization without flicker,
+// and the grain uses a separate phase for each frame.
+private func triangularNoise(p: U32x2, phase: u32)->f32
+{
+    let h = displayNoise(p, phase)
     return (cast(f32, h & 0xFFFF) + cast(f32, h >> 16)) / 65535 - 1
+}
+
+private func displayStep(format: u32)->f32
+{
+    return format == 2 ? 1.0_f32 / 1023 : (format != 0 ? 1.0_f32 / 255 : 0)
+}
+
+// An sRGB attachment applies the display transfer when it stores linear light.
+private func attachmentColor(display: F32x3, format: u32)->F32x3
+{
+    if format == 3
+    {
+        return decodeSrgb(display)
+    }
+
+    return display
 }
 
 // Carries the clear color's linear light across the output triangle.
@@ -285,10 +306,25 @@ func presentScene(vertex: OutputVertex, given: TonemapPush)->F32x4
         }
     }
 
-    // Bloom still lights the background of pixels with no scene coverage.
+    let format = push.effects & 3
+    let dither = displayStep(format)
     if covered == 0
     {
-        return withAlpha(behind, push.background.w)
+        if push.bloom == 0
+        {
+            return withAlpha(format == 3 ? vertex.backgroundLight : behind, push.background.w)
+        }
+
+        // The glow reaches the clear color outside the scene. Choose the code
+        // here so different attachment rounding rules keep the same mean.
+        if dither > 0 and push.background.w > 0 and Swag.vecAny(glow > 0)
+        {
+            let bits  = displayNoise(cast(U32x2, place), 0)
+            let noise = cast(f32, bits & 0xFFFF) * (1.0 / 65536.0)
+            behind = saturate(Swag.floor(behind / dither + noise) * dither)
+        }
+
+        return withAlpha(attachmentColor(behind, format), push.background.w)
     }
 
     // The global meter remains the reference for local corrections; the map only changes the scene's exposure around it, before the
@@ -377,8 +413,6 @@ func presentScene(vertex: OutputVertex, given: TonemapPush)->F32x4
         display = mix(behind, display, covered)
     }
 
-    let mode   = push.effects & 3
-    let dither = mode == 1 ? 1.0_f32 / 255 : (mode == 2 ? 1.0_f32 / 1023 : 0)
     display += triangularNoise(pixel, 0) * dither
-    return withAlpha(saturate(display), mix(push.background.w, 1.0_f32, covered))
+    return withAlpha(attachmentColor(saturate(display), format), mix(push.background.w, 1.0_f32, covered))
 }

@@ -11,9 +11,10 @@ private struct FillWords
 private struct FillImagePush
 {
     output: Gpu.Canvas.Elements!{u32}
-    words:  FillWords
-    count:  u32
-    width:  u32
+    first, second, third, fourth: u32
+    period:                      u32
+    count:                       u32
+    width:                       u32
 }
 
 #[Swag.Shader.Compute(8, 8)]
@@ -23,7 +24,8 @@ private func fillImageShader(push: FillImagePush)
     let index = cell.y * push.width + cell.x
     if cell.x < push.width and index < push.count
     {
-        push.output[index] = push.words.pattern[index % push.words.period]
+        let phase = index % push.period
+        push.output[index] = phase == 0 ? push.first : phase == 1 ? push.second : phase == 2 ? push.third : push.fourth
     }
 }
 
@@ -126,7 +128,10 @@ impl Image
         let count = cast(u32, (size + 3) / 4)
         let width  = Math.min(count, 4096_u32)
         let height = (count + width - 1) / width
-        let bind = func|words, count, width|(output: Gpu.Canvas.Elements!{u32})->FillImagePush => {output, words, count, width}
+        let bind = func|words, count, width|(output: Gpu.Canvas.Elements!{u32})->FillImagePush
+        {
+            return {output, words.pattern[0], words.pattern[1], words.pattern[2], words.pattern[3], words.period, count, width}
+        }
         let shader = Swag.Shader.of!{FillImagePush}(fillImageShader)
         var compute: Gpu.ComputeContext
         try compute.open(device)

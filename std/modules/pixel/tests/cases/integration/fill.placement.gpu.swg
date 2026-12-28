@@ -21,6 +21,7 @@ func verifyVulkanFill(hardware: bool) fail
         {
             try image.fillGpu(color, device)
         }
+        verifyFillSamples(ref image, ref expected, "fill")
         assertRearrangedImage(ref image, ref expected)
         expected.clear()
         if hardware
@@ -31,9 +32,25 @@ func verifyVulkanFill(hardware: bool) fail
         {
             try image.clearGpu(device)
         }
+        verifyFillSamples(ref image, ref expected, "clear")
         assertRearrangedImage(ref image, ref expected)
     }
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+func verifyFillSamples(actual, expected: *const Image, operation: string)
+{
+    Swag.require(actual.byteCount == expected.byteCount)
+    let source = actual.pixels.toSlice()
+    let target = expected.pixels.toSlice()
+    for i in source.count
+    {
+        if source[i] != target[i]
+        {
+            let message = Format.toString("% % at byte %: actual % expected %", operation, actual.pixelFormat, i, source[i], target[i])
+            Swag.require(false, message.toString())
+        }
+    }
 }
 
 #[Swag.TestTag("integration.image.compute.hardware")]

@@ -36,27 +36,30 @@ using Core, Core.Math
     renderer.settings.shadows.virtual = {enabled: true, poolSize: 256}
     var world: RenderWorld
     device.textureDenials = 2
-    let cold = expect renderer.prepareVirtualShadows(ref world)
+    let cold = expect renderer.prepareVirtualShadows(ref world, 0)
     Swag.require(not cold.active and device.textureDenials == 1)
-    let cooldown = expect renderer.prepareVirtualShadows(ref world)
+    let cooldown = expect renderer.prepareVirtualShadows(ref world, 0)
     Swag.require(not cooldown.active and device.textureDenials == 1)
 
     device.textureDenials = 0
     renderer.shadows.virtual.poolRetryAt = 0
-    let recovered = expect renderer.prepareVirtualShadows(ref world)
+    let recovered = expect renderer.prepareVirtualShadows(ref world, 0)
     Swag.require(recovered.active and renderer.shadows.virtual.pages == 4)
     let pool = renderer.shadows.virtual.pool
 
     renderer.settings.shadows.virtual.poolSize = 512
     device.textureDenials = 1
-    let refused = expect renderer.prepareVirtualShadows(ref world)
+    let refused = expect renderer.prepareVirtualShadows(ref world, 0)
     Swag.require(refused.active and renderer.shadows.virtual.pool.id == pool.id)
     Swag.require(renderer.shadows.virtual.pages == 4 and device.textureDenials == 0)
 
     renderer.settings.shadows.virtual.poolSize = 384
-    let smaller = expect renderer.prepareVirtualShadows(ref world)
+    renderer.settings.volumetricFog = {enabled: true, density: 0.1, tileSize: 8, slices: 128}
+    let grid = FogGridLayout.fit(3840, 2160, renderer.settings.volumetricFog, 0)
+    let smaller = expect renderer.prepareVirtualShadows(ref world, grid.tile)
     Swag.require(smaller.active and renderer.shadows.virtual.pool.id != pool.id)
     Swag.require(renderer.shadows.virtual.pages == 9)
+    Swag.require(smaller.lateReach == 4 and smaller.lateFar == renderer.settings.volumetricFog.maxDistance)
 }
 
 // Returns a mesh of one unit triangle in the XY plane.

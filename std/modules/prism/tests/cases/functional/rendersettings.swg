@@ -513,3 +513,43 @@ func requireReferenceSettings(settings: RenderSettings)
                  not settings.meshShaders and
                  not settings.shadowMeshShaders)
 }
+
+// The fog grid reserves the full volume and column textures, including optional resources.
+#test
+{
+    const MiB = 1024_u64 * 1024
+    var settings = VolumetricFogSettings{tileSize: 8, slices: 128}
+    for scale in [1_u32, 2]
+    {
+        let layout = FogGridLayout.fit(3840 * scale, 2160 * scale, settings, 0)
+        Swag.require(layout.tile == 11 * scale and layout.slices == 128)
+        Swag.require(layout.columns == 350 and layout.rows == 197)
+        let bytes = cast(u64, layout.columns) * layout.rows * (128 * 28 + 8)
+        Swag.require(bytes <= 256 * MiB)
+        Swag.require(bytes * 10 < 480_u64 * 270 * (128 * 28 + 8) * 7)
+    }
+
+    let hd = FogGridLayout.fit(1920, 1080, settings, 0)
+    Swag.require(hd.tile == 8 and hd.columns == 240 and hd.rows == 135)
+    settings.tileSize = 16
+    settings.slices   = 64
+    let high = FogGridLayout.fit(3840, 2160, settings, 0)
+    Swag.require(high.tile == 16 and high.slices == 64)
+
+    settings.gridMemoryBudget = 1
+    let column = FogGridLayout.fit(3840, 2160, settings, 0)
+    Swag.require(column.columns == 1 and column.rows == 1 and column.slices == 64)
+}
+
+// A scale change must leave headroom before restoring a tile that just exceeded the budget.
+#test
+{
+    let settings = VolumetricFogSettings{tileSize: 8, slices: 16, gridMemoryBudget: 256 * (16 * 28 + 4)}
+    let enlarged = FogGridLayout.fit(129, 128, settings, 8)
+    Swag.require(enlarged.tile == 9)
+    let nearLimit = FogGridLayout.fit(128, 128, settings, enlarged.tile)
+    Swag.require(nearLimit.tile == 9)
+    let room = FogGridLayout.fit(120, 120, settings, nearLimit.tile)
+    Swag.require(room.tile == 8)
+    Swag.require(FogGridLayout.fit(128, 128, settings, room.tile).tile == 8)
+}

@@ -83,6 +83,7 @@ impl Renderer
             if meshes.loader.needsService() or
                meshes.pendingPacks or
                meshes.pendingCooks or
+               meshes.clusterFeedbackPending or
                not meshes.ready.isEmpty() or
                not meshes.retiredUploads.isEmpty() or
                .levelFades.fading
@@ -603,6 +604,7 @@ internal impl Renderer
             if meshes.loader.needsService() or
                meshes.pendingPacks or
                meshes.pendingCooks or
+               meshes.clusterFeedbackPending or
                not meshes.ready.isEmpty() or
                not meshes.retiredUploads.isEmpty()
             {
@@ -697,9 +699,10 @@ internal impl Renderer
 
         if onlyPending
         {
+            let feedbackPending = try .collectLastClusterDemand()
             if not .streamingNeedsService()
             {
-                return false
+                return feedbackPending
             }
 
             if let scheduler = .streamScheduler where .fixedFrameSeconds == 0 and Time.monotonicMilliseconds() < scheduler.nextService

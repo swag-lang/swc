@@ -710,3 +710,130 @@ func checkLateVisibleBase(preparedBatches: u32)
     Swag.require(renderer.primitives[1].indexCount == smallPrimitive.indices.count)
     Swag.require(device.stats().peakAllocatedBytes <= Budget)
 }
+
+// The page dependencies of a dense classic cut must be requested off the device thread.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Pages = 8192_u32
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 2, 0)
+    let asset = expect Scene.load(path.toString())
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let primitive = ref asset.meshes[0].primitives[0]
+    let streams   = GeometryStreams.build(primitive)
+    let geometry  = streams.view(primitive.indices.toSlice())
+    let head      = geometryHead(primitive, streams)
+    let authored  = MeshPageCook.build(primitive, head, geometry)
+    Swag.require(authored.parts.count == 1)
+    let page = authored.parts[0].toSlice()
+
+    var writer = Streaming.Pack.Writer.create(1, 1)
+    for index in Pages
+    {
+        writer.add(1, Format.toString("page-%", index), [page])
+    }
+    let bytes = writer.finish()
+    var source: Streaming.MemorySource
+    source.add("cut", bytes.toSlice())
+    let pack = Memory.new!{Streaming.Pack.Source}()
+    pack.open(expect Streaming.Pack.Index.parse(bytes.toSlice()), "cut", ref source)
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    var renderer = expect Renderer.create(device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    renderer.setMeshLevelError(0)
+    expect renderer.upload(ref scene)
+    let streaming = unwrap renderer.meshStreaming
+    streaming.untimed = true
+    let mesh = ref streaming.meshes[0]
+    streaming.active.add(0)
+    mesh.stage = .Levels
+    mesh.pack = pack
+    mesh.cuts = true
+    mesh.levels.resize(2)
+    mesh.levels[0].bytes = cast(u64, Pages) * geometry.indices.count * #sizeof(u32) + geometry.byteCount()
+    mesh.levels[1].error = 1
+    mesh.levels[1].bytes = geometry.byteCount()
+    mesh.resident = 2
+    mesh.proxy = 1
+    mesh.target = 0
+    mesh.seen = true
+    mesh.scale = 4096
+    mesh.coverage = 1
+    renderer.publishMeshLevel(mesh, 1, geometry, head, expect renderer.createGeometry(geometry))
+
+    mesh.clusters.groups.add({error: 1, childCount: Pages})
+    for index in Pages
+    {
+        let resource = pack.packIndex().find(Format.toString("page-%", index))
+        Swag.require(resource != Streaming.Pack.NoResource)
+        mesh.clusters.clusters.add({source: MeshPageCook.NoGroup, resource, bytes: page.count})
+    }
+
+    var elapsed: u64
+    Threading.waitUntil("the device obtains a mesh preparation batch", func|streaming, ref elapsed|()->bool
+    {
+        return expect streaming.loader.tryBatch(func|streaming, ref elapsed|() fail
+        {
+            var clock: Time.Stopwatch
+            clock.start()
+            streaming.updateLevels(0)
+            elapsed = clock.elapsedMicroseconds()
+        })
+    })
+    Console.printf("classic cut: % pages, device request preparation % us, ticket already created %\n",
+                   Pages, elapsed, mesh.levels[0].request.isValid())
+    Swag.require(not mesh.levels[0].request.isValid(), "the device thread created every page dependency")
+
+    let planner = unwrap streaming.planner
+    let scheduler = unwrap planner.scheduler
+    var gate = Sync.Event.create()
+    var blocked: Swag.Work
+    scheduler.submit(ref blocked, func|gate = ref gate|() { gate.wait() })
+    defer
+    {
+        gate.signal()
+        blocked.wait()
+    }
+
+    var encoded: Array!{u8}
+    encodeGeometry(ref encoded, head, geometry)
+    source.add("small", encoded.toSlice())
+    let small = ref streaming.meshes[1]
+    let next = streaming.loader.request({source: ref source, resource: "small", size: encoded.count})
+    streaming.active.add(1)
+    streaming.owners.add(next.id(), 1)
+    small.request  = next
+    small.stage    = .Whole
+    small.seen     = true
+    small.coverage = 1
+    Threading.waitUntil("an independent base publishes while the cut worker is occupied", func|renderer = ref renderer, small|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return small.whole
+    })
+
+    Swag.require(not mesh.levels[0].request.isValid() and mesh.resident == 1)
+    renderer.setMeshPriority(0, 0)
+    gate.signal()
+    blocked.wait()
+    Threading.waitUntil("the paused cut leaves the preparation queue", func|renderer = ref renderer, planner|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return not planner.cuts.pending()
+    })
+    Swag.require(not mesh.levels[0].request.isValid() and mesh.resident == 1)
+
+    // Reinstate the fine demand that the paused residency plan released.
+    mesh.target = 0
+    renderer.setMeshPriority(0, 1)
+    Threading.waitUntil("the requested cut reaches residency", func|renderer = ref renderer, mesh|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return mesh.resident == 0
+    })
+
+    let gpu = ref renderer.primitives[0]
+    Swag.require(renderer.meshLevels[gpu.levelFirst].indexCount == cast(u64, Pages) * geometry.indices.count)
+}

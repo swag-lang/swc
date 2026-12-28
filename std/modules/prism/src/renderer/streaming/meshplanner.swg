@@ -247,6 +247,156 @@ struct CameraMeshDemand
     coverage: f32
 }
 
+struct MeshCutRequest
+{
+    mesh:   u32
+    level:  u32
+    ticket: u64
+}
+
+struct MeshCutInput
+{
+    pack:      maybe *Streaming.Pack.Source
+    groups:    [..] const MeshClusterGroup = []
+    clusters:  [..] const MeshCluster = []
+    threshold: f32
+    priority:  f32
+    asset:     string = ""
+}
+
+// Owns a queued cut and a cut on the worker. Pack metadata stays available until the work returns.
+#[Swag.NoCopy]
+struct MeshCutRequests
+{
+    work:    Swag.Work
+    waiting: MeshCutRequest
+    running: MeshCutRequest
+    input:   MeshCutInput
+    result:  Streaming.Request
+    ticket:  u64
+}
+
+impl MeshCutRequests
+{
+    const InlinePages = 256_u64
+
+    mtd const pending()->bool => .waiting.ticket or .running.ticket
+
+    mtd enqueue(mesh, level: u32)->u64
+    {
+        if .waiting.ticket
+        {
+            return 0
+        }
+
+        .ticket += 1
+        .waiting = {mesh, level, .ticket}
+        return .ticket
+    }
+
+    mtd clear(loader: *Streaming.Loader)
+    {
+        .work.wait()
+        if .result.isValid()
+        {
+            loader.release(.result)
+        }
+
+        .waiting = {}
+        .running = {}
+        .input   = {}
+        .result  = {}
+    }
+
+    mtd publish(streaming: *MeshStreaming)
+    {
+        if not .running.ticket or .work.isPending()
+        {
+            return
+        }
+
+        let plan = .running
+        let request = .result
+        .running = {}
+        .input   = {}
+        .result  = {}
+        let mesh = ref streaming.meshes[plan.mesh]
+        if plan.level < mesh.levels.count
+        {
+            let slot = ref mesh.levels[plan.level]
+            if slot.cutTicket == plan.ticket
+            {
+                slot.cutTicket = 0
+                if mesh.stage == .Levels and mesh.pack and plan.level >= mesh.target and plan.level < mesh.resident and request.isValid()
+                {
+                    slot.request = request
+                    streaming.owners.add(request.id(), plan.mesh)
+
+                    // The loader may already have pumped the completion while the worker was returning.
+                    let state = streaming.loader.state(request)
+                    if state == .Ready or state == .Failed
+                    {
+                        streaming.deliver(request)
+                    }
+
+                    return
+                }
+            }
+        }
+
+        streaming.loader.release(request)
+    }
+
+    mtd dispatch(streaming: *MeshStreaming, scheduler: *StreamingScheduler)
+    {
+        if .running.ticket or not .waiting.ticket
+        {
+            return
+        }
+
+        let plan = .waiting
+        .waiting = {}
+        let mesh = ref streaming.meshes[plan.mesh]
+        if mesh.stage != .Levels or plan.level >= mesh.levels.count
+        {
+            return
+        }
+
+        let slot = ref mesh.levels[plan.level]
+        if slot.cutTicket != plan.ticket
+        {
+            return
+        }
+
+        if plan.level < mesh.target or plan.level >= mesh.resident or not mesh.pack
+        {
+            slot.cutTicket = 0
+            return
+        }
+
+        let queue    = me
+        let loader   = ref streaming.loader
+        let priority = streaming.levelPriority(mesh, plan.level)
+        slot.priority = priority
+        .running      = plan
+
+        // Streaming keeps the topology until clear joins this work. Residency changes leave the page descriptors alone.
+        .input = {mesh.pack, mesh.clusters.groups.toSlice(), mesh.clusters.clusters.toSlice(),
+                         slot.threshold, priority, mesh.profileName}
+        scheduler.submit(ref .work, func|queue, scheduler, loader|()
+        {
+            let span = scheduler.beginWork("Prepare classic mesh cut")
+            defer span.finish()
+            loader.batch(func|queue, loader|()
+            {
+                let input = ref queue.input
+                queue.result = requestMeshCut(loader, unwrap input.pack, input.groups, input.clusters,
+                                              input.threshold, input.priority, input.asset)
+            })
+        })
+    }
+}
+
 // Snapshots only the demand and level metadata needed to make a plan. The worker does not
 // borrow live mesh records, since draws and cluster feedback read and update them.
 #[Swag.NoCopy]
@@ -257,6 +407,7 @@ struct MeshPlanner
     scratch:    MeshPlanScratch
     clusters:   ClusterPlanner
     headers:    MeshHeaderQueue
+    cuts:       MeshCutRequests
     retireWork: Swag.Work
 
     entries:       Array!{MeshPlanEntry}
@@ -439,6 +590,7 @@ impl Renderer
         }
 
         planner.headers.publish(streaming, clock)
+        planner.cuts.publish(streaming)
 
         let meshes = streaming
         meshes.loader.batch(func|meshes, planner, clock|()
@@ -489,7 +641,7 @@ impl Renderer
 
         planner.headers.dispatch(streaming, unwrap planner.scheduler)
 
-        if not planner.retireWork.isPending() and
+        if not planner.retireWork.isPending() and not planner.cuts.work.isPending() and
            not streaming.retiredPacks.isEmpty() and
            streaming.loader.isIdle()
         {
@@ -506,6 +658,7 @@ impl Renderer
             planner.capture(streaming, budget, clock)
         }
 
+        planner.cuts.dispatch(streaming, planner.scheduler)
         return published or streaming.active.items.isEmpty()
     }
 }

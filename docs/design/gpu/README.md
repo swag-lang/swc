@@ -58,3 +58,21 @@ resize, shared Canvas and Prism frames, and the startup path without a usable dr
 semantic checks cover the native presentation path. Wine runs the Windows offscreen Vulkan and
 startup tests. Active DirectComposition presentation needs a native Windows driver with compatible
 D3D11 texture and fence imports.
+
+The [Pixel coverage matrix](pixel-coverage.md) lists the CPU oracles and the device evidence
+required for each operation family.
+
+Run the [headless compute check](../../../tools/std/gpu/headless-compute.py) on glibc Linux to
+exercise the three compute examples in separate native processes without a usable Vulkan ICD.
+It checks the loader trace for each process and keeps the trace and command output together.
+
+```sh
+python tools/std/gpu/headless-compute.py --output-dir /absolute/path/to/new-headless-results
+```
+
+The [Fluid fixture](../../../tools/std/gpu/fluid.swgs) counts stores on SoftGpu, compares the
+five stages against CPU stencils, and records the Canvas pressure commands. The Vulkan selection
+compares the same texels and padding by reading back each stage. The
+[scene fixture](../../../tools/std/gpu/shader-scenes.swgs) renders and reads back one offscreen
+frame from each of the six scenes. Run its Vulkan selection on a host with the intended adapter
+and the Khronos validation layer. Append `--run-arg "scene=Black Hole"` to check a single scene.

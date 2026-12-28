@@ -488,11 +488,13 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   as impostors or wind-responsive geometry. It checks the complete cut while fading individual
   tiles, refreshing directions and retiring the foreground at the horizon. Streamed impostors
   use albedo and normal atlas mips and a depth mesh for relighting and wind-responsive shadows.
-- Next: measure overlap and shader cost on hardware as the near tile count and travel speed
-  change. Evaluate capture selection from the light direction for low-angle distant shadows.
+- Next: sweep a backlit crown across capture boundaries and the geometry handoff. Compare
+  nearest view with the 0.16 s set fade against blending two adjacent depth views. Measure
+  silhouette overlap with full geometry, reprojected frame error, GPU time and peak atlas
+  bytes during overlap. Test light-facing selection for shadows under a low sun.
 - Done when: the horizon of a streamed world shows its distant cells with no visible hole or
   popping as the camera crosses cell boundaries, within a fixed memory and draw budget.
-- Related: std.prism.geometry.001, std.prism.streaming.001
+- Related: std.prism.geometry.001, std.prism.streaming.001, std.prism.geometry.095, std.prism.validation.019
 
 ### std.prism.geometry.004 — Find the intermittent crash of the parallel culling stress test
 
@@ -1097,9 +1099,79 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   draws through the classic path. `refreshCullEligibility` runs before the geometry of a
   deferred primitive arrives, and the GPU's indexed buckets require a primitive with no
   level table. A streamed prototype can have one fixed level and still miss that path.
-- Next: admit resident, undeformed opaque primitives with one drawable level to the
+- Next: count exclusions by reason in `refreshCullEligibility` and separate classic,
+  indexed indirect and paged cluster draws. Replay the cube and a fixed-level tree through
+  load, eviction and reload. Admit resident, undeformed opaque primitives with one level to the
   indexed indirect buckets. Refresh their eligibility when the level arrives or leaves,
   and verify binding offsets and visibility coverage against classic draws.
 - Done when: the same field streams in and out with the same pixels, and the CPU does
   not prepare a classic draw for each visible placement of its resident fixed level.
-- Related: std.prism.geometry.007, std.prism.streaming.001
+- Related: std.prism.geometry.007, std.prism.streaming.001, std.prism.validation.019
+
+### std.prism.geometry.091 — Remove triangle-order bias from terrain scatter
+
+- Tags: #bug #test #3d
+- Next: build a flat 128 by 128 grid with two consecutive equal-area triangles per square.
+  Count placements by diagonal half per run at 0.5, 1, 1.1, 2 and 3 samples per square.
+  Reverse faces, flip diagonals and shuffle the input. Compare a spatially scrambled allocation
+  keyed by stable face identity with the shared prefix in [Plan.create](../std/modules/prism/src/renderer/scatter/plan.swg).
+- Evidence: a Python reproduction at one sample per square put every sample on the same
+  local half in each of 32 phases (i + 0.5) / 32. The chosen half changes with phase.
+  The within-face R2 sequence cannot change which faces receive a sample.
+- Done when: each one-per-square run splits the two halves within 45–55%, preserves the
+  requested total under the cap, respects zero masks and slope filters, and repeats on CPU
+  and compute with the same seed. Check weighted area on uneven terrain separately.
+- Related: std.prism.geometry.092, std.prism.validation.018
+
+### std.prism.geometry.092 — Enforce species spacing across scatter cell boundaries
+
+- Tags: #feature #test #3d #streaming
+- Next: replay the canopy from [cookForest](../bench/render-benchmark/jungle/forest.swg) at
+  side 128 and density 1 in native precision. Count unordered XZ pairs under one metre across
+  real 24 m boundaries and several shifted grids. Repeat with other seeds and a flat receiver.
+  Then test opt-in exclusion radii by species and scale. Generate candidates in a halo as wide
+  as the maximum interaction distance, resolve conflicts by stable world priority in spatial
+  bins and emit centres only from their owning cell. Include corners and negative coordinates.
+- Evidence: a double-precision Python model found 1,340 of 3,014 close pairs across actual
+  boundaries versus 328 across a grid shifted 12 m on both axes. This measures proximity only.
+- Done when: no prohibited pair survives within or across cells, independent cooks agree with
+  a combined region in any load order, and reports separate density loss from budget clipping.
+  Keep overlap available for compatible layers.
+- Related: std.prism.geometry.091, std.prism.geometry.093
+
+### std.prism.geometry.093 — Place vegetation from continuous habitat masks
+
+- Tags: #feature #3d
+- Next: sample a continuous moisture or exposure field at stable candidate positions. Combine
+  it with canopy cover, species preferences and the existing per-face mask. Build a small
+  fixture with a clearing, a damp fern patch and a dry slope crossing cell boundaries.
+- Done when: the clearing remains empty, measured species densities follow the authored
+  gradients on both sides of each seam, and a local paint edit leaves distant placements
+  unchanged outside the interaction radius with a nonbinding budget.
+- Related: std.prism.geometry.092
+
+### std.prism.geometry.094 — Render dense grass from resident patches
+
+- Tags: #feature #optim #memory #gpu #rendering #3d #streaming
+- Next: compare individual placements with seeded patches of 64 blades on the same ground.
+  Generate visible detail on the GPU, compact by projected size and feed indirect draws
+  without host readback. Thin distant blades progressively and budget shadow density separately.
+- Evidence: one square kilometre at 100 blades per square metre takes 6.33 GiB in raw
+  68-byte placement records alone if every blade gets its own transform.
+- Done when: a traversal of that virtual field keeps memory proportional to resident patches,
+  reports blade, fragment and shadow costs per distance band, and preserves ground coverage
+  across patch edges, wind animation and origin shifts. Compare frame times and silhouettes
+  with the individual baseline on a smaller identical window.
+- Related: std.prism.streaming.158, std.prism.materials.009, std.prism.validation.019
+
+### std.prism.geometry.095 — Bound forest horizon selection by the active region
+
+- Tags: #optim #3d #streaming
+- Next: count visited nodes, ranked tiles and direction selections in the [forest driver](../bench/render-benchmark/jungle/horizonforest.swg).
+  It scans the tile array for both current and forecast views. Compare direct grid ranges
+  or quadtree descent plus an active set. Cache the displayed capture index per placement
+  and compare it with the new index when the tile crosses the 12-degree refresh threshold.
+- Done when: increasing distant extent at fixed local coverage leaves near-tile visits bounded
+  by the search region and active set. Match the exhaustive selection, tie order, fallback
+  coverage and refresh decisions on turns and teleports. Report planning p95 and cache bytes.
+- Related: std.prism.geometry.003, std.prism.validation.019

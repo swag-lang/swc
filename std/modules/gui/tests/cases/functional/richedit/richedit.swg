@@ -141,7 +141,7 @@ using Swag, Core
     let editor = RichEditCtrl.create(ref host.root, {0, 0, 460, 180})
     var lexer: RichEditLexerSwag
     editor.setLexer(ref lexer)
-    editor.setText("#raw /* gap\n*/ \"C:\\\" parallel\n\"\"\" // inside\n\"x\"\n\"\"\" is\n\"broken\nnot 0xFF+1 1..2 1E-3\n#raw \"\"\"\n\\\"\"\" return\n// scope\nscope")
+    editor.setText("#raw /* gap\n*/ \"C:\\\" parallel\n\"\"\" // inside\n\"x\"\n\"\"\" is\n\"broken\nnot 0xFF+1 1..2 1E-3\n#raw \"\"\"\n\\\"\"\" return\n// scope\nscope\n1.limit(2)")
     editor.lexAll()
 
     using RichEditLexerSwag.Style
@@ -157,6 +157,9 @@ using Swag, Core
     Swag.require(editor.runeAt({8, 5}).style == Control)
     Swag.require(editor.runeAt({9, 3}).style == Comment)
     Swag.require(editor.runeAt({10, 0}).style == Control)
+    Swag.require(editor.runeAt({11, 0}).style == Numeric)
+    Swag.require(editor.runeAt({11, 1}).style == Default)
+    Swag.require(editor.runeAt({11, 2}).style == Function)
 }
 
 // A suffix after a closing quote is read separately from the literal and from a bare name.

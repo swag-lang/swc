@@ -60,6 +60,7 @@ enum DiagnosticId: u16
     ParserErrRangeSpelling
     ParserErrReturnTypeNeedsArrow
     ParserErrSpacedPostfix
+    ParserErrNumericDotNeedsMember
     ParserErrDuplicatedModifier
     ParserErrExpectedControlBlock
     ParserErrForeignFunctionKeyword
@@ -637,7 +638,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.LexErrStringCloseLine,                       "lex_err_string_close_line",                         .Error,   "text precedes the closing '\"\"\"' of a multi-line string; [help] move the closing quotes to their own line"},
     {.LexErrStringIndent,                          "lex_err_string_indent",                             .Error,   "line does not start with the indentation of the closing '\"\"\"'; [help] indent the line, or move the closing quotes left"},
     {.LexErrConsecutiveNumSep,                     "lex_err_consecutive_num_sep",                       .Error,   "consecutive '_' separators in numeric literal; [help] use at most one '_' between digits"},
-    {.LexErrLeadingNumSep,                         "lex_err_leading_num_sep",                           .Error,   "leading '_' before the fractional or exponent digits; [help] place '_' only between digits"},
+    {.LexErrLeadingNumSep,                         "lex_err_leading_num_sep",                           .Error,   "leading '_' before the exponent digits; [help] place '_' only between digits"},
     {.LexErrTrailingNumSep,                        "lex_err_trailing_num_sep",                          .Error,   "trailing '_' in numeric literal; [help] remove it, or place it between two digits"},
     {.LexErrMissingHexDigit,                       "lex_err_missing_hex_digit",                         .Error,   "hexadecimal literal '0x' has no digits; [help] add at least one digit in 0-9, a-f, or A-F"},
     {.LexErrMissingBinDigit,                       "lex_err_missing_bin_digit",                         .Error,   "binary literal '0b' has no digits; [help] add at least one binary digit (0 or 1)"},
@@ -697,6 +698,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrRangeSpelling,                      "parser_err_range_spelling",                          .Error,   "a range needs 'to' or 'until' between its bounds; [help] write 'to' to include the last value, or 'until' to exclude it"},
     {.ParserErrReturnTypeNeedsArrow,                "parser_err_return_type_needs_arrow",                .Error,   "a return type needs '->' after the parameter list; [help] write '->' before the return type"},
     {.ParserErrSpacedPostfix,                       "parser_err_spaced_postfix",                         .Error,   "postfix '{tok}' needs to touch its target; [help] attach '{tok}' to the preceding expression"},
+    {.ParserErrNumericDotNeedsMember,              "parser_err_numeric_dot_needs_member",               .Error,   "'.' after an integer has no member name; [help] add a member name, or write '.0' to make a floating-point literal"},
     {.ParserErrDuplicatedModifier,                 "parser_err_duplicated_modifier",                    .Error,   "modifier '{tok}' is already specified; [help] remove the repeated modifier"},
     {.ParserErrExpectedControlBlock,               "parser_err_expected_control_block",                 .Error,   "controlled statement needs a '{ ... }' block; [help] enclose the controlled statement in braces"},
     {.ParserErrForeignFunctionKeyword,             "parser_err_foreign_function_keyword",               .Error,   "'{tok}' does not declare a function in Swag; [help] write 'func name(parameters)->ReturnType' for a function declaration"},

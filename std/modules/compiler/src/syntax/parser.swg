@@ -1393,6 +1393,13 @@ private impl SyntaxParser
 
                     let isOptional = .kind == .SymQuestionDot
                     let token      = .consume()
+                    if not isOptional and .kindAt(.tree.nodes[node].token) == .NumberInteger and
+                       (.atEnd() or .atOuterClosing() or .kind == .SymComma or .kind == .SymSemiColon)
+                    {
+                        .error(.ParserErrNumericDotNeedsMember, token)
+                        break to chain
+                    }
+
                     if isOptional and optional == NoToken
                     {
                         optional = token

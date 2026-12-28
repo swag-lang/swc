@@ -179,6 +179,12 @@ count the Entropy candidate strip histograms or blur the Attention map, with str
 controls required for the blur. The host prepares the thumbnail and applies the original score and
 tie rules. Center and None use geometric placement without opening a device.
 
+An explicit processor choice on `Image.convertIccToSrgb` and `Image.convertToDisplayColors`
+can apply a grayscale ICC profile to straight Gray8, GrayAlpha8, Gray16 and GrayAlpha16.
+The CPU prepares the native transfer table. The GPU applies the table to the grayscale samples
+and preserves every alpha sample. Pixel and metadata changes publish together when the image is ready.
+Auto and Cpu use the native path.
+
 ## Load, transform, save
 
 Set `DecodeOptions.orientationPlacement` to select the processor for turning decoded TIFF and

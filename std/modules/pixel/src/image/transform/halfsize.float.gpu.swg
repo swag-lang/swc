@@ -133,7 +133,7 @@ private func averageHalfFloatSample!{Straight: bool}(push: FloatHalfPush, sample
     let y = pixel / push.width
     let row = push.sourceWidth * push.channels
     let first = (2 * y * push.sourceWidth + 2 * x) * push.channels
-    let alpha = Straight and channel == 3
+    let alpha = Straight and channel == push.channels - 1
     let bits = readHalfFloatBox(push, first + channel, row, packed)
     if not validHalfFloatBox(bits, packed, alpha)
     {
@@ -144,7 +144,7 @@ private func averageHalfFloatSample!{Straight: bool}(push: FloatHalfPush, sample
     var value: f32
     if Straight and not alpha
     {
-        let alphaBits = readHalfFloatBox(push, first + 3, row, packed)
+        let alphaBits = readHalfFloatBox(push, first + push.channels - 1, row, packed)
         if not validHalfFloatBox(alphaBits, packed, true)
         {
             return invalidHalfFloatSample(push)
@@ -160,6 +160,11 @@ private func averageHalfFloatSample!{Straight: bool}(push: FloatHalfPush, sample
     else
     {
         value = averageFourHalfFloats(box)
+    }
+    if channel == 0 and push.channels <= 2
+    {
+        // Native gray storage applies Rec. 709 even when the three logical channels agree.
+        value = pixelLuminance({value, value, value, 1})
     }
     return packed ? floatToHalfBits(value) : cast #bit(u32, value)
 }
@@ -191,11 +196,6 @@ private func halveFloatingImage!{Straight: bool}(push: FloatHalfPush)
         }
     }
     push.target[word] = output
-}
-
-internal func supportsHalfFloatFormat(format: PixelFormat)->bool
-{
-    return format == .RGBF16 or format == .RGBF32 or format == .RGBAF16 or format == .RGBAF32
 }
 
 internal func supportsHalfFloatDevice(device: Gpu.IDevice)->bool

@@ -157,9 +157,8 @@ public impl Image
 {
     // Halves the image with a 2-by-2 box filter and returns the compute placement used.
     //
-    // Cpu and Auto use the eager implementation. Gpu accepts all packed 8-bit and 16-bit
-    // integer formats. It also accepts RGBF16/RGBF32 and RGBAF16/RGBAF32
-    // on devices with strict binary32 controls. If supplied, the hardware device is borrowed.
+    // Cpu and Auto use the eager implementation. Gpu accepts all packed integer and float
+    // formats, with strict binary32 controls for floats. A supplied hardware compute device is borrowed.
     // Both dimensions must be at least two. The last stored row or column of an odd extent
     // is omitted. RGB8, BGR8 and premultiplied RGBA8/BGRA8 round down, matching the CPU.
     // Straight samples average color with alpha weights. Other integer results can differ
@@ -170,8 +169,10 @@ public impl Image
     // native conversion back to straight color, leaving fully transparent pixels black. Rounding
     // that quotient takes up to three integer word divisions per color sample. Every float mode
     // reads back one validation word with the image.
-    // GPU float results match the native operation bit for bit with round-to-nearest-even,
-    // preserved subnormals and signed zeros. Binary16 is decoded and rounded in integer words.
+    // Float RGB and alpha samples match the native operation bit for bit with round-to-nearest-even,
+    // preserved subnormals and signed zeros. Gray samples use the native luminance weights and may
+    // differ by one binary16 step or four binary32 steps because of host multiply-add contraction.
+    // Binary16 is decoded and rounded in integer words.
     // Failure leaves the previous image intact.
     mtd halve(placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -211,9 +212,9 @@ impl Image
     private mtd const checkHalfCompute() fail
     {
         try .checkPixelMapCompute()
-        if not .pixelFormat.isNormalizedInteger() and not supportsHalfFloatFormat(.pixelFormat)
+        if not .pixelFormat.isPacked() or (not .pixelFormat.isNormalizedInteger() and not .pixelFormat.isFloat())
         {
-            fail ImageProcessingError{"GPU half-size filtering accepts packed integers, RGB and RGBA floats"}
+            fail ImageProcessingError{"GPU half-size filtering requires packed integer or float samples"}
         }
         if .width < 2 or .height < 2
         {

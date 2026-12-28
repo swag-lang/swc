@@ -21,6 +21,11 @@ using Core
     Swag.require(placement == .Cpu and mutable.metadata[0].signature == 37)
     assertFloatHalf(ref native, ref mutable)
 
-    let gray = Image.create(3, 3, .GrayF32)
-    requireError(try gray.halved(.Gpu), ImageProcessingError)
+    var gray = floatingHalfTestImage(.GrayAlphaF16, 5, 3, .Straight)
+    let grayNative = gray.halved()
+    Swag.require((expect gray.halve(.Auto)) == .Cpu)
+    Swag.require(Slice.equals(grayNative.pixels.toSlice(), gray.pixels.toSlice()))
+
+    let tooThin = Image.create(1, 3, .GrayF32)
+    requireError(try tooThin.halved(.Gpu), ImageProcessingError)
 }

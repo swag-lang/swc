@@ -9,11 +9,12 @@ func floatingHalfTestImage(format: PixelFormat, width, height: s32, alpha = Alph
     image.metadata.add({tag: "float half", signature: 37})
     let target = image.pixels.toSlice()
     let bytes = format.bitDepth() / 8
+    let channels = cast(u32, format.channels())
     var pattern = 0x13BC97E1_u32
     for sample in image.byteCount / bytes
     {
         pattern = (pattern * #wrap 1664525) + #wrap 1013904223
-        let coverage = alpha == .Straight and format.hasAlpha() and sample % 4 == 3
+        let coverage = alpha == .Straight and format.hasAlpha() and sample % channels == channels - 1
         if bytes == 2
         {
             // Vary the sign, exponent and mantissa while keeping every input finite.
@@ -34,12 +35,33 @@ func assertFloatHalf(reference, actual: *const Image)
     Swag.require(actual.width == reference.width and actual.height == reference.height)
     Swag.require(actual.pixelFormat == reference.pixelFormat and actual.alphaMode == reference.alphaMode)
     Swag.require(actual.colorEncoding == reference.colorEncoding and actual.isValid())
-    Swag.require(Slice.equals(actual.pixels.toSlice(), reference.pixels.toSlice()))
+    let format = reference.pixelFormat
+    let got = actual.pixels.toSlice()
+    let want = reference.pixels.toSlice()
+    if not format.isGrayscale()
+    {
+        Swag.require(Slice.equals(got, want))
+        return
+    }
+
+    let bytes = format.bitDepth() / 8
+    let channels = cast(u32, format.channels())
+    let half = bytes == 2
+    for sample in got.count / bytes
+    {
+        let at = sample * bytes
+        let a = half ? cast(u32, Slice.loadAt!{u16}(got, at)) : Slice.loadAt!{u32}(got, at)
+        let b = half ? cast(u32, Slice.loadAt!{u16}(want, at)) : Slice.loadAt!{u32}(want, at)
+        let tolerance = sample % channels != 0 ? 0_u32 : half ? 1_u32 : 4_u32
+        Swag.require(Math.max(a, b) - Math.min(a, b) <= tolerance,
+                     Format.toString("% % % % %", format, reference.alphaMode, sample, a, b).toString())
+    }
 }
 
 func verifyFloatHalfDevice(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
 {
-    for format in [PixelFormat.RGBF16, .RGBAF16, .RGBF32, .RGBAF32]
+    for format in [PixelFormat.RGBF16, .RGBAF16, .RGBF32, .RGBAF32,
+                   .GrayF16, .GrayAlphaF16, .GrayF32, .GrayAlphaF32]
     {
         for mode in [AlphaMode.Straight, .Premultiplied]
         {
@@ -68,6 +90,19 @@ func verifyFloatHalfDevice(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevic
             }
         }
     }
+
+    // A one-row chain boxes every finite half-float code with itself, including both zeros.
+    var gray = Image.create(65536 * 2, 2, .GrayF16)
+    let row = gray.pixels.toSlice()
+    for code in 65536_u32 where (code & 0x7C00) != 0x7C00
+    {
+        let word = code | (code << 16)
+        Slice.storeAt(row, code * 4, word)
+        Slice.storeAt(row, code * 4 + gray.rowStride, word)
+    }
+    let grayReference = gray.halved()
+    let grayActual = try gray.halveOnDevice(device)
+    assertFloatHalf(ref grayReference, ref grayActual)
 
     var half = Image.create(2, 2, .RGBAF16, alphaMode: .Premultiplied)
     let halfValues: [16] u16 = [0x3C00, 0x3C01, 1, 0x8000, 0x3C00, 0x3C01, 1, 0x8000,

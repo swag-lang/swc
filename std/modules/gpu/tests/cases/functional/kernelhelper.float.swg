@@ -5,12 +5,18 @@
 func adjust(value, scale: u32)->u32 => value ^ scale
 
 #[Swag.StrictFloat]
-func adjust(value, scale: f32)->f32 => value * scale - 1.0_f32
+func adjust(value, scale: f32)->f32
+{
+    let product = value * scale
+    return product - 1.0_f32
+}
 
 #[Swag.StrictFloat]
 func half(value: f32)->f32
 {
-    return value * 0.5_f32
+    let factor: f32 = 0.5_f32
+    let scaled = value * factor
+    return scaled
 }
 
 func identity(value: f32)->f32 => value

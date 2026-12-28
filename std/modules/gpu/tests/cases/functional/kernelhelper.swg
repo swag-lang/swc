@@ -3,7 +3,12 @@
 // The two overloads intentionally differ. Host overload selection must be
 // preserved even when the u32 call is inlined in a device kernel.
 func shade(x, y: f32)->f32 => x - y
-func shade(x, y: u32)->u32 => ((x ^ y) & 255) + (x & 3)
+func shade(x, y: u32)->u32
+{
+    let mask: u32 = 255
+    let v = (x ^ y) & mask
+    return v + (x & 3)
+}
 func fold(x: u32)->u32
 {
     return x * #wrap 0x9E3779B9

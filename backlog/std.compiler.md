@@ -1064,9 +1064,10 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   and all three required device controls.
 - Forced scalar `u32` and `f32` maps can call a direct same-file helper with one or two positional
   arguments and a result of that type. The compiler resolves the normal symbol before expansion,
-  evaluates each argument once in order, and checks a single return expression over parameters and
-  literals. Tests verify checked and wrapped arithmetic, rejected effects, and one SPIR-V computation
-  for an argument used twice. Float arithmetic requires `Swag.StrictFloat` on the helper. Fixtures
+  evaluates each argument once in order, and checks one return expression over parameters, literals
+  and up to eight earlier immutable scalar bindings. Initializers and the result share a 32-node
+  expression budget. Tests verify checked and wrapped arithmetic, rejected effects, and one SPIR-V
+  computation for a value read twice. Float arithmetic requires `Swag.StrictFloat` on the helper. Fixtures
   compare bits for non-fused products, signed zero, subnormals and partial rectangular groups.
   Expand to additional scalar and vector types and proof-safe nested helpers.
 - Reuse native range scheduling and backend/spirv. Evaluate bounds and captures once. Classify

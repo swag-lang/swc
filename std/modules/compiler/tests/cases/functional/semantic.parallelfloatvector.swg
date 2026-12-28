@@ -287,8 +287,16 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
             #[Swag.StrictFloat]
             func twice(x: f32)->f32 => x + x
             #[Swag.StrictFloat]
-            func adjust(x, factor: f32)->f32 => x * factor - 1.0_f32
-            func copy(x: f32)->f32 => x
+            func adjust(x, factor: f32)->f32
+            {
+                let scale: f32 = x * factor
+                return scale - 1.0_f32
+            }
+            func copy(x: f32)->f32
+            {
+                let v = x
+                return v
+            }
             func relaxed(x: f32)->f32 => x * 2.0_f32
             #main
             {
@@ -357,17 +365,28 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
                 expect parallel for #gpu |ref b, const a| i in 17 { b[i] = defaulted(a[i]) }
                 expect parallel for #gpu |ref b, const a| i in 17 { b[i] = add(b: a[i], a: 2.0_f32) }
             }
-            #main { test() }
+            func relaxed(x: f32)->f32
+            {
+                let product = x * x
+                return product
+            }
+            #main
+            {
+                test()
+                var a, b: [17] f32
+                expect parallel for #gpu |ref b, const a| i in 17 { b[i] = relaxed(a[i]) }
+            }
             """
     let expected =
         #raw """
             2:34 sema_err_parallel_gpu: 'parallel for #gpu' needs '#[Swag.StrictFloat]' on a helper that performs f32 arithmetic
             4:29 sema_err_parallel_gpu: 'parallel for #gpu' needs f32 input elements, scalar values, addition, subtraction or multiplication
-            6:31 sema_err_parallel_gpu: 'parallel for #gpu' needs a helper that reads only its f32 parameters
+            6:31 sema_err_parallel_gpu: 'parallel for #gpu' needs a helper that reads only its f32 parameters and earlier bindings
             8:30 sema_err_parallel_gpu: 'parallel for #gpu' needs a helper expression without calls
-            27:64 sema_err_parallel_gpu: 'parallel for #gpu' needs a helper with a single return expression
+            12:5 sema_err_parallel_gpu: 'parallel for #gpu' needs only simple 'let' bindings before the helper return
             28:64 sema_err_parallel_gpu: 'parallel for #gpu' needs a named helper in the same file with one or two positional f32 arguments and an f32 result
             29:64 sema_err_parallel_gpu: 'parallel for #gpu' needs a named helper in the same file with one or two positional f32 arguments and an f32 result
+            33:19 sema_err_parallel_gpu: 'parallel for #gpu' needs '#[Swag.StrictFloat]' on a helper that performs f32 arithmetic
             """
     expectMessages(source, expected)
 }

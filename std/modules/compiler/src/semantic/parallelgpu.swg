@@ -1008,7 +1008,8 @@ private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId,
        tree.node(node).flags != NodeFlag.VarLet or
        tree.node(node).modifiers != 0
     {
-        discard refuseKernel(body, node, "only simple 'let' bindings before the final assignment")
+        discard refuseKernel(body, node, inputs.helper ? "only simple 'let' bindings before the helper return"
+                             : "only simple 'let' bindings before the final assignment")
         return false
     }
 
@@ -1035,7 +1036,8 @@ private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId,
        name == inputs.second or
        inputs.locals.contains(name)
     {
-        discard refuseKernel(body, node, "a local name distinct from the captures, the loop index and earlier bindings")
+        discard refuseKernel(body, node, inputs.helper ? "a local name distinct from the parameters and earlier bindings"
+                             : "a local name distinct from the captures, the loop index and earlier bindings")
         return false
     }
 
@@ -1278,12 +1280,23 @@ private func kernelHelper(body: *Body, builder: *FunctionBuilder, node: NodeId, 
     inputs.calls += 1
 
     let index = found.value
-    let info = deref program.function(index)
+    let info  = deref program.function(index)
+    var bindings: [..] const NodeId = []
     var expression = bodyOf(program, info)
     if expression != 0 and tree.kindOf(expression) == .EmbeddedBlock
     {
         let list = tree.childList(expression, Slot.EmbeddedBlock.Children)
-        expression = list.count == 1 and tree.kindOf(list[0]) == .ReturnStmt ? tree.child(list[0], Slot.ReturnStmt.Value) : 0
+        if list.count > 9
+        {
+            return refuseKernel(body, node, "at most 8 helper bindings before the return")
+        }
+
+        expression = 0
+        if list.count != 0 and tree.kindOf(list[list.count - 1]) == .ReturnStmt
+        {
+            bindings   = list[until list.count - 1]
+            expression = tree.child(list[list.count - 1], Slot.ReturnStmt.Value)
+        }
     }
 
     if expression == 0
@@ -1304,6 +1317,16 @@ private func kernelHelper(body: *Body, builder: *FunctionBuilder, node: NodeId, 
         local.locals.add(program.paramsOf(index)[i].name, value)
     }
 
+    // Only parameters and earlier declarations in this block are visible.
+    // Share the node budget across all initializers and the return expression.
+    for binding in bindings
+    {
+        if not kernelBinding(body, builder, binding, ref local, 0)
+        {
+            return {}
+        }
+    }
+
     var result = kernelValue(body, builder, expression, ref local, depth + 1)
     result.literal = false
     return result
@@ -1322,7 +1345,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         inputs.nodes += 1
         if inputs.nodes > 32
         {
-            return refuseKernel(body, node, "a helper expression of at most 32 nodes")
+            return refuseKernel(body, node, "at most 32 expression nodes per helper")
         }
     }
 
@@ -1402,8 +1425,8 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
 
         if inputs.helper
         {
-            return refuseKernel(body, node, inputs.floating ? "a helper that reads only its f32 parameters"
-                                : "a helper that reads only its u32 parameters")
+            return refuseKernel(body, node, inputs.floating ? "a helper that reads only its f32 parameters and earlier bindings"
+                                : "a helper that reads only its u32 parameters and earlier bindings")
         }
     }
 

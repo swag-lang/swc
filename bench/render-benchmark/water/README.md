@@ -96,3 +96,33 @@ The adaptive clock, driven by 60 Hz frame arrivals, used 827, 827, 961 and 1,923
 16, 32, 64 and 128 cells. At 32 cells it retained 58.00% after one period and 19.42% after three.
 The forced channel also gives identical depth, discharge, foam and wetness at common solver times
 under 24, 60 and 120 Hz arrivals and jitter including a 710 ms delay.
+
+## Limited shallow-wave reconstruction
+
+`--reconstruct-waves` selects a limited free-surface and discharge reconstruction with SSP-RK2
+for the flux update. The hydrostatic flux uses the original cell values near dry fronts, steep bed
+steps and open boundaries. A negative depth or nonfinite state in the trial update causes both
+directions to rerun from the original state with the first-order flux. The default simulation
+continues to use the first-order scheme. The reconstructed scheme needs one extra CPU grid of
+16 bytes per cell.
+
+The 60 Hz standing-wave test gave these median solver times across five native Release runs on
+the same Linux AMD EPYC 7763 host. Phase error is the absolute error of the first zero crossing,
+as a fraction of a wave period.
+
+| Flux update | Cells | Solver ms | Retained at one period | Retained at three periods | Phase error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First order | 32 | 4.85 | 56.92% | 18.41% | 0.1209% |
+| First order | 64 | 8.99 | 77.47% | 46.51% | 0.0213% |
+| Reconstructed | 32 | 8.52 | 93.47% | 81.51% | 0.0548% |
+| Reconstructed | 64 | 16.91 | 98.42% | 95.31% | 0.0144% |
+
+For a fixture comparison, replay the last frame of the Alder Lake shot after its prescribed
+disturbance, then use a second output directory and append `--run-arg=--reconstruct-waves`.
+
+```sh
+swc run -f bench/render-benchmark/water/water-preview.swgs -bc release \
+  --run-arg std/modules/prism/tests/fixtures/gltf/alder-lake.gltf \
+  --run-arg /path/to/benchmark-output \
+  --run-arg lake --run-arg 960 --run-arg 0 --run-arg 65 --run-arg=--snapshot --run-arg=--physics-clock
+```

@@ -110,7 +110,7 @@ struct FixtureSimulation
     breaker:    WaterBreakerZone
 }
 
-func fixtureSimulation(scene: *const Scene, coast: *const FixtureSimulation)->ShallowWater fail
+func fixtureSimulation(scene: *const Scene, coast: *const FixtureSimulation, reconstructWaves: bool)->ShallowWater fail
 {
     if coast.bathymetry.isEmpty() or
        not (coast.grid.cellSize > 0) or
@@ -121,6 +121,7 @@ func fixtureSimulation(scene: *const Scene, coast: *const FixtureSimulation)->Sh
     }
 
     var terrain = Bathymetry{grid: coast.grid}
+    terrain.grid.reconstructWaves = reconstructWaves
     terrain.bed.resize(cast(u64, terrain.grid.width) * terrain.grid.height)
     for ref height in terrain.bed
     {
@@ -264,7 +265,7 @@ func waitForWaterFrame(gpu: IDevice) fail
 }
 
 func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, frames: u32,
-                 sprayEnabled, measureOnly, physicsClock, snapshot: bool) fail
+                 sprayEnabled, measureOnly, physicsClock, snapshot, reconstructWaves: bool) fail
 {
     let setup = try readWaterFixture(fixture)
     defer Memory.delete(setup)
@@ -317,7 +318,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
             water[0].center   = grid.origin + water[0].halfSize
         }
 
-        var simulation = try fixtureSimulation(ref scene, basin)
+        var simulation = try fixtureSimulation(ref scene, basin, reconstructWaves)
         var texture    = try ShallowWaterTexture.create(gpu, ref simulation)
         water[0].simulation       = texture.surface()
         settings.solarSky.enabled = false
@@ -388,6 +389,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                 Console.println("water-upload-us shot frame interpolation state curvature wetness device-write source-bytes")
                 Console.println(Format.toString("water-settings % % % %", shot.name, width, height, settings.samples))
                 Console.println(Format.toString("water-grid % % % %", shot.name, basin.grid.width, basin.grid.height, basin.grid.cellSize))
+                Console.println(Format.toString("water-solver %", reconstructWaves ? "reconstructed" : "first-order"))
             }
 
             for frame in frames
@@ -767,7 +769,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
     let args = Env.arguments()
     if args.count < 3
     {
-        Console.println("usage water-preview fixture output [shot] [width] [timed frames] [animation frames at 24 fps] [--spray] [--measure] [--physics-clock] [--snapshot]")
+        Console.println("usage water-preview fixture output [shot] [width] [timed frames] [animation frames at 24 fps] [--spray] [--measure] [--physics-clock] [--snapshot] [--reconstruct-waves]")
         Env.exit(2)
     }
 
@@ -781,6 +783,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
     var measureOnly = false
     var physicsClock = false
     var snapshot     = false
+    var reconstructWaves = false
     if args.count > 7
     {
         for option in args[7 until args.count]
@@ -791,6 +794,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
             case "--measure":       measureOnly  = true
             case "--physics-clock": physicsClock = true
             case "--snapshot":      snapshot     = true
+            case "--reconstruct-waves": reconstructWaves = true
             default:
                 Console.println("unknown water-preview option ", option)
                 Env.exit(2)
@@ -798,7 +802,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
         }
     }
 
-    if frames == 0 and (spray or measureOnly or physicsClock or snapshot)
+    if frames == 0 and (spray or measureOnly or physicsClock or snapshot or reconstructWaves)
     {
         Console.println("water-preview needs an animation frame count before an animation option")
         Env.exit(2)
@@ -845,7 +849,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
         let features = gpu.features()
         let kind = gpu.usesSoftwareAdapter() ? "software" : "hardware"
         Console.println(Format.toString("water-renderer % %", kind, features.identity))
-        expect renderCoast(gpu, fixture, output, chosen, width, repeats, frames, spray, measureOnly, physicsClock, snapshot)
+        expect renderCoast(gpu, fixture, output, chosen, width, repeats, frames, spray, measureOnly, physicsClock, snapshot, reconstructWaves)
         let stats = gpu.stats()
         Console.println(Format.toString("Vulkan state mismatches %", stats.stateMismatches))
     }
@@ -856,6 +860,6 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
         defer CpuDevice.close(cpu)
         let gpu: IDevice = cpu
         Console.println(Format.toString("water-renderer software %", gpu.features().identity))
-        expect renderCoast(cpu, fixture, output, chosen, width, repeats, frames, spray, measureOnly, physicsClock, snapshot)
+        expect renderCoast(cpu, fixture, output, chosen, width, repeats, frames, spray, measureOnly, physicsClock, snapshot, reconstructWaves)
     }
 }

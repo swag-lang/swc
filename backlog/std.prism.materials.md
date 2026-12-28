@@ -1379,12 +1379,14 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.030 — Reduce numerical damping of shallow waves
 
 - Tags: #optim #test #3d
-- Next: use the [native standing-wave baseline](../bench/render-benchmark/water/README.md#shallow-water-solver-baseline) to compare the current
-  hydrostatic local Lax–Friedrichs flux with limited MUSCL reconstruction, SSP-RK2
-  time integration and a positivity-preserving HLL variant. Isolate each change at
-  equal resolution and at equal runtime. Retain robust treatment of nearly dry faces.
-- Evidence: at 30 cm spacing the native closed-basin test retains 56.92% of the
-  initial mode after one period despite negligible mass drift and no friction.
+- Next: isolate the changes from limited MUSCL reconstruction, SSP-RK2 and a
+  positivity-preserving HLL flux. Reduce phase error at matched runtime and compare
+  runup, reflux and coastal forcing in more than one fixture before switching defaults.
+- Evidence: at similar CPU cost the [native basin](../bench/render-benchmark/water/README.md#limited-shallow-wave-reconstruction)
+  retains 93.47% of its initial mode after one period with reconstruction and SSP-RK2
+  at 32 cells, versus 77.47% with the first-order flux at 64 cells. Zero-crossing errors
+  are 0.0548% and 0.0213% of a period, respectively. The opt-in scheme checks for
+  nonfinite states and negative depths and preserves the original flux at dry banks.
 - Done when: reduce amplitude error at matched cost without increasing phase error,
   losing lake-at-rest balance or introducing negative depths. Verify wetting, runup,
   open-boundary fluxes and foam transport on the native suite before switching defaults.

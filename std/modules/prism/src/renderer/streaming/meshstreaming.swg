@@ -295,6 +295,8 @@ internal struct StreamedMesh
     primitive:        u32                         // Index in `Renderer.primitives`.
     file:             maybe *PrimitiveFile        // Stable storage borrowed by loader workers.
     terrainFile:      Shared!{PrimitiveFile}     // Holds a terrain descriptor also owned by in-flight loads.
+    scatterAnchorQuads:   u32                       // Terrain lattice width when coarse scatter needs samples.
+    scatterAnchorHeights: Array!{f32}               // Heights of the resident base lattice.
     eager:            maybe *EagerMeshCook        // Admitted input, transferred to the cold cook request.
     eagerIndices:     u32                         // Original index count for an already uploaded primitive.
     eagerBytes:       u64                         // Conventional buffers held until a streamed level can replace them.
@@ -2220,6 +2222,7 @@ impl Renderer
                 streaming.wholeBytes -= streamed.wholeBytes
                 streamed.wholeBytes  = 0
                 streamed.whole       = false
+                streamed.scatterAnchorHeights.free()
                 streamed.resident    = cast(u32, streamed.levels.count)
                 streamed.target      = Math.min(streamed.proxy, streamed.resident)
                 streamed.reopen      = false
@@ -3050,6 +3053,17 @@ internal impl Renderer
             }
 
             .publishGeometry(streamed.primitive, geometry.view, buffers)
+            if streamed.scatterAnchorQuads
+            {
+                let side = cast(u64, streamed.scatterAnchorQuads) + 1
+                let samples = geometry.view.vertices[until side * side]
+                streamed.scatterAnchorHeights.resize(samples.count)
+                for vertex, index in samples
+                {
+                    streamed.scatterAnchorHeights[index] = vertex.position.y
+                }
+            }
+
             if streamed.proxyBound >= 0 and .rayScene.uploaded
             {
                 .rayScene.stage(streamed.primitive, geometry.view, 0, streamed.proxyBound)

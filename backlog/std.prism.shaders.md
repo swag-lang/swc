@@ -46,9 +46,15 @@ Correctness and performance work on the shaders, including material sampling, vi
 - Next: run the 903 by 903 raw-level repeat fixture on Intel Arc to isolate the previously
   observed divergence there, then time the shared downsample path on Sponza.
   [Bloom measurements](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#experimental-reuse-of-bloom-downsample-boxes)
+- Next: Repeat the 135×135 control and 903×903 case in one executable with six levels,
+  intensity one and the lower-right HDR patch from the report. Compare raw levels between
+  repeats of each kernel first, then across kernels. Inspect workgroup edges and visibility
+  at each dispatch, including the 112×112 upsample. Repeat with Vulkan validation enabled.
+- Evidence: The earlier experiment found differences even between control repeats at the
+  final 451×451 level. Confirm the current baseline before attributing a difference to reuse.
 - Done when: the shared path matches a repeatable reference at odd and even sizes and reduces
   median bloom GPU time on Sponza.
-- Related: std.prism.postprocess.001
+- Related: std.prism.postprocess.001, std.prism.postprocess.033, std.prism.postprocess.035
 
 ### std.prism.shaders.003 — Keep exact opaque hits in hardware for transparent visibility
 

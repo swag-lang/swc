@@ -6,7 +6,7 @@ using Core, Core.Errors
 internal struct SampleConversion
 {
     sourceChannels, sampleBits, packedDepth: u32
-    hasKey: bool
+    hasKey, adam7: bool
     key:    [3] u32
 }
 
@@ -110,12 +110,13 @@ private func checkSampleConversion(result: *const Image, sourceSize: u64, conver
                     conversion.hasKey ? keyedChannels : conversion.sampleBits == 16
     let channels = conversion.sourceChannels + cast(u32, conversion.hasKey)
     let width = cast(u32, result.width)
-    let stride = packed ? pngPackedRowBytes(width, conversion.packedDepth) :
-                 cast(u64, width) * conversion.sourceChannels * (conversion.sampleBits / 8)
+    let height = cast(u32, result.height)
+    let count = packed ? packedPngLayout(width, height, conversion.packedDepth, conversion.adam7).count :
+                cast(u64, width) * height * conversion.sourceChannels * (conversion.sampleBits / 8)
     if not width or not result.height or not supported or
        channels != result.pixelFormat.channels() or
        conversion.sampleBits != result.pixelFormat.bitDepth() or
-       sourceSize != stride * cast(u64, result.height)
+       sourceSize != count
     {
         fail InvalidFormatError{"invalid PNG sample conversion layout"}
     }
@@ -134,14 +135,14 @@ internal func convertSamplesOnDevice(result: *Image, source: [..] const u8, conv
     let words = cast(u32, (result.byteCount + 3) / 4)
     let gridWidth = Math.min(words, 4096_u32)
     let rows = (words + gridWidth - 1) / gridWidth
-    let width = cast(u32, result.width)
-    let rowBytes = pngPackedRowBytes(width, conversion.packedDepth)
-    let push = SampleConversionPush{source: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
+    let packed = conversion.packedDepth ?
+                 packedPngLayout(cast(u32, result.width), cast(u32, result.height), conversion.packedDepth, conversion.adam7) : {}
+    var push = SampleConversionPush{source: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
                                     samples: cast(u32, result.byteCount) / (conversion.sampleBits / 8), gridWidth: gridWidth,
                                     sourceChannels: conversion.sourceChannels, targetChannels: cast(u32, result.pixelFormat.channels()),
                                     sampleBits: conversion.sampleBits, key: conversion.key,
-                                    packedRows: PackedPngRows{width: width, stride: cast(u32, rowBytes), depth: conversion.packedDepth}}
-    let bind = func|push|(target: Gpu.Canvas.Elements!{u32})->SampleConversionPush
+                                    packedRows: packed.rows}
+    let bind = func|ref push|(target: Gpu.Canvas.Elements!{u32})->SampleConversionPush
     {
         var record = push
         record.target = target
@@ -153,14 +154,15 @@ internal func convertSamplesOnDevice(result: *Image, source: [..] const u8, conv
 
 impl Decoder
 {
-    mtd renderSamplesOnHardware(result: *Image, sourceSize: u64, hasKey: bool, packedDepth: u32) fail
+    mtd renderSamplesOnHardware(result: *Image, sampleBytes: u64, hasKey: bool, packedDepth: u32) fail
         where lends result
         where ends result.pixels
         where waits
     {
         let is16Bit = .header.bitDepth == 16
+        let adam7 = .header.interlaceMethod == .Adam7
         var conversion = SampleConversion{sourceChannels: cast(u32, .inChannels), sampleBits: is16Bit ? 16 : 8,
-                                          packedDepth: packedDepth, hasKey: hasKey}
+                                          packedDepth: packedDepth, hasKey: hasKey, adam7: adam7}
         if hasKey
         {
             let key = .safeTRNSData()
@@ -181,12 +183,14 @@ impl Decoder
             }
         }
 
+        let packed = packedDepth ? packedPngLayout(.header.width, .header.height, packedDepth, adam7) : {}
+        let sourceSize = packedDepth ? packed.count : sampleBytes
         try checkSampleConversion(result, sourceSize, conversion)
         var source: Array!{u8}
         source.resize(sourceSize)
         if packedDepth
         {
-            try .readPackedScanlines(source.toSlice())
+            try defilterPackedPng(.dcmpBuf.toSlice(), source.toSlice(), packed.rows, .header.height)
         }
         else if not .defilterImage(source.toSlice())
         {

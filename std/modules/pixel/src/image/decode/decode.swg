@@ -287,11 +287,11 @@ public struct DecodeOptions
         transcodeTarget = CompressedTextureTarget.BC7
 
         // Selects the processor for mapping PNG palette indices to RGB8 or RGBA8.
-        // The CPU validates and unfilters the scanlines. The GPU also unpacks noninterlaced 1/2/4-bit indices.
+        // The CPU validates and unfilters the scanlines. The GPU also unpacks 1/2/4-bit indices, including Adam7.
         // Auto uses the CPU for all stages.
         palettePlacement = Swag.ComputePlacement.Auto
 
-        // Selects the processor for PNG and APNG noninterlaced packed grayscale, 16-bit byte order,
+        // Selects the processor for PNG and APNG packed grayscale, 16-bit byte order,
         // and non-palette transparency keys.
         // Auto uses the CPU. Metadata and samples already in native order need no device.
         samplePlacement = Swag.ComputePlacement.Auto

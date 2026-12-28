@@ -4,7 +4,7 @@ using Core
 
 internal struct PngPackedFixture
 {
-    encoded, unfiltered: Array!{u8}
+    encoded, unfiltered, compressed: Array!{u8}
     colors: [256] u32
 }
 
@@ -20,50 +20,91 @@ private func packedPngFilter(kind: u8, left, above, aboveLeft: u8)->u8
     }
 }
 
-internal func pngPackedRowsFixture(width: u8, depth: u8, indexed, alpha: bool, invalid = false)->PngPackedFixture fail
+private struct PngFixturePass
 {
-    const Height = 5_u8
-    let bits = cast(u32, depth)
+    width, height, x, y, dx, dy: u64
+    bottomUp: bool
+}
+
+private func appendPngFixturePass(result: *PngPackedFixture, filtered: *Array!{u8}, pass: PngFixturePass,
+                                 bits, entries: u32, invalid: bool, width, height: u8)
+{
     let maximum = (1_u32 << bits) - 1
     let perByte = 8 / bits
-    let rowBytes = (cast(u64, width) * bits + 7) / 8
-    // Keep an incomplete palette and set padding bits to indexes outside it.
-    let entries = indexed ? maximum : maximum + 1
-    var result: #returntype
-    result.unfiltered.resize(rowBytes * Height)
-    let rows = result.unfiltered.toSlice()
+    let stride = (pass.width * bits + 7) / 8
+    let first = result.unfiltered.count
+    result.unfiltered.resize(first + stride * pass.height)
+    let rows = result.unfiltered.toSlice()[first to]
     for ref byte in rows
     {
         deref byte = 255
     }
 
-    var filtered: Array!{u8}
-    for y in cast(u64, Height)
+    for y in pass.height
     {
-        let start = (Height - 1 - y) * rowBytes
-        let row = rows[start until start + rowBytes]
-        for x in cast(u32, width)
+        let start = (pass.bottomUp ? pass.height - 1 - y : y) * stride
+        let actualY = y * pass.dy + pass.y
+        let row = rows[start until start + stride]
+        for x in pass.width
         {
             let at = x / perByte
             let shift = 8 - (x % perByte + 1) * bits
-            let index = invalid and x == width - 1 ? maximum : (x * 3 + cast(u32, y) * 5 + x / 7) % entries
-            let value = (cast(u32, row[at]) & ~(maximum << shift)) | (index << shift)
-            row[at] = cast(u8, value)
+            let actualX = x * pass.dx + pass.x
+            let corrupt = invalid and actualX == width - 1 and actualY == height - 1
+            let index = corrupt ? maximum : cast(u32, (actualX * 3 + actualY * 5 + actualX / 7) % entries)
+            row[at] = cast(u8, (cast(u32, row[at]) & ~(maximum << shift)) | (index << shift))
         }
 
-        let kind = cast(u8, y)
+        let kind = cast(u8, actualY % 5)
         filtered.add(kind)
-        for column in rowBytes
+        let prior = pass.bottomUp ? start + stride : (y ? start - stride : 0_u64)
+        for column in stride
         {
             let left = column ? row[column - 1] : 0_u8
-            let above = y ? rows[start + rowBytes + column] : 0_u8
-            let aboveLeft = y and column ? rows[start + rowBytes + column - 1] : 0_u8
+            let above = y ? rows[prior + column] : 0_u8
+            let aboveLeft = y and column ? rows[prior + column - 1] : 0_u8
             filtered.add(row[column] - #wrap packedPngFilter(kind, left, above, aboveLeft))
         }
     }
+}
+
+internal func pngPackedRowsFixture(width: u8, depth: u8, indexed, alpha: bool, invalid = false,
+                                  height: u8 = 5, adam7 = false)->PngPackedFixture fail
+{
+    let bits = cast(u32, depth)
+    let maximum = (1_u32 << bits) - 1
+    // Keep an incomplete palette and set padding bits to indexes outside it.
+    let entries = indexed ? maximum : maximum + 1
+    var result: #returntype
+    var filtered: Array!{u8}
+    if adam7
+    {
+        const Passes: [7][4] u64 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4],
+                                    [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]]
+        for pass in Passes
+        {
+            let x  = pass[0]
+            let y  = pass[1]
+            let dx = pass[2]
+            let dy = pass[3]
+            if x >= width or y >= height
+            {
+                continue
+            }
+
+            let layout = PngFixturePass{width: (width - x + dx - 1) / dx, height: (height - y + dy - 1) / dy,
+                                        x: x, y: y, dx: dx, dy: dy}
+            appendPngFixturePass(ref result, ref filtered, layout, bits, entries, invalid, width, height)
+        }
+    }
+    else
+    {
+        let layout = PngFixturePass{width: width, height: height, dx: 1, dy: 1, bottomUp: true}
+        appendPngFixturePass(ref result, ref filtered, layout, bits, entries, invalid, width, height)
+    }
 
     result.encoded.add([137_u8, 80, 78, 71, 13, 10, 26, 10])
-    let header = [0_u8, 0, 0, width, 0, 0, 0, Height, depth, indexed ? 3_u8 : 0_u8, 0, 0, 0]
+    let header = [0_u8, 0, 0, width, 0, 0, 0, height, depth, indexed ? 3_u8 : 0_u8, 0, 0, cast(u8, adam7)]
     appendPngSampleChunk(ref result.encoded, "IHDR", header)
     if indexed
     {
@@ -89,10 +130,74 @@ internal func pngPackedRowsFixture(width: u8, depth: u8, indexed, alpha: bool, i
     }
 
     var zlib: Compress.ZLib
-    let bytes = try zlib.compress(filtered.toSlice(), .Default)
-    appendPngSampleChunk(ref result.encoded, "IDAT", bytes.toSlice())
+    result.compressed = try zlib.compress(filtered.toSlice(), .Default)
+    appendPngSampleChunk(ref result.encoded, "IDAT", result.compressed.toSlice())
     appendPngSampleChunk(ref result.encoded, "IEND", "")
     return result
+}
+
+private func writePackedFrameControl(output: *Array!{u8}, sequence, width, height, x, y: u32)
+{
+    var control: [26] u8
+    Math.writeBigEndian(control, 0, sequence)
+    Math.writeBigEndian(control, 4, width)
+    Math.writeBigEndian(control, 8, height)
+    Math.writeBigEndian(control, 12, x)
+    Math.writeBigEndian(control, 16, y)
+    Math.writeBigEndian(control, 20, 17_u16)
+    Math.writeBigEndian(control, 22, 1000_u16)
+    appendPngSampleChunk(output, "fcTL", control)
+}
+
+internal func pngPackedAdam7Animation(depth: u8, indexed: bool)->Array!{u8} fail
+{
+    let first = try pngPackedRowsFixture(17, depth, indexed, true, height: 13, adam7: true)
+    let second = try pngPackedRowsFixture(9, depth, indexed, true, height: 7, adam7: true)
+    let original = first.encoded.toSlice()
+    var offset = 8_u64
+    while not Slice.equals(original[offset + 4 until offset + 8], "IDAT")
+    {
+        offset += 12 + Math.readBigEndian!{u32}(original, offset)
+    }
+    var result: Array!{u8}
+    result.add(original[until offset])
+    appendPngSampleChunk(ref result, "acTL", [0_u8, 0, 0, 2, 0, 0, 0, 0])
+    writePackedFrameControl(ref result, 0, 17, 13, 0, 0)
+    appendPngSampleChunk(ref result, "IDAT", first.compressed.toSlice())
+    writePackedFrameControl(ref result, 1, 9, 7, 3, 2)
+    var next: Array!{u8}
+    next.addBigEndian(2_u32)
+    next.add(second.compressed.toSlice())
+    appendPngSampleChunk(ref result, "fdAT", next.toSlice())
+    appendPngSampleChunk(ref result, "IEND", "")
+    return result
+}
+
+private func verifyOnePackedPng(device: Gpu.IDevice, width, height, depth: u8, indexed, alpha, adam7: bool) fail
+    where waits
+{
+    let fixture = try pngPackedRowsFixture(width, depth, indexed, alpha, height: height, adam7: adam7)
+    let native = try Image.decode("packed.png", fixture.encoded.toSlice())
+    let layout = Png.packedPngLayout(width, height, depth, adam7)
+    var zlib: Compress.ZLib
+    let filtered = try zlib.decompress(fixture.compressed.toSlice(), 16384)
+    var rows: Array!{u8}
+    rows.resize(layout.count)
+    try Png.defilterPackedPng(filtered.toSlice(), rows.toSlice(), layout.rows, height)
+    Swag.require(Slice.equals(rows.toSlice(), fixture.unfiltered.toSlice()))
+    var result = Image.create(native.width, native.height, native.pixelFormat)
+    if indexed
+    {
+        try Png.expandPaletteOnDevice(ref result, rows.toSlice(), ref fixture.colors, device, depth, adam7)
+    }
+    else
+    {
+        let key = 255_u32 / ((1 << depth) - 1)
+        let conversion = Png.SampleConversion{sourceChannels: 1, sampleBits: 8, packedDepth: depth,
+                                              hasKey: alpha, adam7: adam7, key: [key, 0, 0]}
+        try Png.convertSamplesOnDevice(ref result, rows.toSlice(), conversion, device)
+    }
+    assertExpandedStorage(ref result, ref native)
 }
 
 internal func verifyPngPackedKernel(device: Gpu.IDevice) fail
@@ -106,22 +211,9 @@ internal func verifyPngPackedKernel(device: Gpu.IDevice) fail
             {
                 for alpha in [false, true]
                 {
-                    let fixture = try pngPackedRowsFixture(width, depth, indexed, alpha)
-                    let native = try Image.decode("packed.png", fixture.encoded.toSlice())
-                    var result = Image.create(native.width, native.height, native.pixelFormat)
-                    if indexed
-                    {
-                        try Png.expandPaletteOnDevice(ref result, fixture.unfiltered.toSlice(), ref fixture.colors, device, depth)
-                    }
-                    else
-                    {
-                        let key = 255_u32 / ((1 << depth) - 1)
-                        let conversion = Png.SampleConversion{sourceChannels: 1, sampleBits: 8, packedDepth: depth,
-                                                              hasKey: alpha, key: [key, 0, 0]}
-                        try Png.convertSamplesOnDevice(ref result, fixture.unfiltered.toSlice(), conversion, device)
-                    }
-
-                    assertExpandedStorage(ref result, ref native)
+                    try verifyOnePackedPng(device, width, 5, depth, indexed, alpha, false)
+                    let height = width == 1 ? 1_u8 : (width == 5 ? 2_u8 : 13_u8)
+                    try verifyOnePackedPng(device, width, height, depth, indexed, alpha, true)
                 }
             }
         }

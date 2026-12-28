@@ -490,19 +490,20 @@ ships; history lives in Git, not here.
   opaque mip chains, clipped alpha blocks, both orientations and the missing-driver contract.
   Compressed extraction continues to transcode to the selected device block format on the CPU.
 - PNG and APNG indexed frames accept `DecodeOptions.palettePlacement`. The CPU validates
-  and unfilters the scanlines. The GPU expands noninterlaced 1/2/4-bit rows and maps palette
+  and unfilters each pass. The GPU expands interlaced and noninterlaced 1/2/4-bit rows and maps palette
   indices to exact RGB8 or RGBA8. Native, SoftGpu and Vulkan software checks include active
   indices with invalid terminal padding, incomplete palettes and the large one-bit CPU fast path.
-  `DecodeOptions.samplePlacement` selects noninterlaced packed grayscale expansion, 16-bit
+  `DecodeOptions.samplePlacement` selects packed grayscale expansion, 16-bit
   byte order, and exact gray or RGB transparency keys. Tests cover all five predictors, keyed
   and native 16-bit layouts, odd packed tails, metadata and strict failure without a driver.
-  The CPU prepares Adam7 sample layouts for the selected conversion.
+  Packed Adam7 gathers the owning pass per pixel and writes entire output words once. The CPU
+  still prepares higher-depth Adam7 sample layouts for the selected conversion.
 - `DecodeOptions.frameCompositionPlacement` selects exact APNG and WebP Replace for straight
   RGBA8 or BGRA8 and source-over for straight RGBA8 on RGBA8 canvases. One device is opened
   per read or replay. Tests cover every source and destination alpha pair, repeated blending,
   disposal, nonsequential reads, metadata-only probes, unsupported storage and restart after
   a strict failure following an already cached frame.
-- Next: isolate packed Adam7 reconstruction, scanline prediction and disposal. Extend animation
+- Next: isolate higher-depth Adam7 reconstruction, scanline prediction and disposal. Extend animation
   composition to more storage formats with the same exact replay contract. The codec stage table in
   `std/modules/pixel/tests/image-processing-coverage.md` tracks
   native predictors, transforms, color conversion, animation and encoding. Measure texture

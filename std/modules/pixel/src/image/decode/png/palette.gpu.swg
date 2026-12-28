@@ -62,7 +62,7 @@ private func expandIndexedColors(push: PaletteExpansionPush)
 }
 
 // The PNG decoder validates all indices and packs the palette before uploading them.
-internal func expandPaletteOnDevice(result: *Image, indices: [..] const u8, colors: *const ([256] u32), device: Gpu.IDevice, packedDepth: u32 = 0) fail
+internal func expandPaletteOnDevice(result: *Image, indices: [..] const u8, colors: *const ([256] u32), device: Gpu.IDevice, packedDepth: u32 = 0, adam7 = false) fail
     where lends result
     where waits
 {
@@ -73,8 +73,10 @@ internal func expandPaletteOnDevice(result: *Image, indices: [..] const u8, colo
     }
 
     let width = cast(u32, result.width)
-    let stride = packedDepth ? pngPackedRowBytes(width, packedDepth) : cast(u64, width)
-    if (result.pixelFormat != .RGB8 and result.pixelFormat != .RGBA8) or indices.count != stride * cast(u64, result.height)
+    let height = cast(u32, result.height)
+    let layout = packedDepth ? packedPngLayout(width, height, packedDepth, adam7) : {}
+    let count = packedDepth ? layout.count : cast(u64, width) * height
+    if (result.pixelFormat != .RGB8 and result.pixelFormat != .RGBA8) or indices.count != count
     {
         fail InvalidFormatError{"invalid PNG palette output extent"}
     }
@@ -87,11 +89,11 @@ internal func expandPaletteOnDevice(result: *Image, indices: [..] const u8, colo
     let words = cast(u32, (result.byteCount + 3) / 4)
     let gridWidth = Math.min(words, 4096_u32)
     let rows = (words + gridWidth - 1) / gridWidth
-    let push = PaletteExpansionPush{indices: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
+    var push = PaletteExpansionPush{indices: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
                                     colors: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(table.descriptor),
                                     bytes: cast(u32, result.byteCount), channels: cast(u32, result.bytesPerPixel), gridWidth: gridWidth,
-                                    packedRows: PackedPngRows{width: width, stride: cast(u32, stride), depth: packedDepth}}
-    let bind = func|push|(target: Gpu.Canvas.Elements!{u32})->PaletteExpansionPush
+                                    packedRows: layout.rows}
+    let bind = func|ref push|(target: Gpu.Canvas.Elements!{u32})->PaletteExpansionPush
     {
         var record = push
         record.target = target
@@ -103,7 +105,7 @@ internal func expandPaletteOnDevice(result: *Image, indices: [..] const u8, colo
 
 impl Decoder
 {
-    mtd expandPaletteOnHardware(result: *Image, source: [..] const u8, packedDepth: u32 = 0) fail
+    mtd expandPaletteOnHardware(result: *Image, source: [..] const u8, packedDepth: u32 = 0, adam7 = false) fail
         where lends result
         where ends result.pixels
         where waits
@@ -129,6 +131,6 @@ impl Decoder
             result.allocPixels()
         }
 
-        try expandPaletteOnDevice(result, source, ref colors, device, packedDepth)
+        try expandPaletteOnDevice(result, source, ref colors, device, packedDepth, adam7)
     }
 }

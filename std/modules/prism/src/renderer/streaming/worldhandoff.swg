@@ -28,6 +28,7 @@ internal struct SlotRecord
     weightCount:    u32
     deformOffset:   u32     // First element of the slot's deformation in `WorldChanges.deformation`.
     cellFade:       f32
+    bakedIrradiance: u32   // Atlas binding plus one, or zero to clear the slot.
     mirrored:       bool
     singular:       bool
     moving:         bool
@@ -46,9 +47,16 @@ internal struct WorldChanges
     slotCount:         u64
     liveCount:         u64
     deformElements:    u64
+    hasLights:         bool     // Whether this delta contains direct light edits.
+    fullLights:        bool     // Whether the edits replace the complete direct light table.
+    hasFog:            bool     // Whether this delta replaces the fog volumes.
     lights:            Array!{RenderLight}
     lightGenerations:  Array!{u32}
     lightCount:        u64
+    lightSlotCount:    u64
+    lightSlots:        Array!{u32}     // Slot of each light in a delta, in first edit order.
+    lightLog:          Array!{u32}     // The ordered entries, including repeated edits.
+    lightLogFirst:     u64
     fogVolumes:        WorldFogVolumes
     windField:         WindField
     windSeconds:       f64
@@ -64,6 +72,8 @@ internal struct WorldChanges
     depthRevision:     u64
     instancesRevision: u64
     lightingRevision:  u64
+    fogRevision:       u64
+    lifetime:          u64             // World lifetime shared by the source and all of its mirrors.
     logOrigin:         u64             // Change log of the source the entries belong to.
     logStart:          u64             // First serial the log of `world` answers for, when `full`.
     logFirst:          u64             // Serial of the first of `log`.
@@ -75,9 +85,14 @@ internal impl WorldChanges
     // Forgets what the packet holds, keeping its storage.
     mtd reset()
     {
-        .full = false
+        .full      = false
+        .hasLights = false
         .records.clear()
         .deformation.clear()
+        .lights.clear()
+        .lightGenerations.clear()
+        .lightSlots.clear()
+        .lightLog.clear()
         .log.clear()
     }
 
@@ -91,7 +106,8 @@ internal impl WorldChanges
                                 deformFirst: source.deformFirst[slot], deformCapacity: source.deformCapacity[slot],
                                 jointCount: source.jointCounts[slot], jointSkin: source.jointSkins[slot], weightCount: source.weightCounts[slot],
                                 deformOffset: cast(u32, .deformation.count), mirrored: source.mirrored[slot], singular: source.singular[slot],
-                                moving: source.moving[slot], cellFade: source.cellFades[slot]}
+                                moving: source.moving[slot], cellFade: source.cellFades[slot],
+                                bakedIrradiance: source.bakedIrradianceOf(slot)}
         let elements = record.jointCount * 3 + (record.weightCount + 3) / 4
         if elements
         {
@@ -101,18 +117,49 @@ internal impl WorldChanges
         .records.add(record)
     }
 
-    // Records what `source` holds as a whole: counts, lights and fog volumes.
-    mtd addTotals(source: *const RenderWorld)
+    // Takes each edited light once, or takes a whole table when the reader missed the retained journal.
+    mtd addLights(source: *const WorldLights, first: u64, captured: *HashSet!{u32})
     {
+        .hasLights      = true
+        .lightCount     = source.liveCount
+        .lightSlotCount = source.records.count
+        .fullLights     = not source.changesSince(first, ref .lightLog)
+        if .fullLights
+        {
+            .lights.add(source.records.toSlice())
+            .lightGenerations.add(source.generations.toSlice())
+            .lightLogFirst = source.changeEnd
+            return
+        }
+
+        .lightLogFirst = first
+        captured.clear()
+        for slot in .lightLog
+        {
+            let count = captured.count
+            discard captured.add(slot)
+            if captured.count != count
+            {
+                .lightSlots.add(slot)
+                .lights.add(source.records[slot])
+                .lightGenerations.add(source.generations[slot])
+            }
+        }
+    }
+
+    // Records the counts and revisions, plus fog data when this delta replaces it.
+    mtd addTotals(source: *const RenderWorld, fogChanged: bool)
+    {
+        .lifetime       = source.lifetime
         .slotCount      = source.slotCount()
         .liveCount      = source.liveCount
         .deformElements = source.deformation.count
-        .lights.clear()
-        .lights.add(source.lights.records.toSlice())
-        .lightGenerations.clear()
-        .lightGenerations.add(source.lights.generations.toSlice())
-        .lightCount   = source.lights.liveCount
-        .fogVolumes   = source.fogVolumes
+        .hasFog         = fogChanged
+        if .hasFog
+        {
+            .fogVolumes = source.fogVolumes
+        }
+
         .windField    = source.windField
         .windSeconds  = source.windSeconds
         .windOriginX  = source.windOriginX
@@ -136,6 +183,7 @@ internal impl WorldChanges
         .depthRevision     = source.depthRevision
         .instancesRevision = source.instancesRevision
         .lightingRevision  = source.lightingRevision
+        .fogRevision       = source.fogRevision
     }
 
     // Brings `target` to the state the packet describes, and its change log to the point of the
@@ -160,14 +208,48 @@ internal impl WorldChanges
             target.applySlot(record, .deformation.toSlice())
         }
 
+        if .slotCount < target.slotCount() and not target.irradianceSlots.isEmpty()
+        {
+            // The producer omits slot records for the removed suffix, but its log still names the slots.
+            for slot in .log where slot >= .slotCount
+            {
+                target.irradianceSlots.remove(slot)
+            }
+        }
+
         target.resizeSlots(.slotCount)
+        target.lifetime  = .lifetime
         target.liveCount = .liveCount
-        target.lights.records.clear()
-        target.lights.records.add(.lights.toSlice())
-        target.lights.generations.clear()
-        target.lights.generations.add(.lightGenerations.toSlice())
-        target.lights.liveCount = .lightCount
-        target.fogVolumes       = .fogVolumes
+        if .hasLights
+        {
+            let lights = ref target.lights
+            if .fullLights
+            {
+                lights.records.clear()
+                lights.records.add(.lights.toSlice())
+                lights.generations.clear()
+                lights.generations.add(.lightGenerations.toSlice())
+            }
+            else
+            {
+                lights.records.resize(.lightSlotCount)
+                lights.generations.resize(.lightSlotCount)
+                for slot, index in .lightSlots
+                {
+                    lights.records[slot]     = .lights[index]
+                    lights.generations[slot] = .lightGenerations[index]
+                }
+            }
+
+            lights.liveCount = .lightCount
+            lights.continueChanges(.lightLogFirst, .lightLog.toSlice())
+        }
+
+        if .hasFog
+        {
+            target.fogVolumes = #move .fogVolumes
+        }
+
         target.windField        = .windField
         target.windSeconds      = .windSeconds
         target.windOriginX      = .windOriginX
@@ -191,6 +273,7 @@ internal impl WorldChanges
         target.depthRevision     = .depthRevision
         target.instancesRevision = .instancesRevision
         target.lightingRevision  = .lightingRevision
+        target.fogRevision       = .fogRevision
         target.continueChanges(.logOrigin, .logFirst, .log.toSlice())
     }
 }
@@ -285,6 +368,7 @@ internal impl RenderWorld
         .jointCounts[slot]    = record.jointCount
         .jointSkins[slot]     = record.jointSkin
         .weightCounts[slot]   = record.weightCount
+        .updateBakedIrradiance(slot, record.bakedIrradiance)
         let elements = record.jointCount * 3 + (record.weightCount + 3) / 4
         for element in elements
         {
@@ -338,8 +422,8 @@ internal impl RenderWorld
 // The thread that updates the source world calls [[Prism.WorldHandoff.publish]] between frames.
 // The render thread calls [[Prism.WorldHandoff.receive]] before drawing its mirror. The hand-off
 // copies the current state of slots named in the source's change log. The first hand-off and
-// any hand-off that can no longer follow that log carry a whole copy. Each publication carries
-// all lights, fog volumes and animated materials.
+// any hand-off that can no longer follow that log carry a whole copy. A delta carries light and
+// fog tables when their revision changes, along with animated material state.
 //
 // Three packets circulate. The writer collects changes when a packet is free, while the reader
 // applies published packets in order. When the reader holds both available packets, a later
@@ -354,7 +438,10 @@ struct WorldHandoff
     published:        u64               // Next serial the writer publishes.
     received:         u64               // Next serial the reader applies.
     revision:         u64               // Placement revision of the source at the last publish.
-    lightingRevision: u64               // Light and fog state of the source at the last publish.
+    lightingRevision: u64               // Direct lights of the source at the last publish.
+    lightEnd:         u64               // Next direct light edit after the last publish.
+    lifetime:         u64               // Lifetime of the source at the last publish.
+    fogRevision:      u64               // Fog volumes of the source at the last publish.
     materialRevision: u64               // Animated materials of the source at the last publish.
     windRevision:     u64               // Field, origin and time of the source at the last publish.
     cursor:           ChangeCursor      // Where the writer read the source's change log up to.
@@ -372,10 +459,12 @@ impl WorldHandoff
     mtd publish(source: *const RenderWorld)->bool
     {
         let cursor = source.changeCursor()
-        if cursor.origin == .cursor.origin and
+        if source.lifetime == .lifetime and
+           cursor.origin == .cursor.origin and
            cursor.serial == .cursor.serial and
            source.placementRevision == .revision and
            source.lightingRevision == .lightingRevision and
+           source.fogRevision == .fogRevision and
            source.materialRevision == .materialRevision and
            source.windRevision == .windRevision
         {
@@ -396,7 +485,7 @@ impl WorldHandoff
 
         let packet = ref .packets[.writer]
         packet.logOrigin = cursor.origin
-        if source.changedSlots(.cursor, ref packet.log)
+        if source.lifetime == .lifetime and source.changedSlots(.cursor, ref packet.log)
         {
             packet.logFirst = .cursor.serial
             .captured.clear()
@@ -418,10 +507,20 @@ impl WorldHandoff
             packet.logFirst = cursor.serial
         }
 
-        packet.addTotals(source)
+        // A whole snapshot already holds both tables. A delta follows the last published
+        // revisions because the reader applies every queued packet in order.
+        if not packet.full and source.lightingRevision != .lightingRevision
+        {
+            packet.addLights(ref source.lights, .lightEnd, ref .captured)
+        }
+
+        packet.addTotals(source, fogChanged: not packet.full and source.fogRevision != .fogRevision)
         .cursor           = cursor
+        .lifetime         = source.lifetime
+        .lightEnd         = source.lights.changeEnd
         .revision         = source.placementRevision
         .lightingRevision = source.lightingRevision
+        .fogRevision      = source.fogRevision
         .materialRevision = source.materialRevision
         .windRevision     = source.windRevision
         packet.serial     = .published

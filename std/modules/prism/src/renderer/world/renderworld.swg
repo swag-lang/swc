@@ -18,8 +18,8 @@ private const NoSlot = Swag.U32.Max
 
 // Names an instance of a [[Prism.RenderWorld]]; the zero value names nothing.
 //
-// A handle stays valid until its instance is removed. The slot is then reused by a later
-// instance under another generation, so the old handle never names the new instance.
+// Within the same world lifetime, a reused slot carries a new generation. Use
+// [[Prism.InstanceReference]] for handles that may outlive that world or reach a different one.
 struct InstanceHandle
 {
     public
@@ -33,6 +33,22 @@ impl InstanceHandle
 {
     // Reports whether the handle names an instance, live or removed since.
     mtd const isValid()->bool => .generation != 0
+}
+
+// A reference to an instance of one [[Prism.RenderWorld]] lifetime, including hand-off mirrors.
+// Clearing, re-extracting or copying a world starts a new lifetime. Pass the reference back to
+// [[Prism.RenderWorld.resolveInstance]] before applying delayed edits or selections.
+#[Swag.Opaque]
+struct InstanceReference
+{
+    lifetime: u64
+    handle:   InstanceHandle
+}
+
+impl InstanceReference
+{
+    // Reports whether this reference was set. Use [[Prism.RenderWorld.resolveInstance]] to check that it still names a live instance.
+    mtd const isValid()->bool => .lifetime != 0 and .handle.isValid()
 }
 
 // An axis-aligned box as a center and half extents, the form the frustum test reads.
@@ -345,7 +361,8 @@ struct RenderWorld
     windMeshes:       u32
     lights:           WorldLights         // Lights placed by nodes or added, see `lights.swg`.
     fogVolumes:       WorldFogVolumes     // Fog volumes added, see `fogvolumes.swg`.
-    lightingRevision: u64                 // Identifies the current light and fog volume state.
+    lightingRevision: u64                 // Identifies the current direct lights.
+    fogRevision:      u64                 // Identifies the current fog volumes.
 
     // Materials of the scene that a pose changed, with their current values.
     materials:        Array!{WorldMaterial}
@@ -357,6 +374,8 @@ struct RenderWorld
     castersOrigin:     u64         // Value of `instancesRevision` the lists follow.
     castersQueued:     bool        // Whether a list waits for `recastShadows`.
     instancesRevision: u64 = 1     // Grows when an instance comes or goes.
+
+    lifetime:     u64     // Identity shared with hand-off mirrors until the contents are replaced.
 
     // Log of the instance slots placed, deformed, added or removed, numbered by serials that only
     // grow and kept in a ring of a power of two entries, at least four per slot. Readers keep a
@@ -438,9 +457,9 @@ impl RenderWorld
 
     // Refreshes the instances and lights of `nodes` and their descendants.
     //
-    // `scene` is the scene last extracted, with updated local transforms or visibility. A node
-    // hidden since the last refresh loses its instances and light. A node shown again gets new
-    // ones at its current transform.
+    // `scene` is the scene last extracted, with updated local transforms, visibility or baked
+    // irradiance assignments. A node hidden since the last refresh loses its instances and light.
+    // A node shown again gets new ones at its current transform.
     //
     // Each affected node is placed once, with its affected ancestors placed first. A change of
     // hierarchy, mesh or node count needs a new [[Prism.RenderWorld.extract]]. Skins follow the
@@ -579,14 +598,15 @@ impl RenderWorld
         return {slot, .generations[slot]}
     }
 
-    // Moves the instance `instance` to `transform`.
+    // Moves the instance `instance` to `transform` when its transform changes.
     mtd setTransform(instance: InstanceHandle, transform: Matrix4x4)
     {
         Swag.assert(.contains(instance), "the instance was removed")
-        .noteMotion(instance.slot)
-        .place(instance.slot, transform)
-        .notePlacementChange()
-        .depthRevision += 1
+        if .moveIfChanged(instance.slot, transform)
+        {
+            .notePlacementChange()
+            .depthRevision += 1
+        }
     }
 
     // Removes the instance `instance`; its handle no longer names anything.
@@ -626,6 +646,18 @@ impl RenderWorld
                instance.slot < .meshes.count and
                .generations[instance.slot] == instance.generation and
                .meshes[instance.slot] != NoMesh
+    }
+
+    // Returns a world-scoped reference to the live instance, or an empty reference.
+    mtd const referenceOf(instance: InstanceHandle)->InstanceReference
+    {
+        return .contains(instance) ? InstanceReference{.lifetime, instance} : InstanceReference{}
+    }
+
+    // Returns the live handle if the reference still names an instance of this world, or an empty handle.
+    mtd const resolveInstance(reference: InstanceReference)->InstanceHandle
+    {
+        return .lifetime == reference.lifetime and .contains(reference.handle) ? reference.handle : InstanceHandle{}
     }
 
     // Returns the number of live instances.
@@ -757,6 +789,7 @@ impl RenderWorld
         .fogVolumes.freeSlots.clear()
         .fogVolumes.liveCount = 0
         .lightingRevision     = 0
+        .fogRevision          = 0
         .materials.clear()
         .materialRevision = 0
         .casters.clear()
@@ -764,13 +797,13 @@ impl RenderWorld
         .castersQueued     = false
         .instancesRevision += 1
         .changeRing.clear()
-        .restartChanges()
+        .restartChanges(newLifetime: true)
     }
 
-    // Gives a copy its own change log, so that a reader of the original reads the copy from scratch.
+    // Gives a copy its own lifetime and change log.
     mtd opPostCopy()
     {
-        .restartChanges()
+        .restartChanges(newLifetime: true)
     }
 }
 
@@ -910,10 +943,17 @@ internal impl RenderWorld
         Swag.atomicStore(ref .placementRevision, g_PlacementRevision.add(1) + 1)
     }
 
-    // Updates the hand-off revision. Jobs can place disjoint lights in parallel.
-    mtd noteLightingChange()
+    // Marks a change to the direct lights. Jobs can place disjoint lights in parallel.
+    mtd noteLightingChange(slot: u32)
     {
+        .lights.logChange(slot)
         Swag.atomicStore(ref .lightingRevision, g_LightingRevision.add(1) + 1)
+    }
+
+    // Marks a change to fog independently of the direct lights.
+    mtd noteFogChange()
+    {
+        Swag.atomicStore(ref .fogRevision, g_LightingRevision.add(1) + 1)
     }
 
     // Returns where a reader that has read every change so far stands.
@@ -981,11 +1021,24 @@ internal impl RenderWorld
         .changeRing[serial & (.changeRing.count - 1)] = slot
     }
 
+    // Identifies a world filled with lights or fog before any meshes are added.
+    mtd ensureLifetime()
+    {
+        if not .lifetime
+        {
+            .lifetime = g_ChangeOrigin.add(1) + 1
+        }
+    }
+
     // Starts a new log: readers of the previous one compare every slot once.
-    mtd restartChanges()
+    mtd restartChanges(newLifetime: bool = false)
     {
         .changeOrigin = g_ChangeOrigin.add(1) + 1
         .changeStart  = .changeEnd
+        if newLifetime or not .lifetime
+        {
+            .lifetime = .changeOrigin
+        }
     }
 
     // Grows the ring to at least four entries per slot while keeping the serials it still holds.
@@ -1165,6 +1218,27 @@ internal impl RenderWorld
     // Returns the atlas binding plus one, or zero for dynamic diffuse lighting alone.
     mtd const bakedIrradianceOf(slot: u32)->u32 => .irradianceSlots.tryFind(slot)?.value orelse 0
 
+    // Updates the sparse slot binding. A zero binding removes it. Returns whether it changed.
+    #[Swag.Discardable]
+    mtd updateBakedIrradiance(slot, binding: u32)->bool
+    {
+        if binding == .bakedIrradianceOf(slot)
+        {
+            return false
+        }
+
+        if binding
+        {
+            .irradianceSlots[slot] = binding
+        }
+        else
+        {
+            .irradianceSlots.remove(slot)
+        }
+
+        return true
+    }
+
     // Returns the item of kind `kind` that node `node` of the extracted scene places: its
     // instance of placement `placement`, or its light. An item naming nothing when the node
     // places none, as a hidden node places no light.
@@ -1337,14 +1411,7 @@ internal impl RenderWorld
         switch item.kind
         {
         case .Instance:
-            if Memory.compare(ref .transforms[item.slot], ref placed, #sizeof(Matrix4x4)) == 0
-            {
-                return false
-            }
-
-            .noteMotion(item.slot)
-            .place(item.slot, placed)
-            return true
+            return .moveIfChanged(item.slot, placed)
 
         case .Light:
             .setLightTransform(item.light(), placed)
@@ -1504,9 +1571,10 @@ private impl RenderWorld
             }
 
             let offset = node.instances.isEmpty() ? Matrix4x4.createIdentity() : node.instances[placement].toMatrix4x4()
+            var logged = true
             if .contains(instance)
             {
-                .placeItem(NodeItem.of(instance), offset, world)
+                logged = .placeItem(NodeItem.of(instance), offset, world)
             }
             else
             {
@@ -1514,17 +1582,27 @@ private impl RenderWorld
             }
 
             let slot = .placements[entry].slot
-            if baked
+            if .updateBakedIrradiance(slot, baked) and not logged
             {
-                .irradianceSlots[slot] = baked
-            }
-            else if not .irradianceSlots.isEmpty()
-            {
-                .irradianceSlots.remove(slot)
+                .logChange(slot)
             }
         }
 
         return count
+    }
+
+    // Moves a live slot only when its placement changes, leaving batch revisions to the caller.
+    #[Swag.Inline]
+    mtd moveIfChanged(slot: u32, transform: Matrix4x4)->bool
+    {
+        if Memory.compare(ref .transforms[slot], ref transform, #sizeof(Matrix4x4)) == 0
+        {
+            return false
+        }
+
+        .noteMotion(slot)
+        .place(slot, transform)
+        return true
     }
 
     // Sets the transform of slot `slot` and everything derived from it.

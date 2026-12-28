@@ -26,6 +26,20 @@ func expectNear(actual, expected: f32)
     Swag.require(not frustum.intersects(Math.Geometry.Bounds3{{19, -1, -1}, {21, 1, 1}}))
 }
 
+// The absent far boundary of an infinite projection accepts distant points and boxes.
+#test
+{
+    let view = Math.Matrix4x4.createLookAt({0, 0, 5}, {0, 0, 0}, Math.Vector3.UnitY)
+    var projection = Math.Matrix4x4.createPerspective(Math.ConstF32.PiBy2, 1, 1, 10)
+    projection.m[2, 2] = -1
+    projection.m[3, 2] = -2
+    let frustum = Math.Geometry.Frustum3.fromMatrix(view.multiplied(projection))
+    Swag.require(frustum.contains({0, 0, -10000}))
+    Swag.require(frustum.intersects(Math.Geometry.Bounds3{{-1, -1, -10001}, {1, 1, -9999}}))
+    Swag.require(not frustum.contains({0, 0, 4.5}))
+    Swag.require(not frustum.intersects(Math.Geometry.Bounds3{{20, -1, -2}, {22, 1, -1}}))
+}
+
 #test
 {
     let transform = Math.Transform3{

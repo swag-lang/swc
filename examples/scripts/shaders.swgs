@@ -833,9 +833,9 @@ namespace Galaxies
         let x      = cast(s32, at.uv.x * push.frame.width)
         let y      = cast(s32, at.uv.y * push.frame.height)
         var sum    = vec3(0, 0, 0)
-        for row in 7
+        for row in 7_s32
         {
-            for column in 7
+            for column in 7_s32
             {
                 let away   = vec2(cast(f32, column) - 3, cast(f32, row) - 3)
                 let weight = row == 3 and column == 3 ? 0.55 : 0.035 * exp(-dot(away, away) * 0.16)

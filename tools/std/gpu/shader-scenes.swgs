@@ -1,0 +1,86 @@
+// Runs one offscreen Vulkan frame of every scene from the shader showcase.
+#global private
+#global namespace ShaderSceneChecks
+
+#load("../../../examples/scripts/shaders.swgs")
+
+using Core, Gpu, Gpu.Canvas
+
+// Small glow offsets must run on devices without the SPIR-V Int64 capability.
+#test
+{
+    const OpCapability = 17_u32
+    const Int64        = 11_u32
+    let words  = Swag.shaderOf(Galaxies.show).words
+    var offset = 5_u64     // SPIR-V header size in words.
+    while offset < words.count
+    {
+        let word  = words[offset]
+        let count = word >> 16
+        Swag.require(count != 0 and offset + count <= words.count)
+        if (word & 0xFFFF) == OpCapability
+        {
+            Swag.require(count == 2 and words[offset + 1] != Int64)
+        }
+
+        offset += count
+    }
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect VulkanDevice.open({validation: Env.variable("SWAG_GPU_VALIDATION") == "1", shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+    let features     = gpu.features()
+    Console.println(features.name, device.usesSoftwareAdapter() ? " (software adapter)" : "")
+
+    var canvas: Context
+    expect canvas.open(gpu)
+    defer canvas.close()
+
+    const Width         = 64_u32
+    const Height        = 36_u32
+    const SceneArgument = "scene="
+    var selected = ""
+    for argument in Env.arguments() where Utf8.startsWith(argument, SceneArgument)
+    {
+        selected = argument[SceneArgument.count to]
+    }
+
+    var rendered = 0
+    for scene in Scenes where selected == "" or scene.name == selected
+    {
+        let target = expect gpu.createTarget({width: Width, height: Height, format: .Rgba8})
+        defer gpu.destroyTarget(target)
+
+        let draws = device.stats().draws
+        expect canvas.begin(target, {time: 1.0, delta: 0.016})
+        expect scene.draw(ref canvas)
+        let lists: [1] *const CommandList = [canvas.finish()]
+        expect gpu.wait(expect gpu.submit({lists: lists}))
+        Swag.require(device.stats().draws > draws, scene.name)
+
+        let image = expect gpu.readTargetTexels(target)
+        Swag.require(image.width == Width and image.height == Height and image.format == .Rgba8, scene.name)
+        Swag.require(image.bytes.count == 4 * Width * Height, scene.name)
+        var lit = false
+        for pixel in Width * Height
+        {
+            let offset = 4 * pixel
+            if image.bytes[offset] or image.bytes[offset + 1] or image.bytes[offset + 2]
+            {
+                lit = true
+                break
+            }
+        }
+
+        Swag.require(lit, scene.name)
+        Console.println("Rendered ", scene.name, " offscreen.")
+        rendered += 1
+    }
+
+    Swag.require(rendered != 0, selected)
+    Swag.require(device.stats().validationMessages == 0)
+}

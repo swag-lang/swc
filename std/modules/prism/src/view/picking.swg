@@ -10,6 +10,7 @@ struct PickingHit
         instance: InstanceHandle     // Instance in the render world of the captured frame.
         position: Vector3            // World-space position at the center of the pixel.
         depth:    f32                // Device depth from zero at the near plane to one at the far plane.
+        reference: InstanceReference // World-scoped reference to resolve before applying the selection.
     }
 }
 
@@ -35,8 +36,8 @@ struct ViewPick
 
 // Owns the depth and instance readback of an editor frame at its output resolution.
 //
-// The snapshot stays usable after the next render. Resolve an instance only in the world that
-// produced the frame. Pixel coordinates start at the top left of the output. See
+// The snapshot stays usable after the next render. Resolve the hit's reference in the world
+// that produced the frame. Pixel coordinates start at the top left of the output. See
 // [[Prism.Renderer.renderPicking]] and [[Prism.View.takePickingFrame]].
 #[Swag.Opaque]
 struct PickingBuffer
@@ -44,6 +45,7 @@ struct PickingBuffer
     width, height:         u32
     texels:                Array!{u8}
     generations:           Array!{u32}
+    lifetime:              u64
     inverseViewProjection: Matrix4x4
 }
 
@@ -83,11 +85,11 @@ impl PickingBuffer
 
         let index  = (cast(u64, .height - y - 1) * .width + x) * 4
         let pixels = cast([*] const f32, .texels.storage())
-        return decodePickingHit(pixels + index, x, y, .width, .height, .generations.toSlice(), .inverseViewProjection)
+        return decodePickingHit(pixels + index, x, y, .width, .height, .generations.toSlice(), .lifetime, .inverseViewProjection)
     }
 }
 
-internal func decodePickingHit(pixel: [*] const f32, x, y, width, height: u32, generations: [..] const u32, inverseViewProjection: Matrix4x4)->PickingHit
+internal func decodePickingHit(pixel: [*] const f32, x, y, width, height: u32, generations: [..] const u32, lifetime: u64, inverseViewProjection: Matrix4x4)->PickingHit
 {
     if pixel[3] == 0
     {
@@ -99,7 +101,9 @@ internal func decodePickingHit(pixel: [*] const f32, x, y, width, height: u32, g
     let clip  = Vector3{(cast(f32, x) + 0.5) * 2 / width - 1,
                         1 - (cast(f32, y) + 0.5) * 2 / height,
                         depth * 2 - 1}
-    return PickingHit{{slot, generations[slot]}, inverseViewProjection.transformPoint(clip), depth}
+    let instance = InstanceHandle{slot, generations[slot]}
+    return PickingHit{instance: instance, position: inverseViewProjection.transformPoint(clip), depth: depth,
+                      reference: {lifetime, instance}}
 }
 
 internal struct PickingPass

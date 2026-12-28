@@ -309,6 +309,16 @@ func samplePlane(grid: *const LightGrid, energy: *Array!{Shading.F32x3})->u32
         view.height     = sizes[size, 1]
         view.exposure   = noise.range(0.25, 4)
         view.projection = Matrix4x4.createPerspective(Math.toRadians(noise.range(35, 80)), cast(f32, view.width) / view.height, view.nearPlane, view.farPlane)
+        if set % 4 == 1
+        {
+            view.projection.m[2, 0] = 0.65
+            view.projection.m[2, 1] = -0.5
+        }
+        else if set % 4 == 2
+        {
+            view.projection = Matrix4x4.createOrthographic(-9, 23, -12, 4, view.nearPlane, view.farPlane)
+        }
+
         discard expect compareBuilds(gpu, ref grid, ref world, view, refine: set % 2 == 1, frame: cast(u64, set + 1))
     }
 }

@@ -89,6 +89,34 @@ func project(camera: OrbitCamera, aspect: f32, point: Vector3)->Vector3
     return viewProjection.transformPoint(point)
 }
 
+// Distant catalog cells cannot raise the automatic near plane past the camera target.
+#test
+{
+    for halfHeight in [0_f32, 3]
+    {
+        var camera = OrbitCamera{distance: 10, sceneRadius: 10000, halfHeight: halfHeight}
+        let first = camera.depthRange()
+        Swag.require(first.nearPlane == 5 and first.farPlane == 20010)
+        camera.sceneRadius = 100000
+        let extended = camera.depthRange()
+        Swag.require(extended.nearPlane == first.nearPlane and extended.farPlane == 200010)
+        for point in [Vector3{0, 0, 4}, Vector3{}, Vector3{0, 0, -30}]
+        {
+            let clip = project(camera, 1, point)
+            Swag.require(clip.z > -1 and clip.z < 1)
+        }
+
+        camera.distance = 4
+        Swag.require(camera.depthRange().nearPlane == 2)
+        camera.nearClip = 0.25
+        let explicit = camera.depthRange()
+        Swag.require(explicit.nearPlane == 0.25 and explicit.farPlane == 200004)
+        Swag.require(project(camera, 1, {0, 0, 3}).z > -1)
+        camera.nearClip = explicit.farPlane
+        Swag.require(camera.depthRange().nearPlane == 2)
+    }
+}
+
 // Tight framing fits all eight corners, including the near face, in portrait and landscape.
 #test
 {

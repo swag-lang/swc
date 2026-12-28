@@ -24,6 +24,7 @@ struct ScreenView
     exposure:               F32x4          // Exposure of this frame, of the previous one, their ratio and the previous clear depth.
     samplers:               U32x4          // Nearest and linear clamped samplers, then the previous fog bounds in float bits.
     lens:                   F32x4          // Near plane and depth range of an orthographic view, then those of the previous one; zero ranges in perspective.
+    shift:                  F32x4          // Lens shifts of this frame and the previous one, in clip units.
 }
 
 // Returns the record of a view.
@@ -166,20 +167,35 @@ impl ScreenView
             return .lens.x + stored * .lens.y
         }
 
+        if stored >= 1 and .projection.z == -1
+        {
+            // In infinite perspective the clear depth is beyond the last surface depth
+            // representable in a 32-bit depth buffer. Keep it finite for depth histories.
+            return Swag.min(-.projection.w * 16777216, Swag.F32.Max)
+        }
+
         return .projection.w / (stored * 2 - 1 + .projection.z)
     }
+
+    // Returns the clip XY of `uv` relative to the optical axis, before removing raster jitter.
+    mtd const opticalClip(uv: F32x2)->F32x2 => uv * 2 - 1 + .shift.xy
 
     // Returns the view-space position seen at texture coordinates `uv` with a stored depth.
     mtd const viewPosition(uv: F32x2, stored: f32)->F32x3
     {
         let depth = .linearDepth(stored)
-        let at    = (uv * 2 - 1 - .jitter.xy) * .spread(depth) / .projection.xy
+        let at    = (.opticalClip(uv) - .jitter.xy) * .spread(depth) / .projection.xy
         return [at.x, at.y, -depth]
     }
 
     // Returns the world position seen at texture coordinates `uv` with a stored depth.
     mtd const worldPosition(uv: F32x2, stored: f32)->F32x3
     {
+        if stored >= 1 and .projection.z == -1 and not .isOrthographic()
+        {
+            return .worldFromLinearDepth(uv, .linearDepth(stored))
+        }
+
         let ndc   = uv * 2 - 1
         let world = transform(.inverseViewProjection, [ndc.x, ndc.y, stored * 2 - 1, 1])
         return world.xyz / world.w
@@ -215,7 +231,7 @@ impl ScreenView
             return uv - .jitter.xy * 0.5
         }
 
-        let at        = (uv * 2 - 1 - .jitter.xy) / .projection.xy
+        let at        = (.opticalClip(uv) - .jitter.xy) / .projection.xy
         let direction = turn(.inverseView, [at.x, at.y, -1])
         let clip      = transform(.previousViewProjection, [direction.x, direction.y, direction.z, 0])
         return clip.xy / clip.w * 0.5 + 0.5
@@ -244,7 +260,7 @@ impl ScreenView
             return {base: base, baseline: 0.5 * eye.xy - (base - 0.5) * eye.w}
         }
 
-        let at       = (uv * 2 - 1 - .jitter.xy) / .projection.xy
+        let at       = (.opticalClip(uv) - .jitter.xy) / .projection.xy
         let start    = transform(.previousViewProjection, transform(.inverseView, [at.x, at.y, 0, 1]))
         let axis     = .inverseView[2]
         let along    = transform(.previousViewProjection, [-axis.x, -axis.y, -axis.z, 0])
@@ -264,7 +280,8 @@ impl ScreenView
 
         let axis  = .inverseView[2]
         let along = transform(.previousViewProjection, [axis.x, axis.y, axis.z, 0])
-        return Swag.max(Swag.max(Swag.abs(eye.x), Swag.abs(eye.y)), Swag.max(Swag.abs(along.x), Swag.abs(along.y)) * .lens.y) < 1e-5
+        let centered = eye.xy + .shift.zw * eye.w
+        return Swag.max(Swag.max(Swag.abs(centered.x), Swag.abs(centered.y)), Swag.max(Swag.abs(along.x), Swag.abs(along.y)) * .lens.y) < 1e-5
     }
 
     // Returns the coordinates in the previous raster of what is at `uv`, after a motion measured without jitter.
@@ -337,7 +354,7 @@ impl ScreenView
     // Returns the world position seen at texture coordinates `uv` at a positive view depth.
     mtd const worldFromLinearDepth(uv: F32x2, depth: f32)->F32x3
     {
-        let at = (uv * 2 - 1 - .jitter.xy) * .spread(depth) / .projection.xy
+        let at = (.opticalClip(uv) - .jitter.xy) * .spread(depth) / .projection.xy
         return transform(.inverseView, [at.x, at.y, -depth, 1]).xyz
     }
 

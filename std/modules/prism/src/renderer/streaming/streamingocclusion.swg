@@ -38,6 +38,8 @@ struct StreamingDepthSnapshot
     worldRevision: u64
     epoch:         u64
     serial:        u64
+    explicitCamera: bool
+    outputProjection: Matrix4x4
 }
 
 struct StreamingDepthSlot
@@ -87,6 +89,8 @@ struct StreamingOcclusion
     depths:     Array!{StreamingDepthRange}
     snapshot:   StreamingDepthSnapshot
     camera:     OrbitCamera
+    explicitCamera: bool
+    outputProjection: Matrix4x4
     viewport:   struct {width, height: u32}     // Zero width until the first poll after a reset.
     serial:     u64
     epoch:      u64
@@ -129,7 +133,8 @@ impl StreamingOcclusion
             let layout = StreamingDepthLayout.of(frame.width, frame.height)
             try slot.prepare(device, layout.bytes())
             let focal = Vector2{frame.projection.m[0, 0], frame.projection.m[1, 1]}
-            slot.snapshot = {layout, camera, frame.view, frame.viewProjection, focal, world.changeOrigin, world.depthRevision, .epoch, .serial}
+            slot.snapshot = {layout, camera, frame.view, frame.viewProjection, focal, world.changeOrigin, world.depthRevision,
+                             .epoch, .serial, frame.explicitCamera, frame.outputProjection}
             return slot
         }
 
@@ -142,17 +147,18 @@ impl StreamingOcclusion
     {
         .serial += 1
         .candidates.clear()
-        if .viewport.width and
-           (.viewport.width != frame.width or
-            .viewport.height != frame.height or
-            isCut(.camera, camera))
+        let cut = .explicitCamera != frame.explicitCamera or
+                  (frame.explicitCamera ? not sameProjection(.outputProjection, frame.outputProjection) : isCut(.camera, camera))
+        if .viewport.width and (.viewport.width != frame.width or .viewport.height != frame.height or cut)
         {
             .reset()
         }
 
-        .camera   = camera
-        .viewport = {frame.width, frame.height}
-        .hidden   = 0
+        .camera           = camera
+        .explicitCamera   = frame.explicitCamera
+        .outputProjection = frame.outputProjection
+        .viewport         = {frame.width, frame.height}
+        .hidden           = 0
         for ref slot in .slots where slot.ticket.isValid() and device.isComplete(slot.ticket)
         {
             slot.ticket = {}
@@ -181,19 +187,43 @@ impl StreamingOcclusion
             }
         }
 
+        let sameCamera = .snapshot.explicitCamera == frame.explicitCamera and
+                         (frame.explicitCamera ? sameProjection(.snapshot.outputProjection, frame.outputProjection) : not isCut(.snapshot.camera, camera))
         .usable = .depths.count != 0 and
                   .snapshot.worldLog == world.changeOrigin and
                   .snapshot.worldRevision == world.depthRevision and
                   .snapshot.layout.width == frame.width and
                   .snapshot.layout.height == frame.height and
-                  not isCut(.snapshot.camera, camera) and
+                  sameCamera and
                   .serial - .snapshot.serial <= .slots.count
         if not .usable
         {
             return
         }
 
-        .accountForParallax(camera)
+        if frame.explicitCamera
+        {
+            .padding  = 0
+            .minDepth = 0
+        }
+        else
+        {
+            .accountForParallax(camera)
+        }
+    }
+
+    // A changed host projection or pose needs fresh depth feedback. Jitter is excluded.
+    private func sameProjection(a, b: Matrix4x4)->bool
+    {
+        for row in 4
+        {
+            for column in 4 where a.m[row, column] != b.m[row, column]
+            {
+                return false
+            }
+        }
+
+        return true
     }
 
     // Compare both successive poses and the pose that produced the feedback. A series of

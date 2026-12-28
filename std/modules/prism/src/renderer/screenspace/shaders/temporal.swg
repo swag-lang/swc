@@ -264,7 +264,7 @@ private func gatherNeighborhood(push: *const TemporalPush, view: *const ScreenVi
     let texelScale = 2 * view.viewport.zw / view.projection.xy
     let pixel      = view.signalPixel(cell, push.scale, view.signalOffset(push.scale))
     let p          = cast(F32x2, pixel) + 0.5
-    let across     = view.isOrthographic() ? splat2(0) : (p * view.viewport.zw * 2 - 1 - view.jitter.xy) / view.projection.xy
+    let across     = view.isOrthographic() ? splat2(0) : (view.opticalClip(p * view.viewport.zw) - view.jitter.xy) / view.projection.xy
     let footprint  = Swag.max(Swag.abs(texelScale.y) * view.spread(center.depth), 1e-6)
     let motion     = push.motion.fetch(pixel).xyz
     let travel     = motion.xy * view.viewport.xy

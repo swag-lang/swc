@@ -12,7 +12,7 @@ struct OverlayContext
         outputViewProjection:  Matrix4x4            // World to clip space without jitter, for output and screen draws.
         eye:                   Vector3              // Camera position in world space.
         nearPlane:             f32                  // Distance of the near clip plane from the camera.
-        farPlane:              f32                  // Distance of the far clip plane from the camera.
+        farPlane:              f32                  // Far clip distance, or the effects distance of an infinite projection.
         exposure:              f32                  // Exposure scale the scene color is stored with.
         width:                 u32                  // Width of the scene color, at the render size, in pixels.
         height:                u32                  // Height of the scene color, at the render size, in pixels.
@@ -29,6 +29,13 @@ impl OverlayContext
 {
     // Reports whether the view keeps sizes at every depth.
     mtd const isOrthographic()->bool => .viewProjection.m[0, 3] == 0 and .viewProjection.m[1, 3] == 0 and .viewProjection.m[2, 3] == 0
+
+    // Reports whether the projection has no far clipping plane.
+    mtd const hasInfiniteFarPlane()->bool
+    {
+        let m = .viewProjection.m
+        return m[0, 3] == m[0, 2] and m[1, 3] == m[1, 2] and m[2, 3] == m[2, 2] and m[3, 3] > m[3, 2]
+    }
 }
 
 // Adds draws to the scene or draws directly into the final display.

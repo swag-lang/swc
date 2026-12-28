@@ -236,7 +236,7 @@ private func traceGlass!{Mode: TraceMode}(push: *const GlassTracePush, cell: U32
     let at        = cast(F32x2, cell) + 0.5
     let size      = cast(F32x2, push.size)
     let origin    = frame.unproject(at, size, -1)
-    let direction = normalize(frame.unproject(at, size, 1) - origin)
+    let direction = frame.rayDirection(at, size, origin)
     var tracer    = Tracer!{Mode}{scene: push.scene}
     tracer.films.isReceiver = true
     let glass = tracer.closest(origin, direction, 1e27)

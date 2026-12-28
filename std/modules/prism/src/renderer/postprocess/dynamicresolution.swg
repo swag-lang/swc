@@ -33,6 +33,7 @@ struct DynamicResolution
     motionFrames:  u32
     previousEye:   Vector3
     previousBack:  Vector3
+    previousRight: Vector3
     previousFov:   f32
     outputPixels:  f64     // Area of the last output used by the renderer.
     resizePixels:  f64     // Scene pixel budget carried through consecutive resizes until timings settle.
@@ -191,11 +192,17 @@ internal impl DynamicResolution
 
         // An orthographic view has no angle: its height at the target stands for one.
         let fov = camera.isOrthographic() ? camera.halfHeight * 2 / camera.distance : camera.verticalFov.radians
+        .observePose(eye, back, {}, camera.distance, fov)
+    }
+
+    mtd observePose(eye, back, right: Vector3, distance, fov: f32)
+    {
         if .previousFov > 0
         {
             let angle = fov * 0.025
-            let step  = angle * camera.distance
+            let step  = angle * distance
             if (back - .previousBack).lengthSquared() > angle * angle or
+               (right - .previousRight).lengthSquared() > angle * angle or
                (eye - .previousEye).lengthSquared() > step * step or
                Math.abs(fov - .previousFov) > angle
             {
@@ -207,9 +214,10 @@ internal impl DynamicResolution
             }
         }
 
-        .previousEye  = eye
-        .previousBack = back
-        .previousFov  = fov
+        .previousEye   = eye
+        .previousBack  = back
+        .previousRight = right
+        .previousFov   = fov
     }
 
     // Carries the scene pixel budget to a new output size and waits for fresh GPU timings.

@@ -75,10 +75,22 @@ impl Renderer
     // Each draw uses a distinct live view and a distinct target. Give a producer before its
     // consumers when a view samples another view from this batch. For feedback, use a
     // separate source containing a previous frame. Input slices are borrowed only during this
-    // call. An empty batch does nothing. If rendering fails after validation, earlier draws may
-    // already have been submitted.
-    mtd renderViews(world: *const RenderWorld, views: [..] const RenderView) fail
+    // call. An empty batch does nothing. If supplied, `submissions` holds one entry per view
+    // in the same order and is reset at the start of the call. A failed view can leave issued
+    // queue tickets in its entry. Wait for those tickets before reusing its targets. Only entries
+    // marked [[Prism.ViewSubmissionStatus.Submitted]] name outputs from this batch.
+    mtd renderViews(world: *const RenderWorld, views: [..] const RenderView, submissions: [..] ViewSubmission = []) fail
     {
+        for ref submission in submissions
+        {
+            deref submission = {}
+        }
+
+        if submissions.count and submissions.count != views.count
+        {
+            fail Errors.BadParameterError{"a view submission report needs one entry per requested view"}
+        }
+
         .finishFrames()
 
         if not views.count
@@ -86,7 +98,8 @@ impl Renderer
             return
         }
 
-        try .validateViews(views)
+        let features = .device.features()
+        try .validateViews(views, features)
         let settings = .settings
         defer
         {
@@ -100,6 +113,7 @@ impl Renderer
             .viewDescriptors.clear()
         }
 
+        try .prepareViewDescriptors(views)
         let renderer    = me
         let jobs        = ref .frameJobs
         let profiler    = ref (unwrap .stateOf(views[0].view)).frameProfiler
@@ -121,7 +135,6 @@ impl Renderer
             renderer.graph.advancePool()
             try renderer.beginViewBatch(views)
         })
-        let features    = .device.features()
         let needsDemand = .hasStreamingDemand()
         let worldSlots  = world.slotCount()
         var culling     = false
@@ -164,9 +177,14 @@ impl Renderer
             }
 
             let frame = ref .cameraFrames[index]
-            frame.follow(state)
+            let cameraPrepared = request.explicitCamera != null or (request.gpuParticles and request.gpuParticles.initialized)
+            if not cameraPrepared
+            {
+                frame.follow(state)
+            }
+
             let filter = .cullFilter(ref input.settings, false, worldSlots, seeding)
-            let cull   = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, filter)
+            let cull   = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, filter, cameraPrepared)
             if needsDemand
             {
                 .frameJobs.precede(cull, prepare)
@@ -174,19 +192,25 @@ impl Renderer
 
             // The view takes the renderer's state, prepares its draws, records and submits its
             // passes as jobs of the frame, then gives the state back.
-            let viewJobs = FrameJobs{graph: jobs, executor: .deviceThread}
-            let enter    = .addDeviceJob(jobs, func|renderer, world, input, state, frame, region|(_) fail
+            let submission = submissions.count ? ref submissions[index] : null
+            let viewJobs   = FrameJobs{graph: jobs, executor: .deviceThread}
+            let enter      = .addDeviceJob(jobs, func|renderer, world, input, state, frame, region, submission|(_) fail
             {
-                try renderer.enterView(input, state)
+                if submission
+                {
+                    submission.status = .Failed
+                }
+
+                renderer.enterView(input, state)
                 renderer.retainViewShadowAtlas(world, input)
-                renderer.beginPreparation(input, frame, region)
+                renderer.beginPreparation(world, frame, region)
                 try renderer.beginView(world, frame)
             })
             let prepared = .scheduleViewPreparation(viewJobs, world, input, frame, false, filter.active)
             let uploads  = .scheduleViewUploads(viewJobs, world, frame, prepared, false, sharedPoses: index != 0)
-            let draw     = .addDeviceJob(jobs, func|renderer, world, input, frame|(job) fail
+            let draw     = .addDeviceJob(jobs, func|renderer, world, input, frame, submission|(job) fail
             {
-                try renderer.drawView(job, world, input, frame, {})
+                try renderer.drawView(job, world, input, frame, {}, submission)
             })
             let leave = .addDeviceJob(jobs, func|renderer, ref submitted|(_)
             {
@@ -380,7 +404,7 @@ private impl Renderer
         .sharedViewFrame = true
     }
 
-    mtd validateViews(views: [..] const RenderView) fail
+    mtd validateViews(views: [..] const RenderView, features: DeviceFeatures) fail
     {
         .viewOutputs.clear()
         .viewHandles.clear()
@@ -389,7 +413,8 @@ private impl Renderer
         .cameraFrames.resize(views.count)
         for request, index in views
         {
-            if not .stateOf(request.view) or .viewHandles.contains(request.view.slot)
+            let state = .stateOf(request.view)
+            if not state or .viewHandles.contains(request.view.slot)
             {
                 fail Errors.BadParameterError{"each draw needs a distinct live view"}
             }
@@ -400,10 +425,6 @@ private impl Renderer
             }
 
             try ParticleSprite.validateAll(request.particles)
-            if let system = request.gpuParticles
-            {
-                try system.validateDevice(.device)
-            }
             try ParticleTrailStrip.validateAll(request.particleTrails)
             try ParticleVolume.validateAll(request.particleVolumes)
 
@@ -423,8 +444,27 @@ private impl Renderer
             discard .viewHandles.add(request.view.slot)
             discard .viewOutputs.add(request.target.id, index)
             let target = try .device.targetDesc(request.target)
-            .cameraFrames[index].outputWidth  = target.width
-            .cameraFrames[index].outputHeight = target.height
+            let frame  = ref .cameraFrames[index]
+            frame.outputWidth  = target.width
+            frame.outputHeight = target.height
+            let system = request.gpuParticles
+            if system
+            {
+                try system.validateDevice(.device)
+            }
+
+            if request.explicitCamera or (system and system.initialized)
+            {
+                frame.follow(state)
+                try frame.prepare(request.camera, ref request.settings, features, .lighting, request.explicitCamera)
+            }
+
+            if system and system.initialized and
+               not .supportsOrderedAlpha(ref request.settings, features, frame.width, frame.height) and
+               not gpuParticleRegion(system, frame).isEmpty()
+            {
+                fail Errors.BadParameterError{"GPU particles require ordered alpha capture at the view's internal resolution"}
+            }
         }
 
         for request, index in views where request.textures.count
@@ -462,6 +502,18 @@ private impl Renderer
         }
     }
 
+    // Resolve every borrowed texture before the first producer can submit.
+    mtd prepareViewDescriptors(views: [..] const RenderView) fail
+    {
+        for request in views
+        {
+            for input in request.textures where not .viewDescriptors.tryFind(input.target.id)
+            {
+                discard .viewDescriptors.add(input.target.id, try .device.createTargetDescriptor(input.target))
+            }
+        }
+    }
+
     // Streamed casters, camera-selected levels and caller-owned textures need
     // finer invalidation than the static world's revisions provide.
     mtd retainViewShadowAtlas(world: *const RenderWorld, request: *const RenderView)
@@ -475,7 +527,7 @@ private impl Renderer
 
     // Gives the renderer the state of the view of `request`, its settings and the textures it binds
     // to materials, until [[Prism.Renderer.leaveView]].
-    mtd enterView(request: *const RenderView, state: *RenderViewState) fail
+    mtd enterView(request: *const RenderView, state: *RenderViewState)
     {
         swap(ref .viewState, state)
         swap(ref .screenSpace.pipelines, ref state.screenSpace.pipelines)
@@ -485,18 +537,12 @@ private impl Renderer
         .enteredView = {state: state, request: request}
         for input in request.textures
         {
-            var found = .viewDescriptors.tryFind(input.target.id)
-            if not found
-            {
-                found = .viewDescriptors.add(input.target.id, try .device.createTargetDescriptor(input.target))
-            }
-
-            let material = input.material
-            let slot     = cast(u32, input.slot)
-            .enteredView.bound += 1
+            let descriptor = unwrap .viewDescriptors.tryFind(input.target.id)
+            let material   = input.material
+            let slot       = cast(u32, input.slot)
             .materials[material].viewTextures   |= 1_u64 << slot
             .materialTable[material].emissive.w = cast(f32, .materials[material].viewTextures)
-            .materialTable[material].maps[slot] = [found.value.index, .clampEntry.index]
+            .materialTable[material].maps[slot] = [descriptor.value.index, .clampEntry.index]
             .markMaterial(material)
         }
 
@@ -521,7 +567,7 @@ private impl Renderer
 
         .targetTextures = []
         let request = unwrap .enteredView.request
-        for input in request.textures[0 until .enteredView.bound]
+        for input in request.textures
         {
             let material = input.material
             let slot     = cast(u32, input.slot)

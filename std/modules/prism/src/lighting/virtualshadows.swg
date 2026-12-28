@@ -130,6 +130,7 @@ struct VirtualCamera
     toWorld:      Matrix4x4     // From view space, looking down minus Z, to the world.
     tanX:         f32           // Half the field of view across and down, as tangents; zero bounds nothing.
     tanY:         f32
+    shift:        Vector2  // Lens shift in clip units.
     gridScale:    f32      // Finest display footprint for a stable clipmap origin, zero for the current footprint.
     orthographic: bool     // Whether the view and its pixels keep their size at every depth.
 }
@@ -1348,8 +1349,8 @@ internal impl VirtualShadowMaps
             let spread = camera.orthographic ? 1 : depth
             for corners in 4
             {
-                let x = (corners & 1) != 0 ? camera.tanX : -camera.tanX
-                let y = (corners & 2) != 0 ? camera.tanY : -camera.tanY
+                let x = ((corners & 1 ? 1 : -1) + camera.shift.x) * camera.tanX
+                let y = ((corners & 2 ? 1 : -1) + camera.shift.y) * camera.tanY
                 box.add(light.rotation.transformPoint(camera.toWorld.transformPoint({x * spread, y * spread, -depth})))
             }
         }
@@ -1408,6 +1409,17 @@ private impl VirtualShadowMaps
             let reach     = Math.sqrt(camera.tanX * camera.tanX + camera.tanY * camera.tanY + halfDepth * halfDepth)
             let across    = cast(f32, (PagesAcross - 2) * PageInterior)
             coarsest = Math.max(finest, Math.floorS32(Math.log2(Math.max(2 * reach / across, 1e-30))) + 1)
+        }
+
+        else if not camera.shift.isZero()
+        {
+            // The perspective windows are centered at the eye; the far corners can move outside
+            // the coarsest level selected for a centered lens.
+            let wide   = (1 + Math.abs(camera.shift.x)) * camera.tanX
+            let high   = (1 + Math.abs(camera.shift.y)) * camera.tanY
+            let reach  = camera.farPlane * Math.sqrt(1 + wide * wide + high * high)
+            let across = cast(f32, (PagesAcross - 2) * PageInterior)
+            coarsest   = Math.max(coarsest, Math.floorS32(Math.log2(Math.max(2 * reach / across, 1e-30))) + 1)
         }
 
         if camera.gridScale > 0 and camera.gridScale < camera.pixelScale

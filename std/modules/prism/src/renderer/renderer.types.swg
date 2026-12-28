@@ -338,7 +338,6 @@ internal struct EnteredView
 {
     state:   maybe *RenderViewState     // Where the view's state goes back; null when no view is held.
     request: maybe *const RenderView
-    bound:   u64     // Textures of `request` bound to materials.
 }
 
 // Where the jobs of a stage of a frame go: into a graph the caller runs, or spawned by a running

@@ -60,6 +60,70 @@ using Core.Math, Core
     Swag.require(device.stats().stateMismatches == 0)
 }
 
+// Draws a rolled, off-axis camera with temporal screen lighting and picks on its output grid.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    const Width  = 65_u32
+    const Height = 95_u32
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    var scene = screenCube()
+    scene.materials[0] = Material{unlit: true, baseColor: {1, 0, 0, 1}}
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(target)
+    let view = renderer.createView()
+    defer renderer.destroyView(view)
+    renderer.settings.samples = 1
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.temporal.jitter = true
+    for far in [80.0_f32, 0]
+    {
+        expect renderer.resetView(view)
+        let authored = Camera{verticalFov: Angle.fromDegrees(52), aspect: 1.5, nearPlane: 0.1, farPlane: far, xShift: 0.4, yShift: -0.3}
+        let host = RenderCamera{view: Matrix4x4.createLookAt({0, 0, 4}, {}, {1, 0, 0}),
+                                projection: authored.projectionMatrix(1), effectsDistance: 2}
+        var settings = renderer.settings
+        if far == 0
+        {
+            settings.volumetricFog = {enabled: true, density: 0.02, ambient: 0, maxDistance: 3, horizon: 10, slices: 16}
+        }
+
+        let requests: [1] RenderView = [{view: view, target: target, explicitCamera: ref host, settings: settings}]
+        for _ in 2
+        {
+            expect renderer.renderViews(ref world, requests)
+        }
+
+        let frame = ref renderer.cameraFrames[0]
+        Swag.require(frame.usesGBuffer() and not frame.jitter.isZero() and (unwrap renderer.stateOf(view)).temporal.valid)
+        let optical = frame.outputProjection.transformPoint({0, 0, 0.5})
+        let x = cast(u32, (1 + optical.x) * Width * 0.5)
+        let y = cast(u32, (1 - optical.y) * Height * 0.5)
+        let image = expect Prism.readTarget(gpu, target)
+        let color = image.pixelColor(cast(s32, x), cast(s32, y))
+        let opposite = image.pixelColor(cast(s32, x), cast(s32, Height - y - 1))
+        Swag.require(color.r > 80 and opposite.r < 20)
+
+        let picking = expect renderer.renderPicking(ref world, host, target, {})
+        let hit = picking.hit(x, y)
+        Swag.require(hit.isValid() and world.contains(hit.instance) and Math.abs(hit.position.z - 0.5) < 1e-4)
+    }
+
+    Swag.require(device.stats().stateMismatches == 0)
+}
+
 // A resident scene can adopt the GPU culling passes independently of streamed assets.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

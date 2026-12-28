@@ -217,6 +217,9 @@ internal struct WorldLights
     freeSlots:   Array!{u32}
     liveCount:   u64
     nodeLights:  Array!{LightHandle}     // Light each node of the extracted scene places.
+    changes:     Array!{u64}             // Slot and low serial bits of each edit in a bounded ring.
+    changeStart: u64                     // First possible serial in the current ring.
+    changeEnd:   u64                     // Serial after the last edit.
 }
 
 internal impl WorldLights
@@ -224,6 +227,7 @@ internal impl WorldLights
     mtd add(light: Light, transform: Matrix4x4)->LightHandle
         where ends .generations
         where ends .records
+        where ends .changes
     {
         var slot: u32
         if .freeSlots.isEmpty()
@@ -231,6 +235,7 @@ internal impl WorldLights
             slot = cast(u32, .records.count)
             .records.add({})
             .generations.add(0)
+            .reserveChanges()
         }
         else
         {
@@ -260,6 +265,82 @@ internal impl WorldLights
         .liveCount -= 1
     }
 
+    const MaxLightChanges = 4096_u64
+
+    // Bounds the retained edit count. Readers before a ring growth recover from the light table.
+    mtd reserveChanges()
+        where ends .changes
+    {
+        let needed = Math.min(.records.count, MaxLightChanges)
+        if needed <= .changes.count
+        {
+            return
+        }
+
+        var size = Math.max(.changes.count, 64)
+        while size < needed
+        {
+            size *= 2
+        }
+
+        .changes.resize(size)
+        .changeStart = .changeEnd
+    }
+
+    // Writers on disjoint lights claim independent entries. Readers publish after all writers finish.
+    mtd logChange(slot: u32)
+    {
+        let serial = Swag.atomicAdd(ref .changeEnd, 1)
+        // A writer may resume after the ring wraps. Publish the serial and slot together
+        // so the reader detects any overwritten entry and recovers from the table.
+        Swag.atomicStore(ref .changes[serial & (.changes.count - 1)], serial << 32 | slot)
+    }
+
+    // Appends the slots since `first`, including repeated edits. Returns false if they were overwritten.
+    mtd const changesSince(first: u64, slots: *Array!{u32})->bool
+        where ends slots
+    {
+        if first < .changeStart or first > .changeEnd or .changeEnd - first > .changes.count
+        {
+            return false
+        }
+
+        let before = slots.count
+        for serial in first until .changeEnd
+        {
+            let entry = .changes[serial & (.changes.count - 1)]
+            if entry >> 32 != (serial & Swag.U32.Max)
+            {
+                slots.resize(before)
+                return false
+            }
+
+            slots.add(cast(u32, entry & Swag.U32.Max))
+        }
+
+        return true
+    }
+
+    // Continues or resets a mirror's journal using the range carried by the hand-off.
+    mtd continueChanges(first: u64, entries: [..] const u32)
+        where ends .changes
+    {
+        .reserveChanges()
+        if first != .changeEnd or not entries.count
+        {
+            .changeStart = first
+        }
+
+        let skip = entries.count - Math.min(entries.count, .changes.count)
+        for index in skip until entries.count
+        {
+            let serial = first + index
+            .changes[serial & (.changes.count - 1)] = serial << 32 | entries[index]
+        }
+
+        .changeEnd = first + entries.count
+    }
+
     mtd clear()
     {
         .records.clear()
@@ -267,6 +348,8 @@ internal impl WorldLights
         .freeSlots.clear()
         .liveCount = 0
         .nodeLights.clear()
+        .changeStart = 0
+        .changeEnd   = 0
     }
 }
 
@@ -279,9 +362,11 @@ impl RenderWorld
     mtd addLight(light: Light, transform: Matrix4x4)->LightHandle
         where ends .lights.generations
         where ends .lights.records
+        where ends .lights.changes
     {
+        .ensureLifetime()
         let handle = .lights.add(light, transform)
-        .noteLightingChange()
+        .noteLightingChange(handle.slot)
         return handle
     }
 
@@ -290,7 +375,7 @@ impl RenderWorld
     {
         Swag.assert(.lights.contains(light), "the light was removed")
         .lights.records[light.slot].place(transform)
-        .noteLightingChange()
+        .noteLightingChange(light.slot)
     }
 
     // Replaces the kind, color, intensity, shape and range of the live light `light` with those
@@ -305,7 +390,7 @@ impl RenderWorld
         placed.axisX     = record.axisX
         placed.axisY     = record.axisY
         deref record     = placed
-        .noteLightingChange()
+        .noteLightingChange(light.slot)
     }
 
     // Removes the light `light`; its handle no longer names anything.
@@ -314,7 +399,7 @@ impl RenderWorld
     {
         Swag.assert(.lights.contains(light), "the light was removed")
         .lights.remove(light)
-        .noteLightingChange()
+        .noteLightingChange(light.slot)
     }
 
     // Reports whether `light` names a live light of this world.

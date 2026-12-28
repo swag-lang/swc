@@ -2,6 +2,62 @@
 
 using Core, Core.Math
 
+// Infinite perspective keeps a finite sky sample behind every surface depth.
+#test
+{
+    var record: Shading.ScreenView
+    record.projection = [2, 2, -1, -0.5]
+    Swag.require(record.linearDepth(0) == 0.25 and record.linearDepth(0.75) == 1)
+    let last  = record.linearDepth(cast #bit (f32, 0x3F7F_FFFF_u32))
+    let clear = record.linearDepth(1)
+    Swag.require(Math.isFinite(clear) and clear > last)
+}
+
+// The stored view reconstructs the same position as the jittered projection, including its lens shift.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var screen: ScreenSpaceLighting
+    expect screen.prepare(gpu)
+    defer screen.release(gpu)
+
+    let view   = Matrix4x4.createIdentity()
+    let point  = Vector3{2, -1.5, -7}
+    let jitter = Vector2{0.023, -0.017}
+    for kind in [CameraKind.Perspective, .Orthographic]
+    {
+        let camera = Camera{kind: kind, aspect: 1.5, xMagnify: 5, yMagnify: 3, nearPlane: 0.1, farPlane: 80,
+                            xShift: 0.45, yShift: -0.2}
+        let projection = camera.projectionMatrix(1.5)
+        let raster     = TemporalState.jittered(projection, jitter)
+        let lens       = kind == .Orthographic ? Vector2{camera.nearPlane, camera.farPlane - camera.nearPlane} : Vector2{}
+        var temporal: TemporalState
+        let shift = projectionShift(projection)
+        let empty: RenderWorld
+        temporal.beginProjected(projection, 96, 64, 96, 64, 1, {}, 8, lens, shift)
+        temporal.finish(ref empty)
+        temporal.beginProjected(projection, 96, 64, 96, 64, 1, jitter, 8, lens, shift)
+        expect screen.writeView(gpu, ref temporal, raster, view, projection, {})
+        let bytes = device.contents[screen.views.id - 1].toSlice()
+        var record: Shading.ScreenView
+        Memory.copy(ref record, bytes.buffer, #sizeof(Shading.ScreenView))
+        Swag.require(record.isEyeStill())
+
+        let projected = raster.transformPoint(point) * 0.5 + Vector3{0.5, 0.5, 0.5}
+        let texel: Shading.F32x2 = [projected.x, projected.y]
+        let space = record.viewPosition(texel, projected.z)
+        let world = record.worldFromLinearDepth(texel, -point.z)
+        requireVector({space.x, space.y, space.z}, point)
+        requireVector({world.x, world.y, world.z}, point)
+
+        let uv: Shading.F32x2 = [projected.x - jitter.x * 0.5, projected.y - jitter.y * 0.5]
+        let ray = Shading.FogRay.through(ref record, uv)
+        let sample = ray.origin + ray.toward * -point.z
+        requireVector({sample.x, sample.y, sample.z}, point)
+    }
+}
+
 // A stationary hybrid view spends less on routine updates, a moving one less still. A new grid,
 // a lighting edit or a moved blocker restores the full configured budget.
 #test
@@ -447,8 +503,9 @@ func sliceVisibility(angle, low, high: f32)->f32
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+    var world: RenderWorld
     renderer.settings.screenSpace.enabled = true
-    renderScreenSpace(ref device, ref renderer, 1, 32, 24)
+    renderScreenSpace(ref device, ref renderer, 1, 32, 24, ref world)
 
     Swag.require(livePasses(ref renderer, "g-buffer") == 1)
     Swag.require(livePasses(ref renderer, "linear depth") == 1)
@@ -477,7 +534,7 @@ func sliceVisibility(angle, low, high: f32)->f32
     Swag.require(gbuffers == 1)
 
     renderer.settings.screenSpace.diffuse.enabled = true
-    renderScreenSpace(ref device, ref renderer, 2, 32, 24)
+    renderScreenSpace(ref device, ref renderer, 2, 32, 24, ref world)
     Swag.require(renderer.temporal.valid)
     Swag.require(livePasses(ref renderer, "reflection trace") == 1)
     Swag.require(livePasses(ref renderer, "reflection resolve") == 1)
@@ -530,17 +587,18 @@ func sliceVisibility(angle, low, high: f32)->f32
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .High})
+    var world: RenderWorld
     Swag.require(renderer.settings.screenSpace.diffuse.finalGather == .Adaptive)
     renderer.settings.screenSpace.reflections.enabled = false
 
-    renderScreenSpace(ref device, ref renderer, 1, 33, 25)
+    renderScreenSpace(ref device, ref renderer, 1, 33, 25, ref world)
     Swag.require(livePasses(ref renderer, "adaptive final gather") == 1)
     Swag.require(livePasses(ref renderer, "gather history") == 1)
     Swag.require(livePasses(ref renderer, "lit scene copy") == 0)
     Swag.require(livePasses(ref renderer, "diffuse trace") == 0)
 
     renderer.settings.globalIllumination.enabled = false
-    renderScreenSpace(ref device, ref renderer, 2, 33, 25)
+    renderScreenSpace(ref device, ref renderer, 2, 33, 25, ref world)
     Swag.require(livePasses(ref renderer, "adaptive final gather") == 0)
     Swag.require(livePasses(ref renderer, "diffuse trace") == 1)
 }
@@ -556,16 +614,17 @@ func sliceVisibility(angle, low, high: f32)->f32
         var device: RecordingDevice
         let gpu:    IDevice = ref device
         var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+        var world: RenderWorld
         renderer.settings.screenSpace.enabled = true
         renderer.settings.samples = samples
-        renderScreenSpace(ref device, ref renderer, 1, 32, 24)
+        renderScreenSpace(ref device, ref renderer, 1, 32, 24, ref world)
         Swag.require(livePasses(ref renderer, "g-buffer") == 1)
         Swag.require(livePasses(ref renderer, "depth copy") == (samples == 1 ? 1 : 0))
         Swag.require(livePasses(ref renderer, "depth prepass") == (samples == 1 ? 0 : 1))
         Swag.require((renderer.screenSpace.depthCopyPipeline.id != 0) == (samples == 1))
         Swag.require(renderer.screenSpace.debugPipeline.id == 0)
         renderer.settings.screenSpace.debugView = .MotionVectors
-        renderScreenSpace(ref device, ref renderer, 1, 32, 24)
+        renderScreenSpace(ref device, ref renderer, 1, 32, 24, ref world)
         Swag.require(renderer.screenSpace.debugPipeline.id != 0)
     }
 }
@@ -580,10 +639,11 @@ func sliceVisibility(angle, low, high: f32)->f32
         var device: RecordingDevice
         let gpu:    IDevice = ref device
         var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+        var world: RenderWorld
         renderer.settings.screenSpace.enabled = true
         renderer.settings.screenSpace.antiAliasing.enabled = true
         renderer.settings.samples = samples
-        renderScreenSpace(ref device, ref renderer, 2, 32, 24)
+        renderScreenSpace(ref device, ref renderer, 2, 32, 24, ref world)
         Swag.require(livePasses(ref renderer, "anti-aliasing") == 1)
         Swag.require(renderer.temporal.jitter.x != 0 or renderer.temporal.jitter.y != 0)
 
@@ -598,7 +658,7 @@ func sliceVisibility(angle, low, high: f32)->f32
 
         Swag.require(resolved, "the output reads the anti-aliased scene")
         renderer.settings.screenSpace.antiAliasing.enabled = false
-        renderScreenSpace(ref device, ref renderer, 1, 32, 24)
+        renderScreenSpace(ref device, ref renderer, 1, 32, 24, ref world)
         Swag.require(livePasses(ref renderer, "anti-aliasing") == 0)
         Swag.require(renderer.temporal.jitter.x == 0 and renderer.temporal.jitter.y == 0)
     }
@@ -713,15 +773,16 @@ func sliceVisibility(angle, low, high: f32)->f32
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+    var world: RenderWorld
     renderer.settings.screenSpace.enabled = true
-    renderScreenSpace(ref device, ref renderer, 2, 32, 24)
+    renderScreenSpace(ref device, ref renderer, 2, 32, 24, ref world)
     Swag.require(livePasses(ref renderer, "reflection trace") == 1)
-    renderScreenSpace(ref device, ref renderer, 1, 40, 30)
+    renderScreenSpace(ref device, ref renderer, 1, 40, 30, ref world)
     Swag.require(not renderer.temporal.valid)
     Swag.require(livePasses(ref renderer, "reflection trace") == 0)
     Swag.require(livePasses(ref renderer, "linear depth") == 1)
     Swag.require(livePasses(ref renderer, "hierarchical depth") == 0)
-    renderScreenSpace(ref device, ref renderer, 1, 40, 30)
+    renderScreenSpace(ref device, ref renderer, 1, 40, 30, ref world)
     Swag.require(livePasses(ref renderer, "hierarchical depth") == 2)
 }
 
@@ -732,11 +793,12 @@ func sliceVisibility(angle, low, high: f32)->f32
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+    var world: RenderWorld
     renderer.settings.screenSpace.enabled = true
     renderer.settings.screenSpace.antiAliasing.enabled = true
     renderer.settings.screenSpace.reflections.enabled  = false
     renderer.settings.screenSpace.occlusion.enabled    = false
-    renderScreenSpace(ref device, ref renderer, 2, 97, 73)
+    renderScreenSpace(ref device, ref renderer, 2, 97, 73, ref world)
 
     // The anti-aliased scene, the count of the frames it holds, and the linear depth.
     Swag.require(renderer.graph.historyCount() == 3)
@@ -752,20 +814,20 @@ func sliceVisibility(angle, low, high: f32)->f32
     }
 
     renderer.settings.screenSpace.reflections.enabled = true
-    renderScreenSpace(ref device, ref renderer, 2, 97, 73)
+    renderScreenSpace(ref device, ref renderer, 2, 97, 73, ref world)
     Swag.require(livePasses(ref renderer, "reflection trace") == 1)
     Swag.require(renderer.screenSpace.guidePipeline.id != 0)
     let trace = renderer.screenSpace.tracePipelines[0].id
     Swag.require(trace != 0)
     renderer.settings.screenSpace.reflections.enabled = false
-    renderScreenSpace(ref device, ref renderer, 1, 97, 73)
+    renderScreenSpace(ref device, ref renderer, 1, 97, 73, ref world)
     Swag.require(livePasses(ref renderer, "lit scene copy") == 0)
     renderer.settings.screenSpace.reflections.enabled = true
-    renderScreenSpace(ref device, ref renderer, 1, 97, 73)
+    renderScreenSpace(ref device, ref renderer, 1, 97, 73, ref world)
     Swag.require(renderer.screenSpace.tracePipelines[0].id == trace)
     Swag.require(renderer.temporal.valid and livePasses(ref renderer, "lit scene copy") == 1)
     Swag.require(livePasses(ref renderer, "reflection trace") == 0)
-    renderScreenSpace(ref device, ref renderer, 1, 97, 73)
+    renderScreenSpace(ref device, ref renderer, 1, 97, 73, ref world)
     Swag.require(livePasses(ref renderer, "reflection trace") == 1)
 }
 

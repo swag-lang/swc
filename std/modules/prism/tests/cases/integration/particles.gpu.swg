@@ -184,7 +184,12 @@ using Core, Core.Math
     requireError(try catalog.run("camera", "prism.particles.viewStats", ["extra: 1"]), Errors.BadParameterError)
 
     requests[0].settings.neutralLighting = true
-    requireError(try renderer.renderViews(ref world, requests[0 until 1]), Errors.BadParameterError)
+    let invalidBatch = [requests[1], requests[0]]
+    var submissions: [2] Prism.ViewSubmission
+    let frameCount   = renderer.frames.frameCount()
+    requireError(try renderer.renderViews(ref world, invalidBatch, submissions), Errors.BadParameterError)
+    Swag.require(renderer.frames.frameCount() == frameCount)
+    Swag.require(submissions[0].status == .Skipped and submissions[1].status == .Skipped)
 }
 
 func requireParticleColor(a, b: Pixel.Color)

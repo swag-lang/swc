@@ -461,6 +461,11 @@ private func widenReach(group: *const ClusterGroup)->CornerBox
 private func unitPlane(plane: F32x4)->F32x4
 {
     let size   = Swag.max(Swag.max(Swag.abs(plane.x), Swag.abs(plane.y)), Swag.abs(plane.z))
+    if size == 0
+    {
+        return [0, 0, 0, -plane.w]
+    }
+
     let v      = plane.xyz / size
     let length = size * Swag.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
     return [plane.x / length, plane.y / length, plane.z / length, -plane.w / length]

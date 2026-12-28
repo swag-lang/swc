@@ -66,28 +66,26 @@ impl IRenderPass for GpuParticleDrawPass
     }
 }
 
-func gpuParticleRegion(d: *const ViewDraw)->TransmissionRegion
+func gpuParticleRegion(system: *const GpuParticleSystem, frame: *const CameraFrame)->TransmissionRegion
 {
-    let system = d.request.gpuParticles
-    if not system or not system.initialized
+    if not system.initialized
     {
         return {}
     }
 
-    let full = TransmissionRegion.full(d.width, d.height)
+    let full = TransmissionRegion.full(frame.width, frame.height)
     if system.bounds.isEmpty()
     {
         return full
     }
 
     let box = WorldBox.from(system.bounds)
-    let matrix = d.frame.viewProjection
-    if CullPlanes.from(matrixOf(matrix)).classify(box) == .Outside
+    if frame.planes.classify(box) == .Outside
     {
         return {}
     }
 
-    let projected = OccludedDrawBounds.of(box, Matrix4x4.createIdentity(), matrixOf(matrix))
+    let projected = OccludedDrawBounds.of(box, Matrix4x4.createIdentity(), frame.viewProjection)
     if projected.nearest <= 0 or
        not (Math.isFinite(projected.low.x) and
             Math.isFinite(projected.low.y) and
@@ -97,7 +95,7 @@ func gpuParticleRegion(d: *const ViewDraw)->TransmissionRegion
         return full
     }
 
-    return TransmissionRegion.projected(projected.low, projected.high, d.width, d.height)
+    return TransmissionRegion.projected(projected.low, projected.high, frame.width, frame.height)
 }
 
 impl Renderer

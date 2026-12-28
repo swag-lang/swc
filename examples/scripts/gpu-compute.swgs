@@ -50,9 +50,11 @@ func fill(push: FillPush)
     let data = try gpu.mapBuffer(readback)
     for index in Count
     {
-        Swag.assert(Slice.loadAt!{u32}(data, cast(u64, index) * #sizeof(u32)) == 100 + 3 * index)
+        Swag.require(Slice.loadAt!{u32}(data, cast(u64, index) * #sizeof(u32)) == 100 + 3 * index)
     }
 
-    Swag.assert(backend.stats().validationMessages == 0)
-    Console.println("Computed and verified 13 values with std/gpu.")
+    Swag.require(backend.stats().validationMessages == 0)
+    let adapter  = gpu.features()
+    let software = backend.usesSoftwareAdapter() ? " (software adapter)" : ""
+    Console.println("Computed and verified 13 values on ", adapter.name, software, ".")
 }

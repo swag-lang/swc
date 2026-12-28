@@ -27,6 +27,8 @@ struct TemporalState
     jitterPhases:           u32 = JitterPhases     // Frames of this frame's jitter sequence before it repeats.
     jitter:                 Vector2     // Offset of this frame's projection, in clip units.
     previousJitter:         Vector2
+    shift:                  Vector2       // Lens shift in clip units, independent of raster jitter.
+    previousShift:          Vector2
     viewProjection:         Matrix4x4     // World to clip of this frame, without jitter.
     previousViewProjection: Matrix4x4     // World to clip of the previous frame, without jitter.
     lens:                   Vector2       // Near plane and depth range of this frame's orthographic view, zero in perspective.
@@ -39,6 +41,7 @@ struct TemporalState
     outputValid:            bool                  // Whether the previous frame was finished and had this output size.
     finished:               bool                  // Whether the last frame begun was finished.
     previousRevision:       u64                   // Instance transform revision of the saved snapshot.
+    previousLifetime:       u64                   // World identity of the saved snapshot.
     previousTransforms:     Array!{Matrix4x4}     // Transform of each instance slot in the previous frame.
     previousGenerations:    Array!{u32}           // Generation of each slot in the previous frame, zero for none.
     previousCursor:         ChangeCursor          // Change log of the world of the snapshot, read up to here.
@@ -126,7 +129,7 @@ impl TemporalState
     }
 
     // Records the jitter already chosen for this view's culling and draw jobs.
-    mtd beginProjected(viewProjection: Matrix4x4, width, height, outputWidth, outputHeight: u32, exposure: f32, jitter: Vector2, jitterPhases: u32, lens = Vector2{})
+    mtd beginProjected(viewProjection: Matrix4x4, width, height, outputWidth, outputHeight: u32, exposure: f32, jitter: Vector2, jitterPhases: u32, lens = Vector2{}, shift = Vector2{})
     {
         .valid       = .finished and .width == width and .height == height
         .outputValid = .finished and .outputWidth == outputWidth and .outputHeight == outputHeight
@@ -134,6 +137,7 @@ impl TemporalState
         {
             .previousViewProjection = .viewProjection
             .previousJitter         = .jitter
+            .previousShift          = .shift
             .previousLens           = .lens
             .previousExposure       = .exposure
         }
@@ -142,6 +146,7 @@ impl TemporalState
             // Without a previous frame, it is this one: nothing moved.
             .previousViewProjection = viewProjection
             .previousJitter         = {}
+            .previousShift          = shift
             .previousLens           = lens
             .previousExposure       = exposure
         }
@@ -154,6 +159,7 @@ impl TemporalState
         .outputHeight   = outputHeight
         .viewProjection = viewProjection
         .lens           = lens
+        .shift          = shift
         .exposure       = exposure
         .jitterPhases   = jitterPhases
         .jitter         = jitter
@@ -169,7 +175,7 @@ impl TemporalState
     // Reports whether slot `slot` of `world` held its current instance in the previous frame.
     mtd const hadInstance(world: *const RenderWorld, slot: u32)->bool
     {
-        return (.valid or .outputValid) and
+        return (.valid or .outputValid) and .previousLifetime == world.lifetime and
            slot < .previousGenerations.count and
            .previousGenerations[slot] == world.generations[slot]
     }
@@ -187,7 +193,7 @@ impl TemporalState
         where ends .previousTransforms
     {
         let revision = world.placementRevision
-        if not revision or revision != .previousRevision
+        if not revision or revision != .previousRevision or .previousLifetime != world.lifetime
         {
             let slots = world.slotCount()
             let kept  = Math.min(.previousTransforms.count, slots)
@@ -212,6 +218,7 @@ impl TemporalState
             }
 
             .previousRevision = revision
+            .previousLifetime = world.lifetime
             .previousCursor   = world.changeCursor()
         }
 

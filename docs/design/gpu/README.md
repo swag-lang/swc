@@ -66,6 +66,8 @@ rounds the extent and derives the read/write dependencies. `bindLayer` exposes o
 2D storage array to `Swag.Shader.image2D` with local coordinates and orders transitions at
 that layer. `bindLayerRange` exposes a contiguous range to `Swag.Shader.image2DArray` when
 the range contains multiple layers. Nonidentical ranges that overlap use mip-wide barriers.
+The recorder rejects a known mismatch between the shader image dimension and the view
+before it records the pass.
 `Gpu.createStorageTextureLayers` offers the same restricted views through the optional
 `Gpu.IStorageTextureLayers` device interface.
 

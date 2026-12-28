@@ -374,6 +374,8 @@ impl CpuDevice
         let vertexStage = try requiredStage(desc.shaders.vertex)
         var vertex      = try .loadStage(stageRequest(vertexStage, .Vertex, "vertex"), desc.shaders.name)
         var fragment    = try .loadFragment(desc)
+        try checkShaderFloat32Controls(vertex.toSlice(), .caps)
+        try checkShaderFloat32Controls(fragment.toSlice(), .caps)
         let stages: [2] Vulkan.Shader.Reflection = [try Vulkan.Shader.Reflection.parse(vertex.toSlice()), try Vulkan.Shader.Reflection.parse(fragment.toSlice())]
         try VulkanDevice.checkBindings(stages)
 
@@ -399,6 +401,7 @@ impl CpuDevice
     mtd createComputeOf(desc: ComputePipelineDesc, stageWords: #move StageWords)->PipelineHandle fail
         where ends .pipelines
     {
+        try checkShaderFloat32Controls(stageWords.toSlice(), .caps)
         let stage = try Vulkan.Shader.Reflection.parse(stageWords.toSlice())
         let stages: [1] Vulkan.Shader.Reflection = [stage]
         try VulkanDevice.checkBindings(stages)

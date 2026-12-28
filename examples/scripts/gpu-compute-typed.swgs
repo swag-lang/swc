@@ -1,0 +1,67 @@
+// Runs the same typed dispatch on a CPU-only host or on a selected physical GPU.
+// Run with `hardware` to require a physical adapter or `trace` to print dispatch metrics.
+
+#import("gpu", location: "swag@std")
+
+using Core, Gpu
+
+struct FillPush
+{
+    values: Gpu.Canvas.Elements!{u32}
+    count:  u32
+}
+
+#[Swag.Shader.Compute(4)]
+func fill(push: FillPush)
+{
+    let index = Swag.Shader.globalInvocationId().x
+    if index < push.count
+    {
+        push.values[index] = 100 + 3 * index
+    }
+}
+
+func computeValues(gpu: IDevice) fail
+{
+    let tracing = Env.hasArgument("trace")
+    var trace: ComputeDispatchTrace
+    var compute: ComputeContext
+    try compute.open(gpu, tracing ? ref trace : null)
+    defer compute.close()
+
+    const Count = 13_u32
+    var values: [Count] u32
+    let bind = func||(buffer: Gpu.Canvas.Elements!{u32})->FillPush => {buffer, Count}
+    try compute.dispatchToBuffer(fill, values, bind)
+    for value, index in values
+    {
+        Swag.require(value == 100 + 3 * cast(u32, index))
+    }
+
+    if tracing
+    {
+        Console.printf("source=%:%:%\n", trace.sourceFile.toString(), trace.sourceLine, trace.sourceColumn)
+        Console.printf("stage=% device=\"%\" shader=% workgroups_x=% pipelines=% reuses=% upload_bytes=% readback_bytes=% barriers=% copies=% submits=% waits=% host_ns=%\n",
+                       trace.stage, trace.device, trace.shader, trace.groups[0], trace.stats.pipelinesCreated, trace.stats.pipelineReuses,
+                       trace.stats.uploadBytes, trace.stats.readbackBytes, trace.barriers, trace.copies, trace.stats.submissions,
+                       trace.stats.waits, trace.elapsedNs)
+    }
+    Console.println("Computed and verified 13 values.")
+}
+
+#main
+{
+    for arg in Env.arguments() where arg == "hardware"
+    {
+        let device = try VulkanDevice.open({requireHardwareCompute: true})
+        defer VulkanDevice.close(device)
+        let gpu: IDevice = device
+        Console.println(gpu.features().name)
+        try computeValues(gpu)
+        return
+    }
+
+    let device = try CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(device)
+    try computeValues(device)
+}

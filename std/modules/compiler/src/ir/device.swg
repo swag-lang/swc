@@ -4,7 +4,7 @@ using Core
 
 // Names what a device computes for a program, beside the operations that every processor has.
 //
-// They are the functions of `Swag.Gpu`, and the ones on numbers that a device has an instruction for. Those before
+// They are the functions of `Swag.Shader`, and the ones on numbers that a device has an instruction for. Those before
 // [[Compiler.FirstDeviceEffect]] only depend on their arguments: they are the operations of
 // [[Compiler.IrOp.Compute]], and the others those of [[Compiler.IrOp.Device]].
 enum IrDeviceCall: u8
@@ -91,7 +91,7 @@ enum IrDeviceCall: u8
     RayAccept         // Accepts a triangle
     RayAcceptBox      // Accepts what is in a box, at a distance
     RayStop           // Ends the ray
-    HitKind           // What the hit is that the second argument tells, a constant, in the order of `Swag.Gpu.RayHitKind`
+    HitKind           // What the hit is that the second argument tells, a constant, in the order of `Swag.Shader.RayHitKind`
     HitDistance       // What is known of it
     HitCustomIndex
     HitInstance
@@ -182,7 +182,7 @@ enum IrImageShape: u8
     Samples     // By two coordinates and the number of a sample
 }
 
-// Names how the texels of an image are in memory, in the order of `Swag.Gpu.ImageFormat`.
+// Names how the texels of an image are in memory, in the order of `Swag.Shader.ImageFormat`.
 enum IrImageFormat: u8
 {
     Rgba32F
@@ -219,7 +219,7 @@ enum IrStage: u8
 // Tells whether the invocations of a stage run by workgroups.
 func hasWorkgroups(stage: IrStage)->bool => stage != .Vertex and stage != .Fragment
 
-// Names what a field of a stage is, in the order of `Swag.ShaderRole`.
+// Names the field attributes of `Swag.Shader`.
 enum IrFieldRole: u8
 {
     Smooth             // Goes from a vertex to another one in perspective
@@ -272,6 +272,7 @@ struct IrShader
     public workgroup:  [3] u32     // Number of invocations of a workgroup in each direction
     public parameters: Array!{IrShaderParameter}     // What each of its parameters is, then what it returns when it has a value
     public testsEarly: bool        // The depth test comes before it
+    public strictFloat32: bool     // The entry point requests 32-bit floating-point execution modes
     public locations:  u32         // Number of locations that the vertices and the triangles of a mesh take
 }
 

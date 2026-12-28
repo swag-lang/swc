@@ -5,7 +5,7 @@ using Core
 // Returns a stage that runs `body` with the push constants of the gather in `push`.
 func gatherStage(body: string)->string
 {
-    const Head   = "#[Swag.Shader(.Compute), Swag.Workgroup(1)]\nfunc checkGather(push: GatherPush)\n{\n"
+    const Head   = "#[Swag.Shader.Compute(1)]\nfunc checkGather(push: GatherPush)\n{\n"
     let gather   = swagFile("gathersurface.swg", #include("../../../src/renderer/screenspace/shaders/gathersurface.swg"))
     let points   = swagFile("gatherpoint.swg", #include("../../../src/renderer/screenspace/shaders/gatherpoint.swg"))
     let probes   = swagFile("gatherprobe.swg", #include("../../../src/renderer/screenspace/shaders/gatherprobe.swg"))
@@ -50,12 +50,12 @@ func gatherSurfaceResult(stage: string, cacheBytes: u64)->Array!{f32}
 {
     const CacheBytes = (131072 + 1 + 2 * 32768) * 16_u64
     let result = gatherSurfaceResult(#run gatherStage("""
-        let cells    = Swag.Gpu.coherentBuffer!{U32x4}(TableSet, BufferTable, push.extra.y)
+        let cells    = Swag.Shader.coherentBuffer!{U32x4}(TableSet, BufferTable, push.extra.y)
         let previous = (5_u32 << 8) | 9
         cells[0]           = [11, previous, 0, 0]
         cells[1]           = [12, previous, 0, 0]
         cells[GatherCells] = [GatherClaims - 1, 0, 0, 0]
-        Swag.Gpu.memoryBarrier(.Buffer)
+        Swag.Shader.memoryBarrier(.Buffer)
 
         let surface = TraceSurface{position: [1, 2, 3], normal: [0, 0, 1], geometric: [0, 0, 1]}
         for i in 2_u32

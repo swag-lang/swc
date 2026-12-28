@@ -17,7 +17,7 @@ struct CodeTarget
     // Its value of `Swag.TargetArch`, which `#arch` gives.
     public name: string = ""
 
-    // A device starts the functions that `Swag.Shader` marks, and nothing else: there is no process, no `#main`, no
+    // A device starts the functions with a shader stage attribute, and nothing else: there is no process, no `#main`, no
     // stack that an address can leave, and no function that is not known when the code is made.
     public isDevice: bool
 

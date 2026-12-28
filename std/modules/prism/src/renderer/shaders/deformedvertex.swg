@@ -125,7 +125,7 @@ impl DeformedPush
     // Moves a vertex by the morph targets, then by the joints.
     mtd const deform(vertex: *DeformedVertex, joints, weights: F32x4, buffer: u32, range: S32x4)
     {
-        let index   = cast(s32, Swag.Gpu.vertexIndex())
+        let index   = cast(s32, Swag.Shader.vertexIndex())
         let shares  = bufferAt!{F32x4}(buffer)
         let offsets = bufferAt!{F32x4}(.buffers.y)
         let stride  = .morphs.y
@@ -177,7 +177,7 @@ impl DeformedPush
         var result: JointBlend
         result.add(buffer, range.x, joints, weights)
         let influences = bufferAt!{F32x4}(.buffers.w)
-        let first      = cast(s32, Swag.Gpu.vertexIndex()) * .skin.x
+        let first      = cast(s32, Swag.Shader.vertexIndex()) * .skin.x
         for set in .skin.x
         {
             let element = (first + set) * 2
@@ -189,8 +189,8 @@ impl DeformedPush
 }
 
 // Places the vertices of a mesh that its morph targets and its joints deform. The options have [[SurfaceOptions.Deformed]].
-#[Swag.Shader(.Vertex)]
-func placeDeformedSurface!{Key: u64, Options: u64}(#[Swag.StageInput] input: SurfaceInput!{Key, Options}, given: DeformedPush)->SurfaceVertex!{Key, Options}
+#[Swag.Shader.Vertex]
+func placeDeformedSurface!{Key: u64, Options: u64}(#[Swag.Shader.StageInput] input: SurfaceInput!{Key, Options}, given: DeformedPush)->SurfaceVertex!{Key, Options}
 {
     const HasBefore = SurfaceOptions{Options}.hasMotion()
     let push  = ref given

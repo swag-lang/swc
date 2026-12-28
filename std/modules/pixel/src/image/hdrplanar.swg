@@ -1,5 +1,5 @@
 //! Shows and converts high dynamic range pictures that are still in planar YUV.
-//! Role: Owns the borrowed view of such a picture and its conversion on the processor. The shader renderer has its own.
+//! Role: Owns the borrowed view and its conversion to images and planes. Renderers can draw directly from the view.
 
 #global #[Swag.StrictSafety]
 
@@ -292,13 +292,13 @@ private func convertSamples(target: [..] f32, source: [..] const u16, weight: f3
 //
 // The nearest step is not enough: light can be fifty times that of the diffuse white, and converting
 // the primaries takes such components from one another to give a dark one.
-private const CurveSteps = 4096_u32
+internal const CurveSteps = 4096_u32
 
 // Steps of the table that encodes light, which `Pixel.linearToSrgbByte` resolves no finer.
-private const LightSteps = 16384_u32
+internal const LightSteps = 16384_u32
 
 // Steps of the exposure table, which follows the square root of the luminance of a pixel.
-private const GainSteps = 16384_u32
+internal const GainSteps = 16384_u32
 
 // The tables that turn coded colors into sRGB bytes, for one transfer curve and one set of primaries.
 internal struct DisplayTables
@@ -439,9 +439,9 @@ internal impl DisplayTables
 }
 
 // Rows that one job converts.
-private const RowsPerBand = 16_s32
+internal const RowsPerBand = 16_s32
 
-// Converts high dynamic range pictures to sRGB on the processor, as the renderers show them.
+// Converts high dynamic range pictures to sRGB, as the renderers show them.
 //
 // It keeps the tables of the last curve and primaries, so one converter serves a whole stream. A caller
 // that draws through a renderer hands it the [[Pixel.HdrPlanarView]] instead: a graphics processor
@@ -449,7 +449,8 @@ private const RowsPerBand = 16_s32
 #[Swag.NoCopy]
 public struct HdrDisplay
 {
-    tables: DisplayTables
+    tables:         DisplayTables
+    gainThresholds: Array!{u32}    // Exact CPU gain boundaries, first prepared for GPU HLG.
 }
 
 public impl HdrDisplay

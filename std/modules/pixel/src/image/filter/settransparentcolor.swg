@@ -47,16 +47,7 @@ public impl Image
             return
         }
 
-        var replacement: u32
-        if .pixelFormat == .BGRA8
-        {
-            replacement = Math.make32(0, color.r, color.g, color.b)
-        }
-        else
-        {
-            replacement = Math.make32(0, color.b, color.g, color.r)
-        }
-
+        var replacement = .transparentColorWord(color)
         .visitVectorBytes(ref replacement) #code(block, data)
         {
             let replacementWord = cast(*u32, unwrap data)
@@ -77,5 +68,14 @@ public impl Image
 
             offset += 4
         }
+    }
+}
+
+impl Image
+{
+    internal mtd const transparentColorWord(color: Color)->u32
+    {
+        return .pixelFormat == .BGRA8 ? Math.make32(0, color.r, color.g, color.b) :
+                                        Math.make32(0, color.b, color.g, color.r)
     }
 }

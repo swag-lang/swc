@@ -36,10 +36,10 @@ func scatterSample(sequence, seed: u32)->U32x4
     return [u, v, variation >> 8, mixBits(variation ^ 0x02E5BE93_u32) >> 8]
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func sampleScatter(push: ScatterPush)
 {
-    let output = Swag.Gpu.globalInvocationId().x
+    let output = Swag.Shader.globalInvocationId().x
     if output >= push.sampleCount
     {
         return

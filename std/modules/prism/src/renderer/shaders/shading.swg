@@ -117,7 +117,7 @@ impl MaterialReader
 func shadeSurface!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Options}, push: *const ForwardPush, frame: *const FrameConstants, at: F32x4)->F32x4
 {
     var reader = materialReader!{Key, Options}(input, push, frame)
-    reader.isFront = Swag.Gpu.isFrontFacing()
+    reader.isFront = Swag.Shader.isFrontFacing()
     let normal = SurfaceKey{Key}.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
     return shadeRead!{Key, Options}(input, normal, ref reader, push, frame, at)
 }

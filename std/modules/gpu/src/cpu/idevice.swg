@@ -372,7 +372,7 @@ impl IDevice for CpuDevice
     mtd impl createBufferDescriptor(buffer: BufferHandle, offset, size: u64)->Descriptor fail
     {
         let owned = try .buffer(buffer)
-        let range = try storageBufferRange(buffer, owned.desc.size, offset, size, .caps.maxStorageBufferBytes)
+        let range = try storageDescriptorRange(owned.desc.size, offset, size, .caps.maxStorageBufferBytes)
         return {.Buffer, try .takeIndex(.Buffer, {source: .Buffer, id: buffer.id, offset: offset, size: range})}
     }
 
@@ -457,6 +457,7 @@ impl IDevice for CpuDevice
         // resumes it, within the submission.
         for list, index in desc.lists
         {
+            try checkDispatchGroupCounts(list.dispatchGroups, .caps.maxDispatchGroups)
             let resumable = index + 1 < desc.lists.count and desc.lists[index + 1].isResumed()
             if list.isSuspended() != resumable
             {

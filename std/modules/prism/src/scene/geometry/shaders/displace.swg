@@ -24,10 +24,10 @@ func displacementHeight(values: [*] const f32, width, height: u32, uv: F32x2)->f
     return mix(a, b, fy)
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func displaceVertices(push: DisplacePush)
 {
-    let index = Swag.Gpu.globalInvocationId().x
+    let index = Swag.Shader.globalInvocationId().x
     if index >= push.count
     {
         return

@@ -14,4 +14,5 @@
     {
         Swag.require(value == Expected[index])
     }
+    Swag.print("Computed and verified 13 values.\n")
 }

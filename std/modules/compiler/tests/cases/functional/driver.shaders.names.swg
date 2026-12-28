@@ -19,22 +19,22 @@ using Core
                  """)
     work.add("w/modules/app/src/main.swg",
              """
-                 using Gpu, Swag.Gpu
+                 using Gpu, Swag.Shader
 
                  struct Push { target: u32 }
 
-                 #[Swag.Shader(.Compute), Swag.Workgroup(8, z: 2)]
+                 #[Swag.Shader.Compute(8, z: 2)]
                  func fill(push: Push)
                  {
                      let index = globalInvocationId().x
-                     Swag.Gpu.buffer!{u32}(0, 2, push.target)[index] = index
+                     Swag.Shader.buffer!{u32}(0, 2, push.target)[index] = index
                  }
 
                  #main
                  {
-                     let code = Swag.shaderOf(fill)
+                     let code = Swag.Shader.of!{Push, .Compute}(fill)
                      Swag.require(HostMarker == Gpu.HostMarker)
-                     Swag.require(ImageFormat.Rgba8 == Swag.Gpu.ImageFormat.Rgba8)
+                     Swag.require(ImageFormat.Rgba8 == Swag.Shader.ImageFormat.Rgba8)
                      Swag.require(code.stage == .Compute and code.constantSize == 4)
                      Swag.require(code.workgroup[0] == 8 and code.workgroup[1] == 1 and code.workgroup[2] == 2)
                      Swag.require(code.words.count > 5 and code.words[0] == 0x0723_0203)

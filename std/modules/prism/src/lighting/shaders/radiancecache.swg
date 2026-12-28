@@ -43,7 +43,7 @@ private func cacheFirst(field: *const ProbeField)->u32
 // Returns the light of a cell, then one when the cache holds it.
 func radianceCacheLookup(field: *const ProbeField, table: u32, cell: S32x3)->F32x4
 {
-    let texels = Swag.Gpu.coherentBuffer!{U32x4}(TableSet, BufferTable, table)
+    let texels = Swag.Shader.coherentBuffer!{U32x4}(TableSet, BufferTable, table)
     let first  = cacheFirst(field)
     let base   = radianceCacheHash(cell)
     for offset in CacheReach
@@ -77,7 +77,7 @@ func radianceCacheLookup(field: *const ProbeField, table: u32, cell: S32x3)->F32
 // the same wave.
 private func cacheUpdate(field: *const ProbeField, table: u32, cell: S32x3, observation: U32x4)
 {
-    let texels    = Swag.Gpu.coherentBuffer!{CacheTexel}(TableSet, BufferTable, table)
+    let texels    = Swag.Shader.coherentBuffer!{CacheTexel}(TableSet, BufferTable, table)
     let stamp     = CacheReady + field.constants().rays.w
     let first     = cacheFirst(field)
     let base      = radianceCacheHash(cell)
@@ -88,7 +88,7 @@ private func cacheUpdate(field: *const ProbeField, table: u32, cell: S32x3, obse
     for offset in CacheReach
     {
         let place = ((base + #wrap offset) & (CacheCapacity - 1)) * 2
-        let state = Swag.Gpu.atomicAdd(ref texels[place].w, 0)
+        let state = Swag.Shader.atomicAdd(ref texels[place].w, 0)
         if state == CacheLocked
         {
             return
@@ -114,7 +114,7 @@ private func cacheUpdate(field: *const ProbeField, table: u32, cell: S32x3, obse
         }
     }
 
-    if not isMatched and previous == stamp or Swag.Gpu.atomicCompareExchange(ref texels[candidate].w, previous, CacheLocked) != previous
+    if not isMatched and previous == stamp or Swag.Shader.atomicCompareExchange(ref texels[candidate].w, previous, CacheLocked) != previous
     {
         return
     }
@@ -136,8 +136,8 @@ private func cacheUpdate(field: *const ProbeField, table: u32, cell: S32x3, obse
     }
 
     texels[candidate + 1].fill(value + observation)
-    Swag.Gpu.memoryBarrier(.Buffer)
-    Swag.Gpu.atomicExchange(ref texels[candidate].w, stamp)
+    Swag.Shader.memoryBarrier(.Buffer)
+    Swag.Shader.atomicExchange(ref texels[candidate].w, stamp)
 }
 
 // A texel whose words are written apart.
@@ -170,35 +170,35 @@ private groupshared var CacheSums:   [CacheLanes] CacheTexel
 // to a separate update.
 func radianceCachePublish(field: *const ProbeField, table: u32, seen: CacheObservation)
 {
-    let lane = Swag.Gpu.localInvocationIndex()
+    let lane = Swag.Shader.localInvocationIndex()
     let bin  = radianceCacheHash(seen.cell) & (CacheLanes - 1)
     CacheOwners[lane] = CacheLanes
     CacheKeys[lane]   = seen.cell
     CacheSums[lane]   = {}
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if seen.isHit
     {
-        Swag.Gpu.atomicMin(ref CacheOwners[bin], lane)
+        Swag.Shader.atomicMin(ref CacheOwners[bin], lane)
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
 
     // A dim sample rounds up as often as its fraction asks, so that its mean survives the sums.
     let owner  = CacheOwners[bin]
-    let at     = Swag.Gpu.globalInvocationId()
+    let at     = Swag.Shader.globalInvocationId()
     let seed   = radianceCacheHash(cast #bit (S32x3, cast(U32x3, [at.x, at.y, field.constants().rays.w])))
     let dither = cast(F32x3, cast(U32x3, [seed, seed >> 10, seed >> 20]) & 1023) / 1024
     let light  = cast(U32x3, clamp(seen.light, splat3(0), splat3(64)) * CacheScale + dither)
     let joins  = seen.isHit and Swag.vecAll(CacheKeys[Swag.min(owner, CacheLanes - 1)] == seen.cell)
     if joins
     {
-        Swag.Gpu.atomicAdd(ref CacheSums[bin].x, light.x)
-        Swag.Gpu.atomicAdd(ref CacheSums[bin].y, light.y)
-        Swag.Gpu.atomicAdd(ref CacheSums[bin].z, light.z)
-        Swag.Gpu.atomicAdd(ref CacheSums[bin].w, 1)
+        Swag.Shader.atomicAdd(ref CacheSums[bin].x, light.x)
+        Swag.Shader.atomicAdd(ref CacheSums[bin].y, light.y)
+        Swag.Shader.atomicAdd(ref CacheSums[bin].z, light.z)
+        Swag.Shader.atomicAdd(ref CacheSums[bin].w, 1)
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if seen.isHit and (not joins or owner == lane)
     {
         cacheUpdate(field, table, seen.cell, joins ? CacheSums[bin].words() : [light.x, light.y, light.z, 1])

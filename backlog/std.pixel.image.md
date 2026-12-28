@@ -427,10 +427,93 @@ ships; history lives in Git, not here.
 ### std.pixel.image.104 — Expose the same processor choice for pixel work inside image codecs
 
 - Tags: #feature #test #conformance #security #gpu #image
-- Next: Using the coverage matrix of std.pixel.059, inspect std/modules/pixel/src/image/decode, encode,
-  compressedtexture.swg, imagereader.swg and filecodecs.swg. Identify pixel-producing and pixel-consuming
-  stages including block expansion, predictors, planar reconstruction, subsampling, transfer, color
-  conversion, orientation and compositing. Start with one round trip and a tiled reader.
+- Evidence: DecodeOptions.orientationPlacement selects the packed orientation pass for TIFF and JPEG XL
+  through Image.decode and ImageReader. The tests cover round-tripped frames, metadata-only reads,
+  bounded or tiled decoding, and Auto and forced GPU without a driver. DecodeOptions.yuvPlacement
+  reuses YuvPlanarView for byte-exact DDS YUY2/UYVY upsampling and RGB conversion. DDS parsing, row
+  unpacking and metadata probes remain on the host. Fixtures exercise both byte orders and odd widths.
+  The same option selects final eight-bit JPEG YCbCr output. The CPU resolves markers, entropy and
+  inverse DCT and stages native MCU rows. The GPU applies the shared fixed-point JPEG matrix and
+  native nearest chroma sampling to write byte-exact BGR8. Software tests cover common and unusual
+  sampling grids, progressive and arithmetic coding, restart markers and clipped rows. The
+  no-driver process checks metadata probes, Auto and typed strict failure. Native raw RGB,
+  grayscale, CMYK, higher precision and reduced previews retain their codec semantics.
+  WebP VP8 uses the same placement option for exact 4:2:0 reconstruction to RGBA8. The
+  original row pipeline finishes prediction and loop filtering on the CPU. The GPU applies
+  the native integer matrix and copies decoded per-pixel alpha. Fixtures cover serial and
+  parallel row pipelines, loop-filter modes, odd sizes, and hardware animation frame reads.
+  Metadata, VP8L, reduced previews and animation composition use CPU paths.
+  DecodeOptions.blockPlacement expands unsigned BC1 through BC5 DDS pixels to RGBA8 exactly with the
+  shared TextureBlocks decoder. Partial blocks and both row directions match the native oracle under
+  SoftGpu and Vulkan software. DDS metadata and compressed reads stay on the CPU. Headless tests
+  exercise Auto and typed forced-placement failures. The hardware suite covers Image.decode,
+  ImageReader and RXGB's channel order. KTX2 uses the same block placement for whole files, reader
+  frames and Ktx2Levels.decodeLevel. CompressedTextureSource.decode(placement) selects it for owned
+  blocks. KTX2 metadata, block extraction, and zlib or Zstandard decompression stay on the CPU.
+  Native regressions cover both row directions, alpha association, separate level storage, typed
+  failures for unsupported compressed formats, and Auto and forced GPU without a driver. The shared
+  KTX/PVR surface decoder also uses this placement for unsigned BC1–BC5. Both KTX header byte
+  orders and PVR v2 and v3 keep native metadata, orientation and owned-block behavior.
+  Signed BC4 and BC5 in DDS, KTX and KTX2 now expand to native-exact GrayF16/RGBF16 using
+  integer interpolation and word packing. Tests cover every normalization ratio, both selector
+  modes and row directions, clipped blocks and odd half-float tails under SoftGpu and Vulkan software.
+  The same kernel also expands signed and unsigned EAC R11/RG11 in KTX/KTX2 and unsigned EAC in
+  PVR. It shares the CPU modifier tables and integer UNORM conversion. SoftGpu and Vulkan software
+  check all modifier tables, multiplier values, column-major selectors, and odd word tails.
+  ETC2 RGB, punch-through and RGBA share the native color decoder and expansion rules. The
+  shader clips partial blocks and uses the same EAC alpha quantization as CPU decoding.
+  KTX, KTX2, PVR and owned ETC2 RGB/RGBA have physical integration fixtures. BC7 shares its
+  mode, partition, endpoint and index arithmetic with the CPU decoder and keeps the CPU SIMD
+  fast path for mode 6. Its shader reads four 32-bit words. SoftGpu and Vulkan software match a
+  pre-change CPU checksum, all eight modes, clipped edges and reserved zero prefixes. BC6H
+  shares all fourteen endpoint layouts and the word reader with the CPU and BC7 paths. It
+  writes linear RGBF16 bits with 32-bit integer shader operations and pads odd rows only
+  during GPU staging. Pre-change native checksums cover signed and unsigned endpoints,
+  and software device tests include clipped rows and every reserved prefix. PVRTC4 RGB and RGBA
+  share endpoint expansion, modulation tables and Morton ordering between CPU and shader.
+  Software device tests cover both storage orderings, padded minimum sizes, rectangular wrap seams,
+  forced opaque and punch-through alpha, and the checked-in PVR decoder fixture. The same shader
+  expands 2-bit PVRTC RGB/RGBA with direct weights or horizontal, vertical and four-way
+  interpolation across wrapped neighboring blocks. CPU and shader share the checkerboard
+  mode bits and rounding. Native, SoftGpu and Vulkan software checks include both PVR fixtures.
+  ASTC LDR decodes block modes, partitions, endpoints and weights on the CPU. It uploads compact
+  records, then synthesizes exact RGBA8 on the GPU for all supported 2D footprints. Tests cover
+  legal color blocks, dual-plane weights, constant and invalid blocks, and clipped edge texels.
+  ASTC HDR prepares full endpoint words and logarithmic-channel masks on CPU and synthesizes
+  exact RGBAF16 on GPU. Parity covers all HDR endpoint modes, mixed logarithmic and normalized
+  channels, both weight planes and raw half bits from void extents. KTX2 UASTC LDR now
+  prepares ASTC blocks with the exact CPU transcode and synthesizes GPU pixels. All 19 modes
+  match native texels, with both orientations, clipped blocks and unchanged alpha association.
+  Whole-file, reader and separate-level hardware tests include plain and Zstandard levels.
+  KTX2 BasisLZ ETC1S now entropy-decodes the existing codebooks and slice indices on the CPU.
+  The GPU gathers exact native RGB and alpha levels from the packed palette records. Tests cover
+  opaque mip chains, clipped alpha blocks, both orientations and the missing-driver contract.
+  Compressed extraction continues to transcode to the selected device block format on the CPU.
+- PNG and APNG indexed frames accept `DecodeOptions.palettePlacement`. The CPU validates
+  and unfilters each pass. The GPU expands interlaced and noninterlaced 1/2/4-bit rows and maps palette
+  indices to exact RGB8 or RGBA8. Native, SoftGpu and Vulkan software checks include active
+  indices with invalid terminal padding, incomplete palettes and the large one-bit CPU fast path.
+  `DecodeOptions.samplePlacement` selects packed grayscale expansion, 16-bit
+  byte order, and exact gray or RGB transparency keys. Tests cover all five predictors, keyed
+  and native 16-bit layouts, odd packed tails, metadata and strict failure without a driver.
+  Adam7 gathers the owning pass per pixel and writes each packed output word once. It covers
+  low-depth samples, eight-bit indexed or transparency-keyed samples and all supported sixteen-bit
+  color and alpha layouts. The CPU reconstructs each pass using the native row filters.
+- `DecodeOptions.frameCompositionPlacement` selects exact APNG and WebP Replace for straight
+  RGBA8 or BGRA8 and source-over for straight RGBA8 on RGBA8 canvases. One device is opened
+  per read or replay. Tests cover every source and destination alpha pair, repeated blending,
+  disposal, nonsequential reads, metadata-only probes, unsupported storage and restart after
+  a strict failure following an already cached frame.
+- `Png.encodeWithPlacement` applies the native-selected row filters on the GPU for direct,
+  noninterlaced Gray, GrayAlpha, RGB and RGBA at 8 or 16 bits. Tests compare all five filters,
+  network byte order, encoded bytes, and native Auto without loading Vulkan. The CPU retains
+  filter scoring, Deflate and container writing. Other encode layouts use the native path.
+- Next: isolate dependent scanline prediction and disposal, and extend encoder stages. Extend animation
+  composition to more storage formats with the same exact replay contract. The codec stage table in
+  `std/modules/pixel/tests/image-processing-coverage.md` tracks
+  native predictors, transforms, color conversion, animation and encoding. Measure texture
+  transcode, codebook decoding and CPU staging separately from GPU synthesis. Record physical
+  device timings and transfer counts under std.pixel.064.
 - Thread the caller’s Auto, Cpu or Gpu policy through internal image operations. Keep file access,
   container parsing, metadata and validation on the host. Distinguish those stages from actual pixel
   processing in traces. Validate dimensions, pitches, offsets, allocation limits and truncated input
@@ -442,4 +525,4 @@ ships; history lives in Git, not here.
 - Done when: the inventory accounts for all codec pixel stages with native and physical-device tests.
   Auto decodes and encodes on CPU-only machines, strict requests are observable, and existing
   malformed-input and resource-bound tests remain effective.
-- Related: std.pixel.image.102, std.pixel.059, std.pixel.060, std.pixel.064
+- Related: std.pixel.image.102, std.pixel.060, std.pixel.064

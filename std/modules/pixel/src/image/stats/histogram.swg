@@ -93,11 +93,14 @@ private const ThresholdTolerance = 1.0e-6
 
 internal impl ClippingThresholds
 {
-    #[Swag.Inline]
-    mtd const isShadow(value: f32)->bool => value <= .shadow + ThresholdTolerance
+    mtd const shadowLimit()->f64 => .shadow + ThresholdTolerance
+    mtd const highlightLimit()->f64 => .highlight - ThresholdTolerance
 
     #[Swag.Inline]
-    mtd const isHighlight(value: f32)->bool => value >= .highlight - ThresholdTolerance
+    mtd const isShadow(value: f32)->bool => value <= .shadowLimit()
+
+    #[Swag.Inline]
+    mtd const isHighlight(value: f32)->bool => value >= .highlightLimit()
 
     #[Swag.Inline]
     mtd const isShadowColor(value: PixelValue)->bool => .isShadow(value.r) and .isShadow(value.g) and .isShadow(value.b)
@@ -110,7 +113,7 @@ internal impl ClippingThresholds
 internal func pixelLuminance(value: PixelValue)->f32 => value.r * 0.2126 + value.g * 0.7152 + value.b * 0.0722
 
 // Clips `region` to `image` in whole pixels; an empty region stands for the whole image.
-private func countedRegion(image: *const Image, region: Math.Rectangle)->struct {x, y, width, height: s32}
+internal func countedRegion(image: *const Image, region: Math.Rectangle)->struct { x, y, width, height: s32 }
 {
     if region.isEmpty()
     {
@@ -124,13 +127,19 @@ private func countedRegion(image: *const Image, region: Math.Rectangle)->struct 
     return {left, top, Math.max(right - left, 0), Math.max(bottom - top, 0)}
 }
 
+#[Swag.Inline]
+internal func histogramSampleIndex(value, minimum, scale, lastBin: f32)->u64
+{
+    return cast(u64, Math.clamp((value - minimum) * scale + 0.5, 0, lastBin))
+}
+
 private impl ImageHistogram
 {
     #[Swag.Inline]
     mtd countSample(channel: ImageChannel, value: f32, scale: f32, isFloat: bool)
     {
         let target = ref .channels[cast(u32, channel)]
-        let index  = cast(u64, Math.clamp((value - .minimum) * scale + 0.5, 0, cast(f32, target.bins.count - 1)))
+        let index  = histogramSampleIndex(value, .minimum, scale, cast(f32, target.bins.count - 1))
         target.bins[index] += 1
 
         // The bins of an integer channel hold every value exactly, so its readings follow from them.
@@ -153,7 +162,7 @@ private impl ImageHistogram
     }
 
     // Derives the readings of every channel from its bins.
-    mtd summarize()
+    internal mtd summarize()
     {
         let isFloat = .pixelFormat.isFloat()
         for ref channel in .channels where channel.count != 0

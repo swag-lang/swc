@@ -91,24 +91,6 @@ internal func issueResourceId(slot: u64)->u64 fail
     fail Errors.OverflowError{"the process has exhausted GPU resource identities"}
 }
 
-internal func storageBufferRange(buffer: BufferHandle, bytes, offset, size, limit: u64)->u64 fail
-{
-    if offset >= bytes or size > bytes - offset
-    {
-        fail Errors.BadParameterError{Errors.mkString(Format.toString("a storage descriptor at byte % with size % needs a nonempty range in buffer % of % bytes",
-                                                                      offset, size, buffer.id, bytes))}
-    }
-
-    let range = size ? size : bytes - offset
-    if range > limit
-    {
-        fail Errors.BadParameterError{Errors.mkString(Format.toString("the storage descriptor of buffer % at byte % spans % bytes, exceeding the device limit of % bytes",
-                                                                      buffer.id, offset, range, limit))}
-    }
-
-    return range
-}
-
 // Resources a heap holds.
 //
 // Buffers and images never share a heap, so that a driver's granularity between linear and
@@ -604,11 +586,11 @@ struct VertexAttribute
 //
 // `Swag.shaderOf(f)` and a `string` convert to it, so the value goes straight in [[Gpu.ShaderSources]].
 //
-// - `code` is a function with `Swag.Shader` that was compiled with the program. Its mistakes are errors
+// - `code` is a function with a shader stage attribute that was compiled with the program. Its mistakes are errors
 //   of the build, it needs neither the compiler of the device nor a cook tier, and it knows its stage,
 //   its workgroup and the size of its push constants. Nothing copies the words: they stay valid as long
 //   as the device, as what `Swag.shaderOf` returns does. Its specialization constants are zero.
-// - `text` names a function with `Swag.Shader` and the bits of its generic arguments, then holds the
+// - `text` names a function with a shader stage attribute and the bits of its generic arguments, then holds the
 //   files that declare it (see the device contract). A text whose SPIR-V a cook tier holds, such as the
 //   baked set a program ships, loads without the compiler. It is borrowed during a call.
 struct StageSource
@@ -672,6 +654,16 @@ struct ShaderSources
     }
 }
 
+impl ShaderSources
+{
+    // A linked pair already names both stages of a vertex pipeline.
+    #[Swag.ConstExpr, Swag.Implicit]
+    mtd opSet(pair: *const Swag.Shader.LinkedStages)
+    {
+        deref me = {vertex: pair.vertex, fragment: pair.fragment}
+    }
+}
+
 internal impl ShaderSources
 {
     // Returns the name of a pipeline whose main stage is `main`.
@@ -698,6 +690,7 @@ internal impl ShaderSources
         let fragment = try .fragment.checkCode(.Fragment, name)
         let task     = try .task.checkCode(.Task, name)
         let mesh     = try .mesh.checkCode(.Mesh, name)
+        try checkGraphicsVaryings(.vertex.code, .fragment.code, name)
         return Math.max(Math.max(vertex, fragment), Math.max(task, mesh))
     }
 }

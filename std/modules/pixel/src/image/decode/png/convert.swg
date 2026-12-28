@@ -439,6 +439,13 @@ impl Decoder
         }
     }
 
+    // The byte row expansion scales packed grayscale samples before comparison.
+    mtd grayTransparency8Key()->u8
+    {
+        let mask = cast(u8, 0xFF_u32 >> (8 - .header.bitDepth))
+        return (.safeTRNSData()[1] & mask) * (255 / mask)
+    }
+
     // Converts the samples of `source`, which holds the ones of the whole picture.
     mtd convert8(result: *Image, source: [..] const u8)
     {
@@ -460,19 +467,7 @@ impl Decoder
         // Grayscale without alpha channel, but transparency
         else if .inChannels == 1 and .seenTRSN
         {
-            // Only the bits of the sample depth count in a key.
-            var key = .safeTRNSData()[1] & cast(u8, 0xFF_u32 >> (8 - .header.bitDepth))
-            var scale: u8
-            switch .header.bitDepth
-            {
-            case 1:  scale = 255
-            case 2:  scale = 85
-            case 4:  scale = 17
-            default: scale = 1
-            }
-
-            key *= scale
-            convertGrayscaleTransparencyRgba(result, source, key)
+            convertGrayscaleTransparencyRgba(result, source, .grayTransparency8Key())
         }
         // Color without alpha but transparency
         else if .inChannels == 3 and .seenTRSN

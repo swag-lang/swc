@@ -36,27 +36,27 @@ func borderTexels(texel: S32x2, size: s32)->struct {side, end, corner: S32x2}
 }
 
 // Writes a texel of a map, and the border texels that repeat it.
-private func storeTile(image: *Swag.Gpu.Image2D, origin, texel: U32x2, texels: u32, value: F32x4)
+private func storeTile(image: *Swag.Shader.Image2D, origin, texel: U32x2, texels: u32, value: F32x4)
 {
     let base   = cast(S32x2, origin)
     let t      = cast(S32x2, texel)
     let size   = cast(s32, texels)
     let border = borderTexels(t, size)
     let isEdge = (t == 0) | (t == size - 1)
-    Swag.Gpu.store(image, base + t, value)
+    Swag.Shader.store(image, base + t, value)
     if isEdge.x
     {
-        Swag.Gpu.store(image, base + border.side, value)
+        Swag.Shader.store(image, base + border.side, value)
     }
 
     if isEdge.y
     {
-        Swag.Gpu.store(image, base + border.end, value)
+        Swag.Shader.store(image, base + border.end, value)
     }
 
     if Swag.vecAll(isEdge)
     {
-        Swag.Gpu.store(image, base + border.corner, value)
+        Swag.Shader.store(image, base + border.corner, value)
     }
 }
 
@@ -81,14 +81,14 @@ private func probeAge(field: *const ProbeField, probe: u32)->ProbeAge
 // irradiance discounts the gaps between batches so an infrequent update does not replace many samples at once. The blend also
 // measures how far its update lies beyond its noise, which the schedule reads to update a probe whose light changed before
 // the others.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func updateProbeIrradiance(push: ProbePush)
 {
     const Texels = ProbeIrradianceTexels
     let passes = probePasses(ref push, isWritten: true)
     let field  = passes.field
     let volume = field.constants()
-    let slot   = Swag.Gpu.workgroupId().x
+    let slot   = Swag.Shader.workgroupId().x
     if slot >= passes.listed().x
     {
         return
@@ -100,7 +100,7 @@ func updateProbeIrradiance(push: ProbePush)
         return
     }
 
-    let local   = Swag.Gpu.localInvocationIndex()
+    let local   = Swag.Shader.localInvocationIndex()
     let rays    = volume.rays
     let blended = rays.x - rays.y
     let results = passes.raysOf(slot)
@@ -115,7 +115,7 @@ func updateProbeIrradiance(push: ProbePush)
     {
         let data      = results.surface(local)
         let packed    = cast #bit (u32, data.x)
-        let direction = probeDecode(Swag.Gpu.unpackSnorm2x16(packed))
+        let direction = probeDecode(Swag.Shader.unpackSnorm2x16(packed))
         let flux      = packed == 0 ? splat3(0) : data.yzw
         EmitterDirections[local] = direction
         EmitterFluxes[local]     = flux
@@ -147,10 +147,10 @@ func updateProbeIrradiance(push: ProbePush)
         index += Texels * Texels
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
 
     let image     = imageAt!{.Rgba16F}(push.target)
-    let texel     = Swag.Gpu.localInvocationId().xy
+    let texel     = Swag.Shader.localInvocationId().xy
     let origin    = field.tileOrigin(probe, Texels)
     let age       = probeAge(ref field, probe)
     let direction = texelDirection(texel, Texels)
@@ -202,7 +202,7 @@ func updateProbeIrradiance(push: ProbePush)
     // The tile may still hold data from a different world cell or origin.
     let hasHistory = updates > 1
     let pixel      = cast(S32x2, origin + texel)
-    let previous   = hasHistory ? Swag.Gpu.load(image, pixel).xyz : splat3(0)
+    let previous   = hasHistory ? Swag.Shader.load(image, pixel).xyz : splat3(0)
 
     // Power samples already include the inverse combined sample density. Add them to both terms so only diffuse bounces use
     // bootstrap history.
@@ -235,7 +235,7 @@ func updateProbeIrradiance(push: ProbePush)
     TileChange[local] = [Swag.abs(newLuminance - oldLuminance), 0.5 * Swag.abs(oddLight - evenLight), oldLuminance, newLuminance]
 
     // Recycle the ray directions once every lane has convolved them.
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     for c in 3_u32
     {
         RayDirections[local + 64 * c] = moment.rows[c]
@@ -246,7 +246,7 @@ func updateProbeIrradiance(push: ProbePush)
     var stride = Texels * Texels / 4
     while stride > 0
     {
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
         if local < stride
         {
             let even = TileChange[local] + TileChange[local + 2 * stride]
@@ -293,7 +293,7 @@ func updateProbeIrradiance(push: ProbePush)
         func packed(rays: F32x4, prior: F32x4, share: f32)->U32x2
         {
             let kept = clamp(mix(rays, prior, share), splat4(-65504), splat4(65504))
-            return [Swag.Gpu.packHalf2x16(kept.xy), Swag.Gpu.packHalf2x16(kept.zw)]
+            return [Swag.Shader.packHalf2x16(kept.xy), Swag.Shader.packHalf2x16(kept.zw)]
         }
 
         let share = Swag.min(settledHistory, limit)
@@ -304,7 +304,7 @@ func updateProbeIrradiance(push: ProbePush)
         data[address + 1] = [b.x, b.y, 0, cast #bit (u32, isRelit ? mix(drift, evidence, 0.35) : 0.0_f32)]
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
 
     // A long wait between two batches does not make the new rays independent observations of every skipped frame. When the signal
     // has settled, age it by the square root of the interval. Keep the configured per-frame response at edits and during
@@ -327,9 +327,9 @@ func updateProbeIrradiance(push: ProbePush)
     var priorSky: F32x4
     if hasHistory
     {
-        history    = Swag.Gpu.load(image, historyPixel).xyz
-        priorLocal = Swag.Gpu.load(image, cast(S32x2, localOrigin + texel)).xyz
-        priorSky   = Swag.Gpu.load(image, cast(S32x2, skyOrigin + texel))
+        history    = Swag.Shader.load(image, historyPixel).xyz
+        priorLocal = Swag.Shader.load(image, cast(S32x2, localOrigin + texel)).xyz
+        priorSky   = Swag.Shader.load(image, cast(S32x2, skyOrigin + texel))
     }
 
     settled = isReached ? settled * toMean + direct : history
@@ -359,7 +359,7 @@ func updateProbeIrradiance(push: ProbePush)
         return [c.x, c.y, c.z, alpha]
     }
 
-    Swag.Gpu.store(image, historyPixel, opaque(settled, 0))
+    Swag.Shader.store(image, historyPixel, opaque(settled, 0))
     storeTile(image, localOrigin, texel, Texels, opaque(localLight, 0))
     storeTile(image, skyOrigin, texel, Texels, Swag.min(sky, 65504))
     storeTile(image, origin, texel, Texels, opaque(indirect + settled, 1))
@@ -380,14 +380,14 @@ impl ProbeMoments
 // Blends the rays of the probes this frame updates into their distance maps, one workgroup per probe.
 //
 // Each invocation blends four texels, which share the same ray data when accumulating the mean and mean square distances.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func updateProbeVisibility(push: ProbePush)
 {
     const Texels = ProbeVisibilityTexels
     const Half   = Texels / 2
     let passes = probePasses(ref push)
     let field  = passes.field
-    let slot   = Swag.Gpu.workgroupId().x
+    let slot   = Swag.Shader.workgroupId().x
     if slot >= passes.listed().x
     {
         return
@@ -403,7 +403,7 @@ func updateProbeVisibility(push: ProbePush)
     let blended = rays.x - rays.y
     let results = passes.raysOf(slot)
     let inverse = field.cascade(probe / field.storage().w).inverseSpacing
-    var index   = Swag.Gpu.localInvocationIndex()
+    var index   = Swag.Shader.localInvocationIndex()
     while index < blended
     {
         // A corner probe can be a cell diagonal from the receiver even before relocation. Include another 0.45 cells per axis so a
@@ -421,12 +421,12 @@ func updateProbeVisibility(push: ProbePush)
         index += 64
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
 
     // Opposite directions fold across the diagonals of the octahedron. Pair each left-half texel with its antipode on the right.
     // At most one member of a pair can contribute to a ray's visibility lobe.
     let image  = imageAt!{.Rg16F}(push.target)
-    let texel  = Swag.Gpu.localInvocationId().xy
+    let texel  = Swag.Shader.localInvocationId().xy
     let origin = field.tileOrigin(probe, Texels)
     let d0     = texelDirection(texel, Texels)
     let d1     = texelDirection(texel + cast(U32x2, [0, Half]), Texels)
@@ -458,7 +458,7 @@ func updateProbeVisibility(push: ProbePush)
     {
         // The tile may still hold data from a different world cell or origin.
         let pixel    = pixels[i]
-        let previous = age.updates > 1 ? Swag.Gpu.load(image, cast(S32x2, origin + pixel)) : splat4(0)
+        let previous = age.updates > 1 ? Swag.Shader.load(image, cast(S32x2, origin + pixel)) : splat4(0)
         let value    = weights[i] > 1e-6 ? cast(F32x4, [sum[i] / weights[i], squared[i] / weights[i], 0, 1]) : previous
         storeTile(image, origin, pixel, Texels, mix(value, previous, hysteresis))
     }

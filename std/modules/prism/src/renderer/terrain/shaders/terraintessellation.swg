@@ -57,7 +57,7 @@ private func terrainHeightPlane(push: TerrainTessellationPush, layers: U32x4, pa
             let at: F32x2 = [Swag.vecDot(first.xy, uv) + first.z, Swag.vecDot(second.xy, uv) + second.z]
             let gx: F32x2 = [Swag.vecDot(first.xy, dx), Swag.vecDot(second.xy, dx)]
             let gy: F32x2 = [Swag.vecDot(first.xy, dy), Swag.vecDot(second.xy, dy)]
-            let texel = Swag.Gpu.sampleGradient(textureAt(ids.x), samplerAt(ids.y), at, gx, gy)
+            let texel = Swag.Shader.sampleGradient(textureAt(ids.x), samplerAt(ids.y), at, gx, gy)
             heights[i] = clamp(texel.x, 0_f32, 1_f32)
             relief[i]  = heights[i]
         }
@@ -133,10 +133,10 @@ private func terrainGridBasis(push: TerrainTessellationPush, x, z: u32, readPain
     return [a, d, t, weights]
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func bakeTerrainDetail(push: TerrainTessellationPush)
 {
-    let index = Swag.Gpu.globalInvocationId().x
+    let index = Swag.Shader.globalInvocationId().x
     let dense = push.quads * push.factor
     let side = dense + 1
     if index >= side * side
@@ -255,10 +255,10 @@ private func terrainGridIndices(push: TerrainTessellationPush, index, dense: u32
     target[out + 5] = skirt ? c : d
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func tessellateTerrain(push: TerrainTessellationPush)
 {
-    let index = Swag.Gpu.globalInvocationId().x
+    let index = Swag.Shader.globalInvocationId().x
     let dense = push.quads * push.factor
     let side  = dense + 1
     let grid  = side * side

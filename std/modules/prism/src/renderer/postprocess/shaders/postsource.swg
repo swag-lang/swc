@@ -59,14 +59,14 @@ private func filteredAt(push: PostSourcePush, index, size: F32x2, isWide: bool)-
 // Halves the resolved scene color into the source of bloom and exposure metering, with the 13-tap filter of Jimenez 2014: five
 // overlapping 2x2 boxes in the pattern of a 4x4 block, whose weights add up to one, so the average of the frame is kept and a single
 // bright pixel does not flicker as the frame moves.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func halveScene(push: PostSourcePush)->F32x4
 {
     // The outer corners, then the sides, then the inner box.
     const Taps:    [12] F32x2 = [[-2, -2], [2, -2], [-2, 2], [2, 2], [0, -2], [-2, 0], [2, 0], [0, 2], [-1, -1], [1, -1], [-1, 1], [1, 1]]
     const Weights: [3] f32    = [0.03125, 0.0625, 0.125]
-    let place  = Swag.Gpu.fragmentPosition().xy
-    let extent = Swag.Gpu.extent(textureAt(push.source))
+    let place  = Swag.Shader.fragmentPosition().xy
+    let extent = Swag.Shader.extent(textureAt(push.source))
     let size   = cast(F32x2, extent)
     if Swag.vecAny((extent & 1) != 0)
     {

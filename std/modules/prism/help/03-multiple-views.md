@@ -100,6 +100,18 @@ A hand-off mirror keeps the source world's lifetime, so a pick can refer back to
 simulation world. An independently extracted world or a replacement of the same scene
 rejects references from the previous world.
 
+## Deliver the last simulation update
+
+Use [[Prism.WorldHandoff.publish]] while the simulation is running. When the producer
+is about to pause, use [[Prism.WorldHandoff.deliver]] to wait until the reader has
+applied the final state. Keep the reader running on its own thread and continue
+requesting frames as needed. Receiving the state leaves the reader to render and
+present it through its usual frame loop.
+
+Detaching or closing a view cancels the wait. A standalone reader can use
+[[Prism.WorldHandoff.cancelDelivery]] to do the same, then
+[[Prism.WorldHandoff.resumeDelivery]] before accepting another delivery wait.
+
 ## Recover a partially submitted batch
 
 Pass a writable slice of [[Prism.ViewSubmission]] entries to [[Prism.Renderer.renderViews]]

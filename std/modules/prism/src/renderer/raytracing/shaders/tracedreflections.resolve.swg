@@ -59,11 +59,11 @@ impl ReflectionSum
 // shaded ones keep theirs. Only an isolated ray far above white is bounded, and the mean of what the display shows is kept,
 // where weights that favor dark rays (Karis) darken every lobe that mixes sunlit and shaded hits. The output is RGB radiance,
 // with A set to 1 where rays were found, 0 for an uncovered screen lobe and -1 for a receiver without an observation.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func resolveTracedReflections(push: TracedReflectionResolvePush)
 {
     let parameters  = reflectionParameters(push.parameters)
-    let at          = Swag.Gpu.globalInvocationId().xy
+    let at          = Swag.Shader.globalInvocationId().xy
     let cell        = cast(S32x2, at)
     let destination = push.destination.image()
     let distances   = push.hitDistance.image()
@@ -78,8 +78,8 @@ func resolveTracedReflections(push: TracedReflectionResolvePush)
        surface.roughness > Swag.max(parameters.maxRoughness, parameters.screenRoughness) or
        isSkipped
     {
-        Swag.Gpu.store(destination, cell, [0, 0, 0, -1])
-        Swag.Gpu.store(distances, cell, splat4(0))
+        Swag.Shader.store(destination, cell, [0, 0, 0, -1])
+        Swag.Shader.store(distances, cell, splat4(0))
         return
     }
 
@@ -114,7 +114,7 @@ func resolveTracedReflections(push: TracedReflectionResolvePush)
     {
         // Repeating a border ray would let a lone firefly count as two bright hits.
         let place = ReuseDisk[k]
-        let shift = cast(S32x2, Swag.Gpu.roundEven(turnX * place.x + turnY * place.y))
+        let shift = cast(S32x2, Swag.Shader.roundEven(turnX * place.x + turnY * place.y))
         let other = cell + shift
         if Swag.vecAny(other < 0) or Swag.vecAny(other > last)
         {
@@ -240,6 +240,6 @@ func resolveTracedReflections(push: TracedReflectionResolvePush)
         }
     }
 
-    Swag.Gpu.store(destination, cell, result)
-    Swag.Gpu.store(distances, cell, splat4(distance))
+    Swag.Shader.store(destination, cell, result)
+    Swag.Shader.store(distances, cell, splat4(distance))
 }

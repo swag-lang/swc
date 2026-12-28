@@ -10,9 +10,9 @@
 private const SpreadLevels = 10.0_f32
 
 // Returns the share of a bilinear read at `uv` that is inside of a level of the scene.
-private func insideShare(scene: *const Swag.Gpu.Texture2D, uv: F32x2, level: s32)->f32
+private func insideShare(scene: *const Swag.Shader.Texture2D, uv: F32x2, level: s32)->f32
 {
-    let edge   = Swag.min(uv, 1 - uv) * cast(F32x2, Swag.Gpu.extent(scene, level))
+    let edge   = Swag.min(uv, 1 - uv) * cast(F32x2, Swag.Shader.extent(scene, level))
     let inside = clamp(edge + 0.5, splat2(0), splat2(1))
     return inside.x * inside.y
 }
@@ -33,7 +33,7 @@ impl FrameConstants
             let texture = textureAt(.transmissionSource.x)
             let sampler = samplerAt(.transmissionSource.y)
             let level   = Swag.log2(1 + .viewport.z * (Swag.exp2(SpreadLevels * roughness) - 1) / Swag.exp2(SpreadLevels))
-            let last    = cast(s32, Swag.Gpu.levelCount(texture)) - 1
+            let last    = cast(s32, Swag.Shader.levelCount(texture)) - 1
             let lower   = Swag.min(cast(s32, level), last)
             let upper   = Swag.min(lower + 1, last)
             var uv      = clip.xy / clip.w * 0.5 + 0.5
@@ -44,7 +44,7 @@ impl FrameConstants
             {
                 // The exit can lie behind an object in front of the surface. Check each depth of the bilinear read before a use of the
                 // bent path. The straight view through the pane is the read whose visibility holds.
-                let depths        = Swag.Gpu.gather(textureAt(.transmissionDepth.x), samplerAt(.transmissionDepth.y), uv)
+                let depths        = Swag.Shader.gather(textureAt(.transmissionDepth.x), samplerAt(.transmissionDepth.y), uv)
                 let f             = fraction(uv * .viewport.xy - 0.5)
                 let shares: F32x4 = [(1 - f.x) * f.y, f.x * f.y, f.x * (1 - f.y), (1 - f.x) * (1 - f.y)]
                 if Swag.vecReduceAdd(Swag.vecSelect(depths + 1e-6 < at.z, shares, splat4(0))) > 0
@@ -62,12 +62,12 @@ impl FrameConstants
             {
                 if fine == coarse
                 {
-                    texel = Swag.Gpu.sampleLevel(texture, sampler, uv, level)
+                    texel = Swag.Shader.sampleLevel(texture, sampler, uv, level)
                 }
                 else
                 {
-                    let near = Swag.Gpu.sampleLevel(texture, sampler, uv, cast(f32, lower)) * fine
-                    let far  = Swag.Gpu.sampleLevel(texture, sampler, uv, cast(f32, upper)) * coarse
+                    let near = Swag.Shader.sampleLevel(texture, sampler, uv, cast(f32, lower)) * fine
+                    let far  = Swag.Shader.sampleLevel(texture, sampler, uv, cast(f32, upper)) * coarse
                     texel = mix(near, far, fraction(level)) / coverage
                 }
             }
@@ -89,8 +89,8 @@ impl FrameConstants
             // the edges of the levels.
             let bend      = normalize(ray) + surface.view
             let uncovered = (1 - texel.w) * smoothstep(0.02, 0.15, Swag.sqrt(Swag.vecDot(bend, bend)))
-            let color     = Swag.Gpu.unpackUnorm2x16(.transmissionSource.z)
-            let backdrop  = cast(F32x3, [color.x, color.y, Swag.Gpu.unpackUnorm2x16(.transmissionSource.w).x]) * .exposure.z
+            let color     = Swag.Shader.unpackUnorm2x16(.transmissionSource.z)
+            let backdrop  = cast(F32x3, [color.x, color.y, Swag.Shader.unpackUnorm2x16(.transmissionSource.w).x]) * .exposure.z
             scene = Swag.max(scene - uncovered * backdrop, splat3(0)) + uncovered * around
         }
 
@@ -101,13 +101,13 @@ impl FrameConstants
     private mtd const tracedExit(thickness: f32, at: F32x4)->F32x4
     {
         let exit = .glassExit
-        if exit.x == 0 or thickness <= 0 or not Swag.Gpu.isFrontFacing()
+        if exit.x == 0 or thickness <= 0 or not Swag.Shader.isFrontFacing()
         {
             return splat4(0)
         }
 
         let texel = cast(S32x2, at.xy) - cast(S32x2, cast(U32x2, [exit.z & 0xFFFF, exit.z >> 16]))
-        if Swag.vecAny(texel < 0) or Swag.vecAny(texel >= Swag.Gpu.extent(textureAt(exit.x), 0))
+        if Swag.vecAny(texel < 0) or Swag.vecAny(texel >= Swag.Shader.extent(textureAt(exit.x), 0))
         {
             return splat4(0)
         }

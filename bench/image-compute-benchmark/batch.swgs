@@ -1,0 +1,112 @@
+#import("pixel", location: "swag@std")
+
+using Core, Pixel, Swag
+
+func runEager(source: *const Image, placement: ComputePlacement, device: maybe *Gpu.VulkanDevice, colorPair: bool)
+    ->struct { image: Image, histogram: ImageHistogram, placement: ComputePlacement } fail
+{
+    var image = deref source
+    let crop = try image.crop(source.width / 4, source.height / 4,
+                              Math.max(source.width / 2, 1), Math.max(source.height / 2, 1), placement, device)
+    let resize = try image.resize(source.width, source.height, .Nearest, placement, device)
+    let gamma = try image.gamma(2.2, placement, device)
+    if colorPair
+    {
+        let contrast = try image.contrast(0.35, placement, device)
+        Swag.require(contrast == gamma)
+    }
+    var histogram = try image.histogram({}, placement, device)
+    Swag.require(crop == resize and resize == gamma and gamma == histogram.placement)
+    return {#move image, #move histogram.histogram, histogram.placement}
+}
+
+func measure(width, height: s32, placement: ComputePlacement, device: maybe *Gpu.VulkanDevice, eager, colorPair: bool) fail
+{
+    var image = Image.create(width, height, .RGBA8)
+    for i in image.pixels.count
+    {
+        let n = cast(u64, i)
+        image.pixels[i] = cast #wrap(u8, (n ^ (n >> 11)) * 151 + 37)
+    }
+
+    var batch: ImageBatch
+    batch.crop(width / 4, height / 4, Math.max(width / 2, 1), Math.max(height / 2, 1))
+    batch.resize(width, height)
+    batch.gamma(2.2)
+    if colorPair
+    {
+        batch.contrast(0.35)
+    }
+    let reference = try batch.runWithHistogram(ref image, placement: .Cpu)
+
+    const Samples = 20
+    var samples: [Samples] u64
+    var first: u64
+    var trace: ImageBatchTrace
+    var actual: ComputePlacement
+    var binds: u64
+    for run in Samples + 1
+    {
+        var watch: Time.Stopwatch
+        let before = device ? device.stats().pipelineBinds : 0_u64
+        watch.start()
+        let result = eager ? try runEager(ref image, placement, device, colorPair) :
+                             try batch.runWithHistogram(ref image, placement: placement, device: device, trace: ref trace)
+        watch.stop()
+        actual = result.placement
+        binds = device ? device.stats().pipelineBinds - before : 0_u64
+        let elapsed = watch.elapsedMicroseconds()
+        if run == 0 { first = elapsed }
+        else        { samples[run - 1] = elapsed }
+
+        Swag.require(result.image.width == width and result.image.height == height)
+        Swag.require(Slice.equals(result.image.pixels.toSlice(), reference.image.pixels.toSlice()))
+        Swag.require(result.histogram.pixelCount == reference.histogram.pixelCount)
+        for channel, index in result.histogram.channels
+        {
+            Swag.require(Slice.equals(channel.bins.toSlice(), reference.histogram.channels[index].bins.toSlice()))
+        }
+    }
+
+    Slice.sort(samples)
+    Console.printf("width=% height=% plan=% color_pair=% request=% actual=% first_us=% p50_us=% p95_us=% samples=% pipeline_binds=%\n",
+                   width, height, eager ? "eager" : "resident", colorPair, placement, actual, first,
+                   samples[Samples / 2 - 1], samples[95 * Samples / 100 - 1], Samples, binds)
+    if not eager
+    {
+        Console.printf("reason=% upload_bytes=% readback_bytes=% dispatches=% barriers=% copies=% submits=% waits=% pipeline_creates=% pipeline_reuses=% pre_submit_device_bytes=%\n",
+                       trace.decision.reason, trace.uploadBytes, trace.readbackBytes, trace.dispatches, trace.barriers, trace.copies,
+                       trace.submissions, trace.waits, trace.pipelinesCreated, trace.pipelineReuses, trace.deviceMemoryBytes)
+    }
+}
+
+#main
+{
+    let placement: ComputePlacement = Env.hasArgument("gpu") ? .Gpu : Env.hasArgument("auto") ? .Auto : .Cpu
+    var watch: Time.Stopwatch
+    watch.start()
+    let device = placement == .Gpu ? try Gpu.VulkanDevice.open({requireHardwareCompute: true}) : null
+    watch.stop()
+    defer
+    {
+        if let opened = device { Gpu.VulkanDevice.close(opened) }
+    }
+    if let opened = device
+    {
+        let adapter: Gpu.IDevice = opened
+        Console.printf("device=\"%\" startup_us=%\n", adapter.features().name, watch.elapsedMicroseconds())
+    }
+
+    let eager = Env.hasArgument("eager")
+    let colorPair = Env.hasArgument("color-pair")
+    try measure(17, 9, placement, device, eager, colorPair)
+    try measure(1920, 1080, placement, device, eager, colorPair)
+    if not Env.hasArgument("quick")
+    {
+        try measure(3840, 2160, placement, device, eager, colorPair)
+    }
+    if let opened = device
+    {
+        Console.printf("peak_device_bytes=%\n", opened.stats().peakAllocatedBytes)
+    }
+}

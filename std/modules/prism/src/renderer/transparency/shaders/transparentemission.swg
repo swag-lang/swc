@@ -7,8 +7,8 @@ func packTransparentEmission(emission: F32x4)->u32
 {
     let peak     = Swag.max(emission.x, Swag.max(emission.y, emission.z))
     let exponent = clamp(Swag.ceil(Swag.log2(Swag.max(peak, 1.0 / 32768))), -15.0_f32, 16.0_f32)
-    let mantissa = cast(U32x3, Swag.Gpu.roundEven(clamp(emission.xyz * Swag.exp2(-exponent), splat3(0), splat3(1)) * 31))
-    let coverage = cast(u32, Swag.Gpu.roundEven(clamp(emission.w, 0.0_f32, 1.0_f32) * 15)) << 20
+    let mantissa = cast(U32x3, Swag.Shader.roundEven(clamp(emission.xyz * Swag.exp2(-exponent), splat3(0), splat3(1)) * 31))
+    let coverage = cast(u32, Swag.Shader.roundEven(clamp(emission.w, 0.0_f32, 1.0_f32) * 15)) << 20
 
     // The exponent has no effect when the three mantissas are zero.
     let color = mantissa.x | (mantissa.y << 5) | (mantissa.z << 10)

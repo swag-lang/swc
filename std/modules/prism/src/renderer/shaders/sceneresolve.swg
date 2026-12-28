@@ -14,18 +14,18 @@ struct ResolvePush
 // c / (1 + luma(c)), an invertible tone curve, and inverts it after: the edge ramps as it does on a display. Samples hold radiance
 // premultiplied by coverage, so the weight of a sample is its coverage over the covered radiance, alpha / (alpha + luma);
 // uncovered samples weigh nothing, and the coverage stays the plain average the output pass composites with.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func resolveScene(push: ResolvePush)->F32x4
 {
-    let texel   = cast(S32x2, Swag.Gpu.fragmentPosition().xy)
-    let samples = Swag.Gpu.texture2DMultisampled(TableSet, TextureTable, push.samples)
-    let count   = cast(s32, Swag.Gpu.sampleCount(samples))
+    let texel   = cast(S32x2, Swag.Shader.fragmentPosition().xy)
+    let samples = Swag.Shader.texture2DMultisampled(TableSet, TextureTable, push.samples)
+    let count   = cast(s32, Swag.Shader.sampleCount(samples))
     var weighted: F32x4
     var coverage: f32
     for i in count
     {
         // An infinite sample would weigh zero and turn the sums into NaN: clamp to the largest half float.
-        let value  = Swag.min(Swag.Gpu.fetch(samples, texel, i), splat4(65504))
+        let value  = Swag.min(Swag.Shader.fetch(samples, texel, i), splat4(65504))
         let alpha  = clamp(value.w, 0.0_f32, 1.0_f32)
         let luma   = Swag.max(Swag.vecDot(value.xyz, Luminance), 0)
         let weight = alpha > 0 ? alpha / (alpha + luma) : 0.0_f32

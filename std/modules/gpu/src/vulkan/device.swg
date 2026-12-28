@@ -8,6 +8,15 @@ internal const MaxVertexSlots = 8_u32
 // Largest push constant block, the minimum every Vulkan device offers.
 internal const MaxPushConstantBytes = 128_u32
 
+// The optional 64-bit integer capabilities are enabled individually on the logical device.
+internal func readVulkanShaderIntegerFeatures(caps: *DeviceFeatures, core: *const VkPhysicalDeviceFeatures, features12: *const VkPhysicalDeviceVulkan12Features)
+{
+    caps.shaderInt64          = core.shaderInt64 != 0
+    caps.bufferInt64Atomics   = caps.shaderInt64 and features12.shaderBufferInt64Atomics != 0
+    caps.sharedInt64Atomics   = caps.shaderInt64 and features12.shaderSharedInt64Atomics != 0
+    caps.fragmentInt64Atomics = caps.bufferInt64Atomics and core.fragmentStoresAndAtomics != 0
+}
+
 // Largest bindless table, whatever the driver allows: the descriptor pool holds every entry.
 internal const MaxTableEntries = 16384_u32
 
@@ -43,6 +52,9 @@ struct VulkanDeviceOptions
 
         // Bytes of `memoryBudget` reserved for allocations outside streaming uploads.
         renderMemoryReserve: u64
+
+        // Selects an integrated or discrete GPU. Startup fails when no such adapter is suitable.
+        requireHardwareCompute: bool
     }
 }
 
@@ -140,7 +152,6 @@ struct VulkanDevice
     physical:                   VkPhysicalDevice
     device:                     VkDevice
     vkd:                        DeviceTable
-    fragmentInt64Atomics:       bool
     multiDrawIndirect:          bool     // Several draw records in one indirect command.
     indirectCount:              bool     // Indirect draws with a count, of several records, from any first instance.
     primitiveIds:               bool     // The geometry shader feature, which lets fragment shaders read `gl_PrimitiveID`.
@@ -163,7 +174,7 @@ struct VulkanDevice
     storageImages:              bool     // Storage images in the tables: `storageTextures`.
     memoryBudgets:              bool     // `VK_EXT_memory_budget`: the driver reports the budget and usage of each heap.
     rayQuery:                   bool     // Acceleration structures and ray queries: `rayQuery`.
-    softwareAdapter:            bool     // This adapter compiles and executes shaders on the host CPU.
+    adapterType:                 VkPhysicalDeviceType
     warmAcceleration:           bool     // The Intel Arc driver can compile its BVH builder at the first build barrier.
     accelerationWarmupStarted:  bool
     accelerationWarmupBottoms:  bool
@@ -279,7 +290,13 @@ impl VulkanDevice
     mtd const maxTextureDimension()->u32          => .limits.maxImageDimension2D
     mtd const availableMemory()->u64              => .memory.available()
     mtd const maximumAccelerationInstances()->u64 => .maxAccelerationInstances
-    mtd const usesSoftwareAdapter()->bool         => .softwareAdapter
+    // Reports whether the driver identifies the adapter as a CPU implementation.
+    mtd const usesSoftwareAdapter()->bool => .adapterType == .VK_PHYSICAL_DEVICE_TYPE_CPU
+
+    // Reports whether the driver identifies the selected adapter as an integrated or discrete GPU.
+    //
+    // Use this to validate a borrowed device against [[Gpu.VulkanDeviceOptions.requireHardwareCompute]].
+    mtd const hasHardwareCompute()->bool => isHardwareComputeAdapter(.adapterType)
     mtd const usesFallbackShaders()->bool         => .options.shaderFallbacks
     mtd const hasMemoryBudget()->bool             => .options.memoryBudget != 0
 
@@ -706,14 +723,29 @@ internal impl VulkanDevice
             fail VulkanStartupError{"The Vulkan driver found no physical device", reason: .NoDevice}
         }
 
+        let wanted = Env.variable("SWAG_VULKAN_ADAPTER")
+        var matchedName = false
         var best: VkPhysicalDevice
         var bestDiscrete = false
+        var matchedAdapter = false
         var newestVersion: u32
         var missing      = ""
         for physical in devices
         {
             var properties: VkPhysicalDeviceProperties
             vki.vkGetPhysicalDeviceProperties(physical, ref properties)
+            if wanted.count and not Utf8.contains(toString(properties.deviceName), wanted.toString())
+            {
+                continue
+            }
+
+            matchedName = true
+            if .options.requireHardwareCompute and not isHardwareComputeAdapter(properties.deviceType)
+            {
+                continue
+            }
+
+            matchedAdapter = true
             newestVersion = Math.max(newestVersion, properties.apiVersion)
             if properties.apiVersion < VK_API_VERSION_1_3
             {
@@ -744,6 +776,17 @@ internal impl VulkanDevice
 
         if best == cast(VkPhysicalDevice, 0)
         {
+            if not matchedName
+            {
+                let message = Errors.mkString(Format.toString("Vulkan found no adapter whose name contains '%'", wanted))
+                fail VulkanStartupError{message, reason: .NoNamedAdapter}
+            }
+
+            if not matchedAdapter
+            {
+                fail VulkanStartupError{"Vulkan found no integrated or discrete GPU", reason: .NoHardwareDevice}
+            }
+
             if newestVersion < VK_API_VERSION_1_3
             {
                 let message = Errors.mkString(Format.toString("Vulkan 1.3 is required. The newest detected device supports %.%", apiVersionMajor(newestVersion), apiVersionMinor(newestVersion)))
@@ -842,7 +885,7 @@ internal impl VulkanDevice
         .vki.vkGetPhysicalDeviceProperties(.physical, ref properties)
         .limits          = properties.limits
         .timestampPeriod = cast(f64, properties.limits.timestampPeriod)
-        .softwareAdapter = properties.deviceType == .VK_PHYSICAL_DEVICE_TYPE_CPU
+        .adapterType     = properties.deviceType
         .name            = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
         .identity        = Format.toString("Vulkan %:%:% %", properties.vendorID, properties.deviceID, properties.driverVersion, toString(properties.deviceName))
         #static if #os == Swag.TargetOs.Windows
@@ -923,9 +966,7 @@ internal impl VulkanDevice
         .indirectCount       = probe12.drawIndirectCount != 0 and
                                .multiDrawIndirect and
                                supported.drawIndirectFirstInstance != 0
-        .fragmentInt64Atomics = probe.features.shaderInt64 != 0 and
-                                probe.features.fragmentStoresAndAtomics != 0 and
-                                probe12.shaderBufferInt64Atomics != 0
+        readVulkanShaderIntegerFeatures(ref .caps, ref probe.features, ref probe12)
         .storageImages = supported.shaderStorageImageExtendedFormats != 0 and
                          probe12.descriptorBindingStorageImageUpdateAfterBind != 0 and
                          probe12.shaderStorageImageArrayNonUniformIndexing != 0
@@ -996,7 +1037,8 @@ internal impl VulkanDevice
             .shaderStorageBufferArrayNonUniformIndexing    = probe12.shaderStorageBufferArrayNonUniformIndexing
             .bufferDeviceAddress                           = probe12.bufferDeviceAddress
             .drawIndirectCount                             = me.indirectCount ? VK_TRUE : VK_FALSE
-            .shaderBufferInt64Atomics                      = me.fragmentInt64Atomics ? VK_TRUE : VK_FALSE
+            .shaderBufferInt64Atomics                      = me.caps.bufferInt64Atomics ? VK_TRUE : VK_FALSE
+            .shaderSharedInt64Atomics                      = me.caps.sharedInt64Atomics ? VK_TRUE : VK_FALSE
         }
 
         if .storageImages
@@ -1040,7 +1082,7 @@ internal impl VulkanDevice
         .caps.fragmentStores                                = supported.fragmentStoresAndAtomics != 0
         features.features.geometryShader                    = supported.geometryShader
         .primitiveIds                                       = supported.geometryShader != 0
-        features.features.shaderInt64                       = .fragmentInt64Atomics ? VK_TRUE : VK_FALSE
+        features.features.shaderInt64                       = .caps.shaderInt64 ? VK_TRUE : VK_FALSE
         features.features.vertexPipelineStoresAndAtomics    = supported.vertexPipelineStoresAndAtomics
         features.features.shaderStorageImageExtendedFormats = .storageImages ? VK_TRUE : VK_FALSE
         features.features.textureCompressionBC              = supported.textureCompressionBC
@@ -1249,6 +1291,10 @@ internal impl VulkanDevice
     // Fills the features the device reports.
     mtd describe()
     {
+        var floatControls: VkPhysicalDeviceFloatControlsProperties
+        var properties = VkPhysicalDeviceProperties2{pNext: ref floatControls}
+        .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties)
+
         var fullColor: VkFormatProperties
         .vki.vkGetPhysicalDeviceFormatProperties(.physical, .VK_FORMAT_R32G32B32A32_SFLOAT, ref fullColor)
         var singleChannel: VkFormatProperties
@@ -1261,8 +1307,11 @@ internal impl VulkanDevice
             .name                  = me.name
             .identity              = me.identity
             .compute               = true
+            .maxDispatchGroups     = me.limits.maxComputeWorkGroupCount
+            .float32Rte            = floatControls.shaderRoundingModeRTEFloat32 != 0
+            .float32DenormPreserve = floatControls.shaderDenormPreserveFloat32 != 0
+            .float32SignedZeroInfNanPreserve = floatControls.shaderSignedZeroInfNanPreserveFloat32 != 0
             .storageBuffers        = true
-            .fragmentInt64Atomics  = me.fragmentInt64Atomics
             .primitiveIds          = me.primitiveIds
             .maxStorageBufferBytes = me.limits.maxStorageBufferRange
             .indirect              = true
@@ -1407,4 +1456,10 @@ impl VulkanDevice
     // Opens a Vulkan device using shader code compiled with the program.
     func open(options: VulkanDeviceOptions = {}, pipelineStore: maybe IPipelineStore = null)->*VulkanDevice fail
         => try openObserved(options, null, pipelineStore: pipelineStore)
+}
+
+// The driver must identify the adapter as a physical GPU to satisfy a strict compute request.
+internal func isHardwareComputeAdapter(kind: VkPhysicalDeviceType)->bool
+{
+    return kind == .VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU or kind == .VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
 }

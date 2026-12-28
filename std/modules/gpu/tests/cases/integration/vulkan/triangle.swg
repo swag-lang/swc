@@ -10,16 +10,16 @@ alias F32x4 = #simd [4] f32
 
 struct ScreenVertex
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
 }
 
 // Three vertices from the vertex index: no vertex buffer is bound.
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placeTriangle()->ScreenVertex
 {
     const Corners: [3] F32x2 = [[-0.8, -0.8], [0.8, -0.8], [0, 0.8]]
-    let corner = Corners[Swag.Gpu.vertexIndex()]
+    let corner = Corners[Swag.Shader.vertexIndex()]
     return {[corner.x, corner.y, 0, 1]}
 }
 
@@ -28,7 +28,7 @@ struct PaintPush
     color: F32x4
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func paintColor(push: PaintPush)->F32x4 => push.color
 
 // A vertex and a fragment shader compile with the program, their merged reflection gives the

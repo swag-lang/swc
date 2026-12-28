@@ -10,8 +10,8 @@ const FetchFragment = #run testStage("fetchPixel", """
         level:   s32
     }
 
-    #[Swag.Shader(.Fragment)]
-    func fetchPixel(push: FetchPush)->F32x4 => fetchTexel(push.texture, cast(S32x2, Swag.Gpu.fragmentPosition().xy), push.level)
+    #[Swag.Shader.Fragment]
+    func fetchPixel(push: FetchPush)->F32x4 => fetchTexel(push.texture, cast(S32x2, Swag.Shader.fragmentPosition().xy), push.level)
     """)
 
 // Creates the pipeline that copies a texture into a texture pass.

@@ -17,7 +17,7 @@ private groupshared var PaneSignals: [100] F32x4
 
 private func loadPane(push: *const GlassSpatialPush, index: s32, size: S32x2)
 {
-    let pixel = cast(S32x2, Swag.Gpu.workgroupId().xy) * 8 + cast(S32x2, [index % 10, index / 10]) - 1
+    let pixel = cast(S32x2, Swag.Shader.workgroupId().xy) * 8 + cast(S32x2, [index % 10, index / 10]) - 1
     PaneIds[index] = 0
     if Swag.vecAny(pixel < 0) or Swag.vecAny(pixel >= size)
     {
@@ -36,7 +36,7 @@ private func loadPane(push: *const GlassSpatialPush, index: s32, size: S32x2)
         return
     }
 
-    let guide = Swag.Gpu.unpackHalf2x16(cast #bit (u32, tap.w))
+    let guide = Swag.Shader.unpackHalf2x16(cast #bit (u32, tap.w))
     PaneIds[index]     = cast(f32, cast #bit (u32, placement) & 0xFF_FFFF)
     PaneDepths[index]  = decodeGuideDepth(guide.x)
     PaneSignals[index] = [tap.x, tap.y, tap.z, -1 - guide.y]
@@ -45,7 +45,7 @@ private func loadPane(push: *const GlassSpatialPush, index: s32, size: S32x2)
 // Returns the filtered light of a cell, and its inverse depth in `inverseDepth`, or zeros where its neighbors are not one pane.
 private func filterPane(inverseDepth: *f32)->F32x4
 {
-    let local     = cast(S32x2, Swag.Gpu.localInvocationId().xy)
+    let local     = cast(S32x2, Swag.Shader.localInvocationId().xy)
     let first     = local.y * 10 + local.x
     let placement = PaneIds[first + 11]
     if placement <= 0
@@ -91,19 +91,19 @@ private func filterPane(inverseDepth: *f32)->F32x4
 }
 
 // Filters the glossy reflections of the cells whose neighbors all lie on the same pane of glass.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func filterGlassReflections(push: GlassSpatialPush)
 {
-    let cell  = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    let cell  = cast(S32x2, Swag.Shader.globalInvocationId().xy)
     let size  = push.samples.extent()
-    let index = cast(s32, Swag.Gpu.localInvocationIndex())
+    let index = cast(s32, Swag.Shader.localInvocationIndex())
     loadPane(ref push, index, size)
     if index < 36
     {
         loadPane(ref push, index + 64, size)
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if Swag.vecAny(cell >= size)
     {
         return
@@ -111,6 +111,6 @@ func filterGlassReflections(push: GlassSpatialPush)
 
     var inverseDepth = 0.0_f32
     let result       = filterPane(ref inverseDepth)
-    Swag.Gpu.store(push.destination.image(), cell, result)
-    Swag.Gpu.store(push.depth.image(), cell, splat4(inverseDepth))
+    Swag.Shader.store(push.destination.image(), cell, result)
+    Swag.Shader.store(push.depth.image(), cell, splat4(inverseDepth))
 }

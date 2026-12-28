@@ -53,7 +53,7 @@ impl Gpu.IDeviceProfile for DeviceProfileProbe
     Swag.require(profile.startup.load() > 0)
 
     let device: Gpu.IDevice = backend
-    const Stage = #run testStage("windowCompute", "#[Swag.Shader(.Compute), Swag.Workgroup(1)] func windowCompute() {}\n")
+    const Stage = #run testStage("windowCompute", "#[Swag.Shader.Compute(1)] func windowCompute() {}\n")
     let pipeline = expect device.createComputePipeline({shaders: {compute: Stage, name: "test.window.compute"}})
     defer device.destroyPipeline(pipeline)
     var list: Gpu.CommandList

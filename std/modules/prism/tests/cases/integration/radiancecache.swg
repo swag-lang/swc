@@ -32,14 +32,14 @@ impl CacheFixture
             light:  f32
         }
 
-        #[Swag.Shader(.Compute), Swag.Workgroup(64)]
+        #[Swag.Shader.Compute(64)]
         func stepCache(push: CachePush)
         {
             const Cell: S32x3 = [3, -2, 5]
             let field = ProbeField{volume: push.volume}
             let isHit = push.light >= 0
             radianceCachePublish(ref field, push.table, {isHit, Cell, splat3(Swag.max(push.light, 0))})
-            if not isHit and Swag.Gpu.localInvocationIndex() == 0
+            if not isHit and Swag.Shader.localInvocationIndex() == 0
             {
                 writableAt!{F32x4}(push.cells)[0] = radianceCacheLookup(ref field, push.table, Cell)
             }

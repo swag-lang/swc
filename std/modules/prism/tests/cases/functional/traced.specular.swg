@@ -10,20 +10,20 @@ const ReadSpecular = """
         params: U32x4
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(2)]
+    #[Swag.Shader.Compute(2)]
     func readSpecular(push: SpecularPush)
     {
-        let pixel = Swag.Gpu.globalInvocationId().x
+        let pixel = Swag.Shader.globalInvocationId().x
         let direction: F32x3 = [0, 0, -1]
         var tracer = Tracer!{.None}{scene: push.scene}
         let hit = tracer.closest([0.25 + 0.5 * cast(f32, pixel), 0.1, 1], direction, 2)
         var surface = hit.isFound() ? push.scene.surface!{.None}(hit, direction) : TraceSurface{specular: -1}
         let write = imageAt!{.Rgba32F}(push.tables.x)
-        Swag.Gpu.store(write, [cast(s32, pixel), 0], withAlpha(surface.dielectricF0, surface.specular))
+        Swag.Shader.store(write, [cast(s32, pixel), 0], withAlpha(surface.dielectricF0, surface.specular))
 
         let color = pixel == 0 ? splat3(0.04) : surface.dielectricF0
         let roundTrip = EmissivePush.unpackedDielectric(EmissivePush.packedDielectric(color))
-        Swag.Gpu.store(write, [cast(s32, pixel), 1], withAlpha(roundTrip, 1))
+        Swag.Shader.store(write, [cast(s32, pixel), 1], withAlpha(roundTrip, 1))
 
         let view = normalize([1, 0, 0.1])
         let light = normalize([-1, 0, 0.1])
@@ -31,7 +31,7 @@ const ReadSpecular = """
         let edge = surface.lobes(view, light).specular.x
         surface.metallic = 1
         let metal = surface.lobes(view, light).specular
-        Swag.Gpu.store(write, [cast(s32, pixel), 2], withAlpha(metal, edge))
+        Swag.Shader.store(write, [cast(s32, pixel), 2], withAlpha(metal, edge))
     }
     """
 

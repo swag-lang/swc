@@ -16,7 +16,7 @@ struct GridPush { constants: u32 }
 
 struct GridVertex
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
     worldRay: F32x3
 }
@@ -31,14 +31,14 @@ func smoothstep(low, high, x: f32)->f32
     return t * t * (3 - 2 * t)
 }
 
-func constantsOf(push: GridPush)->*GridConstants => Gpu.buffer!{GridConstants}(0, 2, push.constants)
+func constantsOf(push: GridPush)->*GridConstants => Shader.buffer!{GridConstants}(0, 2, push.constants)
 
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func gridVertex(push: GridPush)->GridVertex
 {
     const Quad: [6] F32x2 = [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]
     let from   = constantsOf(push)
-    let index  = Gpu.vertexIndex()
+    let index  = Shader.vertexIndex()
     let strip  = index / 6
     let corner = Quad[index % 6]
     let y      = mix(from.stripEdges[strip], from.stripEdges[strip + 1], corner.y)
@@ -57,7 +57,7 @@ func gridCoverage(coordinate, pixelsPerUnit: F32x2, cell: f32)->f32
 {
     let scaled   = coordinate / cell
     let spacing  = pixelsPerUnit * cell
-    let nearest  = Swag.abs(scaled - Gpu.roundEven(scaled)) * spacing
+    let nearest  = Swag.abs(scaled - Shader.roundEven(scaled)) * spacing
     let coverage = strokeCoverage(nearest, 1) * clamp((spacing - 2) * 0.5, pair(0), pair(1))
     return Swag.max(coverage.x, coverage.y)
 }
@@ -69,7 +69,7 @@ func overColor(below, above: F32x4, coverage: f32)->F32x4
     return [color.x, color.y, color.z, alpha + below.w * (1 - alpha)]
 }
 
-#[Swag.Shader(.Fragment), Swag.EarlyDepthTest]
+#[Swag.Shader.Fragment, Swag.Shader.EarlyDepthTest]
 func gridFragment(input: GridVertex, push: GridPush)->F32x4
 {
     let from       = constantsOf(push)
@@ -84,11 +84,11 @@ func gridFragment(input: GridVertex, push: GridPush)->F32x4
     let ground     = isParallel ? ray.xz : camera.xz + ray.xz * along
 
     // Take derivatives across the quad before rejecting sky or near-plane fragments.
-    let dx = Gpu.dFdx(ground)
-    let dy = Gpu.dFdy(ground)
+    let dx = Shader.dFdx(ground)
+    let dy = Shader.dFdy(ground)
     if not isParallel and (rayHeight < 1e-7 or along <= 0)
     {
-        Gpu.discardFragment()
+        Shader.discardFragment()
     }
 
     const TargetCellPixels = 16.0_f32
@@ -114,7 +114,7 @@ func gridFragment(input: GridVertex, push: GridPush)->F32x4
     color *= horizon
     if color.w <= 1.0 / 512.0
     {
-        Gpu.discardFragment()
+        Shader.discardFragment()
     }
 
     return [color.x * grid.z, color.y * grid.z, color.z * grid.z, color.w]

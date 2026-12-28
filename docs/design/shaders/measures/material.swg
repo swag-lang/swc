@@ -42,7 +42,7 @@ struct ForwardPush
 
 struct ForwardVarying
 {
-    #[Swag.ShaderField(.Smooth, 0)]
+    #[Swag.Shader.Smooth(0)]
     position:     F32x3
     normal:       F32x3
     tangent:      F32x4
@@ -50,7 +50,7 @@ struct ForwardVarying
     color:        F32x4
     currentClip:  F32x4
     previousClip: F32x4
-    #[Swag.ShaderField(.Flat, 14)]
+    #[Swag.Shader.Flat(14)]
     visibilityDraw: u32
 }
 
@@ -128,14 +128,14 @@ impl Reader
 
     mtd const texture(texture: u32, slot: Slot, at: F32x2)->F32x4
     {
-        return Gpu.sample(Gpu.texture2D(0, 0, texture), Gpu.sampler(0, 1, .record.maps[cast(u32, slot)].y), at, .frame.viewport.w)
+        return Shader.sample(Shader.texture2D(0, 0, texture), Shader.sampler(0, 1, .record.maps[cast(u32, slot)].y), at, .frame.viewport.w)
     }
 
     // Reads a map of the shape of the reflection, which the detail of the others would alias.
     mtd const lobe(slot: Slot, at: F32x2)->F32x4
     {
         let map = .record.maps[cast(u32, slot)]
-        return Gpu.sample(Gpu.texture2D(0, 0, map.x), Gpu.sampler(0, 1, map.y), at)
+        return Shader.sample(Shader.texture2D(0, 0, map.x), Shader.sampler(0, 1, map.y), at)
     }
 
     mtd const texCoord(slot: Slot)->F32x2
@@ -205,8 +205,8 @@ func clampSet(set: s32)->u32 => cast(u32, Swag.min(Swag.max(set, 0), 3))
 
 func filteredRoughness(n: F32x3, roughness, slopeVariance: f32)->f32
 {
-    let dx       = Gpu.dFdx(n)
-    let dy       = Gpu.dFdy(n)
+    let dx       = Shader.dFdx(n)
+    let dy       = Shader.dFdy(n)
     let variance = 0.15915494 * (Swag.vecDot(dx, dx) + Swag.vecDot(dy, dy))
     let kernel   = Swag.min(2 * variance + slopeVariance, 0.18)
     let alpha2   = roughness * roughness * roughness * roughness
@@ -222,32 +222,32 @@ func encodeOctahedral(normal: F32x3)->F32x2
     return folded * 0.5 + 0.5
 }
 
-#[Swag.Shader(.Fragment)]
-func fillGBuffer(input: ForwardVarying, push: ForwardPush, #[Swag.Specialize] key: MaterialKey)->GBuffer
+#[Swag.Shader.Fragment]
+func fillGBuffer(input: ForwardVarying, push: ForwardPush, #[Swag.Shader.Specialize] key: MaterialKey)->GBuffer
 {
-    let frame  = ref Gpu.readBuffer!{FrameRecord}(0, 2, push.frameRecord)[0]
-    let record = ref Gpu.readBuffer!{MaterialRecord}(0, 2, push.materialTable)[push.materialIndex]
+    let frame  = ref Shader.readBuffer!{FrameRecord}(0, 2, push.frameRecord)[0]
+    let record = ref Shader.readBuffer!{MaterialRecord}(0, 2, push.materialTable)[push.materialIndex]
     var read   = Reader{frame, record, ref input, key}
     for i in 4
     {
         read.texCoords[i] = i < key.texCoordSets ? input.texCoords[i] : input.texCoords[0]
     }
 
-    let isFront = Gpu.isFrontFacing()
+    let isFront = Shader.isFrontFacing()
     var shape   = input.normal
     if read.has(.FlatNormals)
     {
         let toward: F32x3 = frame.lens.y == 0
                             ? frame.cameraPosition.xyz - input.position
                             : -[frame.viewProjection[0].z, frame.viewProjection[1].z, frame.viewProjection[2].z]
-        let face = normalize(cross(Gpu.dFdx(input.position), Gpu.dFdy(input.position)))
+        let face = normalize(cross(Shader.dFdx(input.position), Shader.dFdy(input.position)))
         shape = (Swag.vecDot(face, toward) < 0) == isFront ? -face : face
     }
 
     let baseColor = read.baseColor()
     if read.has(.AlphaMask) and baseColor.w < record.dielectric.z
     {
-        Gpu.demoteFragment()
+        Shader.demoteFragment()
     }
 
     var ng       = normalize(shape)
@@ -359,5 +359,5 @@ func fillGBuffer(input: ForwardVarying, push: ForwardPush, #[Swag.Specialize] ke
     return {surface: [packed.x, packed.y, roughness, metallic],
             motion: [velocity.x, velocity.y, wasVisible ? Swag.log2(depth) : -65504, reactive],
             reflectance: reflectance,
-            visibility: [(input.visibilityDraw + 1) << 1 | (isFront ? 1_u32 : 0), Gpu.primitiveIndex()]}
+            visibility: [(input.visibilityDraw + 1) << 1 | (isFront ? 1_u32 : 0), Shader.primitiveIndex()]}
 }

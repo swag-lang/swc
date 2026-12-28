@@ -501,10 +501,10 @@ func packDirection(n: F32x3)->u32
         p = (1 - Swag.abs(p.yx)) * cast(F32x2, [p.x >= 0 ? 1.0_f32 : -1.0_f32, p.y >= 0 ? 1.0_f32 : -1.0_f32])
     }
 
-    return Swag.Gpu.packSnorm2x16(p)
+    return Swag.Shader.packSnorm2x16(p)
 }
 
-func unpackDirection(packed: u32)->F32x3 => unfoldDirection(Swag.Gpu.unpackSnorm2x16(packed))
+func unpackDirection(packed: u32)->F32x3 => unfoldDirection(Swag.Shader.unpackSnorm2x16(packed))
 
 // Returns a light in one word: three mantissas of nine bits and the exponent that they share. `rounding` is from zero to one.
 func packLight(light: F32x3, rounding: f32)->u32

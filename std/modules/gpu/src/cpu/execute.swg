@@ -1404,6 +1404,7 @@ impl CpuEncoder
     // Runs the compute stage of the bound pipeline on a grid of work groups.
     mtd dispatch(groups: [3] u32) fail
     {
+        try checkDispatchGroupCounts(groups, .device.caps.maxDispatchGroups)
         try .requireOutsidePass("a dispatch runs inside a pass")
         if not .pipeline or not .pipeline.compute
         {
@@ -1450,7 +1451,7 @@ impl CpuEncoder
 // Reads `count` little-endian 32-bit words from byte `offset` of `buffer`.
 func readWords(buffer: *const CpuBuffer, offset: u64, count: u32)->[5] u32 fail
 {
-    if offset + cast(u64, count) * 4 > buffer.desc.size
+    if offset > buffer.desc.size or cast(u64, count) * 4 > buffer.desc.size - offset
     {
         fail Errors.BadParameterError{"indirect arguments reach past their buffer"}
     }

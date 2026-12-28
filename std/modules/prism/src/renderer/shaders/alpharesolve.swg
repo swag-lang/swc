@@ -10,10 +10,10 @@ struct AlphaResolvePush
 }
 
 // Covers only the pixels whose exact layer slots were cleared for this pass.
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func coverAlphaRegion(push: AlphaResolvePush)->ScreenVertex
 {
-    let corner = squareCorner(Swag.Gpu.vertexIndex())
+    let corner = squareCorner(Swag.Shader.vertexIndex())
     let first  = cast(F32x2, push.region.xy)
     let pixel  = first + (cast(F32x2, push.region.zw) - first) * corner
     let place  = pixel * (2 / cast(F32x2, push.size)) - 1
@@ -27,15 +27,15 @@ private func overAlphaLayer(key: u64, under: F32x4)->F32x4
 }
 
 // Composites the two nearest transparent samples of a pixel over the weighted tail of the others.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func resolveAlphaLayers(push: AlphaResolvePush)->F32x4
 {
-    let pixel  = cast(S32x2, Swag.Gpu.fragmentPosition().xy)
+    let pixel  = cast(S32x2, Swag.Shader.fragmentPosition().xy)
     let texel  = cast(U32x2, pixel)
     let layers = bufferAt!{AlphaLayers}(push.layers)[texel.y * push.size.x + texel.x]
     if layers.nearest == EmptyAlphaLayer
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     var under: F32x4

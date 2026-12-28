@@ -116,13 +116,13 @@ impl Reservoir
     mtd const packed()->U32x4
     {
         let light = Swag.min(.light, NoLight)
-        return [light | (cast(u32, .count) << LightBits), Swag.Gpu.packUnorm2x16(.weights), light == NoLight ? 0_u32 : cast #bit (u32, .share), cast #bit (u32, .target)]
+        return [light | (cast(u32, .count) << LightBits), Swag.Shader.packUnorm2x16(.weights), light == NoLight ? 0_u32 : cast #bit (u32, .share), cast #bit (u32, .target)]
     }
 
     func unpack(record: U32x4)->Reservoir
     {
         let light = record.x & NoLight
-        return {light: light == NoLight ? TraceNone : light, weights: Swag.Gpu.unpackUnorm2x16(record.y),
+        return {light: light == NoLight ? TraceNone : light, weights: Swag.Shader.unpackUnorm2x16(record.y),
                 count: cast(f32, record.x >> LightBits), target: cast #bit (f32, record.w), share: cast #bit (f32, record.z)}
     }
 }
@@ -164,10 +164,10 @@ impl EmissivePush
         let reflectance = clamp(value, splat3(0), splat3(1))
         if Swag.vecAll(reflectance == reflectance.x)
         {
-            return Swag.Gpu.packHalf2x16([reflectance.x, 0])
+            return Swag.Shader.packHalf2x16([reflectance.x, 0])
         }
 
-        let code = cast(U32x3, Swag.Gpu.roundEven(Swag.sqrt(reflectance) * 31))
+        let code = cast(U32x3, Swag.Shader.roundEven(Swag.sqrt(reflectance) * 31))
         return 0x8000 | code.x | (code.y << 5) | (code.z << 10)
     }
 
@@ -175,7 +175,7 @@ impl EmissivePush
     {
         if (word & 0x8000) == 0
         {
-            return splat3(Swag.Gpu.unpackHalf2x16(word).x)
+            return splat3(Swag.Shader.unpackHalf2x16(word).x)
         }
 
         let codes: U32x3 = [word & 31, (word >> 5) & 31, (word >> 10) & 31]
@@ -187,8 +187,8 @@ impl EmissivePush
     private mtd const surface(receiver: *const Receiver, index: u32)->TraceSurface
     {
         let r    = bufferAt!{U32x4}(.materials)[index]
-        let blue = Swag.Gpu.unpackHalf2x16(r.z)
-        let red  = Swag.Gpu.unpackHalf2x16(r.y)
+        let blue = Swag.Shader.unpackHalf2x16(r.z)
+        let red  = Swag.Shader.unpackHalf2x16(r.y)
         return {
             position: receiver.position,
             normal: receiver.normal,
@@ -215,9 +215,9 @@ impl EmissivePush
         // same 16 bytes, with 12, 10 and 10 bits for the three factors.
         const Steps: F32x3 = [4095, 1023, 1023]
         let factors: F32x3 = [s.roughness, s.metallic, s.specular]
-        let lobes = cast(U32x3, Swag.Gpu.roundEven(clamp(factors, splat3(0), splat3(1)) * Steps))
-        let blue = Swag.Gpu.packHalf2x16([s.baseColor.z, 0]) | (packedDielectric(s.dielectricF0) << 16)
-        writableAt!{U32x4}(.materials)[index] = [packDirection(s.geometric), Swag.Gpu.packHalf2x16(s.baseColor.xy),
+        let lobes = cast(U32x3, Swag.Shader.roundEven(clamp(factors, splat3(0), splat3(1)) * Steps))
+        let blue = Swag.Shader.packHalf2x16([s.baseColor.z, 0]) | (packedDielectric(s.dielectricF0) << 16)
+        writableAt!{U32x4}(.materials)[index] = [packDirection(s.geometric), Swag.Shader.packHalf2x16(s.baseColor.xy),
                                                  blue, lobes.x | (lobes.y << 12) | (lobes.z << 22)]
     }
 
@@ -343,15 +343,15 @@ impl Tracer
 }
 
 // Draws the lights of the pixels.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func drawEmissive!{Mode: TraceMode}(push: EmissivePush)
 {
     // The two parities of the checkerboard are in the two halves of a group: only the first one draws. The random numbers still follow
     // the pixel.
-    let lane   = Swag.Gpu.localInvocationIndex()
+    let lane   = Swag.Shader.localInvocationIndex()
     let row    = (lane >> 2) & 7
     let parity = ((row + push.params.z) & 1) ^ (lane >> 5)
-    let pixel  = Swag.Gpu.workgroupId().xy * 8 + cast(U32x2, [(lane & 3) * 2 + parity, row])
+    let pixel  = Swag.Shader.workgroupId().xy * 8 + cast(U32x2, [(lane & 3) * 2 + parity, row])
     if Swag.vecAny(pixel >= push.params.xy)
     {
         return
@@ -438,10 +438,10 @@ func drawEmissive!{Mode: TraceMode}(push: EmissivePush)
 }
 
 // Lights the pixels of the checkerboard with the points that they and their neighbors chose.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func shadeEmissive!{Mode: TraceMode}(push: EmissivePush)
 {
-    let id = Swag.Gpu.globalInvocationId()
+    let id = Swag.Shader.globalInvocationId()
     let pixel: U32x2 = [id.x * 2 + ((id.y + push.params.z) & 1), id.y]
     if Swag.vecAny(pixel >= push.params.xy)
     {
@@ -465,7 +465,7 @@ func shadeEmissive!{Mode: TraceMode}(push: EmissivePush)
             let angle  = random.next() * 2 * Pi
             let radius = 2 + random.next() * 14
             let step   = cast(F32x2, [Swag.cos(angle), Swag.sin(angle)]) * radius
-            let at     = cast(S32x2, pixel) + cast(S32x2, Swag.Gpu.roundEven(step))
+            let at     = cast(S32x2, pixel) + cast(S32x2, Swag.Shader.roundEven(step))
             if not push.isInside(at)
             {
                 continue
@@ -547,13 +547,13 @@ impl EmissivePush
             }
 
             let texel = bufferAt!{U32x2}(.extra.x)[prior]
-            let last  = Swag.Gpu.unpackHalf2x16(texel.y)
+            let last  = Swag.Shader.unpackHalf2x16(texel.y)
             if last.y <= 0
             {
                 continue
             }
 
-            let red = Swag.Gpu.unpackHalf2x16(texel.x)
+            let red = Swag.Shader.unpackHalf2x16(texel.x)
             result.light  += cast(F32x3, [red.x, red.y, last.x]) * weight
             result.frames += last.y * weight
             found         += weight
@@ -592,10 +592,10 @@ private impl LightSum
 // Averages the light of the pixels over the past frames, and over the pixels of the same plane around them while these frames are few.
 //
 // The luminance around a pixel in this frame bounds what the past can hold, so that a light that moves or goes out leaves no trail.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func filterEmissive(push: EmissivePush)
 {
-    let pixel = Swag.Gpu.globalInvocationId().xy
+    let pixel = Swag.Shader.globalInvocationId().xy
     if Swag.vecAny(pixel >= push.params.xy)
     {
         return
@@ -634,7 +634,7 @@ func filterEmissive(push: EmissivePush)
     for i in FilterTaps
     {
         let tap  = FilterDisk[i]
-        var step = cast(S32x2, Swag.Gpu.roundEven(cast(F32x2, [tap.x * turn.x - tap.y * turn.y, tap.x * turn.y + tap.y * turn.x])))
+        var step = cast(S32x2, Swag.Shader.roundEven(cast(F32x2, [tap.x * turn.x - tap.y * turn.y, tap.x * turn.y + tap.y * turn.x])))
         if not push.isDrawn(center + step)
         {
             step.x += (i & 1) == 0 ? 1 : -1
@@ -711,6 +711,6 @@ func filterEmissive(push: EmissivePush)
     frames = Swag.min(frames, most - 1)
     let light = mix(past, mean, added / (frames + 1))
     let shown = light * s.lightReflectance()
-    history[index]  = [Swag.Gpu.packHalf2x16(light.xy), Swag.Gpu.packHalf2x16([light.z, frames + added])]
+    history[index]  = [Swag.Shader.packHalf2x16(light.xy), Swag.Shader.packHalf2x16([light.z, frames + added])]
     radiance[index] = [shown.x, shown.y, shown.z, depth]
 }

@@ -155,15 +155,15 @@ groupshared var RemovedGroups: u32
 
 // ------------------------------------------------------------------------------------------------
 // The tables
-func cutGroup()->u32           => Gpu.workgroupId().y * Gpu.workgroupCount().x + Gpu.workgroupId().x
-func cutIndex()->u32           => cutGroup() * 64 + Gpu.localInvocationId().x
+func cutGroup()->u32           => Shader.workgroupId().y * Shader.workgroupCount().x + Shader.workgroupId().x
+func cutIndex()->u32           => cutGroup() * 64 + Shader.localInvocationId().x
 func cutRows(groups: u32)->u32 => Swag.max(1_u32, (groups + CutRow - 1) / CutRow)
 func bitsOf(value: f32)->u32   => cast #bit (u32, value)
 func floatOf(value: u32)->f32  => cast #bit (f32, value)
 func splat(value: f32)->F32x3  => [value, value, value]
 
-func at(table, index: u32)->*u32      => ref Gpu.buffer!{u32}(0, 2, table)[index]
-func word(table, index: u32)->u32     => Gpu.buffer!{u32}(0, 2, table)[index]
+func at(table, index: u32)->*u32      => ref Shader.buffer!{u32}(0, 2, table)[index]
+func word(table, index: u32)->u32     => Shader.buffer!{u32}(0, 2, table)[index]
 func float(table, index: u32)->f32    => floatOf(word(table, index))
 func vector(table, index: u32)->F32x3 => [float(table, index), float(table, index + 1), float(table, index + 2)]
 func row(table, index: u32)->F32x4    => [vector(table, index), float(table, index + 3)]
@@ -195,7 +195,7 @@ func appendDraw(push: *const Push, bucketIndex, indexCount, firstIndex, first, i
 {
     let bucket   = push.bucketTable + bucketIndex * 4
     let capacity = word(push.views, bucket + 3)
-    let draw     = Gpu.atomicAdd(at(push.outputs, word(push.views, bucket)), 1)
+    let draw     = Shader.atomicAdd(at(push.outputs, word(push.views, bucket)), 1)
     if draw >= capacity
     {
         return None
@@ -212,7 +212,7 @@ func appendDraw(push: *const Push, bucketIndex, indexCount, firstIndex, first, i
     if draw % 32 == 0
     {
         let record = push.meshRecords + bucketIndex * 3
-        Gpu.atomicMax(at(push.outputs, record), draw / 32 + 1)
+        Shader.atomicMax(at(push.outputs, record), draw / 32 + 1)
         deref at(push.outputs, record + 1) = 1
         deref at(push.outputs, record + 2) = 1
     }
@@ -270,7 +270,7 @@ func occluded(push: *const Push, low, high: F32x3, model: Matrix)->bool
     let texels         = Swag.max(pyramid >> level, one) - 1
     let from           = Swag.min(first >> (level + 1), texels)
     let past           = Swag.min(end >> (level + 1), texels)
-    let texture        = Gpu.texture2D(0, 0, push.pyramid)
+    let texture        = Shader.texture2D(0, 0, push.pyramid)
     var farthest       = 0.0_f32
     var y              = from.y
     while y <= past.y
@@ -278,7 +278,7 @@ func occluded(push: *const Push, low, high: F32x3, model: Matrix)->bool
         var x = from.x
         while x <= past.x
         {
-            farthest = Swag.max(farthest, Gpu.fetch(texture, [x, y], cast(s32, level)).y)
+            farthest = Swag.max(farthest, Shader.fetch(texture, [x, y], cast(s32, level)).y)
             x        += 1
         }
 
@@ -290,7 +290,7 @@ func occluded(push: *const Push, low, high: F32x3, model: Matrix)->bool
 
 // ------------------------------------------------------------------------------------------------
 // The two small variants
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func clusterCutReset(push: Push)
 {
     let index = cutIndex()
@@ -314,7 +314,7 @@ func clusterCutReset(push: Push)
     }
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func clusterCutOcclusion(push: Push)
 {
     let entry = cutIndex()
@@ -339,7 +339,7 @@ func clusterCutOcclusion(push: Push)
         return
     }
 
-    Gpu.atomicOr(at(push.visibility, bits + VisibilityHeader + cluster / 32), 1_u32 << (cluster % 32))
+    Shader.atomicOr(at(push.visibility, bits + VisibilityHeader + cluster / 32), 1_u32 << (cluster % 32))
     if (packed & EarlyBit) != 0
     {
         return
@@ -695,21 +695,21 @@ impl Cut
         if pair.z != 0
         {
             pool    = FrameCasterPool
-            taken   = Gpu.atomicAdd(.outputAt(ShadowPoolTaken), groups)
+            taken   = Shader.atomicAdd(.outputAt(ShadowPoolTaken), groups)
             hasRoom = taken + groups <= frameWord(push, FrameCasterWords)
         }
         else if .view(entry + PrimitiveCamera) != None
         {
-            let asked = Gpu.atomicAdd(blockAt(push, GatedPool), groups)
+            let asked = Shader.atomicAdd(blockAt(push, GatedPool), groups)
             hasRoom = asked + groups <= frameWord(push, FrameGatedPool)
             if hasRoom
             {
-                taken = Gpu.atomicAdd(blockAt(push, PoolTaken), groups)
+                taken = Shader.atomicAdd(blockAt(push, PoolTaken), groups)
             }
         }
         else
         {
-            taken   = Gpu.atomicAdd(blockAt(push, PoolTaken), groups)
+            taken   = Shader.atomicAdd(blockAt(push, PoolTaken), groups)
             hasRoom = taken + groups <= frameWord(push, FramePoolWords)
             if not hasRoom
             {
@@ -1002,7 +1002,7 @@ impl Cut
         let pixels = .pixels * .scale
         if .error == 0 or not (pixels > 0)
         {
-            Gpu.atomicOr(.outputAt(record + ResolvedHidden), Unbounded)
+            Shader.atomicOr(.outputAt(record + ResolvedHidden), Unbounded)
             return
         }
 
@@ -1053,16 +1053,16 @@ impl Cut
             point -= 1
         }
 
-        let sum = Gpu.atomicAdd(.outputAt(record + ResolvedHigh), most)
+        let sum = Shader.atomicAdd(.outputAt(record + ResolvedHigh), most)
         if sum > None - most or not (upper >= 0)
         {
-            Gpu.atomicOr(.outputAt(record + ResolvedHidden), Unbounded)
+            Shader.atomicOr(.outputAt(record + ResolvedHidden), Unbounded)
         }
 
-        Gpu.atomicAdd(.outputAt(record + ResolvedHidden), 1)
+        Shader.atomicAdd(.outputAt(record + ResolvedHidden), 1)
         if isInside
         {
-            Gpu.atomicMax(.outputAt(record + ResolvedLow), least)
+            Shader.atomicMax(.outputAt(record + ResolvedLow), least)
         }
     }
 
@@ -1086,11 +1086,11 @@ impl Cut
         let bit   = 1_u32 << (group % 32)
         if isHidden
         {
-            Gpu.atomicOr(place, bit)
+            Shader.atomicOr(place, bit)
         }
         else
         {
-            Gpu.atomicAnd(place, ~bit)
+            Shader.atomicAnd(place, ~bit)
         }
     }
 
@@ -1105,7 +1105,7 @@ impl Cut
         .keepHidden(group, isHidden)
         if isHidden
         {
-            Gpu.atomicAdd(.outputAt(HiddenGroups), 1)
+            Shader.atomicAdd(.outputAt(HiddenGroups), 1)
         }
 
         return isHidden
@@ -1117,7 +1117,7 @@ impl Cut
 
     mtd enqueue(view, group: u32)
     {
-        let place = Gpu.atomicAdd(blockAt(.push, QueueLength), 1)
+        let place = Shader.atomicAdd(blockAt(.push, QueueLength), 1)
         if place < frameWord(.push, FrameQueueSize)
         {
             let queue = frameWord(.push, FrameQueue)
@@ -1128,7 +1128,7 @@ impl Cut
 
     mtd visit(view, group: u32)
     {
-        if Gpu.atomicExchange(.outputAt(.stamps + group), .push.cutStamp) == .push.cutStamp
+        if Shader.atomicExchange(.outputAt(.stamps + group), .push.cutStamp) == .push.cutStamp
         {
             return
         }
@@ -1156,7 +1156,7 @@ impl Cut
         }
 
         deref .outputAt(.values + group) = bitsOf(value)
-        let place = Gpu.atomicAdd(.outputAt(resolvedOf(.push, view) + ResolvedVisited), 1)
+        let place = Shader.atomicAdd(.outputAt(resolvedOf(.push, view) + ResolvedVisited), 1)
         deref .outputAt(.list + place) = group
         .enqueue(view, group | marks)
     }
@@ -1228,7 +1228,7 @@ impl Cut
         deref blockAt(.push, field)     = Swag.min(groups, CutRow)
         deref blockAt(.push, field + 1) = cutRows(groups)
         deref blockAt(.push, field + 2) = 1
-        Gpu.atomicMax(.outputAt(4), groups)
+        Shader.atomicMax(.outputAt(4), groups)
     }
 
     mtd queueLength()->u32 => Swag.min(blockWord(.push, QueueLength), frameWord(.push, FrameQueueSize))
@@ -1323,7 +1323,7 @@ impl Cut
 
         if isHidden
         {
-            Gpu.atomicAdd(.outputAt(HiddenGroups), 1)
+            Shader.atomicAdd(.outputAt(HiddenGroups), 1)
             return
         }
 
@@ -1333,7 +1333,7 @@ impl Cut
         }
 
         let queue = frameWord(.push, FrameQueue)
-        Gpu.atomicAdd(.outputAt(RevivedGroups), 1)
+        Shader.atomicAdd(.outputAt(RevivedGroups), 1)
         .enqueue(.output(queue + place * 2), group | ExpandBit | RevivedBit)
     }
 
@@ -1347,7 +1347,7 @@ impl Cut
         }
 
         let queue = frameWord(.push, FrameQueue)
-        Gpu.atomicAdd(blockAt(.push, Descended), 1)
+        Shader.atomicAdd(blockAt(.push, Descended), 1)
         .enqueue(.output(queue + place * 2), (entry & GroupMask) | ExpandBit | RevivedBit)
     }
 
@@ -1395,7 +1395,7 @@ impl Cut
         let count = .table(record + 8)
         for parent in first until first + count
         {
-            Gpu.atomicMax(.outputAt(.values + .table(.parents + parent)), value)
+            Shader.atomicMax(.outputAt(.values + .table(.parents + parent)), value)
         }
     }
 
@@ -1446,7 +1446,7 @@ impl Cut
             return
         }
 
-        let thread  = Gpu.localInvocationId().x
+        let thread  = Shader.localInvocationId().x
         let visited = .output(resolvedOf(.push, cutGroup()) + ResolvedVisited)
         for
         {
@@ -1455,7 +1455,7 @@ impl Cut
                 RemovedGroups = 0
             }
 
-            Gpu.workgroupBarrier()
+            Shader.workgroupBarrier()
             var place = thread
             while place < visited
             {
@@ -1463,17 +1463,17 @@ impl Cut
                 if .residentRefines(group) and not .keepsRefined(group)
                 {
                     deref .outputAt(.resident + group) = 0
-                    Gpu.atomicOr(ref RemovedGroups, 1)
+                    Shader.atomicOr(ref RemovedGroups, 1)
                 }
 
                 place += 64
             }
 
-            Gpu.memoryBarrier(.Buffer)
-            Gpu.memoryBarrier(.Workgroup)
-            Gpu.workgroupBarrier()
+            Shader.memoryBarrier(.Buffer)
+            Shader.memoryBarrier(.Workgroup)
+            Shader.workgroupBarrier()
             let isDone = RemovedGroups == 0
-            Gpu.workgroupBarrier()
+            Shader.workgroupBarrier()
             if isDone
             {
                 break
@@ -1483,16 +1483,16 @@ impl Cut
 
     mtd reserveRun(run, count, room, asked: u32)->bool
     {
-        var taken = Gpu.atomicAdd(.outputAt(run), 0)
+        var taken = Shader.atomicAdd(.outputAt(run), 0)
         for
         {
-            Gpu.atomicMax(.outputAt(asked), taken + count)
+            Shader.atomicMax(.outputAt(asked), taken + count)
             if taken + count > room
             {
                 return false
             }
 
-            let seen = Gpu.atomicCompareExchange(.outputAt(run), taken, taken + count)
+            let seen = Shader.atomicCompareExchange(.outputAt(run), taken, taken + count)
             if seen == taken
             {
                 return true
@@ -1555,7 +1555,7 @@ impl Cut
 
         if isGated and .hasFlag(ShadowFlag) and not .residentRefines(group)
         {
-            Gpu.atomicOr(.outputAt(.view(.gate + GateFeedback) + 5), .view(.shadow + 26))
+            Shader.atomicOr(.outputAt(.view(.gate + GateFeedback) + 5), .view(.shadow + 26))
         }
 
         let counts = not isGated
@@ -1569,7 +1569,7 @@ impl Cut
                 let end   = first + .table(record + 11)
                 for cluster in first until end
                 {
-                    Gpu.atomicMax(.outputAt(.demand + cluster), bitsOf(Swag.min(value, RootPriority)))
+                    Shader.atomicMax(.outputAt(.demand + cluster), bitsOf(Swag.min(value, RootPriority)))
                 }
             }
 
@@ -1612,7 +1612,7 @@ impl Cut
 
                 if isNeeded
                 {
-                    Gpu.atomicMax(.outputAt(.demand + cluster), bitsOf(Swag.min(value, RootPriority)))
+                    Shader.atomicMax(.outputAt(.demand + cluster), bitsOf(Swag.min(value, RootPriority)))
                 }
             }
 
@@ -1653,7 +1653,7 @@ impl Cut
                 {
                     if not wantedDraw and not .hasFlag(ShadowFlag)
                     {
-                        Gpu.atomicOr(.outputAt(resolvedOf(push, view) + ResolvedMissing), 1)
+                        Shader.atomicOr(.outputAt(resolvedOf(push, view) + ResolvedMissing), 1)
                     }
 
                     drawnCount += 1
@@ -1671,7 +1671,7 @@ impl Cut
                     if not occluded(push, .box(entry, 0), .box(entry, 3), .rows) and (not gatedView or .reserveRoom(view))
                     {
                         let count = .table(entry + 8)
-                        Gpu.atomicOr(at(push.visibility, bits + cluster / 32), 1_u32 << (cluster % 32))
+                        Shader.atomicOr(at(push.visibility, bits + cluster / 32), 1_u32 << (cluster % 32))
                         let draw = appendDraw(push, .bucket + chunk, count, pageFirstIndex(first), first, .slot, None, 0)
                         if draw != None
                         {
@@ -1686,7 +1686,7 @@ impl Cut
                 if isTested
                 {
                     isEarly = not hasPast or (word(push.visibility, bits + cluster / 32) & (1_u32 << (cluster % 32))) != 0
-                    let test = Gpu.atomicAdd(.outputAt(1), 1)
+                    let test = Shader.atomicAdd(.outputAt(1), 1)
                     if test < push.testCapacity
                     {
                         deref .outputAt(push.testBase + test * 2)     = view | (isEarly ? EarlyBit : 0)
@@ -1707,7 +1707,7 @@ impl Cut
             }
             else if isDrawn and not .hasFlag(MeasureFlag)
             {
-                let slot = Gpu.atomicAdd(.outputAt(0), 1)
+                let slot = Shader.atomicAdd(.outputAt(0), 1)
                 if slot < push.listCapacity
                 {
                     deref .outputAt(push.listBase + slot * 2)     = view
@@ -1718,22 +1718,22 @@ impl Cut
 
         if wanted != 0 and view < push.viewCount
         {
-            Gpu.atomicAdd(.outputAt(HeaderWords + view), wanted)
+            Shader.atomicAdd(.outputAt(HeaderWords + view), wanted)
         }
 
         if wanted != 0 and .gate != None
         {
-            Gpu.atomicAdd(.outputAt(resolvedOf(push, view) + ResolvedWanted), wanted)
+            Shader.atomicAdd(.outputAt(resolvedOf(push, view) + ResolvedWanted), wanted)
         }
 
         if drawnCount != 0
         {
-            Gpu.atomicAdd(.outputAt(resolvedOf(push, view) + ResolvedDrawn), drawnCount)
+            Shader.atomicAdd(.outputAt(resolvedOf(push, view) + ResolvedDrawn), drawnCount)
         }
 
         if away != 0
         {
-            Gpu.atomicAdd(.outputAt(3), away)
+            Shader.atomicAdd(.outputAt(3), away)
         }
     }
 
@@ -1817,11 +1817,11 @@ impl Cut
             else
             {
                 deref .outputAt(record + ResolvedDescend) = 1
-                Gpu.atomicAdd(blockAt(push, Undecided), 1)
+                Shader.atomicAdd(blockAt(push, Undecided), 1)
                 return
             }
 
-            Gpu.atomicAdd(blockAt(push, BoundDecided), 1)
+            Shader.atomicAdd(blockAt(push, BoundDecided), 1)
         }
 
         let prefetch = cheaper and
@@ -1842,17 +1842,17 @@ impl Cut
         let words  = gate + GateWords + level * GateLevelWords
         let offset = isCaster ? .viewFloat(words) * float(push.outputs, record + 48) : 0.0_f32
         discard appendDraw(push, runs.classic + level, .view(words + 2), .view(words + 3), 0, .output(record + 54), None, offset)
-        Gpu.atomicAdd(.outputAt(feedback + FeedbackClassic), 1)
+        Shader.atomicAdd(.outputAt(feedback + FeedbackClassic), 1)
         if cheaper and not prefetch or not isPooled
         {
-            Gpu.atomicAdd(.outputAt(feedback + FeedbackOverflow), 1)
+            Shader.atomicAdd(.outputAt(feedback + FeedbackOverflow), 1)
         }
 
-        Gpu.atomicMax(.outputAt(feedback + FeedbackTexels), .output(record + ResolvedTexels))
-        Gpu.atomicMax(.outputAt(feedback + FeedbackLevel), levels - level)
+        Shader.atomicMax(.outputAt(feedback + FeedbackTexels), .output(record + ResolvedTexels))
+        Shader.atomicMax(.outputAt(feedback + FeedbackLevel), levels - level)
         if isCaster and level != 0 and level == .view(gate + GateResident)
         {
-            Gpu.atomicOr(.outputAt(feedback + 6), .view(.output(record + ResolvedShadow) + 26))
+            Shader.atomicOr(.outputAt(feedback + 6), .view(.output(record + ResolvedShadow) + 26))
         }
     }
 }
@@ -1879,7 +1879,7 @@ const StepDescend     = 17_u32
 const StepRequeue     = 18_u32
 const StepDescendArgs = 19_u32
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func clusterCut(push: Push)
 {
     let argument = push.step >> 8

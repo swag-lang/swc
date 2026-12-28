@@ -32,10 +32,10 @@ const ScreenMinAlpha = 0.005_f32
 // The output stores the ray for the resolve pass, which reuses the rays of neighboring texels: a hit as its texture
 // coordinates and stored depth with 1 plus its radiance confidence in A; a miss as its octahedral direction with 0 in A; no
 // ray (the sky, or a surface too rough for screen reflections) as -1 in A.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func traceScreenRays!{IsDiffuse: bool}(push: ScreenTracePush)
 {
-    let at   = Swag.Gpu.globalInvocationId().xy
+    let at   = Swag.Shader.globalInvocationId().xy
     let cell = cast(S32x2, at)
     if Swag.vecAny(at >= push.size)
     {
@@ -48,14 +48,14 @@ func traceScreenRays!{IsDiffuse: bool}(push: ScreenTracePush)
     let d      = push.depth.fetch(p).x
     if d >= 1
     {
-        Swag.Gpu.store(output, cell, [0, 0, 0, -1])
+        Swag.Shader.store(output, cell, [0, 0, 0, -1])
         return
     }
 
     let surface = readGBuffer(push.normals, p)
     if not IsDiffuse and surface.roughness > push.maxRoughness
     {
-        Swag.Gpu.store(output, cell, [0, 0, 0, -1])
+        Swag.Shader.store(output, cell, [0, 0, 0, -1])
         return
     }
 
@@ -75,7 +75,7 @@ func traceScreenRays!{IsDiffuse: bool}(push: ScreenTracePush)
     let missed = encodeOctahedral(l)
     if not IsDiffuse and Swag.vecDot(l, n) <= 0
     {
-        Swag.Gpu.store(output, cell, [missed.x, missed.y, 0, 0])
+        Swag.Shader.store(output, cell, [missed.x, missed.y, 0, 0])
         return
     }
 
@@ -103,7 +103,7 @@ func traceScreenRays!{IsDiffuse: bool}(push: ScreenTracePush)
                 let hitNormal = readGBuffer(push.normals, hit.texel).normal
                 if Swag.vecDot(hitNormal, l) >= 0
                 {
-                    Swag.Gpu.store(output, cell, [hit.position.x, hit.position.y, hit.storedDepth, 1])
+                    Swag.Shader.store(output, cell, [hit.position.x, hit.position.y, hit.storedDepth, 1])
                     return
                 }
 
@@ -112,7 +112,7 @@ func traceScreenRays!{IsDiffuse: bool}(push: ScreenTracePush)
                     let albedo = push.reflectance.fetch(hit.texel)
                     let probes = ProbeField{volume: push.probeVolume, data: push.probeData}.irradiance(hitPosition, hitNormal, hitNormal)
                     let light  = probes.xyz * albedo.xyz
-                    Swag.Gpu.store(push.hitLight.image(), cell, [light.x, light.y, light.z, albedo.w >= 0.5 ? probes.w : 0.0_f32])
+                    Swag.Shader.store(push.hitLight.image(), cell, [light.x, light.y, light.z, albedo.w >= 0.5 ? probes.w : 0.0_f32])
                 }
             }
             else
@@ -120,10 +120,10 @@ func traceScreenRays!{IsDiffuse: bool}(push: ScreenTracePush)
                 confidence = specularHistoryConfidence(view.towardCamera(hitPosition), l, hit.roughness, hit.metallic)
             }
 
-            Swag.Gpu.store(output, cell, [hit.position.x, hit.position.y, hit.storedDepth, 1 + confidence])
+            Swag.Shader.store(output, cell, [hit.position.x, hit.position.y, hit.storedDepth, 1 + confidence])
             return
         }
     }
 
-    Swag.Gpu.store(output, cell, [missed.x, missed.y, 0, 0])
+    Swag.Shader.store(output, cell, [missed.x, missed.y, 0, 0])
 }

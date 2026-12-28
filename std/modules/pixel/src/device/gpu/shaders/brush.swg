@@ -33,16 +33,16 @@ struct BrushPush
 
 struct BrushVaryings
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
 
-    #[Swag.ShaderField(.Smooth, 0)]
+    #[Swag.Shader.Smooth(0)]
     color: F32x4
 
-    #[Swag.ShaderField(.Smooth, 1)]
+    #[Swag.Shader.Smooth(1)]
     uv: F32x2
 
-    #[Swag.ShaderField(.Smooth, 2)]
+    #[Swag.Shader.Smooth(2)]
     path: F32x2
 }
 
@@ -77,12 +77,12 @@ func finishPaint(push: BrushPush, color: F32x4)->F32x4
 
     if push.maskMode == .Cut
     {
-        let clip = Swag.Gpu.fetch(textureAt(push.mask), cast(S32x2, Swag.Gpu.fragmentPosition().xy)).r
+        let clip = Swag.Shader.fetch(textureAt(push.mask), cast(S32x2, Swag.Shader.fragmentPosition().xy)).r
         if push.output == .Copy
         {
             if clip < 0.5
             {
-                Swag.Gpu.discardFragment()
+                Swag.Shader.discardFragment()
             }
         }
         else
@@ -99,8 +99,8 @@ func finishPaint(push: BrushPush, color: F32x4)->F32x4
     return value
 }
 
-#[Swag.Shader(.Vertex)]
-func brushVertex(#[Swag.StageInput] vertex: PaintVertex, push: BrushPush)->BrushVaryings
+#[Swag.Shader.Vertex]
+func brushVertex(#[Swag.Shader.StageInput] vertex: PaintVertex, push: BrushPush)->BrushVaryings
 {
     return {
         position: clipPosition(push.transform, vertex.position),
@@ -109,7 +109,7 @@ func brushVertex(#[Swag.StageInput] vertex: PaintVertex, push: BrushPush)->Brush
         path: vertex.position}
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func brushFragment(input: BrushVaryings, push: BrushPush)->F32x4
 {
     return finishPaint(push, input.color * sampleBrush(push, input.path, input.uv))

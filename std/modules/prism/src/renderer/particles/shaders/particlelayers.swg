@@ -26,10 +26,10 @@ private const ParticleTileSize = 8_u32
 
 // A tile stores the greatest front depth, the least rear-layer depth, and the interval in
 // which any of its pixels can belong to the gap between two panes.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func reduceParticlePaneTiles(push: ParticlePaneTilesPush)
 {
-    let tile = Swag.Gpu.globalInvocationId().xy
+    let tile = Swag.Shader.globalInvocationId().xy
     let size = (push.size + 7) / ParticleTileSize
     if tile.x >= size.x or tile.y >= size.y
     {
@@ -133,10 +133,10 @@ private func ribbonPaneMask(push: *const ParticlePaneMaskPush, record: u32)->u32
 }
 
 // Rejects only draws which cannot touch a layer. The fragment still compares the actual pane depths.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func classifyParticlePaneLayers(push: ParticlePaneMaskPush)
 {
-    let record = Swag.Gpu.globalInvocationId().x
+    let record = Swag.Shader.globalInvocationId().x
     if record < push.count
     {
         writableAt!{u32}(push.destination)[record] = ribbonPaneMask(ref push, record)

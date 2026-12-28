@@ -3,7 +3,275 @@
 [[Pixel.Image]] is the center of the CPU image API. It owns its storage and carries
 the geometry and [[Pixel.PixelFormat]] needed to interpret every row.
 
+## Choose where image processing runs
+
+An image can use a compute device independently of the renderer and window system.
+The eager `image.invert()` runs on the CPU. The fallible overload of [[Pixel.Image.invert]]
+takes a [[Swag.ComputePlacement]] and returns the placement used. Auto currently uses the
+same CPU implementation. A forced GPU call supports all packed integer formats with exact
+results. It also supports binary16 and binary32 formats with finite samples in [0, 1] and
+premultiplied colors at most their alpha. Float GPU inversion requires strict 32-bit shader
+controls. Alpha is preserved bit for bit. Color samples can differ from the CPU by one
+binary16 step or an absolute 1e-6 in binary32.
+
+```swag
+using Pixel
+
+var image = Image.create(320, 180, .RGBA8)
+image.fill(Color.fromRgb(24, 32, 48))
+let placement = try image.invert(.Auto)
+```
+
+With `.Gpu`, the operation can borrow an open [[Gpu.VulkanDevice]] or open one for the call.
+It requires a hardware compute device. If the device is unavailable or the operation fails,
+the image keeps its input pixels.
+
+[[Pixel.Image.gamma]], [[Pixel.Image.contrast]], [[Pixel.Image.lightness]] and [[Pixel.Image.fade]]
+accept GPU placement in every straight packed integer layout. The table maps preserve the
+native rounding and alpha. Fade can use a separate curve for each color channel.
+
+[[Pixel.Image.setAlpha]] and [[Pixel.Image.setChannel]] accept the same placement.
+GPU channel edits support straight RGB, BGR, RGBA and BGRA byte layouts and straight
+RGB16 and RGBA16. Straight GrayAlpha8 and GrayAlpha16 support alpha writes. These paths preserve
+unselected samples and use the native rounding for channel means.
+
+[[Pixel.Image.applyKernel]] and [[Pixel.Image.withKernelApplied]] support the predefined
+3-by-3 and 5-by-5 kernels on straight RGB8, BGR8, RGBA8 and BGRA8. They repeat the nearest
+pixel at the border and preserve center alpha. RGB8, BGR8 and signed or unnormalized kernels
+match the CPU exactly. Nonnegative normalized kernels with alpha weight colors by source alpha
+and stay within one color byte of the CPU. A fully transparent neighborhood keeps its center color.
+
+[[Pixel.Image.mix]] and [[Pixel.Image.mixed]] support Copy and SourceOver on straight RGBA8
+and BGRA8, including when the images use different byte orders. Copy also accepts any matching
+packed format and alpha association. The GPU uses the native bottom-left placement and clipping.
+Copy and pixels outside the region match exactly. SourceOver matches CPU alpha exactly and stays within one color
+sample unit of the CPU.
+
+[[Pixel.Image.colorize]] uses the same hue and saturation palette and byte rounding on
+both processors for straight RGBA8 and BGRA8. Finite hue, saturation and strength values
+are clamped to [0, 1]. Both full and fractional strengths preserve alpha exactly.
+
+[[Pixel.Image.keyOutGround]] supports straight RGBA8 and BGRA8 on the GPU. It projects
+each source color onto the declared ground-to-foreground axis and multiplies that
+coverage by the source alpha. The GPU uses native alpha cutoffs to match the CPU's
+byte rounding exactly.
+
+[[Pixel.Image.setTransparentColor]] supports RGBA8, BGRA8 and GrayAlpha8 in either alpha
+association, plus straight GrayAlpha16, RGBA16, RGBAF16 and RGBAF32. It performs native
+unassociation when needed and assigns the new color to zero-alpha pixels with exact bytes.
+
+[[Pixel.Image.fillGradient]] supports horizontal GPU gradients in every packed format by
+repeating one native row. Four-corner gradients on straight RGBA8 and BGRA8 use strict
+32-bit interpolation when the device supports it. Other compute devices can use the
+same exact colors from a palette when the palette and its column indices fit within
+8 MiB and half the output size. The four corners follow the same picture coordinates
+as the eager call.
+
+[[Pixel.Image.fillHsl]] supports the six one-axis modes on every packed format, plus
+the GreenBlue, RedBlue and RedGreen planes on non-grayscale packed formats. The GPU
+assembles native row and column samples to preserve byte rounding, orientation and
+full opacity.
+
+[[Pixel.Image.convertTo]], [[Pixel.Image.convertedTo]] and [[Pixel.Image.convertedSamplesTo]]
+support GPU conversion between straight RGB8, BGR8, RGBA8, BGRA8, Gray8 and GrayAlpha8.
+The GPU also supports premultiplied channel changes, gray replication and alpha removal
+to RGB. These paths preserve the CPU's byte rounding and color encoding.
+Straight RGB and RGBA can also convert between 8- and 16-bit integer storage. Straight gray can
+convert to 8- or 16-bit gray or RGB. These paths preserve alpha insertion and exact integer
+rounding. Straight RGB to gray involving a 16-bit layout needs strict binary32 controls.
+Premultiplied RGB reduction to gray uses CPU placement.
+
+[[Pixel.Image.grayscale]] supports full conversion and fractional blends on straight RGB8, BGR8,
+RGBA8 and BGRA8 with native byte weights and rounding. Straight RGB16 and RGBA16 use native
+luminance and rounding on a device with strict float32 controls. Straight Gray and GrayAlpha
+at either depth retain their existing pixels. Alpha is preserved. [[Pixel.Image.convertAlphaTo]]
+and [[Pixel.Image.convertedAlphaTo]] change alpha association on RGBA8, BGRA8 and GrayAlpha8
+with the native byte rounding.
+
+[[Pixel.Image.fill]] and [[Pixel.Image.clear]] also accept placement for all packed image
+formats. Their GPU path uses the original color encoding and writes the new samples without
+uploading the existing image.
+
+The fallible overload of [[Pixel.Image.orient]] also accepts the placement. It can apply any
+EXIF orientation to packed images on the GPU, including the formats that store individual
+pixels in one, two or three bytes. It preserves the encoded samples and updates dimensions
+and EXIF Orientation in the same way as the eager operation. The copied form
+[[Pixel.Image.oriented]] accepts placement too. [[Pixel.Image.flip]], [[Pixel.Image.mirror]],
+[[Pixel.Image.rotate]] and their copied forms use the same packed permutation and retain EXIF metadata.
+
+The fallible overloads of [[Pixel.Image.crop]] and [[Pixel.Image.cropped]] take the same
+placement policy. They use the same clamped rectangle on both processors. The copied form
+returns the image and the placement used. Cropping preserves the encoded samples and metadata.
+
+The fallible overload of [[Pixel.Image.histogram]] returns the histogram and the placement used.
+The forced GPU path counts straight RGB8, BGR8, RGBA8, BGRA8 and all four packed integer gray
+formats with the same luma bins, clipping thresholds and clamped regions as the eager CPU path. A cancelled GPU call returns an error
+without publishing partial counts.
+
+The fallible [[Pixel.Image.resize]], [[Pixel.Image.resized]] and [[Pixel.Image.resizedInto]]
+overloads support forced GPU placement. A zero width or height derives that dimension from
+the source aspect ratio. Nearest preserves all packed source bytes. Weighted modes support
+straight RGBA8 and BGRA8, and RGBAF32 with alpha in [0, 1]. Straight float RGB lies in [-1, 1].
+Premultiplied float RGB may range from -65,504 to 65,504 and is filtered in its stored
+association. The GPU uses the CPU weights and rounding order and requires strict 32-bit
+floating-point controls. Unsupported formats or capabilities give an error. Cpu and Auto retain
+the native resize modes and format support. [[Pixel.Image.fitInside]] and
+[[Pixel.Image.fittedInside]] select a supported resize mode. [[Pixel.Image.cover]] and
+[[Pixel.Image.covered]] support GPU nearest sampling with the resized intermediate on the device
+and weighted modes that compute only the final box.
+
+[[Pixel.Image.expand]] and [[Pixel.Image.expanded]] can change any packed image's margins
+on the GPU. They use the eager fill color encoding and preserve every retained sample
+exactly. Negative margins trim the corresponding edges. If the margins remove every
+source pixel, the result consists of the fill color.
+
+[[Pixel.Image.halve]] and [[Pixel.Image.halved]] support GPU 2-by-2 box filtering on every
+packed 8-bit and 16-bit integer layout. The filter uses complete boxes starting at the
+bottom-left pixel. RGB8, BGR8 and premultiplied RGBA8/BGRA8 match the CPU exactly. Straight
+samples weight colors by alpha. Quantization differences are bounded to one stored sample unit.
+RGB and RGBA in F16 and F32 use strict float32 controls and keep the native operation order.
+The GPU checks finite samples from complete boxes, magnitudes up to a quarter of the largest
+finite F32 value, and straight alpha in [0, 1] before publishing.
+
+Use [[Pixel.ImageBatch]] to record a sequence and run it against an image. The batch borrows its
+input while it runs and owns no device. Gpu placement keeps crops, resize, color adjustments,
+convolution and a terminal histogram resident until the result is needed. Crop and nearest resize
+accept packed images. The other GPU stages use straight RGBA8 or BGRA8, and weighted resize
+requires strict float32 controls. A forced GPU batch checks its steps before opening a device. GPU permutations and nearest resize use two
+buffers sized for the largest alternate stage. Auto uses the CPU without a profile. A caller
+can provide a measured `Swag.ComputeProfile` to let the batch consider GPU execution and an
+`ImageBatchTrace` to inspect the actual choice, transfers, passes and waits.
+
+```swag
+using Pixel
+
+var batch: ImageBatch
+batch.crop(2, 1, 12, 7)
+batch.resize(19, 11)
+batch.gamma(2.2)
+let result = try batch.runWithHistogram(ref image)
+```
+
+Use `batch.runTiled(ref image, budgetBytes: 64 * 1024, placement: .Gpu)` for a local
+sequence of gamma, contrast and inversion on straight RGBA8 or BGRA8. It applies the composed
+table with the same three reusable upload, storage and readback buffers per tile. The budget counts
+these buffers and the lookup table. The returned host image is published after all tiles complete.
+Auto with a profile includes each tile submission in its estimate and can restart from the source
+on CPU after a GPU failure. The trace reports tile count and peak requested tile buffer bytes.
+
+The headless `pixel-compute-batch.swgs` example runs this sequence with an explicit placement
+policy and checks it against native processing. Run it in Auto or require compatible hardware.
+
+```text
+python tools/tool.py scripts run pixel-compute -bc release
+python tools/tool.py scripts run pixel-compute -bc release --run-arg gpu
+```
+
+[[Pixel.Image.sampleRange]] can reduce a region of a straight packed floating-point image on the
+GPU. The two finite extrema include the nominal interval, with the same result for CPU execution.
+
+[[Pixel.Image.inspected]] can render RGBA8 and BGRA8 on the GPU in channel, composite and opaque
+views with either alpha association. Other packed integer layouts support those views with straight
+alpha. GrayAlpha8 also supports premultiplied samples. Luminance works with byte RGB/RGBA when
+clipping marks are disabled and with integer gray formats with or without marks.
+Straight packed F16 and F32 images support the channel, composite and opaque views. Clipping is decided in the original sample domain before
+linear light is shown in sRGB. CPU and GPU agree on all returned bytes, including how undefined
+samples and infinities are displayed. [[Pixel.ImageHistogram.add]] accepts placement when
+accumulating regions of the same straight packed integer formats supported by the histogram overload.
+
+[[Pixel.YuvPlanarView.convertToRgb]] and [[Pixel.YuvPlanarView.convertToImage]] use the same
+fixed-point matrix and chroma interpolation on CPU and GPU. A GPU call keeps the input planes
+read-only and returns only the completed packed image.
+
+`ImageStatistics.extractHaarFeatures` accepts a processor choice for straight RGBA8 and BGRA8.
+A GPU with strict float32 controls resamples a grayscale thumbnail, decomposes its bands in one
+submission, and reads only the final coefficients. Cpu and Auto use the native path.
+
+`Image.smartCropRect` accepts a processor choice for Entropy and Attention. A hardware GPU can
+count the Entropy candidate strip histograms or blur the Attention map, with strict float32
+controls required for the blur. The host prepares the thumbnail and applies the original score and
+tie rules. Center and None use geometric placement without opening a device.
+
+Use `first.runPair(ref image, ref second, .Gpu)` to run two independent batches on one source.
+The GPU uploads the source once, reuses temporary buffers across branches and returns both output
+images after one submission and wait. Auto uses the combined workload when a measured profile
+is supplied. If that device attempt fails, both branches restart from the original source on CPU.
+
+Use `ImageGraph.mix(base, overlay, x, y).run(ref image, .Auto)` to run two batches and copy
+the overlay result onto the base. Set `mode: .SourceOver` to blend straight RGBA8 or BGRA8
+with exact alpha and at most one unit of color error on GPU. The graph owns both recipes.
+Its GPU branches share the input, keep intermediate pixels on device and download only the
+joined image. Auto can run the entire graph on CPU.
+
+The processor overload of `Image.convertColorEncoding` converts straight GrayF16, GrayAlphaF16,
+RGBF16 and RGBAF16 between linear light and sRGB. GPU transfer preserves the native result for
+every binary16 encoding, including exceptional values and alpha. Auto and changes to the encoding
+label alone use the CPU.
+
+`HdrColor.convert` can convert integer grayscale PQ and HLG to exact linear binary16 with a GPU
+lookup. PQ RGB and BGR use the same native transfer values and color matrix with strict
+float32 controls. The source metadata is retained. Auto and Cpu run the full native conversion.
+
+An explicit processor choice on `Image.convertIccToSrgb` and `Image.convertToDisplayColors`
+can apply a grayscale ICC profile to straight Gray8, GrayAlpha8, Gray16 and GrayAlpha16.
+The CPU prepares the native transfer table. The GPU applies the table to the grayscale samples
+and preserves every alpha sample. Pixel and metadata changes publish together when the image is ready.
+Auto and Cpu use the native path.
+
 ## Load, transform, save
+
+Set `DecodeOptions.orientationPlacement` to select the processor for turning decoded TIFF and
+JPEG XL frames upright. The default runs on CPU. `.Gpu` uses the packed permutation after the
+codec has validated and decoded the frame. Metadata-only reads, frames already upright and
+native TIFF region decoding do not start a GPU operation.
+
+Set `DecodeOptions.yuvPlacement` to select the processor for DDS YUY2/UYVY, standard
+eight-bit JPEG YCbCr and WebP VP8 pixel conversion in `Image.decode` and `ImageReader`.
+DDS validates and
+unpacks rows on the CPU. JPEG decodes entropy and applies the inverse DCT on the CPU.
+The GPU expands JPEG chroma with native nearest sampling and writes byte-exact BGR8.
+Grayscale, raw RGB samples, CMYK, lossless and higher-depth JPEG, and the dedicated reduced
+preview decoder use their CPU paths. WebP reconstructs and filters VP8 planes on the CPU.
+The GPU converts a still picture or animation frame to exact RGBA8 and copies decoded alpha.
+Animation composition, VP8L output and dedicated reduced previews use the CPU. `.Auto` and
+`.Cpu` work without a graphics driver. `.Gpu` requires hardware when the conversion runs.
+
+Set `DecodeOptions.palettePlacement` to choose the processor for turning PNG and APNG
+palette indices into RGB8 or RGBA8. The GPU can unpack noninterlaced one-, two- and
+four-bit rows before mapping their indices. The CPU unfilters and validates each row
+and prepares the Adam7 layout. Metadata-only reads need no device.
+
+Set `DecodeOptions.samplePlacement` for expansion of noninterlaced packed grayscale,
+conversion of 16-bit byte order, and grayscale or RGB transparency keys. Keyed conversion
+preserves native samples and uses the complete 16-bit key where present. The CPU
+validates and unfilters the scanlines and expands packed Adam7 samples before scattering
+their rows. `.Gpu` requires hardware when a conversion runs. `.Auto` and `.Cpu` also work
+without a driver.
+
+Set `DecodeOptions.blockPlacement` to expand unsigned BC1 through BC5 and BC7 blocks in
+DDS, KTX, KTX2 and PVR textures to RGBA8 on a hardware GPU. `Image.decode`, `ImageReader` and
+`Ktx2Levels.decodeLevel` accept it and preserve the CPU decoder's bytes, including clipped
+edge blocks, row orientation and alpha association. Use
+`CompressedTextureSource.decode(.Gpu)` for owned unsigned BC1 through BC5, BC6H, BC7,
+ETC2 RGB/RGBA or ASTC 4 × 4 LDR blocks.
+Signed BC4 and BC5 in DDS, KTX and KTX2 expand to GrayF16 and RGBF16 respectively.
+Signed and unsigned BC6H retain linear RGBF16 output and its exact HDR sample bits.
+Unsigned EAC R11 and RG11 in KTX, KTX2 and PVR expand to Gray16 and RGB16. Signed
+EAC in KTX and KTX2 expands to GrayF16 and RGBF16. ETC1-compatible RGB, ETC2 RGB,
+ETC2 punch-through and ETC2 RGBA in the containers that store them expand to RGBA8.
+First-generation PVRTC at two or four bits per pixel expands to RGBA8 in KTX and PVR,
+including wrapped neighboring blocks in textures whose dimensions are powers of two.
+ASTC parses and unpacks block weights, partitions and endpoints on the CPU.
+The selected GPU synthesizes RGBA8 for LDR or RGBAF16 for HDR, including linear and
+logarithmic channels with the native interpolation and packing rules. KTX2 UASTC LDR
+uses the exact CPU transcode to ASTC before GPU synthesis. KTX2 BasisLZ decodes
+ETC1S codebooks and slices on the CPU. The GPU gathers RGBA8 from the native RGB
+palette and the alpha slice’s green channel. Direct decoding, reader frames and
+separately loaded levels keep the same RGBA8 samples and alpha association.
+These conversions preserve the native decoder's exact sample bits.
+`.Auto` and `.Cpu` use the native decoder and work without a graphics driver.
+Metadata reads, compressed payload reads and KTX2 supercompression run on the CPU.
+Forcing block expansion on other compressed formats in these APIs returns a typed error.
 
 The filename extension selects the decoder or encoder. Built-in decoding covers BMP,
 DDS, EXR, GIF, ICO, JPEG, KTX2, PNG, PSD, QOI, TGA, TIFF, WebP, and camera RAW
@@ -312,6 +580,12 @@ Alias PIX, PICtor, FlashPix, X-Face, SPIDER, MSP, IM, FTEX and WAL.
 animation frames from document pages, icon variants, raster layers, and texture
 subresources. Reading an index returns an independently owned [[Pixel.Image]].
 
+Set `DecodeOptions.frameCompositionPlacement` to choose the processor for compositing APNG
+and WebP frame rectangles. `.Gpu` replaces straight RGBA8 or BGRA8 and blends straight
+RGBA8 over an RGBA8 canvas with exact colors and alpha. One device serves each read or
+replay that performs GPU composition. Frame disposal and metadata reads use native
+processing. `.Auto` and `.Cpu` also work without a graphics driver.
+
 ```swag
 var reader = try ImageReader.load("animation.webp")
 for index in reader.info.frames.count
@@ -502,6 +776,14 @@ settings in its metadata, as one record for each block of the document, tagged w
 to true color when the image has too many. `Quantized` approximates the image with the
 requested number of colors, including translucent ones, and spreads the error unless
 dithering is off. The encoder picks indexes of 1, 2, 4, or 8 bits.
+
+[[Pixel.Png.encodeWithPlacement]] can apply the chosen scanline filters on a hardware GPU for
+noninterlaced direct Gray, GrayAlpha, RGB and RGBA at 8 or 16 bits. The CPU chooses the filters,
+compresses the residuals and writes PNG chunks and metadata. Auto and Cpu run the native encoder.
+
+```swag
+let encoded = try Png.encodeWithPlacement(image, {filterPlacement: .Gpu})
+```
 
 Save with the `.jng` extension to write eight-bit JPEG color or grayscale with
 lossless Deflate alpha when present. [[Pixel.Jng.EncodeOptions]] controls color

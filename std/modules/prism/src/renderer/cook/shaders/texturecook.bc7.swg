@@ -56,10 +56,10 @@ private impl BlockWriter
 
 // Fits one BC7 block of mode 6 by invocation. The words that it reads are RGBA8, the bottom row first. The blocks that it writes
 // are packed little endian, the top row first, and repeat the texels of the edge.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func fitBlock(push: CookPush)
 {
-    let at          = Swag.Gpu.globalInvocationId().xy
+    let at          = Swag.Shader.globalInvocationId().xy
     let size: U32x2 = [push.width, push.height]
     let grid        = (size + 3) / 4
     if Swag.vecAny(at >= grid)

@@ -4,18 +4,18 @@
 // A corner of the quad that draws a line.
 struct DebugLineVertex
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
     color:    F32x4
     world:    F32x3
 
-    #[Swag.ShaderField(.Linear)]
+    #[Swag.Shader.Linear]
     across: f32     // Signed distance from the middle of the line, in pixels.
 
-    #[Swag.ShaderField(.Flat)]
+    #[Swag.Shader.Flat]
     width: f32
 
-    #[Swag.ShaderField(.Flat)]
+    #[Swag.Shader.Flat]
     fade: f32
 }
 
@@ -23,7 +23,7 @@ struct DebugLineVertex
 // the part of the line in front of the camera.
 private func expandLine(push: *const DebugPush, first, last: F32x3, color: u32, width: f32, style: DebugStyle, corner: u32)->DebugLineVertex
 {
-    var result = DebugLineVertex{position: DebugCulled, world: first, color: Swag.Gpu.unpackUnorm4x8(color), width: width, fade: style.fade}
+    var result = DebugLineVertex{position: DebugCulled, world: first, color: Swag.Shader.unpackUnorm4x8(color), width: width, fade: style.fade}
 
     // Clip W is the view depth: the segment keeps what lies past the clip depth.
     let isScreen = isOnScreen(style)
@@ -71,11 +71,11 @@ private func expandLine(push: *const DebugPush, first, last: F32x3, color: u32, 
 
 // Expands each line record into a quad that faces the screen, as wide in pixels as the record says, from the part of the segment in
 // front of the camera.
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placeLine(given: DebugPush)->DebugLineVertex
 {
     let push    = ref given
-    let vertex  = Swag.Gpu.vertexIndex()
+    let vertex  = Swag.Shader.vertexIndex()
     let segment = vertex / DebugRecordVertices
     let record  = debugRecord(push, segment)
     let style   = debugStyle(push, segment / DebugBlockRecords)
@@ -88,13 +88,13 @@ func placeLine(given: DebugPush)->DebugLineVertex
 
 // Expands each edge of a shape into a line, as the line records do: the shape is the instance, its edges the six vertices of each of
 // their quads.
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placeShapeEdge(given: DebugPush)->DebugLineVertex
 {
     let push   = ref given
-    let vertex = Swag.Gpu.vertexIndex()
+    let vertex = Swag.Shader.vertexIndex()
     let edge   = vertex / DebugRecordVertices
-    let index  = Swag.Gpu.instanceIndex()
+    let index  = Swag.Shader.instanceIndex()
     let shape  = debugShape(push, index)
     let style  = debugStyle(push, index / DebugBlockShapes)
     let place  = isOnScreen(style)
@@ -105,7 +105,7 @@ func placeShapeEdge(given: DebugPush)->DebugLineVertex
 }
 
 // Covers the pixels within half the width of a line, with an antialiased edge.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func paintLine(vertex: DebugLineVertex, given: DebugPush)->F32x4
 {
     // Lines thinner than a pixel cover one pixel, dimmed by their width.

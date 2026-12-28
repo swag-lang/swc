@@ -3,10 +3,10 @@
 // The call stops the program when the condition of a function does not hold, whatever its checks are.
 
 func ratio(value, by: u32)->u32
-    where by != 0 => value / by
+    #when by != 0 => value / by
 
 func onlySmall(value: u32)->u32
-    where value < 8 and value != 3 => value
+    #when value < 8 and value != 3 => value
 
 #[Swag.Safety(.All, false)]
 func callsWithZero()->u32

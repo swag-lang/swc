@@ -17,14 +17,14 @@ impl DroppableValue
 }
 
 func acceptsCopyable!{T}(value: T)->bool
-    where ReflectionLifecycleWhere.Reflection.canCopy(T)
+    #when ReflectionLifecycleWhere.Reflection.canCopy(T)
 {
     discard value
     return true
 }
 
 func acceptsDroppable!{T}()->bool
-    where ReflectionLifecycleWhere.Reflection.hasDrop(T)
+    #when ReflectionLifecycleWhere.Reflection.hasDrop(T)
 {
     return true
 }
@@ -34,7 +34,7 @@ struct GenericBox!{T} {}
 impl GenericBox
 {
     mtd copyOnly(value: T)->bool
-        where ReflectionLifecycleWhere.Reflection.canCopy(T)
+        #when ReflectionLifecycleWhere.Reflection.canCopy(T)
     {
         discard value
         return true

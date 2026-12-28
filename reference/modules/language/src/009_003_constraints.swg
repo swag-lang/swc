@@ -1,36 +1,35 @@
 #global private
 
 /**
-# Generic 'where' Constraints
-The `where` clause constrains generic functions and generic structs. It is
+# Generic Constraints
+The `#when` clause constrains generic functions and generic structs. It is
 evaluated at compile time from generic parameters and other constant data.
 
-For functions, a failing `where` removes that specialization from overload
-resolution. For generic structs, a failing `where` prevents the instantiation
+For functions, a failing `#when` removes that specialization from overload
+resolution. For generic structs, a failing `#when` prevents the instantiation
 entirely because structs do not participate in overload selection.
 
 A condition that uses the arguments of a function chooses nothing: each call tests it.
 
-After `where`, a function can also have a signature clause, which says what a call does and chooses
-nothing: see the chapter about functions.
+`where` introduces a signature clause, which describes what a call does.
 */
 
 /**
 # Function Specialization
 Different overloads can share the same generic signature and still be selected
-by different `where` clauses.
+by different `#when` constraints.
 */
 
 #test
 {
     func classify!{T}(value: T)->u8
-        where T == s32 or T == s64
+        #when T == s32 or T == s64
     {
         return 1
     }
 
     func classify!{T}(value: T)->u8
-        where T == f32 or T == f64
+        #when T == f32 or T == f64
     {
         return 2
     }
@@ -42,7 +41,7 @@ by different `where` clauses.
 /**
 # Interface Requirements
 An interface requirement uses the same compatibility test as a value:
-`where T is IValue`. When the operand denotes a type, the
+`#when T is IValue`. When the operand denotes a type, the
 compiler checks whether that type can be viewed through the requested contract.
 The result is a compile-time boolean. This does not construct an object or
 perform a runtime check.
@@ -50,8 +49,8 @@ perform a runtime check.
 A struct satisfies the interface contract when it implements that interface,
 directly or through a `using` field. An interface satisfies its own contract.
 
-The bound participates in overload selection just like other `where` clauses.
-Combine requirements with `and`, or write one `where` per interface.
+The bound participates in overload selection just like other `#when` constraints.
+Combine requirements with `and`, or write one `#when` per interface.
 
 Borrow the concrete argument through the required interface to call its
 operations. The body is checked for each concrete specialization; the
@@ -60,7 +59,7 @@ the body independently of instantiation.
 
 A type that does not implement `IValue` is rejected at the call. The
 diagnostic names the function, its generic arguments, and the failed
-`where T is IValue` declaration.
+`#when T is IValue` declaration.
 For exact type equality, use `T == U`.
 */
 
@@ -77,7 +76,7 @@ impl IValue for ConstantValue
 }
 
 func readValue!{T}(value: *T)->s32
-    where T is IValue
+    #when T is IValue
 {
     let view = cast(IValue, value)
     return view.value()
@@ -92,14 +91,14 @@ func readValue!{T}(value: *T)->s32
 
 /**
 # Block-based Constraints
-`where` can also be a block returning a compile-time `bool`. This is useful
+`#when` can also be a block returning a compile-time `bool`. This is useful
 when the constraint is clearer as ordinary control flow.
 */
 
 #test
 {
     func sameTypePair!{T, U = T}(left: T, right: U)->U
-        where
+        #when
         {
             if T == U
             {
@@ -125,16 +124,16 @@ the compiler tries to instantiate the type.
 #test
 {
     struct FloatPoint!{T = f64}
-        where T == f32 or T == f64
+        #when T == f32 or T == f64
     {
         x, y: T
     }
 
     struct SquareMatrix!{T, Rows: s32, Cols: s32 = Rows}
-        where Rows > 0
-        where Cols > 0
-        where Rows == Cols
-        where T == f32 or T == f64
+        #when Rows > 0
+        #when Cols > 0
+        #when Rows == Cols
+        #when T == f32 or T == f64
     {
         data: [Rows * Cols] T
     }
@@ -160,15 +159,15 @@ struct RefWindow!{T, Count: s32}
 impl RefWindow
 {
     func at!{Index: s32}(const me)->T
-        where Index >= 0
-        where Index < Count
+        #when Index >= 0
+        #when Index < Count
     {
         return me.values[Index]
     }
 
     func sameSample!{U = T}(const me, other: U)->U
-        where Count > 0
-        where T == U
+        #when Count > 0
+        #when T == U
     {
         return other
     }

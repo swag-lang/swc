@@ -42,7 +42,7 @@ impl Hidden
     }
 
     private mtd first()->*Timer
-        where .items.count != 0
+        #when .items.count != 0
     {
         return ref .items[0]
     }
@@ -64,7 +64,7 @@ impl Hidden
 
     // Wrong: 'add' is a method like any other.
     mtd holdsAcrossACall()
-        where .items.count != 0
+        #when .items.count != 0
     {
         let timer = ref .items[0]
         .add("b")
@@ -73,7 +73,7 @@ impl Hidden
 
     // Wrong: the same through a private function, which the source reads.
     mtd holdsWhatAPrivateFunctionGave()
-        where .items.count != 0
+        #when .items.count != 0
     {
         let timer = .first()
         .addsInside()
@@ -87,7 +87,7 @@ impl Hidden
 
     // Right: the view is taken again.
     mtd takesAgain()
-        where .items.count != 0
+        #when .items.count != 0
     {
         var timer = ref .items[0]
         .add("b")
@@ -151,7 +151,7 @@ impl Hidden
     // Wrong: the comparison of the elements adds to the list.
     mtd holdsAcrossASort(ranks: *Array!{Ranked})
         where ends ranks
-        where .items.count != 0
+        #when .items.count != 0
     {
         let timer = ref .items[0]
         sortFirst(ranks)
@@ -160,7 +160,7 @@ impl Hidden
 
     // Wrong: so does the method of the interface.
     mtd holdsAcrossADigest(digested: *Digested)
-        where .items.count != 0
+        #when .items.count != 0
     {
         let timer = ref .items[0]
         discard digestOf(digested)
@@ -215,7 +215,7 @@ impl Hidden
 {
     // Wrong: the generic calls 'measure', which adds to the list.
     mtd holdsAcrossAName(object: *Measured)
-        where .items.count != 0
+        #when .items.count != 0
     {
         let timer = ref .items[0]
         discard measured(object)
@@ -224,7 +224,7 @@ impl Hidden
 
     // Wrong: the same through a field that the generic names.
     mtd holdsAcrossAPath(object: *Owned)
-        where .items.count != 0
+        #when .items.count != 0
     {
         let timer = ref .items[0]
         discard ownerMeasured(object)
@@ -234,7 +234,7 @@ impl Hidden
     // Right: no generic of another module names the only method that adds to the list.
     mtd holdsAcrossAList(objects: *Array!{Unnamed})
         where ends objects
-        where .items.count != 0
+        #when .items.count != 0
     {
         let timer = ref .items[0]
         objects.clear()

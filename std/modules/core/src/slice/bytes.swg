@@ -79,7 +79,7 @@ func ofValue!{T}(value: *const T)->[..] const T
 // `T` is a number, a vector or an array of them.
 #[Swag.Inline]
 func asBytes!{T}(values: [..] const T)->[..] const u8
-    where isNumberValue(T)
+    #when isNumberValue(T)
     where result from values
     where never writes
 {
@@ -94,7 +94,7 @@ func asBytes!{T}(values: [..] const T)->[..] const u8
 // `T` is a number, a vector or an array of them.
 #[Swag.Inline]
 func asMutableBytes!{T}(values: [..] T)->[..] u8
-    where isNumberValue(T)
+    #when isNumberValue(T)
     where result from values
     where never writes
 {
@@ -109,7 +109,7 @@ func asMutableBytes!{T}(values: [..] T)->[..] u8
 // The place needs no particular alignment, so it is only for an intrinsic that accepts one without. Use [[loadAt]] for the value.
 #[Swag.Inline]
 internal func viewAt!{V, T}(values: [..] const T, index: u64 = 0)->*const V
-    where isRecordValue(V) and isNumberValue(T)
+    #when isRecordValue(V) and isNumberValue(T)
     where result from values
     where never writes
 {
@@ -131,7 +131,7 @@ internal func viewAt!{V, T}(values: [..] const T, index: u64 = 0)->*const V
 // ```
 #[Swag.Inline]
 func loadAt!{V, T}(values: [..] const T, index: u64 = 0)->V
-    where isRecordValue(V) and isNumberValue(T)
+    #when isRecordValue(V) and isNumberValue(T)
     where never writes
 {
     const Count = (#sizeof(V) + #sizeof(T) - 1) / #sizeof(T)
@@ -148,7 +148,7 @@ func loadAt!{V, T}(values: [..] const T, index: u64 = 0)->V
 // [[Core.Math.writeLittleEndian]] or [[Core.Math.writeBigEndian]] for a stored format.
 #[Swag.Inline]
 func storeAt!{T, V}(values: [..] T, index: u64, value: V)
-    where isRecordValue(V) and isNumberValue(T)
+    #when isRecordValue(V) and isNumberValue(T)
 {
     const Count = (#sizeof(V) + #sizeof(T) - 1) / #sizeof(T)
     let target = values[index until index + Count].buffer

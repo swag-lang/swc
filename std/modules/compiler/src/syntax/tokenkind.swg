@@ -185,6 +185,7 @@ enum TokenKind: u8
     CompilerImport             // `#import`
     CompilerInject             // `#inject`
     CompilerStatic             // `#static`
+    CompilerWhen               // `#when`
     CompilerCode               // `#code`
     CompilerType               // `#type`
     CompilerUniq0              // `#uniq0`
@@ -434,6 +435,7 @@ private func buildTokenSpellings()->KindTable!{TokenKind, maybe string, TokenKin
     table.set(.CompilerImport, "#import")
     table.set(.CompilerInject, "#inject")
     table.set(.CompilerStatic, "#static")
+    table.set(.CompilerWhen, "#when")
     table.set(.CompilerCode, "#code")
     table.set(.CompilerType, "#type")
     table.set(.CompilerUniq0, "#uniq0")

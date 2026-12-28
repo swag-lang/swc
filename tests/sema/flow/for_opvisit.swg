@@ -15,7 +15,7 @@ impl SemaFieldVisits
 {
     #[Swag.Macro]
     func opVisit!{ptr: bool}(me, stmt: #code(item: s32, index: u64))
-        where not ptr
+        #when not ptr
     {
 
         for idx in 3
@@ -96,7 +96,7 @@ impl SemaHiddenAliasVisits
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, tens: s32, index: u64))
-        where not ptr
+        #when not ptr
     {
         for idx in 3
         {
@@ -138,7 +138,7 @@ impl SemaReverseVisits
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
-        where not ptr
+        #when not ptr
     {
         for idx in 3
         {
@@ -153,7 +153,7 @@ impl SemaGenericReverseVisits
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
-        where not ptr
+        #when not ptr
     {
 
         for idx in 3
@@ -202,7 +202,7 @@ impl SemaGenericScopedVisits
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
-        where not ptr
+        #when not ptr
     {
         scope(Outer)
         for idx in 3

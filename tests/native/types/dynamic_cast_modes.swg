@@ -28,7 +28,7 @@ impl ICastLabel for CastValue
 }
 
 func readCastValue!{T}(value: *T)->s32
-    where T is ICastValue
+    #when T is ICastValue
 {
     let view = cast(ICastValue, value)
     return view.value()

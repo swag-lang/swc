@@ -386,7 +386,7 @@ private
     // Returns the state that starts at the first aligned place of `scratch`, whose bytes are zero.
     #[Swag.Inline]
     internal func alignedFoldState!{State}(scratch: [..] u8)->*State
-        where Slice.isRecordValue(State)
+        #when Slice.isRecordValue(State)
         where result from scratch
     {
         const Alignment = #alignof(State)

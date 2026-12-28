@@ -14,7 +14,7 @@ impl RuntimeArithAssignBox
 {
     #[Swag.NoInline]
     mtd opAssign!{op: Swag.Operator}(rhs: s32)
-        where op == .AddAssign or
+        #when op == .AddAssign or
               op == .SubAssign or
               op == .MulAssign or
               op == .DivAssign or
@@ -108,7 +108,7 @@ impl RuntimeBitAssignBox
 {
     #[Swag.NoInline]
     mtd opAssign!{op: Swag.Operator}(rhs: u32)
-        where op == .BitAndAssign or
+        #when op == .BitAndAssign or
               op == .BitOrAssign or
               op == .BitXorAssign or
               op == .ShlAssign or

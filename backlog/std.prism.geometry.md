@@ -1214,9 +1214,8 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.099 — Keep scatter anchors on the refined terrain surface
 
 - Tags: #feature #test #gpu #rendering #3d #streaming
-- Next: profile dense anchor updates on the moving flight and measure ground contact
-  beyond the refinement radius. Check directional impostor selection at a cell
-  edge while the cut hands off.
+- Next: measure mesh and impostor contact by object size along the route, including
+  directional impostor selection at a cell edge while the cut hands off.
 - Evidence: a fully refined flight patch can add 14 cm even with zero cooked error.
   Scatter cells can now sample the finest patch's published relief at their anchors.
   A painted fixture with a 20 cm displacement checks the vertical position of both
@@ -1226,10 +1225,12 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   lattice. The [morph regression](../std/modules/prism/tests/cases/functional/terrain.morph.swg)
   checks against the published child mesh through a reversal and both endpoints.
   A native fixture moved 1,000 placements in 97–137 µs per changing step, excluding
-  terrain publication. [Anchor measurement](../bench/render-benchmark/terrain/README.md#align-ground-cover-to-relief)
+  terrain publication. The 40-frame CPU descent with coarse anchors measured a
+  median of 0.763 ms and p95 of 3.022 ms for the full scatter update.
+  [Anchor measurement](../bench/render-benchmark/terrain/README.md#align-ground-cover-to-relief)
 - Done when: record and enforce vertical tolerances per object size throughout the route.
-  Verify meshes and impostors at cell edges, no position jump on handoff, and unchanged
-  placements without compute. Measure update cost for dense cells.
+  Verify meshes and impostors at cell edges, position continuity during handoff,
+  and the opted-in coarse anchoring path on a device without compute.
 - Related: std.prism.materials.026, std.prism.validation.021
 
 ### std.prism.geometry.100 — Keep relief continuous across terrain patch edges

@@ -1,6 +1,5 @@
 //! Lowpass coding and reconstruction for grayscale and full-resolution components.
 #global namespace Jxr
-#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -851,25 +850,22 @@ private impl TileReader
         }
 
         let parts = try target.split(shape, places.toSlice())
-        var outputs: Array!{TileOutput}
-        outputs.reserve(places.count)
-        for index in places.count
+        let rects = ref parts
+        let runs  = places.toSlice()
+        let area  = ref tile
+        try parallel for |rects, shape, steps, area, batch, runs| index in runs.count
         {
-            outputs.add(parts.at(index))
-        }
-
-        let runs = places.toSlice()
-        let area = ref tile
-        try parallel for |ref outputs, shape, steps, area, batch, runs| index in runs.count
-        {
-            let output = ref outputs[index]
-            let place  = runs[index]
-            let start  = (place.top - area.top) * area.width + place.left - area.left - batch.first
+            let output = TileOutput{
+                rects.pixels[index],
+                [rects.samples[0][index], rects.samples[1][index], rects.samples[2][index], rects.samples[3][index], rects.samples[4][index]],
+                [rects.lowpass[0][index], rects.lowpass[1][index], rects.lowpass[2][index], rects.lowpass[3][index], rects.lowpass[4][index]]}
+            let place = runs[index]
+            let start = (place.top - area.top) * area.width + place.left - area.left - batch.first
             for x in place.width
             {
                 let block   = ref batch.blocks[start + x]
                 let opacity = shape.stream.alphaPlane ? ref batch.opacity[start + x] : block
-                try shape.store(output, steps, block, opacity, x, 0)
+                try shape.store(ref output, steps, block, opacity, x, 0)
             }
         }
     }
@@ -1040,19 +1036,17 @@ private func decodeTiles(shape: *const FrameShape, target: *const FrameTarget) f
     {
         let parts  = try target.split(shape, tiles.toSlice())
         let places = tiles.toSlice()
-        var outputs: Array!{TileOutput}
-        outputs.reserve(places.count)
-        for index in places.count
-        {
-            outputs.add(parts.at(index))
-        }
-
+        let rects  = ref parts
         var error: Swag.Error
         catch
         {
-            try parallel for |ref outputs, shape, places| index in places.count
+            try parallel for |rects, shape, places| index in places.count
             {
-                try decodeTile(shape, null, index, places[index], ref outputs[index])
+                let output = TileOutput{
+                    rects.pixels[index],
+                    [rects.samples[0][index], rects.samples[1][index], rects.samples[2][index], rects.samples[3][index], rects.samples[4][index]],
+                    [rects.lowpass[0][index], rects.lowpass[1][index], rects.lowpass[2][index], rects.lowpass[3][index], rects.lowpass[4][index]]}
+                try decodeTile(shape, null, index, places[index], ref output)
             }
         } into error
         if error.value() == null

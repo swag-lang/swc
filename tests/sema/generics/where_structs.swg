@@ -4,20 +4,20 @@ var runtimeFlag: bool
 alias Real64 = f64
 
 struct FloatPoint!{T}
-    where T == f32 or T == f64
+    #when T == f32 or T == f64
 {
     x, y: T
 }
 
 struct FixedNumbers!{T, N: s32}
-    where N > 0
-    where T == s32 or T == s64
+    #when N > 0
+    #when T == s32 or T == s64
 {
     values: [N] T
 }
 
 struct DenseMatrix!{T, Rows: s32, Cols: s32}
-    where
+    #when
     {
         if Rows > 0 and Cols > 0 and (T == f32 or T == f64)
         {
@@ -30,51 +30,51 @@ struct DenseMatrix!{T, Rows: s32, Cols: s32}
 }
 
 struct DefaultFloatBox!{T = Real64}
-    where T == f32 or T == f64
+    #when T == f32 or T == f64
 {
     value: T
 }
 
 struct TwinValue!{T, U = T}
-    where T == U
+    #when T == U
 {
     first:  T
     second: U
 }
 
 struct SmallVector!{T, N: s32 = 4}
-    where N > 0
-    where N <= 4
+    #when N > 0
+    #when N <= 4
 {
     values: [N] T
 }
 
 struct FloatSegment!{T}
-    where T == f32 or T == f64
+    #when T == f32 or T == f64
 {
     start: FloatPoint!{T}
     stop:  FloatPoint!{T}
 }
 
 struct SquareMatrix!{T, Rows: s32, Cols: s32 = Rows}
-    where Rows > 0
-    where Cols > 0
-    where Rows == Cols
-    where T == f32 or T == f64
+    #when Rows > 0
+    #when Cols > 0
+    #when Rows == Cols
+    #when T == f32 or T == f64
 {
     data: [Rows * Cols] T
 }
 
 struct BoundedRange!{T, Min: s32, Max: s32}
-    where Min <= Max
-    where T == s32 or T == s64 or T == f32 or T == f64
+    #when Min <= Max
+    #when T == s32 or T == s64 or T == f32 or T == f64
 {
     min: T
     max: T
 }
 
 struct FloatHistory!{T, Count: s32}
-    where
+    #when
     {
         if Count >= 2 and (T == f32 or T == f64)
         {
@@ -87,13 +87,13 @@ struct FloatHistory!{T, Count: s32}
 }
 
 struct BadTypeExpr!{T}
-    where 1
+    #when 1
 {
     value: T
 }
 
 struct BadTypeBlock!{T}
-    where
+    #when
     {
         return 1
     }
@@ -102,7 +102,7 @@ struct BadTypeBlock!{T}
 }
 
 struct BadConstExpr!{T}
-    where runtimeFlag
+    #when runtimeFlag
 {
     value: T
 }

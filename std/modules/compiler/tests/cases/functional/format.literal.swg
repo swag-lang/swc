@@ -110,10 +110,10 @@
     requireFormat(Source, "#assert(0xabcd == 0xdead_beef)\n", "hex-literal-case = lower")
 }
 
-// Legacy number spellings are corrected even when spacing is preserved.
+// Number spellings and modifier order are corrected even when spacing is preserved.
 #test
 {
-    const Source = "#assert(010 == 0X0A and 0B10 == 002 and 00.20E+1 == 2.0)\n"
-    const Expected = "#assert(10 == 0x0A and 0b10 == 2 and 0.20e+1 == 2.0)\n"
+    const Source = "global public var n = 0X1\n#assert(010 == 0X0A and 0B10 == 002 and 00.20E+1 == 2.0)\n"
+    const Expected = "public global var n = 0x1\n#assert(10 == 0x0A and 0b10 == 2 and 0.20e+1 == 2.0)\n"
     requireFormat(Source, Expected, "")
 }

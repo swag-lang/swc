@@ -385,7 +385,9 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
             if measureOnly
             {
                 Console.println("water-frame-us shot frame solve texture-update spray record queue-wait frame-total")
+                Console.println("water-upload-us shot frame interpolation state curvature wetness device-write source-bytes")
                 Console.println(Format.toString("water-settings % % % %", shot.name, width, height, settings.samples))
+                Console.println(Format.toString("water-grid % % % %", shot.name, basin.grid.width, basin.grid.height, basin.grid.cellSize))
             }
 
             for frame in frames
@@ -397,6 +399,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                 var solveUs  = 0_u64
                 var uploadUs = 0_u64
                 var sprayUs  = 0_u64
+                var timing: ShallowWaterTextureTiming
                 if frame > 0
                 {
                     var clock: Time.Stopwatch
@@ -477,7 +480,11 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                     if draw
                     {
                         let uploadStart = clock.elapsedMicroseconds()
-                        if physicsClock
+                        if measureOnly
+                        {
+                            timing = try texture.updateTimed(ref simulation, physicsClock)
+                        }
+                        else if physicsClock
                         {
                             try texture.updateInterpolated(ref simulation)
                         }
@@ -566,6 +573,13 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                     Console.println(Format.toString("water-frame-us % % % % % % % %", shot.name, frame,
                                                     solveUs, uploadUs, sprayUs, recorded - beginRecord,
                                                     completed - recorded, completed))
+                    if frame > 0
+                    {
+                        Console.println(Format.toString("water-upload-us % % % % % % % %", shot.name, frame,
+                                                        timing.interpolationUs, timing.stateUs, timing.curvatureUs,
+                                                        timing.wetnessUs, timing.uploadUs, timing.uploadBytes))
+                    }
+
                     if let stats = renderer.frameStats(view) where stats.gpuTimed
                     {
                         Console.println(Format.toString("water-completed-ms % % % % % % %", stats.frameIndex,

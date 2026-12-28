@@ -34,7 +34,7 @@ private const Head =
           box.items.clear()
       }
       func needs(value: u64)->u64
-          where value != 0 => 10 / value
+          #when value != 0 => 10 / value
 
       """
 

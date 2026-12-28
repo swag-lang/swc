@@ -9,7 +9,7 @@ const TabLimit = 24_u64
 
 // Strings a structure is read in, copied from the active language when the read starts. A reader
 // names what it finds in that language, whatever the interface switches to while it runs.
-tls private var g_ReadTexts: Binary.Texts
+private tls var g_ReadTexts: Binary.Texts
 
 // One tab over the grid: a structure of the file, or a run of neighbouring structures of one name,
 // such as the image data chunks of a PNG.

@@ -69,31 +69,6 @@ enum SurfaceAlpha: u32
     Blend
 }
 
-// Slots of the textures of a material, with the values of [[Prism.TextureSlot]].
-enum SurfaceMap: u32
-{
-    BaseColor
-    MetallicRoughness
-    Normal
-    Occlusion
-    Emissive
-    Clearcoat
-    ClearcoatRoughness
-    ClearcoatNormal
-    SheenColor
-    SheenRoughness
-    Transmission
-    Thickness
-    Specular
-    SpecularColor
-    Iridescence
-    IridescenceThickness
-    Anisotropy
-    DiffuseTransmission
-    DiffuseTransmissionColor
-    Opacity
-}
-
 // The bits of a [[Prism.ShaderKey]].
 struct SurfaceKey
 {

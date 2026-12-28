@@ -168,7 +168,7 @@
     let source =
         """
             struct Total { value: s32 }
-            impl Total { mtd const opBinary!{op: Swag.Operator}(other: Total)->Total where op == .Add => {.value + other.value} }
+            impl Total { mtd const opBinary!{op: Swag.Operator}(other: Total)->Total #when op == .Add => {.value + other.value} }
             #main
             {
                 var a, b: Total

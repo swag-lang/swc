@@ -5,7 +5,7 @@
 func repeatCount!{Count: u64}()->u64 => Count
 
 struct SizedBox!{Size: s32}
-    where Size > 0
+    #when Size > 0
 {
     value: s32
 }

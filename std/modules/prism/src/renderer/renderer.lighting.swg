@@ -809,7 +809,8 @@ private impl Renderer
             frame.counts[3] |= Shading.FramePanorama
         }
 
-        frame.irradiance.x = .bakedIrradianceTable.buffer.descriptor.index
+        frame.materialTable = .materialBuffers[.drawTableSlot].descriptor.index
+        frame.irradiance.x  = .bakedIrradianceTable.buffer.descriptor.index
         frame.irradiance.z = .reflectionCaptureTable.buffer.descriptor.index
         frame.irradiance.w = .bakedLightVolume.buffer.descriptor.index
         try .rayScene.prepareFrame(.device, world, frame, unwrap .frameEnvironment, .clampSampler, .baker.brdfTable, headlight, .frameSun())

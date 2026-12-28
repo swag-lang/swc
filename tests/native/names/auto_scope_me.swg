@@ -50,7 +50,7 @@ struct AutoScopeUnaryBox!{T}
 impl AutoScopeUnaryBox
 {
     func opUnary!{op: Swag.Operator}(const me)->AutoScopeUnaryBox!{T}
-        where op == .BitNot
+        #when op == .BitNot
     {
         return {value: ~.value}
     }

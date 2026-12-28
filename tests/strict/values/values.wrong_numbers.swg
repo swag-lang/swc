@@ -6,10 +6,10 @@ using Core
 // number still needs its own proof or its own test.
 
 func readsOne(items: [..] const u64, index: u64)->u64
-    where index < items.count => items[index]
+    #when index < items.count => items[index]
 
 func readsFour(items: *[4] const u64, index: u64)->u64
-    where index < 4 => (deref items)[index]
+    #when index < 4 => (deref items)[index]
 
 #[Swag.Safety(.Overflow, false)]
 func stepsBackUntested(items: *[4] const u64, i: u64)->u64

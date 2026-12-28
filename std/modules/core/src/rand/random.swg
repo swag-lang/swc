@@ -1,7 +1,7 @@
 #global namespace Random
 #global #[Swag.StrictSafety, Swag.NeverLocks]
 
-tls private var g_SharedGenerator: Generator!{MultiplyWithCarry32}
+private tls var g_SharedGenerator: Generator!{MultiplyWithCarry32}
 
 // Returns the default generator for the current thread.
 //

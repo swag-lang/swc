@@ -2273,8 +2273,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   upload from 52.90 ms to 13.74 ms and its p95 from 149.36 ms to 103.20 ms. The GPU scans
   the current slots while the hierarchy rebuilds, then uses the new tree 2–4 frames after
   retirement. Peak sampled device bytes in use rose from 58.7 to 85.6 MiB, with 193 MiB reserved.
-- Next: bring the final publication tail within 18 ms. Measure culling during the fallback,
-  GPU handoff and residency on a camera teleport on a physical GPU.
+- Evidence: growing the Vulkan draw buffers now copies their unchanged prefix on the GPU.
+  The paired arrival p95 fell from 102.48 ms to 42.57 ms. The median time to write draw
+  records on growth frames fell from 25.62 ms to 0.20 ms.
+- Next: keep the world change history across ring growth and reduce CPU mirror preparation
+  peaks to bring publication within 18 ms. Measure culling during the fallback, GPU handoff
+  and residency on a camera teleport on a physical GPU.
 - Done when: a burst, reversal, cancellation and teleport respect the configured preparation
   budget per frame, never expose a partial cell or a hole, and release all abandoned handles.
   Report activation p95/p99, time to visibility and peak overlapping bytes before and after.

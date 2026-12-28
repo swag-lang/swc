@@ -444,7 +444,7 @@ internal impl TerrainRefinement
         }
     }
 
-    mtd const anchorField(cell: WorldCell, width: u32, relief: f32)->TerrainAnchorField
+    mtd const anchorField(cell: WorldCell, width: f64, relief: f32)->TerrainAnchorField
     {
         for ref patch in .patches where patch.visible and patch.blend > 0 and not patch.anchors.isEmpty() and
                                         patch.request.origin == cell and patch.request.width == width
@@ -605,7 +605,7 @@ internal impl TerrainRefinement
         return true
     }
 
-    mtd update(cells: *WorldStreaming, options: TerrainTessellationOptions, elapsed: f32) fail
+    mtd update(cells: *WorldStreaming, options: TerrainTessellationOptions, elapsed: f32, coarseAnchors = false) fail
     {
         if .ticket.isValid() or (.wanted.isEmpty() and .patches.isEmpty())
         {
@@ -647,7 +647,7 @@ internal impl TerrainRefinement
 
             let primitive = ref renderer.primitives[request.primitive]
             let materialHeight = options.materialHeight and renderer.materialTable[primitive.material].terrainLayers[0] != 0
-            let anchors = options.scatterAnchors and request.width == cells.cellSize
+            let anchors = options.scatterAnchors and (coarseAnchors or request.width == cells.cellSize)
             var layout = TerrainPatchLayout.of(request.quads, request.factor, materialHeight, anchors)
             var topology = .topologyAt(request.quads, request.factor)
             var buildTopology = topology == Swag.U64.Max

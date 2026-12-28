@@ -242,11 +242,14 @@ impl PixelFormat
 
 // Converts an IEEE 754 binary16 bit pattern to binary32, preserving signed zero,
 // infinities, and NaN payload bits that fit in binary32.
-internal func halfToFloat(value: u16)->f32
+internal func halfToFloat(value: u16)->f32 => halfBitsToFloat(cast(u32, value))
+
+// Uses a word-sized bit pattern so packed GPU kernels need no 16-bit arithmetic.
+internal func halfBitsToFloat(value: u32)->f32
 {
-    let sign     = cast(u32, (value & 0x8000)) << 16
-    let exponent = cast(u32, (value >> 10)) & 0x1F
-    var mantissa = cast(u32, value) & 0x3FF
+    let sign     = (value & 0x8000) << 16
+    let exponent = (value >> 10) & 0x1F
+    var mantissa = value & 0x3FF
     var bits: u32
     if exponent == 0
     {
@@ -279,15 +282,17 @@ internal func halfToFloat(value: u16)->f32
 
 // Converts binary32 to IEEE 754 binary16 with round-to-nearest, ties-to-even.
 // NaNs are canonicalized while their sign is preserved.
-internal func floatToHalf(value: f32)->u16
+internal func floatToHalf(value: f32)->u16 => cast(u16, floatToHalfBits(value))
+
+internal func floatToHalfBits(value: f32)->u32
 {
     let bits     = cast #bit (u32, value)
-    let sign     = cast(u16, ((bits >> 16) & 0x8000))
+    let sign     = (bits >> 16) & 0x8000
     let exponent = cast(s32, ((bits >> 23) & 0xFF))
     let mantissa = bits & 0x7FFFFF
     if exponent == 0xFF
     {
-        return sign | (mantissa == 0 ? 0x7C00_u16 : 0x7E00_u16)
+        return sign | (mantissa == 0 ? 0x7C00_u32 : 0x7E00_u32)
     }
 
     let unbiased = exponent - 127
@@ -315,7 +320,7 @@ internal func floatToHalf(value: f32)->u16
             rounded += 1
         }
 
-        return sign | cast(u16, rounded)
+        return sign | rounded
     }
 
     var halfExponent = cast(u32, (unbiased + 15))
@@ -335,5 +340,5 @@ internal func floatToHalf(value: f32)->u16
         }
     }
 
-    return sign | cast(u16, ((halfExponent << 10) | halfMantissa))
+    return sign | (halfExponent << 10) | halfMantissa
 }

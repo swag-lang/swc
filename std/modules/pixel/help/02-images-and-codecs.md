@@ -8,8 +8,11 @@ the geometry and [[Pixel.PixelFormat]] needed to interpret every row.
 An image can use a compute device independently of the renderer and window system.
 The eager `image.invert()` runs on the CPU. The fallible overload of [[Pixel.Image.invert]]
 takes a [[Swag.ComputePlacement]] and returns the placement used. Auto currently uses the
-same CPU implementation. A forced GPU call supports all packed integer formats, including
-16-bit samples and premultiplied alpha.
+same CPU implementation. A forced GPU call supports all packed integer formats with exact
+results. It also supports binary16 and binary32 formats with finite samples in [0, 1] and
+premultiplied colors at most their alpha. Float GPU inversion requires strict 32-bit shader
+controls. Alpha is preserved bit for bit. Color samples can differ from the CPU by one
+binary16 step or an absolute 1e-6 in binary32.
 
 ```swag
 using Pixel

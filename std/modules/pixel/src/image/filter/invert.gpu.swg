@@ -6,9 +6,13 @@ public impl Image
     //
     // Returns the placement that ran the operation. Auto currently uses the native CPU path.
     // Cpu and Auto use the same image formats as the eager [[Pixel.Image.invert]].
-    // Gpu requires a compatible hardware adapter and valid packed integer pixels within the
-    // compute buffer limit. A supplied device is borrowed until the
-    // operation returns. With no device, Gpu opens and closes one for this operation.
+    // Gpu requires a compatible hardware adapter and valid packed pixels within the
+    // compute buffer limit. Floating-point samples must be finite and in [0, 1], with
+    // premultiplied color samples at most alpha. Float GPU execution requires strict
+    // 32-bit shader controls. Colors match the native result within one binary16 step
+    // or 1e-6 absolute in binary32. Alpha is preserved bit for bit.
+    // A supplied device is borrowed until the operation returns. With no device,
+    // Gpu opens and closes one for this operation.
     // If Gpu fails, the image retains its original pixels and metadata.
     mtd invert(placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -69,9 +73,10 @@ impl Image
 {
     private mtd const checkInvertGpu() fail
     {
-        if not .isValid() or .pixelFormat.isFloat() or .byteCount > ImageMapStorageBytes
+        if not .isValid() or .byteCount > ImageMapStorageBytes or
+           (.pixelFormat.isFloat() and .byteCount > ImageMapStorageBytes - 4)
         {
-            fail ImageProcessingError{"GPU image inversion needs valid packed integer pixels within the compute buffer limit"}
+            fail ImageProcessingError{"GPU image inversion needs valid packed pixels within the compute buffer limit"}
         }
     }
 

@@ -981,7 +981,7 @@ func checkLateVisibleBase(preparedBatches: u32)
 
     let available = device.availableMemory()
     Swag.require(available > large.byteCount() + Headroom + 4 * MiB)
-    let filler = expect gpu.createBuffer({size: available - large.byteCount() - Headroom, usage: .Storage}, [])
+    var filler = expect gpu.createBuffer({size: available - large.byteCount() - Headroom, usage: .Storage}, [])
     defer gpu.destroyBuffer(filler)
     let denials = device.stats().budgetDenials
 
@@ -1029,6 +1029,25 @@ func checkLateVisibleBase(preparedBatches: u32)
     })
     Swag.require(renderer.primitives[0].indexCount == largePrimitive.indices.count)
     Swag.require(renderer.primitives[1].indexCount == smallPrimitive.indices.count)
+    gpu.destroyBuffer(filler)
+    filler = {}
+    var retire: CommandList
+    expect gpu.wait(expect submitList(gpu, ref retire))
+
+    let vertices = large.streams()[0]
+    let indices  = large.streams()[2]
+    let readback = expect gpu.createBuffer({size: large.byteCount(), usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+    let primitive = ref renderer.primitives[0]
+    var read: CommandList
+    read.barriers([Barrier.ofBuffer(primitive.vertices, .AnyRead, .CopySource),
+                   Barrier.ofBuffer(primitive.indices, .AnyRead, .CopySource)])
+    read.copyBuffer(primitive.vertices, 0, readback, 0, vertices.count)
+    read.copyBuffer(primitive.indices, 0, readback, vertices.count, indices.count)
+    expect gpu.wait(expect submitList(gpu, ref read))
+    expect gpu.invalidateBuffer(readback, 0, large.byteCount())
+    let copied = expect gpu.mapBuffer(readback)
+    Swag.require(copied[0 until vertices.count] == vertices and copied[vertices.count to] == indices)
     Swag.require(device.stats().peakAllocatedBytes <= Budget)
 }
 

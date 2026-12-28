@@ -450,11 +450,19 @@ impl WorldStreaming
             fail Errors.BadParameterError{"the grid cell width must be positive"}
         }
 
-        if .origin.id() == origin.id() and .cellSize == cellSize
+        if not .matchesGridOrigin(origin, cellSize)
         {
-            return
+            .prepareGridRebase()
+            .applyGridOrigin(origin, cellSize)
         }
+    }
 
+    internal mtd const matchesGridOrigin(origin: WorldCell, cellSize: u32)->bool
+        => .origin.id() == origin.id() and .cellSize == cellSize
+
+    // Joins frame preparation and resets each view's histories once before a shared rebase.
+    internal mtd const prepareGridRebase()
+    {
         let renderer = unwrap .renderer
         renderer.finishFrames()
         renderer.viewState.restart()
@@ -462,7 +470,11 @@ impl WorldStreaming
         {
             slot.state.restart()
         }
+    }
 
+    // Applies a preflighted grid change after the renderer has joined its frame jobs.
+    internal mtd applyGridOrigin(origin: WorldCell, cellSize: u32)
+    {
         .origin   = origin
         .cellSize = cellSize
         let world = unwrap .world

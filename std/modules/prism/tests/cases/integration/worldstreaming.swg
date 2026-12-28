@@ -499,7 +499,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     Threading.waitUntil("the withdrawn replacement retires", retired)
 }
 
-// Moving the grid origin while a frame is in flight updates culling and draw transforms.
+// Moving the terrain and scatter grids while a frame is in flight updates both sets of draws.
 // Returning to the original cell must restore exactly the same pixels.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -518,22 +518,28 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
-    var cells = expect WorldStreaming.create(ref renderer, ref world)
     var camera: OrbitCamera
     camera.fit(squareBounds(0))
-    let home = WorldCell{2_000_000_000, -2_000_000_000}
-    let placements: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
-    expect cells.setGridOrigin(home, 128)
-    expect cells.prefetchCell(home, placements)
-    cells.setVisible(home.id(), true)
+    let home = WorldCell{134_217_726, -134_217_728}
+    let scatterHome = WorldCell{home.x * 16, Swag.S32.Min}
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, home, 128, 1)
+    var scatter = expect WorldStreaming.create(ref renderer, ref world)
+    let grids: [1] TerrainOriginGrid = [{ref scatter, 8}]
+    expect terrain.setGridOrigin(home, grids)
+    let half = Matrix4x4.createScale({0.5, 0.5, 0.5})
+    let land: [1] StreamCellPlacement = [{0, half.multiplied(Matrix4x4.createTranslation({-0.4, 0, 0}))}]
+    let detail: [1] StreamCellPlacement = [{0, half.multiplied(Matrix4x4.createTranslation({0.4, 0, 0}))}]
+    expect terrain.cells.prefetchCell(home, land)
+    expect scatter.prefetchCell(scatterHome, detail)
+    Swag.require(terrain.cells.setVisible(home.id(), true) and scatter.setVisible(scatterHome.id(), true))
     expect renderer.render(ref world, camera, target, {})
     let reference = expect Prism.readTarget(gpu, target)
     expect renderer.render(ref world, camera, target, {})
-    expect cells.setGridOrigin({home.x + 1, home.z}, 128)
+    expect terrain.setGridOrigin({home.x + 1, home.z}, grids)
     expect renderer.render(ref world, camera, target, {})
     let away = expect Prism.readTarget(gpu, target)
     Swag.require(away.pixels.toSlice() != reference.pixels.toSlice())
-    expect cells.setGridOrigin(home, 128)
+    expect terrain.setGridOrigin(home, grids)
     expect renderer.render(ref world, camera, target, {})
     let restored = expect Prism.readTarget(gpu, target)
     Swag.require(restored.pixels.toSlice() == reference.pixels.toSlice())

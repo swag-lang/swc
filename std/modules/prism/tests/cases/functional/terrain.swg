@@ -435,3 +435,84 @@ func terrainPlateau(x: f64, z: f64)->TerrainSample fail
 
     Swag.require(renderer.globalIllumination.updated and renderer.meshStreamingStats().proxies > 0)
 }
+
+// A failed conversion in any follower leaves the terrain, placements and view histories alone.
+#test
+{
+    var scene = texturedSquares(1, {})
+    scene.roots.clear()
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let edge = WorldCell{134_217_727, -134_217_728}
+    let start = WorldCell{edge.x - 1, edge.z + 1}
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, start, 128, 1)
+    var scatter = expect WorldStreaming.create(ref renderer, ref world)
+    var hlod    = expect WorldStreaming.create(ref renderer, ref world)
+    let grids: [2] TerrainOriginGrid = [{ref scatter, 8}, {ref hlod, 16}]
+    expect terrain.setGridOrigin(start, grids)
+
+    let scatterEdge = WorldCell{cast(s32, cast(s64, edge.x) * 16), Swag.S32.Min}
+    let hlodEdge = WorldCell{edge.x * 8, edge.z * 8}
+    let local = Matrix4x4.createTranslation({0.125, 3, 0.25})
+    let placements: [1] StreamCellPlacement = [{0, local}]
+    expect terrain.cells.prefetchCell(edge, placements)
+    expect scatter.prefetchCell(scatterEdge, placements)
+    expect hlod.prefetchCell(hlodEdge, placements)
+    Swag.require(terrain.cells.setVisible(edge.id(), true))
+    Swag.require(scatter.setVisible(scatterEdge.id(), true))
+    Swag.require(hlod.setVisible(hlodEdge.id(), true))
+    let tile = (unwrap terrain.cells.cells.tryFind(edge.id())).value.instances[0]
+    let detail = (unwrap scatter.cells.tryFind(scatterEdge.id())).value.instances[0]
+    let proxy = (unwrap hlod.cells.tryFind(hlodEdge.id())).value.instances[0]
+    let handles = [tile, detail, proxy]
+    let shifted = Matrix4x4.createTranslation({128.125, 3, -127.75})
+    for handle in handles
+    {
+        requireMatrix(world.transform(handle), shifted, 0)
+    }
+
+    expect terrain.setGridOrigin(edge, grids)
+    Swag.require(scatter.origin.id() == scatterEdge.id() and hlod.origin.id() == hlodEdge.id())
+    for handle in handles
+    {
+        requireMatrix(world.transform(handle), local, 0)
+    }
+
+    renderer.viewState.post.meteredFrames = 17
+    let depth = world.depthRevision
+    let wind  = world.windRevision
+    for invalid in [WorldCell{edge.x + 1, edge.z}, WorldCell{edge.x, edge.z - 1}]
+    {
+        requireError(try terrain.setGridOrigin(invalid, grids), Errors.BadParameterError)
+        Swag.require(terrain.gridOrigin.id() == edge.id(), "a rejected follower must leave the terrain origin unchanged")
+    }
+
+    let unaligned: [2] TerrainOriginGrid = [grids[0], {ref hlod, 3}]
+    requireError(try terrain.setGridOrigin(start, unaligned), Errors.BadParameterError)
+    let duplicate: [2] TerrainOriginGrid = [grids[0], {ref scatter, 16}]
+    requireError(try terrain.setGridOrigin(start, duplicate), Errors.BadParameterError)
+    expect terrain.setGridOrigin(edge, grids)
+
+    Swag.require(terrain.gridOrigin.id() == edge.id() and terrain.cells.origin.id() == edge.id())
+    Swag.require(scatter.origin.id() == scatterEdge.id() and scatter.cellSize == 8)
+    Swag.require(hlod.origin.id() == hlodEdge.id() and hlod.cellSize == 16)
+    Swag.require(world.depthRevision == depth and world.windRevision == wind and renderer.viewState.post.meteredFrames == 17)
+    for handle in handles
+    {
+        Swag.require(world.contains(handle))
+        requireMatrix(world.transform(handle), local, 0)
+    }
+
+    expect terrain.setGridOrigin(start, grids)
+    Swag.require(world.windRevision == wind + 1 and renderer.viewState.post.meteredFrames == 0)
+    for handle in handles
+    {
+        Swag.require(world.contains(handle))
+        requireMatrix(world.transform(handle), shifted, 0)
+    }
+}

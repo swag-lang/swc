@@ -63,7 +63,8 @@ struct ResidentTransform!{S, T}
 // whole-texture dependencies in their resting states. See [[Gpu.ComputeResourceTracker]]
 // for supported aliases and states. Keep manually bound resources and descriptors valid and
 // their bindings unchanged until [[Gpu.ResidentCompute.wait]],
-// [[Gpu.ResidentCompute.observeBuffer]] or [[Gpu.ResidentCompute.close]] completes.
+// [[Gpu.ResidentCompute.observeBuffer]], [[Gpu.ResidentCompute.observePair]] or
+// [[Gpu.ResidentCompute.close]] completes.
 // The recorder owns the typed buffers it allocates. [[Gpu.ResidentCompute.bindMip]] can bind
 // individual storage mips with checked access declarations. Close the recorder before the device.
 #[Swag.Opaque, Swag.NoCopy]
@@ -186,12 +187,54 @@ impl ResidentCompute
         where waits
     {
         discard try .recordingDevice()
-        let resource = try .residentStorage(buffer)
-        if output.count != buffer.count
+        let source = try .observationBuffer(buffer, output.count)
+        try .observeBuffer(source, 0, Slice.asMutableBytes(output))
+    }
+
+    // Observes two distinct resident buffers through one combined readback and wait.
+    //
+    // Both buffers belong to this recorder and return to their resting read states.
+    // Each destination has the same element type and length as its buffer. Destinations
+    // must not overlap. An error leaves both unchanged.
+    mtd observePair!{A, B}(first: ResidentBuffer!{A}, firstOutput: [..] A,
+                          second: ResidentBuffer!{B}, secondOutput: [..] B) fail
+        where waits
+    {
+        let device = try .recordingDevice()
+        let left = try .observationBuffer(first, firstOutput.count)
+        let right = try .observationBuffer(second, secondOutput.count)
+        if left == right
         {
-            fail Errors.BadParameterError{"The resident compute output length differs from its buffer"}
+            fail Errors.BadParameterError{"A resident compute pair needs two distinct source buffers"}
         }
-        try .observeBuffer(resource.handle, 0, Slice.asMutableBytes(output))
+
+        let leftBytes = Slice.asMutableBytes(firstOutput)
+        let rightBytes = Slice.asMutableBytes(secondOutput)
+        if observationOutputsOverlap(leftBytes, rightBytes)
+        {
+            fail Errors.BadParameterError{"The resident compute observation outputs overlap"}
+        }
+        if leftBytes.count > Swag.U64.Max - rightBytes.count
+        {
+            fail Errors.BadParameterError{"The resident compute pair exceeds the readback size limit"}
+        }
+
+        let size = leftBytes.count + rightBytes.count
+        let readback = try device.createBuffer({size: size, usage: .CopyDest, memory: .Readback}, [])
+        defer device.destroyBuffer(readback)
+        .beginRecordingTrace(device)
+        .recordObservationCopy(left, 0, readback, 0, leftBytes.count)
+        .recordObservationCopy(right, 0, readback, leftBytes.count, rightBytes.count)
+
+        let returned = try .readObservation(device, readback, size)
+        let firstResult = returned[until leftBytes.count]
+        let secondResult = returned[leftBytes.count to]
+        Slice.copy(leftBytes, firstResult)
+        Slice.copy(rightBytes, secondResult)
+        if let report = .trace
+        {
+            report.advance(.Complete)
+        }
     }
 
     // Adds a named pass with its complete resource declarations.
@@ -302,23 +345,9 @@ impl ResidentCompute
         let readback = try device.createBuffer({size: output.count, usage: .CopyDest, memory: .Readback}, [])
         defer device.destroyBuffer(readback)
         .beginRecordingTrace(device)
-        .tracker.transitionBufferToCopySource(ref .commands, source)
-        .commands.copyBuffer(source, offset, readback, 0, output.count)
-        .commands.barrier(Barrier.ofBuffer(source, .CopySource, .AnyRead))
-
-        discard try .submitOn(device)
-        try .wait()
-        if let report = .trace
-        {
-            report.advance(.Readback)
-        }
-        try device.invalidateBuffer(readback, 0, output.count)
-        let returned = try device.mapBuffer(readback)
-        if returned.count < output.count
-        {
-            fail Errors.InvalidFormatError{"The resident compute readback is incomplete"}
-        }
-        Slice.copy(output, returned[until output.count])
+        .recordObservationCopy(source, offset, readback, 0, output.count)
+        let returned = try .readObservation(device, readback, output.count)
+        Slice.copy(output, returned)
         if let report = .trace
         {
             report.advance(.Complete)
@@ -379,6 +408,41 @@ private impl ResidentCompute
             fail Errors.BadParameterError{"The typed buffer does not belong to this resident compute recorder"}
         }
         return .buffers[buffer.slot]
+    }
+
+    mtd const observationBuffer!{T}(buffer: ResidentBuffer!{T}, count: u64)->BufferHandle fail
+    {
+        let storage = try .residentStorage(buffer)
+        if count != buffer.count
+        {
+            fail Errors.BadParameterError{"The resident compute output length differs from its buffer"}
+        }
+        return storage.handle
+    }
+
+    mtd recordObservationCopy(source: BufferHandle, sourceOffset: u64, readback: BufferHandle, readbackOffset, size: u64)
+    {
+        .tracker.transitionBufferToCopySource(ref .commands, source)
+        .commands.copyBuffer(source, sourceOffset, readback, readbackOffset, size)
+        .commands.barrier(Barrier.ofBuffer(source, .CopySource, .AnyRead))
+    }
+
+    mtd readObservation(device: IDevice, readback: BufferHandle, size: u64)->[..] const u8 fail
+        where waits
+    {
+        discard try .submitOn(device)
+        try .wait()
+        if let report = .trace
+        {
+            report.advance(.Readback)
+        }
+        try device.invalidateBuffer(readback, 0, size)
+        let returned = try device.mapBuffer(readback)
+        if returned.count < size
+        {
+            fail Errors.InvalidFormatError{"The resident compute readback is incomplete"}
+        }
+        return returned[until size]
     }
 
     mtd transformCode!{S, T}(shader: *const Swag.ShaderCode, input: ResidentBuffer!{S}, output: ResidentBuffer!{T}) fail
@@ -451,6 +515,14 @@ private impl ResidentCompute
     }
 }
 
+
+// Compare byte spans without adding to their start addresses.
+private func observationOutputsOverlap(first, second: [..] const u8)->bool
+{
+    let left = cast(u64, first.buffer)
+    let right = cast(u64, second.buffer)
+    return left <= right ? right - left < first.count : left - right < second.count
+}
 
 // Checks that the shader's complete descriptor effects fit the typed binding contract.
 private func checkResidentEffects!{S, T}(shader: *const Swag.ShaderCode) fail

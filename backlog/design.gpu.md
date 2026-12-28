@@ -122,6 +122,10 @@ The shared GPU architecture and its validation are documented in the [GPU design
   usual wait and uses the actual graphics queue's timestamp width and period. The trace separates
   unsupported, pending and unmeasurable cases. Tests cover wraparound, cleanup on failure and
   Vulkan software execution. Default submissions emit no timestamp commands.
+- `ResidentCompute.observePair` copies two typed resident outputs into one readback, waits once
+  and publishes both host slices after validating the mapped size. Distinct resource states and
+  adjacent mixed-size ranges are covered on SoftGpu and Vulkan software, including an odd-byte
+  destination offset and rollback after a failed submission.
 - Next: expose trace inspection and timing through typed Core.Commands operations and record
   measured durations on integrated and discrete hardware.
 - For deterministic fixtures compare native CPU with SoftGpu running the emitted SPIR-V and with physical

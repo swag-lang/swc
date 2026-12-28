@@ -48,6 +48,93 @@ internal struct LightBound
     rangeBound: bool     // The sphere encloses the full authored range, including the zero falloff.
 }
 
+// The projection and exposure used to decide which local lights can shade a view.
+internal struct LightViewport
+{
+    view:         LightView
+    tanX:         f32      // Half width at depth one, at every depth for orthographic views.
+    tanY:         f32      // Half height at depth one, at every depth for orthographic views.
+    orthographic: bool
+    cutoff:       f32      // Illuminance below which a light is ignored, before exposure.
+}
+
+internal impl LightViewport
+{
+    func from(view: LightView)->LightViewport
+    {
+        return {view: view,
+                tanX: 1 / Math.max(Math.abs(view.projection.m[0, 0]), 1e-6),
+                tanY: 1 / Math.max(Math.abs(view.projection.m[1, 1]), 1e-6),
+                orthographic: view.projection.m[2, 3] == 0,
+                cutoff: LightGrid.ExposedCutoff / Math.max(view.exposure, 1e-30)}
+    }
+
+    // Returns how many times wider the view is at `depth` than at depth one.
+    #[Swag.Inline]
+    mtd const spread(depth: f32)->f32 => .orthographic ? 1 : depth
+
+    // Returns the view-space sphere around what `light` reaches, the plane that cuts it for a
+    // one-sided light, and whether it can reach the viewport.
+    mtd const boundOf(light: RenderLight)->LightBound
+    {
+        var result: #returntype
+        let reach  = light.reach(.cutoff)
+        var center = light.position
+        result.radius     = reach
+        result.rangeBound = light.range > 0 and reach == light.range
+        if light.kind == .Spot and light.extentX == 0
+        {
+            // The smallest sphere around a cone of slant `reach` and half angle `angle`: around
+            // its base disc for a wide cone, through its apex and base rim for a narrow one.
+            let cosAngle = Math.clamp(-light.spotOffset / light.spotScale, -1, 1)
+            if cosAngle > 0
+            {
+                let sinAngle = Math.sqrt(1 - cosAngle * cosAngle)
+                if cosAngle < Math.ConstF32.Sqrt2 / 2
+                {
+                    center        = light.position + light.direction * (reach * cosAngle)
+                    result.radius = reach * sinAngle
+                }
+                else
+                {
+                    let half = reach / (2 * cosAngle)
+                    center        = light.position + light.direction * half
+                    result.radius = half
+                }
+            }
+        }
+
+        let inView = .view.view.transformPoint(center)
+        result.center = {inView.x, inView.y, -inView.z}
+
+        // The plane of a one-sided light, through its surface, facing where it shines.
+        if light.isOneSided()
+        {
+            let normal = .view.view.transformDirection(light.direction)
+            let origin = .view.view.transformPoint(light.position)
+            let facing = Vector3{normal.x, normal.y, -normal.z}
+            let point  = Vector3{origin.x, origin.y, -origin.z}
+            result.plane = {facing.x, facing.y, facing.z, -facing.dot(point)}
+        }
+
+        let nearest  = result.center.z - result.radius
+        let farthest = result.center.z + result.radius
+        result.visible = farthest > .view.nearPlane and nearest < .view.farPlane and result.radius > 0
+        if result.visible
+        {
+            let spread = .spread(Math.min(farthest, .view.farPlane))
+            // Bound all the overlapping slices by the widest screen rectangle. Leave a small
+            // margin for the rounding of slice depths and for the per-slice perspective divide.
+            let xLimit = .tanX * spread * (1 + 1e-6)
+            let yLimit = .tanY * spread * (1 + 1e-6)
+            result.onScreen = Math.abs(result.center.x) - result.radius <= xLimit and
+                              Math.abs(result.center.y) - result.radius <= yLimit
+        }
+
+        return result
+    }
+}
+
 // What one slice job produces: the lights of each of its clusters, cluster after cluster.
 internal struct LightSlice
 {
@@ -108,14 +195,9 @@ internal struct LightSlot
 #[Swag.NoCopy]
 struct LightGrid
 {
-    // Inputs of the current build.
-    view:         LightView
-    tanX:         f32      // Half width of the view at depth one, at every depth of an orthographic view.
-    tanY:         f32      // Half height of the view at depth one, at every depth of an orthographic view.
-    orthographic: bool     // Whether the view keeps its extent at every depth.
-    cutoff:       f32      // Illuminance below which a light is ignored, before exposure.
-    tilesX:       u32 = TilesX
-    tilesY:       u32 = TilesY
+    using viewport: LightViewport
+    tilesX:         u32 = TilesX
+    tilesY:         u32 = TilesY
 
     // Lights in GPU order: every live light of the world, in slot order.
     gpuLights:   Array!{Shading.LightRecord}
@@ -224,11 +306,9 @@ impl LightGrid
     internal mtd buildWithSun(world: *const RenderWorld, view: LightView, sun: RenderLight, refineTiles: bool = false, onGpu: bool = false)
     {
         .clustersOnGpu = false
-        .view          = view
-        .tanX          = 1 / Math.max(Math.abs(view.projection.m[0, 0]), 1e-6)
-        .tanY          = 1 / Math.max(Math.abs(view.projection.m[1, 1]), 1e-6)
-        .orthographic  = view.projection.m[2, 3] == 0
-        .cutoff        = ExposedCutoff / Math.max(view.exposure, 1e-30)
+        .indexCapacity = 0
+        .buildWords.clear()
+        .viewport      = LightViewport.from(view)
         .shadowAtlas   = {}
         .gatherLights(world, sun)
 
@@ -378,14 +458,27 @@ impl LightGrid
         // Sections, each a whole number of texels: header, lights, shadow views, clusters, indices,
         // then the inputs of a GPU build.
         .fillSections()
-        let indexWords  = .clustersOnGpu ? .indexCapacity : .indices.count
         let clusterWord = cast(u64, .header.sections[2]) * 4
         let indexWord   = cast(u64, .header.sections[3]) * 4
-        let words       = indexWord + ((indexWords + 3) & ~3_u64) + .buildWords.count
+        let maxWords    = Math.min(device.features().maxStorageBufferBytes / 4, cast(u64, Swag.U32.Max)) & ~3_u64
+        if indexWord > maxWords
+        {
+            fail GpuMemoryBudgetError{"the fixed light data exceeds the storage buffer range"}
+        }
+
+        var indexWords = .clustersOnGpu ? .indexCapacity : .indices.count
+        var words = indexWord + ((indexWords + 3) & ~3_u64) + .buildWords.count
+        if words > maxWords
+        {
+            try .shareClusterLists(maxWords - indexWord)
+            indexWords = .indices.count
+            words      = indexWord + ((indexWords + 3) & ~3_u64)
+        }
+
         .buildFirst = words - .buildWords.count
 
         .header.textures = [.shadowAtlas.isValid() ? .atlasEntry : .entries[0].index, .entries[1].index, .entries[2].index, .entries[3].index]
-        let target = try .takeBuffer(device, slot, frame, words)
+        let target = try .takeBuffer(device, slot, frame, words, maxWords)
         let cpu: [4] [..] const u32 = [
             Swag.makeSlice(cast([*] const u32, ref .header), cast(u64, HeaderTexels) * 4),
             Swag.makeSlice(cast([*] const u32, .gpuLights.toSlice().buffer), .gpuLights.count * LightTexels * 4),
@@ -495,7 +588,7 @@ private impl LightGrid
 {
     // Returns a buffer of frame slot `slot` of at least `words` words for the next upload of frame
     // `frame`, and makes it the current one.
-    mtd takeBuffer(device: IDevice, slot: u32, frame: u64, words: u64)->*LightBuffer fail
+    mtd takeBuffer(device: IDevice, slot: u32, frame, words, maxWords: u64)->*LightBuffer fail
     {
         if .slots.count <= slot
         {
@@ -505,6 +598,15 @@ private impl LightGrid
         let owner = ref .slots[slot]
         if owner.frame != frame
         {
+            // An earlier frame of this slot may have used more views than the last one.
+            for index in owner.used until owner.buffers.count
+            {
+                let extra = owner.buffers[index]
+                device.destroyDescriptor(extra.descriptor)
+                device.destroyBuffer(extra.buffer)
+            }
+
+            owner.buffers.truncate(owner.used)
             owner.frame = frame
             owner.used  = 0
         }
@@ -515,20 +617,22 @@ private impl LightGrid
         }
 
         let result = ref owner.buffers[owner.used]
-        owner.used += 1
-        if result.words.count < words
+        let current = result.words.count
+        if current < words or current > maxWords or (current >= 256 * 1024 and words <= current / 4)
         {
+            let capacity = Math.min((words + words / 2 + 3) & ~3_u64, maxWords)
+            let bytes    = capacity * 4
+            let buffer   = try device.createBuffer(BufferDesc{size: bytes, usage: .Storage | .CopySource, memory: .Upload}, [])
+            defer #fail device.destroyBuffer(buffer)
+            let descriptor = try device.createBufferDescriptor(buffer, 0, bytes)
+            defer #fail device.destroyDescriptor(descriptor)
+            let mapped = try device.mapBuffer(buffer)
             device.destroyDescriptor(result.descriptor)
             device.destroyBuffer(result.buffer)
-            deref result = {}
-            let capacity = (words + words / 2 + 3) & ~3_u64
-            let bytes    = capacity * 4
-            result.buffer     = try device.createBuffer(BufferDesc{size: bytes, usage: .Storage | .CopySource, memory: .Upload}, [])
-            result.descriptor = try device.createBufferDescriptor(result.buffer, 0, bytes)
-            var mapped = try device.mapBuffer(result.buffer)
-            result.words = Swag.makeSlice(cast([*] u32, mapped.buffer), capacity)
+            deref result = {buffer, descriptor, Swag.makeSlice(cast([*] u32, mapped.buffer), capacity)}
         }
 
+        owner.used += 1
         .buffer     = result.buffer
         .descriptor = result.descriptor
         return result
@@ -624,7 +728,14 @@ internal impl LightGrid
         let logarithmicRange = Math.log(.view.farPlane / .view.nearPlane)
         for index in first until end
         {
-            .bounds[index] = .boundOf(.locals[index], logarithmicRange)
+            var bound = .boundOf(.locals[index])
+            if bound.onScreen
+            {
+                bound.firstSlice = .sliceOf(bound.center.z - bound.radius, logarithmicRange)
+                bound.lastSlice  = .sliceOf(bound.center.z + bound.radius, logarithmicRange)
+            }
+
+            .bounds[index] = bound
         }
     }
 
@@ -632,72 +743,6 @@ internal impl LightGrid
     {
         let slice = Math.floor(Math.log(Math.max(depth, .view.nearPlane) / .view.nearPlane) * Slices / logarithmicRange)
         return cast(u32, Math.clamp(slice, 0, cast(f32, Slices - 1)))
-    }
-
-    // Returns the view-space sphere around what `light` reaches, the plane that cuts it for a
-    // one-sided light, and the slices it crosses.
-    mtd const boundOf(light: RenderLight, logarithmicRange: f32)->LightBound
-    {
-        var result: #returntype
-        let reach  = light.reach(.cutoff)
-        var center = light.position
-        result.radius     = reach
-        result.rangeBound = light.range > 0 and reach == light.range
-        if light.kind == .Spot and light.extentX == 0
-        {
-            // The smallest sphere around a cone of slant `reach` and half angle `angle`: around
-            // its base disc for a wide cone, through its apex and base rim for a narrow one.
-            let cosAngle = Math.clamp(-light.spotOffset / light.spotScale, -1, 1)
-            if cosAngle > 0
-            {
-                let sinAngle = Math.sqrt(1 - cosAngle * cosAngle)
-                if cosAngle < Math.ConstF32.Sqrt2 / 2
-                {
-                    center        = light.position + light.direction * (reach * cosAngle)
-                    result.radius = reach * sinAngle
-                }
-                else
-                {
-                    let half = reach / (2 * cosAngle)
-                    center        = light.position + light.direction * half
-                    result.radius = half
-                }
-            }
-        }
-
-        let inView = .view.view.transformPoint(center)
-        result.center = {inView.x, inView.y, -inView.z}
-
-        // The plane of a one-sided light, through its surface, facing where it shines.
-        if light.isOneSided()
-        {
-            let normal = .view.view.transformDirection(light.direction)
-            let origin = .view.view.transformPoint(light.position)
-            let facing = Vector3{normal.x, normal.y, -normal.z}
-            let point  = Vector3{origin.x, origin.y, -origin.z}
-            result.plane = {facing.x, facing.y, facing.z, -facing.dot(point)}
-        }
-
-        let nearest  = result.center.z - result.radius
-        let farthest = result.center.z + result.radius
-        result.visible = farthest > .view.nearPlane and nearest < .view.farPlane and result.radius > 0
-        if result.visible
-        {
-            let spread = .spread(Math.min(farthest, .view.farPlane))
-            // Bound all the overlapping slices by the widest screen rectangle. Leave a small
-            // margin for the rounding of slice depths and for the per-slice perspective divide.
-            let xLimit = .tanX * spread * (1 + 1e-6)
-            let yLimit = .tanY * spread * (1 + 1e-6)
-            result.onScreen = Math.abs(result.center.x) - result.radius <= xLimit and
-                              Math.abs(result.center.y) - result.radius <= yLimit
-            if result.onScreen
-            {
-                result.firstSlice = .sliceOf(nearest, logarithmicRange)
-                result.lastSlice  = .sliceOf(farthest, logarithmicRange)
-            }
-        }
-
-        return result
     }
 
     // Crowds of compact local lights benefit from smaller screen tiles. A sphere that reaches
@@ -759,10 +804,6 @@ internal impl LightGrid
     // Returns the tile, of `count` across the screen, of the normalized device coordinate `ndc`.
     #[Swag.Inline]
     func tile(ndc: f32, count: u32)->u32 => cast(u32, Math.clamp(Math.floor((ndc + 1) * 0.5 * count), 0, cast(f32, count - 1)))
-
-    // Returns how many times wider the view is at `depth` than at depth one.
-    #[Swag.Inline]
-    mtd const spread(depth: f32)->f32 => .orthographic ? 1 : depth
 
     func tileBounds(tile, count: u32, tangent, near, far: f32)->Vector2
     {
@@ -956,8 +997,6 @@ internal impl LightGrid
         where ends .buildWords
     {
         let tiles = .tilesX + .tilesY
-        .buildWords.clear()
-        .indexCapacity = 0
         for slice in .slices
         {
             var count = 0_u32
@@ -1055,6 +1094,59 @@ internal impl LightGrid
             for rect, index in slice.rects where rect != NoTiles
             {
                 .buildWords.add([slice.lights[index], rect])
+            }
+        }
+    }
+
+    // Under storage pressure, tiles share their slice's light list. If even those lists do
+    // not fit, all clusters share the visible lights. Shading still tests each light's falloff.
+    mtd shareClusterLists(maxIndices: u64) fail
+    {
+        var candidates, visible = 0_u64
+        for slice in .slices
+        {
+            candidates += slice.lights.count
+        }
+
+        for bound in .bounds where bound.onScreen
+        {
+            visible += 1
+        }
+
+        if visible > maxIndices
+        {
+            fail GpuMemoryBudgetError{"the visible lights exceed the storage buffer range"}
+        }
+
+        .clustersOnGpu = false
+        .buildWords.clear()
+        .indices.clear()
+        let byDepth = candidates <= maxIndices
+        if not byDepth
+        {
+            for bound, index in .bounds where bound.onScreen
+            {
+                .indices.add(.localLights[index])
+            }
+        }
+
+        let tiles = .tilesX * .tilesY
+        for slice in Slices
+        {
+            let first = byDepth ? cast(u32, .indices.count) : 0_u32
+            if byDepth
+            {
+                for index in .slices[slice].lights
+                {
+                    .indices.add(.localLights[index])
+                }
+            }
+
+            let count = cast(u32, .indices.count) - first
+            for cluster in tiles * slice until tiles * (slice + 1)
+            {
+                .clusters[cluster * 2]     = first
+                .clusters[cluster * 2 + 1] = count
             }
         }
     }

@@ -249,6 +249,37 @@ the upper pole and a view with one quarter of the close view's projected height.
 gives source triangle counts, silhouette intersection over union, time to cell readiness
 and resident streamed image bytes.
 
+For a continuous test, bake the same crown with `atlas: true`, `relight: true` and
+`azimuths: 8`. The sweep renders 61 backlit frames from yaw 0° to 45° at 256 by 256
+and replays the same camera poses for the source mesh and three selection policies.
+It compares an immediate nearest-view switch, the 0.16 s cell fade after the nearest
+view changes, and a cell fade weighted by the angle between the two depth meshes.
+
+```sh
+swc run -f bench/render-benchmark/impostors/impostor.swgs -bc release \
+  --run-arg sweep --run-arg /tmp/forest.glb --run-arg 0 --run-arg /tmp/tree.swagpack
+```
+
+The log gives mean and worst silhouette overlap, frames drawing both views, and
+peak resident image bytes with both views prefetched. Silhouette step error is the
+absolute difference between the two frame-to-frame mask changes, divided by the
+number of pixels covered by any of the four masks. GPU percentiles use timestamps
+from the timed sweep frames. The sweep writes no images.
+
+A native Release run on llvmpipe over the generated Emerald crown used 1,658,592
+resident image bytes with each policy. The three batches each reported 61 GPU samples.
+
+| Policy | Two-view frames | Mean / worst mask IoU | Mean / peak mask step error | Software Vulkan p50 / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Nearest | 0 | 0.610 / 0.529 | 0.127 / 0.501 | 100 / 345 ms |
+| 0.16 s cell fade | 9 | 0.610 / 0.530 | 0.128 / 0.472 | 32 / 81 ms |
+| Angle-weighted cell fade | 59 | 0.582 / 0.525 | 0.128 / 0.456 | 60 / 219 ms |
+
+The angle-weighted fade reduced the peak change from 0.472 to 0.456 relative to the
+timed fade, with lower mean silhouette overlap and 50 more two-view frames. The
+software timings varied between runs. Hardware costs and ground-shadow error need
+separate measurements before choosing a replacement for the timed fade.
+
 For a load check, pass two previously baked packs to the grid scenario. It places 16,384
 billboards by default in 16 groups and switches all of them between two camera headings.
 Append a grid side such as `--run-arg 512` for 262,144 billboards. The previous
@@ -267,5 +298,5 @@ the mesh-local direction to `Impostor.select`. Use the chosen index relative to 
 first mesh and keep the
 source instance transform. Prefetch the replacement cell and wait for its geometry and
 texture before switching. Packs can be shared across cells and between vegetation and
-other scene objects. The view selection uses the nearest capture. Depth-aware angular blending,
-runtime relighting and a shadow representation with volume remain open.
+other scene objects. View selection uses the nearest capture. Relit depth views follow scene
+lighting. Depth-aware angular blending and light-facing shadow selection remain open.

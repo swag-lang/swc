@@ -24,6 +24,9 @@ internal const PausedDemand = -64_f32
 internal const MinDemand = -8_f32
 internal const MaxDemand = 16_f32
 
+// A visible binding without mip filtering needs the authored base regardless of its footprint.
+internal const BaseLevelDemand = MaxDemand + 1
+
 // Advantage of a resident level in the plan, so that levels do not trade places for a small
 // change of the view: a non-resident level replaces it only when needed twice as much.
 internal const ResidentBonus = 1_f32
@@ -37,6 +40,7 @@ internal struct ImageUse
     scale:      f32      // Scale of its texture transform: texture units per coordinate unit.
     indirect:   bool     // A terrain layer owns the binding. This usage contributes demand only.
     projection: f32      // Minimum local density of triplanar coordinates, in texture units per meter.
+    baseOnly:   bool     // The sampler reads the first level of the bound texture.
 }
 
 // One material slot that reads a streamed image.
@@ -381,7 +385,7 @@ internal impl ImageStreaming
 
                 // Keep spare resident detail when it fits. Read new detail only when a view
                 // needs it, with one finer mip for filtering across a level boundary.
-                if .viewDemandOnly and not resident and (image.demand == UnseenDemand or priority < -1)
+                if .viewDemandOnly and not resident and image.demand != BaseLevelDemand and (image.demand == UnseenDemand or priority < -1)
                 {
                     break
                 }
@@ -752,8 +756,9 @@ internal impl ImageStreaming
                 continue
             }
 
-            let scale = Math.sqrt(Math.abs(reference.transform.scale.x * reference.transform.scale.y))
-            .uses.add(ImageUse{image, cast(u32, slot), reference.texCoord, scale > 0 ? scale : 1, indirect, density})
+            let scale    = Math.sqrt(Math.abs(reference.transform.scale.x * reference.transform.scale.y))
+            let baseOnly = scene.samplerOf(reference).mipmapFilter == .None
+            .uses.add(ImageUse{image, cast(u32, slot), reference.texCoord, scale > 0 ? scale : 1, indirect, density, baseOnly})
             if not indirect
             {
                 .bindingFirst[image + 1] += 1
@@ -1058,7 +1063,7 @@ internal impl Renderer
                 }
 
                 let texels = Math.max(scales[Math.min(use.texCoord, 1)], use.projection) * use.scale
-                let level  = Math.clamp(Math.log2(scale / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
+                let level  = use.baseOnly ? BaseLevelDemand : Math.clamp(Math.log2(scale / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
                 demand = Math.max(demand, level)
             }
 

@@ -585,18 +585,16 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   and establish repeat noise before setting regression limits.
 - Related: std.prism.validation.001, std.prism.gi.042, std.prism.gi.154, std.prism.shadows.011
 
-### std.prism.validation.032 — Verify directional light selection across raster and traced receivers
+### std.prism.validation.032 — Compare directional energy across lighting receivers
 
 - Tags: #test #gpu #rendering #3d
-- Next: Permute one to sixteen directionals including equal-power ties and differently tinted
-  sources around the fourth slot. Enable and disable solar replacement and rotate the authored
-  primary. Compare the chosen slots and energy in raster, traced hits, shadow views, fog and
-  water.
-- Evidence: LightGrid and RayScene select four brightest directional lights. Solar replacement
-  can change which authored light participates before sorting.
-- Done when: Identify every selected and discarded source, quantify residual energy against an
-  uncapped reference and verify predictable tie breaking and no duplicate solar contribution.
-  Exercise a brightness crossover over consecutive frames.
+- Evidence: The raster and traced light tables agree on the selected sources at tied scores
+  and across a solar or authored brightness crossover. Water uses one of those sources.
+- Next: Permute one to sixteen directionals and rotate the authored primary. Compare linear
+  energy in raster surfaces, traced hits, shadow views, fog and water, including when a source
+  enters or leaves the four-light budget.
+- Done when: Quantify residual energy against an uncapped reference and verify that no receiver
+  counts the solar light twice. Observe the response across consecutive frames.
 - Related: std.prism.atmosphere.001, std.prism.shadows.014, std.prism.postprocess.019
 
 ### std.prism.validation.033 — Isolate imported material differences before comparing shading
@@ -647,7 +645,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   per-pass p95 and peak bytes. Cover cold pipelines, unsupported atomics and dynamic scale
   oscillation.
 - Related: std.prism.materials.003, std.prism.materials.006, std.prism.materials.012,
-  std.prism.materials.014, std.prism.materials.015, std.prism.materials.042
+  std.prism.materials.014, std.prism.materials.042
 
 ### std.prism.validation.036 — Measure useful texture residency under sustained camera motion
 

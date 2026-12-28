@@ -732,7 +732,7 @@ internal impl Renderer
                         result.add(key)
                     }
 
-                    if isPane or pass == .ShadowFilter
+                    if pass == .Transparent or pass == .ShadowFilter
                     {
                         key.bits |= cast(u64, MaterialFeatures.Transmission) << ShaderKey.FeatureShift
                         result.add(key)

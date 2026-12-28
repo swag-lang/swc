@@ -1334,7 +1334,7 @@ func materialReader!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, O
 var texCoords: [4] F32x2 = [input.texCoord, input.texCoord, input.texCoord, input.texCoord]
 #static if SurfaceKey{Key}.extraSets() != 0
 {
-for i in SurfaceKey{Key}.extraSets()
+for i in (SurfaceKey{Key}).extraSets()
 {
 texCoords[i + 1] = input.texCoords[i]
 }
@@ -1399,7 +1399,7 @@ if key.has(SurfaceKey.LevelFade)
 clipLevelFade(push.levelFade)
 }
 
-if SurfaceOptions{Options}.pass() == .TransmissionDepth and frame.transmissionDepth.z != 0
+if (SurfaceOptions{Options}).pass() == .TransmissionDepth and frame.transmissionDepth.z != 0
 {
 let at = Swag.Gpu.fragmentPosition()
 if at.z <= fetchTexel(frame.transmissionDepth.z, cast(S32x2, at.xy)).x
@@ -1424,7 +1424,7 @@ Swag.Gpu.discardFragment()
 func coverDepth!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
 {
 let push = ref given
-if SurfaceKey{Key}.has(SurfaceKey.LevelFade)
+if (SurfaceKey{Key}).has(SurfaceKey.LevelFade)
 {
 clipLevelFade(push.levelFade)
 }
@@ -5588,7 +5588,7 @@ return withAlpha(storedLight(light * frame.exposure.x), 1)
 func shadeOpaque!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
 {
 let push = ref given
-if SurfaceKey{Key}.has(SurfaceKey.LevelFade)
+if (SurfaceKey{Key}).has(SurfaceKey.LevelFade)
 {
 clipLevelFade(push.levelFade)
 }
@@ -5646,7 +5646,7 @@ impl LitSurface
 private mtd const directLight!{Options: u64, IsDirectional: bool}(response: *const LobeResponse, lights: SceneLights, light: *const LightRecord, receiver: *const ShadowSurface, frame: *const FrameConstants, draw: *const DrawConstants, at: F32x4)->F32x3
 {
 var incidence: Incidence
-if not .incidence(lights, light, IsDirectional, SurfaceOptions{Options}.has(SurfaceOptions.PunctualOnly), ref incidence)
+if not .incidence(lights, light, IsDirectional, (SurfaceOptions{Options}).has(SurfaceOptions.PunctualOnly), ref incidence)
 {
 return splat3(0)
 }
@@ -6882,7 +6882,7 @@ func shadeBlended!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, 
 let push  = ref given
 let frame = frameAt(push.frame)
 let at    = Swag.Gpu.fragmentPosition()
-if SurfaceKey{Key}.has(SurfaceKey.LevelFade)
+if (SurfaceKey{Key}).has(SurfaceKey.LevelFade)
 {
 clipLevelFade(push.levelFade)
 }
@@ -6969,7 +6969,7 @@ func captureSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}
 let push  = ref given
 let frame = frameAt(push.frame)
 let at    = Swag.Gpu.fragmentPosition()
-if SurfaceKey{Key}.has(SurfaceKey.LevelFade)
+if (SurfaceKey{Key}).has(SurfaceKey.LevelFade)
 {
 clipLevelFade(push.levelFade)
 }

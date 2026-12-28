@@ -279,9 +279,8 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
                    gpuLists.micros)
 }
 
-// A renderer that lists its clusters on the GPU draws the same image as one that lists them on the
-// CPU: two hundred point, spot and one-sided rect lights over a ground with a caster, shadowed and
-// soft, over two frames of a frame ring, so each frame slot uploads its own light data.
+// CPU lists, GPU lists and the bounded fallback light the same ground under two hundred ranged
+// point, spot and one-sided rect lights. Each slot of the frame ring uploads its own light data.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -341,19 +340,34 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
     defer gpu.destroyTarget(target)
     let camera = OrbitCamera{target: {0, 0, 0}, distance: 14, pitch: Angle.fromDegrees(50), sceneRadius: 20}
 
-    var images: [2, 2] Pixel.Image
-    for onGpu in 2
+    let storageLimit = gpu.features().maxStorageBufferBytes
+    defer Gpu.Diagnostics.setStorageBufferLimit(device, storageLimit)
+    var fallbackLimit = 0_u64
+    var images: [3, 2] Pixel.Image
+    for mode in 3
     {
         var renderer = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.solarSky.enabled     = false
         renderer.settings.environmentIntensity = 0
-        renderer.settings.gpuLightClusters     = onGpu == 1
+        renderer.settings.gpuLightClusters     = mode != 0
         expect renderer.upload(ref scene)
+        if mode == 2
+        {
+            Gpu.Diagnostics.setStorageBufferLimit(device, fallbackLimit)
+        }
+
         for frame in 2
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-            images[onGpu, frame] = expect Prism.readTarget(gpu, target)
-            Swag.require(renderer.lightGrid.clustersOnGpu == (onGpu == 1))
+            images[mode, frame] = expect Prism.readTarget(gpu, target)
+            let grid = ref renderer.lightGrid
+            Swag.require(grid.clustersOnGpu == (mode == 1))
+            if mode == 1
+            {
+                let fixed = cast(u64, grid.header.sections[3]) * 16
+                fallbackLimit = fixed + grid.localLights.count * 4
+                Swag.require(grid.indexCapacity > grid.localLights.count)
+            }
         }
     }
 
@@ -368,5 +382,6 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
     for frame in 2
     {
         Swag.require(images[0, frame].pixels.toSlice() == images[1, frame].pixels.toSlice(), "the GPU lists light the ground differently")
+        Swag.require(images[0, frame].pixels.toSlice() == images[2, frame].pixels.toSlice(), "the shared lists light the ground differently")
     }
 }

@@ -1238,29 +1238,6 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: preserve the order-independent floor tint for two raster filters
   without brightening surfaces behind opaque walls or tinting receivers in front.
 
-### std.prism.materials.015 — Preserve blended transmission while the exact shader cooks
-
-- Tags: #bug #rendering #3d
-- Evidence: the neutral transparent material keeps specular
-  transmission for opaque-mode panes but drops it for alpha
-  blending. The background-copy plan uses that selected
-  shader's features. If the last blended transmitter uses
-  the neutral variant, the frame can stop providing its
-  refracted background and show a nearly opaque shaded card.
-- Next: draw a patterned backdrop through a high-alpha
-  blended transmitter. Hold the exact shader pending and
-  preserve the minimal transmission path in the neutral
-  variant without assigning the card to the opaque pane
-  depth passes.
-- Next: Hold compilation in ShaderKey.fallback on a cold launch. Inspect the selected key,
-  background-copy dependency and first HDR output for the last transmissive Blend draw. Release
-  the pipeline during a camera pan and repeat after mip promotion. Compare silhouette and
-  refracted background to a prewarmed pipeline from frame one.
-- Done when: both shader states show the transmitted
-  backdrop, plain alpha blending still works, and opaque-mode
-  panes retain their existing depth ordering.
-- Related: std.prism.materials.003
-
 ### std.prism.materials.017 — Carry textured and tinted dielectric reflection into ray hits
 
 - Tags: #bug #conformance #rendering #3d
@@ -1566,7 +1543,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: Report distinct keys, queue depth, cold pipeline p95, time to first correct pixel,
   fallback frames and retained bytes after switching worlds. Value-only changes reuse compatible
   shaders. Capture cost separately for registration, compilation and pipeline creation.
-- Related: std.prism.materials.015, std.prism.shaders.012, std.prism.validation.034
+- Related: std.prism.shaders.012, std.prism.validation.034
 
 ### std.prism.materials.042 — Preserve glass overlap as the pane depth budget changes
 

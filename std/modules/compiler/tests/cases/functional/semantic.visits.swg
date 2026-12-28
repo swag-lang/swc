@@ -26,7 +26,7 @@
             {
                 for ref x in make() { Swag.print(#typeof(x), deref x, " ") }
                 for x in make() { Swag.print(#typeof(x), deref x, " ") }
-                for ref x in Pair{[3, 4]} { Swag.print(#typeof(x), deref x, " ") }
+                for ref x in (Pair{[3, 4]}) { Swag.print(#typeof(x), deref x, " ") }
                 var pair = make()
                 for ref x in pair { Swag.print(#typeof(x), deref x, " ") }
                 let other = make()

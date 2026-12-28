@@ -485,10 +485,14 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   as impostors or wind-responsive geometry. It checks the complete cut while fading individual
   tiles, refreshing directions and retiring the foreground at the horizon. Streamed impostors
   use albedo and normal atlas mips and a depth mesh for relighting and wind-responsive shadows.
-- Next: sweep a backlit crown across capture boundaries and the geometry handoff. Compare
-  nearest view with the 0.16 s set fade against blending two adjacent depth views. Measure
-  silhouette overlap with full geometry, reprojected frame error, GPU time and peak atlas
-  bytes during overlap. Test light-facing selection for shadows under a low sun.
+- Evidence: a [61-frame backlit crown sweep](../bench/render-benchmark/jungle/README.md#bake-and-check-mesh-impostors)
+  compares nearest view, the 0.16 s cell fade and angle-weighted dithering of adjacent relit
+  depth meshes. The timed fade reduced peak silhouette step error from 0.501 to 0.472 and
+  held mean silhouette overlap at 0.610. Angle weighting reduced peak error to 0.456 while
+  lowering mean overlap to 0.582 and drawing both views on 59 frames instead of nine.
+- Next: test depth-aware interpolation on the same poses and at the geometry handoff. Compare
+  reprojected image error, hardware GPU time and peak atlas bytes during overlap. Measure
+  ground-shadow error with light-facing selection under a low sun.
 - Done when: the horizon of a streamed world shows its distant cells with no visible hole or
   popping as the camera crosses cell boundaries, within a fixed memory and draw budget.
 - Related: std.prism.geometry.001, std.prism.streaming.001, std.prism.validation.019
@@ -826,7 +830,10 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   of a batch and draw both again. Either keep the poses a view
   last drew or treat its deformation as having no history.
 - Done when: a view that rejoins the batch reports motion over
-  one interval for its camera, transforms and poses.
+  one interval for its camera, transforms and poses. Compare velocity with the last
+  image of that view after gaps of 1, 3 and 10 batches. Cover a paused clip, morph-only
+  motion and a reused slot with no valid previous occupant for this view.
+- Related: std.prism.animation.003, std.prism.animation.014
 
 ### std.prism.geometry.035 — Pick with the LOD of the requested presented frame
 
@@ -1150,12 +1157,16 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.098 — Adapt near terrain subdivision to projected relief
 
 - Tags: #optim #memory #gpu #rendering #3d #streaming
-- Next: compare factors two and four on the same flight cut. Rank patches by projected
-  displacement and slope under the remaining geometry budget. Add hysteresis at factor
-  changes and retain the original tile while replacement buffers are pending.
-- Evidence: [TerrainPatch.create](../std/modules/prism/src/renderer/terrain/terraintessellation.swg)
-  with six 32-quad tiles and cached heights needs 3.47 MiB at factor two versus 13.40 MiB
-  at four (50,688 versus 198,144 triangles). The flight geometry budget is 28 MiB.
+- Next: compare the adaptive schedule with fixed factor four on the same flight route.
+  Measure silhouettes and shadows against a matched reference before enabling adaptation
+  by default.
+- Evidence: the opt-in policy ranks by projected relief and cooked height span, uses
+  15% factor hysteresis and returns to the streamed tile before changing factors.
+  [The native regression](../std/modules/prism/tests/cases/functional/terrain.adaptive.swg)
+  exercises a budget-blocked upgrade, unchanged coverage and charging retiring buffers
+  to both the mesh budget and the patch limit. Six 32-quad tiles with cached heights
+  need 3.47 MiB at factor two versus 13.40 MiB at four (50,688 versus 198,144 triangles).
+  The flight geometry budget is 28 MiB and the timing run samples patch residency.
 - Done when: reduce peak patch bytes or GPU p95 against fixed factor four at matched
   silhouette and shadow tolerances. Include retiring allocations, repeated threshold
   crossings and budget exhaustion. No missing coverage or oscillation at a stationary eye.

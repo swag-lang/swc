@@ -202,6 +202,71 @@ using Core, Core.Math
     }
 }
 
+// Crowded views can share candidate lists within the storage range. They keep each view's
+// own data, and a frame slot recovers its small allocation after the crowd leaves.
+#test
+{
+    const Count = 1024
+    const KiB   = 1024_u64
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var grid: LightGrid
+    defer grid.release(gpu)
+    var crowded, empty: RenderWorld
+    let broad = Light{kind: .Point, intensity: 30, range: 100}
+    for Count
+    {
+        discard crowded.addLight(broad, Matrix4x4.createIdentity())
+    }
+
+    let view = gridView()
+    grid.buildWithSun(ref crowded, view, {}, onGpu: true)
+    Swag.require(grid.indexCapacity == Count * LightGrid.TilesX * LightGrid.TilesY * LightGrid.Slices)
+    expect grid.upload(gpu, 0, 1)
+    let burst = grid.buffer
+    Swag.require(grid.clustersOnGpu and grid.slots[0].buffers[0].words.count * 4 > 1024 * KiB)
+
+    grid.build(ref empty, view)
+    expect grid.upload(gpu, 0, 2)
+    let sparse = grid.buffer
+    Swag.require(sparse.id != burst.id and grid.slots[0].buffers[0].words.count * 4 < 64 * KiB)
+    Swag.require(grid.buildWords.isEmpty() and grid.indexCapacity == 0)
+
+    device.featureSet.maxStorageBufferBytes = 256 * KiB
+    grid.buildWithSun(ref crowded, view, {}, onGpu: true)
+    expect grid.upload(gpu, 0, 2)
+    let depthLists = grid.buffer
+    Swag.require(not grid.clustersOnGpu and grid.indices.count == Count * LightGrid.Slices)
+    Swag.require(grid.slots[0].buffers[1].words.count * 4 <= device.featureSet.maxStorageBufferBytes)
+    Swag.require(grid.clusterLights(0, 0, 0) == grid.clusterLights(15, 8, 23))
+
+    device.featureSet.maxStorageBufferBytes = 128 * KiB
+    grid.buildWithSun(ref crowded, view, {}, onGpu: true)
+    expect grid.upload(gpu, 1, 2)
+    Swag.require(not grid.clustersOnGpu and grid.indices.count == Count)
+    Swag.require(grid.slots[1].buffers[0].words.count * 4 <= device.featureSet.maxStorageBufferBytes)
+    let shared = grid.clusterLights(0, 0, 0)
+    Swag.require(shared == grid.clusterLights(15, 8, 23))
+    for slot in Count
+    {
+        Swag.require(shared[slot] == slot)
+    }
+
+    let older = expect gpu.mapBuffer(depthLists)
+    let words = cast([*] const u32, older.buffer)
+    let clusters = words[14] * 4
+    Swag.require(words[clusters + 1] == Count)
+
+    for frame in 3 to 4
+    {
+        grid.buildWithSun(ref empty, view, {}, onGpu: true)
+        expect grid.upload(gpu, 0, frame)
+        Swag.require(grid.buffer.id == sparse.id and grid.indices.isEmpty())
+    }
+
+    Swag.require(grid.slots[0].buffers.count == 1)
+}
+
 // A point a light reaches finds that light in the cluster the shaders compute for it.
 #test
 {

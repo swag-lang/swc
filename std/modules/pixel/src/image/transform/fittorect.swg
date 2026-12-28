@@ -13,22 +13,9 @@ public impl Image
         where ends .workingBuffer
     {
         Swag.assert(width > 0 and height > 0)
-        let targetAspect = width / cast(f32, height)
-        let imageAspect  = .aspectRatio()
-
-        var newWidth, newHeight: s32
-        if imageAspect > targetAspect
-        {
-            newWidth  = width
-            newHeight = Math.max(1, cast(s32, Math.floor(newWidth / imageAspect)))
-        }
-        else
-        {
-            newHeight = height
-            newWidth  = Math.max(1, cast(s32, Math.floor(newHeight * imageAspect)))
-        }
-
-        .resize(newWidth, newHeight, mode)
+        let extent = fitImageExtent(.aspectRatio(), width, height, false)
+        let scaled = cast(s32, extent.scaled)
+        .resize(extent.scaleWidth ? scaled : width, extent.scaleWidth ? height : scaled, mode)
     }
 
     // Returns a copy resized to fit inside the requested dimensions, as by [[Pixel.Image.fitInside]].
@@ -49,23 +36,9 @@ public impl Image
         where ends .workingBuffer
     {
         Swag.assert(width > 0 and height > 0)
-        let targetAspect = width / cast(f32, height)
-        let imageAspect  = .aspectRatio()
-
-        var newWidth, newHeight: s32
-
-        if imageAspect > targetAspect
-        {
-            newHeight = height
-            newWidth  = cast(s32, Math.ceil(newHeight * imageAspect))
-        }
-        else
-        {
-            newWidth  = width
-            newHeight = cast(s32, Math.ceil(newWidth / imageAspect))
-        }
-
-        .resize(newWidth, newHeight, mode)
+        let extent = fitImageExtent(.aspectRatio(), width, height, true)
+        let scaled = cast(s32, extent.scaled)
+        .resize(extent.scaleWidth ? scaled : width, extent.scaleWidth ? height : scaled, mode)
 
         let cropX = (.width - width) / 2
         let cropY = (.height - height) / 2
@@ -79,4 +52,12 @@ public impl Image
         result.cover(width, height, mode)
         return result
     }
+}
+
+internal func fitImageExtent(imageAspect: f32, width, height: s32, cover: bool)->{scaled: f32, scaleWidth: bool}
+{
+    let targetAspect = width / cast(f32, height)
+    let scaleWidth = (imageAspect > targetAspect) == cover
+    let extent = scaleWidth ? height * imageAspect : width / imageAspect
+    return {cover ? Math.ceil(extent) : Math.max(1.0, Math.floor(extent)), scaleWidth}
 }

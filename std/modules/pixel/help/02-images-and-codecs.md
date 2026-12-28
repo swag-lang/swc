@@ -27,8 +27,8 @@ It requires a hardware compute device. If the device is unavailable or the opera
 the image keeps its input pixels.
 
 [[Pixel.Image.gamma]] and [[Pixel.Image.contrast]] also support
-a forced GPU call for straight RGBA8 and BGRA8 images. Both use the same byte lookup tables
-on the CPU and GPU.
+a forced GPU call for straight RGBA8 and BGRA8 images. [[Pixel.Image.fade]] uses a table
+for each color channel. These operations share the native byte rounding and preserve alpha.
 
 [[Pixel.Image.setAlpha]] and [[Pixel.Image.setChannel]] accept the same placement.
 Their packed GPU path preserves unselected bytes and uses the eager implementation's
@@ -42,7 +42,9 @@ Both operations preserve alpha.
 The fallible overload of [[Pixel.Image.orient]] also accepts the placement. It can apply any
 EXIF orientation to packed images on the GPU, including the formats that store individual
 pixels in one, two or three bytes. It preserves the encoded samples and updates dimensions
-and EXIF Orientation in the same way as the eager operation.
+and EXIF Orientation in the same way as the eager operation. The copied form
+[[Pixel.Image.oriented]] accepts placement too. [[Pixel.Image.flip]], [[Pixel.Image.mirror]],
+[[Pixel.Image.rotate]] and their copied forms use the same packed permutation and retain EXIF metadata.
 
 The fallible overloads of [[Pixel.Image.crop]] and [[Pixel.Image.cropped]] take the same
 placement policy. They use the same clamped rectangle on both processors. The copied form
@@ -60,13 +62,18 @@ straight RGBA8 and BGRA8, and RGBAF32 with alpha in [0, 1]. Straight float RGB l
 Premultiplied float RGB may range from -65,504 to 65,504 and is filtered in its stored
 association. The GPU uses the CPU weights and rounding order and requires strict 32-bit
 floating-point controls. Unsupported formats or capabilities give an error. Cpu and Auto retain
-the native resize modes and format support.
+the native resize modes and format support. [[Pixel.Image.fitInside]] and
+[[Pixel.Image.fittedInside]] select a supported resize mode. [[Pixel.Image.cover]] and
+[[Pixel.Image.covered]] support GPU nearest sampling with the resized intermediate on the device.
 
 Use [[Pixel.ImageBatch]] to record a sequence and run it against an image. The batch borrows its
 input while it runs and owns no device. Gpu placement can keep crops, nearest resize, gamma and
 a terminal histogram resident until the result is needed. Gamma and histogram use straight
 RGBA8 or BGRA8 on this path. Native batches also accept the weighted resize modes. A forced GPU
-batch checks every step before opening a device.
+batch checks every step before opening a device. GPU permutations and nearest resize use two
+buffers sized for the largest alternate stage. Auto uses the CPU without a profile. A caller
+can provide a measured `Swag.ComputeProfile` to let the batch consider GPU execution and an
+`ImageBatchTrace` to inspect the actual choice, transfers, passes and waits.
 
 ```swag
 using Pixel

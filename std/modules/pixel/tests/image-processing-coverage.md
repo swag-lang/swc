@@ -40,6 +40,8 @@ Iris Xe passed 66 Pixel tests and stopped on the forced Attention rectangle asse
 CPU and SoftGpu both reproduce the rectangle with identical scores for the same flat gray
 input. The revised fixture compares with native saliency and continues to require one actual
 GPU dispatch and wait.
+At `c5da891ef82c1e0d42e65c683c6f98357a42ac10`, all 72 Pixel hardware tests passed on
+both Iris Xe and RTX 4050 on the same Windows host, including packed PNG and Attention.
 
 ```text
 python tools/tool.py swc

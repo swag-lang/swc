@@ -1294,13 +1294,12 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.020 — Measure water quality and frame cost on matched views
 
 - Tags: #optim #test #validate #gpu #rendering #3d
-- Next: separate timed animation from image readback in the [water preview](../bench/render-benchmark/water/water-preview.swgs).
-  Keep a held-state comparison for individual passes. Start with the altitude, interface
-  normal and orthographic probes and the native closed basin. Replay ocean, beach,
-  backwash, river contact, lake and immersion with matching camera, state, forcing,
-  exposure and lighting in Prism and a reference renderer.
-- Evidence: some timings include target readback or repeat a held crest. The logical
-  output of HDR capture, depth and half-resolution caustics totals 102.83 MiB at 4K
+- Next: use the [water benchmark](../bench/render-benchmark/water/README.md) to compare
+  animated and held-state runs without image readback in the timed frames. Split texture
+  packing and upload, then replay ocean, beach, backwash, river contact, lake and
+  immersion with matching camera, forcing, exposure and lighting in a reference renderer.
+- Evidence: the logical output of HDR capture, depth and half-resolution caustics
+  totals 102.83 MiB at 4K
   before reads, multisampling and the crossing mask.
 - Done when: publish reproducible commands, adapter, driver, settings and at least three
   cold and warm runs at 1080p and 4K on integrated and discrete GPUs, MSAA 1× and 4×.

@@ -458,15 +458,17 @@ func upscaleTemporal(push: UpscalePush)
         var held = clamp(lifetime * 4, 0.0_f32, 1.0_f32)
         if m.isMoving
         {
-            held = isHeld ? smoothstep(0.12, 0.55, lifetime) : 0.0_f32
+            // The same ray can miss a narrow feature in the jittered raster during a turn. Fade a missed lock
+            // quickly so it does not persist without new evidence.
+            held = isHeld ? smoothstep(0.12, 0.55, lifetime) : m.isRotating ? smoothstep(0.65, 0.92, lifetime) : 0.0_f32
         }
 
-        // A slightly steeper cubic keeps the fine lines. In a fast turn, the same samples are sampled again many more times: use less
-        // overshoot there, or the grain grows. At rest the texel itself is exact.
+        // A steeper cubic keeps fine lines that reproject along the same ray. Limit the overshoot in a fast turn,
+        // especially where the history has no thin feature. At rest the texel itself is exact.
         let pace      = Swag.vecLength(m.motion * output)
         let fast      = smoothstep(4.0, 16.0, pace)
         let contrast  = (lumas.high - lumas.low) / Swag.max(lumas.high, 1e-4)
-        let sharpness = (m.isRotating ? mix(0.61_f32, 0.565_f32, fast) : 0.61_f32) + 0.09 * m.stationary * keep * smoothstep(0.5, 0.9, contrast)
+        let sharpness = (m.isRotating ? mix(0.61_f32, 0.90_f32, held) - 0.045 * fast : 0.61_f32) + 0.09 * m.stationary * keep * smoothstep(0.5, 0.9, contrast)
         history = Swag.vecAll(m.motion == 0) ? push.history.fetch(p) : sampleCubicHistory(push.history, view.linear(), m.previous, output, sharpness)
         history = Swag.max(history, 0)
         let exposed = history.xyz * view.exposure.z

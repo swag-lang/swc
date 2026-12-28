@@ -83,6 +83,13 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   distances per frame to stay above the terrain. The trail count falls from 3,032
   to zero and the error eight frames after stopping from 7.72 to 2.67 levels.
   Fine texture still loses contrast during a fast turn at half resolution.
+- Evidence: Reprojecting thin detail during a camera turn now fades recently missed locks and
+  keeps more contrast in the cubic history sample where the lock is valid. In a matched fence
+  pan, mean error against a 3x supersampled reference drops from 8.68 to 7.04 display levels at
+  half scale, and from 7.21 to 6.65 at 67 percent scale. The pan regression in upscaling.swg
+  compares five matching frames against the supersampled render.
+  At 1080p and 67 percent scale under lavapipe, the temporal pass during the pan changes from
+  132.9 to 134.1 ms median and from 164.0 to 168.1 ms at p95 across 36 samples per build.
 - Next: repeat the lighting-pass comparison along the Sponza camera path on a GPU, measure
   temporal quality there, and measure the cost of the still-texel depth test of the upscaler,
   which gathers the previous depth of every still texel and searches the neighborhood of those

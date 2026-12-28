@@ -1608,22 +1608,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: a view reports an absent base in both cases,
   and a view drawing a paged root counts the mesh as ready.
 
-### std.prism.streaming.129 — Bound classic cut request construction during mesh demand updates
-
-- Tags: #optim #3d #streaming
-- Evidence: the Vulkan demand loop checks elapsed time between
-  meshes. One call to `updateLevels` can still enumerate several
-  fine cuts and create a loader dependency for every page before
-  it returns. A dense primitive demanding its exact traced
-  level can exceed the window after its base has started.
-- Next: warm a paged hierarchy, publish its base, then raise its
-  target to the finest cut. Time page enumeration and ticket
-  creation in the regular demand loop. Move or split that work
-  while keeping valid pack references and the coarsest-first order.
-- Done when: one dense primitive's finer cuts do not monopolize
-  frame-boundary preparation and an independent base still advances.
-- Related: std.prism.streaming.116
-
 ### std.prism.streaming.131 — Preserve frame preparation overlap for inactive HLOD reserves
 
 - Tags: #optim #concurrency #3d #streaming

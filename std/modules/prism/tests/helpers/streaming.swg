@@ -131,7 +131,9 @@ func textureDemandSquare(sampler: Prism.Sampler = {})->Prism.Scene
 
         primitive.texCoordSets.add(#move coordinates)
         let material = cast(u32, variant + 1)
-        scene.materials.add(scene.materials[0])
+        // A copy: the array may move while it grows, and its own element would move with it.
+        let first = scene.materials[0]
+        scene.materials.add(first)
         scene.materials[material].setTexture(.BaseColor, {texture: 0, texCoord: material})
         primitive.variants.add({cast(u32, variant), material})
     }

@@ -1214,14 +1214,14 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.099 — Keep scatter anchors on the refined terrain surface
 
 - Tags: #feature #test #gpu #rendering #3d #streaming
-- Next: place stones and grass roots on a flat painted cell with unit material height.
-  Measure signed anchor-to-raster height through patch entry, reversal, eviction and a grid
-  rebase. Compare sampling the final blended height with attenuating relief around anchors.
+- Next: profile dense anchor updates on the moving flight and measure ground contact
+  against coarser authored tiles beyond the refinement radius. Check directional
+  impostor selection at a cell edge while the cut hands off.
 - Evidence: a fully refined flight patch can add 14 cm even with zero cooked error.
-  A flat painted receiver with unit material height now verifies the signed difference
-  from its cooked anchor through a blend reversal, patch removal and a grid rebase.
-  Finite `hasCoverage` tolerances include the maximum relief of the published patch.
-  Positional correction for meshes and impostors still needs a measured policy.
+  Scatter cells can now sample the finest patch's published relief at their anchors.
+  A painted fixture with a 20 cm displacement checks the vertical position of both
+  streamed representations through a handoff, reversal, patch removal and a grid rebase.
+  The source heights return when the patch leaves the cut.
 - Done when: record and enforce vertical tolerances per object size throughout the route.
   Verify meshes and impostors at cell edges, no position jump on handoff, and unchanged
   placements without compute. Measure update cost for dense cells.

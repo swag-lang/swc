@@ -97,6 +97,9 @@ private struct StreamCell
     instances:  Array!{InstanceHandle}
     prepared:   Array!{PreparedStreamPlacement}
     preparedWindRevision: u64
+    terrainAnchorBase: Array!{f32}
+    terrainAnchorRevision: u64
+    terrainAnchorOwner: u64
     meshes:     Array!{u32}
     images:     Array!{CellImage}
     visible:    bool

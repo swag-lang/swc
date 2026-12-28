@@ -524,7 +524,7 @@ impl TerrainStreaming
         .morph.begin(ref .cells)
         if .options.tessellation.maxPatches
         {
-            .refinement.begin(ref .cells, .options.tessellation.relief)
+            try .refinement.begin(ref .cells, .options.tessellation.relief)
         }
 
         let width  = 1_s64 << .rootLevel

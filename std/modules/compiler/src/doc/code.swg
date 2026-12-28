@@ -447,7 +447,7 @@ private impl CodePainter
         }
 
         at = .endOfDigits(from)
-        if at < code.count and code[at] == '.' and not hasAt(code, at, "..")
+        if at + 1 < code.count and code[at] == '.' and isDigit(code[at + 1])
         {
             at = .endOfDigits(at + 1)
         }

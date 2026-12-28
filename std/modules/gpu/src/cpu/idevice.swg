@@ -453,6 +453,11 @@ impl IDevice for CpuDevice
     // Runs the lists of `desc` in order, and returns a ticket that is complete.
     mtd impl submit(desc: SubmitDesc)->SubmitTicket fail
     {
+        for wait in desc.waits
+        {
+            try .wait(wait)
+        }
+
         // The parts of a split pass run as one pass: a suspended list is followed by the list that
         // resumes it, within the submission.
         for list, index in desc.lists
@@ -489,13 +494,31 @@ impl IDevice for CpuDevice
         }
 
         .counters.submissions += 1
-        .queueValues[0]       += 1
-        return {desc.queue, .queueValues[0]}
+        return .completeTicket(desc.queue)
     }
 
-    mtd impl isComplete(_: SubmitTicket)->bool => true
+    mtd impl isComplete(ticket: SubmitTicket)->bool
+    {
+        return not ticket.isValid() or
+               (ticket.issuer == .ticketIssuer and cast(u32, ticket.queue) <= cast(u32, QueueKind.Transfer) and
+                ticket.value <= Swag.atomicLoad(ref .queueValues[0]))
+    }
 
-    mtd impl wait(_: SubmitTicket) fail {}
+    mtd impl wait(ticket: SubmitTicket) fail
+    {
+        if not .isComplete(ticket)
+        {
+            fail Errors.BadParameterError{"the submission ticket names no issued work on this device"}
+        }
+    }
+
+    // CPU submissions return only once their work is complete.
+    mtd completeTicket(queue: QueueKind)->SubmitTicket
+    {
+        let value = .queueValues[0] + 1
+        Swag.atomicStore(ref .queueValues[0], value)
+        return {queue, value, .ticketIssuer}
+    }
 
     mtd impl readTargetTexels(target: TargetHandle)->TexelReadback fail
     {
@@ -517,8 +540,7 @@ impl IDevice for CpuDevice
 
         Memory.copy(into.data.storage() + offset, bytes.buffer, bytes.count)
         .counters.copies += 1
-        .queueValues[0]  += 1
-        return {.Graphics, .queueValues[0]}
+        return .completeTicket(.Graphics)
     }
 }
 

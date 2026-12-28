@@ -289,7 +289,8 @@ struct CpuDevice
 
         addresses:   Array!{CpuAddressRange}     // Fake device address ranges, by increasing address.
         nextAddress: u64
-        queueValues: [3] u64     // Last ticket value given on each queue.
+        ticketIssuer: u64        // Identity of this device lifetime.
+        queueValues:  [3] u64     // Completion value of the shared CPU queue.
         clock:       u64         // Nanoseconds of the timestamp clock.
 
         shaderCache:  maybe IShaderStore
@@ -321,6 +322,7 @@ impl CpuDevice
         result.checkShaders  = options.checkShaders
         result.caps.rayQuery = options.rayQuery
         result.shaderCache   = shaderCache
+        result.ticketIssuer  = try issueResourceId(0)
         try result.createDefaults()
         result.describe()
         if options.meshShaders

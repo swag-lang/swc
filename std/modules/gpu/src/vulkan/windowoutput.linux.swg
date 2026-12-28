@@ -146,6 +146,7 @@ impl VulkanWindow
         }
 
         let gpu: *VulkanDevice = .gpu
+        try gpu.checkWaits(waits)
         let index              = .acquired - 1
         let image              = .images[index]
         let fence              = try .presentFence()

@@ -746,6 +746,11 @@ impl IDevice for VulkanDevice
 
     mtd impl isComplete(ticket: SubmitTicket)->bool
     {
+        if not .ownsTicket(ticket)
+        {
+            return false
+        }
+
         if not ticket.value
         {
             return true
@@ -758,6 +763,7 @@ impl IDevice for VulkanDevice
 
     mtd impl wait(ticket: SubmitTicket) fail
     {
+        try .checkTicket(ticket)
         if not ticket.value
         {
             return
@@ -792,7 +798,7 @@ impl IDevice for VulkanDevice
 
         let image = ref owned.colors[0]
         let value = try .submitImageCopy(image, 0, 0, owned.desc.width, owned.desc.height, image.states[0], into.buffer, offset)
-        return {.Graphics, value}
+        return {.Graphics, value, .ticketIssuer}
     }
 }
 
@@ -1797,6 +1803,7 @@ internal impl VulkanDevice
 {
     mtd submitForPresentation(desc: SubmitDesc, acquire, present: VkSemaphore, presentTimeline: bool = false)->SubmitTicket fail
     {
+        try .checkWaits(desc.waits)
         .pollShaderReload()
 
         // Pipelines whose shaders cooked take the place of their fallback before any list reads them.
@@ -1925,6 +1932,6 @@ internal impl VulkanDevice
         }
 
         .collect(false)
-        return {desc.queue, value}
+        return {desc.queue, value, .ticketIssuer}
     }
 }

@@ -4,18 +4,6 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 
 [Prism backlog](std.prism.md)
 
-### std.prism.gpu.001 — Reject stale CPU descriptors after bindless slot reuse
-
-- Tags: #bug #test #robustness #memory #gpu #api
-- Evidence: CPU and Vulkan resource handles check the allocation identity before lookup, binding,
-  or destruction. Public descriptor values still carry only a table and an index. A repeated
-  Vulkan destruction can enqueue the same index twice.
-- Next: Replay duplicate release before retirement, stale release after slot reuse, and foreign
-  descriptors of the same kind and index. Check Vulkan with an accepted GPU reader.
-- Done when: A CPU release affects only its descriptor allocation. Shader-visible indices keep
-  their meaning and a submitted reader retains its entry until retirement.
-- Related: std.prism.frame.007, std.prism.streaming.166
-
 ### std.prism.gpu.002 — Scope completion tickets to the issuing device lifetime
 
 - Tags: #feature #test #robustness #concurrency #gpu #api

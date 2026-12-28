@@ -95,11 +95,12 @@ enum CpuEntrySource
 // entry whose resource is gone reads as the null entry.
 struct CpuEntry
 {
-    source: CpuEntrySource
-    id:     u64     // Id of the handle of the resource.
-    index:  u32     // Color image of a target, or level of a storage texture.
-    offset: u64     // First byte of a buffer range.
-    size:   u64     // Bytes of a buffer range; zero reaches the end of the buffer.
+    source:   CpuEntrySource
+    id:       u64     // Id of the handle of the resource.
+    index:    u32     // Color image of a target, or level of a storage texture.
+    offset:   u64     // First byte of a buffer range.
+    size:     u64     // Bytes of a buffer range; zero reaches the end of the buffer.
+    identity: u64     // Identity of a public descriptor allocation, zero for internal entries.
 }
 
 // A buffer of a [[Gpu.CpuDevice]]: plain memory.
@@ -559,6 +560,15 @@ internal impl CpuDevice
         }
 
         return result
+    }
+
+    // Associates a CPU identity with a shader-visible table entry handed to a caller.
+    mtd takeDescriptor(kind: DescriptorKind, entry: CpuEntry)->Descriptor fail
+    {
+        var owned = entry
+        owned.identity = try issueResourceId(0)
+        let index = try .takeIndex(kind, owned)
+        return {kind, index, owned.identity}
     }
 
     // Takes a free index of a table, or fails when it is full.

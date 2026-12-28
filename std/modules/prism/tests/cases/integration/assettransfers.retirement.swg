@@ -46,7 +46,7 @@ func finishService(renderer: *Renderer)
     defer gpu.destroyTexture(replacement)
     let reused = expect gpu.createTextureDescriptor(replacement)
     defer gpu.destroyDescriptor(reused)
-    Swag.require(reused == entry)
+    Swag.require(reused.index == entry.index)
 }
 
 // The last completed transfer remains pending service until its callback and host storage retire.
@@ -140,6 +140,6 @@ func finishService(renderer: *Renderer)
         defer gpu.destroyTexture(replacement)
         let reused = expect gpu.createTextureDescriptor(replacement)
         defer gpu.destroyDescriptor(reused)
-        Swag.require(reused == entry)
+        Swag.require(reused.index == entry.index)
     }
 }

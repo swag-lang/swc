@@ -117,12 +117,13 @@ semantic checks cover the native presentation path. Wine runs the Windows offscr
 startup tests. Active DirectComposition presentation needs a native Windows driver with compatible
 D3D11 texture and fence imports.
 
-The [Pixel coverage matrix](pixel-coverage.md) lists the CPU oracles and the device evidence
+The [Pixel coverage matrix](../../../std/modules/pixel/tests/image-processing-coverage.md) lists the CPU oracles and the device evidence
 required for each operation family.
 
 Run the [headless compute check](../../../tools/std/gpu/headless-compute.py) on glibc Linux to
-exercise the three compute examples in separate native processes without a usable Vulkan ICD.
-It checks the loader trace for each process and keeps the trace and command output together.
+exercise the compute examples in separate native processes without a usable Vulkan ICD.
+It verifies that the Pixel batch selects CPU in Auto and that the forced GPU loop reports the
+unavailable device. It keeps the loader trace and output for each process.
 
 ```sh
 python tools/std/gpu/headless-compute.py --output-dir /absolute/path/to/new-headless-results
@@ -130,10 +131,18 @@ python tools/std/gpu/headless-compute.py --output-dir /absolute/path/to/new-head
 
 On x86-64 Linux, add `--without-loader` to run a second pass in a Bubblewrap filesystem with the
 native executable and its glibc libraries. This exercises the missing `libvulkan.so.1` path.
+Pass `--software-icd /path/to/manifest.json` to check the explicit Vulkan fill on a software adapter
+and verify that the forced GPU loop rejects that adapter.
 
 The [Fluid fixture](../../../tools/std/gpu/fluid.swgs) counts stores on SoftGpu, compares the
 five stages against CPU stencils, and records the Canvas pressure commands. The Vulkan selection
 compares the same texels and padding by reading back each stage. The
 [scene fixture](../../../tools/std/gpu/shader-scenes.swgs) renders and reads back one offscreen
 frame from each of the six scenes. Run its Vulkan selection on a host with the intended adapter
-and the Khronos validation layer. Append `--run-arg "scene=Black Hole"` to check a single scene.
+and the Khronos validation layer. Select the fixture file so the tests loaded from the showcase
+run separately. Append `--run-arg "scene=Black Hole"` to check a single scene.
+
+```sh
+swc test -f tools/std/gpu/fluid.swgs --test-file fluid.swgs --test-tag integration.renderer.vulkan -e native -bc release
+swc test -f tools/std/gpu/shader-scenes.swgs --test-file shader-scenes.swgs --test-tag integration.renderer.vulkan -e native -bc release
+```

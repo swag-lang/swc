@@ -16,8 +16,10 @@ ROOT = Path(__file__).resolve().parents[3]
 GLIBC_INTERPRETER = '/lib64/ld-linux-x86-64.so.2'
 GLIBC_LIBC = re.compile(r'^\s*libc\.so\.6 => (/.+) \(', re.MULTILINE)
 VULKAN_LIBRARY = re.compile(r'\bfile=(?:[^;\n]*/)?libvulkan\.so(?:\.\d+)*(?=\s|$)')
+SOFTWARE_RESULT = re.compile(r'^Computed and verified 13 values on .+ \(software adapter\)\.$', re.MULTILINE)
 MISSING_DRIVER = 'No usable Vulkan driver could create a Vulkan 1.3 instance'
 MISSING_LOADER = 'The Vulkan loader libvulkan.so.1 is unavailable'
+MISSING_HARDWARE = 'Vulkan found no integrated or discrete GPU'
 NATIVE_RUNTIME_ERROR = 102
 
 
@@ -38,7 +40,8 @@ def run_logged(command, log, timeout, environment):
             return None
 
 
-def run_example(name, output, compiler, timeout, bwrap, *, requires_vulkan=False):
+def run_example(name, output, compiler, timeout, bwrap, *, expect_failure=False,
+                expected_line=None, software_icd=None):
     directory = output / name
     native = directory / 'out' / name
     for folder in ('out', 'work', 'tmp'):
@@ -46,15 +49,16 @@ def run_example(name, output, compiler, timeout, bwrap, *, requires_vulkan=False
 
     environment = os.environ.copy()
     # With no home directory in the child environment, swc leaves the user's cache alone.
-    for variable in ('HOME', 'DISPLAY', 'WAYLAND_DISPLAY', 'VK_ADD_DRIVER_FILES', 'SWC_COMPILER'):
+    for variable in ('HOME', 'DISPLAY', 'WAYLAND_DISPLAY', 'SWC_COMPILER', 'SWAG_VULKAN_ADAPTER',
+                     'VK_ADD_DRIVER_FILES', 'VK_LOADER_DRIVERS_SELECT', 'VK_LOADER_DRIVERS_DISABLE'):
         environment.pop(variable, None)
     if compiler is not None:
         environment['SWC_COMPILER'] = str(compiler)
-    missing_icd = str(directory / 'missing-icd.json')
+    manifest = str(software_icd if software_icd is not None else directory / 'missing-icd.json')
     environment.update(
         TMPDIR=str(directory / 'tmp'),
-        VK_DRIVER_FILES=missing_icd,
-        VK_ICD_FILENAMES=missing_icd,
+        VK_DRIVER_FILES=manifest,
+        VK_ICD_FILENAMES=manifest,
         SWAG_GPU_VALIDATION='0',
         LD_DEBUG='libs,files',
         LD_DEBUG_OUTPUT=str(directory / 'loader'),
@@ -78,22 +82,36 @@ def run_example(name, output, compiler, timeout, bwrap, *, requires_vulkan=False
 
     output_text = log.read_text(errors='replace')
     probed_vulkan = VULKAN_LIBRARY.search(traces[0]) is not None
-    if requires_vulkan:
+    if expect_failure:
         if code == 0 or 'error[cmd_err_native_artifact_failed]' not in output_text or not probed_vulkan:
             return report_failure(name, 'expected a native failure after probing Vulkan', log)
-        if not any(f'error: {message}' in output_text for message in (MISSING_DRIVER, MISSING_LOADER)):
-            return report_failure(name, 'expected the missing Vulkan loader or driver diagnostic', log)
-        print(f'{name} reported unavailable Vulkan after probing the loader')
+        if software_icd is not None:
+            if f'error: {MISSING_HARDWARE}' not in output_text.splitlines():
+                return report_failure(name, 'expected the hardware-only GPU diagnostic', log)
+            print(f'{name} reported {MISSING_HARDWARE!r} with the software driver')
+        else:
+            if not any(f'error: {message}' in output_text for message in (MISSING_DRIVER, MISSING_LOADER)):
+                return report_failure(name, 'expected the missing Vulkan loader or driver diagnostic', log)
+            print(f'{name} reported unavailable Vulkan after probing the loader')
     else:
         if code != 0 or 'run ok: native' not in output_text:
             return report_failure(name, 'expected a successful native run', log)
+        if software_icd is not None:
+            result = SOFTWARE_RESULT.search(output_text)
+            if not probed_vulkan or result is None:
+                return report_failure(name, 'expected verified results on a Vulkan software adapter', log)
+            print(f'{name} reported {result[0]!r}')
+            return True
         if probed_vulkan:
             return report_failure(name, 'the CPU run probed the Vulkan loader', log)
+        if expected_line is not None and expected_line not in output_text.splitlines():
+            return report_failure(name, f'expected the output line {expected_line!r}', log)
         print(f'{name} passed without probing Vulkan')
-    return bwrap is None or run_without_loader(native, bwrap, timeout, requires_vulkan=requires_vulkan)
+    return bwrap is None or run_without_loader(native, bwrap, timeout, expect_failure=expect_failure,
+                                               expected_line=expected_line)
 
 
-def run_without_loader(native, bwrap, timeout, *, requires_vulkan):
+def run_without_loader(native, bwrap, timeout, *, expect_failure, expected_line):
     directory = native.parent.parent
     name = native.name
     environment = {key: value for key, value in os.environ.items() if not key.startswith('LD_')}
@@ -120,13 +138,15 @@ def run_without_loader(native, bwrap, timeout, *, requires_vulkan):
     if 'needed by /compute [0]' not in trace:
         return report_failure(name, 'expected a glibc loader trace inside the bubblewrap sandbox', log)
     probed_vulkan = VULKAN_LIBRARY.search(trace) is not None
-    if requires_vulkan:
+    if expect_failure:
         if code != NATIVE_RUNTIME_ERROR or not probed_vulkan or f'error: {MISSING_LOADER}' not in trace:
             return report_failure(name, 'expected the native missing Vulkan loader diagnostic', log)
         print(f'{name} reported the missing Vulkan loader inside bubblewrap (exit {code})')
     else:
         if code != 0 or probed_vulkan:
             return report_failure(name, 'expected a successful sandbox run without a Vulkan probe', log)
+        if expected_line is not None and expected_line not in trace.splitlines():
+            return report_failure(name, f'expected the output line {expected_line!r}', log)
         print(f'{name} passed inside bubblewrap without probing Vulkan')
     return True
 
@@ -144,11 +164,17 @@ def main():
     parser.add_argument('--timeout', type=int, default=120, help='Time limit in seconds for each subprocess.')
     parser.add_argument('--without-loader', action='store_true',
                         help='Also run each native executable in bubblewrap without libvulkan (x86-64 Linux).')
+    parser.add_argument('--software-icd', type=Path, metavar='PATH',
+                        help='Also verify software Vulkan with the selected ICD manifest.')
     args = parser.parse_args()
     if not sys.platform.startswith('linux'):
         parser.error('the loader trace requires glibc Linux')
     if args.timeout <= 0:
         parser.error('--timeout must be positive')
+
+    software_icd = args.software_icd.resolve() if args.software_icd is not None else None
+    if software_icd is not None and not software_icd.is_file():
+        parser.error(f'Vulkan ICD manifest does not exist: {software_icd}')
 
     bwrap = None
     if args.without_loader:
@@ -169,8 +195,18 @@ def main():
 
     compiler = args.compiler.resolve() if args.compiler is not None else None
     results = [run_example('parallel-compute', output, compiler, args.timeout, bwrap),
+               run_example('parallel-compute-gpu', output, compiler, args.timeout, bwrap, expect_failure=True),
                run_example('pixel-compute', output, compiler, args.timeout, bwrap),
-               run_example('gpu-compute', output, compiler, args.timeout, bwrap, requires_vulkan=True)]
+               run_example('pixel-compute-batch', output, compiler, args.timeout, bwrap,
+                           expected_line='placement=ComputePlacement.Cpu pixels=209'),
+               run_example('gpu-compute', output, compiler, args.timeout, bwrap, expect_failure=True)]
+    if software_icd is not None:
+        print(f'Software Vulkan ICD {software_icd}', flush=True)
+        software_output = output / 'software-vulkan'
+        results.append(run_example('gpu-compute', software_output, compiler, args.timeout, None,
+                                   software_icd=software_icd))
+        results.append(run_example('parallel-compute-gpu', software_output, compiler, args.timeout, None,
+                                   expect_failure=True, software_icd=software_icd))
     return 0 if all(results) else 1
 
 

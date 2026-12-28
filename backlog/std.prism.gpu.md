@@ -28,8 +28,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   draws are disabled. They compare the reduced profile with CPU caster lists pixel for pixel.
   A Lavapipe replay with the Vulkan feature disabled at device creation also keeps regular shadow
   buckets and camera culling working.
-- Next: Exercise the physical record count limit with a bucket above it and validate all draw
-  identifiers at the split or fallback boundary.
+- Progress: Gated page commands split compatible runs at the device's indirect record limit.
+  Vulkan validation renders an eight-record run at a two-record limit and matches the unbounded
+  image pixel for pixel. The recording test checks offsets for a run with a one-record remainder.
+- Next: Exercise GPU-produced counted cluster buckets above the physical limit and validate
+  visibility and picking identifiers at the split or fallback boundary.
 - Done when: Devices without the first-instance feature either select a legal producer or reject
   incompatible workloads before submission. Split only where draw IDs, instance offsets and
   visibility IDs survive. Compare shadow and picking results with direct draws.

@@ -29,6 +29,7 @@ struct DeviceFeatures
         indirect:                          bool            // Indirect draws and dispatches.
         indirectFirstInstance:             bool            // Indirect arguments may name a nonzero first instance.
         indirectCount:                     bool            // Indirect draws of several records whose count a buffer holds, from any first instance.
+        maxIndirectDrawCount:              u32 = Swag.U32.Max  // Largest record count in one indirect draw command.
         timestamps:                        bool            // Timestamp queries.
         calibratedTimestamps:              bool            // GPU timestamps convertible to the CPU's monotonic clock.
         pipelineStatistics:                bool            // Graphics and compute pipeline statistics queries.

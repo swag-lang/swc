@@ -141,6 +141,15 @@ public func setIndirectCount(device: *VulkanDevice, value: bool)
 }
 
 #[Swag.NoDoc]
+public func limitIndirectDraws(device: *VulkanDevice, value: u32)->u32
+{
+    let previous = device.limits.maxDrawIndirectCount
+    device.limits.maxDrawIndirectCount = value
+    device.caps.maxIndirectDrawCount = value
+    return previous
+}
+
+#[Swag.NoDoc]
 public func setMeshTaskGroups(device: *VulkanDevice, value: u32)
 {
     device.caps.maxMeshTaskGroups = value

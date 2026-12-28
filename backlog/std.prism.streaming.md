@@ -1079,21 +1079,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   and late plan results cannot publish a superseded texture.
 - Related: std.prism.streaming.003
 
-### std.prism.streaming.021 — Surface asynchronous Vulkan failures in service-only streaming
-
-- Tags: #bug #robustness #gpu #3d #streaming
-- Evidence: an asynchronous batch that fails before submission
-  records a device streaming error without signalling its timeline.
-  The normal graphics submit checks that error, but
-  `serviceStreaming` continues reporting pending work while that
-  unsignalled batch remains in the queue.
-- Next: inject a recoverable recording failure in a service-only Vulkan
-  session. Report the original error at the service boundary and
-  retire failed and skipped batches after their worker work ends.
-- Done when: service reports the original failure, retained leases
-  are released safely and failed copies are never published.
-- Related: std.prism.streaming.003, std.prism.streaming.011
-
 ### std.prism.streaming.022 — Budget classic cuts by their decoded GPU footprint
 
 - Tags: #bug #memory #gpu #3d #streaming
@@ -1158,8 +1143,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   path and include genuinely pending retirement in its idle check.
 - Done when: texture memory and descriptor slots become reusable
   after their fences while service still reaches idle.
-- Related: std.prism.streaming.003, std.prism.streaming.015,
-  std.prism.streaming.021
+- Related: std.prism.streaming.003, std.prism.streaming.015
 
 ### std.prism.streaming.030 — Keep urgent memory trim active across busy planner passes
 
@@ -1180,7 +1164,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: temporary planner contention does not cancel pending
   reclamation, and the visible tail can use the space once its
   retirements complete.
-- Related: std.prism.streaming.003, std.prism.streaming.021
+- Related: std.prism.streaming.003
 
 ### std.prism.streaming.032 — Recover fine classic levels after an in-memory cook loses residency
 
@@ -1790,7 +1774,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: a resident proxy reaches hardware tracing after
   a transient failure without reloading the region, while
   withdrawn proxies release their inputs and stay withdrawn.
-- Related: std.prism.streaming.021, std.prism.streaming.097
+- Related: std.prism.streaming.097
 
 
 ### std.prism.streaming.099 — Preserve staging room for an incremental base mesh upload
@@ -2592,6 +2576,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   drawable representation during replacement. On integrated and discrete GPUs compare
   telemetry enabled and fallback modes. Separate cold runs from A/B/B/A runs with 120
   warm-up and 600 measured frames, fixed packs, trajectory, internal size and driver.
-- Related: std.prism.streaming.021, std.prism.streaming.030, std.prism.streaming.074,
+- Related: std.prism.streaming.030, std.prism.streaming.074,
   std.prism.streaming.104, std.prism.streaming.134, std.prism.streaming.166,
   std.prism.streaming.173

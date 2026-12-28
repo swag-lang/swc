@@ -192,6 +192,23 @@ public func setRenderMemoryReserve(device: *VulkanDevice, value: u64)
     device.memory.renderReserve = value
 }
 
+// Substitutes the command-pool entry point while reproducing a recording error.
+#[Swag.NoDoc]
+public func exchangeCommandPoolEntry(device: *VulkanDevice, entry: Vulkan.PFN_vkCreateCommandPool)->Vulkan.PFN_vkCreateCommandPool
+{
+    return device.vkd.exchangeCommandPoolEntry(entry)
+}
+
+private impl Vulkan.DeviceTable
+{
+    mtd exchangeCommandPoolEntry(entry: Vulkan.PFN_vkCreateCommandPool)->Vulkan.PFN_vkCreateCommandPool
+    {
+        let previous = .vkCreateCommandPool
+        .vkCreateCommandPool = entry
+        return previous
+    }
+}
+
 #[Swag.NoDoc]
 public func submitTransferWork(device: *VulkanDevice, work: *Swag.Work, run: func||())
 {

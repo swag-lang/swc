@@ -223,10 +223,11 @@ struct VulkanDevice
     uploadsSubmitted:       u64     // Value of the graphics timeline once the last ones complete.
     captureTransfers:       bool
     streamSequence:         u64
-    streamCompleted:        u64
+    streamCompleted:        u64            // Last successful transfer the owner can publish.
+    streamRetired:          u64            // Last transfer that stopped using its staging and resources.
     streamTimeline:         VkSemaphore
     streamSubmitted:        u64
-    streamFailure:          String
+    streamFailure:          Swag.Error
     flightLog:              VulkanFlightLog
     submitLock:             Swag.Mutex     // Orders native graphics, compute and streaming submissions.
     streamDraft:            maybe *VulkanStreamBatch

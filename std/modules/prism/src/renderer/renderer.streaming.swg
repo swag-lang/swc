@@ -12,6 +12,7 @@ impl Renderer
     // `viewDemandOnly` is set, finer image levels follow the last measured views. The return
     // value is true while streaming still needs service. Callers may service it again without
     // requesting a new image. An unfinished frame keeps ownership of its render state.
+    // The call can report an asynchronous Vulkan transfer error even when no frame was submitted.
     mtd serviceStreaming(viewDemandOnly = false)->bool fail
     {
         if .hasFrameInFlight()
@@ -680,6 +681,11 @@ internal impl Renderer
 
     mtd stepStreaming(profiler: *FrameProfiler, viewDemandOnly, onlyPending: bool)->bool fail
     {
+        if .device is VulkanDevice as vulkan
+        {
+            try vulkan.checkStreamTransfers()
+        }
+
         if onlyPending
         {
             if not .streamingNeedsService()

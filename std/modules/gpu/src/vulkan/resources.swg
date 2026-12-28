@@ -682,7 +682,7 @@ impl VulkanDevice
         {
             if not all and
                (.garbage[index].afterUploads or
-                not .streamDone(.garbage[index].afterStream) or
+                .garbage[index].afterStream > .streamRetired or
                 not .isRetired(.garbage[index].retirement, false))
             {
                 index += 1
@@ -992,9 +992,9 @@ impl VulkanDevice
         scope
         {
             Sync.scopedLock(ref .submitLock)
-            if not .streamFailure.isEmpty()
+            if let failure = .streamFailure.value()
             {
-                fail Swag.SystemError{Errors.mkString(.streamFailure)}
+                fail Swag.SystemError{Errors.mkString(Errors.message(failure))}
             }
 
             // The transfer batch ends with a memory barrier on the graphics queue.

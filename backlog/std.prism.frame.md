@@ -111,6 +111,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: A lease from another exchange cannot publish, cancel or release a slot, even when
   both views use the same device. The native multi-view test holds both old targets across a
   resize, observes a new target for the resized view and returns every lease before teardown.
+  The borrowed view polls the graphics timeline without blocking and propagates device loss to
+  its owner. An injected Vulkan error verifies this path, including a completed older submission
+  while the latest host submission is still pending.
 - Check: Hold all three exchange slots with distinct graphics tickets. Return completions
   out of publication order where allowed and verify take selects the newest completed serial.
   Resize while an old presenter holds a lease. Reject stale generations on release.
@@ -368,6 +371,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   deduplication and dense column copies.
 - Evidence: The handoff deduplicates captured records but retains the ordered log. Five sweeps
   exceed a fresh 4,096-entry ring.
+- Progress: Readers append the retained journal in at most two contiguous runs. Wrap and duplicate
+  order are preserved for independent cursors and deltas. Three paired Release runs reduced the
+  median for 32,768 entries from 34.4 to 2.66 µs and the p95 from 62.0 to 2.77 µs. At 262,144
+  entries the median fell from 298 to 39.8 µs; the one-entry median stayed at 0.030 µs.
 - Done when: Match serial results across wrap, growth, alternating mirrors and full recovery.
   Preserve cursors for independent readers. Report bytes and p99 versus edit density including
   repeated writes to one slot.

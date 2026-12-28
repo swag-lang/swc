@@ -90,6 +90,7 @@ public impl View
     // polling on a later owner step. Commands, an initial
     // scene upload, and at most one explicit pick run synchronously in this owner step. The presenter can
     // continue using its previous target while the graphics queue renders the new one.
+    // Fails on the wrong thread or when polling the graphics queue reports a device error.
     mtd drawBorrowedRequest()->bool fail
     {
         let borrowed = .borrowed
@@ -152,7 +153,13 @@ internal impl BorrowedView
     mtd drawRequest(view: *View)->bool fail
     {
         let gpu: Gpu.IDevice = .backend
-        discard gpu.isComplete(.backend.graphicsTicket())
+        let latest = .backend.graphicsTicket()
+        if not (try .backend.pollTicket(latest))
+        {
+            // Earlier submissions can finish while the latest host submission is still pending.
+            discard gpu.isComplete(latest)
+        }
+
         let completed = .backend.graphicsCompleted()
         .graphicsCompleted.store(completed)
         if .lastWrite > completed

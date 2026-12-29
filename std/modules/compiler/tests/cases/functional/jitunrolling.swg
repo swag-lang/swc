@@ -461,3 +461,38 @@ func holds(program: *const JitProgram, mark: u32)->bool
         Swag.require(holds(ref program, cast #wrap(u32, Factor * Factor)) != isMixed)
     }
 }
+
+// A copied store advances by the step times the element size. A product also used as data must still advance.
+#test
+{
+    for size in [16_u64, 24, 40]
+    {
+        for isShared in [false, true]
+        {
+            var b: IrBuilder
+            discard b.begin("stride", .I64, [.I64, .I64, .I64, .I64])
+            let memory = b.emit(.SlotAddress, .I64, .I64, b.slot(32 * 40), NoValue)
+            b.raw(.MemZero, .Void, NoValue, memory, NoValue, 32 * 40)
+            let index = b.value(.I64)
+            b.copy(index, b.constant(.I64, 1))
+            let loop = b.newBlock()
+            let done = b.newBlock()
+            b.jump(loop)
+            b.enter(loop)
+            let offset  = b.binary(.Mul, .I64, index, b.constant(.I64, size))
+            let address = b.binary(.Add, .I64, memory, offset)
+            b.store(.I64, address, isShared ? offset : index, 8)
+            b.copy(index, b.binary(.Add, .I64, index, b.constant(.I64, 2)))
+            b.branch(b.compare(.LtU, .I64, index, b.constant(.I64, 32)), loop, done)
+            b.enter(done)
+            var total = 0_u32
+            for i in 32_u64
+            {
+                total = b.binary(.Add, .I64, total, b.load(.I64, memory, i * size + 8))
+            }
+
+            b.ret(.I64, total)
+            Swag.require(checkModule(ref b.module))
+        }
+    }
+}

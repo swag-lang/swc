@@ -33,6 +33,8 @@ struct Unroller
         copies:    u32
         isRead:    bool     // Something else than an address reads the counter
         isStarted: bool
+        scaled:    u32     // Product of the counter used only in addresses
+        stride:    s64     // Bytes between successive products
         sequences: Array!{Sequence}
     }
 }
@@ -508,10 +510,73 @@ private impl Unroller
         }
     }
 
+    // Share one product across copies when the address scale alone cannot hold the size of an element.
+    // The first block runs on every path. Only a full-width product can move past the addition of the distance.
+    mtd findScale()
+    {
+        .scaled = NoValue
+        // Saving a single product rarely pays for keeping it live across a larger body.
+        if .copies == 2
+        {
+            return
+        }
+
+        let body = .body()
+        let head = body.blocks[.head]
+        for i in head.first until head.end
+        {
+            let inst = ref body.insts[i]
+            if (inst.op != .Shl and inst.op != .Mul) or
+               inst.a != .counter or
+               inst.type != .I64 or
+               inst.form != .None or
+               inst.flags != .ImmB or
+               inst.dst == NoValue or
+               body.values[inst.dst].defs != 1 or
+               body.values[inst.dst].isParam
+            {
+                continue
+            }
+
+            if not inst.imm or inst.imm > (inst.op == .Shl ? 12 : 4096)
+            {
+                continue
+            }
+
+            let uses  = body.values[inst.dst].uses
+            var count = 0_u32
+            for j in i + 1 until body.blocks[.latch].end
+            {
+                let read = ref body.insts[j]
+                if read.op != .Load and read.op != .Store
+                {
+                    continue
+                }
+
+                let address = body.addresses[read.c]
+                if address.disp < -(1_s64 << 30) or address.disp > 1_s64 << 30
+                {
+                    continue
+                }
+
+                count += address.index == inst.dst ? 1 : 0
+                count += address.kind == .Value and address.base == inst.dst ? 1 : 0
+            }
+
+            if uses and uses == count
+            {
+                .scaled = inst.dst
+                .stride = cast(s64, inst.op == .Shl ? 1_u64 << inst.imm : inst.imm)
+                return
+            }
+        }
+    }
+
     mtd writeLoop()
     {
         let body = .body()
         .findSequences()
+        .findScale()
         for i in body.blocks[.head].first until body.blocks[.latch].end
         {
             .count(ref body.insts[i], isAdded: false)
@@ -588,7 +653,11 @@ private impl Unroller
             var inst = body.insts[i]
             .moved[i] = base + (i - source.first)
             let isEnd = i == body.blocks[.latch].end - 1
-            if i == .growth or i == .compare or isEnd
+            if copy and inst.dst != NoValue and inst.dst == .scaled
+            {
+                inst = Inst{op: .Nop, dst: NoValue}
+            }
+            else if i == .growth or i == .compare or isEnd
             {
                 if not isLast
                 {
@@ -666,7 +735,7 @@ private impl Unroller
         for i in source.first until source.end
         {
             let inst = ref body.insts[i]
-            if inst.dst == NoValue or inst.dst == .counter or inst.op == .Nop
+            if inst.dst == NoValue or inst.dst == .counter or inst.dst == .scaled or inst.op == .Nop
             {
                 continue
             }
@@ -743,6 +812,10 @@ private impl Unroller
             else
             {
                 address.index = .nameOf(address.index)
+                if .scaled != NoValue and address.index == .scaled
+                {
+                    address.disp += (distance * .stride) << address.scale
+                }
             }
 
             if address.kind == .Value
@@ -754,6 +827,10 @@ private impl Unroller
                 else
                 {
                     address.base = .nameOf(address.base)
+                    if .scaled != NoValue and address.base == .scaled
+                    {
+                        address.disp += distance * .stride
+                    }
                 }
             }
 

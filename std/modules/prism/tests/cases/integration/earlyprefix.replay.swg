@@ -31,16 +31,22 @@ impl IOverlayRecorder for PrefixTail
     }
 }
 
-func replayFrame(view: *View, camera: OrbitCamera)
+func replayFrame(view: *View, camera: OrbitCamera, present = true)
 {
     let serial = view.request(camera, 64, 48, {0, 0, 0, 1})
-    Threading.waitUntil("the borrowed profile frame completes", func|view, serial|()->bool
+    Threading.waitUntil("the borrowed profile frame completes", func|view, serial, present|()->bool
     {
         discard expect view.drawBorrowedRequest()
         let frame = view.takeBorrowedFrame()
         if frame.lease.isValid()
         {
             Swag.require(frame.serial == serial)
+            if present
+            {
+                view.setPresentedFrame(serial)
+                view.setPresentedFrame(serial)
+            }
+
             Swag.require(view.releaseBorrowedFrame(frame.lease))
             return true
         }
@@ -84,7 +90,7 @@ func replayFrame(view: *View, camera: OrbitCamera)
     for i in Captured
     {
         tail.delayed = i % 2 == 1
-        replayFrame(view, camera)
+        replayFrame(view, camera, present: i != 1)
     }
 
     // Publish the delayed GPU timings of the final measured frames before stopping.
@@ -105,5 +111,8 @@ func replayFrame(view: *View, camera: OrbitCamera)
 
     let status = view.profileStatus()
     Swag.require(status.frames == Captured + Drain)
+    let metadata = String.from(expect File.readAllText(Path.combine(status.directory, "capture.json")))
+    let expected = Format.toString("\"presentation_events\":%,\"skipped_presentation_events\":0", Captured + Drain - 1)
+    Swag.require(metadata.contains(expected.toString()))
     Console.print(Format.toString("Prism timeline %\n", status.timeline))
 }

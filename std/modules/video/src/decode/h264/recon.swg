@@ -272,11 +272,11 @@ impl Slice
                 }
                 else if is422
                 {
-                    predictChroma!{T, 16}(mb.chromaMode, frame.chromaAt!{T}(plane, mb.mbX * 8, mb.mbY * 16), frame.strideChroma, edges.left[0], edges.top, frame.bitDepth)
+                    predictChroma!{T, 16}(mb.chromaMode, intraArea(frame.chromaAt!{T}(plane, mb.mbX * 8, mb.mbY * 16), frame.strideChroma, 8, 16), frame.strideChroma, edges.left[0], edges.top, frame.bitDepth)
                 }
                 else
                 {
-                    predictChroma!{T, 8}(mb.chromaMode, frame.chromaAt!{T}(plane, mb.mbX * 8, mb.mbY * 8), frame.strideChroma, edges.left[0], edges.top, frame.bitDepth)
+                    predictChroma!{T, 8}(mb.chromaMode, intraArea(frame.chromaAt!{T}(plane, mb.mbX * 8, mb.mbY * 8), frame.strideChroma, 8, 8), frame.strideChroma, edges.left[0], edges.top, frame.bitDepth)
                 }
             }
         }
@@ -351,7 +351,7 @@ impl Slice
 
         if mb.class == MbClassIntra16x16
         {
-            predict16x16!{T}(mb.i16Mode, frame.planeAt!{T}(plane, mb.mbX * 16, mb.mbY * 16), stride, edges.left[0] and edges.left[1], edges.top, frame.bitDepth)
+            predict16x16!{T}(mb.i16Mode, intraArea(frame.planeAt!{T}(plane, mb.mbX * 16, mb.mbY * 16), stride, 16, 16), stride, edges.left[0] and edges.left[1], edges.top, frame.bitDepth)
             return
         }
 
@@ -396,7 +396,7 @@ impl Slice
                     if .isCabac
                     {
                         let block = storage.t8 + cast(u64, quad) * 64
-                        reconstructIntra8x8!{T, C}(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, storage.nz[anchor], block, frame.bitDepth)
+                        reconstructIntra8x8!{T, C}(mode, intraArea(dst, stride, 8, 8), stride, hasLeft, hasTop, hasTopLeft, hasTopRight, storage.nz[anchor], block[0 until 64], frame.bitDepth)
                         continue
                     }
                 }
@@ -409,12 +409,12 @@ impl Slice
                     }
                     else
                     {
-                        predict8x8!{T}(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, frame.bitDepth)
+                        predict8x8!{T}(mode, intraArea(dst, stride, 8, 8), stride, hasLeft, hasTop, hasTopLeft, hasTopRight, frame.bitDepth)
                     }
                 }
                 else
                 {
-                    predict8x8!{T}(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, frame.bitDepth)
+                    predict8x8!{T}(mode, intraArea(dst, stride, 8, 8), stride, hasLeft, hasTop, hasTopLeft, hasTopRight, frame.bitDepth)
                 }
 
                 // CAVLC codes an 8x8 block as four interleaved 4x4 ones, so the quadrant
@@ -431,7 +431,7 @@ impl Slice
                     }
                     else
                     {
-                        addBlock8x8!{T, C}(dst, stride, block, frame.bitDepth)
+                        addBlock8x8!{T, C}(planeBlock(dst, stride, 8, 8), stride, block[0 until 64], frame.bitDepth)
                     }
                 }
             }
@@ -475,7 +475,7 @@ impl Slice
             }
 
             let mode = cast(u32, mb.intraModes[cast(u64, raster)])
-            predict4x4!{T}(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, frame.bitDepth)
+            predict4x4!{T}(mode, intraArea(dst, stride, 4, 4), stride, hasLeft, hasTop, hasTopLeft, hasTopRight, frame.bitDepth)
 
             if storage.nz[cast(u64, raster)] != 0
             {
@@ -583,7 +583,7 @@ impl Slice
                 dcBlock[cast(u64, order[scan])] = storage.dc[scan]
             }
 
-            transformDc4x4!{C}(dcBlock.buffer)
+            transformDc4x4!{C}(dcBlock)
 
             // The AC levels are already in place, so the DC completes each block. A block with
             // no AC level is flat: its transform is the rounded DC on every sample, and a zero
@@ -605,7 +605,7 @@ impl Slice
                     let dc3 = intra16Dc!{C}(dcBlock.buffer, first + 5, dcScale)
                     if dc0 != 0 or dc1 != 0 or dc2 != 0 or dc3 != 0
                     {
-                        addFlatQuad!{T}(frame.planeAt!{T}(plane, mb.mbX * 16 + (first & 3) * 4, mb.mbY * 16 + (first >> 2) * 4), stride, dc0, dc1, dc2, dc3, frame.bitDepth)
+                        addFlatQuad!{T}(planeBlock(frame.planeAt!{T}(plane, mb.mbX * 16 + (first & 3) * 4, mb.mbY * 16 + (first >> 2) * 4), stride, 8, 8), stride, dc0, dc1, dc2, dc3, frame.bitDepth)
                     }
 
                     continue
@@ -620,7 +620,7 @@ impl Slice
                     {
                         if clamped != 0
                         {
-                            addFlat4x4!{T}(destination, stride, clamped, frame.bitDepth)
+                            addFlat4x4!{T}(planeBlock(destination, stride, 4, 4), stride, clamped, frame.bitDepth)
                         }
 
                         continue
@@ -628,7 +628,7 @@ impl Slice
 
                     let block = storage.ac + cast(u64, raster) * 16
                     block[0] = cast(C, clamped)
-                    addBlock4x4!{T, C}(destination, stride, block, frame.bitDepth)
+                    addBlock4x4!{T, C}(planeBlock(destination, stride, 4, 4), stride, block[0 until 16], frame.bitDepth)
                 }
             }
 
@@ -649,11 +649,11 @@ impl Slice
                 if .isCabac
                 {
                     let anchor = cast(u64, ((quad >> 1) * 8 + (quad & 1) * 2))
-                    addCountedBlock8x8!{T, C}(dst, stride, storage.nz[anchor], block, frame.bitDepth)
+                    addCountedBlock8x8!{T, C}(planeBlock(dst, stride, 8, 8), stride, storage.nz[anchor], block[0 until 64], frame.bitDepth)
                 }
                 else
                 {
-                    addBlock8x8!{T, C}(dst, stride, block, frame.bitDepth)
+                    addBlock8x8!{T, C}(planeBlock(dst, stride, 8, 8), stride, block[0 until 64], frame.bitDepth)
                 }
             }
 
@@ -713,7 +713,7 @@ impl Slice
             let dc3 = chromaDc!{C}(dc[3], table[0])
             if dc0 != 0 or dc1 != 0 or dc2 != 0 or dc3 != 0
             {
-                addFlatQuad!{T}(frame.chromaAt!{T}(plane, mb.mbX * 8, mb.mbY * 8), stride, dc0, dc1, dc2, dc3, frame.bitDepth)
+                addFlatQuad!{T}(planeBlock(frame.chromaAt!{T}(plane, mb.mbX * 8, mb.mbY * 8), stride, 8, 8), stride, dc0, dc1, dc2, dc3, frame.bitDepth)
             }
 
             return
@@ -733,13 +733,13 @@ impl Slice
             let destination = frame.chromaAt!{T}(plane, mb.mbX * 8 + bx * 4, mb.mbY * 8 + by * 4)
             if counts[cast(u64, block)] == 0
             {
-                addFlat4x4!{T}(destination, stride, dcValue, frame.bitDepth)
+                addFlat4x4!{T}(planeBlock(destination, stride, 4, 4), stride, dcValue, frame.bitDepth)
                 continue
             }
 
             let coeffs = mb.coefficients!{C}().chromaAc.buffer + cast(u64, plane) * 64 + cast(u64, block) * 16
             coeffs[0] = cast(C, dcValue)
-            addBlock4x4!{T, C}(destination, stride, coeffs, frame.bitDepth)
+            addBlock4x4!{T, C}(planeBlock(destination, stride, 4, 4), stride, coeffs[0 until 16], frame.bitDepth)
         }
     }
 
@@ -791,13 +791,13 @@ impl Slice
             let destination = frame.chromaAt!{T}(plane, mb.mbX * 8 + (block & 1) * 4, mb.mbY * 16 + (block >> 1) * 4)
             if counts[index] == 0
             {
-                addFlat4x4!{T}(destination, frame.strideChroma, value, frame.bitDepth)
+                addFlat4x4!{T}(planeBlock(destination, frame.strideChroma, 4, 4), frame.strideChroma, value, frame.bitDepth)
             }
             else
             {
                 let coeffs = acLevels + index * 16
                 coeffs[0] = cast(C, value)
-                addBlock4x4!{T, C}(destination, frame.strideChroma, coeffs, frame.bitDepth)
+                addBlock4x4!{T, C}(planeBlock(destination, frame.strideChroma, 4, 4), frame.strideChroma, coeffs[0 until 16], frame.bitDepth)
             }
         }
     }
@@ -906,7 +906,7 @@ impl Slice
                             offset = entry.crOffset
                         }
 
-                        weightOne!{T}(dst, dstStride, tempA.buffer, 16, job.width, job.height, denom, weight, offset, frame.bitDepth)
+                        weightOne!{T}(planeBlock(dst, dstStride, job.width, job.height), dstStride, tempA, 16, job.width, job.height, denom, weight, offset, frame.bitDepth)
                     }
                     else
                     {
@@ -962,7 +962,7 @@ impl Slice
                     // prediction writes straight into the picture: one pass predicts them.
                     let mvX = cast(s32, job.mv[list, 0])
                     let mvY = cast(s32, job.mv[list, 1]) + .refs[list, cast(u64, job.refIdx[list])].chromaShiftMv
-                    predictChromaPair!{T}(chromaDst, frame.chromaAt!{T}(1, chromaX, chromaY), frame.strideChroma, reference, chromaX + (mvX >> 3), chromaY + (mvY >> (2 + ShiftY)), mvX & 7, (mvY << (1 - ShiftY)) & 7, chromaWidth, chromaHeight)
+                    predictChromaPair!{T}(planeBlock(chromaDst, frame.strideChroma, chromaWidth, chromaHeight), planeBlock(frame.chromaAt!{T}(1, chromaX, chromaY), frame.strideChroma, chromaWidth, chromaHeight), frame.strideChroma, reference, chromaX + (mvX >> 3), chromaY + (mvY >> (2 + ShiftY)), mvX & 7, (mvY << (1 - ShiftY)) & 7, chromaWidth, chromaHeight)
                     break
                 }
                 else
@@ -972,7 +972,7 @@ impl Slice
                     let entry  = ref .refs[list, cast(u64, job.refIdx[list])]
                     let weight = plane == 0 ? entry.cbWeight : entry.crWeight
                     let offset = plane == 0 ? entry.cbOffset : entry.crOffset
-                    weightOne!{T}(chromaDst, frame.strideChroma, tempA.buffer, 16, chromaWidth, chromaHeight, cast(s32, .chromaLog2Denom), weight, offset, frame.bitDepth)
+                    weightOne!{T}(planeBlock(chromaDst, frame.strideChroma, chromaWidth, chromaHeight), frame.strideChroma, tempA, 16, chromaWidth, chromaHeight, cast(s32, .chromaLog2Denom), weight, offset, frame.bitDepth)
                 }
             }
         }
@@ -1076,7 +1076,7 @@ impl Slice
 
         // Separate-plane slices use luma interpolation on their matching reference plane.
         let referencePlane = dec.sps!.separateColourPlanes ? cast(u32, .header.colourPlaneId) : plane
-        predictLuma!{T}(dst, dstStride, reference, referencePlane, x, y, mvX & 3, mvY & 3, job.width, job.height)
+        predictLuma!{T}(planeBlock(dst, dstStride, job.width, job.height), dstStride, reference, referencePlane, x, y, mvX & 3, mvY & 3, job.width, job.height)
     }
 
     // Interpolates one chroma plane of one job for one list.
@@ -1086,7 +1086,7 @@ impl Slice
         let mvY = cast(s32, job.mv[list, 1]) + .refs[list, cast(u64, job.refIdx[list])].chromaShiftMv
         let x   = mb.mbX * 8 + job.x / 2 + (mvX >> 3)
         let y   = ((mb.mbY * 16 + job.y) >> ShiftY) + (mvY >> (2 + ShiftY))
-        predictChromaPlane!{T}(dst, dstStride, reference, plane, x, y, mvX & 7, (mvY << (1 - ShiftY)) & 7, job.width / 2, job.height >> ShiftY)
+        predictChromaPlane!{T}(planeBlock(dst, dstStride, job.width / 2, job.height >> ShiftY), dstStride, reference, plane, x, y, mvX & 7, (mvY << (1 - ShiftY)) & 7, job.width / 2, job.height >> ShiftY)
     }
 
     // Combines the two list predictions of one bidirectional job.
@@ -1114,7 +1114,7 @@ impl Slice
                 o1    = plane == 0 ? entry1.cbOffset : entry1.crOffset
             }
 
-            weightPair!{T}(dst, dstStride, src0, src1, 16, width, height, denom, w0, w1, o0, o1, .dec!.sps!.bitDepth)
+            weightPair!{T}(planeBlock(dst, dstStride, width, height), dstStride, planeBlock(src0, 16, 16, height), planeBlock(src1, 16, 16, height), 16, width, height, denom, w0, w1, o0, o1, .dec!.sps!.bitDepth)
             return
         }
 
@@ -1128,12 +1128,12 @@ impl Slice
             // thirty-two bits to multiply it by one half.
             if w1 != 32
             {
-                weightPair!{T}(dst, dstStride, src0, src1, 16, width, height, 5, 64 - w1, w1, 0, 0, .dec!.sps!.bitDepth)
+                weightPair!{T}(planeBlock(dst, dstStride, width, height), dstStride, planeBlock(src0, 16, 16, height), planeBlock(src1, 16, 16, height), 16, width, height, 5, 64 - w1, w1, 0, 0, .dec!.sps!.bitDepth)
                 return
             }
         }
 
-        averagePair!{T}(dst, dstStride, src0, 16, src1, 16, width, height)
+        averagePair!{T}(planeBlock(dst, dstStride, width, height), dstStride, planeBlock(src0, 16, width, height), 16, planeBlock(src1, 16, width, height), 16, width, height)
     }
 }
 
@@ -1169,11 +1169,11 @@ private func intraPredictChromaSplit!{T}(mode: u32, frame: *Frame, plane: u32, x
     {
         if frame.chromaShiftY == 0
         {
-            predictChroma!{T, 16}(mode, destination, stride, edges.left[half], edges.top, frame.bitDepth)
+            predictChroma!{T, 16}(mode, intraArea(destination, stride, 8, 16), stride, edges.left[half], edges.top, frame.bitDepth)
         }
         else
         {
-            predictChroma!{T, 8}(mode, destination, stride, edges.left[half], edges.top, frame.bitDepth)
+            predictChroma!{T, 8}(mode, intraArea(destination, stride, 8, 8), stride, edges.left[half], edges.top, frame.bitDepth)
         }
 
         if half == 0
@@ -1286,9 +1286,9 @@ private func addPlane4x4Residual!{T, C}(storage: PlaneResidual!{C}, raster: s32,
     let block = storage.ac + cast(u64, raster) * 16
     if storage.nz[cast(u64, raster)] == 1 and block[0] != 0
     {
-        addFlat4x4!{T}(destination, stride, cast(s32, block[0]), bitDepth)
+        addFlat4x4!{T}(planeBlock(destination, stride, 4, 4), stride, cast(s32, block[0]), bitDepth)
         return
     }
 
-    addBlock4x4!{T, C}(destination, stride, block, bitDepth)
+    addBlock4x4!{T, C}(planeBlock(destination, stride, 4, 4), stride, block[0 until 16], bitDepth)
 }

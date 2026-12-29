@@ -78,6 +78,7 @@ struct StrictSignature
     isAsked:     bool                        // Strict code of its module calls it by its name, or takes its address
     leaves:      u64                         // The same for the parameters whose objects can keep a view of a part that ended, one bit for each
     runsModule:  bool                        // It has a call that can end storage that no signature shows
+    isExchange:  bool                        // It only exchanges what its two parameters point to
     found:       Array!{StrictFact}
 }
 
@@ -337,6 +338,13 @@ impl StrictSignatures
         }
 
         readEnds(program, .items, .starts)
+        var states: Array!{u8}
+        states.resize(program.functions.count)
+        for i in .items.count
+        {
+            .items[i].isExchange = exchanges(program, me, cast(u32, i), ref states)
+        }
+
         if needsCircles
         {
             .circles.build(ref program.module)

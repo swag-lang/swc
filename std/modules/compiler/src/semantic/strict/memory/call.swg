@@ -180,6 +180,12 @@ impl MemoryChecker
             params.add(captured)
         }
 
+        // Two values change places that nothing known here tells apart: what is known stays true.
+        if signature.isExchange and .isSamePlace(ref params[0], ref params[1])
+        {
+            return
+        }
+
         if .copiesOwnedList(info, params.toSlice())
         {
             .items.add({at, NoValue})
@@ -391,6 +397,17 @@ impl MemoryChecker
             .graph.regions[.graph.find(region)].isEmpty = false
             .bind(inst.dst, region, type != Native.Invalid ? 0_u64 : AnyOffset)
         }
+    }
+
+    // Returns whether two arguments lead to the same place for all that the checker knows.
+    private mtd isSamePlace(left, right: *const MemoryPlace)->bool
+    {
+        return left.region != NoValue and
+               right.region != NoValue and
+               .graph.find(left.region) == .graph.find(right.region) and
+               left.first == right.first and
+               left.size == right.size and
+               left.type == right.type
     }
 
     // Finds what each argument leads to, by the number of its parameter.

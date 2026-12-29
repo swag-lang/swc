@@ -665,3 +665,7 @@ is added to the others.
 
 **A closure proves apart what a call ends in a variable that it captured by reference.** One more case of an existing test, no new walk: not
 measured.
+
+**An exchange of two values that the checker cannot tell apart.** The code of each function of two pointers of one type that returns nothing is
+followed once, and a finding on it stops at the first operation that an exchange cannot have. `sema`, before / after: `core` 4,000.2 / 4,001.6,
+`gui` 38,076 / 38,099.

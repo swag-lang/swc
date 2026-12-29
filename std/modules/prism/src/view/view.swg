@@ -598,18 +598,29 @@ impl View
     // Pass the serial of a newly displayed frame, or zero to release the previous frame.
     // The serial must still be recent when first supplied. A new scene releases the old pose.
     // [[Prism.View.status]] records when the presenter first supplied the current serial.
+    // An active profiling capture records each changed nonzero serial and its host notification time.
     mtd setPresentedFrame(serial: u64)
     {
-        Sync.scopedLock(ref .mutex)
-        if serial != .presentedFrame
+        var presentedAt: u64
+        scope
         {
-            .presentedFrame = serial
-            .presentedAt    = serial ? Time.monotonicTicks() : 0
+            Sync.scopedLock(ref .mutex)
+            if serial != .presentedFrame
+            {
+                presentedAt     = serial ? Time.monotonicTicks() : 0
+                .presentedFrame = serial
+                .presentedAt    = presentedAt
+            }
+
+            if serial and not .firstPresentation.isRaised()
+            {
+                .firstPresentation.raise()
+            }
         }
 
-        if serial and not .firstPresentation.isRaised()
+        if presentedAt
         {
-            .firstPresentation.raise()
+            .snapshot.recordPresentation(serial, presentedAt)
         }
     }
 

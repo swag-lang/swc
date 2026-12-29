@@ -598,6 +598,13 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
         gpu.waitForShaderCooks()
         let before = gpu.stats()
         Swag.require(before.preparedPipelines != 0)
+        if renderer.probeRayQueries and renderer.rayStructures.isBuilt()
+        {
+            let fallback = GlobalIllumination.traceShaders(false, false, factors: true)
+            let stage    = RayVertexStorage.stageOf(fallback.compute.text, gpu.features().maxStorageBufferBytes)
+            Swag.require(shadersOf(gpu).find({text: stage, stage: .Compute}).origin == .Found,
+                         "scene preparation must cache the software probe fallback before the first frame")
+        }
         drawFrames(gpu, ref renderer, ref scene)
         let after = gpu.stats()
         Swag.require(after.blockingCompiles == before.blockingCompiles)

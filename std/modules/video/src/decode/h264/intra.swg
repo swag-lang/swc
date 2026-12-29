@@ -1,5 +1,4 @@
 ﻿#global #[Swag.StrictSafety]
-#global #[Swag.StrictSafety]
 #global namespace H264
 #global internal
 

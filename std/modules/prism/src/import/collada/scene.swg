@@ -2,9 +2,6 @@
 
 using Core, Core.Math, Swag, Usd
 
-// Nodes nested deeper than this are refused: poses are computed by walking the hierarchy.
-private const MaxHierarchyDepth = 1024_u32
-
 // Joints over all skins, one bind matrix each.
 private const MaxSkinJoints = 1024 * 1024_u64
 
@@ -185,7 +182,7 @@ impl SceneBuilder
             onPath.add(entry.element)
             if entry.depth >= MaxHierarchyDepth
             {
-                fail limitError("COLLADA nodes are nested deeper than the limit of %", MaxHierarchyDepth)
+                fail nodeDepthError()
             }
 
             let index = try .addNode(try .nodeOf(entry.element), entry.parent)

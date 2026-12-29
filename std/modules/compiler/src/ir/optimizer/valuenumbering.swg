@@ -1958,11 +1958,15 @@ private impl ValueNumbering
 
         case .Truncate:
 
+            // Only the bits kept by the truncation matter, regardless of which operand is the mask.
+            let bitwise = fact.op == .And or fact.op == .Or or fact.op == .Xor
+            let first   = bitwise ? .constantOf(fact.a) : Folded{}
+            let mask    = bitwise and not first.isKnown ? .constantOf(fact.b) : first
+            let value   = first.isKnown ? fact.b : fact.a
+            let low     = maskOf(inst.type)
+
             // The low bits of `extend(x) & c` are `x & c`, which needs no wider register.
-            // The numbers of its operands are in no known order.
-            let first = fact.op == .And ? .constantOf(fact.a) : Folded{}
-            let mask  = fact.op == .And and not first.isKnown ? .constantOf(fact.b) : first
-            let wide  = mask.isKnown ? .facts[first.isKnown ? fact.b : fact.a] : Fact{}
+            let wide = mask.isKnown and fact.op == .And ? .facts[value] : Fact{}
             if mask.isKnown and
                (wide.op == .ExtendU or wide.op == .ExtendS) and
                .facts[wide.a].result == inst.type
@@ -1970,8 +1974,18 @@ private impl ValueNumbering
                 let narrow = .holderOf(wide.a)
                 if narrow != NoValue
                 {
-                    deref inst = {op: .And, type: inst.type, dst: inst.dst, a: narrow, b: .constant(inst.type, mask.bits & maskOf(inst.type))}
+                    deref inst = {op: .And, type: inst.type, dst: inst.dst, a: narrow, b: .constant(inst.type, mask.bits & low)}
                     return .simplifyBinary(inst)
+                }
+            }
+
+            if mask.isKnown and (mask.bits & low) == (fact.op == .And ? low : 0)
+            {
+                let plain = .holderOf(value)
+                if plain != NoValue
+                {
+                    inst.a = plain
+                    return NoValue
                 }
             }
 

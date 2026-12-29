@@ -13,9 +13,11 @@ public struct RichEditView
 
     internal
     {
+        #[Swag.View]
         ed:               maybe *RichEditCtrl     // Control owning the document.
         visibleCaret:     bool                    // Whether the blinking caret is currently drawn.
         selMode:          bool                    // Whether a mouse selection gesture is in progress.
+        #[Swag.View]
         timerCaret:       maybe *Timer            // Timer driving the caret blink.
         firstLineSelMode: u64                     // Line the current selection gesture started on.
         lastClientRect:   Math.Rectangle          // Client rectangle of the last layout.

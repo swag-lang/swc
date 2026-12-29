@@ -7,7 +7,9 @@ private const SurfaceRenderTargetStep = 256_s32
 
 private struct AccessKeyCandidate
 {
+    #[Swag.View]
     wnd:  *Wnd
+    #[Swag.View]
     menu: maybe *MenuCtrl = null
     menuItemIndex: u64    = Swag.U64.Max
 }
@@ -42,6 +44,7 @@ struct Surface
 
     public
     {
+        #[Swag.View]
         late app:  *Application     // Application that owns the surface.
         late wnd:  *SurfaceWnd      // Root window containing the surface view.
         userData:  maybe *void      // Optional caller-owned data.
@@ -56,8 +59,10 @@ struct Surface
         // Enter runs the dominant action of the surface, Escape backs out of it. A focused button
         // always answers Enter itself, so these two only speak for a keyboard that is somewhere else —
         // in a field, in a list. Both are borrowed and never owned.
+        #[Swag.View]
         defaultButton: maybe *Wnd
 
+        #[Swag.View]
         cancelButton: maybe *Wnd     // Window Escape stands for, or `null` when the surface cannot be dismissed.
 
         flags:         SurfaceFlags = None     // Current presentation and window-manager flags.
@@ -127,6 +132,7 @@ struct Surface
 
     completePaints: u32     // Passes that covered the whole surface.
 
+    #[Swag.View]
     focusWnd:         maybe *Wnd      // Last window that held the keyboard on this surface.
     savedFocusReason: FocusReason     // How the recipient was chosen before reactivation.
     focusAllowsNone:  bool            // Whether focus was set as a fallback keyboard receiver.

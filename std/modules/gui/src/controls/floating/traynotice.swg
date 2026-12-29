@@ -18,12 +18,16 @@ struct TrayNotice
 
         readonly
         {
+            #[Swag.View]
             optionCheck:      maybe *CheckButton     // Optional preference control, or `null` when no label was given.
+            #[Swag.View]
             late closeButton: *IconButton            // Dismisses this notice without changing the preference.
         }
     }
 
+    #[Swag.View]
     late dot: *Label
+    #[Swag.View]
     timer:    maybe *Timer
 }
 

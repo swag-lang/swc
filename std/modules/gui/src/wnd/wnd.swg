@@ -154,6 +154,7 @@ struct KeyShortcut
         modifiers: Input.KeyModifiers = None     // Required modifier-key combination.
         key:       Input.Key = None     // Required non-modifier key.
         id:        WndId     = ""       // Command identifier sent on a match.
+        #[Swag.View]
         target:    maybe *Wnd           // Explicit command target, or `null` to use normal routing.
     }
 }
@@ -294,6 +295,7 @@ struct Wnd
     public
     {
         late itf: IWnd                       // Dynamic event receiver implemented by the concrete window type.
+        #[Swag.View]
         surface:  maybe *Surface             // Surface containing this window, or `null` while detached.
         style:    ThemeStyle                 // Local style and inherited theme reference.
         wndFlags = WndFlags.ClipChildren     // Active state, clipping, and paint-order flags.
@@ -319,7 +321,9 @@ struct Wnd
             hasPresentationClip: bool                        // Whether `presentationClip` limits painting.
         }
 
+        #[Swag.View]
         parent: maybe *Wnd     // Structural parent responsible for position, layout, and lifetime.
+        #[Swag.View]
         owner:  maybe *Wnd     // Logical owner used by popup and command routing when distinct from `parent`.
 
         // Child windows in paint order, back to front.
@@ -368,6 +372,7 @@ struct Wnd
         // A composite declares the policy on itself and delegates the focus to the inner window
         // that actually handles the keys, so a caller holding the composite never has to know
         // which part of it edits, scrolls, or draws a caret.
+        #[Swag.View]
         focusDelegate: maybe *Wnd
 
         backgroundStyle: BackgroundStyle = Transparent     // Semantic theme background painted before content.
@@ -399,6 +404,7 @@ struct Wnd
         layoutDebug:      LayoutDebugInfo     // Last layout decision, for diagnostics.
     }
 
+    #[Swag.View]
     internal shortcutLens: maybe *Lens.View
 
     private

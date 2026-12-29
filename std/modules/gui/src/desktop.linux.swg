@@ -10,6 +10,7 @@ internal struct Context
     library:                                      maybe *void
     connection:                                   maybe *void
     screen:                                       Linux.xcb_screen_t
+    #[Swag.View]
     screenPtr:                                    maybe *const Linux.xcb_screen_t
     atoms:                                        HashTable!{String, u32}
     settingsOwner:                                u32
@@ -22,6 +23,7 @@ internal struct Context
     cursors:                                      [CursorShape]u32
     currentCursor:                                CursorShape = .Arrow
     pointerCapture:                               u32     // Native window that holds the pointer, 0 when none does.
+    #[Swag.View]
     pendingEvent:                                 maybe *Linux.xcb_generic_event_t
     keyboardLibrary:                              maybe *void
     keyboardX11Library:                           maybe *void

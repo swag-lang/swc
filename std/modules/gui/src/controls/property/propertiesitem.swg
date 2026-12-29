@@ -49,7 +49,9 @@ struct PropertiesItem
 
     public
     {
+        #[Swag.View]
         late line: *Wnd          // Window hosting this row's editor.
+        #[Swag.View]
         data:      maybe *u8     // Address of the bound field.
     }
 
@@ -69,12 +71,15 @@ struct PropertiesItem
     // (rows under a dynamic array, non-POD aggregates, ...). isModified caches whether the
     // current value differs from that default (recomputed on build and after every change);
     // revertButton is the lazily-created revert affordance shown while the row is modified.
+    #[Swag.View]
     defaultData: maybe *u8
 
     isModified: bool
 
+    #[Swag.View]
     late revertButton: *IconButton
 
+    #[Swag.View]
     late arrayAddButton: *IconButton
 
     // Undo/redo snapshot (propertiesundo.swg): the last value the grid committed for this
@@ -87,13 +92,16 @@ struct PropertiesItem
     {
         type:      maybe typeinfo            // Bound field type.
         typeValue: Swag.TypeValue            // Reflection metadata of the bound field.
+        #[Swag.View]
         parent:    maybe *PropertiesItem     // Parent row, or null for a root.
         flags:     PropertiesItemFlags       // Presentation and interaction flags.
         userData0: maybe *void               // First application-defined pointer payload.
         userData1: maybe *void               // Second application-defined pointer payload.
 
+        #[Swag.View]
         late label:     *Label     // Primary row label.
         description:    String     // Displayed field description.
+        #[Swag.View]
         late labelDesc: *Label     // Description label.
     }
 
@@ -103,15 +111,20 @@ struct PropertiesItem
 
     validationMsg: String
 
+    #[Swag.View]
     late validationLabel: *Label
 
     public
     {
         late
         {
+            #[Swag.View]
             editBox:   *EditBox         // Text editor of the row, when its field uses one.
+            #[Swag.View]
             checkBox:  *CheckButton     // Check box of the row, when its field uses one.
+            #[Swag.View]
             comboBox:  *ComboBox        // Combo box of the row, when its field uses one.
+            #[Swag.View]
             sliderBox: *SliderCtrl      // Slider of the row, when its field uses one.
         }
 
@@ -135,8 +148,11 @@ struct PropertiesItem
 
     // Group rows (properties.groups.swg): the hoisted `enabled` field and the check box the
     // header shows for it, and the last visible descendant the guide under the chevron reaches.
+    #[Swag.View]
     groupSwitch:      maybe *PropertiesItem
+    #[Swag.View]
     late switchCheck: *CheckButton
+    #[Swag.View]
     guideEnd:         maybe *PropertiesItem
     faded:            bool     // Whether the row's words are faint under a group switched off.
 

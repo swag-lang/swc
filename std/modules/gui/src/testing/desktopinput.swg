@@ -14,7 +14,9 @@ using Core
 struct DesktopInput
 {
     using native: NativeDesktopInput
+    #[Swag.View]
     app:          *Application
+    #[Swag.View]
     surface:      *Surface
     savedCursor:  Math.Point
     started:      bool

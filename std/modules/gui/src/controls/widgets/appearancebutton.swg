@@ -25,7 +25,9 @@ struct AppearanceButton
         }
     }
 
+    #[Swag.View]
     updates:             maybe *UpdateNotice
+    #[Swag.View]
     commandLens:         maybe *Lens.View     // Where the update commands go, once both are known.
     offersDocumentTheme: bool
     documentTheme:       AppearanceTheme = .System

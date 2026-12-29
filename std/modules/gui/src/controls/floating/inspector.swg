@@ -48,6 +48,7 @@ struct Inspector
 
     rows:    Array!{InspectorRow}
     actions: Array!{*IconButton}
+    #[Swag.View]
     content: maybe *Wnd
 }
 
@@ -58,6 +59,7 @@ internal const ActionDot = "·"
 internal struct InspectorRow
 {
     label:  String         // Section label, or label of the editor; empty for a wide editor.
+    #[Swag.View]
     editor: maybe *Wnd     // Editor of the row, or `null` for a section label.
     fill:   bool           // Whether the editor takes the width of its column rather than its own size.
     top:    f32            // Top of the row in the body, from the latest layout.

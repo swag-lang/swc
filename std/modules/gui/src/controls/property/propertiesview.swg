@@ -10,6 +10,7 @@ struct PropertiesView
     }
 
     // The grid this view paints for. 'Properties' establishes it when it builds the view.
+    #[Swag.View]
     late ed: *Properties
 }
 

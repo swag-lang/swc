@@ -47,7 +47,9 @@ struct InfoSheet
         {
             title:     String                // Title of the sheet, set large and bold.
             identity:  String                // Line of identity under the title: a path, a format, a date.
+            #[Swag.View]
             action:    maybe *PushButton     // The one primary action of the sheet, when it has one.
+            #[Swag.View]
             secondary: maybe *PushButton     // The action beside the primary one, when it has one.
             picture:   Texture               // Picture heading the sheet, borrowed from its owner; invalid for none.
             beside:    bool                  // Whether the picture stands at the left of the title, as a poster or a cover does.
@@ -76,6 +78,7 @@ struct InfoSheet
     contentHeight:    f32      // Body height before the window clips it to the available room.
     glide:            RowGlide
     scrollOffset:     f32      // Portion of a long body already passed by the reader.
+    #[Swag.View]
     late closeButton: *IconButton
 }
 

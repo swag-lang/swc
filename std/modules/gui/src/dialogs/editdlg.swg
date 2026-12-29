@@ -11,9 +11,13 @@ public struct EditDlg
 
     public readonly
     {
+        #[Swag.View]
         late label: *Label                  // Optional help line under the editor.
+        #[Swag.View]
         hint:       maybe *HintLabel        // Keys of the multi-line editor, when no help line replaces them.
+        #[Swag.View]
         edit:       maybe *EditBox          // Single-line editor, when created in single-line mode.
+        #[Swag.View]
         richEdit:   maybe *RichEditCtrl     // Rich editor, when created in multi-line mode.
     }
 }

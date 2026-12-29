@@ -44,6 +44,7 @@ struct FileDlgOptions
         mode:              FileDlgMode = SelectFile     // Accepted selection kind.
         filters:           Array!{struct { name: string, extensions: string }}     // Named extension filters; empty means all files.
         shortcuts:         Array!{struct { type: Core.Env.SpecialDirectory, name: string }}     // Locations prioritized on the row; built-in user folders not listed here stay under More Places.
+        #[Swag.View]
         state:             maybe *FileDlgState          // Optional borrowed state captured when the modal closes and on destruction.
     }
 }
@@ -55,6 +56,7 @@ struct FileDlg
 
     public readonly
     {
+        #[Swag.View]
         late browser: *FileBrowserCtrl     // Embedded browser control.
         options:      FileDlgOptions       // Effective dialog options.
     }

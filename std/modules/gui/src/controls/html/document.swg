@@ -185,6 +185,7 @@ struct HtmlNode
 // a node while one of these is being walked.
 struct HtmlChildren
 {
+    #[Swag.View]
     document: *const HtmlDocument
     first = HtmlNoNode
 }

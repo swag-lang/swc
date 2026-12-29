@@ -17,10 +17,15 @@ struct MarkerInk
 // The theme images of a marker.
 struct MarkerShape
 {
+    #[Swag.View]
     rest:         *const ThemeImageRect
+    #[Swag.View]
     restBorder:   *const ThemeImageRect
+    #[Swag.View]
     chosen:       *const ThemeImageRect
+    #[Swag.View]
     chosenBorder: *const ThemeImageRect
+    #[Swag.View]
     mark:         *const ThemeImageRect
     growth:       f32     // Share of the marker cell the mark gains on each side as it appears.
 }

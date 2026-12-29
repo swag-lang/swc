@@ -998,10 +998,13 @@ func htmlCssUrl(value: string)->string
 // What applying one declaration needs beyond the style it writes into.
 struct HtmlDeclarationContext
 {
+    #[Swag.View]
     pool:     *HtmlValuePool
     length:   HtmlLengthContext
     defaults: HtmlStyleDefaults
+    #[Swag.View]
     parent:   maybe *const HtmlComputedStyle     // The parent's style, which `inherit` copies from.
+    #[Swag.View]
     fonts:    maybe *HtmlFontFaces     // The faces the document ships.
 }
 

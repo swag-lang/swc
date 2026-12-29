@@ -71,6 +71,7 @@ private const ExampleCount = 8
 struct CommandRoute
 {
     info:         CommandInfo
+    #[Swag.View]
     target:       maybe *Wnd
     argumentType: maybe typeinfo     // Struct the argument tokens are parsed into, when the owner declares it.
     rowTitles:    Array!{String}     // Titles of the contextual rows that run the command, as a search lists them.

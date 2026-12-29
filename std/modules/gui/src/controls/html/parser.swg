@@ -66,6 +66,7 @@ enum HtmlParserMode
 // the whole file would. `finish` flushes that tail, closing whatever the source left open.
 struct HtmlParser
 {
+    #[Swag.View]
     late document: *HtmlDocument
 
     stack:   Array!{HtmlOpenElement}

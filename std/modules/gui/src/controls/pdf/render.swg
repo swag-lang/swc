@@ -286,6 +286,7 @@ private struct TextRunScratch
 {
     shaped:    ShapedRun
     groups:    Array!{SubstitutedGroup}
+    #[Swag.View]
     font:      maybe *Font
     transform: Transform2
     color:     Color
@@ -295,8 +296,11 @@ private struct TextPlacement
 {
     transform:     Transform2
     deviceScale:   f32
+    #[Swag.View]
     late run:      *TextRunScratch
+    #[Swag.View]
     measureBounds: maybe *TextPaintBounds
+    #[Swag.View]
     recorded:      maybe *TextPaintBounds
 }
 

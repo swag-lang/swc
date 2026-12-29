@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 func blake3Pattern(length: u64)->Array!{u8}

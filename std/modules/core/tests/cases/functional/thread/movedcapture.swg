@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // A closure can move the text or the list that it owns: this is then empty for the next call, and released once.

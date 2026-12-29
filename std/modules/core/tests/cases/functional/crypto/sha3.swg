@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 func assertSha3(data: [..] const u8, expected: string)

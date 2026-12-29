@@ -160,3 +160,72 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     requireError(try report.waitForUses(next), Errors.BadParameterError)
     expect next.wait(expect next.submit({lists: lists}))
 }
+
+var g_ViewSubmit:      maybe PFN_vkQueueSubmit2
+var g_ViewSubmitCount: u32
+
+#[Swag.CallingConvention(.C)]
+func failSecondViewSubmit(queue: VkQueue, count: u32, infos: maybe [*] const VkSubmitInfo2, fence: VkFence)->VkResult
+{
+    g_ViewSubmitCount += 1
+    if g_ViewSubmitCount == 2
+    {
+        return .VK_ERROR_DEVICE_LOST
+    }
+
+    return (unwrap g_ViewSubmit)(queue, count, infos, fence)
+}
+
+// A loss after an accepted submission retires the rendering request in the same owner step.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let view = expect View.openBorrowed(device)
+    defer View.close(view)
+    view.setProfiling(false)
+    view.setRenderSettings(cpuRenderSettings())
+
+    var scene = screenCube()
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    view.setScene(#move scene)
+    let first = view.request(camera, 32, 24, {})
+    Swag.require(expect view.drawBorrowedRequest(), view.frameFailure())
+    expect gpu.wait(device.graphicsTicket())
+    Swag.require(not (expect view.drawBorrowedRequest()))
+    let displayed = view.takeBorrowedFrame()
+    Swag.require(displayed.serial == first and displayed.lease.isValid())
+    defer Swag.require(view.releaseBorrowedFrame(displayed.lease))
+    view.setPresentedFrame(first)
+
+    let before = device.graphicsTicket()
+    let posted = Time.monotonicTicks()
+    let failed = view.request(camera, 32, 24, {})
+    var error: Swag.Error
+    scope
+    {
+        g_ViewSubmitCount = 0
+        let submit = Gpu.Diagnostics.exchangeQueueSubmitEntry(device, ref failSecondViewSubmit)
+        g_ViewSubmit = submit
+        defer discard Gpu.Diagnostics.exchangeQueueSubmitEntry(device, submit)
+        discard catch view.drawBorrowedRequest() into error
+    }
+
+    Swag.require(g_ViewSubmitCount == 2 and device.graphicsTicket().value > before.value)
+    let cause = error.value()
+    Swag.require(cause and Gpu.isDeviceLoss(cause), "the owner step hid the loss from the failing submission")
+    let terminal = view.status()
+    Swag.require(terminal.requestedFrame == failed and terminal.completedFrame == failed)
+    Swag.require(terminal.failure.contains("vkQueueSubmit2") and terminal.failure.contains("VK_ERROR_DEVICE_LOST"))
+    Swag.require(terminal.completedTiming.requestedAt >= posted and
+                 terminal.completedTiming.publishedAt >= terminal.completedTiming.requestedAt)
+    Swag.require(not view.takeBorrowedFrame().lease.isValid())
+
+    let retired = view.request(camera, 32, 24, {})
+    let latest  = view.status()
+    Swag.require(latest.completedFrame == retired and not view.hasRequest())
+    Swag.require(latest.failure == terminal.failure and not latest.completedTiming.publishedAt)
+}

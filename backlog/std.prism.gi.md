@@ -2918,9 +2918,11 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   camera cuts and geometry. It receives no light or environment edit
   age. After a sky intensity edit, old reflected radiance can remain
   inside the new neighborhood bounds and continue contributing.
-- Next: reflect a bright-edged sky in a fixed glossy pane, lower the
-  sky intensity and compare the raw and filtered signals with a fresh
-  history. Pass the effective lighting edit to the glass resolve.
+- Progress: reflection age follows the bound environment. The glossy resolve starts from
+  the new samples on the lighting edit and resumes reading its history on the next stable
+  frame. A graph test checks both transitions after a change in environment intensity.
+- Next: measure raw and resolved radiance through a fixed glossy pane against a fresh
+  history on a native GPU.
 - Done when: glass follows the new illumination promptly while
   unchanged illumination retains temporal convergence.
 - Related: std.prism.gi.129

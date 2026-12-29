@@ -436,19 +436,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   affected results. Reject obsolete reads after remount.
 - Related: std.prism.import.033, std.prism.import.037
 
-### std.prism.import.036 — Scale reverse dependency queries for shared project assets
-
-- Tags: #optim #test #memory #3d #streaming
-- Next: Benchmark ReverseIndex.build and affectedBy separately for stars, diamonds and deep
-  chains at 1k, 10k and 100k readers. Compare indexed membership and an iterative worklist with
-  addUnique and recursive collect.
-- Evidence: For 10k distinct readers of one file the linear duplicate checks can each incur
-  49,995,000 name comparisons per phase.
-- Done when: Report build, update, query and memory costs. Return each affected asset once in
-  stable order without quadratic scans or stack growth on deep chains. Verify edge removal and
-  renamed inputs.
-- Related: std.prism.import.037, std.assets.001
-
 ### std.prism.import.037 — Reconstruct the exact dependency closure of an imported zone
 
 - Tags: #feature #test #3d #streaming
@@ -460,16 +447,16 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Done when: For each edit compare incremental output with an independent clean build. Explain
   every invalidation. Test a new optional file, removed dependency, cycle and two equal-content
   assets with distinct provenance. Preserve both readers after deduplication.
-- Related: std.prism.import.034, std.prism.import.036, std.prism.shaders.094
+- Related: std.prism.import.034, std.prism.shaders.094
 
 ### std.prism.import.038 — Keep source revisions consistent through publication
 
 - Tags: #test #robustness #concurrency #3d #streaming
-- Next: Pause after SourceIndex lookup and before CookContext.read. Replace one sidecar, change
-  a range during decode and repeat with equal sizes and preserved modification times. Use
-  verifySources and a clean build as controls.
-- Evidence: Source metadata lookup, digest calculation and consumption occur at different
-  points.
+- Progress: Graph cooks discard an attempt when a source read cannot be verified against its
+  key, even when a cooker catches the error and prepares a fallback. Same-length replacements
+  and truncated ranges leave neither a pack nor a manifest. A reopened cache cooks the new revision.
+- Next: Exercise concurrent source edits with preserved modification times, and check mesh and
+  texture publication with verified sources and independent clean builds.
 - Done when: A published key always corresponds to the consumed revision. Retry or abandon stale
   work without exposing partial results. Confirm recovery after restart and concurrent edits on
   another worker.

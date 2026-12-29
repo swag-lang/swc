@@ -32,6 +32,7 @@ struct AppStrings
     scene_Files:                string = "% Files"
     scene_Videos:               string = "% Videos"
     scene_Layout:               string = "Layout"
+    scene_Panes:                string = "Panes"
     scene_Single:               string = "Single"
     scene_SideBySide:           string = "Side by Side"
     scene_Columns3:             string = "3 Columns"

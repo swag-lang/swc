@@ -1112,6 +1112,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   window. The choice of the owner: (1) a mark that is trusted, with its reason, counted by `swc audit`; (2) no mark, and the sources of `gui`
   keep handles or owned values where they keep views; (3) only a field that shows the object that has it, as `Wnd.itf`, which is checked at
   each write and is sound.
+- Measured before the mark of (3) was written, with a compiler changed only to take view fields of `gui` as never ended, on `gui` with every file marked
+  (2026-12-29, 10,584 errors): `itf` alone gives 10,501, and `itf`, `renderer`, `painter`, `returnFocus`, `focusDelegate`, `id`, `app` and `native`
+  together give 10,259, since the next view field of the same value is reported instead. These fields are not the first root of the count: neither
+  the mark nor handles in their place are worth their price for it. The mark is not written, and the choice goes back to the owner.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 - `gpu` (2026-12-29) waits on: provider registration of a function that says `waits` (`parallel{fill,extreme}`), a waiting `requireFreeDescriptors` interface (`vulkan/descriptortables`), a view field beside an owner (`cpu/textures`, `pipelinestore`, `ShaderSources` from a linked pair), raw texel and interpreter memory (`texel`, `cpu/softgpu`), and Vulkan structure fills.

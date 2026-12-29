@@ -245,6 +245,27 @@ const OneFace:  [3] u16     = [0, 1, 2]
                  isNear(world[1].transformPoint({0, 1, 0}), {0, 0, -1}))
 }
 
+// A face of half a millimetre keeps its area and its normals, flat or smoothed.
+#test
+{
+    const Corner: [4] Vector3 = [{0, 0, 0}, {0.0005, 0, 0}, {0, 0.0005, 0}, {0, 0, 0.0005}]
+    const Faces:  [6] u16     = [0, 1, 2, 0, 3, 1]
+    let smooth = expect load(fileOf(object("Corner", meshOf(Corner, Faces, [1, 3]))))
+    let flat   = expect load(fileOf(object("Corner", meshOf(Corner, Faces, []))))
+    Swag.require(smooth.triangleCount() == 2 and flat.triangleCount() == 2)
+    let part = ref smooth.meshes[0].primitives[0]
+    Swag.require(part.positions.count == 4)
+    for position, index in part.positions where position.x > 0
+    {
+        Swag.require(isNear(part.normals[index], Vector3{0, 1, 1}.normalized()))
+    }
+
+    for normal in flat.meshes[0].primitives[0].normals
+    {
+        Swag.require(Math.abs(normal.length() - 1) < 1e-4)
+    }
+}
+
 // Colors, highlights, transparency and maps become those of a scene material.
 #test
 {

@@ -1583,6 +1583,21 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Check: Separate the pixel and geometry gates by keeping projected coverage and live sprite count
   fixed. Compare 720p, 1376 × 774 and 1080p with identical glass. Log the selected depth
   passes, reserved and visible counts and first rejected budget alongside std.prism.particles.003.
+- Progress: Above the full-frame budget, a bounded pure-glass overlap can use its projected
+  rectangle for pane depth if that rectangle fits the same 8 MiB limit. Alignment keeps
+  the dither phase, and the layer lookup allows four representable depth steps for the
+  difference in raster rounding between the crop and the full view.
+- Evidence: In twelve matched 2160 by 1080 frames of two crossing tinted panes, mean RGB
+  error against same-size full-depth layering falls from 3.965 to 0.00020 display codes.
+  The median number of pixels with an error above two codes is 234,464 to 15. The
+  under-budget 1920 by 960 control matches pixel for pixel.
+  The native crossing-pane test allocates 482,816 depth pixels (1.84 MiB) at 2048 by
+  1088 and exercises the interiors on both sides of the crossing.
+- Cost: Two paired 24-frame lavapipe runs with both layers rendered measure a depth-pass
+  median of 4.68 to 3.28 ms and a frame median of 619.87 to 606.78 ms from full depth
+  to cropped depth. Whole-frame medians vary between pairs. Against the previous
+  over-budget fallback, a separate pair measures 622.89 to 715.47 ms and recovers the
+  rear glass and its color refresh.
 - Done when: Bound depth memory while preserving pane order and rear refraction at the
   threshold. Compare occupied-tile and whole-view paths on Vitrine, record p95, pixels missing a
   layer and differences after reversing submission. Document overflow behavior.

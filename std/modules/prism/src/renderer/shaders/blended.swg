@@ -360,9 +360,18 @@ func shadePane!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, giv
 
     if clip.z != 0
     {
-        let second  = frame.transparentLayers.y
-        let nearest = paneDepth(clip.z, at)
-        if clip.w != 2 ? at.z != nearest : second != 0 ? at.z != paneDepth(second, at) : at.z <= nearest
+        let second    = frame.transparentLayers.y
+        let nearest   = fetchPaneDepth({clip.z}, cast(S32x2, at.xy), frame.paneDepthOrigin)
+        var sameDepth = at.z == nearest
+        if frame.paneDepthOrigin != 0 and nearest < 1
+        {
+            // The smaller projection can round interpolated depth differently from the full-size draw.
+            let a = cast #bit (u32, at.z)
+            let b = cast #bit (u32, nearest)
+            sameDepth = Swag.max(a, b) - Swag.min(a, b) <= 4
+        }
+
+        if clip.w != 2 ? not sameDepth : second != 0 ? at.z != paneDepth(second, at) : at.z <= nearest or sameDepth
         {
             Swag.Shader.demoteFragment()
         }

@@ -23,13 +23,13 @@ func readEditorPayload(package: *const Package, reader: *Archive, maximumSize = 
 
     if flags & EditorBulkInTrailer
     {
-        let payload = try findTrailerPayload(package.data.toSlice(), identifier)
+        let payload = try findTrailerPayload(package.bytes(), identifier)
         return try decompressPayload(payload, rawSize)
     }
 
     // Earlier UE5 packages store the payload offset directly in the export.
     let offset = try reader.number!{u64}()
-    let bytes  = package.data.toSlice()
+    let bytes  = package.bytes()
     if offset >= bytes.count
     {
         fail UnsupportedFormatError{"The Unreal bulk payload is stored outside this package."}
@@ -182,6 +182,23 @@ private func decompressPayload(bytes: [..] const u8, expectedSize: u64)->Array!{
         }
         else
         {
+            // Editor packages normally contain independent Kraken blocks.
+            // Keep the native decoder for other codecs and coding modes.
+            if input.count >= 2 and input[1] == 6 and outSize <= 262144
+            {
+                catch
+                {
+                    try Compress.Kraken.decompressInto(output, input)
+                    continue
+                } as error
+                {
+                    if not (error is UnsupportedFormatError)
+                    {
+                        fail error
+                    }
+                }
+            }
+
             if not library.isOpen()
             {
                 library = #move try loadOodleLibrary()
@@ -251,7 +268,7 @@ func readLegacyPayload(package: *const Package, reader: *Archive, maximumSize = 
     let count = wide ? try reader.number!{u64}() : cast(u64, try reader.number!{u32}())
     let disk  = wide ? try reader.number!{u64}() : cast(u64, try reader.number!{u32}())
     var start = try reader.number!{u64}()
-    if flags & (1 << 8) or not count or count > maximumSize / elementSize
+    if not count or not elementSize or count > maximumSize / elementSize
     {
         fail UnsupportedFormatError{"Unsupported legacy Unreal bulk payload."}
     }
@@ -263,9 +280,26 @@ func readLegacyPayload(package: *const Package, reader: *Archive, maximumSize = 
     }
 
     var payload: [..] const u8 = []
-    if flags & 1
+    var sidecar: File.MappedRegion
+    if flags & (1 << 8)
     {
-        let bytes = package.data.toSlice()
+        // Only a direct offset into an adjacent, ordinary .ubulk is unambiguous.
+        // Optional, memory-mapped and container payloads have other layouts.
+        if not (flags & 1) or not (flags & (1 << 16)) or flags & ((1 << 11) | (1 << 12)) or package.path.isEmpty()
+        {
+            fail UnsupportedFormatError{"Unsupported external Unreal bulk layout."}
+        }
+
+        let folder = Path.directoryName(package.path) orelse "."
+        let stem = Path.fileNameWithoutExtension(package.path) orelse ""
+        let path = Path.combine(folder, Format.toString("%.ubulk", stem))
+        var file = try File.MappedFile.open(path, share: .Read | .Delete)
+        sidecar = try file.map(start, disk)
+        payload = sidecar.bytes()
+    }
+    else if flags & 1
+    {
+        let bytes = package.bytes()
         if not (flags & (1 << 16))
         {
             if package.bulkStart > bytes.count or start > bytes.count - package.bulkStart

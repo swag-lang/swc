@@ -223,6 +223,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   delay fell from 169.4 to 28.6 µs. The p99 through the end of recording fell from 2.68 to
   2.00 ms. Without competing jobs the median stayed near 0.53 ms and p99 rose from 2.80
   to 3.17 ms. These are medians of the eight 200-sample runs per mode.
+- Progress: Frames whose measured passes are too small to vary their recording part count
+  keep learning pass costs without advancing the host allowance's tuning epoch.
+- Evidence: Cost-based cuts under a hard 512-item bound preserved order but raised recording
+  p99 for the 256-item control with three available workers and competing jobs from 155 to
+  322 µs. The 7,600-item p99 under the same load stayed near 1.88 ms. Keep equal spans for
+  bounded passes.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small

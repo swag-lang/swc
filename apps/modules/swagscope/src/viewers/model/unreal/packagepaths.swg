@@ -82,13 +82,25 @@ impl ProjectMounts
         }
 
         .scanned = true
-        if .pluginDirectory.isEmpty() or not Directory.exists(.pluginDirectory)
+        var pending: Array!{String}
+        if not .pluginDirectory.isEmpty() and Directory.exists(.pluginDirectory)
         {
-            return
+            pending.add(.pluginDirectory)
         }
 
-        var pending: Array!{String}
-        pending.add(.pluginDirectory)
+        let engine = Env.variable("SWAGSCOPE_UNREAL_ENGINE_CONTENT")
+        if not engine.isEmpty()
+        {
+            let root = try Path.absolute(engine)
+            if let parent = Path.directoryName(root)
+            {
+                let plugins = Path.combine(parent, "Plugins")
+                if Directory.exists(plugins)
+                {
+                    pending.add(plugins)
+                }
+            }
+        }
         while not pending.isEmpty()
         {
             try checkCancellation()
@@ -229,4 +241,69 @@ private func isMountCharacter(char: u8)->bool
 {
     return (char >= 'a'_u8 and char <= 'z'_u8) or (char >= 'A'_u8 and char <= 'Z'_u8) or
            (char >= '0'_u8 and char <= '9'_u8) or char == '_'_u8 or char == '-'_u8
+}
+
+// Prefer the map the editor opens, then the playable default. Only resolve
+// mounted package references, never arbitrary file names from the project.
+func projectStartupMap(mounts: *ProjectMounts)->String fail
+{
+    let parent = Path.directoryName(mounts.game) orelse ""
+    let config = Path.combine(parent, "Config/DefaultEngine.ini")
+    let bytes = catch File.readAllBytes(config, 4 * 1024 * 1024) { return {} }
+    var settings = false
+    var editor, game: String
+    for raw in Tokenize.split(cast(string, bytes.toSlice()), '\n'_u8)
+    {
+        let line = Latin1.trim(raw)
+        if Utf8.startsWith(line, "[")
+        {
+            settings = Latin1.compare(line, "[/Script/EngineSettings.GameMapsSettings]", ignoreCase: true) == 0
+            continue
+        }
+
+        if not settings
+        {
+            continue
+        }
+
+        let fields = Tokenize.split(line, '='_u8)
+        if fields.count != 2
+        {
+            continue
+        }
+
+        let key = Latin1.trim(fields[0])
+        var asset = Latin1.trim(fields[1])
+        if asset.count >= 2 and asset[0] == '"'_u8 and asset[asset.count - 1] == '"'_u8
+        {
+            asset = asset[1 until asset.count - 1]
+        }
+
+        let suffix = Utf8.indexOf(asset, '.'_rune)
+        if suffix != Swag.U64.Max
+        {
+            asset = asset[until suffix]
+        }
+
+        if Latin1.compare(key, "EditorStartupMap", ignoreCase: true) == 0
+        {
+            editor = String.from(asset)
+        }
+        else if Latin1.compare(key, "GameDefaultMap", ignoreCase: true) == 0
+        {
+            game = String.from(asset)
+        }
+    }
+
+    for candidate in [editor, game] where not candidate.isEmpty()
+    {
+        try checkCancellation()
+        let path = catch projectAsset(mounts, candidate.toString(), extension: "umap") { continue }
+        if File.exists(path)
+        {
+            return path
+        }
+    }
+
+    return {}
 }

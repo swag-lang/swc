@@ -3,8 +3,8 @@
 
 using Core, Core.Errors
 
-const PackageSignature    = 0x9E2A83C1_u32
-const MaximumPackageBytes = 256 * 1024 * 1024_u64
+const PackageSignature          = 0x9E2A83C1_u32
+const MaximumLightingArrayBytes = 256 * 1024 * 1024_u64
 
 private const PackageLocalizationVersion = 516_u32
 private const PackageOwnerVersion         = 518_u32
@@ -39,6 +39,7 @@ struct Property
 struct Package
 {
     data:                 Array!{u8}
+    mapped:               File.MappedRegion
     path:                 String
     version:              u32
     bulkStart:            u64
@@ -63,16 +64,31 @@ impl Package
 {
     func load(path: string)->Package fail
     {
-        var result = try decode(File.readAllBytes(path, MaximumPackageBytes))
-        result.path = String.from(path)
-        return #move result
+        // Keep large editor packages file-backed. Only the tables and the exports
+        // actually requested by the scene need to become resident.
+        var file = try File.MappedFile.open(path, share: .Read | .Delete)
+        var result = Package{path: String.from(path), mapped: try file.mapAll()}
+        return try parse(#move result)
+    }
+
+    mtd const bytes()->[..] const u8
+    {
+        if .mapped.isOpen()
+        {
+            return .mapped.bytes()
+        }
+
+        return .data.toSlice()
     }
 
     func decode(data: #move Array!{u8})->Package fail
     {
-        var result: Package
-        result.data = #move data
-        var reader = Archive{bytes: result.data.toSlice()}
+        return try parse(Package{data: #move data})
+    }
+
+    private func parse(result: #move Package)->Package fail
+    {
+        var reader = Archive{bytes: result.bytes()}
         if (try reader.number!{u32}()) != PackageSignature
         {
             fail InvalidFormatError{"This file is not an Unreal package."}
@@ -169,19 +185,19 @@ impl Package
             fail UnsupportedFormatError{"Unreal preview requires a versioned editor package."}
         }
 
-        let nameCount = try reader.count(262144)
+        let nameCount = try reader.count(1048576)
         let nameAt    = try reader.number!{u32}()
         if version >= 1008
         {
-            result.softPathCount  = try reader.count(262144)
+            result.softPathCount  = try reader.count(1048576)
             result.softPathOffset = try reader.number!{u32}()
         }
 
         discard try reader.text()     // Localization id.
         try reader.skip(8)            // Gatherable text.
-        let exportCount = try reader.count(262144)
+        let exportCount = try reader.count(1048576)
         let exportAt    = try reader.number!{u32}()
-        let importCount = try reader.count(262144)
+        let importCount = try reader.count(1048576)
         let importAt    = try reader.number!{u32}()
         if version >= 1015
         {
@@ -238,16 +254,26 @@ impl Package
         result.bulkStart = try reader.number!{u64}()
 
         reader.offset = nameAt
-        for _ in nameCount
+        for index in nameCount
         {
+            if index % 4096 == 0
+            {
+                try checkCancellation()
+            }
+
             var name = try reader.text()
             try reader.skip(4)     // Legacy name hashes.
             result.names.add(#move name)
         }
 
         reader.offset = importAt
-        for _ in importCount
+        for index in importCount
         {
+            if index % 4096 == 0
+            {
+                try checkCancellation()
+            }
+
             try reader.skip(16)     // Class package and class name.
             let outer  = try reader.number!{s32}()
             let name   = try result.readNameIndex(ref reader)
@@ -266,8 +292,13 @@ impl Package
         }
 
         reader.offset = exportAt
-        for _ in exportCount
+        for index in exportCount
         {
+            if index % 4096 == 0
+            {
+                try checkCancellation()
+            }
+
             let classIndex = try reader.number!{s32}()
             try reader.skip(8)     // Super and template indices.
             let outer = try reader.number!{s32}()
@@ -338,7 +369,7 @@ impl Package
 
     mtd const objectData(object: ObjectExport)->Archive fail
     {
-        var reader = Archive{bytes: .data.toSlice(), offset: object.offset}
+        var reader = Archive{bytes: .bytes(), offset: object.offset}
         return {bytes: try reader.read(object.size)}
     }
 
@@ -393,7 +424,7 @@ impl Package
     mtd const readSoftPackagePaths()->Array!{String} fail
     {
         var result: Array!{String}
-        var reader = Archive{bytes: .data.toSlice(), offset: .softPathOffset}
+        var reader = Archive{bytes: .bytes(), offset: .softPathOffset}
         for _ in .softPathCount
         {
             var path = try .readNumberedName(ref reader)

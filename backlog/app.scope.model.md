@@ -293,11 +293,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.019 — Recover available Landscape data without Oodle
 
 - Tags: #feature #conformance #3d
-- Evidence: Asian Village UE5.5 retains all 64 height patches through collision. Its exact weightmaps
-  and base-color dependencies such as `T_grass_BaseColor` require Oodle. The per-tile diagnostic
-  names both blockers. With readable historical PNGs the same map uses collision dominant layers
-  on all 64 tiles. The original weights and color pixels are unavailable when their only source
-  requires Oodle and the decoder is absent.
+- Evidence: the original Asian Village UE5.5 import retained all 64 height patches through
+  collision when Oodle was unavailable. With Core's Kraken decoder, the map now imports 91
+  images without an external library. The image count alone does not establish per-channel
+  weight fidelity. Other Oodle variants can still require an external decoder.
   [UE5.5 map and sources](https://github.com/FahimKamal/UE5_HybridRPG/tree/e755e25cceb72186b53cf8b177979082cf67d975/HybridRPG/Content/Asian_Village)
   · [Historical sources](https://github.com/FahimKamal/UE5_HybridRPG/tree/2b4ed88749ccad32f49528ba39501b1a717a5460/HybridRPG/Content/Asian_Village)
 - Next: make a mixed fixture with readable and blocked tiles and channels. Check explicit,
@@ -551,11 +550,14 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.035 — Bound Unreal map import and hand admitted resources to cooking
 
 - Tags: #optim #test #robustness #memory #3d #streaming
-- Evidence: the eager reader limits package reads to 256 MiB and default bulk reads to 128 MiB.
-  Scene admission caps nodes at 65,536, imported vertices at 3 million, instances at 1 million,
-  and traversed levels at 256 with depth 16. The material library caps scene texture bytes at
-  512 MiB and starts maps at a 2,048-pixel side limit. Placement counts and shared decoded geometry
-  can grow differently. These are importer limits ahead of Prism's cook and residency budgets.
+- Evidence: the reader maps packages and stages large static primitives and full-resolution
+  images in temporary files for Prism. Inline budgets are one million vertices and 128 MiB of
+  texture pixels. Images over 2,048 pixels on either side go straight to file storage. Admission
+  allows 524,288 nodes, four million instances and 2,048 levels with depth 16. The initial
+  decode and staging still precede first display. The UE5.4
+  [Door of Heaven map](https://github.com/Ritvik-io/DoorOfHeaven/tree/0bba3ebd9036e86b12ed2bfd36c3b45bc37a3024)
+  with 185 external actors imported 8,644,673 placed triangles, 3,883,165 streamed vertices
+  and 54 file-backed images out of 62. The engine sky mesh and HDRIBackdrop were unavailable.
 - Next: run a scaled actor and texture corpus across the limits, starting with Asian Village's
   4.7 million placed triangles. Record eager decode memory, time to first useful scene, cook
   publication and texture residency separately. Cancel during decode and cook, then reopen.
@@ -598,11 +600,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.038 — Qualify Unreal bulk compression and native decoder diagnostics
 
 - Tags: #test #conformance #robustness #archive #3d
-- Evidence: UE5 bulk buffers support stored blocks, LZ4 and Oodle with a compatible native
-  library. Legacy local bulk can use zlib. The Oodle loader uses the process-adjacent library or
-  `SWAGSCOPE_OODLE_LIBRARY`. Load failures collapse to a decoder requirement, while a loaded
-  library without the entry point has a separate error. Meshes, textures and terrain can all
-  request compressed data.
+- Evidence: UE5 bulk buffers support stored blocks, LZ4 and independent Kraken blocks in
+  Core. The Swag decoder matched reference output for 26,793 blocks from three UE projects.
+  Unsupported variants can use a process-adjacent Oodle library or `SWAGSCOPE_OODLE_LIBRARY`.
+  Legacy local bulk can use zlib. Meshes, textures and terrain can all request compressed data.
   [Bulk compression and decoder load](../apps/modules/swagscope/src/viewers/model/unreal/payload.swg)
 - Next: use stored, LZ4, legacy zlib and Oodle fixtures with known decoded samples. Run with the
   optional decoder absent, with a bad explicit path, with an incompatible library and with a
@@ -615,9 +616,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.039 — Select maps and previewable assets from an Unreal project
 
 - Tags: #feature #ui #3d
-- Evidence: opening a `.uproject` opens its sole map, or shows supported meshes in a project with
-  no maps. Opening a multi-map project gives an error asking for a specific `.umap`. A standalone
-  `.uasset` opens supported meshes. Plugin maps require direct file selection.
+- Evidence: opening a `.uproject` tries the configured editor and game maps, then a root
+  map matching the project name, then a sole map. Ambiguous projects ask for a specific
+  `.umap`. A project without maps shows a gallery of supported meshes.
   [Project entry point](../apps/modules/swagscope/src/viewers/model/unreal/scene.swg)
 - Next: create a project with two maps, a plugin map and a default editor map. Define how to list
   candidates from available content mounts and how a direct file open names an unsupported asset.

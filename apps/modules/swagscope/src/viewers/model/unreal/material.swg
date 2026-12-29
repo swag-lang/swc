@@ -3,7 +3,7 @@
 
 using Core, Core.Math, Core.Errors
 
-private const MaximumSceneTextureBytes = 512 * 1024 * 1024_u64
+private const InlineTextureBytes = 128 * 1024 * 1024_u64
 
 struct MaterialLibrary
 {
@@ -13,7 +13,7 @@ struct MaterialLibrary
     missing:      HashSet!{String}
     report:       ImportReport
     textureBytes: u64
-    sideLimit:    s32 = 4096
+    files:        SceneFiles
     landscapes:   HashTable!{String, HashTable!{String, SurfaceSource}}
     layerNames:   HashTable!{String, String}
     landscapeFailures: HashTable!{String, String}
@@ -371,18 +371,17 @@ impl MaterialLibrary
                 for object in package.exports where package.className(object) == "Texture2D"
                 {
                     var texture = try readTexture(ref package, object)
-                    limitTextureSize(ref texture.image, .sideLimit)
-                    prepareTexture(ref texture, usage, value)
+                    try prepareTexture(ref texture, usage, value)
                     index = try .recordTexture(scene, #move texture.image, package.name(object.nameIndex))
                     break
                 }
             }
             else
             {
-                var texture = SourceTexture{image: blendColorImages(scene, first, second, value), srgb: true}
+                var texture = SourceTexture{image: try blendColorImages(scene, first, second, value), srgb: true}
                 if not value.operations.isEmpty() or value.singleChannel
                 {
-                    prepareTexture(ref texture, usage, value)
+                    try prepareTexture(ref texture, usage, value)
                 }
 
                 index = try .recordTexture(scene, #move texture.image, value.texture)
@@ -426,10 +425,16 @@ impl MaterialLibrary
             return {texture: known.value.index, texCoord: input.coordinate, transform: input.transform}
         }
 
-        let source = ref scene.images[scene.imageOf(original)]
+        var storage: Pixel.Image
+        let source = try materialPixels(scene, original, ref storage)
         var result = Pixel.Image.create(source.width, source.height, .RGBA8)
         for index in cast(u64, source.width) * cast(u64, source.height)
         {
+            if index % 65536 == 0
+            {
+                try checkCancellation()
+            }
+
             let sample = source.pixels[index * 4 + input.channel]
             let pixel  = index * 4
             result.pixels[pixel]     = sample
@@ -469,13 +474,15 @@ impl MaterialLibrary
             return {{texture: found.value.index, texCoord: layout.texCoord, transform: layout.transform}, differentCoordinates}
         }
 
-        let roughImage = rough.isPresent() ? ref scene.images[scene.imageOf(rough)] : null
-        let metalImage = metal.isPresent() ? ref scene.images[scene.imageOf(metal)] : null
+        var roughStorage, metalStorage: Pixel.Image
+        let roughImage = rough.isPresent() ? try materialPixels(scene, rough, ref roughStorage) : null
+        let metalImage = metal.isPresent() ? try materialPixels(scene, metal, ref metalStorage) : null
         let width      = Math.max(roughImage ? roughImage.width : 1, metalImage ? metalImage.width : 1)
         let height     = Math.max(roughImage ? roughImage.height : 1, metalImage ? metalImage.height : 1)
         var combined   = Pixel.Image.create(width, height, .RGBA8)
         for y in cast(u64, height)
         {
+            try checkCancellation()
             for x in cast(u64, width)
             {
                 let at = (y * cast(u64, width) + x) * 4
@@ -490,51 +497,45 @@ impl MaterialLibrary
         return {{texture: index, texCoord: layout.texCoord, transform: layout.transform}, differentCoordinates}
     }
 
-    private mtd recordTexture(scene: *Prism.Scene, image: #move Pixel.Image, name: string)->u32 fail
+    mtd recordTexture(scene: *Prism.Scene, image: #move Pixel.Image, name: string)->u32 fail
     {
-        while image.pixels.count > MaximumSceneTextureBytes - .textureBytes
+        let index = cast(u32, scene.images.count)
+        if image.width > 2048 or image.height > 2048 or image.pixels.count > InlineTextureBytes - .textureBytes
         {
-            if .sideLimit == 1
-            {
-                fail OverflowError{"Unreal textures exceed the preview memory budget."}
-            }
-
-            .sideLimit    /= 2
-            .textureBytes = 0
-            for ref stored in scene.images
-            {
-                limitTextureSize(stored, .sideLimit)
-                .textureBytes += stored.pixels.count
-            }
-
-            limitTextureSize(ref image, .sideLimit)
+            let file = try .files.storeImage(ref image, name)
+            // Lightmaps may have been appended outside the material library.
+            scene.imageFiles.resize(index)
+            scene.imageFiles.add(file)
+            scene.images.add({})
+        }
+        else
+        {
+            .textureBytes += image.pixels.count
+            scene.images.add(#move image)
         }
 
-        .textureBytes += image.pixels.count
         let texture = cast(u32, scene.textures.count)
-        scene.textures.add({name: String.from(name), image: cast(u32, scene.images.count)})
-        scene.images.add(#move image)
+        scene.textures.add({name: String.from(name), image: index})
         return texture
     }
 }
 
-private func limitTextureSize(image: *Pixel.Image, side: s32)
+// Derived maps need the original samples even when their inputs stream.
+// Retain decoded input only for the duration of this operation.
+func materialPixels(scene: *const Prism.Scene, texture: Prism.TextureRef, storage: *Pixel.Image)->*const Pixel.Image fail
 {
-    let largest = Math.max(image.width, image.height)
-    if largest > side
+    let index = scene.imageOf(texture)
+    if index < scene.imageFiles.count and not scene.imageFiles[index].path.isEmpty()
     {
-        if image.width == largest
-        {
-            deref image = image.resized(side, 0, .Area)
-        }
-        else
-        {
-            deref image = image.resized(0, side, .Area)
-        }
+        try checkCancellation()
+        deref storage = try Pixel.Image.load(scene.imageFiles[index].path, {maxPixels: 8192 * 8192_u64})
+        return storage
     }
+
+    return ref scene.images[index]
 }
 
-private func prepareTexture(texture: *SourceTexture, usage: ImageUsage, input: *const SurfaceValue)
+private func prepareTexture(texture: *SourceTexture, usage: ImageUsage, input: *const SurfaceValue) fail
 {
     if texture.image.pixelFormat != .RGBA8
     {
@@ -576,6 +577,11 @@ private func prepareTexture(texture: *SourceTexture, usage: ImageUsage, input: *
 
     for index in cast(u64, texture.image.width) * cast(u64, texture.image.height)
     {
+        if index % 65536 == 0
+        {
+            try checkCancellation()
+        }
+
         let pixel = index * 4
         for channel in 4
         {
@@ -632,10 +638,11 @@ private func textureFactorsKey(factors: Vector4)->String
     return Format.toString("%,%,%,%", cast #bit (u32, factors.x), cast #bit (u32, factors.y), cast #bit (u32, factors.z), cast #bit (u32, factors.w))
 }
 
-func blendColorImages(scene: *const Prism.Scene, first, second: Prism.TextureRef, value: *const SurfaceValue)->Pixel.Image
+func blendColorImages(scene: *const Prism.Scene, first, second: Prism.TextureRef, value: *const SurfaceValue)->Pixel.Image fail
 {
-    let firstImage  = first.isPresent() ? ref scene.images[scene.imageOf(first)] : null
-    let secondImage = second.isPresent() ? ref scene.images[scene.imageOf(second)] : null
+    var firstStorage, secondStorage: Pixel.Image
+    let firstImage  = first.isPresent() ? try materialPixels(scene, first, ref firstStorage) : null
+    let secondImage = second.isPresent() ? try materialPixels(scene, second, ref secondStorage) : null
     let width       = Math.max(firstImage ? firstImage.width : 1, secondImage ? secondImage.width : 1)
     let height      = Math.max(firstImage ? firstImage.height : 1, secondImage ? secondImage.height : 1)
     let firstTint   = value.blend[0].factor
@@ -649,6 +656,7 @@ func blendColorImages(scene: *const Prism.Scene, first, second: Prism.TextureRef
     var image = Pixel.Image.create(width, height, .RGBA8)
     for y in cast(u64, height)
     {
+        try checkCancellation()
         for x in cast(u64, width)
         {
             let at = (y * cast(u64, width) + x) * 4

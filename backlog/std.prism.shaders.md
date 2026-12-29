@@ -839,6 +839,15 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   seconds and completed all 35 captures after nine loading frames, with no Vulkan validation
   errors. At three common poses the mean absolute RGB difference is 0.56–0.64 levels out of 255.
   The full image metrics stay within the thresholds against the `b1dff56996` Lavapipe replay.
+- Progress: The mesh-emitter variants also shade diffuse sheets whose transmission and surface
+  data come from constants. The probe traces still follow diffuse transmission, and the general
+  shaders serve mapped sheets and scenes with panes. In an instrumented Shade Cool cold replay
+  on Lavapipe 26.1.6, the map-capable sheet trace, adaptive gather and cell refresh took 267.1,
+  105.8 and 124.8 seconds. Their factor variants took 28.9, 22.0 and 14.4 seconds. The stock
+  960 × 540 High Travel with an empty Mesa cache now reads back its first frame at 272.3 seconds
+  and records all 35 captures after nine loading frames, with no Vulkan validation errors.
+  Both paired reduced replays pass the image thresholds. The native fixtures compare the
+  probe rays, gather atlas and refreshed cells with both traversals and check mapped fallback.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

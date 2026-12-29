@@ -48,6 +48,46 @@ func checkFields(program: *const Program, facts: *const StructFacts, findings: *
     }
 }
 
+// Refuses the fields of a type that implements an interface marked `Swag.SelfContained` when they can show what a caller has: the one that
+// holds such an interface takes it to show nothing that it owns. What the type owns is judged the same way.
+func checkSealed(program: *const Program, facts: *const StructFacts, findings: *Array!{StrictFinding})
+    where ends findings
+{
+    let types = ref program.types
+    for ref implementation in program.interfaces.items
+    {
+        let layout = types.interfaceOf(implementation.goal)
+        if not hasAttribute(program, ref program.symbols[layout.symbol].attributes, "SelfContained")
+        {
+            continue
+        }
+
+        let type = types.plainOf(program.symbols[implementation.owner].type)
+        if types.kindOf(type) != .Struct
+        {
+            continue
+        }
+
+        let shape = types.structOf(type)
+        if shape.symbol == 0 or not program.units[program.symbols[shape.symbol].unit].isStrict
+        {
+            continue
+        }
+
+        var seen: Array!{TypeId}
+        seen.add(type)
+        for i in shape.firstField until shape.firstField + shape.fieldCount
+        {
+            let field = types.fields.opIndexPtr(i)
+            if facts.showsCaller(program, field.type, facts.useOf(i), ref seen)
+            {
+                addField(program, program.symbols[shape.symbol].unit, field, .StrictErrSealedView, {"sym", String.from(program.names.get(field.name))}, findings)
+                findings.backPtr().args[1] = {"type", String.from(program.typeName(implementation.goal))}
+            }
+        }
+    }
+}
+
 private func addField(program: *const Program, unit: u32, field: *const Field, id: DiagnosticId, argument: #move StrictArgument, findings: *Array!{StrictFinding})
     where ends findings
 {
@@ -100,6 +140,67 @@ private func writesPointer(program: *const Program, unit: u32, token: TokenId)->
 
 impl StructFacts
 {
+    // Returns whether a field of this type and use can show what neither its object owns nor the program keeps for good.
+    private mtd const showsCaller(program: *const Program, type: TypeId, use: AddressUse, seen: *Array!{TypeId})->bool
+    {
+        let types = ref program.types
+        let item  = elementOf(types, type)
+        let kind  = types.kindOf(item)
+        if kind == .Interface
+        {
+            return not hasAttribute(program, ref program.symbols[types.interfaceOf(item).symbol].attributes, "SelfContained")
+        }
+
+        // A closure shows what it captured, and an `any` what it was made from.
+        if kind == .Closure or kind == .Any or use == .View or use == .Unknown or use == .Up
+        {
+            return true
+        }
+
+        if use == .Owned and (kind == .Pointer or kind == .BlockPointer or kind == .Slice)
+        {
+            return .holdsCaller(program, types.get(item).element, seen)
+        }
+
+        return (kind == .Struct or kind == .Record) and .holdsCaller(program, item, seen)
+    }
+
+    // Does the same for a value that an object owns.
+    private mtd const holdsCaller(program: *const Program, type: TypeId, seen: *Array!{TypeId})->bool
+    {
+        let types = ref program.types
+        let item  = elementOf(types, type)
+        switch types.kindOf(item)
+        {
+        case .Pointer, .BlockPointer, .Slice, .String, .CString, .Any, .Closure:
+            return true
+
+        case .Interface:
+            return not hasAttribute(program, ref program.symbols[types.interfaceOf(item).symbol].attributes, "SelfContained")
+
+        case .Struct, .Record:
+            if seen.contains(item)
+            {
+                return false
+            }
+
+            seen.add(item)
+            let shape = types.structOf(item)
+            for i in shape.firstField until shape.firstField + shape.fieldCount
+            {
+                if .showsCaller(program, types.fields[i].type, .useOf(i), seen)
+                {
+                    return true
+                }
+            }
+
+            return false
+
+        default:
+            return false
+        }
+    }
+
     // Returns the type with an `Up` field that a type of a library holds, or `Invalid`. Only `Children` follows this field when it moves
     // its objects, and an `Own` does not move its own.
     mtd const heldWithUp(program: *const Program, type: TypeId)->TypeId

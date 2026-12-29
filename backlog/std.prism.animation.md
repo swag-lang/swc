@@ -269,9 +269,21 @@ Clip playback, locomotion, bulk movement, pose evaluation, deformation and crowd
 ### std.prism.animation.022 — Keep cached shadows consistent with deformation-only changes
 
 - Tags: #test #validate #gpu #rendering #3d
-- Next: Freeze camera and root, then move one joint, vary a morph and animate alpha cutoff
-  separately. Compare cached and uncached classic and virtual shadows under directional and local
-  lights with the caster outside the main view.
+- Next: Compare joint and alpha-cutoff animation with a fresh classic and virtual render while the
+  caster is outside the main view. Isolate the first pose change from sustained motion, where
+  the page budget and existing slot feedback can determine when stale depths are replaced.
+- Evidence: Pose changes with a fixed root invalidate virtual shadow pages together, including
+  coarse levels. Moving slots keep the cached depths of static casters. Placement changes still
+  use staggered coarse updates. A native test compares a fixed-root morph during playback with
+  its settled shadow at the same pose.
+- Evidence: In fifteen 768 × 432 Vulkan views of a morphing sculpture, the mean number of pixels
+  differing by more than twelve display codes from the corresponding settled pose drops from
+  5,528 to 658. The classic shadow captures match their settled reference pixel for pixel.
+- Cost: At 640 × 360 on Lavapipe, six paired no-readback runs of 24 warmed animation frames
+  give virtual shadow median GPU time of 9.42 to 41.93 ms and p95 of 86.70 to 82.50 ms.
+  Whole-frame median rises from 152.56 to 177.74 ms. In four paired held-pose runs of
+  16 warmed frames, the shadow median is 1.29 to 1.31 ms and frame median 140.96 to
+  141.43 ms. The virtual page budgets are identical on both builds.
 - Done when: Old silhouettes clear and new ones appear on the same frame as the reference. Record
   pages invalidated and redrawn for each edit and for the stationary control. Repeat with a recycled
   slot and a skipped view.

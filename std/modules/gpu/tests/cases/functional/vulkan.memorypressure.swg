@@ -240,4 +240,7 @@ func pressureMemory(dispatch: *const DeviceTable)->VulkanMemory
     Swag.require(Gpu.isMemoryExhaustion(ResultError{result: .VK_ERROR_OUT_OF_DEVICE_MEMORY}))
     Swag.require(not Gpu.isMemoryExhaustion(ResultError{result: .VK_ERROR_DEVICE_LOST}))
     Swag.require(not Gpu.isMemoryExhaustion(Errors.BadParameterError{}))
+    Swag.require(Gpu.isDeviceLoss(ResultError{result: .VK_ERROR_DEVICE_LOST}))
+    Swag.require(not Gpu.isDeviceLoss(ResultError{result: .VK_ERROR_OUT_OF_DEVICE_MEMORY}))
+    Swag.require(not Gpu.isDeviceLoss(Errors.BadParameterError{}))
 }

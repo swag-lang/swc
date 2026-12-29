@@ -106,7 +106,7 @@ public impl View
             return try borrowed.drawRequest(me)
         } as error
         {
-            if error is Gpu.Vulkan.ResultError as native where native.result == .VK_ERROR_DEVICE_LOST
+            if Gpu.isDeviceLoss(error)
             {
                 .failBorrowedDevice(Errors.message(error))
             }

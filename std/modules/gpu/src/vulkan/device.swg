@@ -83,9 +83,12 @@ struct VulkanHeapAllocationStats
 {
     public readonly
     {
-        committedBytes: u64     // Bytes committed in native device-memory blocks.
-        usedBytes:      u64     // Bytes assigned to resources and placement heaps, including ranges awaiting reclamation.
-        retiringBytes:  u64     // Part of usedBytes awaiting GPU work or native destruction.
+        committedBytes:              u64     // Bytes committed in native device-memory blocks.
+        usedBytes:                   u64     // Bytes assigned to resources and placement heaps, including ranges awaiting reclamation.
+        retiringBytes:               u64     // Part of usedBytes awaiting GPU work or native destruction.
+        streamStagingQueuedBytes:    u64     // Of usedBytes, stream staging awaiting submission or cleanup after a failure.
+        streamStagingSubmittedBytes: u64    // Of usedBytes, submitted stream staging awaiting collection.
+        streamStagingReusableBytes:  u64     // Of usedBytes, cached stream staging available for the next transfer.
     }
 }
 
@@ -654,6 +657,25 @@ impl VulkanDevice
         for index in result.heapCount
         {
             result.heaps[index] = {.memory.committedByHeap[index], .memory.usedByHeap[index], .memory.retiringByHeap[index]}
+        }
+
+        let submitted = Swag.atomicLoad(cast #unconst (*u64, ref .streamSubmitted))
+        for ref block in .streamChunks
+        {
+            let allocation = ref block.data.allocation
+            let heap = ref result.heaps[allocation.heapIndex]
+            if block.sequence <= .streamRetired
+            {
+                heap.streamStagingReusableBytes += allocation.size
+            }
+            else if block.sequence <= submitted
+            {
+                heap.streamStagingSubmittedBytes += allocation.size
+            }
+            else
+            {
+                heap.streamStagingQueuedBytes += allocation.size
+            }
         }
 
         return result

@@ -1233,9 +1233,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 - Tags: #feature #optim #memory #gpu #rendering #image #3d #streaming
 - Progress: Opaque forward shading and visibility resolve report missing virtual base-color
-  pages through a per-view, three-slot GPU feedback ring. Masked casters in cascades and
-  virtual shadow maps use the offscreen partition. The two partitions each hold at most 1,024
-  IDs. CPU readback coalesces repeats and discards captures from previous camera or pack
+  pages through a per-view, three-slot GPU feedback ring. Masked shadow casters and traced
+  reflection hits use the offscreen partition. Each partition holds at most 1,024 IDs. CPU
+  readback coalesces repeats and discards captures from previous camera or pack
   generations. Opt-in draws and explicit service calls issue worker reads in camera priority
   order, with up to 32 live requests (two offscreen) and four GPU publications per admission.
   Views in a batch share the budget. A changed view or pack invalidates its reads. The atlas
@@ -1251,8 +1251,11 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the second view's manual feedback available. A gated Vulkan reader keeps the old page while
   the replacement queues, and the next reader sees the new page. A separate GPU fixture
   holds a second timeline and confirms the upload waits for it even on a single-queue adapter.
-- Next: Add mirrors and indirect hits to the offscreen partition, prefetch adjacent pages
-  under the same budget and track residency costs across the frames that share the atlas.
+  A slab visible only in a native traced reflection emits 234 samples for one offscreen page;
+  publishing the page refines the reflection on its next draw.
+- Next: Extend demand to other indirect hits, including coverage of virtual cutouts and traced
+  glass. Prefetch adjacent pages under the same budget and track residency costs across the
+  frames that share the atlas.
   Partition requests by producing view and generation before merging. Saturate
   feedback with one mirror and measure the main camera's coarsest visible misses.
   Test late feedback after atlas slot reuse and page eviction during a trilinear
@@ -1307,12 +1310,14 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   per 16 KiB pair was 35.4 ns before accounting and 35.9 ns after,
   over 160 batches of 2,048 pairs per path. The Vulkan test retains the prior buffer
   across a slot replacement and reconciles the readback and the retirement counters.
-- Next: Give each request generation a trace ID through read, decode, staging, destination
-  reservation, submission, fence, publication, last use and destruction. Join logical mesh
-  and image ownership to Vulkan block, heap, offset and size. Replay a shared source with
-  two consumers, a cancelled upgrade and a replacement still referenced by an older frame.
-- Evidence: Renderer.memoryReport reports logical residency. Device allocation counters also
-  include unused ranges, upload buffers and deferred releases. Their peaks can occur apart.
+- Next: Carry the load ID from decode through staging, destination reservation, submission,
+  fence, publication, last use and destruction. Join logical mesh and image ownership to
+  Vulkan block, heap, offset and size. Replay a cancelled upgrade and a replacement still
+  referenced by an older frame.
+- Evidence: File-read and decode spans share a load ID across coalesced requests.
+  Vulkan heap statistics distinguish queued, submitted and reusable stream staging.
+  Renderer.memoryReport reports logical residency. Device allocation counters also include
+  unused ranges, upload buffers and deferred releases. Their peaks can occur apart.
 - Done when: At every sampled instant reconcile unique committed blocks with live ranges,
   pending and retiring ranges, padding and free space. Count shared and aliased ranges once.
   Attribute the difference from driver telemetry and show peak contributors at the same

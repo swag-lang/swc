@@ -669,7 +669,7 @@ impl MemoryChecker
                 continue
             }
 
-            .reportShownResult(at, .shownText(root))
+            .reportShownResult(at, .shownText(root), not isResult)
             return false
         }
 
@@ -696,15 +696,21 @@ impl MemoryChecker
     }
 
     // Says that the result shows something that the signature does not name. No clause can name every value of a type for a result.
-    private mtd reportShownResult(at: u32, text: String)
+    // What only a new object shows is not a part of what it comes from: 'result from' does not say it.
+    private mtd reportShownResult(at: u32, text: String, isNewObject = false)
     {
         if text.startsWith("any ")
         {
             .report(.StrictErrWrongResult, at, {"type", text})
-            return
         }
-
-        .report(.StrictErrWrongResult, at, {"value", text})
+        else if isNewObject
+        {
+            .report(.StrictErrWrongResult, at, {"name", text})
+        }
+        else
+        {
+            .report(.StrictErrWrongResult, at, {"value", text})
+        }
     }
 
     // Names what a clause has to say: what a value shows has the name of the value.

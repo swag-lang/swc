@@ -21,6 +21,7 @@ struct KeptMarks
     fields:         [..] const FieldMark     = []     // In the order of the instructions, for a strict source only
     methods:        [..] const MethodMark    = []     // The same
     conditions:     [..] const ConditionMark = []     // The same
+    syncMoves:      [..] const SyncMoveMark  = []     // The same
     raws:           [..] const RawMark       = []     // Operations that nothing proves, in the order of the source, for a strict source only
     digits:         [..] const u32           = []     // Instructions that follow an address read as a number, by index, for a strict source only
     allocators:     [..] const AllocatorMark = []     // The same
@@ -130,6 +131,7 @@ impl StoredMarks
         writer.add(ref marks.fields)
         writer.add(ref marks.methods)
         writer.add(ref marks.conditions)
+        writer.add(ref marks.syncMoves)
         writer.add(ref marks.raws)
         writer.add(ref marks.digits)
         writer.add(ref marks.allocators)
@@ -180,6 +182,7 @@ impl StoredMarks
         reader.read(ref result.fields)
         reader.read(ref result.methods)
         reader.read(ref result.conditions)
+        reader.read(ref result.syncMoves)
         reader.read(ref result.raws)
         reader.read(ref result.digits)
         reader.read(ref result.allocators)

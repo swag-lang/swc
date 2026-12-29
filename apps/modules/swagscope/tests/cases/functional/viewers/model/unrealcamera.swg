@@ -69,3 +69,45 @@ func cameraPackage(orthographic: bool)->Package
     Swag.require(camera.xMagnify == 2 and camera.yMagnify == 1)
     Swag.require(Math.abs(camera.nearPlane + 0.2) < 1e-5 and camera.farPlane == 20)
 }
+
+#test
+{
+    var package: Package
+    for name in ["None", "CineCameraComponent", "CineCameraActor", "FieldOfView",
+                 "CurrentHorizontalFOV", "AspectRatio", "FloatProperty"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    package.imports.add(ObjectImport{nameIndex: 1})
+    package.imports.add(ObjectImport{nameIndex: 2})
+    package.data.addLittleEndian(0_u64)
+    package.exports.add({classIndex: -2, nameIndex: 2, size: package.data.count})
+    let offset = package.data.count
+    for value, index in [90_f32, 60, 2]
+    {
+        for word in [cast(u32, index + 3), 0, 6, 0, 4, 0]
+        {
+            package.data.addLittleEndian(word)
+        }
+
+        package.data.add(0)
+        package.data.addLittleEndian(cast #bit(u32, value))
+    }
+
+    package.data.addLittleEndian(0_u64)
+    let object = ObjectExport{classIndex: -1, outer: 1, nameIndex: 1, offset: offset, size: package.data.count - offset}
+    Swag.require(isMapCamera(package.className(object)))
+    let camera = expect readMapCamera(ref package, object)
+    Swag.require(camera.name == "CineCameraActor" and camera.aspect == 2)
+    Swag.require(Math.abs(camera.verticalFov.toDegrees() - 32.20423) < 0.001)
+}
+
+#test
+{
+    var camera = Prism.OrbitCamera{sceneRadius: 1500, distance: 5}
+    Swag.require(camera.depthRange().nearPlane > 2)
+    camera.nearClip = previewNearClip(camera.distance)
+    Swag.require(camera.depthRange().nearPlane == 0.1 and camera.depthRange().farPlane == 3005)
+    Swag.require(previewNearClip(0.04) == 0.02)
+}

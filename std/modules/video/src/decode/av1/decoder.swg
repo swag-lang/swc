@@ -247,7 +247,7 @@ impl Decoder
         let state = ref .state
         .pendingSlots  = .slots
         state.sequence = .sequence
-        state.header   = try readFrameHeader(bits, ref .sequence, ref .pendingSlots[0], layers)
+        state.header   = try readFrameHeader(bits, ref .sequence, .pendingSlots, layers)
         let header = ref state.header
         if header.showExisting
         {

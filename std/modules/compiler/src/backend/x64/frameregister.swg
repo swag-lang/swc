@@ -58,7 +58,7 @@ private impl Emitter
         Memory.clear(ref .frameUses, #sizeof(.frameUses))
         for ref inst in .body.insts where inst.op != .Nop
         {
-            if inst.op == .MemCopy
+            if usesTwoAddresses(inst)
             {
                 .countPlace(inst.a)
                 .countPlace(inst.c)

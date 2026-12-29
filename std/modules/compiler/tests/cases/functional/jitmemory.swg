@@ -387,3 +387,39 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
         }
     }
 }
+
+// The second vector can reach beyond the largest encodable displacement.
+#test
+{
+    const Sizes = [16_u64, 24, 32, 48, 128]
+    const Offset = 0x7FFF_FFFF_u64
+    var b: IrBuilder
+    for size in Sizes
+    {
+        discard b.begin("equalAt", .I64, [IrType.I64, IrType.I64, IrType.I64])
+        let first = b.binary(.Add, .I64, 0, b.binary(.Mul, .I64, 2, b.constant(.I64, 8)))
+        let other = b.binary(.Add, .I64, 1, b.constant(.I64, Offset))
+        let same  = b.emit(.MemEqual, .I8, .I8, first, other, b.constant(.I64, size))
+        b.ret(.I64, b.emit(.ExtendU, .I64, .I64, same))
+    }
+
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref b.module, v)
+        var left: [152] u8
+        var right: [128] u8
+        let first = cast(u64, ref left[0])
+        let other = cast(u64, ref right[0]) - Offset
+        for size, index in Sizes
+        {
+            for i in 4_u64
+            {
+                let function = cast(u32, index)
+                Swag.require(variant.call(function, first, other, i, 0) == 1)
+                left[i * 8 + size - 1] = 0x80
+                Swag.require(variant.call(function, first, other, i, 0) == 0)
+                left[i * 8 + size - 1] = 0
+            }
+        }
+    }
+}

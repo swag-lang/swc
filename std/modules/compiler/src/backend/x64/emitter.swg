@@ -83,6 +83,12 @@ func usesAddress(inst: *const Inst)->bool
            inst.op == .SlotAddress
 }
 
+// Returns whether the instruction has a pair of address operands in `a` and `c`.
+func usesTwoAddresses(inst: *const Inst)->bool
+{
+    return inst.op == .MemCopy or (inst.op == .MemEqual and comparesVectors(inst))
+}
+
 // Place in the pool of the address of the first host function, after the masks. Those of the others follow.
 const FirstHost = 4_u32
 
@@ -767,7 +773,7 @@ private impl Emitter
 
         for ref inst in .body.insts where inst.op != .Nop
         {
-            if inst.op == .MemCopy
+            if usesTwoAddresses(inst)
             {
                 .countSlot(inst.a)
                 .countSlot(inst.c)

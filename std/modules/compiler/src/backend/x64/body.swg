@@ -147,7 +147,8 @@ enum InstForm: u8
 //
 // - `Load`, `Store`, `MemZero` and `SlotAddress` work on address `c`, and `MemCopy` reads from
 //   address `a`. `Store` keeps `imm` for its value.
-// - `MemEqual` compares `c` bytes, or `imm` of them with `ImmB`.
+// - `MemEqual` compares `c` bytes, or `imm` of them with `ImmB`. An inline vector comparison reads
+//   addresses `a` and `c` directly.
 // - `AtomicCompare` expects `c`. The other ones that change memory have no `dst` when nothing reads it.
 // - `Vector` reads address `c` too, and `imm` tells what it does.
 // - `Branch` and `Select` test `c`, a value or a fused comparison.
@@ -402,6 +403,13 @@ impl Body
             }
 
         case .MemEqual:
+            if usesTwoAddresses(inst)
+            {
+                .addressUses(inst.a, uses)
+                .addressUses(inst.c, uses)
+                return
+            }
+
             uses.add(inst.a)
             uses.add(inst.b)
             if not (inst.flags & .ImmB)
@@ -1279,6 +1287,12 @@ private impl Body
                 inst.flags |= .ImmB
                 inst.c     = NoValue
                 inst.imm   = size
+                if usesTwoAddresses(inst)
+                {
+                    inst.a = .foldAddress(inst.a, 0)
+                    inst.c = .foldAddress(inst.b, 0)
+                    inst.b = NoValue
+                }
             }
 
         case .MemCopy:

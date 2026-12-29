@@ -168,9 +168,9 @@ func writeGuards(program: *Program)->[2] u32
 //
 // Look at all the functions after settleBorrows, including callbacks and the code of other threads.
 // Only the runtime can make calls outside the program, and a library can share its registry with its caller.
-func freeWrites(program: *Program)->[2] u32
+func freeWrites(program: *Program)->[3] u32
 {
-    let keep = [NoValue, NoValue]
+    let keep = [NoValue, NoValue, NoValue]
     if program.isLoaded or
        program.meetsOthers or
        program.hasRuntime or
@@ -179,7 +179,12 @@ func freeWrites(program: *Program)->[2] u32
         return keep
     }
 
-    let guards = writeGuards(program)
+    // A cached import can include unused functions that prevent this proof
+    // in one build but not the next. Keep the allocator's direct calls in
+    // both builds when other modules contribute code.
+    let checks   = writeGuards(program)
+    let registry = program.modules.count <= 1 ? runtimeEntry(program, "__valueBorrowWrite") : NoValue
+    let guards   = [checks[0], checks[1], registry]
     if guards == keep
     {
         return keep

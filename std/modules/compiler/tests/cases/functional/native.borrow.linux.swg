@@ -583,3 +583,35 @@ func requireConflict(source: string)
         requireConflict(Format.toString(Source, action, "held").toString())
     }
 }
+
+// A runtime allocator can omit its direct registry call when the program
+// cannot hold a value. A call that also fills a cache still has a result.
+#test
+{
+    const Source = """
+
+        #main
+        {
+            var word, cache: u64
+            let location = #curlocation
+            Swag.__valueBorrowWrite(ref word, 8, ref location%)
+            Swag.print(cache != 0)
+        }
+
+        """
+    const Borrow = 14_u32
+    for cached in [false, true]
+    {
+        let source = Format.toString(Source, cached ? ", ref cache" : "")
+        let file   = SourceFile.fromText("runtime.swg", source.toString())
+        var syntax: SyntaxUnit
+        syntax.parse(ref file, {allowReserved: true})
+        Swag.require(not syntax.diagnostics.hasErrors())
+        let program = expect compileProgram([LoweringSource{ref file, ref syntax}], {lowering: {safety: {borrows: true}}, countsChecks: true})
+        Swag.require(program.errorCount == 0)
+        Swag.require(program.checks.counts[Borrow] == (cached ? 1 : 0), program.checks.describe().toString())
+        let directory = ElfDirectory.create()
+        let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+        Swag.require(process.exitCode() == 0 and process.standardOutput() == (cached ? "true" : "false"), process.standardOutput())
+    }
+}

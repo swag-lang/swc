@@ -969,6 +969,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Left to read, function by function: the calls of the system in `system/environment.window.{win32,linux}.swg`; the capacity arithmetic of
   `serialization/tagbin/fast.{writer,reader}.swg`. `serialization/read/sequence.swg` needs `beginSequence` to say `NeedsTrust`, on its interface too.
   The generic `parse` of `system/command{arguments,line}.parse.swg` writes through addresses, and needs clauses that reach its callers.
+- Read on 2026-12-29 after `strict/exchange.swg`: `slice/sort.swg` cannot be marked before a step of the bootstrap has that rule, which the swaps of
+  its instances need. Tried, to apply then: `insertionSort` lifts a value out only under `#static if isRecordValue(#typeof(T))`, and exchanges with
+  `swap` otherwise, so that no permutation of a loop has to be inferred; `where never locks` on every function of the file, `quickSort` and `sortIn`
+  included since a recursion is otherwise said to take any lock, and on `opCompare` of `String` and `Int128`; `clauses.txt` then has a line of
+  `Core.Slice.sort` to remove. `sema` of `core` alone and its 1888 tests passed so, but `sema` of `std` and `apps` still refused the `swap` of
+  `insertionSort`, `siftDown`, `heapSort` and `quickSort` in instances of other modules, whose type the message does not name: find it first.
+  `priorityqueue.swg` waits for the same step, and `slice/treat.swg` has views of its closures said to escape in `transform`, `reduce` and `fold`.
 - Decided: a source of `core` that the compiler imports can only use a new rule of the checker after a step or a release has it, since the compiler of the
   last step judges it too.
 - Read on 2026-12-29 with the collections of `core` marked and `--file tests/cases/functional/clauses.swg`: two limits of the checker of the memory, that no

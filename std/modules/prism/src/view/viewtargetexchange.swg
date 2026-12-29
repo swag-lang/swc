@@ -99,7 +99,17 @@ impl ViewTargetExchange
     // `originRevision` and `simulationTick` describe the world used by this `serial`.
     mtd publish(lease: ViewTargetLease, target: Gpu.TargetHandle, ready: Gpu.SubmitTicket, serial: u64,
                 originRevision = 0_u64, simulationTick: SimulationTick = {})->bool
+        => .publishOffer(lease, target, ready, serial, originRevision, simulationTick, null)
+
+    // Writes the host tick of a visible offer, or zero when it is rejected or superseded.
+    internal mtd publishOffer(lease: ViewTargetLease, target: Gpu.TargetHandle, ready: Gpu.SubmitTicket, serial, originRevision: u64,
+                              simulationTick: SimulationTick, offeredAt: maybe *u64)->bool
     {
+        if offeredAt
+        {
+            deref offeredAt = 0
+        }
+
         if not target.isValid() or ready.queue != .Graphics or not ready.isValid() or not serial
         {
             return false
@@ -118,6 +128,10 @@ impl ViewTargetExchange
         if slot.state == .Retired
         {
             .recordSkipped(serial)
+        }
+        else if offeredAt
+        {
+            deref offeredAt = Time.monotonicTicks()
         }
 
         return true

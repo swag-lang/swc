@@ -2997,6 +2997,15 @@ impl MemoryChecker
                 continue
             }
 
+            // An object behind a sealed interface keeps nothing of a caller: the one that holds the interface takes it to show nothing of
+            // its own. What a whole object shows of itself stays its own.
+            let sealed = .breaksSeal(store, goal) ? .sealedBy(store, goal) : Native.Invalid
+            if sealed != Native.Invalid and (goal.index != root.index or not .isSealedParam(goal.index))
+            {
+                .report(.StrictErrSealedView, store.at, {"sym", .placeText(goal)}, {"type", String.from(.program!.typeName(sealed))})
+                return
+            }
+
             let answer = .answerOf(store, goal, root.index, root.shown != NoValue)
             let key    = keyOfAnswer(store, goal, root.index, answer)
             if answer == .Right or not signature.isInferred and .toldStores.contains(key)
@@ -3064,6 +3073,110 @@ impl MemoryChecker
         {
             .judgeKeptGlobals(store, goal)
         }
+    }
+
+    // Returns the sealed interface that an object on the way to a place implements, or `Invalid`.
+    private mtd sealedBy(store: *const MemoryStore, goal: *const MemoryRoot)->TypeId
+    {
+        let program = unwrap .program
+        let region  = .graph.find(store.target.region)
+        var found   = .sealedInterface(.graph.regions[region].type)
+        if found == Native.Invalid
+        {
+            found = .sealedInterface(.paramObject(goal.index))
+        }
+
+        if found != Native.Invalid or goal.shown != NoValue or goal.first == AnyOffset
+        {
+            return found
+        }
+
+        // The fields that lead to the place, one inside the other.
+        let types = ref program.types
+        var type  = .paramObject(goal.index)
+        var first = goal.first
+        for
+        {
+            let here = .sealedInterface(type)
+            if here != Native.Invalid
+            {
+                return here
+            }
+
+            let kind = types.kindOf(type)
+            if kind == .Array
+            {
+                type = types.plainOf(types.get(type).element)
+                let size = types.sizeOf(type)
+                if size == 0
+                {
+                    return Native.Invalid
+                }
+
+                first %= size
+                continue
+            }
+
+            if kind != .Struct
+            {
+                return Native.Invalid
+            }
+
+            let shape = types.structOf(type)
+            var next  = Native.Invalid
+            for i in shape.firstField until shape.firstField + shape.fieldCount
+            {
+                let field = types.fields.opIndexPtr(i)
+                let size  = types.sizeOf(field.type)
+                if first >= field.offset and first - field.offset < size
+                {
+                    next   = types.plainOf(field.type)
+                    first -= field.offset
+                    break
+                }
+            }
+
+            if next == Native.Invalid
+            {
+                return Native.Invalid
+            }
+
+            type = next
+        }
+    }
+
+    // Returns the type of the object that a parameter is, or that it shows.
+    private mtd paramObject(index: u32)->TypeId
+    {
+        let program = unwrap .program
+        let types   = ref program.types
+        let type    = types.plainOf(program.params[.info!.firstParam + index].type)
+        return types.kindOf(type) == .Pointer ? types.plainOf(types.get(type).element) : type
+    }
+
+    private mtd isSealedParam(index: u32)->bool => .sealedInterface(.paramObject(index)) != Native.Invalid
+
+    // Returns an interface marked `Swag.SelfContained` that a type implements, or `Invalid`.
+    private mtd sealedInterface(type: TypeId)->TypeId
+    {
+        if type == Native.Invalid
+        {
+            return Native.Invalid
+        }
+
+        return .types.sealedInterfaceOf(.program!.types.plainOf(type))
+    }
+
+    // Returns whether a store gives an object behind a sealed interface something of another parameter.
+    private mtd breaksSeal(store: *const MemoryStore, goal: *const MemoryRoot)->bool
+    {
+        if not .types.hasSealedTypes() or not (goal.flags & .Param) or .signatures!.of(.index).isInferred or
+           goal.index >= .info!.paramCount
+        {
+            return false
+        }
+
+        return .sealedBy(store, goal) != Native.Invalid
     }
 
     // Refuses a place that keeps something without a clause. A clause names an object behind an address by the fields that lead to it.

@@ -78,6 +78,7 @@ internal struct WorldChanges
     lightLog:          Array!{u32}     // The ordered entries, including repeated edits.
     lightLogFirst:     u64
     fogVolumes:        WorldFogVolumes
+    environmentIntensity: f32
     windField:         WindField
     windSeconds:       f64
     windOriginX:       f64
@@ -243,6 +244,7 @@ internal impl WorldChanges
             .fogVolumes = source.fogVolumes
         }
 
+        .environmentIntensity = source.environmentIntensity
         .windField    = source.windField
         .windSeconds  = source.windSeconds
         .windOriginX  = source.windOriginX
@@ -355,6 +357,7 @@ internal impl WorldChanges
             target.fogVolumes = #move .fogVolumes
         }
 
+        target.environmentIntensity = .environmentIntensity
         target.windField        = .windField
         target.windSeconds      = .windSeconds
         target.windOriginX      = .windOriginX
@@ -577,6 +580,7 @@ struct WorldHandoff
     lifetime:         u64               // Lifetime of the source at the last publish.
     fogRevision:      u64               // Fog volumes of the source at the last publish.
     materialRevision: u64               // Animated materials of the source at the last publish.
+    environmentIntensity: f32           // Environment light of the source at the last publish.
     windRevision:     u64               // Field, origin and time of the source at the last publish.
     catalogMeshes:    u64               // Meshes included in the last publish.
     cursor:           ChangeCursor      // Where the writer read the source's change log up to.
@@ -739,7 +743,8 @@ impl WorldHandoff
            source.lightingRevision == .lightingRevision and
            source.fogRevision == .fogRevision and
            source.materialRevision == .materialRevision and
-           source.windRevision == .windRevision
+           source.windRevision == .windRevision and
+           source.environmentIntensity == .environmentIntensity
         {
             return true
         }
@@ -808,6 +813,7 @@ impl WorldHandoff
         .lightingRevision = source.lightingRevision
         .fogRevision      = source.fogRevision
         .materialRevision = source.materialRevision
+        .environmentIntensity = source.environmentIntensity
         .windRevision     = source.windRevision
         packet.serial     = .published
         .published        += 1

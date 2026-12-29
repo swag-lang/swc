@@ -1119,10 +1119,12 @@ impl Cache
         where ends loader
             => .requestLookup(loader, source, recipe, priority, "", .Unspecified, coalesceTouch: false)
 
-    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStampRequests = null, packedResource: string = "", fileRanges = false, allowEncodedShared = false)->Streaming.Request
+    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStampRequests = null, packedResource: string = "", fileRanges = false, allowEncodedShared = false, packedRead: maybe *Streaming.Request = null)->Streaming.Request
         where ends loader
     {
         Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
+        Swag.assert(not packedRead or (packedResource.count and recipe.inputs.count == 1 and not fileRanges),
+                    "retaining a packed read requires one packed input")
         let cache  = me
         var direct: SourceStamps
         var own: SourceStampRequests
@@ -1182,6 +1184,27 @@ impl Cache
                 // The resource name and range can repeat in separate mounts. Their source
                 // interfaces distinguish the in-flight work, not the persisted recipe key.
                 appendValue(ref identity, source)
+                if let retained = packedRead
+                {
+                    // The mounted index checks the resource bytes before this request is ready.
+                    // Keep the decoded resource range in loader staging for a possible cook.
+                    let readKey = Hash.xxHash64(identity.toSlice(), 0xA889_F3ED_9281_0CA3)
+                    let read = loader.request({source, resource: packedResource, offset: input.offset, size, priority,
+                                               key: readKey ? readKey : 1, profileAsset: asset, profileType: assetType})
+                    deref retained = read
+                    let hash = func||(context: *Streaming.DecodeContext) fail
+                    {
+                        context.output.add(Hash.Md5.compute(context.dependency(0)))
+                    }
+
+                    let hashKey = Hash.xxHash64(identity.toSlice(), 0x27CA_2560_0633_E14F)
+                    appendValue(ref parameters, cast(u8, 0))
+                    appendValue(ref parameters, cast(u32, hashes.count))
+                    hashes.add(loader.request({priority: priority, key: hashKey ? hashKey : 1, after: [read], decode: hash,
+                                               profileAsset: asset, profileStage: "Hash asset source", profileType: assetType}))
+                    continue
+                }
+
                 let resource = packedResource
                 let offset = input.offset
                 let hash = func|cache, source, resource, offset, size|(context: *Streaming.DecodeContext) fail

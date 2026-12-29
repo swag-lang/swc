@@ -1198,7 +1198,6 @@ impl Explorer
         let text = appStrings()
         .modeMenu.toolTip     = text.explore_View
         .searchButton.toolTip = text.ui_FilterFiles
-        .paneForm.refresh()
         .extractAll.toolTip = text.cmd_ExtractAll
         .window.refreshExplorerCaption()
 

@@ -169,6 +169,7 @@ impl Explorer
         .moreButton.show(.window.workspace != null or space >= 420)
         .closeButton.show((.window.workspace?.isTiled() orelse false) or (.window.workspace?.documentCount() orelse 0) > 1)
 
+        .paneForm.refresh()
         .paneForm.show()
         let modeIcon = .theme().icon(.Options, themeRowIconSize(metrics))
         .modeMenu.setIcon(modeIcon)
@@ -189,8 +190,7 @@ impl Explorer
             }
 
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
-            .paneForm.fit(.header.clientRect().width, space - 2 * HeaderGap - toolsWidth - wanted)
-            if space - .navigationWidth() - 2 * HeaderGap - toolsWidth >= wanted
+            if space - .navigationWidth() - HeaderGap - toolsWidth >= wanted
             {
                 break
             }
@@ -198,30 +198,30 @@ impl Explorer
 
         // A very narrow cell then gives up the pane controls, which the menu of the path still
         // offers: the name of the folder is the last thing the line keeps.
-        if space - .navigationWidth() - 2 * HeaderGap - toolsWidth < wanted
+        if space - .navigationWidth() - HeaderGap - toolsWidth < wanted
         {
             .moreButton.hide()
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         }
 
-        if space - .navigationWidth() - 2 * HeaderGap - toolsWidth < wanted
+        if space - .navigationWidth() - HeaderGap - toolsWidth < wanted
         {
             .paneForm.hide()
         }
 
         .searchButton.show(listing and
-                           (open or space - .navigationWidth() - 2 * HeaderGap - toolsWidth >= wanted))
+                           (open or space - .navigationWidth() - HeaderGap - toolsWidth >= wanted))
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         .tools.setPosition({Math.max(space - toolsWidth, 0), top, toolsWidth, ControlSize})
         .tools.computeLayout()
         var right = .tools.position.x - HeaderGap
 
         // An open field takes room from the selector, then from its opener and View.
-        var room = right - HeaderGap - .navigationWidth()
+        var room = right - .navigationWidth()
         if open and room < fieldMinimum
         {
             .paneForm.hide()
-            room = right - HeaderGap - .navigationWidth()
+            room = right - .navigationWidth()
         }
 
         for button in [.searchButton, .moreButton] where open and room < fieldMinimum
@@ -237,8 +237,8 @@ impl Explorer
         var x = 0.0
         if .paneForm.isLocallyVisible()
         {
-            .paneForm.setPosition({x, top, .paneForm.width(), ControlSize})
-            x += .paneForm.width() + HeaderGap
+            .paneForm.setPosition({x, top, PaneSelector.Width, ControlSize})
+            x += PaneSelector.Width
         }
 
         let leftEdge   = x
@@ -442,7 +442,7 @@ impl Explorer
     }
 
     // Returns the width of the form selector, which starts the line.
-    private mtd navigationWidth()->f32 => .paneForm.isLocallyVisible() ? .paneForm.width() : 0.0
+    private mtd navigationWidth()->f32 => .paneForm.isLocallyVisible() ? PaneSelector.Width : 0.0
 
     // Reports whether a typed character belongs to a name: a printable one that no shortcut of the
     // cell already uses. `i` belongs to the information sheet, and `p` plays an album or a cover,

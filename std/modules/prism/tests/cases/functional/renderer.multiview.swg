@@ -742,6 +742,7 @@ impl IRenderOverlay for RejectHostView
         let jobs   = state.frameProfiler.frameStats().jobs
         var record = 0_u32
         var submit = 0_u32
+        var cameraSetup, cull, enter, batch: JobTiming
         for job, index in jobs
         {
             if job.name == "record" and not job.parent
@@ -752,6 +753,34 @@ impl IRenderOverlay for RejectHostView
             {
                 submit = cast(u32, index + 1)
             }
+            else if job.name == "camera setup"
+            {
+                cameraSetup = job
+            }
+            else if job.name == "cull" and not job.parent
+            {
+                cull = job
+            }
+            else if job.name == "enter view"
+            {
+                enter = job
+            }
+            else if job.name == "prepare view batch"
+            {
+                batch = job
+            }
+        }
+
+        Swag.require(cameraSetup.name.count and cull.name.count and enter.name.count)
+        Swag.require(cameraSetup.endMs <= cull.startMs and cull.endMs <= enter.startMs)
+        Swag.require(enter.thread == deviceThread)
+        if request.view == views[0].view
+        {
+            Swag.require(batch.name.count and batch.endMs <= enter.startMs)
+        }
+        else
+        {
+            Swag.require(not batch.name.count)
         }
 
         Swag.require(record != 0 and submit != 0)

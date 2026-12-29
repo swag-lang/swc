@@ -73,3 +73,101 @@ using Core, Core.Math, Core.Threading
     Swag.require(countDifferent(expect readTarget(gpu, actualSide), expect readTarget(gpu, expectedSide)) == 0)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
+
+// A host and Prism hand their submissions to the same device thread.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let caps         = gpu.features()
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let scene        = screenCube()
+    expect renderer.upload(ref scene)
+
+    let primary = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(primary)
+    let secondary = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(secondary)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let views: [2] RenderView = [
+        {view: renderer.createView(), target: primary,   camera: camera, settings: settings},
+        {view: renderer.createView(), target: secondary, camera: camera, settings: settings}]
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var graph:    TaskGraph
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+    let caller   = Env.Process.currentThreadId()
+    let graphics = cast(u32, QueueKind.Graphics)
+    var reports: [2] ViewSubmission
+    var owner:   u64
+    var transfer, compute, handoff: SubmitTicket
+    for _ in 3
+    {
+        graph.reset()
+        let previousTransfer = transfer.value
+        let previousCompute  = compute.value
+        let previousGraphics = device.graphicsTicket().value
+
+        // Empty submissions exercise the real queue timelines without depending on a particular
+        // shader or on ownership transfers of a buffer.
+        let uploaded = graph.add(func|gpu, ref owner, ref transfer|(_) fail
+        {
+            owner    = Env.Process.currentThreadId()
+            transfer = try gpu.submit({queue: .Transfer, lists: []})
+        })
+        graph.pin(uploaded, ref executor)
+        let computed = graph.add(func|gpu, ref owner, ref transfer, ref compute|(_) fail
+        {
+            Swag.require(Env.Process.currentThreadId() == owner)
+            compute = try gpu.submit({queue: .Compute, lists: [], waits: [transfer]})
+        })
+        graph.pin(computed, ref executor)
+        graph.precede(uploaded, computed)
+
+        let rendered = expect renderer.scheduleViews(ref graph, ref world, views, reports, [computed], executor: ref executor)
+        let consume  = graph.add(func|gpu, ref owner, ref compute, ref reports, ref handoff, graphics|(_) fail
+        {
+            Swag.require(Env.Process.currentThreadId() == owner)
+            Swag.require(reports[0].status == .Submitted and reports[1].status == .Submitted)
+            let first  = reports[0].tickets[graphics]
+            let second = reports[1].tickets[graphics]
+            Swag.require(first.isValid() and second.value > first.value)
+            handoff = try gpu.submit({lists: [], waits: [compute, first, second]})
+        })
+        graph.pin(consume, ref executor)
+        graph.precede(rendered, consume)
+        expect graph.run()
+
+        Swag.require(owner != caller and transfer.value > previousTransfer and compute.value > previousCompute)
+        Swag.require(reports[0].tickets[graphics].value > previousGraphics and handoff.value > reports[1].tickets[graphics].value)
+        if not caps.transferQueue
+        {
+            Swag.require(transfer.value > previousGraphics and reports[0].tickets[graphics].value > transfer.value)
+        }
+
+        if not caps.asyncCompute
+        {
+            Swag.require(compute.value > previousGraphics and reports[0].tickets[graphics].value > compute.value)
+            if not caps.transferQueue
+            {
+                Swag.require(compute.value > transfer.value)
+            }
+        }
+
+        expect gpu.wait(handoff)
+        Swag.require(gpu.isComplete(transfer) and gpu.isComplete(compute))
+        for report in reports
+        {
+            Swag.require(expect report.pollReady(gpu))
+        }
+    }
+
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}

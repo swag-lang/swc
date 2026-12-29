@@ -1,0 +1,137 @@
+#global private
+
+using Core
+
+struct UnrenderableHostOverlay {}
+
+impl IRenderOverlay for UnrenderableHostOverlay
+{
+    mtd impl declare(_: IDevice, _: *const OverlayContext, _: *OverlayGraph) fail
+    {
+        fail Errors.BadParameterError{"host overlay rejected the frame"}
+    }
+
+    mtd impl release(_: IDevice) {}
+}
+
+// A host device observes the accepted request, its submitted target and a later terminal failure.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu:    IDevice = device
+    var broken: UnrenderableHostOverlay
+    let view = expect View.openBorrowed(device)
+    defer View.close(view)
+    view.setProfiling(false)
+    view.setRenderSettings(cpuRenderSettings())
+
+    var scene = screenCube()
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    view.setScene(#move scene)
+    let replaced = view.request(camera, 24, 16, {0, 0, 0, 1})
+    let wanted   = view.request(camera, 32, 24, {0, 0, 0, 1})
+    let pending  = view.status()
+    Swag.require(wanted == replaced + 1 and pending.requestedFrame == wanted and pending.completedFrame == 0)
+
+    let previous = device.graphicsTicket()
+    Swag.require(expect view.drawBorrowedRequest(), view.frameFailure())
+    let submitted = device.graphicsTicket()
+    let completed = view.status()
+    Swag.require(completed.completedFrame == wanted and completed.failure.isEmpty())
+    Swag.require(completed.resolution.outputWidth == 32 and completed.resolution.outputHeight == 24)
+    Swag.require(submitted.value > previous.value)
+
+    var copiedSerial = Swag.U64.Max
+    Swag.require(view.takeFrame(ref copiedSerial).pixels.isEmpty() and copiedSerial == 0)
+    expect gpu.wait(submitted)
+    Swag.require(not (expect view.drawBorrowedRequest()))
+    let presented = view.takeBorrowedFrame()
+    Swag.require(presented.lease.isValid() and
+                 presented.serial == wanted and
+                 presented.ready.value == submitted.value)
+    defer Swag.require(view.releaseBorrowedFrame(presented.lease))
+    view.setPresentedFrame(presented.serial)
+    Swag.require(not view.takeBorrowedFrame().lease.isValid())
+
+    let overlays: [1] IRenderOverlay = [ref broken]
+    view.setOverlays(overlays)
+    let failed = view.request(camera, 32, 24, {0, 0, 0, 1})
+    Swag.require(not (expect view.drawBorrowedRequest()))
+    let terminal = view.status()
+    Swag.require(terminal.requestedFrame == failed and terminal.completedFrame == failed)
+    Swag.require(terminal.failure.contains("host overlay rejected the frame"))
+    copiedSerial = Swag.U64.Max
+    Swag.require(view.takeFrame(ref copiedSerial).pixels.isEmpty() and copiedSerial == 0)
+    Swag.require(not view.takeBorrowedFrame().lease.isValid())
+
+    expect gpu.wait(device.graphicsTicket())
+    Swag.require(not (expect view.drawBorrowedRequest()) and view.status().completedFrame == failed)
+}
+
+// A pick queued for the displayed frame stays attached to it as two newer requests coalesce.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu:     IDevice = device
+    var handoff: WorldHandoff
+    let view = expect View.openBorrowed(device)
+    defer View.close(view)
+    view.setProfiling(false)
+    view.setRenderSettings(cpuRenderSettings())
+
+    var scene = screenCube()
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    var source: RenderWorld
+    source.extract(ref scene)
+    let instance = source.instanceOf(0)
+    view.setScene(#move scene)
+    view.attachWorld(ref handoff)
+    Swag.require(handoff.publish(ref source))
+
+    let first = view.request(camera, 48, 36, {0, 0, 0, 1})
+    Swag.require(expect view.drawBorrowedRequest(), view.frameFailure())
+    expect gpu.wait(device.graphicsTicket())
+    Swag.require(not (expect view.drawBorrowedRequest()))
+    let shown = view.takeBorrowedFrame()
+    Swag.require(shown.lease.isValid() and shown.serial == first)
+    defer Swag.require(view.releaseBorrowedFrame(shown.lease))
+    view.setPresentedFrame(shown.serial)
+
+    source.setTransform(instance, Core.Math.Matrix4x4.createTranslation({10, 0, 0}))
+    Swag.require(handoff.publish(ref source))
+    let discarded = view.request(camera, 40, 30, {0, 0, 0, 1})
+    let latest    = view.request(camera, 32, 24, {0, 0, 0, 1})
+    let retained  = view.requestPick(24, 18, shown.serial)
+    let missing   = view.requestPick(20, 15, discarded)
+
+    var result: ViewPick
+    Swag.require(not view.takePick(retained, ref result))
+    Swag.require(expect view.drawBorrowedRequest(), view.frameFailure())
+    Swag.require(view.status().completedFrame == latest and not view.takePick(retained, ref result))
+    expect gpu.wait(device.graphicsTicket())
+    Swag.require(not (expect view.drawBorrowedRequest()))
+
+    Swag.require(view.takePick(retained, ref result))
+    Swag.require(result.frameRequest == first and result.width == 48 and result.height == 36)
+    Swag.require(result.available and result.inBounds and result.hit and result.surface.instance == instance)
+    Swag.require(source.resolveInstance(result.surface.reference) == instance)
+    Swag.require(not view.takePick(retained, ref result))
+    Swag.require(view.takePick(missing, ref result) and not result.available and not result.hit)
+
+    let next = view.takeBorrowedFrame()
+    Swag.require(next.lease.isValid() and next.serial == latest)
+    defer Swag.require(view.releaseBorrowedFrame(next.lease))
+    let current = view.requestPick(16, 12, next.serial)
+    Swag.require(not (expect view.drawBorrowedRequest()))
+    expect gpu.wait(device.graphicsTicket())
+    Swag.require(not (expect view.drawBorrowedRequest()))
+    Swag.require(view.takePick(current, ref result) and result.frameRequest == latest)
+    Swag.require(result.available and result.inBounds and not result.hit)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}

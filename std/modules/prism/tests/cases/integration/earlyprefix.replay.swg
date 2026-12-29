@@ -5,14 +5,16 @@ using Core
 // The same final display pass, with and without a stall on its recording worker.
 struct PrefixTail
 {
-    delayed: bool
+    delayed:  bool
+    draining: bool
 }
 
 impl IRenderOverlay for PrefixTail
 {
     mtd impl declare(_: IDevice, _: *const OverlayContext, graph: *OverlayGraph) fail
     {
-        discard graph.addScreenDraw(.delayed ? "replay late overlay 20ms" : "replay late overlay 0ms", me)
+        let label = .draining ? "replay drain" : (.delayed ? "replay late overlay 20ms" : "replay late overlay 0ms")
+        discard graph.addScreenDraw(label, me)
     }
 
     mtd impl release(_: IDevice) {}
@@ -74,9 +76,19 @@ func replayFrame(view: *View, camera: OrbitCamera)
 
     discard expect view.snapshot.start(ref view.hud, 0)
     Threading.waitUntil("profile armed", func|view|()->bool => view.profileStatus().phase == .Recording)
-    for i in 30
+    const Captured = 30
+    const Drain    = 2
+    for i in Captured
     {
         tail.delayed = i % 2 == 1
+        replayFrame(view, camera)
+    }
+
+    // Publish the delayed GPU timings of the final measured frames before stopping.
+    tail.delayed  = false
+    tail.draining = true
+    for _ in Drain
+    {
         replayFrame(view, camera)
     }
 
@@ -89,6 +101,6 @@ func replayFrame(view: *View, camera: OrbitCamera)
     })
 
     let status = view.profileStatus()
-    Swag.require(status.frames == 30)
+    Swag.require(status.frames == Captured + Drain)
     Console.print(Format.toString("Prism timeline %\n", status.timeline))
 }

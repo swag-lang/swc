@@ -143,6 +143,7 @@ struct View
     picks:            Array!{PendingViewPick}
     frameSerial:      u64
     framePending:     bool
+    deviceFailed:     bool
     drawnMeshRegions: u32
     resolution:       ViewResolution          // Sizes of the completed frame.
     worldHandoffs:    u64                     // Hand-offs applied up to the completed frame.
@@ -311,7 +312,9 @@ impl View
 
     // Asks for a frame of `width` by `height` pixels seen from `camera`, cleared to `background`.
     //
-    // Returns at once with the serial number the frame will carry. `background` is a display color.
+    // Returns the request serial at once. A later request replaces a pending request before it
+    // starts rendering. A completed frame carries the serial of its request. `background` is a
+    // display color.
     #[Swag.Discardable]
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4)->u64
         => .request(camera, width, height, background, false)
@@ -325,6 +328,12 @@ impl View
     {
         Sync.scopedLock(ref .mutex)
         .serial += 1
+        if .deviceFailed
+        {
+            .frameSerial = .serial
+            return .serial
+        }
+
         .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime}
         let metering = .settings.autoExposure.enabled
         if .sceneMetering.enabled or not .sceneVolumes.isEmpty() or
@@ -584,7 +593,7 @@ impl View
         let frame   = expectedFrame ? expectedFrame : .frameSerial
         let request = PickRequest{.pickSerial, frame, x, y, .sceneRevision}
         var pick    = PendingViewPick{request: request, completion: completion}
-        if not .frameSerial or .scene or .startupFailed
+        if not .frameSerial or .scene or .startupFailed or .deviceFailed
         {
             pick.result = {frameRequest: .frameSerial}
             pick.ready  = true
@@ -643,13 +652,14 @@ impl View
     //
     // Returns false and leaves `result` alone while the request is pending or if the serial
     // is unknown. A completed result is consumed even when its frame was unavailable or its
-    // pixel missed. A coordinate outside an available frame still reports the frame size.
+    // pixel missed. A scene replacement makes an unconsumed result unavailable. A coordinate
+    // outside an available frame still reports the frame size.
     mtd takePick(serial: u64, result: *ViewPick)->bool
     {
         Sync.scopedLock(ref .mutex)
         for ref pick, index in .picks where pick.request.serial == serial and pick.ready
         {
-            deref result = pick.result
+            deref result = pick.request.sceneRevision == .sceneRevision ? pick.result : ViewPick{frameRequest: .frameSerial}
             .picks.removeAtOrdered(index)
             return true
         }
@@ -911,6 +921,46 @@ impl View
 
 internal impl View
 {
+    // Retires queued requests when the owner observes that the borrowed device is lost.
+    mtd failBorrowedDevice(message: #move String)
+    {
+        Sync.scopedLock(ref .mutex)
+        if .deviceFailed
+        {
+            return
+        }
+
+        .deviceFailed     = true
+        .failure          = #move message
+        .requested        = false
+        .frameSerial      = .serial
+        .framePending     = false
+        .drawnMeshRegions = 0
+
+        let unavailable = ViewPick{frameRequest: .frameSerial}
+        for index in reversed(.picks.count)
+        {
+            let pick = ref .picks[index]
+            if pick.ready
+            {
+                continue
+            }
+
+            if let completion = pick.completion
+            {
+                .picks.removeAtOrdered(index)
+                completion.publish(unavailable)
+            }
+            else
+            {
+                pick.result = unavailable
+                pick.ready  = true
+            }
+        }
+
+        .ready.signal()
+    }
+
     // Reports whether the owner asked for a frame that the view's thread has not taken yet.
     mtd hasRequest()->bool
     {

@@ -20,13 +20,13 @@
 // surface and `ProbeMissDistance` for a miss. The second holds the proxy offset and the RGB share of the radiance that does
 // not come from the probes (emission and direct light at a hit, the environment on a miss), or the contact normal for a fixed
 // placement ray that starts on a surface. Other fixed rays use that second texel for a packed emitter direction and weighted
-// RGB.
+// RGB. With the cache and glass, the two result texels are followed by one RGB transmission texel per ray.
 struct ProbePush
 {
     volume:     u32     // Volume constants (buffer).
     rays:       u32     // Ray results (buffer).
     data:       u32     // Probe data (buffer), written by the relocation pass.
-    target:     u32     // Image the pass writes, or buffer of the hits that the trace leaves.
+    target:     u32     // Output image, deferred hits buffer, or texel offset of path transmission for cache collection.
     cache:      u32     // Persistent world-space radiance cache.
     maxFull:    u32     // Full trace rows and atlas blend groups.
     maxPartial: u32     // Fixed-ray trace rows.

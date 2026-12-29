@@ -45,119 +45,68 @@ func configurePanePath(path: *BreadcrumbCtrl)
     path.setLayoutMetrics(2, 5, 2)
 }
 
-// The Tree, Folder and File choice that starts the top bar of every pane.
+// Shows the pane's current form and opens the three available forms.
 struct PaneSelector
 {
     using wnd:   Wnd
     late window: *ViewerWindow
-    buttons:     Array!{*IconButton}
-    folded:      bool     // One button for the current form, the others in its menu.
+    late button: *IconButton
 }
 
 impl PaneSelector
 {
-    const Forms      = [PaneForm.Tree, .Folder, .File]
-    const FoldWidth  = 440.0     // A narrower pane, such as a cell of a grid, keeps one button.
+    const Forms = [PaneForm.Tree, .Folder, .File]
 
-    const DividerSpace = 12.0
+    const DividerSpace = 8.0
     const MenuWidth    = 40.0
+    const Width        = MenuWidth + DividerSpace
 
-    func create(parent: *Wnd, window: *ViewerWindow, id: WndId = "scope.pane.selector")->*PaneSelector
+    func create(parent: *Wnd, window: *ViewerWindow)->*PaneSelector
     {
-        let selector = Wnd.create!{PaneSelector}(parent, id)
-        selector.window = window
+        let selector = Wnd.create!{PaneSelector}(parent, "scope.pane.selector")
+        selector.window          = window
         selector.backgroundStyle = .Transparent
-        let height = Explorer.ControlSize
-        for form in PaneSelector.Forms
+        selector.resize(Width, Explorer.ControlSize)
+        with selector.button = IconButton.createQuiet(selector, "scope.pane.formMenu")
         {
-            with let button = IconButton.createQuiet(selector, menu: false)
-            {
-                // Clicking the current mode must not uncheck it after the command returns.
-                .updateFlags(add: .Radio)
-                .setCheckIndicator(.Frame)
-                .resize(height, height)
-                .sigPressed += func|selector, form|(_)
-                {
-                    if selector.folded
-                    {
-                        selector.showMenu(selector)
-                    }
-                    else
-                    {
-                        selector.choose(form)
-                    }
-                }
-
-                selector.buttons.add(button)
-            }
+            .updateFlags(add: .Radio)
+            .setCheckIndicator(.Ink)
+            .setChecked(true)
+            .resize(MenuWidth, Explorer.ControlSize)
+            .sigPressed += func|selector|(_) { selector.showMenu() }
         }
 
         selector.refresh()
         return selector
     }
 
-    private mtd choose(form: PaneForm)
+    private mtd showMenu()
     {
-        .window.sendCommand!{PaneKindOptions}(PaneCommands.SetKind, {kind: form})
-        .refresh(.folded)
-    }
-
-    // Offers the three forms under the folded button.
-    private mtd showMenu(anchor: *Wnd)
-    {
-        let text  = appStrings()
-        let names = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
-        let menu  = MenuCtrl.createPopup(me, owner: .window)
-        let size  = .themeMetrics().menuPopup_IconSize
-        for form, index in PaneSelector.Forms
+        let text    = appStrings()
+        let names   = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
+        let current = .window.paneForm()
+        let menu    = MenuCtrl.createPopup(.button, owner: .window)
+        let size    = .themeMetrics().menuPopup_IconSize
+        for form, index in Forms
         {
-            let item = menu.addItem(names[index], PaneCommands.SetKind, .window.paneFormIcon(form, size), checked: form == .window.paneForm())
+            let enabled = .window.workspace?.canSetPaneForm(.window, form) orelse (form == current)
+            let item    = menu.addItem(names[index], PaneCommands.SetKind, .window.paneFormIcon(form, size), disabled: not enabled, checked: form == current)
             item.rg = .ExclusiveGroup
             setMenuArguments!{PaneKindOptions}(item, {kind: form})
         }
 
-        .refresh(.folded)
-        discard menu.doModal(anchor.localToSurface(Math.Point{0, anchor.position.height}), autoDestroy: true)
+        discard menu.doModal(.button, autoDestroy: true)
     }
 
-    // Keep the glyphs stable as the path changes. Names live in tooltips and the menu.
-    mtd refresh(folded = false)
+    mtd refresh()
     {
-        .folded = folded
         let text  = appStrings()
         let names = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
-        let size  = themeRowIconSize(.themeMetrics())
         let form  = .window.paneForm()
-        var x     = 0.0
-        for button, index in .buttons
-        {
-            let target = PaneSelector.Forms[index]
-            button.show(not folded or form == target)
-            if folded and form != target
-            {
-                continue
-            }
-
-            button.setIcon(.window.paneFormIcon(target, size))
-            button.toolTip = names[index]
-            button.setArrowPosition(folded ? .RightDownward : .None)
-            button.setCheckIndicator(folded ? .Ink : .Frame)
-            button.setChecked(form == target)
-            button.enable(folded or (.window.workspace?.canSetPaneForm(.window, target) orelse (form == target)))
-            button.setPosition({x, 0, folded ? MenuWidth : Explorer.ControlSize, Explorer.ControlSize})
-            x += button.position.width + Explorer.ControlGap
-        }
-
-        .resize(x - Explorer.ControlGap + DividerSpace, Explorer.ControlSize)
+        let size  = themeRowIconSize(.themeMetrics())
+        .button.setIcon(.window.paneFormIcon(form, size))
+        .button.toolTip = names[cast(u64, form)]
     }
-
-    mtd fit(width, available: f32)
-    {
-        let group = 3 * Explorer.ControlSize + 2 * Explorer.ControlGap
-        .refresh(width < FoldWidth or available < group + DividerSpace)
-    }
-
-    mtd width()->f32 => .position.width
 }
 
 impl IWnd for PaneSelector
@@ -331,6 +280,7 @@ impl PaneBar
         .close.toolTip   = workspace ? appStrings().scene_CloseView : appStrings().ui_CloseFile
         .more.show()
         .close.show()
+        .form.refresh()
         .back.toolTip = appStrings().cmd_ReturnToExplorer
         .back.show(window.canReturnToExplorer())
         .back.enable(window.acceptsViewCommands())
@@ -338,10 +288,10 @@ impl PaneBar
         if chip
         {
             .refreshChip(path)
-            let reserved = 2 * Explorer.PageMargin + 2 * Explorer.HeaderGap + Explorer.CrumbMinimum +
+            let reserved = 2 * Explorer.PageMargin + Explorer.HeaderGap + PaneSelector.Width + Explorer.CrumbMinimum +
                            2 * (Explorer.ControlSize + Explorer.ControlGap) +
                            (.back.isLocallyVisible() ? Explorer.ControlSize + Explorer.ControlGap : 0)
-            .choices.show(width >= reserved + .choices.position.width + Explorer.ControlSize)
+            .choices.show(width >= reserved + .choices.position.width)
         }
 
         // Linked media say how far this one stands from the others beside its name.
@@ -440,12 +390,10 @@ impl PaneBar
 
         right += Explorer.ControlGap - Explorer.HeaderGap
         let back = Explorer.ControlSize + Explorer.ControlGap
-        .back.show(.back.isLocallyVisible() and right - inset >= back + Explorer.ControlSize + Explorer.HeaderGap)
-        let available = right - inset - Explorer.HeaderGap - (.back.isLocallyVisible() ? back : 0)
-        .form.fit(area.width, available - Explorer.CrumbMinimum)
+        .back.show(.back.isLocallyVisible() and right - inset >= PaneSelector.Width + back + Explorer.ControlSize)
         var x = inset
-        .form.setPosition({x, top, .form.width(), Explorer.ControlSize})
-        x += .form.width() + Explorer.HeaderGap
+        .form.setPosition({x, top, PaneSelector.Width, Explorer.ControlSize})
+        x += PaneSelector.Width
         if .back.isLocallyVisible()
         {
             .back.setPosition({x, top, Explorer.ControlSize, Explorer.ControlSize})

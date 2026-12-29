@@ -359,6 +359,7 @@ private impl Renderer
                     submission.status         = .Failed
                     submission.serial         = renderer.acceptedViewSerial
                     submission.originRevision = world.originRevision
+                    submission.simulationTick = input.simulationTick
                 }
 
                 renderer.enterView(input, state)

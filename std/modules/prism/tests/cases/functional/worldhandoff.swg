@@ -346,6 +346,7 @@ func waitForWorldPacket(handoff: *WorldHandoff, ready: u32, serial: u64)
     var reports: [1] ViewSubmission
     expect renderer.renderViews(ref replacement, frame.views(), reports)
     Swag.require(reports[0].status == .Submitted and not (expect reports[0].pollReady(gpu)))
+    Swag.require(reports[0].simulationTick.known and reports[0].simulationTick.value == 5)
 
     var finish: CommandList
     finish.barrier(Barrier.ofTarget(target, .Color, .ColorTarget, .ShaderRead))
@@ -361,6 +362,11 @@ func waitForWorldPacket(handoff: *WorldHandoff, ready: u32, serial: u64)
     Swag.require(presented.lease == lease and
                  presented.serial == reports[0].serial and
                  presented.ready == available)
+    let state = unwrap renderer.stateOf(view)
+    state.frameProfiler.collect(gpu)
+    let profile = unwrap renderer.frameStats(view)
+    Swag.require(profile.submissionSerial == presented.serial and profile.simulationTick.known and profile.simulationTick.value == 5)
+    Swag.require(profile.tickets[graphics] == reports[0].tickets[graphics] and profile.tickets[graphics] != available)
     Swag.require(exchange.release(presented.lease) and exchange.isDrained(completion))
     Swag.require(not exchange.take(completion).lease.isValid())
 }

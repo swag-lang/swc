@@ -499,7 +499,8 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 - Tags: #feature #conformance #rendering #3d
 - Evidence: saved camera transforms, aspect, orthographic dimensions and the serialized horizontal
-  FOV of cinematic cameras reach Prism. The reader does not evaluate filmback and lens settings,
+  FOV of cinematic cameras reach Prism. When Unreal omits the effective angle, the reader
+  can derive it from a saved filmback and focal length. The reader does not evaluate lens crop,
   focus tracking, or Level Sequence camera bindings and cuts.
   [Camera reader](../apps/modules/swagscope/src/viewers/model/unreal/camera.swg)
 - Next: save ordinary and cinematic cameras at the same transform and a short sequence with

@@ -1580,20 +1580,34 @@ impl Renderer
         // past the entries of every first list, those of the cut's clusters included.
         // Cluster and instance buckets share the second draw pass. If the cut
         // had room for the first phase alone, keep all the camera draws in it.
-        let requested   = not buckets.isEmpty() and .occludesFor(screenSpace, frame.samples) and (not culling.clusters or culling.occludes)
-        let policy      = ref culling.occlusionPolicy
-        let adaptive    = requested and slots >= OcclusionPolicy.MinSlots and not culling.clusters and not .meshFrame and not .meshStreaming and not .imageStreaming
+        let count = cast(u64, buckets.count)
+        let arguments = count * GpuCulling.ArgumentWords
+        let mapWords = .primitives.count * 2
+        let cameraWords = #sizeof(Shading.CullCamera) / #sizeof(u32)
+        let demandWords = demands ? .primitives.count * GpuCulling.DemandWords : 0
+        let scratchWords = table.tree.scratchWords(1)
+        let hierarchy = culling.treeCulling and table.hasHierarchy()
+        let nodeBase  = GpuCulling.nodeVisibility(slots)
+        let visibilityWords = nodeBase + (hierarchy ? table.tree.nodeCount : 0)
+        let limit = GpuCullBuffer.wordLimit(.device)
+        // The extra lists and the visibility table are optional for a classic
+        // cull. Its first lists can draw the entire frustum within a shorter binding.
+        let fitsSecond = (arguments + count) * 2 + mapWords + cameraWords <= limit and
+                         arguments * 2 + demandWords + total + entries + scratchWords <= limit and
+                         visibilityWords <= limit
+        let requested = not buckets.isEmpty() and .occludesFor(screenSpace, frame.samples) and
+                        (culling.clusters ? culling.occludes : fitsSecond)
+        let policy    = ref culling.occlusionPolicy
+        let adaptive  = requested and slots >= OcclusionPolicy.MinSlots and not culling.clusters and not .meshFrame and not .meshStreaming and not .imageStreaming
         try policy.begin(.device, culling.buffers.toSlice(), slot, frame, world, .cullRevision, adaptive)
         let occludes    = requested and policy.occludes()
-        let count       = cast(u64, buckets.count)
         let blocks      = occludes ? count * 2 : count
         let lists       = blocks * GpuCulling.ArgumentWords
         let map         = lists + blocks
-        let frustum     = map + .primitives.count * 2
-        let inputs      = frustum + #sizeof(Shading.CullCamera) / #sizeof(u32)
-        let demandWords = demands ? .primitives.count * GpuCulling.DemandWords : 0
-        let outputWords = lists + demandWords + (occludes ? total + entries : entries)
-        let counted     = outputWords + table.tree.scratchWords(1)
+        let frustum     = map + mapWords
+        let inputs      = frustum + cameraWords
+        let outputWords = lists + demandWords + entries + (occludes ? total : 0)
+        let counted     = outputWords + scratchWords
         let words       = try GpuCullBuffer.reserve(.device, ref culling.buffers, slot, inputs, culling.clusters ? 0 : counted)
         let buffer      = ref culling.buffers[slot]
         culling.current = slot
@@ -1689,9 +1703,6 @@ impl Renderer
 
         // Words created anew by the reservation hold no visibility. The words of the nodes of the
         // tree follow the room of the slots, which stays in place while a few slots come and go.
-        let hierarchy = culling.treeCulling and table.hasHierarchy()
-        let nodeBase  = GpuCulling.nodeVisibility(slots)
-        let visibilityWords = nodeBase + (hierarchy ? table.tree.nodeCount : 0)
         let remembered = occludes and history and culling.visibilityCapacity >= visibilityWords and
                          (not hierarchy or culling.nodeHistoryBase == nodeBase)
         if occludes

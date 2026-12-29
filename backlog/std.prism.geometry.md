@@ -1231,6 +1231,9 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   geometry. A view with no hidden geometry uses the frustum pass and probes again
   after 64 frames. The GPU reports one word through an asynchronous slot readback.
   Camera, world and visibility-history changes restart the measurement.
+  A classic view keeps GPU frustum culling when its second lists or visibility
+  words exceed a binding range. In Vulkan, 50,284 bytes suffice for the fallback
+  image and 50,288 bytes restore the two phases with fresh visibility history.
 - Evidence: a 960 × 540 Vulkan replay with 16,385 foreground instances compared
   frustum-only, forced two-phase and automatic culling in one process. In two runs
   the automatic open-view frame median was 70.61 and 67.83 ms versus 75.91 and

@@ -450,16 +450,12 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.039 — Reproduce cooked outputs across build workers
 
 - Tags: #test #validate #build #3d #streaming
-- Progress: 60 CPU texture packs (RGBA8, BC7, cutout coverage, BC5 normals and mixed
-  color/data mips) had identical keys and pack hashes across two source roots and Linux
-  Release and DevMode builds. For identical BC5/BC4 normal planes, a second format profile
-  without BC7 now reuses the existing packs. The replay went from two duplicate publications
-  to zero and preserved the original BC7-capable profile's key.
-- Next: Vary buildIdentity, cooker version, simplifier, target format and decoder independently
-  on Linux and Windows. Audit raw structure bytes for padding, byte order and floating point
-  differences. Compare 1, 2, 4 and 8 workers.
-- Evidence: Mesh and texture recipes include the SWC build. Several mesh parameters use the
-  bytes of native records.
+- Next: Repeat the texture replay on Windows and with eight runtime workers. Vary the SWC
+  build, cooker version, simplifier, target format and decoder independently, and audit mesh
+  recipe records for padding, byte order and floating point differences.
+- Evidence: CPU texture keys and packs matched across source roots, Linux Release and DevMode
+  builds and one, two or four runtime workers. BC5/BC4 normal packs share a key across unused
+  fallback formats. Several mesh recipe parameters use the bytes of native records.
 - Done when: Report the changed key component and byte differences per product. Require
   identical artifacts within a declared compatibility class or isolate incompatible outputs.
   Measure unnecessary rebuilds and verify two publishers converge after a worker stops.

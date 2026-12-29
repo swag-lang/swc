@@ -95,10 +95,20 @@ impl MaterialLibrary
             }
             else
             {
-                let source = try Package.load(try projectAsset(mounts, path))
-                for object in source.exports where isSurfaceClass(source.className(object))
+                let source = try loadMountedAsset(mounts, path)
+                for object, number in source.exports where isSurfaceClass(source.className(object))
                 {
-                    index = try .readMaterial(scene, mounts, ref source, object, path)
+                    let resolved = Format.toString("%#%", source.path, number + 1)
+                    if let cached = .materials.tryFind(resolved)
+                    {
+                        index = cached.value
+                    }
+                    else
+                    {
+                        index = try .readMaterial(scene, mounts, ref source, object, path)
+                        .materials[resolved] = index
+                    }
+
                     break
                 }
             }
@@ -417,8 +427,7 @@ impl MaterialLibrary
         {
             if value.blend.isEmpty()
             {
-                let path    = try projectAsset(mounts, value.texture)
-                let package = try Package.load(path)
+                let package = try loadMountedAsset(mounts, value.texture)
                 for object in package.exports where package.className(object) == "Texture2D"
                 {
                     var texture = try readTexture(ref package, object)

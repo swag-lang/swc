@@ -326,6 +326,79 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     Swag.require(reports[1].status == .Submitted)
 }
 
+// A busy renderer rejects a second host graph on the same executor and preserves its report.
+#test
+{
+    var owner:    u64
+    var release:  Sync.Event
+    var gate:     Swag.Work
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+    if not executor.isStarted()
+    {
+        return
+    }
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let firstTarget = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(firstTarget)
+    let secondTarget = expect gpu.createTarget({width: 20, height: 16})
+    defer gpu.destroyTarget(secondTarget)
+    var world: RenderWorld
+    var first, competing: TaskGraph
+    var overlay = HostGraphOverlay{graph: ref first}
+    let overlays: [1] IRenderOverlay = [ref overlay]
+    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let main:  [1] RenderView = [{view: renderer.createView(), target: firstTarget,  settings: settings, overlays: overlays}]
+    let extra: [1] RenderView = [{view: renderer.createView(), target: secondTarget, settings: settings}]
+    var mainReport, extraReport: [1] ViewSubmission
+
+    device.holdQueues = true
+    expect renderer.renderViews(ref world, extra, extraReport)
+    let previous = extraReport[0]
+    let graphics = cast(u32, QueueKind.Graphics)
+    Swag.require(previous.status == .Submitted and previous.tickets[graphics].isValid())
+    discard expect renderer.scheduleViews(ref first, ref world, main, mainReport, executor: ref executor)
+    discard expect renderer.scheduleViews(ref competing, ref world, extra, extraReport, executor: ref executor)
+
+    // Queue both entry jobs before the first can enqueue any of its children.
+    release.init()
+    gate.submit(func|ref release, ref owner|()
+    {
+        owner = Env.Process.currentThreadId()
+        release.wait()
+    }, executor: ref executor)
+    first.start()
+    competing.start()
+    release.signal()
+    gate.wait()
+
+    requireError(try competing.join(), Errors.BadParameterError,
+                 message: "finish the previous Prism frame before entering a host view batch")
+    Swag.require(extraReport[0].status == .Submitted and extraReport[0].serial == previous.serial)
+    for ticket, index in previous.tickets
+    {
+        Swag.require(extraReport[0].tickets[index] == ticket)
+    }
+
+    expect first.join()
+    Swag.require(overlay.declares == 1 and overlay.recordings == 1 and overlay.device == owner)
+    Swag.require(mainReport[0].status == .Submitted and mainReport[0].serial == previous.serial + 1)
+    Swag.require(not renderer.enteredView.state and not renderer.viewBatch.owner.isValid())
+    expect extraReport[0].waitForUses(gpu)
+
+    competing.reset()
+    discard expect renderer.scheduleViews(ref competing, ref world, extra, extraReport, executor: ref executor)
+    expect competing.run()
+    Swag.require(extraReport[0].status == .Submitted and extraReport[0].serial == mainReport[0].serial + 1)
+    Swag.require(extraReport[0].tickets[graphics].value > mainReport[0].tickets[graphics].value)
+    expect mainReport[0].waitForUses(gpu)
+    expect extraReport[0].waitForUses(gpu)
+}
+
 // A rejected dependency leaves the host and foreign graphs ready to build and run.
 #test
 {
@@ -353,7 +426,29 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
                  Errors.BadParameterError)
     Swag.require(graph.count() == 1 and not ran)
 
-    discard expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [rebuilt])
+    let completed = expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [rebuilt])
+    Swag.require(graph.count() == 2)
+    var inspected = false
+    let inspect = graph.addCaller(func|ref ran, ref inspected|(_)
+    {
+        Swag.require(ran)
+        inspected = true
+    })
+    graph.precede(completed, inspect)
     expect graph.run()
+    Swag.require(inspected)
+
+    graph.reset()
+    ran = false
+    let failed = graph.addCaller(func(_) fail { fail HostPhysicsFailure{3} })
+    let cancelled = expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [failed])
+    let cleanUp = graph.addCaller(func|ref ran|(job)
+    {
+        Swag.require(job.isCancelled())
+        ran = true
+    })
+    graph.keepOnCancel(cleanUp)
+    graph.precede(cancelled, cleanUp)
+    requireError(try graph.run(), HostPhysicsFailure)
     Swag.require(ran)
 }

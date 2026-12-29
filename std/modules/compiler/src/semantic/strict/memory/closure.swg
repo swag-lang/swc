@@ -281,8 +281,9 @@ impl MemoryChecker
         return result
     }
 
-    // Returns where the only variable that this closure captured by value, and whose view a value is, is among the captures, or `AnyOffset`.
-    private mtd capturedValue(value: IrValue)->u64
+    // Returns where the only variable that this closure captured, and whose view a value is, is among the captures, or `AnyOffset`. A variable
+    // captured by reference only counts when `isByReference` accepts it: what a call ends in it is a place that its function still has.
+    private mtd capturedValue(value: IrValue, isByReference: bool = false)->u64
     {
         if .captures == NoValue or not .isAddress(value) or .regionOf[value] == NoValue
         {
@@ -302,7 +303,7 @@ impl MemoryChecker
             }
 
             let capture = .captureRange(.index, word.offset).first
-            if result != AnyOffset and result != capture or .captureAtStart(.index, capture).isAddress
+            if result != AnyOffset and result != capture or not isByReference and .captureAtStart(.index, capture).isAddress
             {
                 return AnyOffset
             }
@@ -364,7 +365,7 @@ impl MemoryChecker
             return false
         }
 
-        let ended = .capturedValue(args[at])
+        let ended = .capturedValue(args[at], true)
         let other = .capturedValue(shown)
         if ended == AnyOffset or other == AnyOffset or ended == other
         {

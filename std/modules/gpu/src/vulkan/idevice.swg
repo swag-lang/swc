@@ -468,40 +468,66 @@ impl IDevice for VulkanDevice
         let cookingWork = .beginPipelineWork("Create graphics pipeline")
         defer cookingWork.finish(asset: desc.shaders.name)
 
-        // The shaders as a tier holds them; else the fallback while they cook; else cooked now.
-        var vertex   = .findStage(vertexSource)
-        var fragment = .findStage(fragmentSource)
-        var cooking  = false
+        // A locally cached fallback lets the exact stages use the shared tier on a cook lane.
+        let hasFallback = .options.shaderFallbacks and
+                          not desc.fallback.vertex.isEmpty() and
+                          not desc.fallback.fragment.isEmpty()
+        let localFirst  = hasFallback and (.shaderCache?.canCookStage() orelse false)
+        var vertex      = .findStage(vertexSource, localCacheOnly: localFirst)
+        var fragment    = .findStage(fragmentSource, localCacheOnly: localFirst)
+        var cooking     = false
         if not vertex.found or not fragment.found
         {
-            var fallback = false
-            if .options.shaderFallbacks and
-               not desc.fallback.vertex.isEmpty() and
-               not desc.fallback.fragment.isEmpty()
+            let baseVertexSource   = stageRequest(desc.fallback.vertex, .Vertex, "fallback-vertex")
+            let baseFragmentSource = stageRequest(desc.fallback.fragment, .Fragment, "fallback-fragment")
+            var baseVertex, baseFragment: StageLookup
+            if localFirst
             {
-                var baseVertex   = .findStage(stageRequest(desc.fallback.vertex, .Vertex, "fallback-vertex"))
-                var baseFragment = .findStage(stageRequest(desc.fallback.fragment, .Fragment, "fallback-fragment"))
+                baseVertex   = .findStage(baseVertexSource, localCacheOnly: true)
+                baseFragment = .findStage(baseFragmentSource, localCacheOnly: true)
+                if not baseVertex.found or not baseFragment.found
+                {
+                    if not vertex.found
+                    {
+                        vertex = .findStage(vertexSource)
+                    }
+
+                    if not fragment.found
+                    {
+                        fragment = .findStage(fragmentSource)
+                    }
+                }
+            }
+
+            if hasFallback and (not vertex.found or not fragment.found)
+            {
+                if not baseVertex.found
+                {
+                    baseVertex = .findStage(baseVertexSource)
+                }
+
+                if not baseFragment.found
+                {
+                    baseFragment = .findStage(baseFragmentSource)
+                }
+
                 if baseVertex.found and baseFragment.found
                 {
                     vertex   = #move baseVertex
                     fragment = #move baseFragment
-                    fallback = true
-                    cooking  = .shaderCache?.canCookStage() orelse false
+                    cooking  = localFirst
                     .counters.fallbackPipelines += 1
                 }
             }
 
-            if not fallback
+            if not vertex.found
             {
-                if not vertex.found
-                {
-                    vertex.words = try .loadStage(vertexSource, desc.shaders.name)
-                }
+                vertex.words = try .loadStage(vertexSource, desc.shaders.name)
+            }
 
-                if not fragment.found
-                {
-                    fragment.words = try .loadStage(fragmentSource, desc.shaders.name)
-                }
+            if not fragment.found
+            {
+                fragment.words = try .loadStage(fragmentSource, desc.shaders.name)
             }
         }
 
@@ -2049,7 +2075,8 @@ internal impl VulkanDevice
             }
         }
 
-        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice(), acquire, present, desc.lists, presentTimeline: presentTimeline)
+        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice(), acquire, present, desc.lists,
+                                        presentTimeline: presentTimeline, trace: desc.trace)
         addCounts(ref .counters, encoded)
         .counters.stateMismatches += .submissionState.mismatches
         if inParallel

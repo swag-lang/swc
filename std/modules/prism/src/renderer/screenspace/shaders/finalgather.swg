@@ -57,14 +57,15 @@ private func fresnelOf(f0: F32x3, cosine: f32)->F32x3 => f0 + (1 - f0) * grazing
 impl Gatherer
 {
     private const FactorOnly = (Mode & .CoverageFactors) != .None
-    private const GatherParts = SurfaceParts.Transmission | .SharedEmission | (FactorOnly ? .MaterialFactors : .None)
+    private const UnlitOnly  = (Mode & .UnlitScene) != .None
+    private const GatherParts = SurfaceParts.Transmission | .SharedEmission | (UnlitOnly ? .BaseColorOnly : (FactorOnly ? .MaterialFactors : .None))
 
     private func of(push: *const GatherPush)->Gatherer!{Mode}
     {
         let scene    = push.traceScene()
         let field    = push.field()
-        let isLit    = not FactorOnly and scene.hasLitEmitters()
-        let isSparse = not FactorOnly and (scene.frame().counts.w & FrameSparseEmitters) != 0 and not isLit
+        let isLit    = not UnlitOnly and not FactorOnly and scene.hasLitEmitters()
+        let isSparse = not UnlitOnly and not FactorOnly and (scene.frame().counts.w & FrameSparseEmitters) != 0 and not isLit
         return {tracer: {scene: scene}, push: push, field: field, intensity: field.constants().params.z, hasEmitters: isLit or isSparse, isSparse: isSparse}
     }
 
@@ -319,7 +320,7 @@ impl Gatherer
                     break
                 }
 
-                polish     = s.isUnlit ? 0.0_f32 : s.polish()
+                polish     = UnlitOnly or s.isUnlit ? 0.0_f32 : s.polish()
                 isMirrored = polish > 0 and random.next() < polish
                 if not isMirrored
                 {
@@ -347,7 +348,7 @@ impl Gatherer
                 break
             }
 
-            if s.isUnlit
+            if UnlitOnly or s.isUnlit
             {
                 received[link] += tint * s.baseColor * Pi
                 break
@@ -527,7 +528,8 @@ impl Gatherer
                 }
             }
 
-            let isLit = isMet and not s.isUnlit
+            // A software screen hit can see a lit receiver outside the traced scene.
+            let isLit = isMet and (isSeen or not UnlitOnly) and not s.isUnlit
             if isLit
             {
                 light += weight * .scattered(ref s, at, frame, index, bounce, point)

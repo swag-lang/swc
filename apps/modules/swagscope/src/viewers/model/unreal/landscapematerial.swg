@@ -17,7 +17,7 @@ func loadLandscapeSurfaces(mounts: *ProjectMounts, package: *const Package, refe
 
     if reference < 0
     {
-        let source = try Package.load(try projectAsset(mounts, package.importPath(reference)))
+        let source = try loadMountedAsset(mounts, package.importPath(reference))
         for object in source.exports where isSurfaceClass(source.className(object))
         {
             return try readLandscapeSurfaces(mounts, ref source, object)
@@ -36,7 +36,7 @@ func loadLandscapeLayerName(mounts: *ProjectMounts, package: *const Package, ref
 
     if reference < 0
     {
-        let source = try Package.load(try projectAsset(mounts, package.importPath(reference)))
+        let source = try loadMountedAsset(mounts, package.importPath(reference))
         for object in source.exports where source.className(object) == "LandscapeLayerInfoObject"
         {
             return try landscapeLayerName(ref source, object)

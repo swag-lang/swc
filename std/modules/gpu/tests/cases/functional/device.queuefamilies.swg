@@ -174,6 +174,56 @@ func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->V
     return .VK_ERROR_DEVICE_LOST
 }
 
+// Long pass labels cannot grow the recorded list or stop the command count before its last list.
+#test
+{
+    var firstLabel, secondLabel: String
+    for _ in 500
+    {
+        firstLabel.append("αβ")
+    }
+    for _ in 100
+    {
+        secondLabel.append("z")
+    }
+
+    var commands: [4] CommandList
+    commands[0].passName = firstLabel.toString()
+    commands[1].passName = secondLabel.toString()
+    commands[2].passName = "later work"
+    commands[3].passName = "last work"
+    for ref list, index in commands
+    {
+        for _ in index + 1
+        {
+            list.draw(3)
+        }
+    }
+
+    let lists: [4] *const CommandList = [ref commands[0], ref commands[1], ref commands[2], ref commands[3]]
+    var log: VulkanFlightLog
+    log.record(1, 7, lists, "submit", {requestSerial: 71, renderSerial: 19})
+    let entry = ref log.entries[0]
+    Swag.check(entry.passes.count <= 2048, "the pass name budget was exceeded")
+    Swag.check(entry.commands == 10, "truncating labels undercounted submitted commands")
+    Swag.check(entry.passes.toString() == firstLabel.toString())
+    var report: String
+    log.appendTo(ref report)
+    Swag.check(report.contains("queue 1 value 7 lists 4 commands 10 frame request 71 render submission 19 passes "))
+    Swag.check(report.contains(" ...\n"), "the report must mark the omitted labels")
+
+    for _ in VulkanFlightLog.Capacity
+    {
+        log.record(1, 8, [], "readback")
+    }
+
+    report.clear()
+    log.appendTo(ref report)
+    Swag.check(report.contains("queue 1 value 8 lists 0 commands 0 passes readback\n"))
+    Swag.check(not report.contains(" ...\n"), "reusing a record must clear its truncation marker")
+    Swag.check(not report.contains("frame request 71"), "reusing a record must clear its request serial")
+}
+
 #test
 {
     let directory = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-loss-%{X016}", Guid64.random().value))
@@ -188,6 +238,7 @@ func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->V
     device.queues.add(VulkanQueue{family: 5, submitted: 4, completed: 2})
     device.kindQueue[cast(u32, QueueKind.Compute)] = 1
     device.ticketIssuer = expect issueResourceId(0)
+    device.selectedAdapterId = expect Guid128.parse("00112233-4455-6677-8899-aabbccddeeff")
     let gpu: IDevice = device
     let timeline = cast(ISubmissionTicketPolling, device)
     let computePending = SubmitTicket{.Compute, 4, device.ticketIssuer}
@@ -283,6 +334,11 @@ func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->V
     device.observeStatus(.VK_ERROR_DEVICE_LOST, "secondary error")
     let report = expect File.readAllText(Path.combine(directory, "vulkan-device-lost.txt"))
     Swag.require(Utf8.contains(report, "vkGetSemaphoreCounterValue returned VK_ERROR_DEVICE_LOST"))
+    let identity = Format.toString("process % device issuer % Vulkan adapter %", Env.Process.currentProcessId(),
+                                   device.ticketIssuer, device.selectedAdapterId)
+    let frequency = Format.toString(" at % ticks/second\n", Time.monotonicFrequency())
+    Swag.require(Utf8.contains(report, identity.toString()))
+    Swag.require(Utf8.contains(report, "host monotonic tick ") and Utf8.contains(report, frequency.toString()))
     Swag.require(Utf8.contains(report, "submitted 8 last known complete 5"))
     Swag.require(Utf8.contains(report, "image readback"))
 }

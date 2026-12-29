@@ -2,8 +2,8 @@
 
 using Core
 
-// A generated shader can span thousands of lines. Measure the source registration
-// shared by cache hits and misses without compiling or reading the pack.
+// A generated shader can span thousands of lines. Measure how long a missing stage
+// takes to register for cooking.
 #[Swag.TestTag("stress")]
 #test
 {
@@ -25,16 +25,16 @@ using Core
     }
 
     let expected = cache.register({text: unix, stage: .Fragment}, 0)
-    cache.unregister(expected)
+    cache.unregister(expected.name)
     var watch: Time.Stopwatch
     watch.start()
     for _ in 16
     {
-        let key = cache.register({text: windows, stage: .Fragment}, 0)
-        Swag.require(key == expected)
-        cache.unregister(key)
+        let registered = cache.register({text: windows, stage: .Fragment}, 0)
+        Swag.require(registered.name == expected.name and registered.key == expected.key)
+        cache.unregister(registered.name)
     }
 
     watch.stop()
-    Console.printf("16 shader keys in % us, key %\n", watch.elapsedMicroseconds(), expected)
+    Console.printf("16 shader keys in % us, key %\n", watch.elapsedMicroseconds(), expected.name)
 }

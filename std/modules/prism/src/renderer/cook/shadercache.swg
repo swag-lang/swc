@@ -37,6 +37,7 @@ any other, found by the content it is made from in any tier, and compiled only w
 
 The key of a shader hashes its text with line endings normalized, its stage and the identity of the
 compiler, whose number changes with the code that it generates ([[Prism.ShaderCache.toolchain]]).
+The source file name labels compiler diagnostics.
 
 A cache that does not compile (`compile` off) still finds what any tier holds. Its keys then
 name the compilers listed by the local tiers in [[Prism.ShaderToolchainFileName]]: a baked set
@@ -46,8 +47,8 @@ then those of the listed ones, and cooks with its own.
 
 [[Prism.ShaderCache.find]] only looks up, on the calling thread, and never compiles: a frame uses it
 and draws with a fallback while [[Prism.ShaderCache.load]] cooks on another thread. The cache is
-opened in place, must not move once open, and is safe to use from several threads; compilations
-on different threads run in parallel.
+opened in place, must not move once open, and is safe to use from several threads.
+Concurrent cooks of a stage that share a local writable shader tier wait for the same result.
 
 ```swag
 let tiers: [1] Cook.Tier = [{path: "cache/shaders"}]
@@ -64,8 +65,9 @@ struct ShaderCache
     compiler:        maybe IStageCompiler     // Compiles what no tier holds when present.
     toolchains:      Array!{String}           // Identities keys may name: the compiler's first, then those the local tiers list.
     assetsLock:      Swag.Mutex
-    assets:          Array!{*ShaderAsset}     // Registered by lookups in flight, a few at a time.
+    assets:          Array!{*ShaderAsset}     // Registered by cooks in flight, a few at a time.
     shaderCooker:    ShaderAssetCooker
+    cookDirectory:   String                 // The first local tier that can publish and reopen a shader pack.
     countersLock:    Swag.Mutex
     counters:        ShaderCacheStats
     compileObserver: maybe func||()
@@ -73,7 +75,7 @@ struct ShaderCache
     viewActivity:    maybe *ViewActivityLog     // Set once before the view starts preparing pipelines.
 }
 
-// A shader registered for the graphs that cook or look it up.
+// A shader registered for its cook graph.
 #[Swag.NoDoc]
 struct ShaderAsset
 {
@@ -82,13 +84,61 @@ struct ShaderAsset
     fileName:   String
     parameters: Array!{u8}     // The recipe parameters, which hold everything the key hashes.
     name:       String         // Name of the asset.
-    users:      u32            // Lookups holding it.
+    users:      u32            // Cooks holding it.
 }
 
 #[Swag.NoDoc]
 struct ShaderAssetCooker
 {
     cache: maybe *ShaderCache
+}
+
+#[Swag.NoCopy]
+private struct ShaderCookLock
+{
+    key:           Cook.Key
+    directory:     String
+    cacheIdentity: u64
+    users:         u64
+    mutex:         Swag.Mutex
+}
+
+private var g_ShaderCookLock: Swag.Mutex
+private var g_ShaderCooks: Array!{*ShaderCookLock}
+
+// Gives cooks of one stage a mutex until all callers have finished with it.
+private func retainShaderCook(key: Cook.Key, directory: string, cacheIdentity: u64)->struct {lock: *ShaderCookLock, joined: bool}
+{
+    Sync.scopedLock(ref g_ShaderCookLock)
+    for lock in g_ShaderCooks where lock.key == key and lock.directory == directory and lock.cacheIdentity == cacheIdentity
+    {
+        lock.users += 1
+        return {lock, true}
+    }
+
+    let lock           = Memory.new!{ShaderCookLock}()
+    lock.key           = key
+    lock.directory     = directory
+    lock.cacheIdentity = cacheIdentity
+    lock.users         = 1
+    g_ShaderCooks.add(lock)
+    return {lock, false}
+}
+
+private func releaseShaderCook(lock: *ShaderCookLock)
+{
+    Sync.scopedLock(ref g_ShaderCookLock)
+    lock.users -= 1
+    if lock.users == 0
+    {
+        for active, index in g_ShaderCooks where active == lock
+        {
+            g_ShaderCooks.removeAt(index)
+            break
+        }
+
+        Memory.delete(lock)
+    }
 }
 
 impl ShaderCache
@@ -99,6 +149,12 @@ impl ShaderCache
         var cook = options.cook
         cook.devicePrerequisite = true
         .store.open(cook)
+        for tier in .store.tiers where not tier.shared and tier.access == .ReadWrite
+        {
+            .cookDirectory = tier.path
+            break
+        }
+
         .shaderCooker = {me}
         .compiler     = options.compile ? compiler : null
         if let compiler = .compiler
@@ -155,19 +211,35 @@ impl ShaderCache
     // compiler the keys may name.
     mtd find(source: ShaderTextSource)->CookedShader
     {
-        var result: #returntype
-        for index in .toolchains.count
+        if .toolchains.isEmpty()
         {
-            result = .run(source, index, false)
-            if result.origin != .Missing
+            .count(ref .counters.missing)
+            return {error: "no shader compiler is available and no tier lists the compiler of its shaders"}
+        }
+
+        var result: #returntype
+        var text    = String.from(source.text)
+        text.replace("\r\n", "\n")
+        for toolchain in .toolchains
+        {
+            // The complete shader recipe is in the stage text, so its pack can be read by
+            // content key regardless of the diagnostic name used to cook it.
+            let recipe = shaderRecipe(text, source.stage, toolchain.toString())
+            let key    = recipe.sourceKey([], [])
+            let found  = .store.lookup(ShaderCooker, key, null, localCacheOnly: source.localCacheOnly)
+            if found.isHit()
             {
-                break
+                result = .readStagePack(found.path, key, .Found)
+                if result.origin == .Found
+                {
+                    break
+                }
             }
         }
 
-        if result.origin == .Missing and .toolchains.isEmpty()
+        if result.origin == .Missing and result.error.isEmpty()
         {
-            result.error = "no shader compiler is available and no tier lists the compiler of its shaders"
+            result.error = Format.toString("no shader tier holds '%'", source.fileName)
         }
 
         .count(result.origin == .Missing ? ref .counters.missing : ref .counters.found)
@@ -191,7 +263,7 @@ impl ShaderCache
             return result
         }
 
-        return .run(source, 0, true)
+        return .cookMissing(source)
     }
 
     // Returns the SPIR-V of `source`, as [[Prism.ShaderCache.cook]] does.
@@ -217,39 +289,70 @@ impl ShaderCache
 
 internal impl ShaderCache
 {
-    // Looks `source` up, or cooks it, under the compiler `toolchain` of the list.
-    mtd run(source: ShaderTextSource, toolchain: u64, cook: bool)->CookedShader
+    // Cooks a missing stage under the cache's compiler.
+    mtd cookMissing(source: ShaderTextSource)->CookedShader
     {
-        var result: #returntype
-        let name = .register(source, toolchain)
-        defer .unregister(name)
+        let registered = .register(source, 0)
+        defer .unregister(registered.name)
+        let cacheIdentity = .cookDirectory.isEmpty() ? cast(u64, me) : 0
+        let active        = retainShaderCook(registered.key, .cookDirectory, cacheIdentity)
+        defer releaseShaderCook(active.lock)
+        Sync.scopedLock(ref active.lock.mutex)
 
-        var graph = Cook.Graph.create(ref .store, me, {cook: cook, concurrent: false})
-        graph.add(name)
-        graph.run()
-        let asset = graph.result(name)
-        if asset.state != .Done
+        // Another caller may have published while this one was waiting or registering.
+        if active.joined or .store.hasLocalCook(ShaderCooker, registered.key)
         {
-            result.error = asset.error
-            return result
+            let found = .store.lookup(ShaderCooker, registered.key)
+            if found.isHit()
+            {
+                let cooked = .readStagePack(found.path, registered.key, .Found)
+                if cooked.origin == .Found
+                {
+                    return cooked
+                }
+            }
         }
 
+        var graph = Cook.Graph.create(ref .store, me, {cook: true, concurrent: false})
+        graph.add(registered.name)
+        graph.run()
+        let asset = graph.result(registered.name)
+        if asset.state != .Done
+        {
+            return {error: asset.error}
+        }
+
+        return .readStagePack(asset.path, asset.key, asset.cooked ? .Cooked : .Found)
+    }
+
+    mtd readStagePack(path: string, key: Cook.Key, origin: ShaderOrigin)->CookedShader
+    {
+        var result: #returntype
         var error: Swag.Error
-        result.words = catch readWords(asset.path) into error orelse Array!{u32}{}
+        result.words = catch readWords(path) into error orelse Array!{u32}{}
         if result.words.isEmpty()
         {
             // A result read back damaged is removed and missing.
-            .store.remove(ShaderCooker, asset.key)
+            .store.remove(ShaderCooker, key)
             result.error = Format.toString("the cooked shader is damaged (%)", error.value() ? Errors.message(error.value()) : "no SPIR-V")
             return result
         }
 
-        result.origin = asset.cooked ? .Cooked : .Found
+        result.origin = origin
         return result
     }
 
-    // Registers `source` keyed under compiler `toolchain` and returns the name of its asset.
-    mtd register(source: ShaderTextSource, toolchain: u64)->String
+    func shaderRecipe(text: string, stage: ShaderTextStage, toolchain: string)->Cook.Recipe
+    {
+        var recipe = Cook.Recipe.create(ShaderCooker)
+        recipe.addParameter("toolchain", toolchain)
+        recipe.addParameter("stage", stage.name())
+        recipe.addParameter("text", text)
+        return recipe
+    }
+
+    // Registers `source` under compiler `toolchain` and returns the asset name and content key.
+    mtd register(source: ShaderTextSource, toolchain: u64)->struct {name: String, key: Cook.Key}
     {
         var asset: ShaderAsset
         asset.text = source.text
@@ -257,22 +360,17 @@ internal impl ShaderCache
         asset.stage    = source.stage
         asset.fileName = source.fileName
 
-        var recipe = Cook.Recipe.create(ShaderCooker)
-        recipe.addParameter("toolchain", .toolchains[toolchain])
-        recipe.addParameter("stage", source.stage.name())
-        recipe.addParameter("text", asset.text)
+        var recipe = shaderRecipe(asset.text, asset.stage, .toolchains[toolchain])
+        let key    = recipe.sourceKey([], [])
+        var result = Format.toString("shader:%:%", source.fileName, key.toString())
         asset.parameters = #move recipe.parameters
-
-        var builder = Cook.KeyBuilder.create(ShaderCooker)
-        builder.add("parameters", asset.parameters.toSlice())
-        let result = Format.toString("shader:%:%", source.fileName, builder.finish().toString())
 
         .assetsLock.lock()
         defer .assetsLock.unlock()
         if let found = .findAsset(result)
         {
             found.users += 1
-            return result
+            return {#move result, key}
         }
 
         let owned = Memory.new!{ShaderAsset}()
@@ -280,10 +378,10 @@ internal impl ShaderCache
         owned.name  = result
         owned.users = 1
         .assets.add(owned)
-        return result
+        return {#move result, key}
     }
 
-    // Releases a lookup's hold on asset `name`.
+    // Releases a cook's hold on asset `name`.
     mtd unregister(name: string)
     {
         .assetsLock.lock()

@@ -10,7 +10,9 @@ struct VulkanSubmissionTrace
     value:      u64
     lists:      u64
     commands:   u64
+    trace:      SubmitTraceContext
     passes:     String
+    truncated:  bool
 }
 
 struct VulkanFlightLog
@@ -22,9 +24,10 @@ struct VulkanFlightLog
 
 impl VulkanFlightLog
 {
-    const Capacity = 128_u64
+    const Capacity     = 128_u64
+    const MaxPassBytes = 2048_u64
 
-    mtd record(queueIndex: u32, value: u64, lists: [..] const (*const CommandList), operation: string)
+    mtd record(queueIndex: u32, value: u64, lists: [..] const (*const CommandList), operation: string, trace: SubmitTraceContext = {})
         where ends .entries
     {
         if .entries.isEmpty()
@@ -38,10 +41,17 @@ impl VulkanFlightLog
         entry.value      = value
         entry.lists      = lists.count
         entry.commands   = 0
+        entry.trace      = trace
+        entry.truncated  = false
         entry.passes.clear()
         if not lists.count
         {
-            entry.passes.append(operation)
+            entry.truncated = operation.count > MaxPassBytes
+            if not entry.truncated
+            {
+                entry.passes.append(operation)
+            }
+
             return
         }
 
@@ -49,20 +59,26 @@ impl VulkanFlightLog
         for list in lists
         {
             entry.commands += list.commands.count
+            if entry.truncated
+            {
+                continue
+            }
+
             let name = list.passName.count ? list.passName : "unlabelled"
             if name == previous
             {
                 continue
             }
 
-            previous = name
-            if entry.passes.count >= 2048 or name.count > 2048
+            let separator = entry.passes.count ? 2_u64 : 0_u64
+            if entry.passes.count + separator + name.count > MaxPassBytes
             {
-                entry.passes.append(" ...")
-                break
+                entry.truncated = true
+                continue
             }
 
-            if entry.passes.count
+            previous = name
+            if separator
             {
                 entry.passes.append(", ")
             }
@@ -77,12 +93,24 @@ impl VulkanFlightLog
         for i in count
         {
             let entry = ref .entries[(.next - count + i) % Capacity]
-            report.appendFormat("queue % value % lists % commands % passes %\n",
-                                entry.queueIndex,
-                                entry.value,
-                                entry.lists,
-                                entry.commands,
-                                entry.passes)
+            report.appendFormat("queue % value % lists % commands %", entry.queueIndex, entry.value, entry.lists, entry.commands)
+            if entry.trace.requestSerial
+            {
+                report.appendFormat(" frame request %", entry.trace.requestSerial)
+            }
+
+            if entry.trace.renderSerial
+            {
+                report.appendFormat(" render submission %", entry.trace.renderSerial)
+            }
+
+            report.appendFormat(" passes %", entry.passes)
+            if entry.truncated
+            {
+                report.append(" ...")
+            }
+
+            report.append("\n")
         }
     }
 }
@@ -98,7 +126,10 @@ impl VulkanDevice
             return
         }
 
+        let observedAt = Time.monotonicTicks()
         var report = Format.toString("% returned VK_ERROR_DEVICE_LOST on %\nqueue % value %\n", operation, .identity, queueIndex, value)
+        report.appendFormat("process % device issuer % Vulkan adapter %\n", Env.Process.currentProcessId(), .ticketIssuer, .selectedAdapterId)
+        report.appendFormat("host monotonic tick % at % ticks/second\n", observedAt, Time.monotonicFrequency())
         for ref queue, index in .queues
         {
             report.appendFormat("queue % family % submitted % last known complete %\n",

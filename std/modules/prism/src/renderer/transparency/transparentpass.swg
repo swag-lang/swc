@@ -11,7 +11,25 @@ struct TransmissionRegion
 
 impl TransmissionRegion
 {
+    const PaneDepthPixels = 2_u64 * 1024 * 1024
+
     func full(width, height: u32)->TransmissionRegion => {right: width, bottom: height}
+
+    mtd const pixelCount()->u64 => .isEmpty() ? 0 : cast(u64, .right - .left) * (.bottom - .top)
+
+    // Keep the 8 by 8 LOD dither aligned with the full-resolution pass.
+    mtd const depthCrop(width, height: u32)->TransmissionRegion
+    {
+        if .isEmpty()
+        {
+            return {}
+        }
+
+        return {.left & ~7_u32, .top & ~7_u32, Math.min((.right + 7) & ~7_u32, width),
+                Math.min((.bottom + 7) & ~7_u32, height)}
+    }
+
+    mtd const depthOrigin()->u32 => .isEmpty() ? 0 : (.left | (.top << 16)) + 1
 
     // Returns the region as a shader reads it.
     mtd const lanes()->Shading.U32x4 => [.left, .top, .right, .bottom]
@@ -402,6 +420,7 @@ struct TransmissionDepthPass
     keys:     [..] const u64 = []
     depth:    GraphResource
     nearest:  GraphResource     // Read when peeling the next pane behind this depth.
+    crop:     TransmissionRegion
 }
 
 impl IRenderPass for TransmissionDepthPass
@@ -410,6 +429,16 @@ impl IRenderPass for TransmissionDepthPass
     {
         commands.beginDepthPass({graph.texture(.depth)})
         var frame = .frame
+        if not .crop.isEmpty()
+        {
+            let width  = cast(f32, .crop.right - .crop.left)
+            let height = cast(f32, .crop.bottom - .crop.top)
+            var tile   = Matrix4x4.createScale({frame.viewport.x / width, frame.viewport.y / height, 1})
+            tile.m[3, 0] = (frame.viewport.x - 2 * cast(f32, .crop.left)) / width - 1
+            tile.m[3, 1] = (frame.viewport.y - 2 * cast(f32, .crop.top)) / height - 1
+            frame.viewProjection = columnsOf(matrixOf(frame.viewProjection).multiplied(tile))
+        }
+
         if .nearest.isValid()
         {
             frame.transmissionDepth[1] = .renderer.defaultEntry.index

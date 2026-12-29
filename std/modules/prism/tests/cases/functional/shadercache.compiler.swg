@@ -85,6 +85,17 @@ const WideStage   = #run fillStage(64)
                  reloaded.words[words.count - 1] == words[words.count - 1])
     Swag.require(cache.stats().compiled == 1)
 
+    // A diagnostic name can describe the same stage when it is used as a fallback.
+    let alternate = cache.find({text: source.text, stage: .Compute, fileName: "fallback-compute"})
+    Swag.require(alternate.origin == .Found and alternate.words.count == stored.count)
+    for word, index in stored
+    {
+        Swag.require(word == alternate.words[index])
+    }
+
+    Swag.require(cache.find({text: source.text, stage: .Fragment}).origin == .Missing)
+    Swag.require(cache.stats().compiled == 1)
+
     // Another text is another shader, and the ends of its lines do not count.
     Swag.require(cache.find({text: WideStage, stage: .Compute}).origin == .Missing)
     var crlf: String = NarrowStage
@@ -145,6 +156,137 @@ func writeShaderFile(directory: string, name: string, text: string)
     var third: ShaderCache
     third.open({cook: {tiers: tiers, sharedTimeout: PatientTimeout}, compile: false})
     Swag.require(not third.canCompile() and third.toolchain() == toolchain)
-    let words = expect third.load(source)
+    let words = expect third.load({text: source.text, stage: .Compute, fileName: "fallback-compute"})
     Swag.require(words[0] == Gpu.Vulkan.Shader.SpirvMagic and third.stats().compiled == 0)
+}
+
+struct ConcurrentStageCompiler
+{
+    calls:   *Swag.AtomicValue!{u32}
+    resume:  *Sync.Event
+    failure: maybe *const Swag.AtomicFlag = null
+}
+
+impl IStageCompiler for ConcurrentStageCompiler
+{
+    mtd const impl identity()->String => "counting-concurrent"
+
+    mtd const impl compile(text: string)->Array!{u32} fail
+    {
+        discard .calls.add(1)
+        .resume.wait()
+        if .failure?.isRaised() orelse false
+        {
+            fail Gpu.ShaderCompilationError{"an interrupted shader compile"}
+        }
+
+        return try compileStage(text)
+    }
+}
+
+struct CookRequest
+{
+    cache: *ShaderCache
+    name:  string
+    words: Array!{u32}
+}
+
+func cookFromThread(thread: *const Threading.Thread)
+{
+    let request = expect cast(*CookRequest, thread.userParam)
+    var stage   = request.cache.cook({text: NarrowStage, stage: .Compute, fileName: request.name})
+    request.words = #move stage.words
+}
+
+func checkConcurrentCook(separate: bool, distinctDirectory = false)
+{
+    let directory = emptyTestDirectory("concurrent-cook")
+    defer discard catch Directory.delete(directory, recurse: true)
+    let tiers: [1] Cook.Tier = [{path: directory}]
+    var calls: Swag.AtomicValue!{u32}
+    var resume: Sync.Event
+    resume.init(manual: true)
+    var compiler = ConcurrentStageCompiler{calls: ref calls, resume: ref resume}
+    var first, other: ShaderCache
+    first.open({cook: {tiers: tiers}}, ref compiler)
+    if separate
+    {
+        let otherDirectory = distinctDirectory ? Path.combine(directory, "other") : directory
+        let otherTiers: [1] Cook.Tier = [{path: otherDirectory}]
+        other.open({cook: {tiers: otherTiers}}, ref compiler)
+    }
+
+    var requestA = CookRequest{cache: ref first, name: "compute"}
+    var requestB = CookRequest{cache: separate ? ref other : ref first, name: "fallback-compute"}
+    var workerA, workerB: Threading.Thread
+    expect workerA.init(ref cookFromThread, ref requestA)
+    expect workerB.init(ref cookFromThread, ref requestB)
+    defer resume.signal()
+    expect workerA.start()
+    Threading.waitUntil("the first stage reaches the compiler", func|ref calls|()->bool => calls.load() >= 1)
+    Swag.require(first.find({text: NarrowStage, stage: .Compute}).origin == .Missing)
+    expect workerB.start()
+    if distinctDirectory
+    {
+        Threading.waitUntil("the second store independently starts the same stage", func|ref calls|()->bool => calls.load() >= 2)
+    }
+    else if separate
+    {
+        Threading.waitUntil("the second cache registers the stage", func|ref other|()->bool
+        {
+            Sync.scopedLock(ref other.assetsLock)
+            return other.assets.count == 1
+        })
+    }
+    else
+    {
+        Threading.waitUntil("both requests registered the same stage", func|ref first|()->bool
+        {
+            Sync.scopedLock(ref first.assetsLock)
+            return first.assets.count >= 2
+        })
+    }
+
+    resume.signal()
+    workerA.wait()
+    workerB.wait()
+    Swag.require(requestA.words.count > 5 and requestB.words.count == requestA.words.count)
+    for word, index in requestA.words
+    {
+        Swag.require(requestB.words[index] == word)
+    }
+    Swag.require(calls.load() == (distinctDirectory ? 2 : 1))
+}
+
+// Both callers can complete from one cook in a common tier. A different tier can cook
+// the same stage concurrently, and a lookup can report a pending cook as a miss.
+#test
+{
+    checkConcurrentCook(false)
+    checkConcurrentCook(true)
+    checkConcurrentCook(true, distinctDirectory: true)
+}
+
+// The next request can retry the same stage after a compiler failure.
+#test
+{
+    let directory = emptyTestDirectory("retry-shader-cook")
+    defer discard catch Directory.delete(directory, recurse: true)
+    let tiers: [1] Cook.Tier = [{path: directory}]
+    var calls: Swag.AtomicValue!{u32}
+    var resume: Sync.Event
+    resume.init(manual: true, initState: true)
+    var failure: Swag.AtomicFlag
+    failure.raise()
+    var compiler = ConcurrentStageCompiler{calls: ref calls, resume: ref resume, failure: ref failure}
+    var cache: ShaderCache
+    cache.open({cook: {tiers: tiers}}, ref compiler)
+    let source = Gpu.Vulkan.Shader.Source{text: NarrowStage, stage: .Compute}
+    let interrupted = cache.cook(source)
+    Swag.require(interrupted.origin == .Missing and interrupted.error.contains("an interrupted shader compile"))
+
+    failure.reset()
+    Swag.require(cache.cook(source).origin == .Cooked)
+    Swag.require(cache.cook(source).origin == .Found)
+    Swag.require(calls.load() == 2)
 }

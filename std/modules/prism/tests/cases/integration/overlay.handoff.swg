@@ -19,7 +19,8 @@ impl IRenderPass for ReadHostBuffer
 struct HostPollingDevice
 {
     using base: DeviceProxy
-    timeline:   Gpu.ISubmissionTicketPolling
+    timeline: Gpu.ISubmissionTicketPolling
+    polls:    u32
 }
 
 impl IDevice for HostPollingDevice {}
@@ -27,7 +28,10 @@ impl IDevice for HostPollingDevice {}
 impl Gpu.ISubmissionTicketPolling for HostPollingDevice
 {
     mtd impl pollSubmissionTicket(ticket: SubmitTicket)->bool fail
-        => try .timeline.pollSubmissionTicket(ticket)
+    {
+        .polls += 1
+        return try .timeline.pollSubmissionTicket(ticket)
+    }
 }
 
 // A host copy releases a buffer to graphics. The graph reads it back and returns it
@@ -97,6 +101,33 @@ impl Gpu.ISubmissionTicketPolling for HostPollingDevice
     rewrite.barrier(release)
     let updated = expect gpu.submit({queue: .Transfer, lists: [ref rewrite], waits: [returned]})
 
+    // Two issuers can have the same point on the same kind of queue. Validating the local
+    // producer must not make the foreign ticket usable on the next import.
+    let foreignInput = expect gpu.createBuffer({size: bytes.count, usage: .CopySource}, [])
+    defer gpu.destroyBuffer(foreignInput)
+    let other = openStageDevice()
+    defer CpuDevice.close(other)
+    let cpu: IDevice = other
+    var foreign = expect cpu.submit({queue: .Transfer, lists: []})
+    while foreign.value < updated.value
+    {
+        foreign = expect cpu.submit({queue: .Transfer, lists: []})
+    }
+
+    Swag.require(foreign.queue == updated.queue and foreign.value == updated.value and foreign != updated)
+    graph.begin()
+    recorder.source = overlay.importBufferAfter("local overwrite", input, updated, .CopyDest).id
+    recorder.destination = graph.importBuffer("new readback", nextOutput, .CopyDest)
+    let rejected = overlay.importBufferAfter("foreign upload", foreignInput, foreign).id
+    let invalid  = graph.addPass("reject a foreign producer after a local one", .Copy)
+    graph.use(invalid, recorder.source, .CopySource)
+    graph.use(invalid, rejected, .CopySource)
+    graph.use(invalid, recorder.destination, .CopyDest)
+    let beforeInvalid = device.graphicsTicket()
+    wrapped.polls = 0
+    requireError(try graph.execute(gpu, recorders), message: "the producer ticket of 'foreign upload' names no usable submission on this device")
+    Swag.require(wrapped.polls == 2 and graph.tickets.isEmpty() and device.graphicsTicket() == beforeInvalid)
+
     graph.begin()
     recorder.source = overlay.importBufferAfter("host overwrite", input, updated, .CopyDest, returnToProducer: true).id
     recorder.destination = graph.importBuffer("new readback", nextOutput, .CopyDest)
@@ -110,19 +141,6 @@ impl Gpu.ISubmissionTicketPolling for HostPollingDevice
     Swag.require(Slice.equals(expect gpu.mapBuffer(output), bytes))
     Swag.require(Slice.equals(expect gpu.mapBuffer(nextOutput), nextBytes))
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
-
-    let other = openStageDevice()
-    defer CpuDevice.close(other)
-    let cpu: IDevice = other
-    let foreign = expect cpu.submit({queue: .Transfer, lists: []})
-    graph.begin()
-    recorder.source = overlay.importBufferAfter("foreign upload", input, foreign).id
-    recorder.destination = graph.importBuffer("readback", output, .CopyDest)
-    let invalid = graph.addPass("reject a foreign ticket", .Copy)
-    graph.use(invalid, recorder.source, .CopySource)
-    graph.use(invalid, recorder.destination, .CopyDest)
-    requireError(try graph.execute(gpu, recorders), message: "the producer ticket of 'foreign upload' names no usable submission on this device")
-    Swag.require(graph.tickets.isEmpty())
 }
 
 const HostTextureFragment = #run testStage("sampleHostTexture", """

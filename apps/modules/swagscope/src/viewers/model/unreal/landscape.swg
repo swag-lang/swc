@@ -252,7 +252,7 @@ private func readLandscapeSource(package: *const Package, mounts: *ProjectMounts
             fail UnsupportedFormatError{"The external Unreal landscape image package is missing."}
         }
 
-        let source = try Package.load(path)
+        let source = try loadAssetFile(mounts, path)
         for object in source.exports where source.className(object) == "Texture2D"
         {
             result = try readTexture(ref source, object)

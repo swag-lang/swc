@@ -45,8 +45,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   completed graph rejects new batches before changing its jobs or the preceding GPU reports.
   A host batch rejected at entry because a standalone frame owns the renderer also keeps the
   previous reports and their tickets intact for the caller to retire.
+  A shared-executor fixture queues two independent host graphs ahead of the renderer's first
+  child job. The second graph's busy rejection preserves its earlier report. The first graph
+  submits on the executor, and the second submits when its caller retries after the first joins.
   Guarded Core operations check job ownership and build before adding edges, changing
   job policies or waiting on a job.
+  An empty batch uses one completion job, which preserves predecessor ordering and lets
+  dependent cleanup jobs run after cancellation without touching renderer state.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired
@@ -105,6 +110,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   successful check per queue during compilation when several imports name the same ticket.
   Each resource still receives its acquire, and a different producer or a later compilation
   validates the ticket again.
+- Evidence: Native preflight checks a local transfer ticket and rejects a foreign one with the
+  same queue kind and timeline value. The rejected graph issues zero submissions. The original
+  host upload remains readable when the caller retries with the local ticket. A recording-device
+  case also rejects a first consumer on the compute queue when the host producer released the
+  buffer to graphics.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global
@@ -165,6 +175,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   pass replaces two outputs and reads only one previous version, only that producer chain
   remains live. The recording-device check covers both declaration orders and confirms that
   the other chain's transient input stays unbound.
+  A complete overwrite also prunes a host-backed buffer's earlier writer and its input while
+  preserving the host transfer ticket and the graphics acquire on the replacement. The partial
+  write control keeps the earlier chain and lets its independent preparation submit first.
 - Evidence: A 1920 × 1080 motion-vector debug frame with bloom kept its output but dropped three
   passes and 14.5 MiB of summed transient allocations with exposure off. With exposure on, it
   dropped three passes and 10.7 MiB while retaining global meter updates. Earlier passes still
@@ -298,6 +311,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Submitting the prefix first put the median GPU start at 0.13 ms versus 20.54 ms after a join,
   with the final GPU timestamp at 20.68 versus 21.04 ms. The graphics split uses an extra batch.
   A rejected-tail control waits for the accepted prefix and submits a fresh pair on the device.
+  The native cancellation control keeps the prefix ticket and skips recording the dependent
+  tail. It verifies the prior output bytes after the prefix retires and copies different bytes
+  on a fresh pair of submissions on the same device. Four llvmpipe rounds validated 1,920
+  timed frames and four cancellation/retry pairs without Vulkan synchronization messages.
+  The new pairs added zero state mismatches on the shared queue family.
 - Evidence: A borrowed Vulkan view alternating an immediate screen pass and a 20 ms recorder
   delay is reproducible with `integration.renderer.vulkan.earlyprefix`. In five paired
   warm Lavapipe runs, the delayed case prepared its first list 25 µs after compiling and
@@ -471,6 +489,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   cancelling the last serial from 13.4 to 0.08 µs. Ordered removal still keeps the queue
   in request order. The fixture takes a later completion while an earlier request remains
   pending and checks that a cancelled serial leaves the result untouched.
+- Progress: A cancelled in-flight pick holds its copy ticket until the GPU completes it.
+  The view then retires the copy without invalidating or reading its discarded pixel. The
+  owned and borrowed checks queue another pick behind the cancelled one and preserve the
+  later request's frame and result.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding
@@ -778,6 +800,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: CPU frustum extraction normalizes in wider precision when a finite camera
   matrix would overflow or underflow the intermediate single-precision plane. The
   accepted host projection stays unchanged and the narrow lens rejects off-axis boxes.
+- Progress: An invalid host camera identifies its one-based view position in batch preflight.
+  The fixture rejects a malformed pose, lens or clip range before submitting any work and
+  retries both views after correcting the camera.
+- Progress: View preparation keeps the view-projection product checked by camera validation.
+  Validation passes the already computed determinant to the finite inverse check.
 - Next: Measure motion vectors during output resize with shifted lenses, and exercise
   cluster LOD and world overlays under a rolled host camera.
 - Done when: Compare projected corners and interior points against the authored matrices

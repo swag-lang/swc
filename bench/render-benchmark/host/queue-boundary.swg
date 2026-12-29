@@ -86,15 +86,17 @@ struct PrefixTiming
 }
 
 func runPrefixCase(proxy: *QueueBoundaryProxy, native: IDevice, calibrated: Gpu.ITimestampCalibration, graph: *RenderGraph,
-                   source, readback: BufferHandle, query: Gpu.QueryPoolHandle, queue: QueueKind, early, ordered, delayed: bool, mode, tick: u32) fail
+                   source, readback: BufferHandle, query: Gpu.QueryPoolHandle, queue: QueueKind, early, ordered, delayed: bool, mode, tick: u32,
+                   cancelAfterPrefix = false) fail
 {
+    Swag.require(not cancelAfterPrefix or (early and ordered))
     let gpu: IDevice = proxy
     proxy.calls = 0
     proxy.submitTicks = 0
     graph.begin()
     let input = graph.importBuffer("source", source)
     let middle = graph.createBuffer("intermediate", {size: 4, usage: .CopySource | .CopyDest})
-    let output = graph.importBuffer("destination", readback)
+    let output = graph.importBuffer("destination", readback, .CopyDest)
     let first  = graph.addPass("prepare copy", .Copy, queue)
     graph.use(first, input, .CopySource)
     graph.use(first, middle, .CopyDest)
@@ -160,9 +162,14 @@ func runPrefixCase(proxy: *QueueBoundaryProxy, native: IDevice, calibrated: Gpu.
     jobs.precede(tailRecord, finish)
     if early
     {
-        let submit = jobs.addCaller(func|graph, gpu, queue, ref firstTicket|(_) fail
+        let submit = jobs.addCaller(func|graph, gpu, queue, ref firstTicket, cancelAfterPrefix|(job) fail
         {
             firstTicket = try gpu.submit({queue: queue, lists: [ref graph.lists[0]]})
+            if cancelAfterPrefix
+            {
+                graph.tickets.add(firstTicket)
+                job.graph().cancel()
+            }
         })
         jobs.precede(firstRecord, submit)
         jobs.precede(submit, finish)
@@ -172,6 +179,17 @@ func runPrefixCase(proxy: *QueueBoundaryProxy, native: IDevice, calibrated: Gpu.
         }
     }
     try jobs.run()
+    if cancelAfterPrefix
+    {
+        Swag.require(proxy.calls == 1 and firstTicket.isValid() and firstTicket.queue == queue)
+        Swag.require(not finalTicket.isValid() and not timing.tailReady and not suffix.thread)
+        Swag.require(graph.submissions() == [firstTicket])
+        try native.wait(firstTicket)
+        Swag.require(native.isComplete(firstTicket))
+        graph.release(gpu)
+        return
+    }
+
     let submitted: [2] SubmitTicket = [firstTicket, finalTicket]
     let tickets: [..] const SubmitTicket = early ? submitted : graph.submissions()
     Swag.require(proxy.calls == tickets.count)
@@ -249,5 +267,24 @@ func runPrefixCase(proxy: *QueueBoundaryProxy, native: IDevice, calibrated: Gpu.
     failure.accept = Swag.U64.Max
     expect runPrefixCase(ref failure, native, calibrated, ref recovered, input, output, query, .Compute,
                          early: true, ordered: true, delayed: false, mode: 5, tick: 0)
-    Swag.require(not vulkan.stats().validationMessages)
+
+    // Use real ownership boundaries for the cancellation check, or two graphics batches
+    // when the compute and graphics roles share a family.
+    let distinctFamilies = features.asyncCompute and vulkan.queueFamily(.Compute) != vulkan.queueFamily(.Graphics)
+    let cancelQueue = distinctFamilies ? QueueKind.Compute : QueueKind.Graphics
+    let cancelMode  = distinctFamilies ? 5_u32 : 4_u32
+    failure.computeRole = distinctFamilies
+    let priorMismatches = vulkan.stats().stateMismatches
+    expect runPrefixCase(ref failure, native, calibrated, ref recovered, input, output, query, cancelQueue,
+                         early: true, ordered: true, delayed: false, mode: cancelMode, tick: 1, cancelAfterPrefix: true)
+    expect native.invalidateBuffer(output, 0, 4)
+    let unchanged = expect native.mapBuffer(output)
+    Swag.require(unchanged[until 4] == ReplayPayload[until 4])
+    expect runPrefixCase(ref failure, native, calibrated, ref recovered, input, output, query, cancelQueue,
+                         early: true, ordered: true, delayed: false, mode: cancelMode, tick: 1)
+
+    let stats = vulkan.stats()
+    Swag.require(not stats.validationMessages and stats.stateMismatches == priorMismatches,
+                 Format.toString("queue replay validation messages %, state mismatches before cancellation % and after %",
+                                 stats.validationMessages, priorMismatches, stats.stateMismatches))
 }

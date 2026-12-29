@@ -421,6 +421,46 @@ impl Package
         return ""
     }
 
+    // A standalone editor redirector stores its destination after the UObject payload.
+    mtd const assetRedirect()->String fail
+    {
+        let assetName = Path.fileNameWithoutExtension(.path) orelse ""
+        for object in .exports where object.outer == 0 and
+                                     .className(object) == "ObjectRedirector" and
+                                     .name(object.nameIndex) == assetName
+        {
+            var reader = try .objectData(object)
+            try .beginObjectProperties(ref reader)
+            var property: Property
+            while try .readProperty(ref reader, ref property)
+            {
+            }
+
+            if try reader.number!{u32}()
+            {
+                try reader.skip(16)     // UObject GUID.
+            }
+
+            let reference = try reader.number!{s32}()
+            let target    = .importPath(reference)
+            if not isContentReference(target)
+            {
+                fail InvalidFormatError{"The Unreal asset redirector has no mounted package destination."}
+            }
+
+            let imported = .imports[cast(u64, -cast(s64, reference) - 1)]
+            let name = .name(imported.nameIndex)
+            if not isContentReference(name) and name != (Path.fileName(target) orelse "")
+            {
+                fail UnsupportedFormatError{"The Unreal asset redirector targets a subobject."}
+            }
+
+            return target
+        }
+
+        return ""
+    }
+
     mtd const readSoftPackagePaths()->Array!{String} fail
     {
         var result: Array!{String}

@@ -267,6 +267,17 @@ window samples the scene texture directly. Headless callers can request CPU read
   of about 25 profiled frames, worker count set by `SWAG_RUNTIME_THREADS` (capped at 3): the
   `record` job falls from 1.66 ms on one worker to 1.28 on two and 1.12 and 1.06 on three, while
   its pieces sum to about 1.5 ms throughout; `submit` stays 5.0 to 6.2 ms.
+- Evidence (recording jobs): A CPU control matched 172,800 samples with one, two or four lists
+  per host job, three workers, and zero or two workers held. Two lists per job cut recording
+  p95 from 746 to 313 µs for 512 one-command lists with the workers available. With two held,
+  p95 rose from 50 to 57 µs for 32 lists of 32 commands.
+  The renderer replay adds 128 empty screen passes to the 8,192-placement host scheduling
+  workload. It groups recording jobs in pairs only above 127 lists and matches 34,560 sampled
+  ticks across separate builds and a same-executable switch. With 131–134 lists and two workers
+  held, median recording fell from 106 to 91 µs and from 110 to 92 µs. Whole-tick p99 moved
+  from 6.52 to 7.74 ms in the separate builds and from 6.45 to 5.97 ms with the switch. In the
+  latter six pairs it improved twice. The small-list control also varied with grouping inactive.
+  Keep one job per list pending a repeatable improvement in whole-tick tails.
 - Next: run the same comparison on a GPU driver whose recording scales (Intel Arc, Windows),
   where the tuner should settle on more parts than one per pass; then cut the cost per translated
   command (about 1 us on lavapipe).
@@ -497,6 +508,11 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Progress: `FrameStats.timedPassMs` returns no sample for a pass without a GPU measurement,
   including untimed transfer passes. A measured zero has its own value. Frame traces flag
   whether GPU timing is present separately from whether the clocks were calibrated.
+  Calibration checks clamp the uncertainty window to representable CPU times, including
+  a sample with a large enough deviation to cross either end of the clock range.
+- Progress: The [offline profile report](../tools/std/prism/profile/README.md#summarize-measured-gpu-passes)
+  counts measured and unmeasured frames. Per-pass GPU medians and p95 use recorded samples,
+  including measured zero, and sum repeated pass names within each frame.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.
@@ -912,6 +928,16 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Progress: `ViewStatus.deviceLost` exposes terminal device loss to the host independently of an
   ordinary frame failure. An owned pick wait can report the loss while no frame copy is active.
   The last completed frame keeps its timestamps when the pick finds the loss.
+  The status also keeps the first loss observation's host time and originating frame serial
+  as later requests are retired. Polling can report a loss before any frame starts, leaving
+  the originating serial zero.
+- Progress: The Vulkan flight log keeps at most 2 KiB of pass names per submission and marks
+  omitted names. It counts every submitted command even after reaching the name budget, and
+  clears the truncation marker when a ring slot is reused. The loss report includes the
+  process, ticket issuer, adapter UUID and host monotonic time so diagnostics from multiple
+  devices can be correlated with the view's terminal observation. Render graph submissions
+  and borrowed view handoffs carry the host request serial or accepted render serial when
+  available. The Vulkan log keeps these values with the queue ticket and pass names.
 - Next: retest the Sponza camera now that rejected visibility fragments exit before shading.
   Use `VK_AMD_buffer_marker` or `VK_NV_device_diagnostic_checkpoints` where available to report
   the last completed pass on `VK_ERROR_DEVICE_LOST`. Recreate the device and re-upload the scene

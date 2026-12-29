@@ -278,6 +278,18 @@ internal func isVulkanOutOfMemory(error: any)->bool
     return false
 }
 
+// Returns the mask of heaps that refused this allocation, indexed as [[Gpu.DeviceMemory.heaps]].
+// Zero represents an unavailable heap mask.
+func allocationFailureHeaps(error: any)->u32
+{
+    if error is ResultError as native
+    {
+        return native.memoryHeaps
+    }
+
+    return 0
+}
+
 // Reports whether a GPU operation failed because the device was lost.
 func isDeviceLoss(error: any)->bool
 {

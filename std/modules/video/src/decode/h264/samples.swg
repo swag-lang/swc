@@ -1,102 +1,94 @@
+﻿#global #[Swag.StrictSafety]
 //! Format: H.264/AVC decoder component.
 //! Role: This file picks the kernels of a picture by the type of its samples: bytes at eight bits, words above.
+//
+// A prediction from neighbors takes its block as an `area`, which `intra.swg` describes; every other
+// kernel takes slices that start at the first sample of their block.
 //
 #global namespace H264
 #global internal
 
 using Core
 
-// The `area` in which the eight-bit intra prediction of a `width` by `height` block works: the block
-// with the row above it and the column left of it.
 #[Swag.Inline]
-func intraArea(dst: [*] u8, stride, width, height: u64)->[..] u8 => (dst - stride - 1)[0 until blockSpan(stride, width + 1, height + 1)]
-
-// The 4x4 prediction of a plane given by address, for a picture of another format.
-#[Swag.Inline]
-func intraPredict4x4(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool)
-{
-    intraPredict4x4(mode, intraArea(dst, stride, 4, 4), stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
-}
-
-#[Swag.Inline]
-func predict4x4!{T}(mode: u32, dst: [*] T, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, bitDepth: u32)
+func predict4x4!{T}(mode: u32, area: [..] T, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, bitDepth: u32)
 {
     #static if T == u8
     {
-        intraPredict4x4(mode, intraArea(dst, stride, 4, 4), stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
+        intraPredict4x4(mode, area, stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
     }
     else
     {
-        predictDeep4x4(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, bitDepth)
+        predictDeep4x4(mode, area, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, bitDepth)
     }
 }
 
 #[Swag.Inline]
-func predict8x8!{T}(mode: u32, dst: [*] T, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, bitDepth: u32)
+func predict8x8!{T}(mode: u32, area: [..] T, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, bitDepth: u32)
 {
     #static if T == u8
     {
-        intraPredict8x8(mode, intraArea(dst, stride, 8, 8), stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
+        intraPredict8x8(mode, area, stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
     }
     else
     {
-        predictDeep8x8(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, bitDepth)
+        predictDeep8x8(mode, area, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, bitDepth)
     }
 }
 
 // Predicts an 8x8 block and adds the residual a CABAC slice coded for it.
 #[Swag.Inline]
-func reconstructIntra8x8!{T, C}(mode: u32, dst: [*] T, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, count: u8, block: [*] C, bitDepth: u32)
+func reconstructIntra8x8!{T, C}(mode: u32, area: [..] T, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, count: u8, block: [..] C, bitDepth: u32)
 {
     #static if T == u8
     {
-        reconstructIntra8Cabac(mode, intraArea(dst, stride, 8, 8), stride, hasLeft, hasTop, hasTopLeft, hasTopRight, count, block[0 until 64])
+        reconstructIntra8Cabac(mode, area, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, count, block)
     }
     else
     {
-        predictDeep8x8(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, bitDepth)
-        addCountedBlock8x8!{T, C}(dst, stride, count, block, bitDepth)
+        predictDeep8x8(mode, area, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, bitDepth)
+        addCountedBlock8x8!{T, C}(area[stride + 1 until], stride, count, block, bitDepth)
     }
 }
 
 #[Swag.Inline]
-func predict16x16!{T}(mode: u32, dst: [*] T, stride: u64, hasLeft, hasTop: bool, bitDepth: u32)
+func predict16x16!{T}(mode: u32, area: [..] T, stride: u64, hasLeft, hasTop: bool, bitDepth: u32)
 {
     #static if T == u8
     {
-        intraPredict16x16(mode, intraArea(dst, stride, 16, 16), stride, hasLeft, hasTop)
+        intraPredict16x16(mode, area, stride, hasLeft, hasTop)
     }
     else
     {
-        predictDeep16x16(mode, dst, stride, hasLeft, hasTop, bitDepth)
+        predictDeep16x16(mode, area, stride, hasLeft, hasTop, bitDepth)
     }
 }
 
 // Predicts one colour block of a subsampled picture, `Height` rows high.
 #[Swag.Inline]
-func predictChroma!{T, Height: u64}(mode: u32, dst: [*] T, stride: u64, hasLeft, hasTop: bool, bitDepth: u32)
+func predictChroma!{T, Height: u64}(mode: u32, area: [..] T, stride: u64, hasLeft, hasTop: bool, bitDepth: u32)
 {
     #static if T == u16
     {
-        predictDeepChroma(mode, dst, stride, Height, hasLeft, hasTop, bitDepth)
+        predictDeepChroma(mode, area, stride, Height, hasLeft, hasTop, bitDepth)
     }
     else if Height == 16
     {
-        intraPredictChroma422(mode, intraArea(dst, stride, 8, 16), stride, hasLeft, hasTop)
+        intraPredictChroma422(mode, area, stride, hasLeft, hasTop)
     }
     else
     {
-        intraPredictChroma(mode, intraArea(dst, stride, 8, 8), stride, hasLeft, hasTop)
+        intraPredictChroma(mode, area, stride, hasLeft, hasTop)
     }
 }
 
 // Adds a block whose only coefficient is its DC.
 #[Swag.Inline]
-func addFlat4x4!{T}(destination: [*] T, stride: u64, dc: s32, bitDepth: u32)
+func addFlat4x4!{T}(destination: [..] T, stride: u64, dc: s32, bitDepth: u32)
 {
     #static if T == u8
     {
-        addDc4x4(destination[0 until blockSpan(stride, 4, 4)], stride, dc)
+        addDc4x4(destination, stride, dc)
     }
     else
     {
@@ -106,28 +98,28 @@ func addFlat4x4!{T}(destination: [*] T, stride: u64, dc: s32, bitDepth: u32)
 
 // Adds the four flat blocks of an 8x8 square.
 #[Swag.Inline]
-func addFlatQuad!{T}(destination: [*] T, stride: u64, dc0, dc1, dc2, dc3: s32, bitDepth: u32)
+func addFlatQuad!{T}(destination: [..] T, stride: u64, dc0, dc1, dc2, dc3: s32, bitDepth: u32)
 {
     #static if T == u8
     {
-        addDc8x8Quad(destination[0 until blockSpan(stride, 8, 8)], stride, dc0, dc1, dc2, dc3)
+        addDc8x8Quad(destination, stride, dc0, dc1, dc2, dc3)
     }
     else
     {
         let maximum = maximumSample!{T}(bitDepth)
         addDeepDc(destination, stride, 4, 4, dc0, maximum)
-        addDeepDc(destination + 4, stride, 4, 4, dc1, maximum)
-        addDeepDc(destination + 4 * stride, stride, 4, 4, dc2, maximum)
-        addDeepDc(destination + 4 * stride + 4, stride, 4, 4, dc3, maximum)
+        addDeepDc(destination[4 until], stride, 4, 4, dc1, maximum)
+        addDeepDc(destination[4 * stride until], stride, 4, 4, dc2, maximum)
+        addDeepDc(destination[4 * stride + 4 until], stride, 4, 4, dc3, maximum)
     }
 }
 
 #[Swag.Inline]
-func addBlock4x4!{T, C}(destination: [*] T, stride: u64, block: [*] C, bitDepth: u32)
+func addBlock4x4!{T, C}(destination: [..] T, stride: u64, block: [..] C, bitDepth: u32)
 {
     #static if T == u8
     {
-        addIdct4x4(destination[0 until blockSpan(stride, 4, 4)], stride, block[0 until 16])
+        addIdct4x4(destination, stride, block)
     }
     else
     {
@@ -136,11 +128,11 @@ func addBlock4x4!{T, C}(destination: [*] T, stride: u64, block: [*] C, bitDepth:
 }
 
 #[Swag.Inline]
-func addBlock8x8!{T, C}(destination: [*] T, stride: u64, block: [*] C, bitDepth: u32)
+func addBlock8x8!{T, C}(destination: [..] T, stride: u64, block: [..] C, bitDepth: u32)
 {
     #static if T == u8
     {
-        addIdct8x8(destination[0 until blockSpan(stride, 8, 8)], stride, block[0 until 64])
+        addIdct8x8(destination, stride, block)
     }
     else
     {
@@ -150,11 +142,11 @@ func addBlock8x8!{T, C}(destination: [*] T, stride: u64, block: [*] C, bitDepth:
 
 // Adds a block of a CABAC slice, whose nonzero count covers all of its transform.
 #[Swag.Inline]
-func addCountedBlock8x8!{T, C}(destination: [*] T, stride: u64, count: u8, block: [*] C, bitDepth: u32)
+func addCountedBlock8x8!{T, C}(destination: [..] T, stride: u64, count: u8, block: [..] C, bitDepth: u32)
 {
     #static if T == u8
     {
-        addCabacResidual8x8(destination[0 until blockSpan(stride, 8, 8)], stride, count, block[0 until 64])
+        addCabacResidual8x8(destination, stride, count, block)
     }
     else
     {
@@ -170,11 +162,11 @@ func addCountedBlock8x8!{T, C}(destination: [*] T, stride: u64, count: u8, block
 }
 
 #[Swag.Inline]
-func transformDc4x4!{C}(block: [*] C)
+func transformDc4x4!{C}(block: [..] C)
 {
     #static if C == s16
     {
-        hadamard4x4(block[0 until 16])
+        hadamard4x4(block)
     }
     else
     {
@@ -183,7 +175,7 @@ func transformDc4x4!{C}(block: [*] C)
 }
 
 #[Swag.Inline]
-func predictLuma!{T}(dst: [*] T, dstStride: u64, reference: *Frame, plane: u32, x, y, fracX, fracY, width, height: s32)
+func predictLuma!{T}(dst: [..] T, dstStride: u64, reference: *Frame, plane: u32, x, y, fracX, fracY, width, height: s32)
 {
     #static if T == u8
     {
@@ -196,7 +188,7 @@ func predictLuma!{T}(dst: [*] T, dstStride: u64, reference: *Frame, plane: u32, 
 }
 
 #[Swag.Inline]
-func predictChromaPlane!{T}(dst: [*] T, dstStride: u64, reference: *Frame, plane: u32, x, y, fracX, fracY, width, height: s32)
+func predictChromaPlane!{T}(dst: [..] T, dstStride: u64, reference: *Frame, plane: u32, x, y, fracX, fracY, width, height: s32)
 {
     #static if T == u8
     {
@@ -209,7 +201,7 @@ func predictChromaPlane!{T}(dst: [*] T, dstStride: u64, reference: *Frame, plane
 }
 
 #[Swag.Inline]
-func predictChromaPair!{T}(dstB, dstR: [*] T, dstStride: u64, reference: *Frame, x, y, fracX, fracY, width, height: s32)
+func predictChromaPair!{T}(dstB, dstR: [..] T, dstStride: u64, reference: *Frame, x, y, fracX, fracY, width, height: s32)
 {
     #static if T == u8
     {
@@ -224,7 +216,7 @@ func predictChromaPair!{T}(dstB, dstR: [*] T, dstStride: u64, reference: *Frame,
 
 // Applies one explicit weight, with the offset the slice states for eight bits.
 #[Swag.Inline]
-func weightOne!{T}(dst: [*] T, dstStride: u64, src: [*] T, srcStride: u64, width, height: s32, logDenom, weight, offset: s32, bitDepth: u32)
+func weightOne!{T}(dst: [..] T, dstStride: u64, src: [..] const T, srcStride: u64, width, height: s32, logDenom, weight, offset: s32, bitDepth: u32)
 {
     #static if T == u8
     {
@@ -238,7 +230,7 @@ func weightOne!{T}(dst: [*] T, dstStride: u64, src: [*] T, srcStride: u64, width
 }
 
 #[Swag.Inline]
-func weightPair!{T}(dst: [*] T, dstStride: u64, src0, src1: [*] T, srcStride: u64, width, height: s32, logDenom, weight0, weight1, offset0, offset1: s32, bitDepth: u32)
+func weightPair!{T}(dst: [..] T, dstStride: u64, src0, src1: [..] const T, srcStride: u64, width, height: s32, logDenom, weight0, weight1, offset0, offset1: s32, bitDepth: u32)
 {
     #static if T == u8
     {
@@ -252,7 +244,7 @@ func weightPair!{T}(dst: [*] T, dstStride: u64, src0, src1: [*] T, srcStride: u6
 }
 
 #[Swag.Inline]
-func averagePair!{T}(dst: [*] T, dstStride: u64, a: [*] T, aStride: u64, b: [*] T, bStride: u64, width, height: s32)
+func averagePair!{T}(dst: [..] T, dstStride: u64, a: [..] const T, aStride: u64, b: [..] const T, bStride: u64, width, height: s32)
 {
     #static if T == u8
     {

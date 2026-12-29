@@ -733,8 +733,10 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   geometry. The next frame reads the old seed. With replacement pages held, the camera image
   and all four shadow cascades match the synchronous classic draws. The GPU resumes seeding
   its casters after the pages return and again matches the CPU cut's cascade depths.
-- Next: Repeat with two overlapping frames and a second view holding the old seed. Capture
-  camera depth at the transition and delay the replacement children independently.
+- Progress: Two pending Vulkan reads recover the original packed root bytes across retirement.
+  Both named cameras then draw the classic mesh and match the CPU's images and cascade depths.
+- Next: Repeat with two complete frames in flight and a second view holding the old seed.
+  Capture camera depth at the transition and delay the replacement children independently.
 - Related: std.prism.geometry.006, std.prism.streaming.014
 
 ### std.prism.geometry.026 — Reuse the local view vector for cluster cone tests

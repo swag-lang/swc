@@ -410,12 +410,21 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.093 — Bound repeated stage lookup and duplicate compilation
 
 - Tags: #optim #test #memory #concurrency #gpu #streaming
-- Next: Count normalization, key construction, graph runs, pack reads, bytes and compiler
-  invocations per distinct stage. Request the same missing stage from concurrent views and
-  pipeline lanes. Compare current behavior with shared in-flight work and a bounded memory
-  cache.
-- Evidence: ShaderCache.run builds a graph per attempted toolchain and reads the resulting pack
-  on success. A lookup without compilation can still involve storage.
+- Progress: Two simultaneous requests for one absent stage called the compiler twice with
+  one cache or with two caches on the same local tier. Both now compile once. A pending
+  cook coordinates by content key and writable local tier, and waiting callers reuse the
+  published pack. A test also holds two separate local tiers in their compilers at the same time
+  and retries the same key after a compiler failure.
+- Progress: Vulkan graphics creation uses a resident fallback pair while the cook lane looks
+  for the exact stages in the shared tier. With a deliberately stalled shared pack, the
+  creation call fell from 2,011 ms to under 1 ms. The native fixture then loads the exact
+  pack from the share. A separate device with an empty local tier still draws the exact
+  shared pair on its first draw.
+- Next: Count normalization, key construction, pack reads, bytes and compiler invocations per
+  distinct stage. Compare a bounded memory cache with direct pack reads and exercise cancellation
+  while waiting for an active cook.
+- Evidence: ShaderCache.find reads by content key. A lookup without compilation can still
+  involve storage, including a shared tier.
 - Done when: Verify a single successful cook per simultaneous identical miss, independent
   cancellation of waiters and retry after failure. Measure hot, absent, damaged and disconnected
   tiers. No shared I/O wait on the interactive path and no stale negative result after a pack
@@ -467,6 +476,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.097 — Prove offline gameplay coverage on a clean installation
 
 - Tags: #test #validate #robustness #gpu #rendering #build #3d
+- Progress: Scene preparation queues the software probe variant that unlit, diffuse and
+  factor-based scenes can use while the hardware top level is pending. The High warm-cache
+  replay now finds that variant before the first frame and reopens with zero stage compiles.
+  The replay previously cooked one software probe stage in the background on the second open.
 - Next: Install only the shipped packs. Disable stage compilation, empty writable caches and
   disconnect the shared tier. Replay camera cuts, weather, zone changes, multiple views, MSAA
   changes and optional paths on full and reduced feature profiles.
@@ -481,6 +494,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.098 — Expose nonblocking pipeline readiness to the game
 
 - Tags: #feature #test #concurrency #gpu #rendering #api
+- Progress: Compiled stages are looked up by normalized source, stage and compiler identity
+  across the local, baked and shared tiers. A cached fallback is reused when requested under a
+  different diagnostic name. The Vulkan fixture holds the compile lanes at zero, draws the
+  fallback, then publishes the exact pipeline without a blocking stage compile.
 - Next: Add a host request for a zone or view with explicit ready, safe fallback, pending,
   unsupported and failed outcomes. Allow explicit loading waits. Trace takePrepared, first
   native format creation and lockedVariant during an interactive replay.
@@ -712,6 +729,15 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   tinted panes and absorbing shells and checks that adding a map restores the general variant.
   Dye Dense Travel and Canopy Single Turn reached nine loading frames and produced their four
   High replay images without Vulkan validation errors on Lavapipe 26.1.6.
+- Progress: A scene whose traced surfaces are all unlit uses specialized probes, gather, cell
+  refresh and reflections. The shaders keep base color textures and alpha-mask coverage. In an
+  instrumented cold Transparency Mask Turn on Lavapipe 26.1.6, the probe trace went from 1,201.8
+  to 18.8 seconds and the adaptive gather from 215.6 to 10.6. The general replay timed out at
+  1,600 seconds during cell refresh, before its first image. The specialized replay reached
+  readback in 130.5 seconds and saved four images after nine loading frames. Uninstrumented
+  Transparency Mask and Transparency Intersection replays also saved four High images each.
+  Native stage fixtures compare the masked unlit trace with the general shader on both
+  traversals and verify selection falls back after a material becomes lit.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

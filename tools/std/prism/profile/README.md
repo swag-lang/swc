@@ -139,6 +139,21 @@ target, `scope.trace.setRange` accepts `startUs:` and `endUs:` measured from the
 of the trace. A different Prism host can register the capture commands with `Prism.ViewCommands`.
 The host decides when to render, so a stopped, hidden, or idle view can produce zero frames.
 
+## Summarize measured GPU passes
+
+Run this against `frames.json`, `timeline.json` or `timeline.json.gz` from a Prism capture.
+
+```sh
+python3 tools/std/prism/profile/profile.py gpu-summary <timeline-path>
+```
+
+The report counts frames with and without a pass measurement and reports how many measured
+frames have GPU clock calibration. Durations use microseconds. Within one frame, passes with
+the same name contribute their sum to one sample. Each pass reports the number of frames
+with a sample, the median and the nearest-rank p95. A measured zero contributes to the
+percentiles. Passes with no measurement in the capture have no row. The Python capture
+report includes the same data in the `gpu` object of `summary.json`.
+
 ## Replay a delayed screen pass
 
 The replay alternates an immediate screen overlay and one that takes 20 ms to record.

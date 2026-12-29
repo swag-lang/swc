@@ -59,9 +59,10 @@ struct ShaderTextSource
 {
     public
     {
-        text:     string     // The stage in Swag.
-        stage:    ShaderTextStage      // Stage that the function implements.
-        fileName: string = "shader"     // Name reported in diagnostics.
+        text:           string                      // The stage in Swag.
+        stage:          ShaderTextStage             // Stage that the function implements.
+        fileName:       string = "shader"           // Name reported in diagnostics.
+        localCacheOnly: bool                        // Looks up the stage in local and baked cache tiers.
     }
 }
 

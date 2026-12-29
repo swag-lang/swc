@@ -205,7 +205,7 @@ internal impl Renderer
             let hardware = .rayScene.frame.hasTop() or .awaitsTopLevel()
             try .screenSpace.prepareEffects(.device, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy,
                                             hardware, .rayScene.traceMaterials, .pipelineAdoption,
-                                            gatherFactors: GlobalIllumination.factorTrace(ref .rayScene))
+                                            gatherFactors: GlobalIllumination.factorTrace(ref .rayScene), gatherUnlit: .rayScene.onlyUnlitSurfaces())
         }
 
         // Sharpening and output overlays run at the resolved size.
@@ -1880,14 +1880,20 @@ internal impl Renderer
             }
 
             let layersPanes = not d.overlap.isEmpty()
+            let crop = layersPanes and not splitsAlpha and cast(u64, d.width) * d.height > TransmissionRegion.PaneDepthPixels
+                       ? d.overlap.depthCrop(d.width, d.height) : TransmissionRegion{}
             var paneDepth: GraphResource
             if splitsAlpha or layersPanes
             {
                 if try me.preparePaneDepth(paneKeySlice, required: hasGpuParticles)
                 {
-                    paneDepth = .createTexture("pane depth", {d.width, d.height, format: .Depth32Float, renderable: true, mipmaps: false})
+                    let width  = crop.isEmpty() ? d.width : crop.right - crop.left
+                    let height = crop.isEmpty() ? d.height : crop.bottom - crop.top
+                    paneDepth = .createTexture("pane depth", {width, height, format: .Depth32Float, renderable: true, mipmaps: false})
                     paneDepthPass.keys  = paneKeySlice
                     paneDepthPass.depth = paneDepth
+                    paneDepthPass.crop  = crop
+                    transparentPass.frame.paneDepthOrigin = crop.depthOrigin()
                     let paneDepthDecl = .addPass("transmission depth", recordSlots: 1)
                     readViewTextures(graph, paneDepthDecl, d.inputs.toSlice())
                     .use(paneDepthDecl, paneDepth, .DepthTarget)
@@ -2032,7 +2038,7 @@ internal impl Renderer
                 if not region.isEmpty() and me.glassRefractionPipeline.isValid()
                 {
                     let opaqueDepth = gbufferPass.itemCount() ? d.gbuffer : GraphResource{}
-                    deref glassRefraction = {pipeline: me.glassRefractionPipeline, constants: {scene: me.rayScene.tables()}, regions: volume.regions,
+                    deref glassRefraction = {pipeline: me.glassRefractionPipeline, constants: {scene: me.rayScene.tables(), paneOrigin: crop.depthOrigin()}, regions: volume.regions,
                                              paneDepth: paneDepth, opaqueDepth: opaqueDepth, nearest: volume.nearest, sampler: me.screenSpace.nearest}
                     glassRefraction.declare(graph, d.top, d.width, d.height, d.inputs.toSlice())
                     let second = volume.regions[1]
@@ -2332,9 +2338,9 @@ internal impl Renderer
                 }
             }
 
+            let cut = d.screenSpace ? me.screenSpace.cut : GraphResource{}
             if d.blurMotion and me.temporal.outputValid
             {
-                let cut = d.screenSpace ? me.screenSpace.cut : GraphResource{}
                 lit = me.motionBlur.declare(graph, lit, d.gbuffer, cut, d.cameraFrame, me.settings.motionBlur.shutterAngle,
                                             me.screenSpace.viewDescriptor.index, me.clampEntry.index, recorders)
             }
@@ -2359,7 +2365,7 @@ internal impl Renderer
             // Post-processing: bloom and metered exposure over the linear scene color.
             if me.postProcessing
             {
-                me.post.declare(graph, lit, me.settings, outputPass, recorders)
+                me.post.declare(graph, lit, me.settings, outputPass, recorders, cut)
             }
             else
             {
@@ -2505,7 +2511,7 @@ internal impl Renderer
         let proxyPublication = d.reflects ? .rayScene.revision : 0
         if not job.current().isValid()
         {
-            try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks, virtualFeedback)
+            try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks, virtualFeedback, passes.frameRequest)
             .finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication, passes.simulationTick, passes.frameRequest)
             return
         }
@@ -2517,7 +2523,8 @@ internal impl Renderer
         let renderer = me
         let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, poseUpload, proxyPublication, submission|(_) fail
         {
-            try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission, passes.virtualTextureReadback.slot)
+            try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission,
+                                          passes.virtualTextureReadback.slot, passes.frameRequest)
             renderer.finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication, passes.simulationTick, passes.frameRequest)
         })
         let renderGraph = ref .graph

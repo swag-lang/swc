@@ -44,8 +44,8 @@ struct GlobalIllumination
     hits:             BufferHandle           // Hits of the hardware trace whose light waits for the lighting pass, after its dispatch.
     hitsEntry:        Descriptor
     pipelines:        [7] PipelineHandle     // By ProbeStage.
-    tracePipelines:   [8] PipelineHandle     // Each ProbeTraceVariant is built on its first use.
-    lightPipelines:   [4] PipelineHandle     // Deferred lighting for general, diffuse, factor-only and clear-glass ray queries.
+    tracePipelines:   [10] PipelineHandle     // Each ProbeTraceVariant is built on its first use.
+    lightPipelines:   [5] PipelineHandle     // Deferred lighting for each hardware probe trace variant.
     defersLight:      bool     // Whether the trace of the frame leaves the light of its hits to a pass of its own.
     traceVariant:     ProbeTraceVariant
     traceRayQuery:    bool
@@ -78,6 +78,8 @@ enum ProbeTraceVariant
     HardwareFactors
     GlassFactors
     HardwareGlassFactors
+    UnlitSoftware
+    UnlitHardware
 }
 
 private func probeLightIndex(variant: ProbeTraceVariant)->u32
@@ -87,6 +89,7 @@ private func probeLightIndex(variant: ProbeTraceVariant)->u32
     case .DiffuseHardware:      return 1
     case .HardwareFactors:      return 2
     case .HardwareGlassFactors: return 3
+    case .UnlitHardware:        return 4
     default:                    return 0
     }
 }
@@ -276,8 +279,8 @@ impl GlobalIllumination
         .irradianceStore  = {}
         .visibilityStore  = {}
         .pipelines        = [{}, {}, {}, {}, {}, {}, {}]
-        .tracePipelines   = [{}, {}, {}, {}, {}, {}, {}, {}]
-        .lightPipelines   = [{}, {}, {}, {}]
+        .tracePipelines   = [{}, {}, {}, {}, {}, {}, {}, {}, {}, {}]
+        .lightPipelines   = [{}, {}, {}, {}, {}]
         .defersLight      = false
         .rayTintOffset    = 0
         .traceVariant     = .Software
@@ -466,7 +469,7 @@ impl GlobalIllumination
 
     // Returns the shaders of the trace of the probes, or with `lights` those of the pass that lights the hits the hardware
     // trace deferred.
-    func traceShaders(rayQuery, diffuse: bool, lights = false, factors = false, glass = false)->ShaderSources
+    func traceShaders(rayQuery, diffuse: bool, lights = false, factors = false, glass = false, unlit = false)->ShaderSources
     {
         const Rich            = Shading.TraceMode.Rigid | .Panes | .Shells | .Sheets
         const Plain           = Shading.TraceMode.Rigid | .Plain
@@ -481,6 +484,16 @@ impl GlobalIllumination
         const SoftwareGlass   = #run traceShader("traceProbes", GlassFactors)
         const HardwareGlass   = #run traceShader("traceProbes", GlassFactors | .TopOnly)
         const GlassLights     = #run traceShader("lightProbeHits", GlassFactors | .TopOnly)
+
+        const Unlit        = Shading.TraceMode.Rigid | .UnlitScene
+        const UnlitSoft    = #run traceShader("traceProbes", Unlit)
+        const UnlitQueries = #run traceShader("traceProbes", Unlit | .TopOnly)
+        const UnlitLights  = #run traceShader("lightProbeHits", Unlit | .TopOnly)
+        if unlit
+        {
+            return lights ? {compute: UnlitLights, name: "probelight.unlit.comp"} :
+                            {compute: rayQuery ? UnlitQueries : UnlitSoft, name: "probetrace.unlit.comp"}
+        }
 
         if glass
         {
@@ -531,14 +544,20 @@ impl GlobalIllumination
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let diffuse = diffuseTrace(scene)
-        let factors = not diffuse and factorTrace(scene)
+        let unlit   = scene.onlyUnlitSurfaces()
+        let diffuse = not unlit and diffuseTrace(scene)
+        let factors = not unlit and not diffuse and factorTrace(scene)
         let glass   = factors and scene.factorGlassMaterials != 0
-        let shaders = traceShaders(rayQueries, diffuse, factors: factors, glass: glass)
+        let shaders = traceShaders(rayQueries, diffuse, factors: factors, glass: glass, unlit: unlit)
         device.prepareComputePipeline({shaders: shaders})
         if rayQueries
         {
-            device.prepareComputePipeline({shaders: traceShaders(true, diffuse, lights: true, factors: factors, glass: glass)})
+            device.prepareComputePipeline({shaders: traceShaders(true, diffuse, lights: true, factors: factors, glass: glass, unlit: unlit)})
+            // These modes can trace in software while the top level is being built.
+            if unlit or diffuse or factors
+            {
+                device.prepareComputePipeline({shaders: traceShaders(false, diffuse, factors: factors, glass: glass, unlit: unlit)})
+            }
         }
 
         return shaders.name
@@ -641,17 +660,38 @@ impl GlobalIllumination
     mtd prepareTrace(device: IDevice, scene: *RayScene, rayQueries: bool, directMesh: bool, activity: maybe *ViewActivityLog, deferHardware, awaitsTop: bool, interactive: maybe *VulkanDevice)->bool fail
     {
         .traceRayQuery = rayQueries and scene.frame.hasTop()
-        let diffuse  = diffuseTrace(scene)
-        let factors  = not diffuse and factorTrace(scene)
+        let unlit    = scene.onlyUnlitSurfaces()
+        let diffuse  = not unlit and diffuseTrace(scene)
+        let factors  = not unlit and not diffuse and factorTrace(scene)
         let glass    = factors and scene.factorGlassMaterials != 0
-        let hardware = diffuse ? ProbeTraceVariant.DiffuseHardware : (glass ? .HardwareGlassFactors : (factors ? .HardwareFactors : .Hardware))
-        let software = diffuse ? ProbeTraceVariant.DiffuseSoftware : (glass ? .GlassFactors : (factors ? .MaterialFactors : .Software))
+        var hardware = ProbeTraceVariant.Hardware
+        var software = ProbeTraceVariant.Software
+        if unlit
+        {
+            hardware = .UnlitHardware
+            software = .UnlitSoftware
+        }
+        else if diffuse
+        {
+            hardware = .DiffuseHardware
+            software = .DiffuseSoftware
+        }
+        else if glass
+        {
+            hardware = .HardwareGlassFactors
+            software = .GlassFactors
+        }
+        else if factors
+        {
+            hardware = .HardwareFactors
+            software = .MaterialFactors
+        }
         if interactive and rayQueries and (.traceRayQuery or awaitsTop)
         {
             let queries = ref .tracePipelines[cast(u32, hardware)]
             if not queries.isValid()
             {
-                deref queries = interactive.adoptCompute({shaders: traceShaders(true, diffuse, factors: factors, glass: glass)})
+                deref queries = interactive.adoptCompute({shaders: traceShaders(true, diffuse, factors: factors, glass: glass, unlit: unlit)})
             }
 
             // The diffuse software trace compiles in about a second: trace with it meanwhile. The
@@ -660,7 +700,7 @@ impl GlobalIllumination
             if awaitsTop or not queries.isValid()
             {
                 .traceRayQuery = false
-                if not diffuse and not factors and not .tracePipelines[cast(u32, software)].isValid()
+                if not unlit and not diffuse and not factors and not .tracePipelines[cast(u32, software)].isValid()
                 {
                     return false
                 }
@@ -672,17 +712,17 @@ impl GlobalIllumination
                                                        Swag.workerCount() and
                                                        not .tracePipelines[cast(u32, hardware)].isValid()
         {
-            let ready = vulkan.preparedComputeReady({shaders: traceShaders(true, diffuse, factors: factors, glass: glass)})
+            let ready = vulkan.preparedComputeReady({shaders: traceShaders(true, diffuse, factors: factors, glass: glass, unlit: unlit)})
             .traceRayQuery = .traceRayQuery and ready
         }
 
         .traceVariant = .traceRayQuery ? hardware : software
-        let rich = not diffuse and (not factors or glass)
+        let rich = not unlit and not diffuse and (not factors or glass)
         .rayTintOffset = rich and scene.traceMaterials == .Panes and .cache.buffer.isValid() ? .volume.rayCapacity() * 2 : 0
         let pipeline = ref .tracePipelines[cast(u32, .traceVariant)]
         if interactive and not pipeline.isValid()
         {
-            deref pipeline = interactive.adoptCompute({shaders: traceShaders(.traceRayQuery, diffuse, factors: factors, glass: glass)})
+            deref pipeline = interactive.adoptCompute({shaders: traceShaders(.traceRayQuery, diffuse, factors: factors, glass: glass, unlit: unlit)})
             if not pipeline.isValid()
             {
                 return false
@@ -694,7 +734,7 @@ impl GlobalIllumination
             let started  = beginViewPipeline(activity, .traceRayQuery ? "Probe trace (hardware)" : "Probe trace (software)")
             var compiled = false
             defer endViewPipeline(activity, started, compiled)
-            deref pipeline = try device.createComputePipeline({shaders: traceShaders(.traceRayQuery, diffuse, factors: factors, glass: glass), pushConstantBytes: cast(u32, #sizeof(Shading.ProbeTracePush))})
+            deref pipeline = try device.createComputePipeline({shaders: traceShaders(.traceRayQuery, diffuse, factors: factors, glass: glass, unlit: unlit), pushConstantBytes: cast(u32, #sizeof(Shading.ProbeTracePush))})
             compiled       = true
         }
 
@@ -702,7 +742,7 @@ impl GlobalIllumination
         let light = ref .lightPipelines[probeLightIndex(.traceVariant)]
         if .traceRayQuery and not light.isValid()
         {
-            let desc = ComputePipelineDesc{shaders: traceShaders(true, diffuse, lights: true, factors: factors, glass: glass), pushConstantBytes: cast(u32, #sizeof(Shading.ProbeTracePush))}
+            let desc = ComputePipelineDesc{shaders: traceShaders(true, diffuse, lights: true, factors: factors, glass: glass, unlit: unlit), pushConstantBytes: cast(u32, #sizeof(Shading.ProbeTracePush))}
             if interactive
             {
                 deref light = interactive.adoptCompute(desc)

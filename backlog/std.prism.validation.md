@@ -694,14 +694,22 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   supplies `Content/FirstPerson/Maps/FirstPersonMap.umap`, four editor bookmarks and author
   screenshots. Scope imports 115 external actors, 464 instances, 1,545,882 triangles and 37
   images after following redirects and active material attributes. The unresolved mesh,
-  material and normal texture belong to `/Engine`. Wetness, moss, vegetation animation, water
-  and the night sky still need visual qualification. Confirm camera alignment before High.
+  material and normal texture belong to `/Engine`. The frontal author screenshot in
+  `FIT3097-A1_Custom-Shaders_MatthewSiegenthaler.pdf` aligns the gate, statues and lanterns with
+  the Prism replay using eye `15.65 2.97 9.45`, target `15.65 2.97 19.45`, vertical FOV
+  `56.66` and aspect `1.85484`. Low settles 23 visible streamed textures in 29 frames.
+  Scaling the sky with the 0.36-lux sun removes the daylight glare. Linking external actor
+  attachments restores the orange pools around the stone lanterns at the same camera. The
+  author reference has a darker, more cyan sky with clouds and a different bloom and material
+  response. Use the same angle for light and shadow comparisons. Qualify foliage animation,
+  wetness, moss layering and the independent water view once their source graphs cook.
 - Evidence: the [UE5.3 FreePalestine city](https://github.com/HakanAkkurt/FreePalestine/tree/f15f7064ccb5177912c1ef1a957540cf7744ea6e)
   supplies `Content/ThirdPerson/Maps/ThirdPersonMap.umap` and eight Unreal screenshots. The
   8,348 checked-in project files were verified against that revision. Scope reads 5,917
-  external actors and 7,205 nodes. With 423 unresolved meshes and 66 unresolved materials, use
-  this fixture to exercise World Partition and unavailable packs until all scene dependencies
-  are available for a visual comparison.
+  external actors and 7,205 nodes. Reading the UE5.3 cloth mesh adds 8,820 placed triangles
+  in its saved pose, for a total of 535,796. With 422 unresolved meshes and 66 unresolved
+  materials, use the fixture to exercise World Partition and unavailable packs until all scene
+  dependencies are available for a visual comparison.
 - Next: use the import report and a 640-pixel Low capture to verify visible placements and
   texture assignments. Once the scene content matches, capture High at the same camera to
   compare light, shadows and material detail. Compare Sponza at fixed exposure. Inspect Castle's

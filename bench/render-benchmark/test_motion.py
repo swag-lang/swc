@@ -1,8 +1,10 @@
 """Run with python bench/render-benchmark/test_motion.py. No renderer required."""
 import csv
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -60,6 +62,26 @@ class MotionTest(unittest.TestCase):
         for row in rows:
             self.assertTrue(row["mean"])
             self.assertEqual(len(row["sha256"]), 64)
+
+    def test_preflight_reports_all_missing_and_mismatched_paths(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            views = [motion.View(name, root / (name + ".glb")) for name in ("match", "changed", "missing")]
+            views[0].file.write_bytes(b"fixture")
+            views[1].file.write_bytes(b"replacement")
+            baseline = root / "baseline.csv"
+            motion.write_csv(baseline, [dict(scene=view.name, motion=path, sha256=motion.digest(views[0].file))
+                                        for view in views for path in view.motions()])
+            output = io.StringIO()
+            with patch.object(motion, "views", return_value=views), \
+                 patch("sys.argv", ["motion.py", "--preflight", "--baseline", str(baseline)]), \
+                 redirect_stdout(output):
+                self.assertEqual(motion.main(), 1)
+            report = output.getvalue()
+            self.assertIn("READY match Turn", report)
+            self.assertIn("UNAVAILABLE changed Turn: Different GLB", report)
+            self.assertIn("UNAVAILABLE missing Travel: Missing file", report)
+            self.assertIn("2/6 paths ready; 2/3 GLBs present", report)
 
     def test_turn_stripes(self):
         # A smooth gradient and a periodic ripple can have the same mean.

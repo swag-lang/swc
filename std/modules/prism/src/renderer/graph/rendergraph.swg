@@ -1766,8 +1766,10 @@ private impl RenderGraph
         // The predicted cost of the whole frame sets the size of a balanced part.
         .balance.begin(.passes.toSlice())
         let balancing = .balancing and .itemsPerList != 0
-        var total = 0.0_f64
+        let floor     = .balance.minimumPartTicks()
+        var total     = 0.0_f64
         var liveCount = 0_u32
+        var sizeParts = false
         .balanced = false
         for ref passEntry, index in .passes where passEntry.live
         {
@@ -1776,18 +1778,23 @@ private impl RenderGraph
             let cost = .balance.costs[passEntry.cost - 1]
             if balancing and cost.known
             {
-                total += cost.predict(Math.max(passEntry.items, 1))
+                let predicted = cost.predict(Math.max(passEntry.items, 1))
+                total += predicted
                 if not .balanced and passEntry.split
                 {
                     let minimum = GraphBalance.minimumParts(passEntry.items, passEntry.maxItems)
-                    .balanced = minimum < GraphBalance.maximumAdaptiveParts(passEntry.items)
+                    if minimum < GraphBalance.maximumAdaptiveParts(passEntry.items)
+                    {
+                        sizeParts = true
+                        .balanced = Math.round(predicted / floor) > minimum
+                    }
                 }
             }
         }
 
-        // A small pass or a hard item limit can fix the list count. Keep learning costs
-        // without assigning a tuning observation when every measured pass has a fixed count.
-        let target = .balanced ? .balance.partTicks(total, workers) : Math.max(total, 1)
+        // Keep using the selected allowance for sizing. Give the tuner a sample only if a
+        // probe could add lists despite the lower bound on their predicted recording time.
+        let target = sizeParts ? .balance.partTicks(total, workers) : Math.max(total, 1)
         var result = 0_u32
         .recordParts.clear()
         .recordOrder.clear()

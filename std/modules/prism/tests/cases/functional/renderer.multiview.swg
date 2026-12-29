@@ -8,6 +8,8 @@ using Core, Core.Math
     var device: RecordingDevice
     let gpu: IDevice = ref device
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    // Give this small recording-device fixture a tunable split independent of CPU speed.
+    renderer.graph.balance.minPartTicks = 1
     var scene = screenCube()
     let primitive = scene.meshes[0].primitives[0]
     // Distinct primitives give both views enough recording items to train the tuner.

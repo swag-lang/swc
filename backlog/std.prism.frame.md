@@ -366,6 +366,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   both cases with adjustable passes and checks exact list sizes and draw order.
   The multiview test uses enough distinct draw items to train both tuners and verifies
   that one view can advance without changing the other view or the stand-alone renderer.
+- Progress: A frame also skips the tuning observation when the smallest allowed recording
+  duration would still produce no extra list beyond each pass's required count. The current
+  allowance still sizes the lists and accepted frames keep learning pass costs. A regression
+  interleaves a floor-limited frame with adjustable frames and checks both histories. A paired
+  recording-device replay with one of three workers held matched simulation values, draw and
+  list counts at all 3,600 ticks.
 - Progress: A recording layout changes its pass's retained part count only after the graph
   submits successfully. A fixture plans four lists in a cancelled graph and a rejected
   submission. Its retry still uses the previous nine-list preference near the hysteresis

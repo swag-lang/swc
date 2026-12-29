@@ -546,6 +546,41 @@ func fold(flat: bool)->Prism.Scene
     Swag.require(reference.r > 100 and channelDistance(actual, reference) <= 1)
 }
 
+// Only the coat reflects a uniform environment over the black base at normal incidence.
+// A rougher base must leave the coat unchanged, while removing the authored occlusion brightens it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.solarSky.enabled = false
+    renderer.settings.toneMapper       = .Clamp
+    renderer.settings.exposure         = {5}
+    expect renderer.setEnvironment(whiteFurnace(), {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 32,
+                                                    irradianceSize: 8, sheenSize: 8, sheenSamples: 16})
+
+    var scene = square(Prism.Material{baseColor: {0, 0, 0, 1}, metallic: 1, roughness: 0.1,
+                                      clearcoat: {factor: 1, roughness: 0.12}})
+    let pixels: [4] u8 = [96, 255, 255, 255]
+    scene.images.add(Pixel.Image.create(1, 1, .RGBA8, pixels))
+    scene.textures.add(Prism.Texture{image: 0})
+    scene.materials[0].setTexture(.Occlusion, {texture: 0})
+    let smooth = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(32, 32)
+    scene.materials[0].roughness = 0.85
+    let rough = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(32, 32)
+    Swag.check(channelDistance(smooth, rough) <= 2, Format.toString("base roughness shifted the coat from % to %", smooth, rough))
+
+    scene.materials[0].clearcoat.roughness = 0.85
+    let broad = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(32, 32)
+    Swag.check(broad.r + 4 < rough.r, "the occluded coat follows its own roughness")
+
+    scene.images[0].fill(Pixel.Color.fromRgb(255, 255, 255))
+    let open = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(32, 32)
+    Swag.check(rough.r > 30 and open.r > rough.r + 12, "the coat still honors the authored occlusion")
+}
+
 // Read the normal of a secondary hit from the software traversal and
 // from the frame's selected traversal. UV1 mirrors the mask of UV0.
 #[Swag.TestTag("integration.renderer.vulkan")]

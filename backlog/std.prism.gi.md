@@ -2988,20 +2988,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   and still accumulates on reflectors unaffected by the upload.
 - Related: std.prism.gi.130
 
-### std.prism.gi.135 — Evaluate clearcoat occlusion for the coat's own lobe
-
-- Tags: #bug #rendering #3d
-- Evidence: indirect clearcoat samples the sky or probes with its own
-  normal and roughness but uses occlusion derived from the base lobe.
-  Even with only a white environment, changing base roughness can darken
-  a fixed coat under constant material occlusion.
-- Next: isolate clearcoat on a normally viewed surface with fixed coat
-  inputs and material occlusion of 0.25. Sweep base roughness. Repeat
-  with a coat normal that points toward the open side of a probe-lit wall.
-- Done when: coat visibility follows its own lobe, the underlying
-  layer still responds to its inputs and local probe light is preserved.
-- Related: std.prism.gi.111, std.prism.gi.115
-
 ### std.prism.gi.136 — Keep unlit surfaces visible in polished probe reflections
 
 - Tags: #bug #rendering #3d
@@ -3373,7 +3359,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: Measure energy before and after each visibility term against traced controls. No
   contact shadow darkens the sky-only case and the same obstruction is counted once along a
   given path. Check silhouettes and screen exits for both opaque and blended surfaces.
-- Related: std.prism.gi.018, std.prism.gi.135, std.prism.validation.030
+- Related: std.prism.gi.018, std.prism.validation.030
 
 ### std.prism.gi.159 — Compare moving reflection handoffs with an exhaustive trace
 

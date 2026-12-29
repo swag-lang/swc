@@ -26,6 +26,7 @@ struct LitSurface
     lobe:              F32x2     // What the GGX lobe keeps of the reflectance at normal incidence, and what it adds to it.
     bentNormal:        F32x3     // Mean direction where no geometry is near.
     ambientVisibility: f32       // Of the hemisphere, past the geometry of the screen.
+    ambientDirection:  F32x3     // Unclipped direction of screen visibility for the coat, or zero.
     nearVisibility:    f32       // Of the reflections, past the same geometry.
     specularOcclusion: f32       // Of the reflections, with the occlusion of the material.
     iris:              F32x4     // Optical parameters. X is zero for an ordinary surface.
@@ -587,6 +588,17 @@ private func visibleBentNormal(normal, bent: F32x3, visibility: f32)->F32x3
     return square < 1e-12 ? normal : normal * limit + tangent * (Swag.sqrt(1 - visibility) / Swag.sqrt(square))
 }
 
+// The horizon search resolves only broad occlusion. Compare at least that width, even for a mirror.
+// A small obstruction uses the scalar estimate until it covers enough of the hemisphere to locate a cone.
+private func directionalReflectionVisibility(normal, bent, mirrored: F32x3, nv, alpha, visibility: f32)->f32
+{
+    let lobe   = Swag.max(alpha, 0.25)
+    let open   = coneVisibility(normal, 1, mirrored, lobe)
+    let cone   = clamp(coneVisibility(bent, visibility, mirrored, lobe) / Swag.max(open, 1e-4), 0.0_f32, 1.0_f32)
+    let spread = reflectionVisibility(nv, visibility, alpha)
+    return mix(spread, cone, smoothstep(0, 0.25, 1 - visibility))
+}
+
 impl LitSurface
 {
     // Applies the occlusion of the screen: its bent normal, zero for none, then the visibility weighted by the cosine.
@@ -595,22 +607,16 @@ impl LitSurface
         let visibility = clamp(ambient.w, 0.0_f32, 1.0_f32)
         if Swag.vecDot(ambient.xyz, ambient.xyz) > 0
         {
-            // The share of the lobe inside the cone counts against the one that the open hemisphere leaves, which the filtered light
-            // already has. The search of the horizon tells no finer direction than some tens of degrees, and the lobe of a mirror would
-            // show each of its steps: the compared lobe is at least as wide.
+            let bent     = normalize(ambient.xyz)
             let mirrored = reflectAround(-.view, .core.normal)
-            let lobe     = Swag.max(.alpha, 0.25)
-            let open     = coneVisibility(.core.normal, 1, mirrored, lobe)
             .ambientVisibility = visibility
-            .bentNormal        = visibleBentNormal(.core.normal, normalize(ambient.xyz), visibility)
-
-            // The cone puts what is hidden in a band around the horizon. A small share hides little in each direction, but the band would
-            // still remove a whole grazing reflection. Until a quarter is hidden, the estimate goes from the one that does not place the
-            // occlusion to the cone.
-            let cone   = clamp(coneVisibility(.bentNormal, visibility, mirrored, lobe) / Swag.max(open, 1e-4), 0.0_f32, 1.0_f32)
-            let spread = reflectionVisibility(.nv, visibility, .alpha)
-            .nearVisibility    = mix(spread, cone, smoothstep(0, 0.25, 1 - visibility))
+            .bentNormal        = visibleBentNormal(.core.normal, bent, visibility)
+            .nearVisibility    = directionalReflectionVisibility(.core.normal, .bentNormal, mirrored, .nv, .alpha, visibility)
             .specularOcclusion *= .nearVisibility
+            if .key.has(SurfaceKey.Clearcoat)
+            {
+                .ambientDirection = bent
+            }
         }
         else if ambient.w < 1
         {
@@ -933,6 +939,33 @@ impl LitSurface
         return .key.has(SurfaceKey.Sheen | SurfaceKey.Clearcoat) ? .covered(result, ref probes, field, hasProbes, isBlended) : result
     }
 
+    // Evaluates the screen and material occlusion along the coat's own reflection.
+    private mtd const coatLobe()->MirrorLobe
+    {
+        let normal     = .layers.coatNormal
+        let roughness  = .layers.coatRoughness
+        let mirrored   = reflectAround(-.view, normal)
+        let nv         = clamp(Swag.vecDot(normal, .view), 0.0_f32, 1.0_f32)
+        let alpha      = roughness * roughness
+        let visibility = .ambientVisibility
+        var near       = 1.0_f32
+        var occlusion  = .core.occlusion
+        if visibility < 1
+        {
+            if Swag.vecAny(.ambientDirection != 0)
+            {
+                let bent = visibleBentNormal(normal, .ambientDirection, visibility)
+                near = directionalReflectionVisibility(normal, bent, mirrored, nv, alpha, visibility)
+                return {mirrored, roughness, reflectionVisibility(nv, occlusion, alpha) * near, near, 0}
+            }
+
+            near = reflectionVisibility(nv, visibility, alpha)
+            occlusion *= visibility
+        }
+
+        return {mirrored, roughness, reflectionVisibility(nv, occlusion, alpha), near, 0}
+    }
+
     // Returns the light of the surroundings that the cloth and the coat send to the viewer over `below`, the one of the layers under them.
     private mtd const covered(below: F32x3, probes: *const ProbeLight, field: ProbeField, hasProbes, isBlended: bool)->F32x3
     {
@@ -943,16 +976,15 @@ impl LitSurface
             color = .clothLight(probes) * layers.sheen * layers.sheenAlbedo + color * (1 - largestOf(layers.sheen) * layers.sheenAlbedo)
         }
 
-        if .key.has(SurfaceKey.Clearcoat)
+        if .key.has(SurfaceKey.Clearcoat) and layers.coat > 0
         {
-            let mirrored = reflectAround(-.view, layers.coatNormal)
+            let lobe = .coatLobe()
             var around: ProbeLight
-            if hasProbes and field.volume != 0 and layers.coat > 0
+            if hasProbes and field.volume != 0
             {
-                around = field.gather({.place, .face, .core.normal, mirrored, true, true, true})
+                around = field.gather({.place, .face, .core.normal, lobe.direction, true, true, true})
             }
 
-            let lobe = MirrorLobe{mirrored, layers.coatRoughness, .specularOcclusion, .nearVisibility, 0}
             color = mix(color, mirroredLight(.sky, lobe, ref around, not isBlended), layers.coat)
         }
 

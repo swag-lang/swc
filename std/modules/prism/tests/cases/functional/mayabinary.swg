@@ -97,7 +97,7 @@ impl BinaryMayaFixture
         return file
     }
 
-    func quad(wide: bool, lastEdge = 0xE000_0003_u32, styled = false, offset = false, extras = false)->BinaryMayaFixture
+    func quad(wide: bool, lastEdge = 0xE000_0003_u32, styled = false, offset = false, extras = false, instanced = false, referencing = false)->BinaryMayaFixture
     {
         var transform = BinaryMayaFixture{wide: wide}
         transform.chunk("CREA", "\x0CRoot\0")
@@ -263,6 +263,23 @@ impl BinaryMayaFixture
             file.chunk(wide ? "LIS8" : "LIS4", connections.bytes.toSlice(), form: "CONS")
         }
 
+        if instanced
+        {
+            // The shading link of a second instance, without the record of its extra parent.
+            var connections = BinaryMayaFixture{wide: wide}
+            var link        = BinaryMayaFixture{wide: wide}
+            link.chunk("CWFL", "\0Quad.iog[1]\0:initialShadingGroup.dsm[0]\0")
+            connections.container("CONN", link.bytes.toSlice())
+            file.chunk(wide ? "LIS8" : "LIS4", connections.bytes.toSlice(), form: "CONS")
+        }
+
+        if referencing
+        {
+            var header = BinaryMayaFixture{wide: wide}
+            header.chunk("FREF", "asset.mb\0")
+            file.container("HEAD", header.bytes.toSlice())
+        }
+
         var result = BinaryMayaFixture{wide: wide}
         result.container("Maya", file.bytes.toSlice())
         return result
@@ -370,5 +387,28 @@ impl BinaryMayaFixture
         Swag.require(part.texCoordSets.count == 2)
         Swag.require(part.texCoords()[2] == Vector2{1, 0} and part.texCoords(1)[2] == Vector2{0.5, 0.5})
         Swag.require(scene.ignoredExtensions.count == 1 and scene.ignoredExtensions[0] == "Maya Binary locked normals")
+    }
+}
+
+// The extra parents of a binary instance are not decoded, so the placement left out is named.
+#test
+{
+    for wide in [false, true]
+    {
+        let fixture = BinaryMayaFixture.quad(wide, instanced: true)
+        let scene   = expect Scene.decode(fixture.bytes.toSlice(), "quad.mb")
+        Swag.require(scene.ignoredExtensions.count == 1)
+        Swag.require(scene.ignoredExtensions[0] == "Maya instance placements of Quad without saved parent links")
+    }
+}
+
+// Binary file references are not decoded, and their presence is named.
+#test
+{
+    for wide in [false, true]
+    {
+        let fixture = BinaryMayaFixture.quad(wide, referencing: true)
+        let scene   = expect Scene.decode(fixture.bytes.toSlice(), "quad.mb")
+        Swag.require(scene.ignoredExtensions.count == 1 and scene.ignoredExtensions[0] == "Maya Binary file references")
     }
 }

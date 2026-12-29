@@ -1986,6 +1986,17 @@ python tools/tool.py apps test swagscope -bc release --test-file unrealmap.swg -
 ```
 
 The test reports missing dependencies and checks scene references, file sizes and deferred
-geometry decoding. Set `SWAGSCOPE_TEST_UNREAL_RENDER=1` to also exercise a 320 × 180 Prism
-view on a Vulkan device and wait for visible resources. The test returns immediately if the
-map variable is unset. No third-party project is distributed with the test.
+geometry decoding. Set `SWAGSCOPE_TEST_UNREAL_RENDER=1` to render a 320-pixel-wide view on
+a Vulkan device. The test uses an authored camera if one is available and waits for three stable
+visibility samples with drawable resources. Set `SWAGSCOPE_TEST_UNREAL_CAPTURE` to an absolute
+PNG path to also save a 1280-pixel-wide frame without diagnostic overlays. Keep the output
+inside the test sandbox. To retain it outside the checkout, build with `--out-dir` pointing
+to a scratch directory and run the test executable with the following arguments. Set the
+capture path inside the explicit sandbox root.
+
+```sh
+/path/to/bin/swagscope.test swag.test swag.test-tag=integration.unreal swag.sandbox=/path/to/capture
+```
+
+The test returns immediately if the map variable is unset. No third-party project is distributed
+with the test.

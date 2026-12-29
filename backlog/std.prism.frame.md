@@ -263,6 +263,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   epoch and preserves both the timing samples and the bounded command ordering.
   Each logical view keeps its own reference and probe epochs, including when a minimap
   runs at a different cadence. A host batch leaves the standalone renderer's samples intact.
+  Growing the runtime pool starts a fresh comparison for the larger effective allowance.
+  A host that still requests the old allowance resumes the old probe. Each view retains one
+  tuner per allowance actually used. A native Release check grows the pool from one to three
+  worker threads during a probe and verifies separate reference costs.
 - Evidence: On a four-CPU Release recording-device replay with competing work and the
   allowance changing every five frames, the 16,384-item p99 fell from 21.67–32.65 ms to
   13.80–20.36 ms across three 320-frame paired runs. Submissions fell by 8–14 percent.

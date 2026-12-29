@@ -756,20 +756,22 @@ func refuseStreamedImageCreate(_: Gpu.Vulkan.VkDevice, _: maybe *const Gpu.Vulka
 
     scope
     {
-        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0, vulkanBc7: true}})
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 60_000, vulkanBc7: true}})
         expect renderer.upload(ref scene)
         renderer.imageStreaming!.vulkanBc7!.validation = true
         cold = drawUntil(gpu, ref renderer, ref scene, target, func(stats: ImageStreamingStats)->bool => stats.complete == 1)
         let image = streamed(ref renderer, 0)
         let cache = unwrap renderer.cookCache
         cache.waitPublications()
+        let verified = cache.stats().sources
+        Swag.require(verified.hashed == 1 and verified.bytesHashed == scene.imageFiles[0].size)
         Swag.require(not image.cook.cpuKey.isEmpty() and image.cook.key != image.cook.cpuKey)
         Swag.require(File.exists(cache.localPath(TextureCook.cooker(), image.cook.key)))
         Swag.require(not File.exists(cache.localPath(TextureCook.cooker(), image.cook.cpuKey)))
         Swag.require(renderer.imageStreaming!.vulkanBc7!.device!.stats().validationMessages == 0)
     }
 
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0, vulkanBc7: true}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 60_000, vulkanBc7: true}})
     expect renderer.upload(ref scene)
     let warm = drawUntil(gpu, ref renderer, ref scene, target, func(stats: ImageStreamingStats)->bool => stats.complete == 1)
     Swag.require(streamed(ref renderer, 0).pack != null)

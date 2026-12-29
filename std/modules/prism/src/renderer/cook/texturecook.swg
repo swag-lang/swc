@@ -1103,18 +1103,36 @@ internal impl ImageStreaming
         }
 
         image.cook.cpuKey = {}
-        .requestCookLookup(image, false, stamps)
+        image.stage       = .Header
+        image.looking     = true
+        .loader.release(image.head)
+        let recipe = image.cook.recipe(image.path, image.size, image.offset)
+        image.head = (unwrap .cache).requestLookup(ref .loader, .source, recipe, .headPriority(image), image.profileName, .Texture,
+                                                   includeDigests: .hasVulkanCookVariant(image), stamps: stamps, fileRanges: true, allowEncodedShared: true)
     }
 
-    // Hashes the file unless the source index knows it, then looks for the selected pack.
-    mtd requestCookLookup(image: *StreamedImage, vulkanBc7: bool, stamps: maybe *Cook.SourceStampRequests = null)
+    mtd const hasVulkanCookVariant(image: *const StreamedImage)->bool
+    {
+        return .vulkanBc7 != null and image.cook.format == .Bc7 and image.cook.candidate != .Bc5 and image.cook.maskCutoffs.isEmpty()
+    }
+
+    // Both keys describe the same verified file range. A CPU miss supplies its digest.
+    mtd requestVulkanCookLookup(image: *StreamedImage, digest: Hash.Md5.Digest)
         where ends .loader
     {
-        image.stage   = .Header
+        let recipe = image.cook.recipe(image.path, image.size, image.offset, vulkanBc7: true)
+        let key = recipe.sourceKey([digest], [])
+        let cache = unwrap .cache
+        let find = func|cache, key|(context: *Streaming.DecodeContext) fail
+        {
+            let lookup = cache.lookup(TextureCook.cooker(), key, ref context.profile, coalesceTouch: true, allowEncodedShared: true)
+            context.output = lookup.encode()
+        }
+
         image.looking = true
         .loader.release(image.head)
-        let recipe = image.cook.recipe(image.path, image.size, image.offset, vulkanBc7)
-        image.head = (unwrap .cache).requestLookup(ref .loader, .source, recipe, .headPriority(image), image.profileName, .Texture, stamps: stamps, fileRanges: true, allowEncodedShared: true)
+        image.head = .loader.request({priority: .headPriority(image), decode: find, profileAsset: image.profileName,
+                                      profileStage: "Look up cooked asset", profileType: .Texture})
     }
 
     // A CPU pack can serve either mode. A Vulkan cook uses a separate key because its base
@@ -1123,13 +1141,24 @@ internal impl ImageStreaming
         where ends .loader
     {
         image.looking = false
-        let lookup = catch Cook.Lookup.decode(.loader.data(image.head)) orelse Cook.Lookup{}
+        let data = .loader.data(image.head)
+        var result: Cook.StreamedLookup
+        if image.cook.cpuKey.isEmpty() and .hasVulkanCookVariant(image)
+        {
+            result = catch Cook.StreamedLookup.decode(data) orelse Cook.StreamedLookup{}
+        }
+        else
+        {
+            result.lookup = catch Cook.Lookup.decode(data) orelse Cook.Lookup{}
+        }
+
+        let lookup = ref result.lookup
         image.cook.key = lookup.key
         if lookup.isHit()
         {
             // A cook may have published the pack over a file the source still holds open.
             image.cookPath  = lookup.path
-            image.localCook = (unwrap .cache).lookupUsesLocalFile(ref lookup)
+            image.localCook = (unwrap .cache).lookupUsesLocalFile(lookup)
             .source.reopen(image.cookPath)
             .requestCookedHead(image, Streaming.Pack.Alignment)
             return
@@ -1139,10 +1168,10 @@ internal impl ImageStreaming
         {
             .useCpuCookKey(image)
         }
-        else if .vulkanBc7 and image.cook.format == .Bc7 and image.cook.maskCutoffs.isEmpty() and image.cook.cpuKey.isEmpty()
+        else if result.digests.count == 1
         {
             image.cook.cpuKey = lookup.key
-            .requestCookLookup(image, true)
+            .requestVulkanCookLookup(image, result.digests[0])
             return
         }
 

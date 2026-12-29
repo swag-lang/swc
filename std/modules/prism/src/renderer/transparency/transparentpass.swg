@@ -229,7 +229,7 @@ struct TransparentPass
     visibility:    GraphResource           // Near-field visibility of the foremost alpha-blended surfaces.
     reflections:   GraphResource           // Reflections of the foremost transmitting surfaces.
     filteredGlass: GlassReflectionFilter
-    refraction:    GraphResource     // Sky radiance through the exit surface of a smooth volume.
+    refraction:    [2] GraphResource // Sky radiance through smooth, separated glass volumes.
     paneDepth:     GraphResource     // Nearest transmissive depth for clipping alpha or glass layers.
     rearDepth:     GraphResource     // Second pane depth when alpha is split around both panes.
     paneClip:      PaneClip
@@ -268,10 +268,9 @@ impl IRenderPass for TransparentPass
             frame.screenTextures[3]    = renderer.screenSpace.linear.index
         }
 
-        if .refraction.isValid()
+        for output, index in .refraction where output.isValid()
         {
-            frame.glassExit[0] = graph.textureDescriptor(.refraction).index
-            frame.glassExit[1] = renderer.defaultEntry.index
+            frame.glassExit[index] = graph.textureDescriptor(output).index
         }
 
         if .opaqueDepth.isValid() or .paneDepth.isValid() or .particles.depth.isValid()

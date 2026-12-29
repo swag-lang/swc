@@ -1065,6 +1065,26 @@ impl MemoryChecker
                 .readHolders(at, region, name)
             }
 
+            // What a field shows is a region of its own: it has no word of each object that the function stored there, though it can be any of them.
+            var stored = .graph.regions[region].firstLink
+            while stored != NoValue
+            {
+                let link = .graph.links[stored]
+                stored = link.next
+                if link.kind != .Inside or link.from != StoredPart
+                {
+                    continue
+                }
+
+                let part = .graph.find(link.region)
+                if .flow.known.add(part)
+                {
+                    .graph.steps += 1
+                    .flow.seen.add(part)
+                    .readRegion(at, part, 0, WholeSize, name, 0)
+                }
+            }
+
             // What a call found can be a part of it, with addresses that the code gave this part only.
             for ref part in rangeOf(ref .backLinks, .backStart[region], .backStart[region + 1] - .backStart[region])
             {

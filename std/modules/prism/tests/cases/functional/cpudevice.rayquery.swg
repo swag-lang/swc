@@ -59,9 +59,9 @@ struct TraceRig
 
 impl TraceRig
 {
-    func open()->TraceRig fail
+    func open(requireChecks: bool = false)->TraceRig fail
     {
-        let device       = try openCpuTestDevice(rayQuery: true)
+        let device       = try openCpuTestDevice(rayQuery: true, requireChecks: requireChecks)
         let gpu: IDevice = device
         let pipeline     = try gpu.createComputePipeline(ComputePipelineDesc{shaders: {compute: #run testStage("traceCells", TraceSource), name: "test.traceCells"}, pushConstantBytes: 16})
         let output       = try gpu.createBuffer(BufferDesc{size: 64, usage: .Storage, memory: .Upload}, [])
@@ -152,7 +152,7 @@ impl TraceRig
 // levels that are not there, and a trace of a structure that was not built.
 #test
 {
-    let rig = expect TraceRig.open()
+    let rig = expect TraceRig.open(requireChecks: true)
     defer closeCpuTestDevice(rig.device)
     let gpu: IDevice = rig.device
 

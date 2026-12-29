@@ -70,7 +70,7 @@ impl Renderer
         }
 
         let gpu = ref .primitives[index]
-        if .materials[gpu.material].transparent or (ShaderKey{gpu.key}).alphaMode() != .Opaque
+        if .materials[gpu.material].transparent
         {
             return
         }

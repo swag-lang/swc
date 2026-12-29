@@ -33,9 +33,28 @@ func buildScene(stage: Layer, source: IAssetSource, options: ImportOptions, vari
 
     var reader = SceneReader.create(ref builder)
     try reader.run()
+    reportSplines(ref builder)
     builder.publishAnimation()
     try finishSkeletons(ref builder)
     return #move builder.scene
+}
+
+// Lists the spline animation of the stage, which no channel holds. Time samples are stronger than
+// a spline, as in OpenUSD.
+private func reportSplines(builder: *SceneBuilder)
+{
+    for ref prim in builder.stage.prims
+    {
+        for ref property in prim.properties where property.sampleCount() == 0
+        {
+            let spline = findField(property.metadata.toSlice(), "spline")
+            if spline != null and spline.type == .Spline
+            {
+                builder.ignore("USD spline animation")
+                return
+            }
+        }
+    }
 }
 
 // Resolves the arcs of the document `root` and builds its scene, which lists the files that could
@@ -102,6 +121,10 @@ The scene then holds the stage at its `startTimeCode`:
   projection of a camera, the images of a material, their tiles and the turn of their coordinates do
   not change; their time samples are listed in [[Prism.Scene.ignoredExtensions]]. The size of a light
   does not follow an animated scale.
+
+Spline animation, primvars read by a shader other than the display color, per-instance primvars of a
+point instancer, the texture of a rect light, the focus and IES of a light and its diffuse and specular
+multipliers have no place in the scene either, and are listed.
 
 Volumes and the other prim types without a counterpart are listed once in
 [[Prism.Scene.ignoredExtensions]], by their schema, as in `UsdVolVolume`.

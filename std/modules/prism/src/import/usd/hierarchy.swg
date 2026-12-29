@@ -212,6 +212,7 @@ impl SceneReader
 
         case "DomeLight", "DomeLight_1":
             .reportDome(prim, inside)
+            reportLightInputs(builder, prim)
             if inside.isVisible
             {
                 .addDome(prim, inside.world)
@@ -225,6 +226,7 @@ impl SceneReader
         case "DistantLight", "SphereLight", "RectLight", "DiskLight", "CylinderLight":
             builder.scene.nodes[index].light = cast(u32, builder.scene.lights.count)
             builder.scene.lights.add(readLight(builder, prim, inside.world))
+            reportLightInputs(builder, prim)
             try builder.animateLight(prim, inside.world)
 
         default:

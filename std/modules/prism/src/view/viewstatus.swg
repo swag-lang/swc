@@ -21,6 +21,8 @@ struct ViewCompletionTiming
 //
 // `deviceLost` identifies a terminal graphics-device failure. Subsequent requests complete
 // with this error. Create a new view on a working device to resume drawing.
+// `presentedAt` uses [[Core.Time.monotonicTicks]] from the host notification. A presenter can
+// notify the view while painting, before the hardware displays that frame.
 struct ViewStatus
 {
     public
@@ -42,6 +44,8 @@ struct ViewStatus
         lastReplacedUnreadFrame: u64         // Latest serial counted in `replacedUnreadFrames`, or zero before a replacement.
         skippedBorrowedFrames: u64           // Borrowed frame offers superseded by a frame taken by the presenter.
         lastSkippedBorrowedFrame: u64        // Highest serial counted in `skippedBorrowedFrames`, or zero before a skip.
+        presentedFrame:   u64                // Current serial reported by [[Prism.View.setPresentedFrame]], or zero when released.
+        presentedAt:      u64                // Host time of the first notification for the current serial, or zero when released.
     }
 }
 

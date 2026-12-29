@@ -57,7 +57,12 @@ impl IRenderOverlay for UnrenderableHostOverlay
                  presented.serial == wanted and
                  presented.ready.value == submitted.value)
     defer Swag.require(view.releaseBorrowedFrame(presented.lease))
+    let beforePresentation = Time.monotonicTicks()
     view.setPresentedFrame(presented.serial)
+    let presentation = view.status()
+    Swag.require(presentation.presentedFrame == wanted and
+                 presentation.presentedAt >= beforePresentation and presentation.presentedAt <= Time.monotonicTicks())
+    Swag.require(presentation.presentedAt >= presentation.completedTiming.publishedAt)
     Swag.require(not view.takeBorrowedFrame().lease.isValid())
 
     let overlays: [1] IRenderOverlay = [ref broken]
@@ -70,6 +75,12 @@ impl IRenderOverlay for UnrenderableHostOverlay
     Swag.require(terminal.replacedRequests == 1 and terminal.lastReplacedFrame == replaced)
     Swag.require(terminal.completedTiming.requestedAt >= completed.completedTiming.publishedAt and
                  terminal.completedTiming.publishedAt >= terminal.completedTiming.requestedAt)
+    Swag.require(terminal.presentedFrame == presented.serial and terminal.presentedAt == presentation.presentedAt)
+    view.setPresentedFrame(presented.serial)
+    Swag.require(view.status().presentedAt == presentation.presentedAt)
+    view.setPresentedFrame(0)
+    let released = view.status()
+    Swag.require(not released.presentedFrame and not released.presentedAt and released.completedFrame == failed)
     copiedSerial = Swag.U64.Max
     Swag.require(view.takeFrame(ref copiedSerial).pixels.isEmpty() and copiedSerial == 0)
     Swag.require(not view.takeBorrowedFrame().lease.isValid())

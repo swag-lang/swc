@@ -143,6 +143,7 @@ struct View
     frame:            Pixel.Image
     picking:          PickingBuffer
     presentedFrame:   u64
+    presentedAt:      u64
     pickSerial:       u64
     picks:            Array!{PendingViewPick}
     frameSerial:      u64
@@ -585,10 +586,16 @@ impl View
     //
     // Pass the serial of a newly displayed frame, or zero to release the previous frame.
     // The serial must still be recent when first supplied. A new scene releases the old pose.
+    // [[Prism.View.status]] records when the presenter first supplied the current serial.
     mtd setPresentedFrame(serial: u64)
     {
         Sync.scopedLock(ref .mutex)
-        .presentedFrame = serial
+        if serial != .presentedFrame
+        {
+            .presentedFrame = serial
+            .presentedAt    = serial ? Time.monotonicTicks() : 0
+        }
+
         if serial and not .firstPresentation.isRaised()
         {
             .firstPresentation.raise()
@@ -845,7 +852,8 @@ impl View
                 replacedRequests: .replacedRequests, lastReplacedFrame: .lastReplacedFrame,
                 skippedReadbacks: .skippedReadbacks, lastSkippedReadbackFrame: .lastSkippedReadbackFrame,
                 replacedUnreadFrames: .replacedUnreadFrames, lastReplacedUnreadFrame: .lastReplacedUnreadFrame,
-                skippedBorrowedFrames: skipped.count, lastSkippedBorrowedFrame: skipped.lastSerial}
+                skippedBorrowedFrames: skipped.count, lastSkippedBorrowedFrame: skipped.lastSerial,
+                presentedFrame: .presentedFrame, presentedAt: .presentedAt}
     }
 
     // Reads resource preparation counters without clearing [[Prism.View.takeActivity]].

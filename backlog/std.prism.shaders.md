@@ -885,6 +885,18 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   after nine loading frames with no validation errors or motion flags. The native stage checks
   reflected hit positions and radiance on both traversals and keeps the general ray-query trace
   available during preparation.
+- Progress: An unmapped scalar dielectric specular weight already lives in the traced surface.
+  It can use the factor variants while tinted and mapped specular keep the material lookup.
+  On Lavapipe 26.1.6, the instrumented cold reflection dispatch in the second view of
+  `probetraversal.swg` took 68.9 seconds before and 7.9 seconds after. The old serial test
+  reached its 820-second limit in the fourth view's software probe trace. With scalar factors
+  that dispatch took 15.5 seconds, and the two normal native cases finished in 215 seconds
+  with an empty Mesa cache. With a scalar specular weight of 0.375 in Thin Divider, the lit
+  and isolated views at 256 × 144 match exactly in display RGB and reconstructed indirect
+  radiance after 64 frames, with no Vulkan validation errors. The rotated Canopy Cyanfirst
+  control reaches nine loading frames across four launches. Its four moving views have a 95th
+  percentile RGB delta of one level, with isolated larger differences in repeat launches of
+  both versions.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

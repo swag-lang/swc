@@ -470,7 +470,7 @@ private impl SceneReader
                     }
                 }
             }
-            else if kind == "CameraComponent"
+            else if isMapCamera(kind)
             {
                 catch
                 {

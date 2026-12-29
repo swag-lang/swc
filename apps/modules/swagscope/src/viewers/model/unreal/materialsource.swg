@@ -58,6 +58,7 @@ struct SurfaceSource
     doubleSided: bool
     unlit:       bool
     approximate: bool
+    unavailableParent: String
 }
 
 private struct Parameter
@@ -213,10 +214,13 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
                 var surface: SurfaceSource
                 if not landscape and interchangeSurface(parentPath, parameters, settings, ref surface)
                 {
+                    surface.unavailableParent = parentPath
                     return #move surface
                 }
 
-                return fallbackSurface(parameters)
+                surface = fallbackSurface(parameters)
+                surface.unavailableParent = parentPath
+                return #move surface
             }
             for item in loaded.exports where isSurfaceClass(loaded.className(item))
             {

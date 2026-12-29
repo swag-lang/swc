@@ -498,9 +498,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.031 — Import cinematic cameras and Sequencer camera tracks
 
 - Tags: #feature #conformance #rendering #3d
-- Evidence: saved `CameraComponent` projections, FOV, aspect and orthographic dimensions
-  reach Prism. `CineCameraComponent` filmback, focal length, focus and lens settings are outside
-  that path. The importer does not read Level Sequence camera bindings and cuts.
+- Evidence: saved camera transforms, aspect, orthographic dimensions and the serialized horizontal
+  FOV of cinematic cameras reach Prism. The reader does not evaluate filmback and lens settings,
+  focus tracking, or Level Sequence camera bindings and cuts.
   [Camera reader](../apps/modules/swagscope/src/viewers/model/unreal/camera.swg)
 - Next: save ordinary and cinematic cameras at the same transform and a short sequence with
   two cuts and keyed focus and focal length. Trace object bindings and units before adding a
@@ -734,9 +734,11 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.049 — Start large maps at a useful viewpoint
 
 - Tags: #feature #ui #3d
-- Next: Compare an authored camera, PlayerStart, editor bookmark and a scene with only a small prop
-  cluster inside a kilometre-scale landscape. Exercise an extreme sky sphere and a hidden distant
-  object.
+- Evidence: the viewer opens on the first imported camera and uses the Unreal default near distance
+  for large-map close-ups. The editor's active viewport and selection among several cameras are
+  still unknown.
+- Next: Compare multiple authored cameras, PlayerStart, editor bookmarks and a scene with only a
+  small prop cluster inside a kilometre-scale landscape. Exercise a sky sphere and a hidden object.
 - Done when: Opening and resetting the map consistently show the intended subject with usable
   clipping, exposure and navigation speed. The user can still frame the entire map and switch to an
   authored camera.

@@ -1004,8 +1004,9 @@ impl MemoryChecker
         return false
     }
 
-    // Returns whether a part is one that a call found in an object without a type, and that the ended type can neither own nor be in. The
-    // caller asks it for an object that ends only because this type may own it, so that only what the type owns ends there.
+    // Returns whether a part is one that a call found in an object without a type, and that the ended type cannot own. The caller asks it for an
+    // object that ends only because this type may own it: what is in such an object is in the content too, so that only what the type owns ends
+    // there. That the part has a value of the ended type does not put it there. A part that trusted code made from bytes stays.
     private mtd isStranger(event: *const MemoryEvent, region, part: u32)->bool
     {
         let held = .graph.regions[part].type
@@ -1014,9 +1015,8 @@ impl MemoryChecker
                held != Native.Invalid and
                .graph.regions[part].isLoose and
                .graph.regions[region].type == Native.Invalid and
-               not .types.ownsInside(type, held) and
-               not .types.holds(type, held) and
-               not .types.holds(held, type)
+               not .graph.regions[part].isCarved and
+               not .types.ownsInside(type, held)
     }
 
     // Adds what the regions found so far own, and gives them all to the event.

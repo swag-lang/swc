@@ -898,6 +898,80 @@ private impl GuardProver
         }
     }
 
+    // For an exact unsigned product, x <= x*x and x <= x*k for k > 0.
+    mtd addProductOrder(value, block, from: u32)
+    {
+        let product = .definitionOf(value)
+        if not product or product.op != .Mul or product.a == NoValue
+        {
+            return
+        }
+
+        let factor = .constantOf(product.b)
+        if product.a != product.b and (not factor.isKnown or factor.bits == 0)
+        {
+            return
+        }
+
+        if from == NoValue
+        {
+            .addFact(product.a, .AtMostU, value, 0, block, from)
+            return
+        }
+
+        // Loop rotation can carry a value and its product through two merges.
+        // On this edge the check gives their order. The other edge must
+        // supply two constants in the same order.
+        let paths = .graph!.predecessorsOf(block)
+        if paths.count != 2 or not .definitions!.hasVariables
+        {
+            return
+        }
+
+        let side  = paths[0] == from ? 0_u32 : 1_u32
+        var lower = NoValue
+        var upper = NoValue
+        var merge = .placer.head[block]
+        const MaxMerges = 8
+        for _ in MaxMerges
+        {
+            if merge == NoValue
+            {
+                break
+            }
+
+            let name = .mergeNames[merge]
+            merge = .placer.merges[merge].next
+            if .names[name].type != product.type
+            {
+                continue
+            }
+
+            let input = .beforeCopy(.inputs[.names[name].input + side])
+            if input == product.a
+            {
+                lower = name
+            }
+
+            if input == value
+            {
+                upper = name
+            }
+        }
+
+        if lower == NoValue or upper == NoValue
+        {
+            return
+        }
+
+        let first = .constantOf(.beforeCopy(.inputs[.names[lower].input + (1 - side)]))
+        let limit = .constantOf(.beforeCopy(.inputs[.names[upper].input + (1 - side)]))
+        if first.isKnown and limit.isKnown and first.bits <= limit.bits
+        {
+            .addFact(lower, .AtMostU, upper, 0, block, NoValue)
+        }
+    }
+
     mtd addDerived(name, from: u32)
     {
         if name != NoValue and not .constantOf(name).isKnown
@@ -962,6 +1036,11 @@ private impl GuardProver
             {
                 // The order of the operands follows from it.
                 .addFact(result.name, result.isSigned ? .ExactS : .ExactU, NoValue, 0, block, from)
+                if not result.isSigned
+                {
+                    .addProductOrder(result.name, block, from)
+                }
+
                 return
             }
 

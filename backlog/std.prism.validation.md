@@ -715,9 +715,14 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   Package-level Blueprint failures now leave 41 missing-package diagnostics where the
   previous capped report held 600 component entries for those packages. The resulting 531
   reports retain the material dependencies alongside the mesh and Blueprint diagnostics.
-  The saved perspective shows the missing city surroundings. A dedicated Low view at
-  eye `267 30 134`, target `331.61246 20 183.78866` and vertical FOV `49` isolates the
-  imported Dome of the Rock and settles its 16 visible streamed images. The project also
+  The low street view at eye `-11.042791 7.464279 39.045521`, target
+  `-1.320394 5.253049 39.810692` and vertical FOV `53.1301` shows the missing surroundings.
+  A dedicated Low view at eye `267 30 134`, target `331.61246 20 183.78866` and vertical
+  FOV `49` isolates the imported Dome of the Rock. The aerial view at eye `221 99 105`,
+  target `316 10 169` and vertical FOV `53` shows the incomplete ground and streets.
+  All three 640-pixel captures settle their 16 visible streamed images. The missing
+  dependencies include the Megascans Trampled Sandy Soil instance and the Middle Eastern
+  Town road meshes. The project also
   supplies an independent specialized-material replay at `LevelPrototyping/Meshes/SM_Cube.uasset`.
   Render it with eye `2.25 1.65 2.75`, target `0.5 0.5 0.5` and vertical FOV `42`.
 - Next: use the import report and a 640-pixel Low capture to verify visible placements and

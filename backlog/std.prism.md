@@ -505,6 +505,10 @@ window samples the scene texture directly. Headless callers can request CPU read
   separates animation and physics dispatch delay from worker time with opt-in `TaskGraph`
   readiness timestamps. The default scheduler leaves the readiness clock disabled, and the
   node footprint is unchanged on Linux x64.
+- Progress: The [offline CPU report](../tools/std/prism/profile/README.md#summarize-cpu-jobs)
+  reports median, p95 and p99 job durations and runnable-to-start intervals separately.
+  It keeps the original job names, identifies wait jobs and leaves dispatch distributions
+  empty when no readiness times were recorded.
 - Progress: `FrameStats.timedPassMs` returns no sample for a pass without a GPU measurement,
   including untimed transfer passes. A measured zero has its own value. Frame traces flag
   whether GPU timing is present separately from whether the clocks were calibrated.

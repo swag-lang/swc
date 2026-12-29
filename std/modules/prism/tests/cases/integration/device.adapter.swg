@@ -84,3 +84,40 @@ using Core
     let unavailable = view.deviceProfile()
     Swag.require(not unavailable.opened and unavailable.adapterId.isNull() and unavailable.enabledExtensions.isEmpty())
 }
+
+// Device creation and both owned startup paths use the backend's automatic selection.
+#[Swag.TestTag("integration.renderer.vulkan.startup")]
+#test
+{
+    const Preferences = Gpu.VulkanCoreRequirements.BufferInt64Atomics | .SharedInt64Atomics | .IndirectCount
+    var expected: Guid128
+    scope
+    {
+        let direct = expect Gpu.VulkanDevice.open({compileShaders: false, preferredCoreFeatures: Preferences})
+        defer Gpu.VulkanDevice.close(direct)
+        expected = direct.adapterId()
+    }
+
+    scope
+    {
+        let device = expect Prism.openDevice({preferredCoreFeatures: Preferences})
+        defer Prism.closeDevice(device)
+        let vulkan = expect cast(*Gpu.VulkanDevice, device)
+        Swag.require(vulkan.adapterId() == expected)
+    }
+
+    scope
+    {
+        let view = expect Prism.View.open(preferredCoreFeatures: Preferences)
+        defer Prism.View.close(view)
+        let profile = view.deviceProfile()
+        Swag.require(profile.opened and profile.adapterId == expected)
+    }
+
+    let view = expect Prism.View.start(preferredCoreFeatures: Preferences)
+    defer Prism.View.close(view)
+    view.ready.wait()
+    Swag.require(view.frameFailure().isEmpty())
+    let profile = view.deviceProfile()
+    Swag.require(profile.opened and profile.adapterId == expected)
+}

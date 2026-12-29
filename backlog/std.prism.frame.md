@@ -41,6 +41,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Scheduling rejects missing, expired or foreign predecessor jobs before adding nodes.
   Reset invalidates old handles even after the host graph reuses their storage. A running or
   completed graph rejects new batches before changing its jobs or the preceding GPU reports.
+  A host batch rejected at entry because a standalone frame owns the renderer also keeps the
+  previous reports and their tickets intact for the caller to retire.
   Guarded Core operations check job ownership and build before adding edges, changing
   job policies or waiting on a job.
 - Evidence: animation and physics supply real predecessors. A test completes with one

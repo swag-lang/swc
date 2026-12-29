@@ -26,6 +26,29 @@ func expectNear(actual, expected: f32)
     Swag.require(not frustum.intersects(Math.Geometry.Bounds3{{19, -1, -1}, {21, 1, 1}}))
 }
 
+// Scaling an entire projection does not move its clip planes.
+#test
+{
+    let projection = Math.Matrix4x4.createPerspective(Math.ConstF32.PiBy2, 1, 0.25, 10)
+    let reference  = Math.Geometry.Frustum3.fromMatrix(projection)
+    for scale in [1e-30_f32, 2.8e38_f32]
+    {
+        var scaled = projection
+        for row in 4
+        {
+            for column in 4
+            {
+                scaled.m[row, column] *= scale
+            }
+        }
+
+        let frustum = Math.Geometry.Frustum3.fromMatrix(scaled)
+        expectVec3(frustum.right.normal, reference.right.normal)
+        expectNear(frustum.far.distance, reference.far.distance)
+        Swag.require(frustum.contains({0, 0, -2}) and not frustum.contains({20, 0, -2}))
+    }
+}
+
 // The absent far boundary of an infinite projection accepts distant points and boxes.
 #test
 {

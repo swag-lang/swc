@@ -105,6 +105,27 @@ impl TextureCook
         try options.checkImage(width, height, .RGBA8)
     }
 
+    // Complete two-channel normals before any mip averages their slopes. Blue zero
+    // also tells the shader that a normal texel only stores XY.
+    mtd const decodePixels(input: [..] const u8)->Pixel.Image fail
+    {
+        var image = try Pixel.Image.decode(input, .decodeOptions())
+        try .checkOutput(image.width, image.height)
+        if .candidate == .Bc5 and image.pixelFormat == .RGBA8
+        {
+            let pixels = image.pixels.toSlice()
+            for i in pixels.count / 4 where pixels[i * 4 + 2] == 0
+            {
+                let x = cast(f32, pixels[i * 4]) * (2.0_f32 / 255) - 1
+                let y = cast(f32, pixels[i * 4 + 1]) * (2.0_f32 / 255) - 1
+                let z = Math.sqrt(Math.max(1 - x * x - y * y, 0))
+                pixels[i * 4 + 2] = cast(u8, 128 + z * 127.5)
+            }
+        }
+
+        return #move image
+    }
+
     // Returns the recipe for the encoded image's range in `path`.
     mtd const recipe(path: string, size, offset: u64, vulkanBc7 = false)->Cook.Recipe
     {
@@ -146,7 +167,7 @@ impl TextureCook
         switch .candidate
         {
         case .Bc1: result.addNumber("bc1Opaque", 1)
-        case .Bc5: result.addNumber("bc5NormalPlanes", 1)
+        case .Bc5: result.addNumber("bc5NormalPlanes", 2)
         default:   break
         }
 
@@ -363,9 +384,10 @@ impl TextureCook
             }
 
             var bytes: Array!{u8}
-            if index == 0
+            let stored = index == 0 and storedLevel(blocks, format)
+            if stored and format != .Bc5
             {
-                bytes = storedPlanes(blocks, format)
+                bytes.add(blocks!.data())
             }
 
             // The fast encoder shares endpoint parity across RGBA and can cross a mask cutoff.
@@ -381,7 +403,27 @@ impl TextureCook
             }
             else if format == .Bc5
             {
-                bytes = try Pixel.CompressedTextureSource.encodeNormalPlanes(deref level)
+                if stored
+                {
+                    // Keep the source XY blocks and encode only the missing plane.
+                    let source = level.pixels.toSlice()
+                    let xy     = blocks!.data()
+                    var blue   = Pixel.Image.create(level.width, level.height, .RGBA8)
+                    let red    = blue.pixels.toSlice()
+                    for i in source.count / 4
+                    {
+                        red[i * 4] = source[i * 4 + 2]
+                    }
+
+                    let z = try Pixel.CompressedTextureSource.encode(blue, .BC4)
+                    bytes.reserve(xy.count + z.data().count)
+                    bytes.add(xy)
+                    bytes.add(z.data())
+                }
+                else
+                {
+                    bytes = try Pixel.CompressedTextureSource.encodeNormalPlanes(deref level)
+                }
             }
             else if format == .Bc1
             {
@@ -484,29 +526,6 @@ impl TextureCook
 // Returns whether `blocks` holds a level in `format`, its top row of blocks first.
 private func storedLevel(blocks: maybe *const Pixel.CompressedTextureSource, format: TextureFormat)->bool
     => blocks != null and blockFormatOf(blocks.format) == format and blocks.isTopDown()
-
-// Returns the planes of a cooked level that `blocks` holds as its file stores them, or none.
-//
-// A BC5 file has no Z and decodes to zero blue. Its Z plane is made of the zero blocks an encode
-// of that blue gives.
-private func storedPlanes(blocks: maybe *const Pixel.CompressedTextureSource, format: TextureFormat)->Array!{u8}
-{
-    var result: #returntype
-    if not storedLevel(blocks, format)
-    {
-        return result
-    }
-
-    let data = blocks!.data()
-    result.reserve(format == .Bc5 ? data.count / 2 * 3 : data.count)
-    result.add(data)
-    if format == .Bc5
-    {
-        result.resize(data.count / 2 * 3)
-    }
-
-    return result
-}
 
 // Returns the blocks of level zero of an image file that stores GPU blocks.
 func readStoredBlocks(file: [..] const u8)->Pixel.CompressedTextureSource fail
@@ -795,8 +814,7 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
         try reserveTextureCook(context, cache, ref cook)
     }
 
-    var image = try Pixel.Image.decode(context.input, cook.decodeOptions())
-    try cook.checkOutput(image.width, image.height)
+    var image = try cook.decodePixels(context.input)
     let limit = cook.enabled and not cook.key.isEmpty() ? cache.localPackLimit() : 0
     let adjustsMask = not cook.maskCutoffs.isEmpty()
     var partial = false
@@ -918,8 +936,7 @@ private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: Texture
     }
 
     try reserveTextureCook(context, cache, ref cook)
-    let image = try Pixel.Image.decode(context.input, cook.decodeOptions())
-    try cook.checkOutput(image.width, image.height)
+    let image = try cook.decodePixels(context.input)
     var stored: Pixel.CompressedTextureSource
     var blocks: maybe *const Pixel.CompressedTextureSource
     if Utf8.startsWith(context.input, "DDS ")

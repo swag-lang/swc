@@ -646,6 +646,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   threshold. Perspective and orthographic lenses both use the larger scale. The Vulkan
   resize test preserves jittered rendering and reconstructs picks within 0.25 pixel at both
   output sizes with finite and infinite perspective.
+- Progress: CPU frustum extraction normalizes in wider precision when a finite camera
+  matrix would overflow or underflow the intermediate single-precision plane. The
+  accepted host projection stays unchanged and the narrow lens rejects off-axis boxes.
 - Next: Measure motion vectors during output resize with shifted lenses, and exercise
   cluster LOD and world overlays under a rolled host camera.
 - Done when: Compare projected corners and interior points against the authored matrices

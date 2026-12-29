@@ -361,7 +361,7 @@ func markOverwrite(body: *Body, place: Operand, node: NodeId)
 }
 
 // Returns whether a value of a type has in itself something that every task can use at the same time.
-private func holdsShared(program: *const Program, type: TypeId, depth: u32)->bool
+func holdsShared(program: *const Program, type: TypeId, depth: u32)->bool
 {
     const MaxDepth = 8
     let item   = program.types.plainOf(type)

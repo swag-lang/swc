@@ -49,6 +49,7 @@ impl WorldFrameSnapshot
     // Borrows the views for the mirror supplied to [[Prism.WorldHandoff.receiveFrame]].
     //
     // The slice and the CPU inputs it names last until this snapshot receives another packet.
+    // Each view carries this snapshot's simulation tick.
     mtd const views()->[..] const RenderView => .records.toSlice()
 }
 
@@ -62,6 +63,7 @@ internal impl WorldFrameSnapshot
         for ref view, index in .records
         {
             let input = ref .inputs[index]
+            view.simulationTick = {value: tick, known: true}
             if view.explicitCamera
             {
                 input.camera = deref view.explicitCamera

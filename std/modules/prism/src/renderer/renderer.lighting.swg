@@ -617,12 +617,13 @@ internal impl Renderer
         }
 
         let hardware = .rayScene.frame.hasTop()
-        if let device = .deferredPipelines where not .tracedReflections.adoptPipelines(device, hardware, .rayScene.traceMaterials)
+        let virtualBaseColor = not .virtualTextureMounts.isEmpty()
+        if let device = .deferredPipelines where not .tracedReflections.adoptPipelines(device, hardware, .rayScene.traceMaterials, virtualBaseColor)
         {
             return false
         }
 
-        try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height, hardware, .deferredPipelines != null, .rayScene.traceMaterials)
+        try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height, hardware, .deferredPipelines != null, .rayScene.traceMaterials, virtualBaseColor)
         return true
     }
 

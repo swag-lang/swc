@@ -114,7 +114,7 @@ internal impl Renderer
         d.upscaling    = d.width != d.outputWidth or d.height != d.outputHeight
 
         d.frame                = prepared.frame
-        if not .virtualTextureMounts.isEmpty() and .device.features().fragmentStores
+        if not .virtualTextureMounts.isEmpty() and (.device.features().fragmentStores or prepared.reflects)
         {
             .viewState.virtualTextureFeedback.observe(virtualTextureDemandView(d.request, d.cameraFrame))
             d.virtualTextureSlot = try .viewState.virtualTextureFeedback.capture(.device, .virtualTextureEpoch)
@@ -1593,7 +1593,10 @@ internal impl Renderer
                                                                 d.height,
                                                                 me.temporal.proxyPublication,
                                                                 me.rayScene.revision,
-                                                                d.inputs.toSlice())
+                                                                d.inputs.toSlice(),
+                                                                me.virtualTextureFeedbackResource(d),
+                                                                d.frame.virtualTextureFeedback,
+                                                                d.frame.imagePublications)
                 }
 
                 recorders.add(ref me.tracedReflections.clearMisses)
@@ -2488,6 +2491,7 @@ internal impl Renderer
         let poseUpload = .deformation.frameArray().serial
 
         let passes      = unwrap d.passes
+        passes.simulationTick = request.simulationTick
         let recorders   = ref passes.recorders
         let depthSlot   = d.depthSlot
         let virtualFeedback = d.virtualTextureSlot
@@ -2498,7 +2502,7 @@ internal impl Renderer
         if not job.current().isValid()
         {
             try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks, virtualFeedback)
-            .finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication)
+            .finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication, passes.simulationTick)
             return
         }
 
@@ -2510,7 +2514,7 @@ internal impl Renderer
         let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, poseUpload, proxyPublication, submission|(_) fail
         {
             try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission, passes.virtualTextureReadback.slot)
-            renderer.finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication)
+            renderer.finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication, passes.simulationTick)
         })
         let renderGraph = ref .graph
         for _ in pieces
@@ -2523,17 +2527,24 @@ internal impl Renderer
 
 internal impl Renderer
 {
+    mtd virtualTextureFeedbackResource(draw: *ViewDraw)->GraphResource
+        where ends .graph
+    {
+        if let slot = draw.virtualTextureSlot where not draw.virtualTextureRequests.isValid()
+        {
+            draw.virtualTextureRequests = .graph.importBuffer("virtual texture requests", slot.output)
+        }
+
+        return draw.virtualTextureRequests
+    }
+
     mtd useVirtualTextureFeedback(draw: *ViewDraw, pass: GraphPass)
         where ends .graph
     {
-        if let slot = draw.virtualTextureSlot
+        let requests = .virtualTextureFeedbackResource(draw)
+        if requests.isValid()
         {
-            if not draw.virtualTextureRequests.isValid()
-            {
-                draw.virtualTextureRequests = .graph.importBuffer("virtual texture requests", slot.output)
-            }
-
-            .graph.use(pass, draw.virtualTextureRequests, .StorageWrite)
+            .graph.use(pass, requests, .StorageWrite)
         }
     }
 

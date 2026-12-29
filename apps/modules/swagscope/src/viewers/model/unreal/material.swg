@@ -234,6 +234,10 @@ impl MaterialLibrary
         if albedo.present
         {
             material.baseColor = {albedo.factor.x, albedo.factor.y, albedo.factor.z, 1}
+            if material.alphaMode != .Opaque and not coverage.present
+            {
+                material.baseColor.w = Math.saturate(albedo.factor.w)
+            }
             material.setTexture(.BaseColor, .texture(scene, mounts, albedo, .Color))
         }
 
@@ -298,7 +302,10 @@ impl MaterialLibrary
         if approximate
         {
             .incomplete.add(path)
-            .report.add(path, .Material, .Approximate, "Some Unreal material inputs could only be approximated.")
+            let detail = input.unavailableParent.isEmpty() ?
+                         String.from("Some Unreal material inputs could only be approximated.") :
+                         Format.toString("Material parent '%' could not be opened. Previewed the saved instance parameters.", input.unavailableParent)
+            .report.add(path, .Material, .Approximate, detail)
         }
 
         let index = cast(u32, scene.materials.count)

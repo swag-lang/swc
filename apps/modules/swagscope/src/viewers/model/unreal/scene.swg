@@ -470,7 +470,7 @@ private impl SceneReader
                     }
                 }
             }
-            else if kind == "CameraComponent"
+            else if isMapCamera(kind)
             {
                 catch
                 {
@@ -927,7 +927,7 @@ private impl SceneReader
             let vertices = primitive.positions.count
             if vertices >= 65536 or vertices > InlineSceneVertices - .vertices - count
             {
-                try .materialLibrary.files.storeGeometry(primitive, ref .result.scene)
+                try .materialLibrary.files.storeGeometry(primitive)
             }
             else
             {

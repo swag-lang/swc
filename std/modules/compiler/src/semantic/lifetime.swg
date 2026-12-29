@@ -1011,6 +1011,11 @@ func evaluateMove(body: *Body, node: NodeId, expected: TypeId, isWhole = false)-
         markOverwrite(body, value, node)
     }
 
+    if body.builder.isStrict and not body.builder.isDead and holdsShared(body.program, value.type, 0)
+    {
+        body.builder.marks.syncMoves.add({cast(u32, body.builder.target.code.count), value.first, value.bits, cast(u32, body.sizeOf(value.type))})
+    }
+
     value.flags &= ~OperandFlags.Mutable
     value.flags |= .Moved
     return value

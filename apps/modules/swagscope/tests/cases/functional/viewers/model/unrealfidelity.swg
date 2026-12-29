@@ -162,3 +162,31 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
     Swag.require(library.report.issues.count == 1)
     Swag.require(library.report.issues[0].resource == .Texture)
 }
+
+#test
+{
+    var package: Package
+    for name in ["None", "Parent", "ObjectProperty", "MaterialInstanceConstant",
+                 "/Interchange/gltf/MaterialInstances/MI_Default_Blend_DS"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    package.imports.add(ObjectImport{nameIndex: 3})
+    package.imports.add(ObjectImport{nameIndex: 4})
+    for word in [1_u32, 0, 2, 0, 4, 0]
+    {
+        package.data.addLittleEndian(word)
+    }
+
+    package.data.add(0)
+    package.data.addLittleEndian(-2_s32)
+    package.data.addLittleEndian(0_u64)
+
+    var mounts: ProjectMounts
+    let surface = expect readSurface(ref mounts, ref package, {classIndex: -1, size: package.data.count})
+    Swag.require(surface.alphaMode == .Blend and surface.doubleSided)
+    Swag.require(surface.unavailableParent == "/Interchange/gltf/MaterialInstances/MI_Default_Blend_DS")
+    Swag.require(surface.values[cast(u32, SurfaceInput.Roughness)].channel == 1)
+    Swag.require(surface.values[cast(u32, SurfaceInput.Metallic)].channel == 2)
+}

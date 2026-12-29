@@ -153,6 +153,12 @@ impl BlockGrid
         return ref .infos[.owners[row * .columns + column]]
     }
 
+    #[Swag.Inline]
+    mtd const cellAt(column, row: u32)->*const BlockInfo
+    {
+        return ref .infos[.owners[row * .columns + column]]
+    }
+
     // Claims the visible cells of a block and returns its record.
     mtd place(column, row, columns, rows: u32)->*BlockInfo
     {

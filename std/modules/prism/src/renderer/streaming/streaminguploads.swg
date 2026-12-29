@@ -268,6 +268,13 @@ internal impl Renderer
                 }
 
                 let image = ref textures.images[raise.image]
+                let missingBase    = not image.residentBytes
+                let baseOverBudget = missingBase and textures.minimumResidentBytes > .imageMemoryBudget
+                if baseOverBudget and textures.frame < image.baseUploadRetryFrame
+                {
+                    continue
+                }
+
                 // Work that depends on a drop has to wait for the bytes to leave the resident set.
                 let other = textures.residentBytes - image.residentBytes
                 let room  = textures.dropsPending ? .imageMemoryBudget - Math.min(other, .imageMemoryBudget) : Swag.U64.Max
@@ -299,6 +306,12 @@ internal impl Renderer
                     if not (error is GpuMemoryBudgetError)
                     {
                         fail error
+                    }
+
+                    if missingBase
+                    {
+                        let delay = baseOverBudget ? ImageStreaming.BaseUploadRetryFrames : 1
+                        image.baseUploadRetryFrame = textures.frame + delay
                     }
 
                     textures.loader.grantPeerStagingProgress()

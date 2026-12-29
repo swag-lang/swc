@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
 //! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
@@ -19,25 +20,38 @@ const ScanVertical   = 2_u32
 // over the coefficients inside each of them. Both walks read this table, indexed by the base-two
 // logarithm of the side in units, so one table answers a 4x4 block of coefficients and an 8x8
 // block of sub-blocks alike.
-var ScanX: [4, 3, 64] u8
-var ScanY: [4, 3, 64] u8
+struct ScanOrders
+{
+    // The place of each position of a scan.
+    x, y: [4, 3, 64] u8
 
-// Where each position of a block sits in the scan, which is the same table read the other way.
-//
-// Residual coding is told the last significant coefficient by its position, and everything it
-// reads afterwards is indexed by scan order. A scan is a permutation, so its inverse answers
-// where that coefficient sits at once; walking the scan backwards to find it costs up to a
-// thousand steps on a 32x32 block, and a block states its last coefficient every time.
-var ScanIndex: [4, 3, 64] u8
+    // Where each position of a block sits in the scan, which is the same table read the other way.
+    //
+    // Residual coding is told the last significant coefficient by its position, and everything it
+    // reads afterwards is indexed by scan order. A scan is a permutation, so its inverse answers
+    // where that coefficient sits at once; walking the scan backwards to find it costs up to a
+    // thousand steps on a 32x32 block, and a block states its last coefficient every time.
+    index: [4, 3, 64] u8
 
-// The position of each sample in the up-right diagonal scan, which is the order a quantization
-// matrix is transmitted in, equations 7-44 and 7-45.
-var DiagScan4x4Index: [16] u8
-var DiagScan8x8Index: [64] u8
+    // The position of each sample in the up-right diagonal scan, which is the order a
+    // quantization matrix is transmitted in, equations 7-44 and 7-45.
+    diag4x4: [16] u8
+    diag8x8: [64] u8
+}
+
+private const Scans = #run buildScanOrders()
+
+const ScanX            = Scans.x
+const ScanY            = Scans.y
+const ScanIndex        = Scans.index
+const DiagScan4x4Index = Scans.diag4x4
+const DiagScan8x8Index = Scans.diag8x8
 
 // Fills the scan order tables, clauses 6.5.3 to 6.5.5.
-private func buildScanOrders()
+#[Swag.ConstExpr]
+private func buildScanOrders()->ScanOrders
 {
+    var scans: ScanOrders
     for log2Size in 4_u32
     {
         let size = 1_u32 << log2Size
@@ -51,8 +65,8 @@ private func buildScanOrders()
             {
                 if x < cast(s32, size) and y < cast(s32, size)
                 {
-                    ScanX[log2Size, ScanDiagonal, position] = cast(u8, x)
-                    ScanY[log2Size, ScanDiagonal, position] = cast(u8, y)
+                    scans.x[log2Size, ScanDiagonal, position] = cast(u8, x)
+                    scans.y[log2Size, ScanDiagonal, position] = cast(u8, y)
                     position += 1
                 }
 
@@ -70,8 +84,8 @@ private func buildScanOrders()
         {
             for column in size
             {
-                ScanX[log2Size, ScanHorizontal, position] = cast(u8, column)
-                ScanY[log2Size, ScanHorizontal, position] = cast(u8, row)
+                scans.x[log2Size, ScanHorizontal, position] = cast(u8, column)
+                scans.y[log2Size, ScanHorizontal, position] = cast(u8, row)
                 position += 1
             }
         }
@@ -82,8 +96,8 @@ private func buildScanOrders()
         {
             for row in size
             {
-                ScanX[log2Size, ScanVertical, position] = cast(u8, column)
-                ScanY[log2Size, ScanVertical, position] = cast(u8, row)
+                scans.x[log2Size, ScanVertical, position] = cast(u8, column)
+                scans.y[log2Size, ScanVertical, position] = cast(u8, row)
                 position += 1
             }
         }
@@ -96,43 +110,26 @@ private func buildScanOrders()
         {
             for position in size * size
             {
-                let x = cast(u32, ScanX[log2Size, order, position])
-                let y = cast(u32, ScanY[log2Size, order, position])
-                ScanIndex[log2Size, order, y * size + x] = cast(u8, position)
+                let x = cast(u32, scans.x[log2Size, order, position])
+                let y = cast(u32, scans.y[log2Size, order, position])
+                scans.index[log2Size, order, y * size + x] = cast(u8, position)
             }
-        }
-    }
-
-    for order in 3_u32
-    {
-        for position in 16_u32
-        {
-            let inner = cast(u32, ScanY[2, order, position]) * 4 + cast(u32, ScanX[2, order, position])
-            for pattern in SigCtxSmallBlock
-            {
-                SigCtxScan[pattern, order, position] = SigCtxPattern[pattern, inner]
-            }
-
-            SigCtxScan[SigCtxSmallBlock, order, position] = SigCtxMap4x4[inner]
         }
     }
 
     for position in 16_u32
     {
-        let x = cast(u32, ScanX[2, ScanDiagonal, position])
-        let y = cast(u32, ScanY[2, ScanDiagonal, position])
-        DiagScan4x4Index[y * 4 + x] = cast(u8, position)
+        let x = cast(u32, scans.x[2, ScanDiagonal, position])
+        let y = cast(u32, scans.y[2, ScanDiagonal, position])
+        scans.diag4x4[y * 4 + x] = cast(u8, position)
     }
 
     for position in 64_u32
     {
-        let x = cast(u32, ScanX[3, ScanDiagonal, position])
-        let y = cast(u32, ScanY[3, ScanDiagonal, position])
-        DiagScan8x8Index[y * 8 + x] = cast(u8, position)
+        let x = cast(u32, scans.x[3, ScanDiagonal, position])
+        let y = cast(u32, scans.y[3, ScanDiagonal, position])
+        scans.diag8x8[y * 8 + x] = cast(u8, position)
     }
-}
 
-#init
-{
-    buildScanOrders()
+    return scans
 }

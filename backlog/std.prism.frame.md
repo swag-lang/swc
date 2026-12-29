@@ -646,6 +646,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   threshold. Perspective and orthographic lenses both use the larger scale. The Vulkan
   resize test preserves jittered rendering and reconstructs picks within 0.25 pixel at both
   output sizes with finite and infinite perspective.
+- Progress: CPU frustum extraction normalizes in wider precision when a finite camera
+  matrix would overflow or underflow the intermediate single-precision plane. The
+  accepted host projection stays unchanged and the narrow lens rejects off-axis boxes.
 - Next: Measure motion vectors during output resize with shifted lenses, and exercise
   cluster LOD and world overlays under a rolled host camera.
 - Done when: Compare projected corners and interior points against the authored matrices
@@ -680,8 +683,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   from 1,680 to 361. The main view makes all 360 submissions and its sample age stays at
   one tick after the first output. Across secondary feeds, six refreshes miss their intended
   tick and nine visible samples exceed their maximum age.
-- Next: Replay actual GPU completion and measure main-view residency, retained memory and
-  probe recovery around pause and resume.
+- Progress: The native cadence replay polls Vulkan tickets and uses their accepted simulation
+  ticks for sample age. Three 60 Hz Lavapipe runs drew 361 secondary views, down from
+  1,512 to 1,625 at full rate. The budgeted main view submitted 357 to 360 times and was
+  at most two ticks old. Secondary feeds exceeded their age limits on 29 to 42 samples.
+  The recording-device control kept its exact original counts.
+- Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.
 - Done when: Report missed deadlines, sampled image age, main-view residency and LOD changes,

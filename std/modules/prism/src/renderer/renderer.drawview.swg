@@ -202,7 +202,9 @@ internal impl Renderer
                        .settings.screenSpace.antiAliasing.transparencyResponse > 0
         if d.screenSpace
         {
-            try .screenSpace.prepareEffects(.device, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy, .rayScene.frame.hasTop() or .awaitsTopLevel(), .rayScene.traceMaterials, .deferredPipelines)
+            let hardware = .rayScene.frame.hasTop() or .awaitsTopLevel()
+            try .screenSpace.prepareEffects(.device, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy,
+                                            hardware, .rayScene.traceMaterials, .pipelineAdoption)
         }
 
         // Sharpening and output overlays run at the resolved size.
@@ -1450,7 +1452,7 @@ internal impl Renderer
                                       screenSettings.occlusion.enabled and
                                       screenSettings.occlusion.traced and
                                       (d.emissive or d.reflects or d.traces) and
-                                      try me.screenSpace.prepareTracedOcclusion(me.device, me.deferredPipelines)
+                                      try me.screenSpace.prepareTracedOcclusion(me.device, me.pipelineAdoption)
                 me.screenSpace.occlusionTracing = tracesOcclusion ? ScreenTracing{true, me.rayScene.tables(), d.top} : ScreenTracing{}
                 let gather = d.traces and
                              screenSettings.diffuse.enabled and

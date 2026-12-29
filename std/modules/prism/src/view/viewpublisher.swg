@@ -278,6 +278,7 @@ internal impl ViewPublisher
         view.frame            = #move record.frame
         view.picking          = currentScene ? #move record.picking : PickingBuffer{}
         view.frameSerial      = record.request.serial
+        view.completedTiming  = record.request.requestedAt ? {record.request.requestedAt, Time.monotonicTicks()} : {}
         view.framePending     = not view.frame.pixels.isEmpty()
         view.failure          = #move record.failure
         view.drawnMeshRegions = record.drawnMeshRegions

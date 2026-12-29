@@ -13,7 +13,7 @@ using Core, Core.Errors, Pixel
     for size, index in Lengths
     {
         var reader: Hevc.CabacReader
-        expect reader.start(bytes.buffer, size)
+        expect reader.start(bytes[0 until size])
         let available  = cast(u32, (size * 8 - 9))
         let firstCount = Math.min(available, 24_u32)
         let remaining  = available - firstCount
@@ -33,7 +33,7 @@ using Core, Core.Errors, Pixel
     {
         let bytes = [0xFF_u8, second]
         var reader: Hevc.CabacReader
-        requireError(try reader.start(bytes.buffer, bytes.count), InvalidFormatError)
+        requireError(try reader.start(bytes), InvalidFormatError)
     }
 }
 
@@ -157,7 +157,7 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
 
     var reader: BitReader
     reader.init([0xFF_u8, 0xFF, 0xF8])
-    requireError(try Hevc.readShortTermRps(ref reader, ref sets[0], 1, 2), Errors.InvalidFormatError)
+    requireError(try Hevc.readShortTermRps(ref reader, sets, 1, 2), Errors.InvalidFormatError)
 }
 
 // A complete reference NAL must not let the reference check hide a truncated following length.

@@ -83,11 +83,23 @@ struct BakeCoverage
 
 #main
 {
-    let arguments = Env.arguments()
+    catch { try run(Env.arguments()) } as error
+    {
+        Console.printf("bake-shaders: error: %\n", Errors.message(error))
+        Env.exit(1)
+    }
+}
+
+func run(arguments: [..] const string) fail
+{
     if arguments.count > 1 and arguments[1] == "--validate"
     {
-        Swag.require(arguments.count == 3, "shader validation needs the published shader directory")
-        let validation = expect validatePublishedShaders(arguments[2])
+        if arguments.count != 3
+        {
+            fail Errors.BadParameterError{"shader validation needs the published shader directory"}
+        }
+
+        let validation = try validatePublishedShaders(arguments[2])
         Console.printf("spirv-val checked % modules in % packs for % using %\n",
                        validation.modules, validation.packs, validation.target, validation.version)
         return
@@ -101,7 +113,7 @@ struct BakeCoverage
     }
 
     let scenes = arguments.count > 2 ? arguments[2] : ""
-    let result = expect bakeShipping(arguments[1], scenes)
+    let result = try bakeShipping(arguments[1], scenes)
     Console.printf("bake-shaders: % scenes, % shaders compiled, 0 validation messages\n", result.scenes, result.compiled)
 }
 
@@ -418,8 +430,8 @@ func validateShaderPacks(validator: *const ShaderValidator, portable, temporary:
         var words: Array!{u32}
         catch { words = try Prism.ShaderCache.readWords(Path.combine(portable, artifact.path)) } as error
         {
-            fail Errors.InvalidFormatError{Errors.mkString(Format.toString("cannot read SPIR-V from shader pack '%' (%)",
-                                                                           artifact.path, Errors.message(error)))}
+            let message = Format.toString("cannot read SPIR-V from shader pack '%' from '%'", artifact.path, coverage.toolchain)
+            fail shaderValidationError(artifact, message, Errors.message(error))
         }
 
         let bytes  = Swag.makeSlice(cast([*] const u8, words.storage()), words.count * #sizeof(u32))
@@ -433,15 +445,49 @@ func validateShaderPacks(validator: *const ShaderValidator, portable, temporary:
         let result = try Env.runProcess(validator.executable, ["--target-env", SpirvTarget, temporary])
         if result.exitCode() != 0
         {
+            let message = Format.toString("spirv-val does not accept shader pack '%' from '%' for %", artifact.path, coverage.toolchain, SpirvTarget)
             let details = String.from(result.standardError())
-            fail Errors.InvalidFormatError{Errors.mkString(Format.toString("spirv-val does not accept shader pack '%' from '%' for % (%)",
-                                                                           artifact.path, coverage.toolchain, SpirvTarget, Latin1.trim(details)))}
+            fail shaderValidationError(artifact, message, Latin1.trim(details))
         }
 
         discard checked.add(digest, true)
     }
 
     return {version: validator.version, target: String.from(SpirvTarget), packs: coverage.stages.count, modules: checked.count}
+}
+
+// Describes the stage when its manifest records the compiler inputs.
+func shaderValidationError(artifact: *const BakeArtifact, message, details: string)->Errors.InvalidFormatError
+{
+    var diagnostic = String.from(message)
+    let source = ref artifact.source
+    if not source.entry.isEmpty()
+    {
+        var arguments: String
+        for ref argument in source.arguments
+        {
+            if not arguments.isEmpty()
+            {
+                arguments += ", "
+            }
+
+            arguments += deref argument
+        }
+
+        diagnostic += Format.toString("\nnote: % entry '%' with generic arguments [%]", source.stage, source.entry, arguments)
+        for ref file in source.sources
+        {
+            diagnostic += Format.toString("\nnote: source '%'", deref file)
+        }
+    }
+
+    if details.count
+    {
+        diagnostic += "\nnote: "
+        diagnostic += details
+    }
+
+    return {Errors.mkString(diagnostic)}
 }
 
 func writeCoverage(portable: string, coverage: *const BakeCoverage) fail

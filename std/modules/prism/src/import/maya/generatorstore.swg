@@ -8,6 +8,7 @@ enum GeneratorKind
     Cube
     Plane
     Cylinder
+    Sphere
 }
 
 func generatorKind(name: string)->GeneratorKind
@@ -17,6 +18,7 @@ func generatorKind(name: string)->GeneratorKind
     case "polyCube", "PCUB":     return .Cube
     case "polyPlane":            return .Plane
     case "polyCylinder", "PCYL": return .Cylinder
+    case "polySphere":           return .Sphere     // Its binary type is not established.
     default: return .None
     }
 }
@@ -29,6 +31,8 @@ struct GeneratorStore
     {
         names: HashTable!{string, u32}
         missingCylinderCaps, missingCylinderUvs: bool
+        missingSphereUvs, unnumbered:            bool
+        unboundTweaks:                           bool
         generatedVertices, generatedIndices:     u64
     }
 }
@@ -53,6 +57,11 @@ impl GeneratorStore
         {
             source.columns = 20
         }
+        else if kind == .Sphere
+        {
+            source.columns = 20
+            source.rows    = 20
+        }
 
         .items.add(source)
         discard .names.add(name, index)
@@ -65,7 +74,7 @@ impl GeneratorStore
     mtd fill(index: u32, shape: *Shape, meters: f32, options: ImportOptions) fail
     {
         let source = ref .items[index]
-        if source.kind == .Cylinder and not source.hasFlatTriangleCaps()
+        if source.kind == .Cylinder and not source.hasFlatCaps()
         {
             .missingCylinderCaps = true
             return
@@ -74,6 +83,18 @@ impl GeneratorStore
         if source.kind == .Cylinder and source.uvMode != 0 and not source.hasCylinderUvs()
         {
             .missingCylinderUvs = true
+        }
+
+        if source.kind == .Sphere and source.uvMode != 0
+        {
+            .missingSphereUvs = true
+        }
+
+        // Face groups name faces by a numbering that only some generators are known to follow.
+        if not source.hasKnownNumbering() and not shape.groups.isEmpty()
+        {
+            shape.groups.clear()
+            .unnumbered = true
         }
 
         let geometry = try source.fill(shape, meters, options.maxVertices - .generatedVertices, options.maxIndices - .generatedIndices)
@@ -91,6 +112,21 @@ impl GeneratorStore
         if .missingCylinderUvs
         {
             scene.noteIgnored("Maya polygon cylinder UV mode")
+        }
+
+        if .unboundTweaks
+        {
+            scene.noteIgnored("Maya vertex tweaks of a generated mesh that needs baking")
+        }
+
+        if .missingSphereUvs
+        {
+            scene.noteIgnored("Maya polygon sphere UVs")
+        }
+
+        if .unnumbered
+        {
+            scene.noteIgnored("Maya face materials of a generated mesh with unverified face numbering")
         }
     }
 }
@@ -129,9 +165,14 @@ impl Generator
 {
     mtd const usesCanonicalVertices()->bool
         => (.kind == .Cube and .columns == 1 and .rows == 1 and .layers == 1) or
-           (.kind == .Cylinder and .hasFlatTriangleCaps() and .axis == Vector3.UnitY)
+           (.kind == .Cylinder and .hasKnownNumbering() and .axis == Vector3.UnitY)
 
-    private mtd const hasFlatTriangleCaps()->bool => .capSegments == 1 and not .roundCap
+    // Whether vertex and face indices follow Maya's, so that data by component can bind to them.
+    // The rings of multi-segment caps and the sphere are generated without that certainty.
+    private mtd const hasKnownNumbering()->bool
+        => .kind != .Sphere and (.kind != .Cylinder or (.hasFlatCaps() and .capSegments <= 1))
+
+    private mtd const hasFlatCaps()->bool => .capSegments == 0 or not .roundCap
 
     private mtd const hasCylinderUvs()->bool => .uvMode == 3
 
@@ -161,8 +202,23 @@ impl Generator
         let columns   = cast(u64, .columns)
         let rows      = cast(u64, .rows)
         let layers    = cast(u64, .layers)
-        let quads     = .kind == .Cube ? 2 * (columns * rows + columns * layers + rows * layers) : columns * rows
-        let triangles = .kind == .Cylinder ? 2 * columns : 0
+        if .kind == .Sphere and (columns < 3 or rows < 2)
+        {
+            fail InvalidFormatError{"Maya polygon sphere needs at least three axis and two height subdivisions"}
+        }
+
+        var quads     = .kind == .Cube ? 2 * (columns * rows + columns * layers + rows * layers) : columns * rows
+        var triangles = 0_u64
+        if .kind == .Cylinder and .capSegments != 0
+        {
+            quads     += 2 * columns * (.capSegments - 1)
+            triangles = 2 * columns
+        }
+        else if .kind == .Sphere
+        {
+            quads     = columns * (rows - 2)
+            triangles = 2 * columns
+        }
         let vertices  = quads * 4 + triangles * 3
         let indices   = quads * 6 + triangles * 3
         if quads + triangles > 1_000_000 or vertices > vertexLimit or indices > indexLimit
@@ -192,7 +248,11 @@ impl Generator
         {
             let radius = .radius > 0 ? .radius : defaultLength
             let height = .height > 0 ? .height : 2 * defaultLength
-            try fillCylinder(shape, .columns, .rows, radius, height, rotation, .hasCylinderUvs())
+            try fillCylinder(shape, .columns, .rows, .capSegments, radius, height, rotation, .hasCylinderUvs())
+        }
+        else if .kind == .Sphere
+        {
+            try fillSphere(shape, .columns, .rows, .radius > 0 ? .radius : defaultLength, rotation)
         }
         else if .kind == .Plane
         {
@@ -353,6 +413,7 @@ impl Document
             let source = ref .generators.items[generator]
             if not shape.offsets.isEmpty() and not source.usesCanonicalVertices()
             {
+                .generators.unboundTweaks = true
                 continue
             }
 

@@ -4,19 +4,24 @@ using Core, Core.Math
 
 private const MaxSkinHistoryDepth = 256_u32
 
+// The deformer history between a visible mesh and the undeformed geometry it draws.
 struct SkinPath
 {
-    cluster:   u32 = Missing
-    source:    u32 = Missing
-    hasTweaks: bool
+    cluster:     u32 = Missing
+    source:      u32 = Missing
+    hasTweaks:   bool
+    stacked:     bool                   // More than one skin cluster.
+    blends:      Array!{BlendStage}     // From the output toward the source.
+    unsupported: Array!{string}         // Deformers the import does not apply.
 }
 
-// Keeps only the geometry input and matrix links used by skin clusters and their history.
+// Keeps only the geometry inputs, matrix links and blend shape links of the deformer history.
 struct SkinGraph
 {
     meshInputs:   HashTable!{u32, Plug}
-    filterInputs: HashTable!{u64, Plug}
+    filterInputs: HashTable!{string, HashTable!{u32, Plug}}
     joints:       HashTable!{u32, HashTable!{u32, u32}}     // Cluster, logical matrix slot, DAG node.
+    blendLinks:   Array!{BlendLink}
 }
 
 impl SkinGraph
@@ -41,22 +46,33 @@ impl SkinGraph
                 {
                     discard result.meshInputs.add(mesh, connection.source)
                 }
+
+                continue
             }
-            else if node != Missing and attribute.index != Missing
+
+            if attribute.index != Missing and geometryInput(attribute)
             {
-                let kind = document.skinStore.items[node].kind
-                if geometryInput(attribute)
+                discard result.filterInputs.findOrAdd(plainName(destination.node)).value.add(attribute.index, connection.source)
+                continue
+            }
+
+            if node == Missing
+            {
+                continue
+            }
+
+            let kind = document.skinStore.items[node].kind
+            if kind == .Blend
+            {
+                addBlendLink(ref result.blendLinks, node, destination.attribute, connection.source)
+            }
+            else if kind == .Cluster and attribute.index != Missing and (attribute.name == "ma" or attribute.name == "matrix")
+            {
+                let source = indexedAttribute(connection.source.attribute)
+                if source.index == 0 and (source.name == "wm" or source.name == "worldMatrix")
                 {
-                    discard result.filterInputs.add(Math.make64(node, attribute.index), connection.source)
-                }
-                else if kind == .Cluster and (attribute.name == "ma" or attribute.name == "matrix")
-                {
-                    let source = indexedAttribute(connection.source.attribute)
-                    if source.index == 0 and (source.name == "wm" or source.name == "worldMatrix")
-                    {
-                        let joint = dagNode(document, connection.source.node)
-                        discard result.joints.findOrAdd(node).value.add(attribute.index, joint)
-                    }
+                    let joint = dagNode(document, connection.source.node)
+                    discard result.joints.findOrAdd(node).value.add(attribute.index, joint)
                 }
             }
         }
@@ -72,13 +88,13 @@ impl SkinGraph
         {
             if not output.node.count
             {
-                return result
+                break
             }
 
             let attribute = indexedAttribute(output.attribute)
             if attribute.index == Missing or attribute.tail.count
             {
-                return result
+                break
             }
 
             if attribute.index == 0 and meshOutput(attribute.name)
@@ -89,37 +105,97 @@ impl SkinGraph
                     result.source = original
                 }
 
-                return result
+                break
+            }
+
+            if attribute.name != "og" and attribute.name != "outputGeometry"
+            {
+                break
             }
 
             let node = document.skinStore.find(output.node)
-            if node == Missing or (attribute.name != "og" and attribute.name != "outputGeometry")
+            if node == Missing
             {
-                return result
+                result.unsupported.add(plainName(output.node))
             }
-
-            let source = ref document.skinStore.items[node]
-            if source.kind == .Cluster
+            else
             {
-                // A stack of skin clusters needs more than one deformation on the same shape.
-                if result.cluster != Missing
+                let source = ref document.skinStore.items[node]
+                switch source.kind
                 {
-                    return result
+                case .Cluster:
+                    result.stacked = result.stacked or result.cluster != Missing
+                    result.cluster = node
+
+                case .Blend:
+                    result.blends.add({node: node, geometry: attribute.index, downstream: result.cluster == Missing})
+
+                case .Tweak:
+                    result.hasTweaks = result.hasTweaks or source.hasTweaks
+
+                default:
+                    break
                 }
-
-                result.cluster = node
             }
-            else if source.kind == .Tweak
+
+            let inputs = .filterInputs.tryFind(plainName(output.node))
+            output = inputs ? inputs.value.getOrDefault(attribute.index, {}) : Plug{}
+        }
+
+        // Without a skin cluster, no blend shape follows one.
+        if result.cluster == Missing
+        {
+            for ref stage in result.blends
             {
-                result.hasTweaks = result.hasTweaks or source.hasTweaks
+                stage.downstream = false
             }
-
-            output = .filterInputs.getOrDefault(Math.make64(node, attribute.index), {})
         }
 
         return result
     }
 }
+
+// A live target mesh or a driven weight of blend shape `node`.
+private func addBlendLink(links: *Array!{BlendLink}, node: u32, attribute: string, source: Plug)
+{
+    let last = Utf8.lastIndexOf(attribute, '.')
+    if last == Swag.U64.Max
+    {
+        let weight = indexedAttribute(attribute)
+        if (weight.name != "w" and weight.name != "weight") or weight.index == Missing
+        {
+            return
+        }
+
+        links.add({node: node, group: weight.index, item: Missing, source: source})
+        return
+    }
+
+    let name = attribute[last + 1 until]
+    if name != "igt" and name != "inputGeomTarget"
+    {
+        return
+    }
+
+    var indices: [3] u32
+    var rest = attribute[until last]
+    for level in 3
+    {
+        let part = indexedAttribute(rest)
+        if part.index == Missing
+        {
+            return
+        }
+
+        indices[level] = part.index
+        rest           = part.tail.count ? part.tail[1 until] : ""
+    }
+
+    links.add({node, indices[0], indices[1], indices[2], source})
+}
+
+private func plainName(name: string)->string
+    => name.count and name[0] == ':' ? name[1 until] : name
 
 private struct IndexedAttribute
 {

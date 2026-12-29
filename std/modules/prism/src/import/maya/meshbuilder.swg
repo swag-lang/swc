@@ -4,6 +4,9 @@ using Core, Core.Math, Core.Errors
 
 private const MaxUvSets = 4
 
+// Target offsets of every vertex of every morphed mesh, bounded over the whole file.
+private const MaxMorphVertices = 32 * 1024 * 1024_u64
+
 private struct Corner
 {
     edge:       u32
@@ -49,6 +52,7 @@ struct MeshBuilder
     {
         vertices:    u64
         indices:     u64
+        morphed:     u64
         cutter:      PolygonCutter
         outline:     Array!{Vector3}
         starts:      Array!{u32}             // First corner of each hole of the current face.
@@ -64,8 +68,8 @@ struct MeshBuilder
 
 impl MeshBuilder
 {
-    mtd build(shape: *const Shape, name: string, binding: maybe *const MeshMaterialBindings, skin: maybe *const SkinBinding = null)
-        ->Array!{Primitive} fail
+    mtd build(shape: *const Shape, name: string, binding: maybe *const MeshMaterialBindings, skin: maybe *const SkinBinding = null,
+              morph: maybe *const MorphBinding = null)->Array!{Primitive} fail
     {
         if shape.faces.count != shape.faceCount
         {
@@ -112,11 +116,11 @@ impl MeshBuilder
             let firstIndex  = primitive.indices.count
             try .addFace(shape, name, ref shape.faces[index], ref primitive)
             .issue.add(index, .cutter.fallback)
-            if skin and firstVertex != primitive.positions.count
+            if (skin or morph) and firstVertex != primitive.positions.count
             {
                 for corner in .corners
                 {
-                    origins.add(skin.pointIds[corner.start])
+                    origins.add(corner.start)
                 }
             }
 
@@ -145,8 +149,18 @@ impl MeshBuilder
             return {}
         }
 
+        if morph
+        {
+            try .addTargets(morph, origins.toSlice(), ref primitive)
+        }
+
         if skin
         {
+            for ref origin in origins
+            {
+                deref origin = skin.pointIds[deref origin]
+            }
+
             discard skin.weights.apply(ref primitive, origins.toSlice(), skin.ownJoint)
         }
 
@@ -207,6 +221,12 @@ impl MeshBuilder
                 target.colors.add(primitive.colors[first until end])
             }
 
+            target.targets.resize(primitive.targets.count)
+            for ref shape, index in target.targets
+            {
+                shape.positions.add(primitive.targets[index].positions[first until end])
+            }
+
             target.texCoordSets.resize(primitive.texCoordSets.count)
             for ref set, index in target.texCoordSets
             {
@@ -220,6 +240,30 @@ impl MeshBuilder
         }
 
         return result
+    }
+
+    // One offset per vertex for each target, so triangulation and splits keep them aligned.
+    private mtd addTargets(morph: *const MorphBinding, origins: [..] const u32, primitive: *Primitive) fail
+    {
+        let total = origins.count * morph.channels.count
+        if total > MaxMorphVertices - .morphed
+        {
+            fail limitError("Maya scene exceeds the limit of % morph target offsets", MaxMorphVertices)
+        }
+
+        .morphed += total
+        for ref channel in morph.channels
+        {
+            try checkImportCancellation("Maya")
+            var target: MorphTarget
+            target.positions.reserve(origins.count)
+            for origin in origins
+            {
+                target.positions.add(channel.offsets.getOrDefault(origin, {}))
+            }
+
+            primitive.targets.add(#move target)
+        }
     }
 
     private mtd addFace(shape: *const Shape, name: string, face: *const Face, primitive: *Primitive) fail

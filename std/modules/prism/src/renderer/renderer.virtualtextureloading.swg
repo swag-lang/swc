@@ -36,7 +36,8 @@ impl Renderer
     // [[Prism.Renderer.takeVirtualBaseColorFeedback]]. Reads run on a worker and camera demand
     // takes priority over offscreen demand. One renderer holds at most 32 outstanding requests,
     // including two offscreen requests. A call publishes up to four pages, across all views,
-    // only when the atlas can be overwritten safely. Busy GPU or loader work is deferred.
+    // only when the atlas can be overwritten safely. Vulkan queues copies behind the atlas's
+    // earlier users. Devices without queue ordering defer writes while readers are in flight.
     //
     // Call on the renderer's thread between draws in a native executable. For automatic service at
     // admission, enable [[Prism.RenderSettings.virtualTextureStreaming]] in the view. Repeated

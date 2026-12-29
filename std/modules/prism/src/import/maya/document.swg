@@ -52,6 +52,7 @@ private struct MeshVariant
 {
     shape, binding, mesh: u32
     skin:                 maybe *const SkinBinding
+    morph:                maybe *const MorphBinding
 }
 
 impl Document
@@ -769,7 +770,8 @@ impl Document
                                 node.inheritMaterial and
                                 not bindings[index].hasAssignment()
                 let binding = cast(u32, useSource ? source : index)
-                result.mesh = try .meshVariant(ref scene, ref builder, ref meshes, bindings.toSlice(), node, binding, skin)
+                let morph   = .skinStore.morph(source)
+                result.mesh = try .meshVariant(ref scene, ref builder, ref meshes, bindings.toSlice(), node, binding, skin, morph)
             }
             else if node.view != Missing
             {
@@ -812,7 +814,8 @@ impl Document
         return scene
     }
 
-    private mtd const meshVariant(scene: *Scene, builder: *MeshBuilder, meshes: *HashTable!{u64, Array!{MeshVariant}}, bindings: [..] const MeshMaterialBindings, node: *const DagNode, bindingIndex: u32, skin: maybe *const SkinBinding)->u32 fail
+    private mtd const meshVariant(scene: *Scene, builder: *MeshBuilder, meshes: *HashTable!{u64, Array!{MeshVariant}}, bindings: [..] const MeshMaterialBindings, node: *const DagNode, bindingIndex: u32, skin: maybe *const SkinBinding,
+                                  morph: maybe *const MorphBinding)->u32 fail
     {
         let binding  = bindings.count != 0 ? ref bindings[bindingIndex] : null
         let fallback = binding ? binding.fallback : NoMaterial
@@ -826,7 +829,7 @@ impl Document
         }
 
         let variants = ref meshes.findOrAdd(key).value
-        for variant in variants where variant.shape == shape and variant.skin == skin
+        for variant in variants where variant.shape == shape and variant.skin == skin and variant.morph == morph
         {
             if not binding or
                (bindings[variant.binding].fallback == fallback and
@@ -853,16 +856,22 @@ impl Document
             scene.noteIgnored("Maya UV sets after the fourth")
         }
 
-        var parts = try builder.build(geometry, node.name, binding, skin)
+        var parts = try builder.build(geometry, node.name, binding, skin, morph)
         try builder.issue.report(scene, builder.options, "Maya", node.name)
         var mesh  = NoMesh
         if not parts.isEmpty()
         {
             mesh = cast(u32, scene.meshes.count)
-            scene.meshes.add({name: node.name, primitives: #move parts})
+            var built = Mesh{name: node.name, primitives: #move parts}
+            if morph
+            {
+                built.weights = morph.weights
+            }
+
+            scene.meshes.add(#move built)
         }
 
-        variants.add({shape, bindingIndex, mesh, skin})
+        variants.add({shape, bindingIndex, mesh, skin, morph})
         return mesh
     }
 }

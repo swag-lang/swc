@@ -39,6 +39,12 @@ struct SkinStore
         meshBindings:  HashTable!{u32, u32}
         meshes:        Array!{SkinnedMesh}
         bindings:      Array!{SkinBinding}
+        meshMorphs:    HashTable!{u32, u32}
+        morphs:        Array!{MorphBinding}
+        missingBlend:  bool
+        missingTarget: bool
+        drivenWeights: bool
+        notes:         Array!{String}     // Deformers left out, each naming its mesh.
         missingInput:  bool
         missingJoint:  bool
         linearized:    bool
@@ -86,6 +92,13 @@ impl SkinStore
         return index == Missing ? null : ref .bindings[index]
     }
 
+    mtd const morph(node: u32)->maybe *const MorphBinding
+        where result from me
+    {
+        let index = .meshMorphs.getOrDefault(node, Missing)
+        return index == Missing ? null : ref .morphs[index]
+    }
+
     mtd const includeJoints(included: [..] bool)
     {
         for ref binding in .bindings
@@ -104,6 +117,26 @@ impl SkinStore
 
     mtd const publish(scene: *Scene, output: [..] const u32) fail
     {
+        if .missingBlend
+        {
+            scene.noteIgnored("Maya blend shape input geometry")
+        }
+
+        if .missingTarget
+        {
+            scene.noteIgnored("Maya blend shape targets without stored points")
+        }
+
+        if .drivenWeights
+        {
+            scene.noteIgnored("Maya driven blend shape weights")
+        }
+
+        for note in .notes
+        {
+            scene.noteIgnored(note.toString())
+        }
+
         if .missingInput
         {
             scene.noteIgnored("Maya skin cluster input geometry")
@@ -161,27 +194,28 @@ impl SkinStore
 private func withoutRootNamespace(name: string)->string
     => name.count and name[0] == ':' ? name[1 until] : name
 
-// Restores undeformed geometry through saved skinCluster, groupParts and tweak links, before the
-// visible mesh is triangulated and receives material and skin assignments.
+// Restores undeformed geometry through saved skinCluster, blendShape, groupParts and tweak links,
+// before the visible mesh is triangulated and receives material, morph and skin assignments.
 impl Document
 {
     mtd prepareSkins(options: ImportOptions) fail
     {
-        var hasSkin = false
-        for ref item in .skinStore.items where item.kind == .Cluster
+        var hasDeformer = false
+        for ref item in .skinStore.items where item.kind == .Cluster or item.kind == .Blend
         {
-            hasSkin = true
+            hasDeformer = true
             break
         }
 
-        if not hasSkin
+        if not hasDeformer
         {
             return
         }
 
         let graph = try SkinGraph.read(me)
-        var clusters: HashTable!{u32, u32}     // Skin cluster, its binding or `Missing`.
-        var skinJoints, skinPoints: u64
+        var clusters: HashTable!{u32, u32}       // Skin cluster, its binding or `Missing`.
+        var morphKeys: HashTable!{u64, u32}      // Source and blend shapes, their morph binding or `Missing`.
+        var skinJoints, skinPoints, offsetCount: u64
         for ref node, index in .nodes where node.shape != Missing
         {
             if index % 4096 == 0
@@ -197,51 +231,100 @@ impl Document
 
             let mesh = cast(u32, index)
             let path = graph.skinPath(me, mesh)
+            for name in path.unsupported
+            {
+                .skinStore.notes.add(Format.toString("Maya unsupported deformer % on mesh %", name, node.name))
+            }
+
+            var blends: Array!{BlendStage}
+            for stage in path.blends
+            {
+                if stage.downstream
+                {
+                    let name = .skinStore.items[stage.node].name
+                    .skinStore.notes.add(Format.toString("Maya blend shape % after the skin cluster on mesh %", name, node.name))
+                }
+                else
+                {
+                    blends.insertAt(0, stage)
+                }
+            }
+
+            if path.stacked
+            {
+                .skinStore.notes.add(Format.toString("Maya stacked skin clusters on mesh %", node.name))
+                continue
+            }
+
+            if path.cluster == Missing and path.blends.isEmpty()
+            {
+                continue
+            }
+
+            let originalIndex = path.source == Missing or path.source == mesh
+                ? Missing : try .originalShape(graph, path.source, options)
+            if originalIndex == Missing
+            {
+                if path.cluster != Missing
+                {
+                    .skinStore.missingInput = true
+                }
+                else
+                {
+                    .skinStore.missingBlend = true
+                }
+
+                continue
+            }
+
+            let original = ref .shapes[originalIndex]
+            .skinStore.skippedTweaks = .skinStore.skippedTweaks or path.hasTweaks or not target.offsets.isEmpty()
+            target.source = originalIndex
+
+            if not blends.isEmpty()
+            {
+                var key = cast(u64, originalIndex)
+                for stage in blends
+                {
+                    let words = [stage.node, stage.geometry]
+                    key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref words), #sizeof(words)), key)
+                }
+
+                var morphIndex: u32
+                if let known = morphKeys.tryFind(key)
+                {
+                    morphIndex = known.value
+                }
+                else
+                {
+                    var binding = try buildMorph(me, blends.toSlice(), graph.blendLinks.toSlice(), original,
+                                                 ref offsetCount, ref .skinStore.missingTarget)
+                    for ref channel in binding.channels where channel.driver.node.count
+                    {
+                        let driver = .animationStore.find(channel.driver.node)
+                        .skinStore.drivenWeights = .skinStore.drivenWeights or driver == Missing
+                    }
+
+                    morphIndex = Missing
+                    if not binding.channels.isEmpty()
+                    {
+                        morphIndex = cast(u32, .skinStore.morphs.count)
+                        .skinStore.morphs.add(#move binding)
+                    }
+
+                    discard morphKeys.add(key, morphIndex)
+                }
+
+                if morphIndex != Missing
+                {
+                    discard .skinStore.meshMorphs.add(mesh, morphIndex)
+                }
+            }
+
             if path.cluster == Missing
             {
                 continue
             }
-
-            if path.source == Missing or path.source == mesh
-            {
-                .skinStore.missingInput = true
-                continue
-            }
-
-            var originalIndex = .nodes[path.source].shape
-            if .shapes[originalIndex].source != Missing
-            {
-                originalIndex = .shapes[originalIndex].source
-            }
-
-            let original = ref .shapes[originalIndex]
-            if not original.faceCount and original.binaryMesh.count
-            {
-                try readBinaryMesh(original.binaryMesh, original)
-            }
-
-            if not original.faceCount
-            {
-                let input     = graph.meshInputs.getOrDefault(path.source, {})
-                let generator = .generators.find(input.node)
-                if generator != Missing and (input.attribute == "out" or input.attribute == "output")
-                {
-                    let source = ref .generators.items[generator]
-                    if source.usesCanonicalVertices()
-                    {
-                        try .generators.fill(generator, original, .meters, options)
-                    }
-                }
-            }
-
-            if not original.faceCount or original.positions.isEmpty()
-            {
-                .skinStore.missingInput = true
-                continue
-            }
-
-            .skinStore.skippedTweaks = .skinStore.skippedTweaks or path.hasTweaks or not target.offsets.isEmpty()
-            target.source = originalIndex
 
             let matrixInputs = graph.joints.tryFind(path.cluster)
             if not matrixInputs
@@ -301,6 +384,38 @@ impl Document
             discard .skinStore.meshBindings.add(mesh, bindingIndex)
             .skinStore.meshes.add({mesh, bindingIndex})
         }
+    }
+
+    // The shape holding the undeformed geometry of the DAG mesh `source`, or `Missing` without one.
+    private mtd originalShape(graph: SkinGraph, source: u32, options: ImportOptions)->u32 fail
+    {
+        var originalIndex = .nodes[source].shape
+        if .shapes[originalIndex].source != Missing
+        {
+            originalIndex = .shapes[originalIndex].source
+        }
+
+        let original = ref .shapes[originalIndex]
+        if not original.faceCount and original.binaryMesh.count
+        {
+            try readBinaryMesh(original.binaryMesh, original)
+        }
+
+        if not original.faceCount
+        {
+            let input     = graph.meshInputs.getOrDefault(source, {})
+            let generator = .generators.find(input.node)
+            if generator != Missing and (input.attribute == "out" or input.attribute == "output")
+            {
+                let item = ref .generators.items[generator]
+                if item.usesCanonicalVertices()
+                {
+                    try .generators.fill(generator, original, .meters, options)
+                }
+            }
+        }
+
+        return not original.faceCount or original.positions.isEmpty() ? Missing : originalIndex
     }
 }
 

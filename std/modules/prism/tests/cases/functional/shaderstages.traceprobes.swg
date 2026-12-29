@@ -299,6 +299,11 @@ private func compareProbeFactors(hasTop: bool, deferred = false, studio = false,
 
         trial.links.add({0, cast(u32, ProbeScene.Schedule), 3})
         let shaders = GlobalIllumination.traceShaders(hasTop, false, factors: factors and not emitters, emitterFactors: factors and emitters)
+        if factors and emitters
+        {
+            Swag.require(shaders.name == "probetrace.emitters.factors.comp")
+        }
+
         let groups  = [ProbeScene.Rays / 32, ProbeScene.Listed, 1_u32]
         traceProbes(ref trial, shaders, {scene: tables, hits: deferred ? 1 : 0}, groups)
         if deferred
@@ -312,6 +317,11 @@ private func compareProbeFactors(hasTop: bool, deferred = false, studio = false,
 
             trial.results.clear()
             let lights = GlobalIllumination.traceShaders(true, false, lights: true, factors: factors and not emitters, emitterFactors: factors and emitters)
+            if factors and emitters
+            {
+                Swag.require(lights.name == "probelight.emitters.factors.comp")
+            }
+
             traceProbes(ref trial, lights, {scene: tables, hits: 1}, [(hits + 31) / 32, 1, 1])
         }
 

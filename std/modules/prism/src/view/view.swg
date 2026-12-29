@@ -355,8 +355,8 @@ impl View
     // Returns the request serial at once. A later request replaces a pending request before it
     // starts rendering. [[Prism.View.status]] counts these replacements and reports the last
     // replaced serial. A completed frame carries the serial of its request. `background` is a
-    // display color. After device loss, a new request immediately completes with the device
-    // failure and zero completion timestamps.
+    // display color. After a startup failure or device loss, a new request immediately
+    // completes with that failure and zero completion timestamps.
     #[Swag.Discardable]
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4)->u64
         => .request(camera, width, height, background, false)
@@ -369,6 +369,7 @@ impl View
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4, picking: bool, waterTime: f64 = 0)->u64
     {
         var replaced, replacement, replacedRequestedAt, replacementTicks: u64
+        var rejected, rejectedAt: u64
         // Write the trace after releasing the request lock.
         defer
         {
@@ -376,12 +377,23 @@ impl View
             {
                 .snapshot.recordReplacement(replaced, replacement, replacementTicks, replacedRequestedAt)
             }
+
+            if rejected
+            {
+                .snapshot.recordStartupRejection(rejected, rejectedAt)
+            }
         }
 
         Sync.scopedLock(ref .mutex)
         .serial += 1
-        if .deviceFailed.isRaised()
+        if .startupFailed or .deviceFailed.isRaised()
         {
+            if .startupFailed and .snapshot.isRecording()
+            {
+                rejected   = .serial
+                rejectedAt = Time.monotonicTicks()
+            }
+
             .frameSerial             = .serial
             .completedTiming         = {}
             .completedOriginRevision = 0
@@ -1283,11 +1295,27 @@ internal impl View
     mtd failStartup(message: #move String, error: any)
     {
         var details = ViewStartupFailure.capture(error)
+        var rejected, rejectedAt: u64
+        defer
+        {
+            if rejected
+            {
+                .snapshot.recordStartupRejection(rejected, rejectedAt)
+            }
+        }
 
         Sync.scopedLock(ref .mutex)
+        if .requested and .snapshot.isRecording()
+        {
+            rejected   = .wanted.serial
+            rejectedAt = Time.monotonicTicks()
+        }
+
         .failure        = #move message
         .startupFailure = #move details
         .startupFailed  = true
+        .frameSerial    = .serial
+        .requested      = false
         .ready.signal()
     }
 

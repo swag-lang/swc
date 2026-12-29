@@ -204,6 +204,13 @@ frames and command-list pieces, frames without readiness samples, and incomplete
 with dropped profiler jobs. The dispatch and CPU columns give the median of run p50, p95
 and p99 across complete frames with a readiness sample.
 
+The `host submission` rows identify the same view serial and report where the submission job
+ran, dropped profiler jobs, ready-to-start delay and CPU time within `submit`. Add
+`--submission-executor` to pin hosted views to a dedicated executor. Run with and without
+this option at the same worker ceiling and occupancy to compare the two paths. The trace
+counts complete and incomplete frames by view. Standalone frames report submit work but
+have no readiness sample. All timings in the submission table are microseconds.
+
 The eight scheduling rounds above supplied 33,600 view submissions. Hosted modes supplied
 28,000 complete timed views and 84,000 timed lists. The standalone control supplied 5,600
 untimed views. The changing allowance had these p95 times in microseconds.

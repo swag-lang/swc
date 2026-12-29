@@ -516,6 +516,16 @@ window samples the scene texture directly. Headless callers can request CPU read
   fixture checks both dispatch paths and the default without runnable timing. The Vulkan
   host fixture matches six pinned dispatch marks to their submission serials and checks
   their thread and order relative to the submit scopes.
+- Evidence: The [host replay](../bench/render-benchmark/host/README.md#view-preparation-trace)
+  compares the caller with a dedicated executor. Across 28,800 matched recording-device
+  ticks with three pool workers, simulation totals, indexed work and submission counts agree.
+  In the changing-allowance mode with one worker held, main-view dispatch p95 was 19.5 µs
+  on the caller and 38.2 µs on the executor. Submit work p95 was 9.6 and 15.5 µs.
+  With no workers held, main-view dispatch p95 was 21.7 and 37.7 µs. Results are medians
+  of four run p95s for each owner and occupancy. Two matched Lavapipe rounds per owner
+  with synchronization validation covered another 1,440 ticks. At the automatic allowance,
+  main-view dispatch p95 was 32.5 µs on the caller and 39.6 µs on the executor. Submit work
+  p95 was 4.31 and 3.72 ms, respectively. All compared frames supplied complete profiler data.
 - Progress: `FrameStats.timedPassMs` returns no sample for a pass without a GPU measurement,
   including untimed transfer passes. A measured zero has its own value. Frame traces flag
   whether GPU timing is present separately from whether the clocks were calibrated.

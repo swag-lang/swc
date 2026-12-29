@@ -860,6 +860,7 @@ impl VulkanDevice
     }
 
     // Returns a copy of the recent validation diagnostics and the counts since opening.
+    // The snapshot can be taken while other threads deliver validation messages.
     mtd validationReport()->VulkanValidationReport => .validationLog.report()
 
     mtd opDrop()

@@ -112,13 +112,42 @@ func removeInner(value: Small, target: *Small)->u8
     var storage: [320] u8
     let boundary = (cast(u64, ref storage[0]) + 128) & ~63_u64
     let held     = cast(*Small, boundary)
-    for distance in [63_u64, 65]
+    for distance in [63_u64, 65, 96, 127, 128]
     {
         let start  = cast([*] u8, boundary - distance)
         let result = clear(deref held, start, distance)
         Swag.require(result == 0 and start[distance - 1] == 7)
         let caught = Swag.catchPanic(func|held, start, distance|() { discard clear(deref held, start, distance + 1) })
         Swag.require(caught.raised and held.bytes[0] == 0)
+    }
+}
+
+// Two blocks fit the short-write filter when aligned. Shifting that write
+// by one byte must still detect the overlap with a third block.
+#test
+{
+    #[Swag.NoInline]
+    func clear(value: Small, target: [*] u8)->u8
+    {
+        Swag.memset(target, 7, 128)
+        return value.bytes[0]
+    }
+
+    var storage: [320] u8
+    let boundary = (cast(u64, ref storage[0]) + 128) & ~63_u64
+    let start    = cast([*] u8, boundary - 128)
+    for offset in [127_u64, 128]
+    {
+        let held = cast(*Small, start + offset)
+        held.bytes[0] = 17
+        if offset == 128
+        {
+            Swag.require(clear(deref held, start) == 17 and start[127] == 7)
+        }
+
+        let target = start + (offset - 127)
+        let caught = Swag.catchPanic(func|held, target|() { discard clear(deref held, target) })
+        Swag.require(caught.raised and held.bytes[0] == 17)
     }
 }
 

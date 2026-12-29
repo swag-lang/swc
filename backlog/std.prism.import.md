@@ -665,47 +665,15 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Evidence: About 254 nested nodes fail on the XML limit. Read in the code.
 - Related: std.prism.import.004
 
-### std.prism.import.065 — Keep the FBX base layer when it is muted
-
-- Tags: #bug #conformance #3d
-- Next: Mark the base from the layer's position in the stack, not from the first unmuted layer.
-- Done when: With a muted base, an additive layer still offsets the rest pose as in the authoring tool.
-- Evidence: `fbx/animation.swg` skips muted layers before testing `layers.isEmpty()`, so the next layer
-  replaces the rest values. Read in the code.
-- Related: std.prism.193
-
-### std.prism.import.066 — Match FBX camera and light switches, targets and offsets
+### std.prism.import.066 — Aim FBX cameras and lights at their targets
 
 - Tags: #bug #validate #conformance #3d
-- Next: Honor `CastLight`, then check with saved files how `LookAtProperty` targets and geometric
-  transforms place cameras and lights.
-- Done when: A switched-off light adds no light, and targeted or offset cameras and lights match the source
-  or are reported.
-- Evidence: `CastLight` and `LookAtProperty` are never read and geometric transforms reach meshes only. The
-  effect of the last two on real exports is not yet established.
+- Next: Save targeted cameras and lights from an authoring tool, establish how `LookAtProperty`
+  aims them, then follow the target or report it.
+- Done when: A targeted camera or light matches the source or is reported.
+- Evidence: `LookAtProperty` is never read. Geometric transforms of cameras and lights have not
+  been checked against a saved file.
 - Related: std.prism.193, std.prism.import.001
-
-### std.prism.import.067 — Keep small triangles in 3DS and 3MF
-
-- Tags: #bug #conformance #rendering #3d
-- Next: Test face degeneracy and normalize normals without the absolute 1e-6 threshold of
-  `normalizedOrZero`, as OBJ and STL do.
-- Done when: Triangles with 0.5 mm legs in metre units survive 3DS import with unit normals, and the same
-  3MF mesh keeps its normals and clips beam lattices correctly.
-- Evidence: A 3DS right triangle with 0.5 mm legs imports as zero triangles. `threemf/importer.swg` and
-  `latticeclip.swg` use the same threshold (read in the code).
-- Related: std.prism.import.004
-
-### std.prism.import.068 — Start 3DS animations at their segment and keep negative keys
-
-- Tags: #bug #validate #conformance #3d
-- Next: Sample the value at the segment start instead of clamping earlier keys to time zero, and check
-  against a reference reader whether key frames are signed.
-- Done when: A segment 100..200 with keys at 0 and 200 starts on the pose of frame 100, and a track with a
-  negative key keeps its later keys.
-- Evidence: Read in the code: `threeds/scene.swg` writes the earlier key at time zero and skips frame 100.
-  `threeds/document.swg` turns a negative frame into `S32.Max`, which discards the following keys.
-- Related: std.prism.import.004
 
 ### std.prism.import.069 — Import glTF points and lines that declare morph weights
 
@@ -754,11 +722,3 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Evidence: `blender/builder.swg` re-enters the pending mesh through the armature's parent and reports an
   object hierarchy cycle. Read in the code.
 - Related: std.prism.import.021
-
-### std.prism.import.074 — Find PLY textures whose name differs in case
-
-- Tags: #bug #conformance #robustness #linux #3d
-- Next: Reuse the case-insensitive sidecar lookup of OBJ and 3DS for `TextureFile`.
-- Done when: `TextureFile Scan.JPG` finds a sibling `scan.jpg` on Linux, and ambiguous names choose none.
-- Evidence: `ply/textures.swg` matches the exact spelling only. Read in the code.
-- Related: std.prism.import.024

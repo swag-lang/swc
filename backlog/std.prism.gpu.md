@@ -275,7 +275,9 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   reach the callback fixture. The split-pass waiver matches the issuing thread, queue and exact
   resumed command buffer, and expires at layer 1.4.329. Truncated diagnostics retain complete
   UTF-8 characters. A snapshot holds its text and object names after transient inputs are cleared
-  and the live log replaces its oldest entry.
+  and the live log replaces its oldest entry. The report retains queue and command-buffer labels
+  in callback order under separate bounds. A native messenger test submits a labeled diagnostic
+  and checks that the device report retains both labels.
 - Evidence: The encoding suite on lavapipe reproduces eight known reports with layer 1.4.309 and
   none with 1.4.363. The four-part serial and parallel encodings match the unsplit pass pixel for
   pixel. At 1.4.363 the GPU and Prism encoding suites also pass synchronization validation.

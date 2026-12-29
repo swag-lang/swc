@@ -544,6 +544,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   chain and 62.67 ms for a shared overlay. The corresponding ticket observation times were
   84.87, 81.85 and 82.16 ms. The immediately preceding submit-to-entry interval remained near
   20 to 28 microseconds in all three modes. Medians are taken across the two rounds.
+- Evidence: An instrumented eight-view replay isolates the `frame wait` scope with no overlay,
+  one shared no-op overlay and eight distinct copies of that overlay. Across 360 validated
+  Lavapipe batches, each mode drew the same instances and kept each view's projection and
+  ordered draw identities. The shared overlay took eight slots per batch and spent a median
+  57.04 ms in frame-slot waits within a 68.22 ms batch. In 117 of the 120 shared batches, six
+  views each waited at least 1 ms. The distinct overlays took one slot per batch, spent under
+  1 microsecond in frame-slot waits at p95 and submitted in a median 8.73 ms. Ticket observation
+  medians were 89.15 and 87.98 ms for shared and distinct overlays, respectively.
 - Evidence: A single culling range can run inside its parent job. Five paired 32,768-slot
   Release replays preserved the same ordered draws and cut a one-worker, one-view case
   from three jobs to one (culling p95 315 to 231 microseconds). With eight views and a

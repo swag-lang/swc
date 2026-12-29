@@ -325,7 +325,7 @@ impl TracedReflections
     }
 
     // Declares the screen trace, scene traversal and reconstruction into the view graph.
-    mtd declare(graph: *RenderGraph, screen: *ScreenSpaceLighting, settings: ScreenSpaceSettings, hzb, lit: GraphResource, scene: Shading.TraceScene, top: GraphResource, probes: ProbeResources, probeVolume: u32, cache: GraphResource, width, height: u32)->GraphResource
+    mtd declare(graph: *RenderGraph, screen: *ScreenSpaceLighting, settings: ScreenSpaceSettings, hzb, lit: GraphResource, scene: Shading.TraceScene, top: GraphResource, probes: ProbeResources, probeVolume: u32, cache: GraphResource, width, height: u32, previousProxy, currentProxy: u64)->GraphResource
         where ends .dispatches
         where ends graph
     {
@@ -386,7 +386,12 @@ impl TracedReflections
             graph.write(shape, misses)
         }
 
-        .trace = TracedReflectionTrace{pipeline: .traceFor(top.isValid()), constants: {scene: scene, view: view, parameters: parameters, probeVolume: probeVolume}, gbuffer: gbuffer, misses: misses, rays: rays, radiance: radiance, cache: cache}
+        let previous  = proxyPublicationWords(previousProxy)
+        let constants = Shading.ReflectionTracePush{scene: scene, view: view, parameters: parameters, probeVolume: probeVolume,
+                                                     proxyEdits: cast(u32, currentProxy > previousProxy),
+                                                     previousProxyLow: previous.x, previousProxyHigh: previous.y}
+        .trace = TracedReflectionTrace{pipeline: .traceFor(top.isValid()), constants: constants,
+                                        gbuffer: gbuffer, misses: misses, rays: rays, radiance: radiance, cache: cache}
         let traced = graph.addPass("traced reflection trace", .Compute)
         graph.read(traced, gbuffer)
         graph.use(traced, gbuffer, .DepthRead)

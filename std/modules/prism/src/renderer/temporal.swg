@@ -35,6 +35,7 @@ struct TemporalState
     wind:                   Shading.WindSample
     meshWindRevision:       u64
     imagePublication:       Shading.U32x2           // Material image revision of the last submitted frame.
+    proxyPublication:       u64                    // Traced geometry revision of the last submitted frame.
     previousLens:           Vector2
     exposure:               f32 = 1
     previousExposure:       f32 = 1

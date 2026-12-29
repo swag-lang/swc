@@ -292,7 +292,8 @@ impl Renderer
                                                      TracedReflections.supports(vulkan.features()) and
                                                      (.rayStructures.isBuilt() or not vulkan.features().rayQuery)
             {
-                TracedReflections.prepareTrace(vulkan, .rayStructures.isBuilt(), .rayScene.traceMaterials)
+                let factors = GlobalIllumination.factorTrace(ref .rayScene) and not .rayScene.hasLights()
+                TracedReflections.prepareTrace(vulkan, .rayStructures.isBuilt(), .rayScene.traceMaterials, factors: factors)
             }
 
             if let vulkan = .deferredPipelines where .settings.screenSpace.enabled and

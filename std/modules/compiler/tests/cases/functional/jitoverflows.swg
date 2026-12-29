@@ -204,6 +204,39 @@ alias CheckedProduct = func(*const s32, *const s32)->s64
 #[Swag.CallingConvention(.C)]
 alias SampleProduct = func(s64, s64)->s64
 
+// A square subtracts the same sign correction twice. A third use after
+// the branch keeps the correction live and its operations change the flags.
+#test
+{
+    for shared in [false, true]
+    {
+        var module: IrModule
+        var b         = IrWriter.start(ref module, "square", .I64, [.I64, .I64])
+        let overflow  = b.addBlock()
+        let done      = b.addBlock()
+        let last      = b.integer(.I64, 63)
+        let high      = b.op(.MulHigh, .I64, 0, 0)
+        let low       = b.op(.Mul, .I64, 0, 0)
+        let taken     = b.op(.And, .I64, b.op(.ShrS, .I64, 0, last), 0)
+        let corrected = b.op(.Sub, .I64, b.op(.Sub, .I64, high, taken), taken)
+        b.branch(b.op(.Ne, .I64, corrected, b.op(.ShrS, .I64, low, last)), overflow, done)
+        b.begin(overflow)
+        b.ret(shared ? taken : b.integer(.I64, -1))
+        b.begin(done)
+        b.ret(low)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countChecked(ref module) == (shared ? 0 : 1))
+        let program = expect JitProgram.compile(ref module)
+        let run     = cast(SampleProduct, program.address(0))
+        const Last = 3037000499_s64
+        for x in [Swag.S64.Min, -Last - 1, -Last, -1, 0, 1, Last, Last + 1, Swag.S64.Max]
+        {
+            let failure = shared ? (x < 0 ? x : 0) : -1
+            Swag.require(run(x, 0) == (x >= -Last and x <= Last ? x * x : failure))
+        }
+    }
+}
+
 // The bias must leave room for every possible sample, including the largest one.
 #test
 {

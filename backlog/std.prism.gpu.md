@@ -74,10 +74,12 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   it. The CPU implementation validates ticket ownership through the same service as its wait.
   A readback fixture accepts the ticket on its issuer and reports a typed error on a foreign
   device without consuming the slot.
-- Next: Wrap the same IDevice in a forwarding implementation including its optional services.
-  Compare pipeline state, streaming, preparation, screen space, visibility, particles and traced
-  scenes. Inventory the remaining concrete casts and move the backend operations behind focused
-  capabilities.
+- Progress: Fixed pipeline warmup uses optional `Gpu.IPipelinePreparation`. A Vulkan
+  device and a forwarding implementation queue the same number of startup jobs. Omitting the
+  service or disabling warmup keeps synchronous creation.
+- Next: Extend the forwarding replay to deferred material work, streaming, screen space,
+  visibility, particles and traced scenes. Move the remaining portable choices behind focused
+  capabilities and verify the fallbacks when each is absent.
 - Evidence: Prism branches on VulkanDevice even when callers supply an IDevice. Wrapping a
   supported device can change path selection.
 - Done when: Direct and wrapped runs select identical passes, uploads, draws and images. Disable

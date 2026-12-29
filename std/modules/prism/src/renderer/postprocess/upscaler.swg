@@ -93,16 +93,16 @@ impl Upscaler
 
     // Starts building the pipelines of both upscalers and of the sharpening pass on the shared
     // task pool of `device`.
-    internal func preparePipelines(device: *VulkanDevice)
+    internal func preparePipelines(device: Gpu.IPipelinePreparation)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
         for isTemporal in [true, false]
         {
-            device.prepareComputePipeline({shaders: shaders(isTemporal)})
+            device.prepareCompute({shaders: shaders(isTemporal)})
         }
 
-        device.preparePipeline(sharpenDesc())
+        device.prepareGraphics(sharpenDesc())
     }
 
     // A native resolve and an output overlay need neither compute variant.

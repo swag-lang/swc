@@ -16,14 +16,32 @@ impl IRenderPass for ReadHostBuffer
     }
 }
 
+struct HostPollingDevice
+{
+    using base: DeviceProxy
+    timeline:   Gpu.ISubmissionTicketPolling
+}
+
+impl IDevice for HostPollingDevice {}
+
+impl Gpu.ISubmissionTicketPolling for HostPollingDevice
+{
+    mtd impl pollSubmissionTicket(ticket: SubmitTicket)->bool fail
+        => try .timeline.pollSubmissionTicket(ticket)
+}
+
 // A host copy releases a buffer to graphics. The graph reads it back and returns it
-// for the host to overwrite. Both frames use queue waits and preserve the uploaded bytes.
+// for the host to overwrite. Its wrapper exposes ticket polling. Both frames preserve the uploaded bytes.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: IDevice = device
+    let native: IDevice = device
+    let timeline        = expect cast(Gpu.ISubmissionTicketPolling, native)
+    var wrapped         = HostPollingDevice{base: {device: native}, timeline}
+    let gpu:    IDevice = ref wrapped
+    Swag.require(not (gpu is Gpu.ISubmissionTicketValidation))
     let values = [107_u32, 29, 0xA02355AF, 0x5237]
     let bytes = Swag.makeSlice(cast([*] const u8, ref values), #sizeof(values))
     let source = expect gpu.createBuffer({size: bytes.count, usage: .CopySource, memory: .Upload}, bytes)

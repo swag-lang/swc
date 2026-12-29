@@ -2078,6 +2078,13 @@ impl IStorageTextureLayers for VulkanDevice
     }
 }
 
+impl IPipelinePreparation for VulkanDevice
+{
+    mtd impl canCookStage()->bool => .shaderStore()?.canCookStage() orelse false
+    mtd impl prepareGraphics(desc: PipelineDesc) => .preparePipeline(desc)
+    mtd impl prepareCompute(desc: ComputePipelineDesc) => .prepareComputePipeline(desc)
+}
+
 impl ISubmissionTicketValidation for VulkanDevice
 {
     mtd impl ownsSubmissionTicket(ticket: SubmitTicket)->bool => .ownsTicket(ticket)

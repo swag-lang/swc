@@ -14,7 +14,7 @@ The examples use Windows executable names. Each output directory must be new.
 
 ```sh
 python bench/render-benchmark/test_motion.py
-python bench/render-benchmark/motion.py --list --samples --local
+python bench/render-benchmark/motion.py --preflight --samples --local --baseline bench/render-benchmark/reports/gi-motion.csv
 python bench/render-benchmark/motion.py --driver ../after/prismbench.exe --reference ../before/prismbench.exe --output ../gi-fixtures --repeat 3
 python bench/render-benchmark/motion.py --driver ../after/prismbench.exe --reference ../before/prismbench.exe --samples --local --output ../gi-all --repeat 3
 ```
@@ -30,9 +30,14 @@ Both optional arguments accept a scene directory and default to
 The five Khronos comparison inputs are under `Prism/ComparisonInputs` within that directory.
 Sponza and Bistro stay local and are never required for the default tests.
 A missing requested file fails the run. No assets are downloaded.
+Run the preflight when starting a GI validation pass. It reports every missing or mismatched
+path and does not need a driver. A GLB from a separate corpus can have the same name and a
+different fingerprint. A partial selection can be replayed with `--scene`; record its coverage
+alongside the results.
 
-For a focused check add `--scene salon-cove --motion Travel`. Repeat `--scene` for several
-views. Run the entire selection again before accepting a fix. To save a new baseline, omit
+For each GI change, replay its affected paths before and after the edit, including Turn or
+Travel when the change affects moving views. For a focused check add `--scene salon-cove --motion Travel`.
+Repeat `--scene` for several views. Run the entire selection again before accepting a fix. To save a new baseline, omit
 `--reference`. Later, pass `--baseline ../gi-fixtures/metrics.csv` instead of a reference
 executable. The runner checks SHA-256 for each requested GLB. The following example compares
 against the archived run on Intel Arc graphics, whose timing is machine specific.

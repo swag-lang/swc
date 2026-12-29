@@ -170,9 +170,9 @@ struct RendererOptions
         // visible while its specialized material cooks. Without them, pending draws wait.
         deferMaterialPipelines: bool
 
-        // Builds the pipelines of every fixed pass on the shared task pool of a Vulkan device as
-        // soon as the renderer is created, so that the first frame of a scene compiles none of
-        // them ([[Prism.VulkanDevice.preparePipeline]]).
+        // Starts preparing common fixed pipelines when the renderer is created.
+        //
+        // A device that offers [[Gpu.IPipelinePreparation]] can prepare them for the first frame.
         preparePipelines: bool = true
 
         // Starts file-backed geometry and image streaming for each uploaded scene.

@@ -288,7 +288,7 @@ impl EnvironmentBaker
     const HalfMax = 65504.0
 
     // Starts building the pipelines of the passes of a baker on the shared task pool of `device`.
-    internal func preparePipelines(device: *VulkanDevice)
+    internal func preparePipelines(device: Gpu.IPipelinePreparation)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
@@ -296,7 +296,7 @@ impl EnvironmentBaker
         let swag: [5] string = [EquirectSwag, SpecularSwag, IrradianceSwag, SheenSwag, BrdfSwag]
         for source, index in swag
         {
-            device.preparePipeline(passDesc(source, names[index]))
+            device.prepareGraphics(passDesc(source, names[index]))
         }
     }
 

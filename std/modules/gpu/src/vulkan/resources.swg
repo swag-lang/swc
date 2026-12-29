@@ -923,6 +923,7 @@ impl VulkanDevice
     // staging buffer may be released after a budget denial to make space for the next transfer.
     public mtd beginStreamingUploads() fail
     {
+        try .checkStreamDevice()
         if .uploads != cast(VkCommandBuffer, 0)
         {
             for item in .garbage where item.afterUploads
@@ -943,6 +944,7 @@ impl VulkanDevice
             .collectRetiredProxyRecordings(false)
         }
 
+        try .checkStreamDevice()
         if .memory.budget and .lastStreamingDenials != .memory.budgetDenials
         {
             .lastStreamingDenials = .memory.budgetDenials

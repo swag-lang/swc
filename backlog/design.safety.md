@@ -853,9 +853,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   that gives it adds its effects (`values/callbacks.swg`, `values.callback.swg`). The closure has to be written in the call or in a variable
   with this value only, or be a parameter that is passed on. Refused under `never` until it is worth the work: a closure that captures
   the closure of a parameter, a parameter `func||` that receives closures itself, and `null` for a `maybe func||`.
-- Evidence: `swc fix --clauses` proposes `never writes` without knowing which closures only run during a call: it proposes
-  nothing for a function that calls its parameter.
-- Next: give `swc fix --clauses` what `runsDuringCall` knows, then try the proposals of `core` that have a closure as parameter, such as `sort`.
+- Evidence: `swc fix --clauses` knows which closures only run during a call, and proposes `never writes` for a function that calls its
+  parameter. On `core`, `compiler`, `gui` and `gpu` it proposes the same clauses as before: no caller there needs one more.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, std.compiler.050
 

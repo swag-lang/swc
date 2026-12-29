@@ -1351,8 +1351,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   retain ready deliveries. Test two renderers with different cook limits. Trace process
   reservations, loader arenas, working arrays, mapped ranges and retained source files.
 - Evidence: Cook limits estimated work across participants to the smallest configured
-  allowance and sampled host headroom. Each GPU streaming scheduler now shares
-  a 256 MiB staging allowance across its mesh and image loaders.
+  allowance and sampled host headroom. Each GPU streaming scheduler shares a 256 MiB
+  staging allowance across its mesh and image loaders, charging the full allocated block
+  for a live arena-backed read even when the requested range is unaligned.
 - Progress: two 64 MiB staging reservations and a 96 MiB cook held 224 MiB
   concurrently in a native replay. Inactive mesh and image loaders now release
   free staging immediately and return borrowed blocks when cancellation completes.

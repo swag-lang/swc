@@ -49,6 +49,7 @@ struct TaskGraph
     blocks:      Array!{*TaskGraphBlock}     // Node storage, kept from one build to the next.
     used:        u32                         // Nodes taken from the blocks.
     roots:       u32                         // Nodes added to the graph rather than spawned by a job.
+    build:       u64                         // Advances whenever reset expires the existing handles.
     mutex:       Swag.Mutex                  // Guards node storage and the first failure.
     remaining:   AtomicValue!{u32}           // Added nodes that have not completed while the graph runs.
     started:     bool                        // Whether the graph was started and not reset since.
@@ -64,7 +65,8 @@ struct TaskGraph
 // Names one job of a [[Core.Threading.TaskGraph]]; the zero value names nothing.
 struct TaskNode
 {
-    node: maybe *TaskGraphNode
+    node:  maybe *TaskGraphNode
+    build: u64
 }
 
 // The job that is running, given to its body.
@@ -111,17 +113,19 @@ struct TaskGraphBlock
 
 impl TaskNode
 {
-    // Tells whether two handles name the same job in the current graph build.
-    mtd const opEquals(other: TaskNode)->bool => .node == other.node
+    // Tells whether two handles name the same job in the same graph build.
+    mtd const opEquals(other: TaskNode)->bool => .node == other.node and .build == other.build
 
-    // Returns whether this names a job.
+    // Returns whether the handle is nonempty.
+    //
+    // Use [[Core.Threading.TaskGraph.contains]] to check that the job is in a graph's current build.
     mtd const isValid()->bool => .node != null
 }
 
 impl TaskJob
 {
     // Returns the running job as a node, to link it with [[Core.Threading.TaskGraph.precede]].
-    mtd const current()->TaskNode => {.node}
+    mtd const current()->TaskNode => .node ? {.node, .graph().build} : {}
 
     // Returns the graph the job belongs to.
     mtd const graph()->*TaskGraph => unwrap (unwrap .node).graph
@@ -141,9 +145,10 @@ impl TaskJob
         where .node keeps body
         where ends any TaskGraph.blocks
     {
-        let node = .graph().reserve(.node)
+        let graph = .graph()
+        let node  = graph.reserve(.node)
         node.body = body
-        return {node}
+        return {node, graph.build}
     }
 
     // Spawns a job that belongs to the running one and runs on the thread that started the graph,
@@ -163,7 +168,7 @@ impl TaskJob
         let node = graph.reserve(.node)
         node.body     = body
         node.onCaller = true
-        return {node}
+        return {node, graph.build}
     }
 }
 
@@ -195,7 +200,7 @@ impl TaskGraph
     {
         let node = .reserveRoot()
         node.body = body
-        return {node}
+        return {node, .build}
     }
 
     // Adds a job to run on the thread that starts the graph.
@@ -213,7 +218,7 @@ impl TaskGraph
         node.body     = body
         node.onCaller = true
         .hasCaller    = true
-        return {node}
+        return {node, .build}
     }
 
     // Reports whether `node` belongs to this graph's current build.
@@ -222,7 +227,7 @@ impl TaskGraph
     mtd const contains(node: TaskNode)->bool
     {
         let target = node.node
-        return target != null and target.graph == me
+        return node.build == .build and target != null and target.graph == me
     }
 
     // Makes `after` start only once `before` has completed.
@@ -431,12 +436,13 @@ impl TaskGraph
         discard .cancelled.raise()
     }
 
-    // Waits for the graph, then forgets its jobs, keeping their storage for the next build.
+    // Waits for the graph, expires its job handles, and keeps the storage for the next build.
     mtd reset()
         where ends any TaskGraphBlock
     {
         .wait()
         .clearNodes()
+        .build += #wrap 1
         .used      = 0
         .roots     = 0
         .started   = false

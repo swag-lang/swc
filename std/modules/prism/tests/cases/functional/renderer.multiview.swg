@@ -659,10 +659,11 @@ impl IRenderOverlay for RejectHostView
         }
     }
 
-    for ref request in requests
+    for ref request, index in requests
     {
         deref request = {view: renderer.createView(), camera, target: expect gpu.createTarget({width: 16, height: 16}),
-                         settings: {neutralLighting: true, samples: 1}}
+                         settings: {samples: 1, screenSpace: {enabled: true, antiAliasing: {enabled: true}}}}
+        request.camera.yaw = Angle.fromDegrees(cast(f32, index) * 35)
     }
 
     requests[0].simulationTick = {value: 0, known: true}
@@ -680,6 +681,14 @@ impl IRenderOverlay for RejectHostView
 
     let firstTickets = reports[0].tickets
     let lastTickets  = reports[2].tickets
+    let prefix  = unwrap renderer.stateOf(requests[0].view)
+    let failed  = unwrap renderer.stateOf(requests[1].view)
+    let skipped = unwrap renderer.stateOf(requests[2].view)
+    let prefixProjection = prefix.temporal.viewProjection.m[0, 0]
+    let lastProjection   = skipped.temporal.viewProjection.m[0, 0]
+    let lastFrame        = skipped.temporal.frameIndex
+    Swag.require(prefix.temporal.finished and failed.temporal.finished and skipped.temporal.finished)
+    Swag.require(prefixProjection != lastProjection)
     let last = ref reports[2]
     Swag.require(not (expect last.pollReady(gpu)))
     expect last.waitForUses(gpu)
@@ -699,7 +708,9 @@ impl IRenderOverlay for RejectHostView
 
     var reject: RejectHostView
     let overlays: [1] IRenderOverlay = [ref reject]
-    requests[1].overlays = overlays
+    requests[1].overlays   = overlays
+    requests[0].camera.yaw = Angle.fromDegrees(15)
+    requests[2].camera.yaw = Angle.fromDegrees(85)
     requests[0].simulationTick = {value: 21, known: true}
     requests[1].simulationTick = {value: 22, known: true}
     requests[2].simulationTick = {value: 23, known: true}
@@ -715,6 +726,13 @@ impl IRenderOverlay for RejectHostView
     Swag.require(reports[1].status == .Failed and reports[1].serial == 5 and reports[1].simulationTick.value == 22)
     Swag.require(reports[2].status == .Skipped and reports[2].serial == 0 and not reports[2].simulationTick.known)
     Swag.require(not (expect reports[1].pollReady(gpu)) and not (expect reports[2].pollReady(gpu)))
+    Swag.require(prefix.temporal.finished and prefix.temporal.valid and
+                 prefix.temporal.previousViewProjection.m[0, 0] == prefixProjection and
+                 prefix.temporal.viewProjection.m[0, 0] != prefixProjection)
+    let prefixFrame = prefix.temporal.frameIndex
+    Swag.require(not failed.temporal.finished and not failed.temporal.valid)
+    Swag.require(skipped.temporal.finished and skipped.temporal.frameIndex == lastFrame)
+    Swag.require(skipped.temporal.viewProjection.m[0, 0] == lastProjection)
 
     expect renderer.renderViews(ref world, requests[2 until 3], reports[2 until 3])
     Swag.require(reports[2].status == .Submitted and reports[2].serial == 6)
@@ -726,6 +744,19 @@ impl IRenderOverlay for RejectHostView
     }
     expect reports[2].waitForUses(gpu)
     Swag.require(expect reports[2].pollReady(gpu))
+    Swag.require(skipped.temporal.finished and skipped.temporal.valid and skipped.temporal.frameIndex == lastFrame + 1)
+    Swag.require(skipped.temporal.previousViewProjection.m[0, 0] == lastProjection and
+                 skipped.temporal.viewProjection.m[0, 0] != lastProjection)
+
+    requests[1].overlays   = []
+    requests[1].camera.yaw = Angle.fromDegrees(45)
+    expect renderer.renderViews(ref world, requests[1 until 2], reports[1 until 2])
+    Swag.require(reports[1].status == .Submitted and reports[1].serial == 7)
+    Swag.require(failed.temporal.finished and not failed.temporal.valid and not failed.temporal.outputValid)
+    Swag.require(failed.temporal.previousViewProjection.m[0, 0] == failed.temporal.viewProjection.m[0, 0])
+    expect reports[1].waitForUses(gpu)
+    Swag.require(expect reports[1].pollReady(gpu))
+    Swag.require(prefix.temporal.finished and prefix.temporal.frameIndex == prefixFrame)
 }
 
 // Views drawn in turn prepare, record and submit as jobs of the batch's graph, as the frames of a

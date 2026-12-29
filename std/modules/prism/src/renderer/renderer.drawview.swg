@@ -1794,11 +1794,12 @@ internal impl Renderer
             }
 
             // Overlays declare their passes over the opaque scene, before anything is recorded.
-            var overlayGraph = OverlayGraph{graph: graph, color: d.sceneColor,
-                                            recorders: ref me.overlayRecorders, output: ref me.overlayOutput, screen: ref me.overlayScreen}
             for overlay in d.overlays
             {
+                var overlayGraph = OverlayGraph{graph: graph, color: d.sceneColor,
+                                                recorders: ref me.overlayRecorders, output: ref me.overlayOutput, screen: ref me.overlayScreen}
                 try overlay.declare(me.device, overlayContext, ref overlayGraph)
+                try overlayGraph.validate()
             }
 
             for ref recorder in me.overlayRecorders

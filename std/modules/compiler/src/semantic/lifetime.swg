@@ -1004,6 +1004,13 @@ func evaluateMove(body: *Body, node: NodeId, expected: TypeId, isWhole = false)-
         guardRange(body, body.addressOf(value), NoValue, body.sizeOf(value.type), node)
     }
 
+    // Moving writes the source too. A variable of this function can be moved: what a closure captured, and what is reached through a
+    // pointer, can be in use elsewhere.
+    if value.local == 0 or value.flags & .Parameter or body.locals[value.local - 1].isCapture or body.locals[value.local - 1].isOuter
+    {
+        markOverwrite(body, value, node)
+    }
+
     value.flags &= ~OperandFlags.Mutable
     value.flags |= .Moved
     return value

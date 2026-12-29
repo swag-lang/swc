@@ -13,7 +13,9 @@ struct EditCtrl
         editWidth:  f32 = 60     // Edit width, or zero to fill remaining space.
         spacing:    f32 = 5      // Gap between label and edit box.
 
+        #[Swag.View]
         late label: *Label       // Descriptive label owned by this control.
+        #[Swag.View]
         late edit:  *EditBox     // Edit box owned by this control.
     }
 }

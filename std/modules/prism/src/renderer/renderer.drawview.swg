@@ -182,7 +182,7 @@ internal impl Renderer
                           PostProcess.isSupported(.device)
         if .postProcessing
         {
-            try .post.prepareFrame(.device, d.outputWidth, d.outputHeight, .settings, .deferredPipelines)
+            try .post.prepareFrame(.device, d.outputWidth, d.outputHeight, .settings, .pipelineAdoption)
         }
 
         .viewState.gpuParticleStatsAvailable = false
@@ -222,7 +222,7 @@ internal impl Renderer
             if DepthOfField.supports(.device.features(), samples)
             {
                 d.defocus = DepthOfField.optics(.settings.depthOfField, d.cameraFrame.projection, d.outputHeight)
-                if d.defocus.x > 0 and not try .depthOfField.prepare(.device, samples, .deferredPipelines)
+                if d.defocus.x > 0 and not try .depthOfField.prepare(.device, samples, .pipelineAdoption)
                 {
                     d.defocus = [0, 0, 0, 0]
                 }
@@ -231,7 +231,7 @@ internal impl Renderer
 
         if d.cameraFrame.motionBlur
         {
-            d.blurMotion = try .motionBlur.prepare(.device, .deferredPipelines)
+            d.blurMotion = try .motionBlur.prepare(.device, .pipelineAdoption)
         }
 
         // Temporal upscaling samples the material textures at the levels of the output size.

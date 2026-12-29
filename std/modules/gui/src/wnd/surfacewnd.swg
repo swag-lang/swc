@@ -31,8 +31,11 @@ public struct SurfaceWnd
     {
         using base:            FrameWnd                // Frame hosting the surface view.
         icon:                  Icon                    // Glyph at the leading corner, drawn in the chrome's one ink; an invalid one shows the application glyph.
+        #[Swag.View]
         minimizeBtn:           maybe *IconButton       // Caption minimize button, present with [[Gui.SurfaceFlags.MinimizeButton]].
+        #[Swag.View]
         maximizeBtn:           maybe *IconButton       // Caption maximize button, present with [[Gui.SurfaceFlags.MaximizeButton]].
+        #[Swag.View]
         closeBtn:              maybe *IconButton       // Caption close button, present with [[Gui.SurfaceFlags.CloseButton]].
         movingSurface:         bool                    // Whether a pointer drag is moving or resizing the surface.
         groundHitTest:         maybe GroundHitTest     // Answers, under the strip, whether a surface position is ground that drags the window.
@@ -46,6 +49,7 @@ public struct SurfaceWnd
 
     captionButtons:             Array!{*IconButton}         // Application actions immediately before the native caption controls.
     leadingCaptionButtons:      Array!{*IconButton}         // Application actions after the app glyph and before the title.
+    #[Swag.View]
     appearanceButton:           maybe *AppearanceButton     // Appearance command owner on this surface, if present.
     appearanceActionRegistered: bool                        // Whether this surface already routes appearance commands.
     stripLeadingRoom:           f32                         // Room the view's own strip controls take after the leading actions.

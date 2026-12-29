@@ -40,6 +40,7 @@ struct FormDlg
     {
         using dialog: Dialog     // Embedded modal-dialog behavior.
 
+        #[Swag.View]
         readonly late form: *FormLayoutCtrl     // Form owned by the dialog, empty until the caller adds fields.
     }
 }

@@ -170,6 +170,7 @@ struct HtmlStyleSheet
 // The document state a selector can ask about.
 struct HtmlMatchContext
 {
+    #[Swag.View]
     late document: *HtmlDocument
 
     targetNode = HtmlNoNode

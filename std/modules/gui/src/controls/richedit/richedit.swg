@@ -84,9 +84,12 @@ struct RichEditCtrl
     selBeg:         RichEditCursor              // Anchor, the fixed end of the selection.
     lines:          ArrayPtr!{RichEditLine}     // Logical lines of the document.
     freeLines:      ArrayPtr!{RichEditLine}     // Removed lines kept for reuse.
+    #[Swag.View]
     late scrollWnd: *ScrollWnd                  // Scrolling container of the text view.
+    #[Swag.View]
     late edView:    *RichEditView               // View that paints the text and reads the input.
     selRectangle:   Math.Rectangle              // Bounds of a rectangular selection.
+    #[Swag.View]
     selectionToast: maybe *Toast
 
     hasSelRect:              bool     // Whether the selection is rectangular.

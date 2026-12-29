@@ -12,6 +12,7 @@ private enum TableAlignment
 
 private struct TableCell
 {
+    #[Swag.View]
     view:   *InlineView
     row:    u32
     column: u32
@@ -22,6 +23,7 @@ struct TableView
 {
     using wnd: Wnd
 
+    #[Swag.View]
     late owner:   *View
     cells:        Array!{TableCell}
     alignments:   Array!{TableAlignment}

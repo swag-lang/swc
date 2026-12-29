@@ -47,6 +47,7 @@ struct View
     context:  WindowContext
     options:  ViewOptions
     draw:     maybe DrawImage
+    #[Swag.View]
     fragment: maybe *const Swag.ShaderCode
     clock:    Time.Stopwatch
     seconds:  f32     // Time of the previous image.

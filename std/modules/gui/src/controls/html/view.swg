@@ -133,6 +133,7 @@ internal struct HtmlCanvas
 {
     using wnd: Wnd
 
+    #[Swag.View]
     late owner: *HtmlView
     titleElement      = HtmlNoNode
     pressedDisclosure = HtmlNoNode
@@ -239,11 +240,14 @@ struct HtmlView
         fixedResizePending:   bool
         localResourceRoot:    String
         resources:            HtmlResourceStore     // Active for a document that came from a URL.
+        #[Swag.View]
         resourceTimer:        maybe *Timer
 
         late
         {
+            #[Swag.View]
             scroll: *ScrollWnd
+            #[Swag.View]
             canvas: *HtmlCanvas
         }
 
@@ -269,6 +273,7 @@ struct HtmlView
         fileSize:    u64
         bytesRead:   u64
         sourceDone:  bool
+        #[Swag.View]
         loadTimer:   maybe *Timer
         nextRefresh: u64
         embedded:    bool

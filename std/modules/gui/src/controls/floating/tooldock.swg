@@ -60,6 +60,7 @@ impl ToolDockMember
 // The tools one cell of a [[Gui.ToolDock]] stands for.
 struct ToolDockGroup
 {
+    #[Swag.View]
     late cell: *IconButton
     members:   Array!{ToolDockMember}
 }

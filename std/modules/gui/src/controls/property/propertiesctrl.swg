@@ -27,11 +27,17 @@ struct PropertiesCtrl
 
         readonly
         {
+            #[Swag.View]
             late splitter:   *SplitterCtrl     // Splitter holding the section list and the grid.
+            #[Swag.View]
             late list:       *ListCtrl         // Section list; its pane is hidden without [[Gui.PropertiesCtrlFlags.SectionNavigation]].
+            #[Swag.View]
             late tab:        *Tab              // Section tabs, when [[Gui.PropertiesCtrlFlags.SectionTabs]] is set.
+            #[Swag.View]
             late search:     *EditBox          // Search field, when [[Gui.PropertiesCtrlFlags.SearchBar]] is set.
+            #[Swag.View]
             late viewButton: *IconButton       // View-options button beside [[Gui.PropertiesCtrl.search]].
+            #[Swag.View]
             late properties: *Properties       // Property editor owned by this control.
         }
 

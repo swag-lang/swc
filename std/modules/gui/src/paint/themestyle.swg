@@ -11,7 +11,9 @@ struct ThemeStyleRef
         count:      u32        // Number of styles holding the reference.
     }
 
+    #[Swag.View]
     queue: maybe *ThemeQueue        // Where the reference waits for its release, or `null` without an application.
+    #[Swag.View]
     next:  maybe *ThemeStyleRef     // Next reference waiting in the same list.
 }
 
@@ -21,6 +23,7 @@ struct ThemeStyleRef
 // is apart from the application because a style can outlive it.
 internal struct ThemeQueue
 {
+    #[Swag.View]
     retired:  maybe *ThemeStyleRef     // References waiting for their release.
     refCount: u32      // Number of references that lead here.
     isClosed: bool     // Whether the application has ended, so that styles release their themes.
@@ -121,10 +124,12 @@ struct ThemeStyle
 
     // The shared theme this style resolves against, and whether it must be resolved again.
     // The style takes and releases the reference itself, so its count stays correct.
+    #[Swag.View]
     refr:  maybe *ThemeStyleRef     // Reference-counted theme this style resolves to.
     dirty: bool     // Whether the style sheets must be applied again.
 
     // Themes that this style left, when no application releases them.
+    #[Swag.View]
     retired: maybe *ThemeStyleRef
 }
 

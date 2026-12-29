@@ -31,25 +31,25 @@ impl MotionBlur
     }
 
     // Only the views that request shutter blur prepare its pipelines.
-    mtd prepare(device: IDevice, interactive: maybe *VulkanDevice)->bool fail
+    mtd prepare(device: IDevice, adoption: maybe Gpu.IPipelineAdoption)->bool fail
     {
         if not .boundsPipeline.isValid()
         {
-            .boundsPipeline = try prepareStage(device, interactive, BoundsShaders)
+            .boundsPipeline = try prepareStage(device, adoption, BoundsShaders)
         }
 
         if not .resolvePipeline.isValid()
         {
-            .resolvePipeline = try prepareStage(device, interactive, ResolveShaders)
+            .resolvePipeline = try prepareStage(device, adoption, ResolveShaders)
         }
 
         return .boundsPipeline.isValid() and .resolvePipeline.isValid()
     }
 
-    private func prepareStage(device: IDevice, interactive: maybe *VulkanDevice, shaders: ShaderSources)->PipelineHandle fail
+    private func prepareStage(device: IDevice, adoption: maybe Gpu.IPipelineAdoption, shaders: ShaderSources)->PipelineHandle fail
     {
         let desc = ComputePipelineDesc{shaders: shaders, pushConstantBytes: ScreenDispatch.PushConstantBytes}
-        return interactive ? interactive.adoptCompute(desc) : try device.createComputePipeline(desc)
+        return adoption ? adoption.adoptComputePipeline(desc) : try device.createComputePipeline(desc)
     }
 
     mtd release(device: IDevice)

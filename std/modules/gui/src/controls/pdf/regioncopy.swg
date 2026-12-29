@@ -9,6 +9,7 @@ struct PdfRegionCopy
     anchor: Math.Point
     bounds: Math.Rectangle
     task:   Swag.Task!{Image}
+    #[Swag.View]
     toast:  maybe *Toast
 }
 

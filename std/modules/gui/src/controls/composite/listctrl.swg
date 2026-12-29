@@ -123,6 +123,7 @@ struct ListLine
 
         lines:    ArrayPtr!{ListLine}     // Direct child rows.
         items:    ArrayPtr!{ListItem}     // Cells indexed by their `column` field.
+        #[Swag.View]
         parent:   maybe *ListLine         // Parent row, or null for a root row.
         index:    u32                     // Stable row identity assigned by the owning list.
         level:    u32                     // Zero-based hierarchy depth.
@@ -168,8 +169,11 @@ struct ListCtrl
 
             late
             {
+                #[Swag.View]
                 scrollWnd: *ScrollWnd     // Scrolling container.
+                #[Swag.View]
                 listView:  *ListView      // Row-rendering and input view.
+                #[Swag.View]
                 header:    *Header        // Column header, available for multi-column lists.
             }
         }
@@ -197,6 +201,7 @@ struct ListCtrl
     selModel:         SelModel                    // Selected stable row identities.
     checkModel:       SelModel                    // Checked stable row identities.
     nextLineIndex:    u32                         // Identity assigned to the next created row.
+    #[Swag.View]
     turningLine:      maybe *ListLine             // Row whose disclosure mark is turning, if any.
     turn:             f32                         // Quarter turn of that mark, from right (0) to down (1).
     emptyText:        String                      // Sentence shown, faint, in a list with no row.
@@ -229,6 +234,7 @@ struct ListView
     public
     {
         using wnd: Wnd           // Embedded window behavior and presentation.
+        #[Swag.View]
         late list: *ListCtrl     // List control whose rows this view paints.
     }
 

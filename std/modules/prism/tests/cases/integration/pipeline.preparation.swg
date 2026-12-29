@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Core.Math
 
 // A host can opt into forwarding just this extra service without exposing the concrete backend.
 struct PreparingDeviceProxy
@@ -60,6 +60,104 @@ func verifyStartup(device: IDevice, prepare = true)
         else
         {
             expected = prepared
+        }
+    }
+}
+
+// Reports the adoption calls made by an ordinary view on the forwarding device.
+struct AdoptingDeviceProxy
+{
+    using base: DeviceProxy
+    adoption:   Gpu.IPipelineAdoption
+    graphics, compute: u32
+}
+
+impl IDevice for AdoptingDeviceProxy {}
+
+impl Gpu.IPipelineAdoption for AdoptingDeviceProxy
+{
+    mtd impl adoptGraphicsPipeline(desc: PipelineDesc)->PipelineHandle
+    {
+        .graphics += 1
+        return .adoption.adoptGraphicsPipeline(desc)
+    }
+
+    mtd impl adoptComputePipeline(desc: ComputePipelineDesc)->PipelineHandle
+    {
+        .compute += 1
+        return .adoption.adoptComputePipeline(desc)
+    }
+}
+
+// A plain device proxy retains synchronous creation. A forwarding view queues its effects with
+// the lanes paused and can draw immediately, then adopts both kinds of pipeline on a later frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let backend: IDevice = device
+    let adoption = expect cast(Gpu.IPipelineAdoption, backend)
+    var plain = DeviceProxy{device: backend}
+    var forwarded = AdoptingDeviceProxy{base: {device: backend}, adoption: adoption}
+    let withoutAdoption: IDevice = ref plain
+    let withAdoption: IDevice = ref forwarded
+    Swag.require(not (withoutAdoption is Gpu.IPipelineAdoption) and not (withAdoption is VulkanDevice))
+
+    let scene = screenCube()
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect backend.createTarget({width: 48, height: 48})
+    defer backend.destroyTarget(target)
+    var reference: Array!{u8}
+    for mode in 3
+    {
+        let gpu = mode == 0 ? withoutAdoption : withAdoption
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                   deferMaterialPipelines: mode != 1, preparePipelines: false})
+        expect renderer.upload(ref scene)
+        var settings = renderer.settings
+        settings.solarSky.enabled = false
+        settings.shadows.enabled = false
+        settings.bloom = {intensity: 0.5, levels: 4}
+        let view = renderer.createView()
+        let request = RenderView{view, camera, target, settings}
+        let state = unwrap renderer.stateOf(view)
+        if mode == 2
+        {
+            device.waitForShaderCooks()
+            let lanes = device.pipelineConcurrency()
+            scope
+            {
+                device.setPipelineConcurrency(0)
+                defer device.setPipelineConcurrency(lanes)
+                expect renderer.renderViews(ref world, [request])
+                Swag.require(forwarded.graphics > 0 and forwarded.compute > 0)
+                Swag.require(not state.post.sourcePipeline.isValid() and not state.post.bloomPipeline.isValid())
+            }
+            device.waitForShaderCooks()
+        }
+        else
+        {
+            Swag.require(not forwarded.graphics and not forwarded.compute)
+        }
+
+        expect renderer.renderViews(ref world, [request])
+        Swag.require(state.post.sourcePipeline.isValid() and state.post.bloomPipeline.isValid())
+        var image = expect Prism.readTarget(gpu, target)
+        if mode == 0
+        {
+            reference = #move image.pixels
+        }
+        else
+        {
+            Swag.require(reference.toSlice() == image.pixels.toSlice())
+        }
+        if mode == 1
+        {
+            Swag.require(not forwarded.graphics and not forwarded.compute)
         }
     }
 }

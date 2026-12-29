@@ -28,10 +28,12 @@ struct PasswordEdit
         readonly flags = PasswordEditFlags.RevealButton     // Active interaction and presentation options.
     }
 
+    #[Swag.View]
     late edit: *EditBox     // Mask-only child owned by this control.
 
     public
     {
+        #[Swag.View]
         revealButton: maybe *IconButton     // Optional press-and-hold reveal action.
         storage:      [1024] u8             // Fixed storage avoids reallocating plaintext through a general allocator.
         byteCount:    u64                   // Number of occupied plaintext bytes.

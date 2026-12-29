@@ -350,6 +350,7 @@ struct Language
 private struct StringTable
 {
     type:    typeinfo = Strings     // Reflected type of the strings.
+    #[Swag.View]
     current: maybe *Swag.AtomicValue!{u64}     // Address of the strings in use, in the table that was registered.
     file:    String     // Base name of the per-language resource.
 }
@@ -363,6 +364,7 @@ private struct LocalizationState
     // Bundle the active language was applied from, borrowed for as long as it stays active.
     // A table registered after the switch is translated from it, which is what makes a
     // shared library loaded on demand arrive in the language already on screen.
+    #[Swag.View]
     resources: maybe *const Resources.Bundle
 }
 

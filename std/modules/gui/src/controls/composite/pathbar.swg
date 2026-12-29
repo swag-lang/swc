@@ -18,8 +18,11 @@ struct PathBar
 
         readonly
         {
+            #[Swag.View]
             late breadcrumb: *BreadcrumbCtrl     // Levels and child menus; tags carry host-defined locations.
+            #[Swag.View]
             late pathScroll: *ScrollWnd          // Viewport keeping the current level visible.
+            #[Swag.View]
             late edit:       *EditBox            // Full path while editing.
         }
 
@@ -31,6 +34,7 @@ struct PathBar
     location:    String
     editing:     bool
     returnFocus: bool
+    #[Swag.View]
     internal externalEditor: maybe *EditBox     // Shared full-width editor when embedded inside a path field.
 }
 

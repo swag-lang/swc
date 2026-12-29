@@ -56,6 +56,7 @@ internal struct PendingMouseButton
 internal struct TaskTarget
 {
     id:       u64
+    #[Swag.View]
     late wnd: *Wnd
 }
 
@@ -96,10 +97,12 @@ struct Application
         }
     }
 
+    #[Swag.View]
     rendererGpu:            maybe *Pixel.RenderGpu
     vulkanRequested:        bool
     vulkanOptions:          Gpu.VulkanDeviceOptions
     vulkanServices:         maybe Gpu.WindowDeviceServicesFactory
+    #[Swag.View]
     vulkan:                 maybe *Gpu.VulkanDevice
     vulkanPresentPipelines: [2] Gpu.PipelineHandle
     deterministicStreaming: bool     // Headless hosts limit streaming turns by work alone.
@@ -110,6 +113,7 @@ struct Application
         style:       ThemeStyle         // Root style inherited by surface window trees.
         keyboard:    Input.Keyboard     // Keyboard state for the current and previous frames.
         mouse:       Input.Mouse        // Mouse state for the current and previous frames.
+        #[Swag.View]
         mainSurface: maybe *Surface     // First surface, whose destruction requests application shutdown.
 
         // Surfaces of the application, in creation order.
@@ -133,11 +137,15 @@ struct Application
     }
 
     // Keyboard recipient and pointer routing state.
+    #[Swag.View]
     keyboardFocusWnd:     maybe *Wnd         // Window currently holding the keyboard focus.
     pointerFocusEpoch:    u64                // Detects a pointer press during a focus callback.
     focusRevision:        u64                // Changes whenever the keyboard recipient changes.
+    #[Swag.View]
     mouseCaptureWnd:      maybe *Wnd         // Window currently holding the mouse capture.
+    #[Swag.View]
     mouseEnterWnd:        maybe *Wnd         // Window the mouse last entered.
+    #[Swag.View]
     mouseTargetWnd:       maybe *Wnd         // Window that receives the motion being dispatched.
     nativeMouseButtons:   bool               // The native adapter dispatches queued mouse-button transitions.
     nativeKeyboardEvents: bool               // The native adapter dispatches queued keyboard transitions.
@@ -146,6 +154,7 @@ struct Application
     heldMouseButtons:    [Input.MouseButton]bool         // Buttons whose press was delivered, without the release.
     pressTimes:          [Input.MouseButton]u32          // Time of the last single press, for double clicks.
     pressPositions:      [Input.MouseButton]Math.Point   // Position of the last single press.
+    #[Swag.View]
     nativeFocusSurface:   maybe *Surface     // Surface confirmed by the native keyboard-focus backend.
 
     #static if #os == Swag.TargetOs.Windows
@@ -155,6 +164,7 @@ struct Application
 
     // Drag and drop tracking. A gesture carrying a payload gets no mouse events at all, so the
     // window it is over and the position it reached are followed apart from the pointer state.
+    #[Swag.View]
     dragEnterWnd:  maybe *Wnd     // Window the drag last entered, or `null` outside a gesture.
     dragScreenPos: Math.Point     // Last position a drag reported, in physical screen pixels.
 
@@ -213,6 +223,7 @@ struct Application
     modalSurfaces:            Array!{*Surface}                   // Surface stack of the nested modal loops.
     modalWatch:               maybe func||(*Surface)->String     // Set by a test host: why the modal `surface` must not wait any longer, or nothing.
     toDelete:                 Array!{struct { ptr: maybe *void, type: *const Swag.TypeInfo }}     // Deferred deletions.
+    #[Swag.View]
     retiredThemes:            maybe *ThemeQueue                  // Themes that no style uses any more, released with `toDelete`.
     systemReducedMotion:      bool                               // Platform client-area-animation preference.
     systemPrefersLight:       bool                               // Whether the platform asks applications for a light theme.

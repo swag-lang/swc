@@ -31,6 +31,7 @@ enum HtmlPreparationKind
 #[Swag.NoCopy]
 struct HtmlPreparation
 {
+    #[Swag.View]
     late view: *HtmlView
     kind:      HtmlPreparationKind
     task:      Swag.Task

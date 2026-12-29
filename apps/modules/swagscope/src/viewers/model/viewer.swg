@@ -658,6 +658,7 @@ private struct LoadedModel
     missingUnrealMaterials:     u32
     approximateUnrealMaterials: u32
     unrealReport:               Unreal.ImportReport
+    unrealFiles:                Unreal.SceneFiles
     unrealSkyIntensity:         f32 = -1
     unrealFog:                  bool
     unrealFixedExposure:        Prism.Exposure = {scale: 0}
@@ -808,6 +809,7 @@ struct ModelView
     missingUnrealMaterials:     u32
     approximateUnrealMaterials: u32
     unrealReport:               Unreal.ImportReport
+    unrealFiles:                Unreal.SceneFiles
     unrealSkyIntensity:         f32                 = -1
     unrealFog:                  bool
     unrealFixedExposure:        Prism.Exposure      = {scale: 0}
@@ -1039,6 +1041,7 @@ impl ModelView
         .missingUnrealMaterials     = model.missingUnrealMaterials
         .approximateUnrealMaterials = model.approximateUnrealMaterials
         .unrealReport               = #move model.unrealReport
+        .unrealFiles                = #move model.unrealFiles
         .unrealSkyIntensity         = model.unrealSkyIntensity
         .unrealFog                  = model.unrealFog
         .unrealFixedExposure        = model.unrealFixedExposure
@@ -3000,6 +3003,7 @@ private func loadModel(fileName: string)->LoadedModel fail
         result.missingUnrealMaterials     = unreal.missingMaterials
         result.approximateUnrealMaterials = unreal.approximateMaterials
         result.unrealReport               = #move unreal.report
+        result.unrealFiles                = #move unreal.files
         result.unrealSkyIntensity         = unreal.skyIntensity
         result.unrealFog                  = result.scene.fog.density > 0
         let meter = result.scene.metering

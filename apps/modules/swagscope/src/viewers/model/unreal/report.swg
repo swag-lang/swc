@@ -14,6 +14,7 @@ enum ImportResource: string
     ExternalActor = "externalActor"
     Blueprint     = "blueprint"
     Component     = "component"
+    Lighting      = "lighting"
 }
 
 enum ImportOutcome: string
@@ -36,10 +37,18 @@ struct ImportIssue
 
 struct ImportReport
 {
-    file:            String
-    placedTriangles: u64
-    issues:          Array!{ImportIssue}
-    unreportedCount:  u64
+    file:               String
+    placedTriangles:    u64
+    levels:             u32
+    instances:          u32
+    externalActors:     u64
+    inlineVertices:     u64
+    streamedVertices:   u64
+    inlineTextureBytes: u64
+    streamedImages:     u64
+    streamedImageBytes: u64
+    issues:             Array!{ImportIssue}
+    unreportedCount:    u64
 }
 
 impl ImportReport

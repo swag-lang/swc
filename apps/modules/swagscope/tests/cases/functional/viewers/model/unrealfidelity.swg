@@ -87,7 +87,7 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
     var value = SurfaceValue{blendWeight: {0.5, 0.5, 0.5, 0.5}}
     value.blend.add(SurfaceValue{factor: {1, 1, 1, 1}})
     value.blend.add(SurfaceValue{factor: {1, 1, 1, 1}})
-    let mixed    = blendColorImages(ref scene, {texture: 0}, {texture: 1}, ref value)
+    let mixed    = expect blendColorImages(ref scene, {texture: 0}, {texture: 1}, ref value)
     let expected = Pixel.linearToSrgbByte(0.5)
     Swag.require(mixed.pixels[0] == expected and mixed.pixels[1] == expected and mixed.pixels[2] == expected)
 }

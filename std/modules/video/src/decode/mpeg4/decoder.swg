@@ -438,7 +438,7 @@ impl Decoder
                not .layer.dataPartitioned and
                (reader.bitPos & 7) == 0 and
                reader.bitPos + 8 <= reader.bitEnd and
-               reader.data![reader.bitPos >> 3] == 0xFF
+               reader.data[reader.bitPos >> 3] == 0xFF
             {
                 let x = index % columns
                 if x + 8 <= columns
@@ -506,7 +506,7 @@ impl Decoder
             return 0
         }
 
-        return cast(u32, (reader.data![at >> 3] >> (7 - cast(u32, (at & 7))))) & 1
+        return cast(u32, (reader.data[at >> 3] >> (7 - cast(u32, (at & 7))))) & 1
     }
 
     // How long the marker that opens a video packet is, clause 6.3.3.

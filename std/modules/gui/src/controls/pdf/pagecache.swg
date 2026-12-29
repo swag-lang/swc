@@ -125,6 +125,7 @@ struct PdfPageCache
     // Resident pages, in no particular order. A page borrowed for a frame stays where it is
     // while another is adopted or evicted.
     pages:  ArrayPtr!{PdfResidentPage}
+    #[Swag.View]
     loader: maybe *PdfPageLoader
     clock:  u64     // Stamps `PdfResidentPage.used`, so the oldest page outside the band goes first.
 }

@@ -105,20 +105,20 @@ impl Frame
 
     private mtd const writePlane(index: u64, target: [..] u8, width: u64, height: u32)
     {
-        let source = .planes[index].storage()
+        let source = .planes[index].toSlice()
         let stride = .strides[index]
         let shift  = .depth - 8
         let rows   = Swag.partsOf(target[until width * height], width)
-        parallel for |source, rows, stride, width, shift| row in rows.count()
+        parallel for |source, rows, stride, shift| row in rows.count()
         {
             let output = rows[row]
             if shift
             {
-                ProRes.reduceRow(output.buffer, source + row * stride, width, shift)
+                ProRes.reduceRow(output, source[row * stride until row * stride + output.count], shift)
             }
             else
             {
-                for column in width
+                for column in output.count
                 {
                     output[column] = cast(u8, source[row * stride + column])
                 }

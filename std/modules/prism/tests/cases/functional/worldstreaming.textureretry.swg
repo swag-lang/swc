@@ -22,10 +22,15 @@ using Core, Core.Math
         addImageFile(ref scene, path)
         scene.materials[1].setTexture(.BaseColor, {})
 
+        var snapshot: ProfileSnapshot
+        snapshot.durationMs = 60_000
+        snapshot.collecting.store(snapshotNow())
         var device: RecordingDevice
         let gpu:    IDevice = ref device
         var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
         expect renderer.upload(ref scene)
+        let stream = unwrap renderer.imageStreaming
+        stream.loader.profileCapture = ref snapshot
         if corrupt
         {
             var damaged: Array!{u8}
@@ -46,12 +51,12 @@ using Core, Core.Math
         Swag.require(cells.trySetDetail(10, [11], false))
         let proxy = InstanceHandle{0, world.generations[0]}
 
-        let stream = unwrap renderer.imageStreaming
-        let image  = ref stream.images[0]
+        let image = ref stream.images[0]
         let first  = image.whole
         Swag.require(first.isValid())
         stream.loader.waitFor(first)
         Swag.require(stream.loader.state(first) == .Failed)
+        Swag.require(not stream.loader.readyProfile(first, "Publish streamed texture").work.capture)
         if recovers
         {
             discard expect File.writeAllBytes(path.toString(), png)
@@ -82,5 +87,22 @@ using Core, Core.Math
 
             Swag.check(not image.whole.isValid() and stream.loader.stats().failed == failed)
         }
+
+        Sync.scopedLock(ref snapshot.streamMutex)
+        var publications = 0_u64
+        for ref span in snapshot.streaming where span.name == "Publish streamed texture"
+        {
+            publications += 1
+            Swag.require(span.loadId and span.assetType == .Texture)
+            var found = false
+            for ref earlier in snapshot.streaming where earlier.loadId == span.loadId and earlier.name != span.name
+            {
+                found = found or earlier.end <= span.start
+            }
+
+            Swag.require(found)
+        }
+
+        Swag.require(publications == (recovers ? 1 : 0))
     }
 }

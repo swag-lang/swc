@@ -93,17 +93,46 @@ impl Parser
 
     // Checks that every primitive of mesh `index` has as many morph targets as the mesh has
     // default weights.
+    //
+    // Points and lines are not morphed: the weights of a mesh made of them alone are checked
+    // against the targets its primitives declare, then dropped.
     mtd checkTargets(mesh: *Mesh, index: u32) fail
+        where ends .markTargets
     {
-        let targetCount = mesh.targetCount()
-        for primitive in mesh.primitives where primitive.targets.count != targetCount
+        let source      = ref .document.meshes[index].primitives
+        var isMarksOnly = not source.isEmpty()
+        for primitive in deref source where primitive.mode >= TrianglesMode
         {
-            fail invalidError("glTF mesh % has primitives with different numbers of morph targets", index)
+            isMarksOnly = false
+            break
+        }
+
+        var targetCount = mesh.targetCount()
+        if isMarksOnly
+        {
+            targetCount = source[0].targets.count
+            for primitive in deref source where primitive.targets.count != targetCount
+            {
+                fail invalidError("glTF mesh % has primitives with different numbers of morph targets", index)
+            }
+        }
+        else
+        {
+            for primitive in mesh.primitives where primitive.targets.count != targetCount
+            {
+                fail invalidError("glTF mesh % has primitives with different numbers of morph targets", index)
+            }
         }
 
         if not mesh.weights.isEmpty() and mesh.weights.count != targetCount
         {
             fail invalidError("glTF mesh % has % default weights for % morph targets", index, mesh.weights.count, targetCount)
+        }
+
+        .markTargets.add(isMarksOnly ? targetCount : 0)
+        if isMarksOnly
+        {
+            mesh.weights.clear()
         }
     }
 
@@ -126,7 +155,7 @@ impl Parser
             fail invalidError("glTF node % has morph weights but no mesh", index)
         }
 
-        let targetCount = scene.meshes[node.mesh].targetCount()
+        let targetCount = .markTargets[node.mesh] ? .markTargets[node.mesh] : scene.meshes[node.mesh].targetCount()
         if node.weights.count != targetCount
         {
             fail invalidError("glTF node % has % morph weights for % morph targets", index, node.weights.count, targetCount)
@@ -346,7 +375,15 @@ impl Parser
                 var components = path.components()
                 if path == .Weights
                 {
-                    let mesh        = scene.nodes[target].mesh
+                    let mesh = scene.nodes[target].mesh
+
+                    // Points and lines do not move: their clip is checked, then left out.
+                    if mesh != NoMesh and .markTargets[mesh]
+                    {
+                        discard try .importAnimationSampler(entry.samplers[channel.sampler], path, cast(u32, .markTargets[mesh]), user)
+                        continue
+                    }
+
                     let targetCount = mesh == NoMesh ? 0 : scene.meshes[mesh].targetCount()
                     if targetCount == 0
                     {

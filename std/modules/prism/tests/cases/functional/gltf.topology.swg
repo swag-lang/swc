@@ -560,3 +560,40 @@ func dracoPrimitive(mode: u32)->String
     Swag.require(decodeFailure(indexed.json(indexedPrimitive(odd, 1))) == "glTF mesh 0 primitive 0 has 3 vertices, which do not make whole lines")
     Swag.require(decodeFailure(indexed.json(indexedPrimitive(accessor, 3)), {maxIndices: 5}) == "glTF scene exceeds the limit of 5 indices")
 }
+
+// A document of one point with one morph target, with mesh weights, node weights and a weight
+// clip, `meshWeights` and `nodeWeights` being the members that declare them.
+func morphedPoint(meshWeights, nodeWeights: string, keys: u32 = 2)->String
+{
+    var result: String = #raw """
+        {"asset": {"version": "2.0"},
+        "buffers": [{"uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgD8AAAAA", "byteLength": 36}],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3"},
+        {"bufferView": 0, "byteOffset": 24, "componentType": 5126, "count": 2, "type": "SCALAR"},
+        {"bufferView": 0, "byteOffset": 24, "componentType": 5126, "count": KEYS, "type": "SCALAR"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "mode": 0, "targets": [{"POSITION": 0}]}]MESH}],
+        "nodes": [{"mesh": 0NODE}],
+        "animations": [{"samplers": [{"input": 1, "output": 2}], "channels": [{"sampler": 0, "target": {"node": 0, "path": "weights"}}]}]}
+        """
+    result.replace("KEYS", Format.toString("%", keys))
+    result.replace("MESH", meshWeights)
+    result.replace("NODE", nodeWeights)
+    return result
+}
+
+// Points and lines are not morphed: their weights are checked against the targets, then ignored
+// and reported.
+#[Swag.TestTag("gltf.mark-targets")]
+#test
+{
+    let scene = expect Scene.decode(morphedPoint(#raw """, "weights": [0]""", #raw """, "weights": [1]"""), "")
+    Swag.require(scene.meshes[0].marks.count == 1 and scene.meshes[0].weights.isEmpty())
+    Swag.require(scene.nodes[0].weights.isEmpty())
+    Swag.require(scene.animations.count == 1 and scene.animations[0].channels.isEmpty())
+    Swag.require(scene.ignoredExtensions.count == 1 and scene.ignoredExtensions[0] == "morph targets of points and lines")
+
+    Swag.require(decodeFailure(morphedPoint(#raw """, "weights": [0, 0]""", "")) == "glTF mesh 0 has 2 default weights for 1 morph targets")
+    Swag.require(decodeFailure(morphedPoint("", #raw """, "weights": [0, 0]""")) == "glTF node 0 has 2 morph weights for 1 morph targets")
+    Swag.require(decodeFailure(morphedPoint("", "", 1)) == "glTF animation 0 channel 0 has 1 output values for 2 keyframes")
+}

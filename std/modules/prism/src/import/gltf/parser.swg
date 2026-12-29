@@ -122,6 +122,8 @@ struct Parser
     addedTextures:     Array!{Texture}          // Textures of `glossinessImages`, after those of the document.
     glossinessKeys:    HashTable!{u64, u32}     // Texture made from each glossiness texture and factor.
     dracoDecoder:      DecoderSelection     // Decoder chosen at import for a deferred primitive. An empty selection reads the registry.
+    markTargets:       Array!{u64}          // Morph targets of each mesh made of points and lines alone, else zero.
+    hasMarkTargets:    bool                 // Whether points or lines declare morph targets, which nothing moves.
 }
 
 impl Parser
@@ -165,6 +167,11 @@ impl Parser
         }
 
         result.meshes = try .importMeshes()
+        if .hasMarkTargets
+        {
+            result.noteIgnored("morph targets of points and lines")
+        }
+
         result.generateTangents()     // glTF asks for MikkTSpace tangents where a file has none.
         try .importNodes(ref result)
         result.skins      = try .importSkins(ref result)
@@ -1729,6 +1736,7 @@ impl Parser
                 var converted = try .importPrimitive(primitive, user)
                 if primitive.mode < TrianglesMode
                 {
+                    .hasMarkTargets = .hasMarkTargets or primitive.targets.count != 0
                     if not converted.indices.isEmpty()
                     {
                         imported.marks.add(MarkSet{kind: primitive.mode == PointsMode ? .Points : .Lines,
@@ -2398,7 +2406,7 @@ impl Parser
             .mesh        = node.mesh
             .camera      = node.camera
             .skin        = node.skin
-            .weights     = node.weights
+            .weights     = node.mesh != Missing and me.markTargets[node.mesh] ? {} : node.weights
             .light       = node.extensions.KHR_lights_punctual.light
             .visible     = node.extensions.KHR_node_visibility.visible
             .children    = node.children

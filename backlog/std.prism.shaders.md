@@ -484,6 +484,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   available in its local or baked tiers. A replay of intersecting transparent surfaces
   reads only the baked shader tier and matches the compiler-enabled image with zero
   compiles. Removing the fixed clear or a material capture stage keeps sorted transparency.
+- Progress: A clean compilerless Vulkan replay mounts a cooked virtual base-color page pack
+  with the matching baked shaders and reproduces the reference pixel with zero stage compiles.
+  An ordinary-only shader tier renders the ordinary material and reports the missing virtual
+  fragment when the page pack is bound.
 - Next: Install only the shipped packs. Disable stage compilation, empty writable caches and
   disconnect the shared tier. Replay camera cuts, weather, zone changes, multiple views, MSAA
   changes and optional paths on full and reduced feature profiles.

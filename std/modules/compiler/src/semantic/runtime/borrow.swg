@@ -553,6 +553,7 @@ private struct BorrowReview
     depth:   u32                       // Number of functions being looked at
     enter:   u32                       // The function that tells the runtime that a call holds a value
     guard:   u32                       // The one that asks whether a write is free
+    range:   u32                       // The one that checks an explicit memory range
     leave:   u32                       // The one that gives a value back
 }
 
@@ -1111,7 +1112,7 @@ private impl BorrowReview
             case .SlotAddress where inst.a == slot and origins.slotOf(inst.dst) != slot:
                 return false
 
-            case .Call where i == next or inst.a == .guard or i >= at and i < next and inst.a == .enter:
+            case .Call where i == next or inst.a == .guard or inst.a == .range or i >= at and i < next and inst.a == .enter:
                 continue
 
             case .Call where inst.imm != 0 and
@@ -1179,7 +1180,7 @@ private impl BorrowReview
     {
         var left = LocationBudget
         var privateSlots: Array!{bool}
-        for ref inst in code.code where inst.op == .Call and inst.a == .guard
+        for ref inst in code.code where inst.op == .Call and (inst.a == .guard or inst.a == .range)
         {
             if left < code.code.count
             {
@@ -1295,12 +1296,19 @@ private impl BorrowReview
     // Takes away what a function asks of the runtime for the values that nothing can write meanwhile.
     mtd review(code: *IrFunction, caller: u32)
     {
-        let roots = ref .sources[caller]
+        let roots    = ref .sources[caller]
         var free: Array!{u32}
-        var left  = LocationBudget
-        for i in code.code.count where code.code[i].op == .Call and code.code[i].a == .enter
+        var left     = LocationBudget
+        var hasRange = false
+        for i in code.code.count where code.code[i].op == .Call
         {
             let opening = code.code[i]
+            if opening.a != .enter
+            {
+                hasRange = hasRange or opening.a == .range
+                continue
+            }
+
             let address = code.arguments[opening.b + 1]
             let record  = roots.slotOf(code.arguments[opening.b])
             if .isQuiet(code, roots, i + 1, record)
@@ -1364,7 +1372,7 @@ private impl BorrowReview
             }
         }
 
-        if not free.isEmpty() and not .program.machine.isDevice
+        if (hasRange or not free.isEmpty()) and not .program.machine.isDevice
         {
             .freeSlots(code, roots)
         }
@@ -1382,6 +1390,7 @@ func settleBorrows(program: *Program)
     var judge = BorrowReview{program: program}
     judge.enter = borrowFunction(program, "__openBorrow")
     judge.guard = borrowFunction(program, "__guardWrite")
+    judge.range = writeGuards(program)[1]
     judge.leave = hookTarget(program, libraryType(program, "__BorrowRecord"), .Drop)
     for index in program.later.items where program.function(index).bodyState == .Waiting
     {

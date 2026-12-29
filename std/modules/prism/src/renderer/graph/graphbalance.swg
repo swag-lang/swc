@@ -472,9 +472,11 @@ impl GraphBalance
             }
         }
 
-        let floor = .minPartTicks ? cast(f64, .minPartTicks) : cast(f64, Time.monotonicFrequency()) / 4000
-        return Math.max(total / (runners * .activeTuner().oversubscription()), floor)
+        return Math.max(total / (runners * .activeTuner().oversubscription()), .minimumPartTicks())
     }
+
+    mtd const minimumPartTicks()->f64
+        => .minPartTicks ? cast(f64, .minPartTicks) : cast(f64, Time.monotonicFrequency()) / 4000
 
     mtd measure(ticks: u64)
     {

@@ -218,9 +218,10 @@ impl TraceScene
                                                                   MapBaseColor, material.textures.x, samplers.x, viewMaps, feedback)
         }
 
-        if HasMaps and (Parts & .Transmission) != .None and (flags & MaterialDiffuseTransmission) != 0
+        if (Parts & .Transmission) != .None and (Parts & .BaseColorOnly) == .None and (flags & MaterialDiffuseTransmission) != 0
         {
-            result.transmission = .diffuseTransmission(primitive.z, flags, ref at)
+            result.transmission = HasMaps ? .diffuseTransmission(primitive.z, flags, ref at) :
+                                            clamp(material.transmission, splat4(0), splat4(1))
         }
 
         let ior = material.coverage.w

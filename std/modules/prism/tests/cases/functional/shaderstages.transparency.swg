@@ -168,3 +168,62 @@ private func isLightClose(left, right: f32, isReflected: bool)->bool
         Swag.require(seen > 2000 and reflections > 1000, Format.toString("% of % receivers, with % reflections", seen, 2 * Width * Height, reflections))
     }
 }
+
+// A smaller previous grid still covers the picture. A larger previous grid
+// stores the rightmost receiver in a cell outside the current grid's index range.
+#test
+{
+    const Receiver = 42.0_f32
+    const NewReceiver = 43.0_f32
+    const PreviousSignal = cast #bit (f32, 0x4000007F_u32)
+    const CurrentGuide = cast #bit (f32, 0x01000000_u32)
+    for grow in [true, false]
+    {
+        let width  = grow ? 4_u32 : 3_u32
+        let height = grow ? 3_u32 : 2_u32
+        let oldWidth  = grow ? 3_u32 : 7_u32
+        let oldHeight = grow ? 2_u32 : 5_u32
+        var source, previous: Array!{Shading.F32x4}
+        var names: Array!{Shading.F32x2}
+        for y in height
+        {
+            for x in 2 * width
+            {
+                let name = x == 0 and y == 0 ? NewReceiver : Receiver
+                source.add(x < width ? cast(Shading.F32x4, [0.5, 2, name, CurrentGuide]) : cast(Shading.F32x4, [1, 0, 0, 0]))
+            }
+        }
+
+        for _ in oldHeight
+        {
+            for x in oldWidth
+            {
+                let signal = x >= oldWidth - 2 ? PreviousSignal : cast #bit (f32, 0x40000000_u32)
+                previous.add([signal, 2, 0, 0])
+                names.add([Receiver, 0])
+            }
+        }
+
+        var trial: StageTrial
+        trial.addTexture(2 * width, height, .Rgba32Float, source.toSlice())
+        trial.addTexture(oldWidth, oldHeight, .Rgba32Float, previous.toSlice())
+        trial.addTexture(oldWidth, oldHeight, .Rg32Float, names.toSlice())
+        trial.addImage(width, height, .Rgba32Float)
+        trial.addImage(width, height, .Rg32Float)
+        let push = Shading.TransparentFilterPush{clipToPrevious: columnsOf(Matrix4x4.createIdentity()), depthScale: 1, reach: 0.3}
+        trial.run!{Shading.TransparentFilterPush}(TransparentVisibilityPass.filterDesc().shaders, push, func(push: *Shading.TransparentFilterPush, tables: [..] const u32)
+        {
+            push.source             = tables[0]
+            push.previous           = tables[1]
+            push.previousPlacements = tables[2]
+            push.destination        = tables[3]
+            push.placements         = tables[4]
+        })
+
+        let result = cast([*] const Shading.F32x4, trial.results[0].toSlice().buffer)
+        let existing = decodeLight(cast #bit (u32, result[width - 1].x), false)
+        let newlySeen = decodeLight(cast #bit (u32, result[0].x), false)
+        Swag.require(existing.x > 0.8 and newlySeen.x == 0)
+        Swag.require(result[width - 1].y == 2 and result[0].y == 2)
+    }
+}

@@ -139,7 +139,7 @@ impl TransparentFilterPush
     }
 
     // Returns the light of a receiver with that of the previous frames.
-    private mtd const withPast(ndc: F32x2, size: S32x2, receiver: F32x4, now: *const VisibilitySum)->VisibilityResult
+    private mtd const withPast(ndc: F32x2, previousSize: S32x2, receiver: F32x4, now: *const VisibilitySum)->VisibilityResult
     {
         const Blend = 0.125_f32
         let isReflected = receiver.x < 0
@@ -167,7 +167,7 @@ impl TransparentFilterPush
             if old.w > 0 and Swag.vecAll(Swag.abs(old.xy) <= old.w)
             {
                 let oldDepth = .lens.w == 0 ? old.w : .lens.z + (old.z * 0.5 + 0.5) * .lens.w
-                let place    = (0.5 * (old.xy / old.w) + 0.5) * cast(F32x2, size) - 0.5
+                let place    = (0.5 * (old.xy / old.w) + 0.5) * cast(F32x2, previousSize) - 0.5
                 let base     = Swag.floor(place)
                 let part     = place - base
                 let corner   = cast(S32x2, base)
@@ -175,7 +175,7 @@ impl TransparentFilterPush
                 for i in 4_s32
                 {
                     let offset: S32x2 = [i & 1, i >> 1]
-                    let near          = clamp(corner + offset, cast(S32x2, [0, 0]), size - 1)
+                    let near          = clamp(corner + offset, cast(S32x2, [0, 0]), previousSize - 1)
                     let weight        = (offset.x != 0 ? part.x : 1 - part.x) * (offset.y != 0 ? part.y : 1 - part.y)
                     .addPast(ref past, near, receiver.z, oldDepth, Swag.min(.reach, 0.02 * oldDepth), isReflected, weight)
                 }
@@ -274,9 +274,11 @@ func filterTransparentVisibility(push: TransparentFilterPush)
         }
     }
 
-    let ndc         = 2 * (cast(F32x2, cell) + 0.5) / cast(F32x2, size) - 1
-    let frontResult = push.withPast(ndc, size, front, ref frontSum)
-    let rearResult  = push.withPast(ndc, size, rear, ref rearSum)
+    let ndc          = 2 * (cast(F32x2, cell) + 0.5) / cast(F32x2, size) - 1
+    let previous     = Sampled{push.previous}
+    let previousSize = previous.exists() ? previous.extent() : size
+    let frontResult  = push.withPast(ndc, previousSize, front, ref frontSum)
+    let rearResult   = push.withPast(ndc, previousSize, rear, ref rearSum)
     Swag.Shader.store(push.destination.image(), cell, [encodeVisibility(frontResult, front.x < 0), front.y, encodeVisibility(rearResult, rear.x < 0), rear.y])
     if push.placements.exists()
     {

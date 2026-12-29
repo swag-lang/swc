@@ -75,6 +75,66 @@ func temporalFrame(graph: *RenderGraph, gpu: IDevice, display: TargetHandle, des
     discard temporalFrame(ref graph, gpu, display, small, false, reproject: true)
 }
 
+// The visibility samples and receiver names stay paired at their old size.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    let pipeline = expect gpu.createComputePipeline(TransparentVisibilityPass.filterDesc())
+    defer gpu.destroyPipeline(pipeline)
+    var previousSignal, previousPlacements: TextureHandle
+    for width, frame in [3_u32, 6, 3, 5]
+    {
+        graph.begin()
+        if frame == 3
+        {
+            graph.resetHistories()
+        }
+
+        let height = width - 1
+        let samples = graph.createTexture("visibility samples", {width: width * 2, height: height, format: .Rgba32Float, storage: true})
+        let raw     = graph.addPass("trace", .Compute)
+        graph.write(raw, samples)
+        var filter = TransparentVisibilityPass{output: samples, constants: {size: [width, height]}}
+        var dispatch: ScreenDispatch
+        let output = filter.filter(ref graph, pipeline, {reach: 0.3}, true, frame != 0, ref dispatch)
+        var trace: HistoryPass
+        let recorders: [2] IRenderPass = [ref trace, ref dispatch]
+        expect graph.execute(gpu, recorders)
+
+        var oldSignal, oldPlacements, placements: TextureHandle
+        for binding in dispatch.bindings[0 until dispatch.bindingCount]
+        {
+            switch binding.word * 4
+            {
+            case #offsetof(Shading.TransparentFilterPush.previous):
+                oldSignal = graph.texture(binding.resource)
+            case #offsetof(Shading.TransparentFilterPush.previousPlacements):
+                oldPlacements = graph.texture(binding.resource)
+            case #offsetof(Shading.TransparentFilterPush.placements):
+                placements = graph.texture(binding.resource)
+            }
+        }
+
+        if frame == 1 or frame == 2
+        {
+            Swag.require(oldSignal == previousSignal and oldPlacements == previousPlacements)
+            Swag.require(device.texture(oldSignal.id).width != width)
+            Swag.require(device.texture(oldPlacements.id).width == device.texture(oldSignal.id).width)
+        }
+        else
+        {
+            Swag.require(not oldSignal.isValid() and not oldPlacements.isValid())
+        }
+
+        previousSignal     = graph.texture(output)
+        previousPlacements = placements
+        Swag.require(previousSignal.isValid() and previousPlacements.isValid())
+    }
+}
+
 // Returns the barrier of `barriers` on `texture`.
 func historyBarrier(barriers: [..] const Barrier, texture: TextureHandle)->Barrier
 {

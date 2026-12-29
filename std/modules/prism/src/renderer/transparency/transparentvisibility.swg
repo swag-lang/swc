@@ -100,9 +100,9 @@ impl TransparentVisibilityPass
         var output: GraphResource
         if temporal
         {
-            let history    = graph.createHistory("transparent visibility history", desc)
-            let placements = graph.createHistory("transparent visibility placements",
-                                                 {width, height, format: .Rg32Float, storage: true})
+            let history    = graph.createReprojectedHistory("transparent visibility history", desc)
+            let placements = graph.createReprojectedHistory("transparent visibility placements",
+                                                            {width, height, format: .Rg32Float, storage: true})
             output = history.current
             graph.write(pass, placements.current)
             dispatch.bind(#offsetof(Shading.TransparentFilterPush.placements), placements.current, .Storage)

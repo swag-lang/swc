@@ -2907,22 +2907,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   blocker still stops all channels.
 - Related: std.prism.gi.111, std.prism.shadows.001
 
-### std.prism.gi.138 — Preserve compatible transparent visibility history across grid resize
-
-- Tags: #bug #rendering #3d
-- Evidence: the transparent visibility pass recreates its signal
-  and placement histories when the grid dimensions change. The
-  filter also uses the current grid dimensions to locate previous
-  samples. A stationary blended surface restarts accumulation after
-  a resolution change despite having compatible history.
-- Next: alternate transparent visibility grid sizes on a fixed
-  translucent receiver and inspect its moment and reflected
-  visibility. Reproject using the previous grid size and retain
-  receiver identity and disocclusion tests.
-- Done when: valid history survives a size change and newly
-  exposed or incompatible receivers still start from current data.
-- Related: std.prism.shaders.079
-
 ### std.prism.gi.139 — Use the reconstructed hit when composing traced and screen reflections
 
 - Tags: #bug #rendering #3d

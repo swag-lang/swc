@@ -2,6 +2,26 @@
 
 using Core, Vulkan
 
+// An admission profile checks the complete capability, including its enabling prerequisites.
+#test
+{
+    var core: VkPhysicalDeviceFeatures
+    var features12 = VkPhysicalDeviceVulkan12Features{shaderBufferInt64Atomics: VK_TRUE, drawIndirectCount: VK_TRUE}
+    let atomics = VulkanCoreRequirements.BufferInt64Atomics | .SharedInt64Atomics
+    let both    = atomics | .IndirectCount
+    Swag.require(missingVulkanCoreRequirement(.None, ref core, ref features12) == "")
+    Swag.require(missingVulkanCoreRequirement(.ShaderInt64, ref core, ref features12) == "shaderInt64")
+    Swag.require(missingVulkanCoreRequirement(both, ref core, ref features12) == "shaderBufferInt64Atomics")
+
+    core.shaderInt64 = VK_TRUE
+    Swag.require(missingVulkanCoreRequirement(both, ref core, ref features12) == "shaderSharedInt64Atomics")
+    features12.shaderSharedInt64Atomics = VK_TRUE
+    core.multiDrawIndirect = VK_TRUE
+    Swag.require(missingVulkanCoreRequirement(both, ref core, ref features12) == "multi-draw indirect count")
+    core.drawIndirectFirstInstance = VK_TRUE
+    Swag.require(missingVulkanCoreRequirement(both, ref core, ref features12) == "")
+}
+
 #test
 {
     // Compute-only 64-bit integer support must survive without any atomic support.

@@ -236,7 +236,7 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Tags: #feature #gpu #rendering #3d
 - Next: Reverse the noise wind and cut the camera independently. Compare previousCell against
   fresh radiance and extinction. Evaluate motion compensation for advected noise and compare
-  reopening a local shadow and moving a directional shadow against fresh radiance.
+  a moving directional shadow against fresh radiance.
 - Evidence: foglight.swg reprojects the world position while the two noise octaves drift at
   different speeds. The blend floor uses a per-frame weight.
 - Progress: An edit to the direct lights temporarily speeds up the scattering history where
@@ -265,6 +265,20 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   measured 45 frames per run. Median paired changes for injection and the whole frame were
   −0.6% and +1.7% in motion, and −2.3% and +1.2% at rest. The motion injection pairs ranged
   from −5.3% to +25.2%.
+- Progress: Reopening a local shadow can now accelerate the return of scattering where an
+  atlas sample admits resolved direct light. The gain estimate discounts light very close to
+  the cell and the falloff at spot-cone edges, where moving the sample inside the cell can
+  create large changes. The response uses the existing atlas sample, history and edit timer.
+- Evidence: In a 63-frame Vulkan replay at 720 by 405 and 60 Hz, mean absolute linear
+  luminance error in the amber beam fell from 0.759 to 0.450 points over frames 28 to 51
+  against current-frame fog. The control beam changes by 0.00014 points on average, and
+  the separate stationary replay matches pixel for pixel.
+  In the native regression, 80% to 48% of the expected gain is still missing after
+  67 ms. The disjoint light agrees with its stationary control in both runs.
+- Cost: On lavapipe, two paired 45-frame pans give an injection median of 78.48 to
+  73.48 ms and p95 of 109.48 to 113.37 ms. Frame medians are 199.14 to 184.73 ms.
+  In the stationary pair the injection median is 81.89 to 76.18 ms and frame median
+  201.28 to 191.07 ms.
 - Done when: Publish decay in milliseconds, residual radiance and stationary variance at 30, 60
   and 120 Hz. Equal elapsed times give comparable decay. A cut rejects stale light and a
   lighting-only change preserves stable extinction.

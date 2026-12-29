@@ -116,8 +116,12 @@ using Core
         let missingTransfer = (required & .DedicatedTransfer) and not enabled.transferQueue
         let expected        = missingCompute ? "a dedicated compute queue family" :
                               (missingTransfer ? "a dedicated transfer queue family" : "")
-        checkQueueProfile(adapter.id, required, expected)
+        checkAdapterProfile(adapter.id, expected, queues: required)
     }
+    checkAdapterProfile(adapter.id, enabled.shaderInt64 ? "" : "shaderInt64", core: .ShaderInt64)
+    checkAdapterProfile(adapter.id, enabled.bufferInt64Atomics ? "" : "shaderBufferInt64Atomics", core: .BufferInt64Atomics)
+    checkAdapterProfile(adapter.id, enabled.sharedInt64Atomics ? "" : "shaderSharedInt64Atomics", core: .SharedInt64Atomics)
+    checkAdapterProfile(adapter.id, enabled.indirectCount ? "" : "multi-draw indirect count", core: .IndirectCount)
 
     var reason: Gpu.VulkanStartupFailure
     catch
@@ -135,9 +139,10 @@ using Core
     Swag.require(reason == .NoAdapterId)
 }
 
-func checkQueueProfile(id: Guid128, required: Gpu.VulkanQueueRequirements, expected: string)
+func checkAdapterProfile(id: Guid128, expected: string, queues: Gpu.VulkanQueueRequirements = .None,
+                         core: Gpu.VulkanCoreRequirements = .None)
 {
-    let profiled = expect Gpu.VulkanDevice.adapters(required)
+    let profiled = expect Gpu.VulkanDevice.adapters(queues, core)
     var listed   = false
     for ref candidate in profiled where candidate.id == id
     {
@@ -149,11 +154,16 @@ func checkQueueProfile(id: Guid128, required: Gpu.VulkanQueueRequirements, expec
     var opened = false
     catch
     {
-        let strict = try Gpu.VulkanDevice.open({adapterId: id, compileShaders: false, requiredQueues: required})
+        let strict = try Gpu.VulkanDevice.open({adapterId: id, compileShaders: false, requiredQueues: queues,
+                                                requiredCoreFeatures: core})
         defer Gpu.VulkanDevice.close(strict)
         let enabled = strict.features()
-        Swag.require(not (required & .DedicatedCompute) or enabled.asyncCompute)
-        Swag.require(not (required & .DedicatedTransfer) or enabled.transferQueue)
+        Swag.require(not (queues & .DedicatedCompute) or enabled.asyncCompute)
+        Swag.require(not (queues & .DedicatedTransfer) or enabled.transferQueue)
+        Swag.require(not (core & .ShaderInt64) or enabled.shaderInt64)
+        Swag.require(not (core & .BufferInt64Atomics) or enabled.bufferInt64Atomics)
+        Swag.require(not (core & .SharedInt64Atomics) or enabled.sharedInt64Atomics)
+        Swag.require(not (core & .IndirectCount) or enabled.indirectCount)
         opened = true
     } as error
     {

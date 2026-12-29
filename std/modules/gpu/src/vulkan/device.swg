@@ -17,6 +17,9 @@ internal func readVulkanShaderIntegerFeatures(caps: *DeviceFeatures, core: *cons
     caps.fragmentInt64Atomics = caps.bufferInt64Atomics and core.fragmentStoresAndAtomics != 0
 }
 
+private func supportsVulkanIndirectCount(core: *const VkPhysicalDeviceFeatures, features12: *const VkPhysicalDeviceVulkan12Features)->bool
+    => features12.drawIndirectCount != 0 and core.multiDrawIndirect != 0 and core.drawIndirectFirstInstance != 0
+
 // Largest bindless table, whatever the driver allows: the descriptor pool holds every entry.
 internal const MaxTableEntries = 16384_u32
 
@@ -34,6 +37,41 @@ enum VulkanQueueRequirements
     None = 0              // Allow submission kinds to share the graphics queue.
     DedicatedCompute      // Require a compute-capable family without graphics.
     DedicatedTransfer     // Require a transfer-capable family without graphics or compute.
+}
+
+// Optional Vulkan core capabilities a host can require when selecting an adapter.
+#[Swag.EnumFlags]
+enum VulkanCoreRequirements
+{
+    None = 0              // Use the ordinary device requirements.
+    ShaderInt64           // 64-bit integer computations in shaders.
+    BufferInt64Atomics    // 64-bit atomic operations on shader buffer data.
+    SharedInt64Atomics    // 64-bit atomic operations on workgroup shared data.
+    IndirectCount         // Multi-draw indirect calls whose count comes from a buffer, including nonzero first instances.
+}
+
+// Returns the first unmet capability from the host's additional requirements.
+internal func missingVulkanCoreRequirement(requirements: VulkanCoreRequirements, core: *const VkPhysicalDeviceFeatures,
+                                           features12: *const VkPhysicalDeviceVulkan12Features)->string
+{
+    if not requirements
+    {
+        return ""
+    }
+
+    var caps: DeviceFeatures
+    readVulkanShaderIntegerFeatures(ref caps, core, features12)
+    let choices: [?] struct {feature: VulkanCoreRequirements, supported: bool, name: string} = [
+        {.ShaderInt64,        caps.shaderInt64,                              "shaderInt64"},
+        {.BufferInt64Atomics, caps.bufferInt64Atomics,                       "shaderBufferInt64Atomics"},
+        {.SharedInt64Atomics, caps.sharedInt64Atomics,                       "shaderSharedInt64Atomics"},
+        {.IndirectCount,      supportsVulkanIndirectCount(core, features12), "multi-draw indirect count"}]
+    for choice in choices where (requirements & choice.feature) and not choice.supported
+    {
+        return choice.name
+    }
+
+    return ""
 }
 
 // Options of [[Gpu.VulkanDevice.open]].
@@ -72,6 +110,9 @@ struct VulkanDeviceOptions
 
         // Limits adapter selection to devices with the requested independent queue families.
         requiredQueues: VulkanQueueRequirements
+
+        // Limits adapter selection to devices that support these additional core capabilities.
+        requiredCoreFeatures: VulkanCoreRequirements
     }
 }
 
@@ -1191,6 +1232,12 @@ internal impl VulkanDevice
             return "a dedicated transfer queue family"
         }
 
+        let requiredCore = missingVulkanCoreRequirement(.options.requiredCoreFeatures, ref features.core, features12)
+        if requiredCore.count
+        {
+            return requiredCore
+        }
+
         if presentation
         {
             #static if #os == Swag.TargetOs.Windows
@@ -1285,9 +1332,7 @@ internal impl VulkanDevice
         .windowPresentFences = presentFeatures.swapchainMaintenance1 != 0
         .deviceAddress       = probe12.bufferDeviceAddress != 0
         .multiDrawIndirect   = supported.multiDrawIndirect != 0
-        .indirectCount       = probe12.drawIndirectCount != 0 and
-                               .multiDrawIndirect and
-                               supported.drawIndirectFirstInstance != 0
+        .indirectCount       = supportsVulkanIndirectCount(ref supported, ref probe12)
         readVulkanShaderIntegerFeatures(ref .caps, ref probe.features, ref probe12)
         .storageImages = supported.shaderStorageImageExtendedFormats != 0 and
                          probe12.descriptorBindingStorageImageUpdateAfterBind != 0 and
@@ -1785,12 +1830,13 @@ impl VulkanDevice
     //
     // The list includes unsuitable adapters. Use the `id` of a compatible adapter in
     // [[Gpu.VulkanDeviceOptions.adapterId]] to select it in [[Gpu.VulkanDevice.open]]. The
-    // `headlessRequirement` includes the queue families requested in `requiredQueues`.
-    func adapters(requiredQueues: VulkanQueueRequirements = .None)->Array!{VulkanAdapter} fail
+    // `headlessRequirement` includes the queue and core requirements supplied by the host.
+    func adapters(requiredQueues: VulkanQueueRequirements = .None, requiredCoreFeatures: VulkanCoreRequirements = .None)->Array!{VulkanAdapter} fail
     {
         let probe = allocate()
         defer VulkanDevice.close(probe)
-        probe.options.requiredQueues = requiredQueues
+        probe.options.requiredQueues       = requiredQueues
+        probe.options.requiredCoreFeatures = requiredCoreFeatures
         discard try probe.createInstance(null, null, presentation: false)
         let devices = try probe.physicalDevices()
         var result: #returntype

@@ -437,7 +437,7 @@ internal impl RenderGpu
         return texture
     }
 
-    mtd updatePackedTexture(texture: Texture, pixels: *const u8) fail
+    mtd updatePackedTexture(texture: Texture, pixels: [..] const u8) fail
     {
         let entry = try .resolveTexture(texture)
         if entry.renderable or entry.format.isCompressed()
@@ -446,7 +446,13 @@ internal impl RenderGpu
         }
 
         let device = unwrap .device
-        let bytes  = Swag.makeSlice(cast([*] const u8, pixels), texture.byteCount())
+        let count  = texture.byteCount()
+        if pixels.count < count
+        {
+            fail RenderResourceError{"the source does not hold all the bytes of the texture"}
+        }
+
+        let bytes = pixels[0 until count]
         if texture.pixelFormat == .RGBA8
         {
             try device.writeTexture({texture: entry.handle}, bytes)

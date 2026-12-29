@@ -149,9 +149,10 @@ interface IRenderer
     // Planar bytes are ordered as luma, chromaB, then chromaR, with top-down rows and no padding;
     // 4:2:0 chroma planes use rounded-up half dimensions. This overload keeps the texture's YUV
     // matrix and range and makes it opaque; use the planar view overload to replace those as well.
-    // Returns false when the backend cannot complete the upload. The caller must stop using
-    // the texture because its contents may have changed before the failure was reported.
-    mtd updateTexture(texture: Texture, pixels: *const u8)->bool
+    // `pixels` holds at least all of these bytes; a shorter slice is refused and changes nothing.
+    // Returns false when it is too short or the backend cannot complete the upload. After a
+    // backend failure the caller must stop using the texture because its contents may have changed.
+    mtd updateTexture(texture: Texture, pixels: [..] const u8)->bool
 
     // Replaces the planar picture held by a texture created from a view.
     //

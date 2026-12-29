@@ -199,7 +199,7 @@ internal impl RenderGpu
         entry.value.studioRange = view.studioRange
     }
 
-    mtd updateYuvBytes(texture: Texture, pixels: *const u8) fail
+    mtd updateYuvBytes(texture: Texture, pixels: [..] const u8) fail
     {
         discard try .resolveTexture(texture)
         let entry = .yuvTextures.tryFind(cast(u64, texture.handle))
@@ -211,8 +211,13 @@ internal impl RenderGpu
         let planes     = entry.value.planes
         let lumaSize   = cast(u64, planes.luma.width) * cast(u64, planes.luma.height)
         let chromaSize = cast(u64, planes.chromaB.width) * cast(u64, planes.chromaB.height)
-        let data       = Swag.makeSlice(cast([*] const u8, pixels), lumaSize + 2 * chromaSize)
-        let view       = YuvPlanarView{
+        if pixels.count < lumaSize + 2 * chromaSize
+        {
+            fail RenderResourceError{"the source does not hold all the planes of the texture"}
+        }
+
+        let data = pixels[0 until lumaSize + 2 * chromaSize]
+        let view = YuvPlanarView{
             luma: data[0 until lumaSize], chromaB: data[lumaSize until lumaSize + chromaSize], chromaR: data[lumaSize + chromaSize to],
             lumaStride: cast(u64, planes.luma.width), chromaStride: cast(u64, planes.chromaB.width),
             width: planes.luma.width, height: planes.luma.height, chromaShift: texture.pixelFormat == .Yuv444 ? 0 : 1,

@@ -94,7 +94,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
         let renderer = paintEvt.paintContext.renderer
 
         // A failed upload may leave partial pixels, so replace the texture before drawing.
-        if g_Texture.isValid() and not renderer.updateTexture(g_Texture, g_Image.pixels.storage())
+        if g_Texture.isValid() and not renderer.updateTexture(g_Texture, g_Image.pixels.toSlice())
         {
             renderer.removeTexture(ref g_Texture)
         }

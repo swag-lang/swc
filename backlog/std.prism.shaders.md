@@ -491,9 +491,13 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 - Progress: `bake-shaders --validate` audits an existing tier without Vulkan. It checks
   the compiler identity, pack inventory and declared sizes before revalidating the
   distinct modules. Missing, extra, resized and malformed packs fail the audit.
-- Next: Run a pinned spirv-val for the declared Vulkan target over unique manifest modules
-  before publication and after any optimization. Connect validation failures to the source,
-  entry point, arguments, compiler identity and owning assets.
+- Progress: A rejected or unreadable module reports the pack, compiler, entry point,
+  exact argument values and ordered input names when the manifest records them. The
+  command prints the complete validator message. A five-word SPIR-V header without
+  `OpMemoryModel` and a damaged pack both exercise the diagnostic, including arguments
+  larger than 2^53. Older manifests still report the full reason for rejection.
+- Next: Run the audit in the release job after optimization and report the owning assets
+  for rejected modules.
 - Evidence: The compiler test helper skips the external check when /usr/bin/spirv-val is absent.
   A successful local test does not establish pack coverage.
 - Done when: The release job rejects missing tools, malformed modules, skipped manifest entries

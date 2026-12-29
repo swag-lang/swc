@@ -1119,6 +1119,9 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   checker mask on the cube and ramp supplied with FreePalestine. The shader input carries
   the draw's origin, model axes and geometric normal so the grid follows the mesh. The native
   cube comparison shows the authored grid and subdivisions on all visible faces.
+- Progress: shader-only slots retain descriptors without allocating unused UV mapping rows.
+  The forward cube golden holds a 2,368-byte material buffer instead of 2,560 bytes. A
+  streamed image shared across a base-color slot and a shader slot publishes both bindings.
 - Next: extend Unreal translation
   to nested material functions, texture objects, masks, and overrides. Validate shader bindings
   in a streamed catalog and keep shader code available in a packaged scene.

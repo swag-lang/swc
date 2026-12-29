@@ -48,6 +48,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   A shared-executor fixture queues two independent host graphs ahead of the renderer's first
   child job. The second graph's busy rejection preserves its earlier report. The first graph
   submits on the executor, and the second submits when its caller retries after the first joins.
+  Admission claims the renderer before querying the device or validating the views. A fixture
+  pauses that query on one executor and starts a competing graph on another. The second graph
+  preserves its prior report and tickets on rejection and succeeds after the first graph joins.
+  The old implementation accepted the second batch during the paused preflight.
   A stopped device executor also rejects entry before recording and preserves previous
   tickets. The host can build the graph before starting the executor. A retry built in
   that order draws on the same thread as its pinned host predecessor.
@@ -244,6 +248,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   retained. A one-probe assignment using the previous declaration index saved no memory
   and raised alternating repeated-name p95 from 75.18 to 89.19 µs. All 32,400 samples per
   comparison kept the same pass keys and list counts.
+- Progress: The per-frame pass-name table releases its slots after 64 consecutive layouts
+  using at most one eighth of a table with 1,024 slots or more. A new large layout restarts
+  that interval so nearby views can reuse the allocation.
+- Evidence: Eight paired Release rounds on one EPYC 7763 logical CPU matched pass-key
+  checksums and list counts across 42,752 layouts per version. After an isolated
+  4,096-pass spike, the 16-pass control kept 1 KiB of name-table slots instead of 256 KiB.
+  From layout 80 onward, list-layout p95 fell from 11.19 to 0.91 µs. A spike every 64
+  layouts kept its table. With a spike every 128 layouts, rebuilding the table raised the
+  next spike's median layout from 0.40 to 0.98 ms. At 1,024 stable distinct passes, p95
+  rose from 105.56 to 118.38 µs. Timings are medians across the paired runs.
 - Progress: Lifetime analysis adds each transient at its first live use and subtracts it after
   its last live pass. Peak accounting follows the declared bindings and release lists, including
   lifetimes that span otherwise independent passes. It uses no extra allocation.
@@ -1155,6 +1169,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   map still recovers one tick sooner and both burst schedules keep main sample age
   within five ticks. All existing recording-device table rows match, and the new
   reports match between one and three workers.
+- Evidence: A localized restoration replay distributes the same eight secondary slots across
+  the first eight wakes after the long pause. The last fresh secondary sample arrives in three
+  ticks with an early burst, five with regular slots and seven with a late burst. Both burst
+  policies admit 313 secondary draws versus 316 with regular slots at 336 offered slots.
+  Four synchronization-validated Lavapipe replays with and without skipped wakes agree on
+  recovery. The main view's maximum age stays within two ticks without gaps and five with
+  gaps. All twelve earlier recording-device configurations match their original tables.
 - Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.

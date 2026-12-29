@@ -33,6 +33,7 @@ private struct SceneReader
     unavailableBlueprints: HashSet!{String}
     variants:        HashTable!{String, u32}
     materialLibrary: MaterialLibrary
+    sequenceCollections: Array!{SequenceCollectionClip}
     lighting:        LightingReader
     surfaces:        MapSurfaces
     attachments:     ActorAttachments
@@ -162,6 +163,8 @@ func load(fileName: string)->OpenedScene fail
     }
 
     reader.result.colorGrade = try reader.lighting.readColorGrade(ref reader.mounts, ref reader.result.report, reader.mapsLoaded > 0)
+    try applySequenceCollections(ref reader.result.scene, ref reader.sequenceCollections,
+                                 reader.materialLibrary.collectionUses.toSlice(), ref reader.result.report)
     if reader.lighting.skyLights > 1
     {
         removeAmbiguousSkyTracks(ref reader.result.scene, ref reader.result.report)
@@ -565,7 +568,7 @@ private impl SceneReader
         }
 
         try readMapSequences(ref .result.scene, ref .lighting, ref .mounts, package, nodeIndices.toSlice(),
-                             ref .result.report, MaximumSceneNodes)
+                             ref .result.report, MaximumSceneNodes, ref .sequenceCollections)
 
         catch readMapBuiltLighting(ref .result.scene, ref .mounts, package, nodeIndices.toSlice(), .lightmapUvSets.toSlice(), ref .lighting.bakedLights) as error
         {

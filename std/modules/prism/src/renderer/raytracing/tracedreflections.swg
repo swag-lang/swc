@@ -47,6 +47,15 @@ impl IRenderPass for TracedReflectionTrace
     }
 }
 
+enum ReflectionTraceKind: u32
+{
+    General
+    VirtualBaseColor
+    MaterialFactors
+    EmitterFactors
+    Unlit
+}
+
 // Glossy reflections traced through the scene (std.prism.023), for the rough lobes and for the
 // rays the screen-space reflections miss ([[Prism.TracedReflectionSettings]]).
 //
@@ -62,12 +71,8 @@ struct TracedReflections
     prepared:        bool
     materials:       TraceMaterials     // Of the scene that the last prepared frame traces.
     traces:          TraceVariants
-    virtualTraces:   TraceVariants   // Adds virtual base-color lookup and offscreen feedback.
-    virtualBaseColor: bool
-    factorTraces:    TraceVariants
-    materialFactors: bool
-    unlitTraces:      TraceVariants
-    unlitOnly:        bool
+    specializedTraces: [cast(u32, ReflectionTraceKind.Unlit)] TraceVariants
+    traceKind:       ReflectionTraceKind
     clearPipeline:   PipelineHandle
     screenPipeline:  PipelineHandle
     resolvePipeline: PipelineHandle
@@ -108,27 +113,53 @@ impl TracedReflections
         return {shaders: stage.sources(), pushConstantBytes: cast(u32, #sizeof(Shading.ReflectionTracePush))}
     }
 
-    // Returns the trace for the materials of a scene.
-    func traceStage(hardware: bool, materials: TraceMaterials, virtualBaseColor = false, factors = false, unlit = false)->TraceStage
+    private func chooseTraceKind(virtualBaseColor, factors, unlit, emitterFactors: bool)->ReflectionTraceKind
     {
-        var mode = hardware ? Shading.TraceMode.TopOnly : Shading.TraceMode.None
         if virtualBaseColor
         {
-            mode |= .VirtualBaseColor
-        }
-        else if unlit
-        {
-            mode |= .UnlitScene
-        }
-        else if factors
-        {
-            mode |= .CoverageFactors
+            return .VirtualBaseColor
         }
 
-        var stage = TraceStage.of(traceShaders(hardware, virtualBaseColor), mode, .Panes | .Shells, materials)
-        if unlit and not virtualBaseColor
+        if unlit
         {
+            return .Unlit
+        }
+
+        if emitterFactors
+        {
+            return .EmitterFactors
+        }
+
+        return factors ? .MaterialFactors : .General
+    }
+
+    // Returns the trace for the materials of a scene.
+    func traceStage(hardware: bool, materials: TraceMaterials, virtualBaseColor = false, factors = false, unlit = false, emitterFactors = false)->TraceStage
+    {
+        return traceStageFor(hardware, materials, chooseTraceKind(virtualBaseColor, factors, unlit, emitterFactors))
+    }
+
+    private func traceStageFor(hardware: bool, materials: TraceMaterials, kind: ReflectionTraceKind)->TraceStage
+    {
+        var mode = hardware ? Shading.TraceMode.TopOnly : Shading.TraceMode.None
+        switch kind
+        {
+        case .General:          break
+        case .VirtualBaseColor: mode |= .VirtualBaseColor
+        case .MaterialFactors:  mode |= .CoverageFactors
+        case .EmitterFactors:   mode |= .CoverageFactors | .FactorMeshEmitters
+        case .Unlit:            mode |= .UnlitScene
+        }
+
+        var stage = TraceStage.of(traceShaders(hardware, kind == .VirtualBaseColor), mode, .Panes | .Shells, materials)
+        switch kind
+        {
+        case .EmitterFactors:
+            stage.name = hardware ? "tracedreflections.emitters.factors.hardware.comp" : "tracedreflections.emitters.factors.comp"
+        case .Unlit:
             stage.name = hardware ? "tracedreflections.unlit.hardware.comp" : "tracedreflections.unlit.comp"
+        default:
+            break
         }
 
         return stage
@@ -187,11 +218,11 @@ impl TracedReflections
     }
 
     // Starts building the trace that `materials` need.
-    internal func prepareTrace(device: *VulkanDevice, hardware: bool, materials: TraceMaterials, factors = false, unlit = false)
+    internal func prepareTrace(device: *VulkanDevice, hardware: bool, materials: TraceMaterials, factors = false, unlit = false, emitterFactors = false)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let stage = traceStage(hardware, materials, factors: factors, unlit: unlit)
+        let stage = traceStage(hardware, materials, factors: factors, unlit: unlit, emitterFactors: emitterFactors)
         device.prepareComputePipeline(traceDesc(ref stage))
     }
 
@@ -204,7 +235,7 @@ impl TracedReflections
     // software trace can stand in only while neither pipeline for ray queries is ready.
     mtd const traceFor(hardware: bool)->PipelineHandle
     {
-        let variants = .virtualBaseColor ? ref .virtualTraces : (.unlitOnly ? ref .unlitTraces : (.materialFactors ? ref .factorTraces : ref .traces))
+        let variants = .traceKind == .General ? ref .traces : ref .specializedTraces[cast(u32, .traceKind) - 1]
         let pipeline = .traceOn(variants, hardware)
         return hardware and not pipeline.isValid() ? .traceOn(variants, false) : pipeline
     }
@@ -212,20 +243,18 @@ impl TracedReflections
     private mtd const traceOn(variants: *const TraceVariants, hardware: bool)->PipelineHandle
     {
         let pipeline = variants.find(.materials, hardware)
-        return (.materialFactors or .unlitOnly) and not pipeline.isValid() ? .traces.find(.materials, hardware) : pipeline
+        return .traceKind != .General and .traceKind != .VirtualBaseColor and not pipeline.isValid() ? .traces.find(.materials, hardware) : pipeline
     }
 
-    mtd adoptPipelines(device: *VulkanDevice, hardware: bool, materials: TraceMaterials, virtualBaseColor = false, factors = false, unlit = false)->bool
+    mtd adoptPipelines(device: *VulkanDevice, hardware: bool, materials: TraceMaterials, virtualBaseColor = false, factors = false, unlit = false, emitterFactors = false)->bool
     {
         .materials = materials
-        .virtualBaseColor = virtualBaseColor
-        .unlitOnly       = unlit and not virtualBaseColor
-        .materialFactors = factors and not virtualBaseColor and not .unlitOnly
-        let variants = virtualBaseColor ? ref .virtualTraces : (.unlitOnly ? ref .unlitTraces : (.materialFactors ? ref .factorTraces : ref .traces))
+        .traceKind = chooseTraceKind(virtualBaseColor, factors, unlit, emitterFactors)
+        let variants = .traceKind == .General ? ref .traces : ref .specializedTraces[cast(u32, .traceKind) - 1]
         let trace = variants.slot(materials, hardware)
         if not trace.isValid()
         {
-            let stage = traceStage(hardware, materials, virtualBaseColor, .materialFactors, .unlitOnly)
+            let stage = traceStageFor(hardware, materials, .traceKind)
             deref trace = device.adoptCompute(traceDesc(ref stage))
         }
 
@@ -269,7 +298,7 @@ impl TracedReflections
     // Compiles the pipelines and creates the parameter buffer, once, then writes the parameters
     // of a frame of `width` by `height` pixels. With `adopted`, [[adoptPipelines]] supplies the
     // pipelines, and a trace still compiling keeps its stand-in.
-    mtd prepare(device: IDevice, settings: TracedReflectionSettings, screen: ScreenSpaceSettings, width, height: u32, hardware, adopted: bool, materials = TraceMaterials.Panes, virtualBaseColor = false, factors = false, unlit = false) fail
+    mtd prepare(device: IDevice, settings: TracedReflectionSettings, screen: ScreenSpaceSettings, width, height: u32, hardware, adopted: bool, materials = TraceMaterials.Panes, virtualBaseColor = false, factors = false, unlit = false, emitterFactors = false) fail
     {
         let size = reflectionSignalSize(settings.resolution, width, height)
         if cast(u64, size.width) * size.height > Swag.U32.Max or
@@ -281,14 +310,12 @@ impl TracedReflections
         // A scene drawn before its top level exists starts with the software trace. That trace must
         // not pass for the hardware one afterward: on an Arc GPU, it costs close to ten times as much.
         .materials = materials
-        .virtualBaseColor = virtualBaseColor
-        .unlitOnly       = unlit and not virtualBaseColor
-        .materialFactors = factors and not virtualBaseColor and not .unlitOnly
-        let variants = virtualBaseColor ? ref .virtualTraces : (.unlitOnly ? ref .unlitTraces : (.materialFactors ? ref .factorTraces : ref .traces))
+        .traceKind = chooseTraceKind(virtualBaseColor, factors, unlit, emitterFactors)
+        let variants = .traceKind == .General ? ref .traces : ref .specializedTraces[cast(u32, .traceKind) - 1]
         let trace = variants.slot(materials, hardware)
         if not trace.isValid() and not (adopted and .traceFor(hardware).isValid())
         {
-            let stage = traceStage(hardware, materials, virtualBaseColor, .materialFactors, .unlitOnly)
+            let stage = traceStageFor(hardware, materials, .traceKind)
             deref trace = try device.createComputePipeline(traceDesc(ref stage))
         }
 
@@ -341,9 +368,10 @@ impl TracedReflections
     mtd release(device: IDevice)
     {
         .traces.release(device)
-        .virtualTraces.release(device)
-        .factorTraces.release(device)
-        .unlitTraces.release(device)
+        for ref variants in .specializedTraces
+        {
+            variants.release(device)
+        }
 
         if .clearPipeline.isValid()
         {

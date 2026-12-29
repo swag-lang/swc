@@ -143,6 +143,49 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
     Swag.require(balance.costOf(last) == 0 and balance.costs[0].frames == 0)
 }
 
+// A large name table is reused across short gaps and released after sustained small layouts.
+#test
+{
+    var names: [1024] String
+    var large: Array!{GraphPassEntry}
+    large.reserve(names.count)
+    for ref name, index in names
+    {
+        deref name = Format.toString("pass %", index)
+        large.add({name: name.toString()})
+    }
+
+    let small: [3] GraphPassEntry = [{name: "shadow"}, {name: "opaque"}, {name: "shadow"}]
+    var balance: GraphBalance
+    balance.begin(small)
+    let expected = [balance.keys[0], balance.keys[1], balance.keys[2]]
+    balance.begin(large.toSlice())
+    let largeCapacity = balance.nextKeys.capacity
+    let lastLargeKey  = balance.keys.back()
+    Swag.require(largeCapacity >= GraphBalance.NameTableShrinkCapacity)
+
+    for _ in GraphBalance.NameTableShrinkDelay - 1
+    {
+        balance.begin(small)
+        Swag.require(balance.keys.toSlice() == expected and balance.nextKeys.capacity == largeCapacity)
+    }
+
+    balance.begin(large.toSlice())
+    Swag.require(balance.keys.back() == lastLargeKey and balance.nextKeys.capacity == largeCapacity)
+    for _ in GraphBalance.NameTableShrinkDelay - 1
+    {
+        balance.begin(small)
+        Swag.require(balance.keys.toSlice() == expected and balance.nextKeys.capacity == largeCapacity)
+    }
+
+    balance.begin(small)
+    Swag.require(balance.keys.toSlice() == expected and not balance.nextKeys.capacity)
+    balance.begin(small)
+    Swag.require(balance.keys.toSlice() == expected and balance.nextKeys.capacity < largeCapacity)
+    balance.begin(large.toSlice())
+    Swag.require(balance.keys.back() == lastLargeKey and balance.nextKeys.capacity == largeCapacity)
+}
+
 // Whole passes cover every bucket equally. A partial list keeps its fractional edge weights.
 #test
 {

@@ -569,6 +569,92 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     expect extraReport[0].waitForUses(gpu)
 }
 
+struct HostAdmissionDevice
+{
+    using base: DeviceProxy
+    armed:      Swag.AtomicValue!{u32}
+    entered:    Sync.Event
+    resume:     Sync.Event
+}
+
+impl IDevice for HostAdmissionDevice
+{
+    mtd impl features()->DeviceFeatures
+    {
+        if .armed.exchange(0)
+        {
+            .entered.signal()
+            .resume.wait()
+        }
+
+        return .device.features()
+    }
+}
+
+// A renderer rejects a second host executor while its first batch is still in preflight.
+#test
+{
+    var firstOwner, secondOwner: Swag.Executor
+    firstOwner.start()
+    defer firstOwner.close()
+    secondOwner.start()
+    defer secondOwner.close()
+    if not firstOwner.isStarted() or not secondOwner.isStarted()
+    {
+        return
+    }
+
+    var device: RecordingDevice
+    let backend: IDevice = ref device
+    var admission        = HostAdmissionDevice{base: {device: backend}}
+    let gpu: IDevice     = ref admission
+    admission.entered.init()
+    defer admission.entered.release()
+    admission.resume.init()
+    defer admission.resume.release()
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let mainTarget = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(mainTarget)
+    let otherTarget = expect gpu.createTarget({width: 20, height: 16})
+    defer gpu.destroyTarget(otherTarget)
+    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let main:  [1] RenderView = [{view: renderer.createView(), target: mainTarget, settings: settings}]
+    let other: [1] RenderView = [{view: renderer.createView(), target: otherTarget, settings: settings}]
+    var world: RenderWorld
+    var first, competing: TaskGraph
+    var mainReport, otherReport: [1] ViewSubmission
+
+    device.holdQueues = true
+    expect renderer.renderViews(ref world, other, otherReport)
+    let prior = otherReport[0]
+    Swag.require(prior.status == .Submitted and not (expect prior.pollReady(gpu)))
+    discard expect renderer.scheduleViews(ref first, ref world, main, mainReport, executor: ref firstOwner)
+    discard expect renderer.scheduleViews(ref competing, ref world, other, otherReport, executor: ref secondOwner)
+    admission.armed.store(1)
+    first.start()
+    admission.entered.wait()
+
+    // The first batch pauses inside the device feature query. The competing executor
+    // can enter independently, so the renderer must already own the admission.
+    var refusal: Swag.Error
+    catch competing.run() into refusal
+    admission.resume.signal()
+    expect first.join()
+    Swag.require(refusal.value() is Errors.BadParameterError, "a second executor entered during preflight")
+    Swag.require(otherReport[0].status == .Submitted and otherReport[0].serial == prior.serial)
+    Swag.require(otherReport[0].tickets == prior.tickets)
+    Swag.require(mainReport[0].status == .Submitted and mainReport[0].serial == prior.serial + 1)
+    Swag.require(not renderer.viewBatch.owner.isValid())
+
+    competing.reset()
+    discard expect renderer.scheduleViews(ref competing, ref world, other, otherReport, executor: ref secondOwner)
+    expect competing.run()
+    Swag.require(otherReport[0].status == .Submitted and otherReport[0].serial == mainReport[0].serial + 1)
+    expect prior.waitForUses(gpu)
+    expect mainReport[0].waitForUses(gpu)
+    expect otherReport[0].waitForUses(gpu)
+}
+
 // Empty batches order host jobs and cleanup even when the device executor is stopped.
 #test
 {

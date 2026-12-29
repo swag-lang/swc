@@ -11,6 +11,7 @@ struct RigTrack
     slot:       TextureSlot
     first:      u32     // First of its numbers in the rest values and in an instance's values.
     components: u32
+    parameterIndex: u8
 }
 
 // A material that clips animate.
@@ -22,7 +23,7 @@ struct RigMaterial
 }
 
 // Returns the numbers of property `path` of `material`; `slot` completes a texture transform.
-func materialNumbers(material: *Material, path: AnimationPath, slot: TextureSlot)->[*] f32
+func materialNumbers(material: *Material, path: AnimationPath, slot: TextureSlot, parameterIndex = 0_u8)->[*] f32
 {
     let transform = ref material.textures[cast(u32, slot)].transform
     switch path
@@ -59,6 +60,13 @@ func materialNumbers(material: *Material, path: AnimationPath, slot: TextureSlot
     case .TextureOffset:               return cast([*] f32, ref transform.offset.x)
     case .TextureRotation:             return cast([*] f32, ref transform.rotation)
     case .TextureScale:                return cast([*] f32, ref transform.scale.x)
+    case .MaterialShaderParameter:
+        Swag.assert(parameterIndex < MaterialShaderParameterCount)
+        if parameterIndex < 4
+        {
+            return cast([*] f32, ref material.materialShaderParameters.x) + parameterIndex
+        }
+        return cast([*] f32, ref material.extraShaderParameters.x) + (parameterIndex - 4)
     default:                           unreachable
     }
 }
@@ -110,7 +118,7 @@ func clampNumber(path: AnimationPath, value: f32)->f32
         return Math.clamp(value, 0, 1)
 
     case .NormalScale, .ClearcoatNormalScale, .AnisotropyRotation, .TextureOffset,
-         .TextureRotation, .TextureScale, .XMagnify, .YMagnify, .XShift, .YShift:
+         .TextureRotation, .TextureScale, .XMagnify, .YMagnify, .XShift, .YShift, .MaterialShaderParameter:
         return value
 
     case .VerticalFov: return Math.clamp(value, 0.0001, Math.ConstF32.Pi - 0.0001)

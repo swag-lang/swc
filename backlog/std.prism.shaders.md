@@ -425,6 +425,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   three packs are delivered to its share, and the recovered graphics pipeline draws the
   reference pixel. The paused caller takes no shared hits. Duplicate requests reuse the
   pending or ready job, and the replay sees zero compiles, waits or validation messages.
+- Progress: A queued graphics preparation owns its stage text once. Repeating the request
+  reuses that copy. In six paired launches with two 256 KiB stages and 5,000 polls,
+  stage-sized allocations fall from 10,000 to zero and median polling time falls from
+  327.79 to 232.60 ms. At 64 KiB per stage the median falls from 81.70 to 63.46 ms.
 - Next: Count normalization, key construction, pack reads, bytes and compiler invocations per
   distinct stage. Compare a bounded memory cache with direct pack reads and exercise cancellation
   while waiting for an active cook.
@@ -871,6 +875,16 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   and records all 35 captures after nine loading frames, with no Vulkan validation errors.
   Both paired reduced replays pass the image thresholds. The native fixtures compare the
   probe rays, gather atlas and refreshed cells with both traversals and check mapped fallback.
+- Progress: Traced reflections read constant surfaces in scenes with mesh emitters and retain
+  their direct emitter sampling. In the instrumented cold Shade Cool Travel, the reflection
+  dispatch went from 58.55 to 8.31 seconds. The uninstrumented 256 × 144 pair on Lavapipe 26.1.6
+  reached first readback at 203.1 and 159.3 seconds. Both versions recorded 35 views after nine
+  loading frames with no Vulkan validation errors. The eight moving poses differ by 0.30–0.50
+  mean absolute RGB levels. The moving-to-settled error is 2.974 and 2.976 levels, within the
+  motion thresholds. The paired reduced Relay Gold Turn also records 35 views per version
+  after nine loading frames with no validation errors or motion flags. The native stage checks
+  reflected hit positions and radiance on both traversals and keeps the general ray-query trace
+  available during preparation.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

@@ -339,7 +339,7 @@ private impl AnimationInstance
             switch track.path.target()
             {
             case .Node:     continue
-            case .Material: numbers = materialNumbers(ref .materials[track.target], track.path, track.slot)
+            case .Material: numbers = materialNumbers(ref .materials[track.target], track.path, track.slot, track.parameterIndex)
             case .Light:    numbers = lightNumbers(ref .lights[track.target], track.path)
             case .Camera:   numbers = cameraNumbers(ref .cameras[track.target], track.path)
             case .Environment: numbers = cast([*] f32, ref .environmentLight)

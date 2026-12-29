@@ -11,6 +11,7 @@ struct MaterialShaderInput
     texCoords: [4] F32x2
     vertexColor: F32x4
     parameters: F32x4
+    extraParameters: F32x4
     worldPositionDx, worldPositionDy: F32x3
     shadingNormal, shadingNormalDx, shadingNormalDy: F32x3
     objectOrigin, objectAxisX, objectAxisY, objectAxisZ, objectNormal: F32x3
@@ -925,6 +926,7 @@ impl MaterialReader
             var input = MaterialShaderInput{worldPosition: place, geometricNormal: frame.normal,
                                             cameraPosition: frameData.cameraPosition.xyz, texCoords: .texCoords,
                                             vertexColor: .color, parameters: .material.shaderParameters,
+                                            extraParameters: .material.extraShaderParameters,
                                             worldPositionDx: dx, worldPositionDy: dy, textureBias: .bias,
                                             viewTextures: cast #bit (u32, .material.emissive.w)}
             // Read the same texture normal for forward and resolved material expressions.

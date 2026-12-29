@@ -72,6 +72,22 @@ struct MaterialInputLinks
     approximate: u32
 }
 
+struct MaterialCollectionParameter
+{
+    key:        String
+    value:      Vector4
+    components: u32
+}
+
+struct MaterialCollectionBinding
+{
+    key:        String
+    first:      u8
+    components: u8
+}
+
+func materialCollectionKey(path, name: string)->String => String.toLower(Format.toString("%\n%", path, name), .Unicode)
+
 struct MaterialShaderSource
 {
     source:       String
@@ -80,6 +96,8 @@ struct MaterialShaderSource
     textures:     Array!{MaterialShaderTexture}
     outputs:      u32
     parameters:   Vector4
+    extraParameters: Vector4
+    collections:  Array!{MaterialCollectionBinding}
     collectionDefaults: bool
 }
 
@@ -1849,19 +1867,18 @@ func readTextureObject(package: *const Package, object: ObjectExport, parameters
     return {texture: texture, present: isContentReference(texture)}
 }
 
-// Viewers import a saved material without playing any level sequence that might
-// animate its parameter collection. Resolve the saved defaults from that asset.
-func readMaterialCollectionDefault(mounts: *ProjectMounts, package: *const Package, object: ObjectExport)->struct {value: Vector4, components: u32} fail
+// Resolve the parameter identity and its saved default from the collection asset.
+func readMaterialCollectionDefault(mounts: *ProjectMounts, package: *const Package, object: ObjectExport)->MaterialCollectionParameter fail
 {
     let path = package.importPath(try package.objectReference(object, "Collection"))
     if not isContentReference(path)
     {
-        return {Vector4{}, 0}
+        return {}
     }
     var parameter = Archive{bytes: try landscapeExpressionProperty(package, object, "ParameterName")}
     if parameter.bytes.count != 8
     {
-        return {Vector4{}, 0}
+        return {}
     }
     let name = try package.readNumberedName(ref parameter)
     let collection = try loadMountedAsset(mounts, path)
@@ -1896,18 +1913,19 @@ func readMaterialCollectionDefault(mounts: *ProjectMounts, package: *const Packa
                     if field == "ScalarParameters" and value.count == 4
                     {
                         let scalar = try finiteFloat(ref data)
-                        return {{scalar, scalar, scalar, scalar}, 1}
+                        return {materialCollectionKey(path, name), {scalar, scalar, scalar, scalar}, 1}
                     }
                     if field == "VectorParameters" and value.count == 16
                     {
-                        return {{try finiteFloat(ref data), try finiteFloat(ref data), try finiteFloat(ref data), try finiteFloat(ref data)}, 4}
+                        return {materialCollectionKey(path, name),
+                                {try finiteFloat(ref data), try finiteFloat(ref data), try finiteFloat(ref data), try finiteFloat(ref data)}, 4}
                     }
                 }
             }
         }
         break
     }
-    return {Vector4{}, 0}
+    return {}
 }
 
 // Recover the default UV0, red-channel height function as a derived normal map. Custom UV,

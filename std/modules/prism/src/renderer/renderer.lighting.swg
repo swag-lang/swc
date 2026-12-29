@@ -626,13 +626,16 @@ internal impl Renderer
         let hardware = .rayScene.frame.hasTop()
         let virtualBaseColor = not .virtualTextureMounts.isEmpty()
         let factors = not virtualBaseColor and GlobalIllumination.factorTrace(ref .rayScene)
-        let unlit   = not virtualBaseColor and .rayScene.onlyUnlitSurfaces()
-        if let device = .deferredPipelines where not .tracedReflections.adoptPipelines(device, hardware, .rayScene.traceMaterials, virtualBaseColor, factors: factors, unlit: unlit)
+        let unlit    = not virtualBaseColor and .rayScene.onlyUnlitSurfaces()
+        let emitters = not virtualBaseColor and GlobalIllumination.emitterFactorTrace(ref .rayScene)
+        if let device = .deferredPipelines where not .tracedReflections.adoptPipelines(device, hardware, .rayScene.traceMaterials,
+                                                                                     virtualBaseColor, factors: factors, unlit: unlit, emitterFactors: emitters)
         {
             return false
         }
 
-        try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height, hardware, .deferredPipelines != null, .rayScene.traceMaterials, virtualBaseColor, factors: factors, unlit: unlit)
+        try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height, hardware, .deferredPipelines != null,
+                                       .rayScene.traceMaterials, virtualBaseColor, factors: factors, unlit: unlit, emitterFactors: emitters)
         return true
     }
 

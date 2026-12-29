@@ -269,6 +269,11 @@ func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options},
     let depth      = frame.lens.w == 0 ? before.w : frame.lens.z + (before.z * 0.5 + 0.5) * frame.lens.w
     let wasVisible = depth > 0
     let velocity   = wasVisible ? (now.xy / now.w - before.xy / before.w) * 0.5 : splat2(0)
-    result.motion = [velocity.x, velocity.y, wasVisible ? Swag.log2(depth) : -65504, cast(u32, material.emissive.w) != 0 ? ViewReactive : 0]
+    // The lit copy keeps this mark with the new color for screen rays in the next frame.
+    let publication  = material.imagePublication
+    let previous     = frame.imagePublications.xy
+    let hasImageEdit = publication.y > previous.y or (publication.y == previous.y and publication.x > previous.x)
+    let reactive     = hasImageEdit ? 1.0_f32 : (cast(u32, material.emissive.w) != 0 ? ViewReactive : 0)
+    result.motion = [velocity.x, velocity.y, wasVisible ? Swag.log2(depth) : -65504, reactive]
     return result
 }

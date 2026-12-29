@@ -34,6 +34,7 @@ struct TemporalState
     lens:                   Vector2       // Near plane and depth range of this frame's orthographic view, zero in perspective.
     wind:                   Shading.WindSample
     meshWindRevision:       u64
+    imagePublication:       Shading.U32x2           // Material image revision of the last submitted frame.
     previousLens:           Vector2
     exposure:               f32 = 1
     previousExposure:       f32 = 1

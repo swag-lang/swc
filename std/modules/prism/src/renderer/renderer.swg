@@ -132,6 +132,7 @@ struct Renderer
     marks:                               SceneMarks                   // Points and lines of the scene, drawn apart from its triangles.
     animatedMaterials:                   Array!{AnimatedMaterial}     // Materials the clips of the uploaded scene change.
     variant:                             u32  = NoVariant             // Material variant `primitives` show.
+    imagePublication:                    u64                          // Last change of a streamed material binding.
     materialRevision:                    u64                          // Values of the world `animatedMaterials` hold, zero for the authored ones.
     terrainHeightChanges:                 Swag.AtomicValue!{u64}     // Published changes to streamed terrain height inputs.
     samplers:                            Array!{SamplerHandle}        // Device sampler of each scene sampler.

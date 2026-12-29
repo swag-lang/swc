@@ -921,6 +921,7 @@ struct GraphRun
     dump:         GraphDumpOptions
     primitiveIds: bool     // Whether the device gives fragment shaders their triangle index.
     int64:        bool     // Whether the device has 64-bit atomics in fragment shaders.
+    indirectFirstInstance: bool     // Whether indirect draws can name a nonzero first instance.
     meshShaders:  bool     // Whether the device draws through task and mesh stages.
     lenient:      bool     // Whether a state violation of the device is listed in the dump instead of failing the test.
     camera:       maybe *OrbitCamera     // Camera of every frame; the scene's fitted camera by default.
@@ -933,6 +934,7 @@ func dumpScene(title: string, scene: *Scene, settings: RenderSettings, run: Grap
     var device: RecordingDevice
     device.featureSet.primitiveIds         = run.primitiveIds
     device.featureSet.fragmentInt64Atomics = run.int64
+    device.featureSet.indirectFirstInstance = run.indirectFirstInstance
     device.featureSet.meshShaders          = run.meshShaders
     device.lenient = run.lenient
     if run.meshShaders

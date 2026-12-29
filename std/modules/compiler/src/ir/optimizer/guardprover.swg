@@ -3130,8 +3130,8 @@ private impl GuardProver
         return def and def.op == .Copy ? def.a : value
     }
 
-    // A counter starting at zero and going up by one continues up to a fixed limit.
-    // Return the number of times it can go back, or the largest unsigned number.
+    // A counter starting at zero and going up by one cannot continue after
+    // reaching the largest possible limit, even if the limit changes.
     mtd backEdges(header, latch, back: u32)->u64
     {
         let block = .function!.blocks[latch]
@@ -3147,10 +3147,9 @@ private impl GuardProver
             return Swag.U64.Max
         }
 
-        let limit = .constantOf(test.b)
-        let next  = .beforeCopy(test.a)
-        let step  = .definitionOf(next)
-        if not limit.isKnown or limit.bits == 0 or not step or step.op != .Add or step.a == NoValue
+        let next = .beforeCopy(test.a)
+        let step = .definitionOf(next)
+        if not step or step.op != .Add or step.a == NoValue
         {
             return Swag.U64.Max
         }
@@ -3167,7 +3166,23 @@ private impl GuardProver
         }
 
         let initial = .constantOf(.beforeCopy(.inputs[index.input + (1 - back)]))
-        return initial.isKnown and initial.bits == 0 ? limit.bits - 1 : Swag.U64.Max
+        if not initial.isKnown or initial.bits != 0
+        {
+            return Swag.U64.Max
+        }
+
+        let edge  = Moment{latch, header}
+        let limit = .rangeOf(test.b, test.op == .LtS, false, edge, MaxRange)
+        if limit.isNegative() or limit.isZero()
+        {
+            return 0
+        }
+
+        // A successful bound check on the counter can also cap completed
+        // turns. The current turn can be the first to fail that check.
+        let count = limit.low - 1
+        let last  = .rangeOfInput(step.a, false, false, false, edge, MaxRange)
+        return last.high == 0 and last.low < count ? last.low + 1 : count
     }
 
     // A sum at a loop header consists of its initial value and one addition per
@@ -3197,6 +3212,8 @@ private impl GuardProver
             return limit
         }
 
+        .findsSum = true
+        defer .findsSum = false
         let initial = .constantOf(.beforeCopy(.inputs[name.input + (1 - back)]))
         let count   = .backEdges(name.block, latch, back)
         if not initial.isKnown or count == Swag.U64.Max
@@ -3204,8 +3221,6 @@ private impl GuardProver
             return limit
         }
 
-        .findsSum = true
-        defer .findsSum = false
         let part   = sum.a == value ? sum.b : sum.a
         let start  = numberOf(initial.bits, name.type, isSigned)
         var answer = limit

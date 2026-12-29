@@ -271,6 +271,10 @@ func buildBounds(b: *IrBuilder, seed: u64)
         Seed
         OldIndex
         StartsBelow
+        Narrow
+        Unknown
+        Capped
+        Late
     }
 
     for isSigned in [false, true]
@@ -278,7 +282,7 @@ func buildBounds(b: *IrBuilder, seed: u64)
         for kind in Addition
         {
             var module: IrModule
-            var b     = IrWriter.start(ref module, "sum", .I16, [.I64])
+            var b     = IrWriter.start(ref module, "sum", .I16, [.I64, .I64])
             let index = b.value(.I64)
             let sum   = b.value(.I16)
             let loop  = b.addBlock()
@@ -306,8 +310,30 @@ func buildBounds(b: *IrBuilder, seed: u64)
 
             b.begin(next)
             b.copy(sum, total)
+            var limit = b.integer(.I64, turns)
+            switch kind
+            {
+            case .Narrow:
+                limit = b.op(.And, .I64, 1, b.integer(.I64, 255))
+
+            case .Unknown:
+                limit = 1
+
+            case .Capped, .Late:
+
+                // The sum has already changed before this test.
+                let cap  = b.integer(.I64, kind == .Capped ? turns - 1 : turns)
+                let more = b.addBlock()
+                b.branch(b.op(.LtU, .I64, index, cap), more, done)
+                b.begin(more)
+                limit = 1
+
+            default:
+                break
+            }
+
             let grown = b.op(.Add, .I64, index, b.integer(.I64, 1))
-            let again = b.op(.LtS, .I64, kind == .OldIndex ? index : grown, b.integer(.I64, turns))
+            let again = b.op(.LtS, .I64, kind == .OldIndex ? index : grown, limit)
             b.copy(index, grown)
             b.branch(again, loop, done)
             b.begin(stop)
@@ -323,7 +349,8 @@ func buildBounds(b: *IrBuilder, seed: u64)
             discard prover.run(code, ref graph)
             discard cfg.run(code)
             Swag.require(verifyModule(ref module).isValid())
-            Swag.require(countOf(ref module, 0, .Trap) == (kind == .Fits ? 0 : 1), Format.toString("% %", kind, isSigned).toString())
+            let fits = kind == .Fits or kind == .Narrow or kind == .Capped
+            Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("% %", kind, isSigned).toString())
         }
     }
 }

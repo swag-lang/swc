@@ -232,6 +232,17 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   last piece finishes. Compare cuts at instance-run boundaries with equal-cost cuts.
 - Evidence: Two 12-observation epochs span 400 ms at 60 Hz with one eligible observation
   per frame. A change of load or view can span only part of that comparison.
+- Progress: GraphTuner keeps separate reference and probe samples for each effective
+  host worker allowance. Returning to an allowance resumes its measurement, and the
+  pass cost estimates stay shared. A regression changes allowances partway through an
+  epoch and preserves both the timing samples and the bounded command ordering.
+- Evidence: On a four-CPU Release recording-device replay with competing work and the
+  allowance changing every five frames, the 16,384-item p99 fell from 21.67–32.65 ms to
+  13.80–20.36 ms across three 320-frame paired runs. Submissions fell by 8–14 percent.
+  The 256-item median was 49–51 µs before and 51 µs after. At 4,096 items, p99 improved
+  in two runs and rose in one. A scratch hard limit on recording concurrency reduced
+  competing job latency but increased the rendering p99, so the allowance sizes the
+  recording pieces and the host pool continues to schedule them.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small

@@ -1,3 +1,4 @@
+﻿#global #[Swag.StrictSafety]
 #global namespace H264
 #global internal
 
@@ -12,88 +13,6 @@ using Core, Core.Math
 // The deblocking filter, section 8.7, for progressive frames: every macroblock filters its
 // vertical edges left to right, then its horizontal edges top to bottom, in place, in raster
 // macroblock order.
-
-private const DeblockLanes = 8_u32
-
-private struct DeblockContext
-{
-    decoder:     *Decoder
-    rowProgress: [*] u32
-    nextRow:     u32     // The first row no lane has claimed yet.
-}
-
-// Filters the whole decoded picture.
-func deblockPicture(dec: *Decoder)
-{
-    let sps       = unwrap dec.sps
-    let laneCount = Math.min(Swag.workerCount(), DeblockLanes, cast(u32, sps.mbHeight))
-    if laneCount <= 1
-    {
-        for mbY in sps.mbHeight
-        {
-            for mbX in sps.mbWidth
-            {
-                deblockMb(dec, mbX, mbY)
-            }
-        }
-
-        return
-    }
-
-    // A macroblock touches samples owned by its left and top neighbors. Rows therefore form a
-    // wavefront: row Y may filter X once row Y-1 has completed X+1. The extra macroblock of
-    // lead matters because the previous row's next vertical boundary overlaps the horizontal
-    // edge being filtered here.
-    //
-    // Lanes claim rows in order rather than owning a fixed share of them. A lane then only ever
-    // waits on a row some running lane has already claimed, so the picture completes whether
-    // the lanes run together or one after another. `parallel for` promises neither: a cold loop
-    // runs one lane alone on the caller before starting the others, so a lane that owned every
-    // eighth row waited forever on a row belonging to a lane that had not started.
-    var rowProgress: Array!{u32}
-    rowProgress.resize(cast(u64, sps.mbHeight))
-    var context = DeblockContext{dec, rowProgress.storage(), 0}
-    parallel for |ref context| _ in cast(u64, laneCount)
-    {
-        let state  = ref context
-        let width  = state.decoder.sps!.mbWidth
-        let height = cast(u32, state.decoder.sps.mbHeight)
-        for
-        {
-            let row = Atomic.add(ref state.nextRow, 1)
-            if row >= height
-            {
-                break
-            }
-
-            let mbY = cast(s32, row)
-            for mbX in width
-            {
-                if mbY > 0
-                {
-                    // The row above is normally one macroblock ahead, so this waits a few
-                    // hundred cycles and the spin is what it should be. A wait far longer than
-                    // that means the lane holding the answer has no core of its own, and
-                    // spinning is what keeps it from getting one, so hand this one over.
-                    let required = cast(u32, Math.min(mbX + 2, width))
-                    var spins    = 0_u32
-                    while Atomic.get(state.rowProgress + cast(u64, mbY) - 1) < required
-                    {
-                        spins += 1
-                        if spins == 4096
-                        {
-                            Threading.Thread.yield()
-                            spins = 0
-                        }
-                    }
-                }
-
-                deblockMb(state.decoder, mbX, mbY)
-                Atomic.exchange(state.rowProgress + cast(u64, mbY), cast(u32, mbX) + 1)
-            }
-        }
-    }
-}
 
 // Boundary strengths of one macroblock edge, one per 4-sample segment.
 struct EdgeStrength
@@ -117,7 +36,7 @@ private func deblockMotion(dec: *Decoder, mbIndex, blockIndex: u64)->Simd.S16x8
         return deblockJobMotion(dec, mbIndex)
     }
 
-    return deblockGridMotion(cast([*] const u64, dec.motionL0.storage()), cast([*] const u64, dec.motionL1.storage()), blockIndex & dec.motionContextMask)
+    return deblockGridMotion(dec.motionL0.toSlice(), dec.motionL1.toSlice(), blockIndex & dec.motionContextMask)
 }
 
 // Reports whether a macroblock's motion lives in its compact job rather than in the grid.
@@ -135,9 +54,9 @@ private func deblockJobMotion(dec: *Decoder, mbIndex: u64)->Simd.S16x8 => dec.sk
 // The lanes of one block published in the grid, whose two lists `grid0` and `grid1` hold one
 // `BlockMotion` record per block.
 #[Swag.Inline]
-func deblockGridMotion(grid0, grid1: [*] const u64, blockIndex: u64)->Simd.S16x8
+func deblockGridMotion(grid0, grid1: [..] const BlockMotion, blockIndex: u64)->Simd.S16x8
 {
-    return cast #bit(Simd.S16x8, Simd.interleaveLow(Simd.splat(grid0[blockIndex]), Simd.splat(grid1[blockIndex])))
+    return cast #bit(Simd.S16x8, Simd.interleaveLow(Simd.splat(Core.Slice.loadAt!{u64}(grid0, blockIndex)), Simd.splat(Core.Slice.loadAt!{u64}(grid1, blockIndex))))
 }
 
 // Reports whether two blocks reference the same picture on each list and every vector pair
@@ -198,9 +117,9 @@ private func edgeStrengths(dec: *Decoder, pMbIndex, qMbIndex, pFirst, qFirst, st
         return true
     }
 
-    let coded    = dec.codedLuma.storage()
-    let grid0    = cast([*] const u64, dec.motionL0.storage())
-    let grid1    = cast([*] const u64, dec.motionL1.storage())
+    let coded    = dec.codedLuma.toSlice()
+    let grid0    = dec.motionL0.toSlice()
+    let grid1    = dec.motionL1.toSlice()
     let pFromJob = deblockMotionFromJob(dec, pMbIndex)
     let qFromJob = deblockMotionFromJob(dec, qMbIndex)
     let pJob     = pFromJob ? deblockJobMotion(dec, pMbIndex) : Simd.splat(0_s16)
@@ -228,7 +147,7 @@ private func edgeStrengths(dec: *Decoder, pMbIndex, qMbIndex, pFirst, qFirst, st
 #[Swag.Inline]
 private func codedEdgeStrengths(dec: *Decoder, pFirst, qFirst, step: u64, strengths: *EdgeStrength)->bool
 {
-    let coded    = dec.codedLuma.storage()
+    let coded    = dec.codedLuma.toSlice()
     var filtered = 0_u32
     for segment in 4_u64
     {
@@ -264,7 +183,7 @@ private func weakStrengthLanes(strengths: *const EdgeStrength, repeat: u64)->Sim
 {
     const ByFour = cast(Simd.U8x16, [0_u8, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12])
     const ByTwo  = cast(Simd.U8x16, [0_u8, 0, 4, 4, 8, 8, 12, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
-    return Simd.shuffle(Simd.load(cast([*] const u8, strengths)), repeat == 4 ? ByFour : ByTwo)
+    return Simd.shuffle(Core.Slice.loadAt!{Simd.U8x16}(strengths.bs), repeat == 4 ? ByFour : ByTwo)
 }
 
 // Filters one complete macroblock row, in the raster order the specification defines.
@@ -424,7 +343,7 @@ private func deblockSamplesMb!{T}(dec: *Decoder, mbX, mbY: s32)
         // so luma declining an edge does not answer for them.
         if alpha != 0 and beta != 0
         {
-            let pix = frame.lumaAt!{T}(mbX * 16 + edge * 4, mbY * 16)
+            let pix = frame.planeEdge!{T, true}(0, mbX * 16 + edge * 4, mbY * 16, 4, 16)
             filterLumaEdge!{T, true}(pix, frame.strideLuma, ref strengths, indexA, alpha, beta, bitDepth)
         }
 
@@ -454,7 +373,7 @@ private func deblockSamplesMb!{T}(dec: *Decoder, mbX, mbY: s32)
             {
                 for plane in 2_u32
                 {
-                    filterLumaEdge!{T, true}(frame.chromaAt!{T}(plane, mbX * 16 + edge * 4, mbY * 16), frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta, bitDepth)
+                    filterLumaEdge!{T, true}(frame.planeEdge!{T, true}(plane + 1, mbX * 16 + edge * 4, mbY * 16, 4, 16), frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta, bitDepth)
                 }
             }
 
@@ -487,7 +406,7 @@ private func deblockSamplesMb!{T}(dec: *Decoder, mbX, mbY: s32)
             {
                 for plane in 2_u32
                 {
-                    let pix = frame.chromaAt!{T}(plane, mbX * 8 + edge * 2, mbY * 8)
+                    let pix = frame.planeEdge!{T, true}(plane + 1, mbX * 8 + edge * 2, mbY * 8, 2, 8)
                     filterChromaEdge!{T, true}(pix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta, bitDepth)
                 }
             }
@@ -575,7 +494,7 @@ private func deblockSamplesMb!{T}(dec: *Decoder, mbX, mbY: s32)
         // so luma declining an edge does not answer for them.
         if filterLuma and alpha != 0 and beta != 0
         {
-            let pix = frame.lumaAt!{T}(mbX * 16, mbY * 16 + edge * 4)
+            let pix = frame.planeEdge!{T, false}(0, mbX * 16, mbY * 16 + edge * 4, 4, 16)
             filterLumaEdge!{T, false}(pix, frame.strideLuma, ref strengths, indexA, alpha, beta, bitDepth)
         }
 
@@ -603,7 +522,7 @@ private func deblockSamplesMb!{T}(dec: *Decoder, mbX, mbY: s32)
             {
                 for plane in 2_u32
                 {
-                    let planePix = frame.chromaAt!{T}(plane, mbX * 16, mbY * 16 + edge * 4)
+                    let planePix = frame.planeEdge!{T, false}(plane + 1, mbX * 16, mbY * 16 + edge * 4, 4, 16)
                     filterLumaEdge!{T, false}(planePix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta, bitDepth)
                 }
             }
@@ -636,7 +555,7 @@ private func deblockSamplesMb!{T}(dec: *Decoder, mbX, mbY: s32)
             {
                 for plane in 2_u32
                 {
-                    let pix = frame.chromaAt!{T}(plane, mbX * 8, mbY * 8 + edge * 2)
+                    let pix = frame.planeEdge!{T, false}(plane + 1, mbX * 8, mbY * 8 + edge * 2, 2, 8)
                     filterChromaEdge!{T, false}(pix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta, bitDepth)
                 }
             }
@@ -646,15 +565,15 @@ private func deblockSamplesMb!{T}(dec: *Decoder, mbX, mbY: s32)
 
 // Filters the sixteen lines of an edge of a full-size plane.
 #[Swag.Inline]
-func filterLumaEdge!{T, Vertical: bool}(pix: [*] T, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32, bitDepth: u32)
+func filterLumaEdge!{T, Vertical: bool}(samples: [..] T, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32, bitDepth: u32)
 {
     #static if T == u16
     {
-        filterDeepLuma!{Vertical}(deepLumaEdge!{Vertical}(pix, stride), stride, strengths, indexA, alpha, beta, bitDepth)
+        filterDeepLuma!{Vertical}(samples, stride, strengths, indexA, alpha, beta, bitDepth)
     }
     else if Vertical
     {
-        filterLumaVertical(pix, stride, strengths, indexA, alpha, beta)
+        filterLumaVertical(samples, stride, strengths, indexA, alpha, beta)
     }
     else
     {
@@ -663,22 +582,22 @@ func filterLumaEdge!{T, Vertical: bool}(pix: [*] T, stride: u64, strengths: *con
            strengths.bs[2] < 4 and
            strengths.bs[3] < 4
         {
-            filterLumaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
+            filterLumaWeakHorizontal(samples, stride, strengths, indexA, alpha, beta)
         }
         else
         {
-            filterLumaStrongHorizontal(pix, stride, strengths, indexA, alpha, beta)
+            filterLumaStrongHorizontal(samples, stride, strengths, indexA, alpha, beta)
         }
     }
 }
 
 // Filters the eight lines of an edge of a subsampled colour plane.
 #[Swag.Inline]
-func filterChromaEdge!{T, Vertical: bool}(pix: [*] T, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32, bitDepth: u32)
+func filterChromaEdge!{T, Vertical: bool}(samples: [..] T, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32, bitDepth: u32)
 {
     #static if T == u16
     {
-        filterDeepChroma!{Vertical, 8}(deepChromaEdge!{Vertical, 8}(pix, stride), stride, strengths, indexA, alpha, beta, bitDepth)
+        filterDeepChroma!{Vertical, 8}(samples, stride, strengths, indexA, alpha, beta, bitDepth)
     }
     else
     {
@@ -690,22 +609,22 @@ func filterChromaEdge!{T, Vertical: bool}(pix: [*] T, stride: u64, strengths: *c
         {
             if weak
             {
-                filterChromaWeakVertical(pix, stride, strengths, indexA, alpha, beta)
+                filterChromaWeakVertical(samples, stride, strengths, indexA, alpha, beta)
             }
             else
             {
-                filterChromaStrongVertical(pix, stride, strengths, indexA, alpha, beta)
+                filterChromaStrongVertical(samples, stride, strengths, indexA, alpha, beta)
             }
         }
         else
         {
             if weak
             {
-                filterChromaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
+                filterChromaWeakHorizontal(samples, stride, strengths, indexA, alpha, beta)
             }
             else
             {
-                filterChromaStrongHorizontal(pix, stride, strengths, indexA, alpha, beta)
+                filterChromaStrongHorizontal(samples, stride, strengths, indexA, alpha, beta)
             }
         }
     }
@@ -755,8 +674,8 @@ private func deblockIntra420!{T}(dec: *Decoder, frame: *Frame, info: *const MbIn
 #[Swag.NoInline]
 private func filterIntra420Direction!{T, Vertical: bool}(dec: *Decoder, frame: *Frame, info: *const MbInfo, neighbor: maybe *const MbInfo, mbX, mbY, chroma: s32, innerY, innerC: IntraThreshold)
 {
-    let luma = frame.lumaAt!{T}(mbX * 16, mbY * 16)
-    let step = Vertical ? 1_u64 : frame.strideLuma
+    let x = mbX * 16
+    let y = mbY * 16
     if neighbor and (info.deblockIdc != 2 or neighbor.sliceId == info.sliceId)
     {
         let pQp    = cast(s32, neighbor.qp)
@@ -765,7 +684,7 @@ private func filterIntra420Direction!{T, Vertical: bool}(dec: *Decoder, frame: *
         let outerC = intraThreshold(((chromaQpAtLevel!{T}(dec, pQp) + chroma + 1) >> 1) - offset, info)
         if outerY.alpha != 0 and outerY.beta != 0
         {
-            filterIntra420Luma!{T, Vertical, true}(luma, frame.strideLuma, outerY, frame.bitDepth)
+            filterIntra420Luma!{T, Vertical, true}(frame.planeEdge!{T, Vertical}(0, x, y, 4, 16), frame.strideLuma, outerY, frame.bitDepth)
         }
 
         if outerC.alpha != 0 and outerC.beta != 0
@@ -778,13 +697,13 @@ private func filterIntra420Direction!{T, Vertical: bool}(dec: *Decoder, frame: *
     {
         if not info.transform8x8
         {
-            filterIntra420Luma!{T, Vertical, false}(luma + 4 * step, frame.strideLuma, innerY, frame.bitDepth)
+            filterIntra420Luma!{T, Vertical, false}(frame.planeEdge!{T, Vertical}(0, x + (Vertical ? 4 : 0), y + (Vertical ? 0 : 4), 4, 16), frame.strideLuma, innerY, frame.bitDepth)
         }
 
-        filterIntra420Luma!{T, Vertical, false}(luma + 8 * step, frame.strideLuma, innerY, frame.bitDepth)
+        filterIntra420Luma!{T, Vertical, false}(frame.planeEdge!{T, Vertical}(0, x + (Vertical ? 8 : 0), y + (Vertical ? 0 : 8), 4, 16), frame.strideLuma, innerY, frame.bitDepth)
         if not info.transform8x8
         {
-            filterIntra420Luma!{T, Vertical, false}(luma + 12 * step, frame.strideLuma, innerY, frame.bitDepth)
+            filterIntra420Luma!{T, Vertical, false}(frame.planeEdge!{T, Vertical}(0, x + (Vertical ? 12 : 0), y + (Vertical ? 0 : 12), 4, 16), frame.strideLuma, innerY, frame.bitDepth)
         }
     }
 
@@ -795,25 +714,25 @@ private func filterIntra420Direction!{T, Vertical: bool}(dec: *Decoder, frame: *
 }
 
 #[Swag.Inline]
-private func filterIntra420Luma!{T, Vertical: bool, Outer: bool}(pix: [*] T, stride: u64, thresholds: IntraThreshold, bitDepth: u32)
+private func filterIntra420Luma!{T, Vertical: bool, Outer: bool}(samples: [..] T, stride: u64, thresholds: IntraThreshold, bitDepth: u32)
 {
     const Strength = Outer ? 4_u32 : 3_u32
     let strengths = EdgeStrength{[Strength, Strength, Strength, Strength]}
     #static if T == u16
     {
-        filterDeepLuma!{Vertical}(deepLumaEdge!{Vertical}(pix, stride), stride, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta, bitDepth)
+        filterDeepLuma!{Vertical}(samples, stride, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta, bitDepth)
     }
     else if Vertical
     {
-        filterLumaVertical(pix, stride, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta)
+        filterLumaVertical(samples, stride, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta)
     }
     else if Outer
     {
-        filterLumaStrongHorizontal(pix, stride, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta)
+        filterLumaStrongHorizontal(samples, stride, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta)
     }
     else
     {
-        filterLumaWeakHorizontal(pix, stride, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta)
+        filterLumaWeakHorizontal(samples, stride, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta)
     }
 }
 
@@ -824,10 +743,10 @@ private func filterIntra420Chroma!{T, Vertical: bool, Outer: bool}(frame: *Frame
     let strengths = EdgeStrength{[Strength, Strength, Strength, Strength]}
     for plane in 2_u32
     {
-        let pix = frame.chromaAt!{T}(plane, x, y)
+        let pix = frame.planeEdge!{T, Vertical}(plane + 1, x, y, 2, 8)
         #static if T == u16
         {
-            filterDeepChroma!{Vertical, 8}(deepChromaEdge!{Vertical, 8}(pix, frame.strideChroma), frame.strideChroma, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta, frame.bitDepth)
+            filterDeepChroma!{Vertical, 8}(pix, frame.strideChroma, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta, frame.bitDepth)
         }
         else if Vertical and Outer
         {
@@ -867,7 +786,10 @@ func filterChromaEdgeByPlane!{T, Vertical: bool, Format: u32}(dec: *Decoder, fra
             continue
         }
 
-        let pix    = frame.chromaAt!{T}(plane, x, y)
+        // A full-size plane filters as luma does, and a tall vertical edge has sixteen lines.
+        const Reach = Format == 3 ? 4_u64 : 2_u64
+        const Lines = Format == 3 ? 16_u64 : Format == 2 and Vertical ? 16_u64 : 8_u64
+        let pix    = frame.planeEdge!{T, Vertical}(plane + 1, x, y, Reach, Lines)
         let stride = frame.strideChroma
         #static if Format == 3
         {
@@ -879,7 +801,7 @@ func filterChromaEdgeByPlane!{T, Vertical: bool, Format: u32}(dec: *Decoder, fra
         }
         else if T == u16
         {
-            filterDeepChroma!{true, 16}(deepChromaEdge!{true, 16}(pix, stride), stride, strengths, indexA, alpha, beta, frame.bitDepth)
+            filterDeepChroma!{true, 16}(pix, stride, strengths, indexA, alpha, beta, frame.bitDepth)
         }
         else
         {
@@ -893,12 +815,16 @@ func filterChromaEdgeByPlane!{T, Vertical: bool, Format: u32}(dec: *Decoder, fra
 
                 for row in 4_u64
                 {
-                    filterChroma(pix + (segment * 4 + row) * stride, 1, stride, bs, indexA, alpha, beta)
+                    filterChroma(pix[(segment * 4 + row) * stride until], 1, stride, bs, indexA, alpha, beta)
                 }
             }
         }
     }
 }
+
+// The byte filters take the samples of their edge as a slice that starts four rows above a luma
+// edge or two above a chroma one, when the edge is horizontal, and as many samples left of the
+// first line when it is vertical.
 
 // The saturating byte arithmetic this filter is written in.
 //
@@ -952,14 +878,14 @@ private func pullOuter(outer, beyond, middle, clip: Simd.U8x16)->Simd.U8x16
 
 // Filters one complete horizontal weak luma edge. The four strengths apply to four lanes
 // each; zero-strength lanes remain unchanged, while strong edges keep the scalar path.
-func filterLumaWeakHorizontal(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
+func filterLumaWeakHorizontal(samples: [..] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
-    let p2 = Simd.load(pix - 3 * stride)
-    let p1 = Simd.load(pix - 2 * stride)
-    let p0 = Simd.load(pix - stride)
-    let q0 = Simd.load(pix)
-    let q1 = Simd.load(pix + stride)
-    let q2 = Simd.load(pix + 2 * stride)
+    let p2 = Core.Slice.loadAt!{Simd.U8x16}(samples, stride)
+    let p1 = Core.Slice.loadAt!{Simd.U8x16}(samples, 2 * stride)
+    let p0 = Core.Slice.loadAt!{Simd.U8x16}(samples, 3 * stride)
+    let q0 = Core.Slice.loadAt!{Simd.U8x16}(samples, 4 * stride)
+    let q1 = Core.Slice.loadAt!{Simd.U8x16}(samples, 5 * stride)
+    let q2 = Core.Slice.loadAt!{Simd.U8x16}(samples, 6 * stride)
 
     // Four samples carry one strength, and a strength of zero or four is not this filter's.
     let lanes     = weakStrengthLanes(strengths, 4)
@@ -988,24 +914,24 @@ func filterLumaWeakHorizontal(pix: [*] u8, stride: u64, strengths: *const EdgeSt
     let above = Math.min(Simd.subSaturating(edge, bias), clipEdge)
 
     let middle = Simd.average(p0, q0)
-    Simd.store(pix - 2 * stride, pullOuter(p1, p2, middle, clipP1))
-    Simd.store(pix + stride, pullOuter(q1, q2, middle, clipQ1))
-    Simd.store(pix - stride, Simd.addSaturating(Simd.subSaturating(p0, below), above))
-    Simd.store(pix, Simd.addSaturating(Simd.subSaturating(q0, above), below))
+    Core.Slice.storeAt(samples, 2 * stride, pullOuter(p1, p2, middle, clipP1))
+    Core.Slice.storeAt(samples, 5 * stride, pullOuter(q1, q2, middle, clipQ1))
+    Core.Slice.storeAt(samples, 3 * stride, Simd.addSaturating(Simd.subSaturating(p0, below), above))
+    Core.Slice.storeAt(samples, 4 * stride, Simd.addSaturating(Simd.subSaturating(q0, above), below))
 }
 
 // Filters the eight samples of one horizontal weak chroma edge. Each luma strength maps
 // to two chroma lanes; strong edges retain their separate scalar formula.
-func filterChromaWeakHorizontal(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
+func filterChromaWeakHorizontal(samples: [..] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
-    let p0    = cast #bit(Simd.S16x8, Simd.widenLow(Simd.load(pix - stride)))
-    let q0    = cast #bit(Simd.S16x8, Simd.widenLow(Simd.load(pix)))
-    let p1    = cast #bit(Simd.S16x8, Simd.widenLow(Simd.load(pix - 2 * stride)))
-    let q1    = cast #bit(Simd.S16x8, Simd.widenLow(Simd.load(pix + stride)))
+    let p0    = cast #bit(Simd.S16x8, Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, stride)))
+    let q0    = cast #bit(Simd.S16x8, Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, 2 * stride)))
+    let p1    = cast #bit(Simd.S16x8, Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, 0)))
+    let q1    = cast #bit(Simd.S16x8, Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, 3 * stride)))
     let delta = chromaWeakDelta(p1, p0, q0, q1, strengths, indexA, alpha, beta)
     let zeros = Simd.splat(0_s16)
-    Simd.storeLow8(pix - stride, Simd.packUnsigned(p0 + delta, zeros))
-    Simd.storeLow8(pix, Simd.packUnsigned(q0 - delta, zeros))
+    storeRow8(samples, stride, Simd.packUnsigned(p0 + delta, zeros))
+    storeRow8(samples, 2 * stride, Simd.packUnsigned(q0 - delta, zeros))
 }
 
 // The amount the weak chroma filter adds to p0 and takes from q0 on eight lines of an edge,
@@ -1039,22 +965,22 @@ private func correctDeblockAverage!{Shift: u32}(approximate, biasedSum: Simd.U8x
 
 // Filters every strong luma lane of one horizontal edge. Weak lanes are applied first when
 // present; the strong mask then leaves them untouched while sharing the same packed rows.
-func filterLumaStrongHorizontal(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
+func filterLumaStrongHorizontal(samples: [..] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
     let lanes = weakStrengthLanes(strengths, 4)
     if Simd.anyTrue(Simd.shuffle(WeakStrengths, lanes))
     {
-        filterLumaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
+        filterLumaWeakHorizontal(samples, stride, strengths, indexA, alpha, beta)
     }
 
-    let p0     = Simd.load(pix - stride)
-    let q0     = Simd.load(pix)
-    let p1     = Simd.load(pix - 2 * stride)
-    let q1     = Simd.load(pix + stride)
-    let p2     = Simd.load(pix - 3 * stride)
-    let q2     = Simd.load(pix + 2 * stride)
-    let p3     = Simd.load(pix - 4 * stride)
-    let q3     = Simd.load(pix + 3 * stride)
+    let p0     = Core.Slice.loadAt!{Simd.U8x16}(samples, 3 * stride)
+    let q0     = Core.Slice.loadAt!{Simd.U8x16}(samples, 4 * stride)
+    let p1     = Core.Slice.loadAt!{Simd.U8x16}(samples, 2 * stride)
+    let q1     = Core.Slice.loadAt!{Simd.U8x16}(samples, 5 * stride)
+    let p2     = Core.Slice.loadAt!{Simd.U8x16}(samples, stride)
+    let q2     = Core.Slice.loadAt!{Simd.U8x16}(samples, 6 * stride)
+    let p3     = Core.Slice.loadAt!{Simd.U8x16}(samples, 0)
+    let q3     = Core.Slice.loadAt!{Simd.U8x16}(samples, 7 * stride)
     let alphas = Simd.splat(cast(u8, alpha))
     let betas  = Simd.splat(cast(u8, beta))
     let shorts = Simd.splat(cast(u8, (alpha >> 2) + 2))
@@ -1087,16 +1013,16 @@ func filterLumaStrongHorizontal(pix: [*] u8, stride: u64, strengths: *const Edge
     let filteredP2 = correctDeblockAverage!{3}(Simd.average(Simd.average(p3, p2), filteredP1), outerPSum + outerPSum + innerPSum + 4_u8)
     let filteredQ2 = correctDeblockAverage!{3}(Simd.average(Simd.average(q3, q2), filteredQ1), outerQSum + outerQSum + innerQSum + 4_u8)
 
-    Simd.store(pix - 3 * stride, Simd.select(wideP, filteredP2, p2))
-    Simd.store(pix - 2 * stride, Simd.select(wideP, filteredP1, p1))
-    Simd.store(pix - stride, Simd.select(strong, Simd.select(wideP, wideP0, narrowP0), p0))
-    Simd.store(pix, Simd.select(strong, Simd.select(wideQ, wideQ0, narrowQ0), q0))
-    Simd.store(pix + stride, Simd.select(wideQ, filteredQ1, q1))
-    Simd.store(pix + 2 * stride, Simd.select(wideQ, filteredQ2, q2))
+    Core.Slice.storeAt(samples, stride, Simd.select(wideP, filteredP2, p2))
+    Core.Slice.storeAt(samples, 2 * stride, Simd.select(wideP, filteredP1, p1))
+    Core.Slice.storeAt(samples, 3 * stride, Simd.select(strong, Simd.select(wideP, wideP0, narrowP0), p0))
+    Core.Slice.storeAt(samples, 4 * stride, Simd.select(strong, Simd.select(wideQ, wideQ0, narrowQ0), q0))
+    Core.Slice.storeAt(samples, 5 * stride, Simd.select(wideQ, filteredQ1, q1))
+    Core.Slice.storeAt(samples, 6 * stride, Simd.select(wideQ, filteredQ2, q2))
 }
 
 // Filters every strong chroma lane of one horizontal edge, preserving zero and weak lanes.
-func filterChromaStrongHorizontal(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
+func filterChromaStrongHorizontal(samples: [..] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
     let bs0 = cast(s16, strengths.bs[0])
     let bs1 = cast(s16, strengths.bs[1])
@@ -1104,13 +1030,13 @@ func filterChromaStrongHorizontal(pix: [*] u8, stride: u64, strengths: *const Ed
     let bs3 = cast(s16, strengths.bs[3])
     if (0 < bs0 and bs0 < 4) or (0 < bs1 and bs1 < 4) or (0 < bs2 and bs2 < 4) or (0 < bs3 and bs3 < 4)
     {
-        filterChromaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
+        filterChromaWeakHorizontal(samples, stride, strengths, indexA, alpha, beta)
     }
 
-    let p0         = cast #bit(Simd.S16x8, Simd.widenLow(Simd.load(pix - stride)))
-    let q0         = cast #bit(Simd.S16x8, Simd.widenLow(Simd.load(pix)))
-    let p1         = cast #bit(Simd.S16x8, Simd.widenLow(Simd.load(pix - 2 * stride)))
-    let q1         = cast #bit(Simd.S16x8, Simd.widenLow(Simd.load(pix + stride)))
+    let p0         = cast #bit(Simd.S16x8, Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, stride)))
+    let q0         = cast #bit(Simd.S16x8, Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, 2 * stride)))
+    let p1         = cast #bit(Simd.S16x8, Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, 0)))
+    let q1         = cast #bit(Simd.S16x8, Simd.widenLow(Core.Slice.loadAt!{Simd.U8x16}(samples, 3 * stride)))
     let strengths8 = cast(Simd.S16x8, [bs0, bs0, bs1, bs1, bs2, bs2, bs3, bs3])
     let active     = (strengths8 == Simd.splat(4_s16)) &
                      (Math.abs(p0 - q0) < Simd.splat(cast(s16, alpha))) &
@@ -1119,45 +1045,46 @@ func filterChromaStrongHorizontal(pix: [*] u8, stride: u64, strengths: *const Ed
     let newP0 = Simd.select(active, (2 * p1 + p0 + q1 + 2) >> 2, p0)
     let newQ0 = Simd.select(active, (2 * q1 + q0 + p1 + 2) >> 2, q0)
     let zeros = Simd.splat(0_s16)
-    Simd.storeLow8(pix - stride, Simd.packUnsigned(newP0, zeros))
-    Simd.storeLow8(pix, Simd.packUnsigned(newQ0, zeros))
+    storeRow8(samples, stride, Simd.packUnsigned(newP0, zeros))
+    storeRow8(samples, 2 * stride, Simd.packUnsigned(newQ0, zeros))
 }
 
 // Stores the four 32-bit lanes of `columns` to four consecutive lines: lane `i` lands at
 // `dst + i * stride`. This is the write-back of a transposed edge, four lines per vector.
 #[Swag.Inline]
-private func storeLines4(dst: [*] u8, stride: u64, columns: Simd.U32x4)
+private func storeLines4(samples: [..] u8, offset, stride: u64, columns: Simd.U32x4)
 {
-    storeRows4(columns, dst[0 until 3 * stride + 4], 0, stride, 2 * stride, 3 * stride)
+    storeRows4(columns, samples, offset, offset + stride, offset + 2 * stride, offset + 3 * stride)
 }
 
 // Filters one complete vertical luma edge: the sixteen lines crossing the edge are
 // transposed through a tile so that every sample position p3..q3 becomes one sixteen-lane
 // row, the horizontal kernel filters that tile in place, and its changed rows are transposed
-// back into the lines. `pix` sits on the first q sample of the first line.
-func filterLumaVertical(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
+// back into the lines. `samples` starts four samples before the
+// first q sample of the first line.
+func filterLumaVertical(samples: [..] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
     const TileStride = 16_u64
     var tile: [8 * TileStride] u8
 
     // Line k holds p3 p2 p1 p0 q0 q1 q2 q3 in its low eight bytes; the loads read eight more
     // bytes of the same line, which the padding of every plane keeps inside the row.
-    let r0  = Simd.load(pix - 4)
-    let r1  = Simd.load(pix - 4 + stride)
-    let r2  = Simd.load(pix - 4 + 2 * stride)
-    let r3  = Simd.load(pix - 4 + 3 * stride)
-    let r4  = Simd.load(pix - 4 + 4 * stride)
-    let r5  = Simd.load(pix - 4 + 5 * stride)
-    let r6  = Simd.load(pix - 4 + 6 * stride)
-    let r7  = Simd.load(pix - 4 + 7 * stride)
-    let r8  = Simd.load(pix - 4 + 8 * stride)
-    let r9  = Simd.load(pix - 4 + 9 * stride)
-    let r10 = Simd.load(pix - 4 + 10 * stride)
-    let r11 = Simd.load(pix - 4 + 11 * stride)
-    let r12 = Simd.load(pix - 4 + 12 * stride)
-    let r13 = Simd.load(pix - 4 + 13 * stride)
-    let r14 = Simd.load(pix - 4 + 14 * stride)
-    let r15 = Simd.load(pix - 4 + 15 * stride)
+    let r0  = Core.Slice.loadAt!{Simd.U8x16}(samples)
+    let r1  = Core.Slice.loadAt!{Simd.U8x16}(samples, stride)
+    let r2  = Core.Slice.loadAt!{Simd.U8x16}(samples, 2 * stride)
+    let r3  = Core.Slice.loadAt!{Simd.U8x16}(samples, 3 * stride)
+    let r4  = Core.Slice.loadAt!{Simd.U8x16}(samples, 4 * stride)
+    let r5  = Core.Slice.loadAt!{Simd.U8x16}(samples, 5 * stride)
+    let r6  = Core.Slice.loadAt!{Simd.U8x16}(samples, 6 * stride)
+    let r7  = Core.Slice.loadAt!{Simd.U8x16}(samples, 7 * stride)
+    let r8  = Core.Slice.loadAt!{Simd.U8x16}(samples, 8 * stride)
+    let r9  = Core.Slice.loadAt!{Simd.U8x16}(samples, 9 * stride)
+    let r10 = Core.Slice.loadAt!{Simd.U8x16}(samples, 10 * stride)
+    let r11 = Core.Slice.loadAt!{Simd.U8x16}(samples, 11 * stride)
+    let r12 = Core.Slice.loadAt!{Simd.U8x16}(samples, 12 * stride)
+    let r13 = Core.Slice.loadAt!{Simd.U8x16}(samples, 13 * stride)
+    let r14 = Core.Slice.loadAt!{Simd.U8x16}(samples, 14 * stride)
+    let r15 = Core.Slice.loadAt!{Simd.U8x16}(samples, 15 * stride)
 
     // Bytes pair the lines, words group four, dwords eight, qwords all sixteen; each level
     // keeps p3..p0 in the low half of the interleave and q0..q3 in the high half.
@@ -1188,62 +1115,61 @@ func filterLumaVertical(pix: [*] u8, stride: u64, strengths: *const EdgeStrength
     let c6 = cast #bit(Simd.U64x2, Simd.interleaveLow(b5, b7))
     let c7 = cast #bit(Simd.U64x2, Simd.interleaveHigh(b5, b7))
 
-    let rows = tile.buffer
-    Simd.store(rows, cast #bit(Simd.U8x16, Simd.interleaveLow(c0, c2)))
-    Simd.store(rows + TileStride, cast #bit(Simd.U8x16, Simd.interleaveHigh(c0, c2)))
-    Simd.store(rows + 2 * TileStride, cast #bit(Simd.U8x16, Simd.interleaveLow(c1, c3)))
-    Simd.store(rows + 3 * TileStride, cast #bit(Simd.U8x16, Simd.interleaveHigh(c1, c3)))
-    Simd.store(rows + 4 * TileStride, cast #bit(Simd.U8x16, Simd.interleaveLow(c4, c6)))
-    Simd.store(rows + 5 * TileStride, cast #bit(Simd.U8x16, Simd.interleaveHigh(c4, c6)))
-    Simd.store(rows + 6 * TileStride, cast #bit(Simd.U8x16, Simd.interleaveLow(c5, c7)))
-    Simd.store(rows + 7 * TileStride, cast #bit(Simd.U8x16, Simd.interleaveHigh(c5, c7)))
+    Core.Slice.storeAt(tile, 0, cast #bit(Simd.U8x16, Simd.interleaveLow(c0, c2)))
+    Core.Slice.storeAt(tile, TileStride, cast #bit(Simd.U8x16, Simd.interleaveHigh(c0, c2)))
+    Core.Slice.storeAt(tile, 2 * TileStride, cast #bit(Simd.U8x16, Simd.interleaveLow(c1, c3)))
+    Core.Slice.storeAt(tile, 3 * TileStride, cast #bit(Simd.U8x16, Simd.interleaveHigh(c1, c3)))
+    Core.Slice.storeAt(tile, 4 * TileStride, cast #bit(Simd.U8x16, Simd.interleaveLow(c4, c6)))
+    Core.Slice.storeAt(tile, 5 * TileStride, cast #bit(Simd.U8x16, Simd.interleaveHigh(c4, c6)))
+    Core.Slice.storeAt(tile, 6 * TileStride, cast #bit(Simd.U8x16, Simd.interleaveLow(c5, c7)))
+    Core.Slice.storeAt(tile, 7 * TileStride, cast #bit(Simd.U8x16, Simd.interleaveHigh(c5, c7)))
 
     let hasStrong = strengths.bs[0] == 4 or strengths.bs[1] == 4 or strengths.bs[2] == 4 or strengths.bs[3] == 4
     if not hasStrong
     {
-        filterLumaWeakHorizontal(rows + 4 * TileStride, TileStride, strengths, indexA, alpha, beta)
+        filterLumaWeakHorizontal(tile, TileStride, strengths, indexA, alpha, beta)
 
         // Weak filtering changes p1 p0 q0 q1, which fit one dword per line.
-        let p1 = Simd.load(rows + 2 * TileStride)
-        let p0 = Simd.load(rows + 3 * TileStride)
-        let q0 = Simd.load(rows + 4 * TileStride)
-        let q1 = Simd.load(rows + 5 * TileStride)
+        let p1 = Core.Slice.loadAt!{Simd.U8x16}(tile, 2 * TileStride)
+        let p0 = Core.Slice.loadAt!{Simd.U8x16}(tile, 3 * TileStride)
+        let q0 = Core.Slice.loadAt!{Simd.U8x16}(tile, 4 * TileStride)
+        let q1 = Core.Slice.loadAt!{Simd.U8x16}(tile, 5 * TileStride)
         let x0 = cast #bit(Simd.U16x8, Simd.interleaveLow(p1, p0))
         let x1 = cast #bit(Simd.U16x8, Simd.interleaveHigh(p1, p0))
         let y0 = cast #bit(Simd.U16x8, Simd.interleaveLow(q0, q1))
         let y1 = cast #bit(Simd.U16x8, Simd.interleaveHigh(q0, q1))
-        storeLines4(pix - 2, stride, cast #bit(Simd.U32x4, Simd.interleaveLow(x0, y0)))
-        storeLines4(pix - 2 + 4 * stride, stride, cast #bit(Simd.U32x4, Simd.interleaveHigh(x0, y0)))
-        storeLines4(pix - 2 + 8 * stride, stride, cast #bit(Simd.U32x4, Simd.interleaveLow(x1, y1)))
-        storeLines4(pix - 2 + 12 * stride, stride, cast #bit(Simd.U32x4, Simd.interleaveHigh(x1, y1)))
+        storeLines4(samples, 2, stride, cast #bit(Simd.U32x4, Simd.interleaveLow(x0, y0)))
+        storeLines4(samples, 2 + 4 * stride, stride, cast #bit(Simd.U32x4, Simd.interleaveHigh(x0, y0)))
+        storeLines4(samples, 2 + 8 * stride, stride, cast #bit(Simd.U32x4, Simd.interleaveLow(x1, y1)))
+        storeLines4(samples, 2 + 12 * stride, stride, cast #bit(Simd.U32x4, Simd.interleaveHigh(x1, y1)))
         return
     }
 
-    filterLumaStrongHorizontal(rows + 4 * TileStride, TileStride, strengths, indexA, alpha, beta)
+    filterLumaStrongHorizontal(tile, TileStride, strengths, indexA, alpha, beta)
 
     // Strong filtering can change p2..q2. The first four samples form one dword per line;
     // the remaining q1/q2 pair is extracted through a compact temporary row.
-    let p2 = Simd.load(rows + TileStride)
-    let p1 = Simd.load(rows + 2 * TileStride)
-    let p0 = Simd.load(rows + 3 * TileStride)
-    let q0 = Simd.load(rows + 4 * TileStride)
-    let q1 = Simd.load(rows + 5 * TileStride)
-    let q2 = Simd.load(rows + 6 * TileStride)
+    let p2 = Core.Slice.loadAt!{Simd.U8x16}(tile, TileStride)
+    let p1 = Core.Slice.loadAt!{Simd.U8x16}(tile, 2 * TileStride)
+    let p0 = Core.Slice.loadAt!{Simd.U8x16}(tile, 3 * TileStride)
+    let q0 = Core.Slice.loadAt!{Simd.U8x16}(tile, 4 * TileStride)
+    let q1 = Core.Slice.loadAt!{Simd.U8x16}(tile, 5 * TileStride)
+    let q2 = Core.Slice.loadAt!{Simd.U8x16}(tile, 6 * TileStride)
     let x0 = cast #bit(Simd.U16x8, Simd.interleaveLow(p2, p1))
     let x1 = cast #bit(Simd.U16x8, Simd.interleaveHigh(p2, p1))
     let y0 = cast #bit(Simd.U16x8, Simd.interleaveLow(p0, q0))
     let y1 = cast #bit(Simd.U16x8, Simd.interleaveHigh(p0, q0))
-    storeLines4(pix - 3, stride, cast #bit(Simd.U32x4, Simd.interleaveLow(x0, y0)))
-    storeLines4(pix - 3 + 4 * stride, stride, cast #bit(Simd.U32x4, Simd.interleaveHigh(x0, y0)))
-    storeLines4(pix - 3 + 8 * stride, stride, cast #bit(Simd.U32x4, Simd.interleaveLow(x1, y1)))
-    storeLines4(pix - 3 + 12 * stride, stride, cast #bit(Simd.U32x4, Simd.interleaveHigh(x1, y1)))
+    storeLines4(samples, 1, stride, cast #bit(Simd.U32x4, Simd.interleaveLow(x0, y0)))
+    storeLines4(samples, 1 + 4 * stride, stride, cast #bit(Simd.U32x4, Simd.interleaveHigh(x0, y0)))
+    storeLines4(samples, 1 + 8 * stride, stride, cast #bit(Simd.U32x4, Simd.interleaveLow(x1, y1)))
+    storeLines4(samples, 1 + 12 * stride, stride, cast #bit(Simd.U32x4, Simd.interleaveHigh(x1, y1)))
 
     var pairs: [16] u16
-    Simd.store(cast([*] u8, pairs.buffer), Simd.interleaveLow(q1, q2))
-    Simd.store(cast([*] u8, pairs.buffer) + 16, Simd.interleaveHigh(q1, q2))
+    Core.Slice.storeAt(pairs, 0, Simd.interleaveLow(q1, q2))
+    Core.Slice.storeAt(pairs, 8, Simd.interleaveHigh(q1, q2))
     for line in 16_u64
     {
-        cast([*] u16, (pix + 1 + line * stride))[0] = pairs[line]
+        Core.Slice.storeAt(samples, 5 + line * stride, pairs[line])
     }
 }
 
@@ -1256,16 +1182,16 @@ private struct ChromaColumns
 // Reads eight lines of p1 p0 q0 q1 and transposes them into four registers, one per sample
 // position, as FFmpeg's TRANSPOSE_8x4B does. Nothing goes through memory on the way.
 #[Swag.Inline]
-private func loadChromaColumns(pix: [*] const u8, stride: u64)->ChromaColumns
+private func loadChromaColumns(samples: [..] const u8, stride: u64)->ChromaColumns
 {
-    let r0 = Simd.load(pix - 2)
-    let r1 = Simd.load(pix - 2 + stride)
-    let r2 = Simd.load(pix - 2 + 2 * stride)
-    let r3 = Simd.load(pix - 2 + 3 * stride)
-    let r4 = Simd.load(pix - 2 + 4 * stride)
-    let r5 = Simd.load(pix - 2 + 5 * stride)
-    let r6 = Simd.load(pix - 2 + 6 * stride)
-    let r7 = Simd.load(pix - 2 + 7 * stride)
+    let r0 = Core.Slice.loadAt!{Simd.U8x16}(samples)
+    let r1 = Core.Slice.loadAt!{Simd.U8x16}(samples, stride)
+    let r2 = Core.Slice.loadAt!{Simd.U8x16}(samples, 2 * stride)
+    let r3 = Core.Slice.loadAt!{Simd.U8x16}(samples, 3 * stride)
+    let r4 = Core.Slice.loadAt!{Simd.U8x16}(samples, 4 * stride)
+    let r5 = Core.Slice.loadAt!{Simd.U8x16}(samples, 5 * stride)
+    let r6 = Core.Slice.loadAt!{Simd.U8x16}(samples, 6 * stride)
+    let r7 = Core.Slice.loadAt!{Simd.U8x16}(samples, 7 * stride)
 
     let a0 = cast #bit(Simd.U16x8, Simd.interleaveLow(r0, r1))
     let a1 = cast #bit(Simd.U16x8, Simd.interleaveLow(r2, r3))
@@ -1286,35 +1212,35 @@ private func loadChromaColumns(pix: [*] const u8, stride: u64)->ChromaColumns
 
 // Writes back p0 and q0, the only positions a chroma filter changes, as one word per line.
 #[Swag.Inline]
-private func storeChromaColumns(pix: [*] u8, stride: u64, p0, q0: Simd.S16x8)
+private func storeChromaColumns(samples: [..] u8, stride: u64, p0, q0: Simd.S16x8)
 {
     let packed = cast #bit(Simd.U64x2, Simd.packUnsigned(p0, q0))
     let words  = cast #bit(Simd.U64x2, Simd.interleaveLow(cast #bit(Simd.U8x16, packed), cast #bit(Simd.U8x16, Simd.interleaveHigh(packed, packed))))
     let low    = words[0]
     let high   = words[1]
-    cast([*] u16, (pix - 1))[0] = cast #wrap(u16, low)
-    cast([*] u16, (pix - 1 + stride))[0]     = cast #wrap(u16, (low >> 16))
-    cast([*] u16, (pix - 1 + 2 * stride))[0] = cast #wrap(u16, (low >> 32))
-    cast([*] u16, (pix - 1 + 3 * stride))[0] = cast #wrap(u16, (low >> 48))
-    cast([*] u16, (pix - 1 + 4 * stride))[0] = cast #wrap(u16, high)
-    cast([*] u16, (pix - 1 + 5 * stride))[0] = cast #wrap(u16, (high >> 16))
-    cast([*] u16, (pix - 1 + 6 * stride))[0] = cast #wrap(u16, (high >> 32))
-    cast([*] u16, (pix - 1 + 7 * stride))[0] = cast #wrap(u16, (high >> 48))
+    Core.Slice.storeAt(samples, 1, cast #wrap(u16, low))
+    Core.Slice.storeAt(samples, 1 + stride, cast #wrap(u16, (low >> 16)))
+    Core.Slice.storeAt(samples, 1 + 2 * stride, cast #wrap(u16, (low >> 32)))
+    Core.Slice.storeAt(samples, 1 + 3 * stride, cast #wrap(u16, (low >> 48)))
+    Core.Slice.storeAt(samples, 1 + 4 * stride, cast #wrap(u16, high))
+    Core.Slice.storeAt(samples, 1 + 5 * stride, cast #wrap(u16, (high >> 16)))
+    Core.Slice.storeAt(samples, 1 + 6 * stride, cast #wrap(u16, (high >> 32)))
+    Core.Slice.storeAt(samples, 1 + 7 * stride, cast #wrap(u16, (high >> 48)))
 }
 
 // Filters one complete vertical weak chroma edge.
-func filterChromaWeakVertical(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
+func filterChromaWeakVertical(samples: [..] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
-    let edge  = loadChromaColumns(pix, stride)
+    let edge  = loadChromaColumns(samples, stride)
     let delta = chromaWeakDelta(edge.p1, edge.p0, edge.q0, edge.q1, strengths, indexA, alpha, beta)
-    storeChromaColumns(pix, stride, edge.p0 + delta, edge.q0 - delta)
+    storeChromaColumns(samples, stride, edge.p0 + delta, edge.q0 - delta)
 }
 
 // Filters one vertical chroma edge that carries an intra strength. It stays a call, as its
 // horizontal twin is, so the edge loop of [[deblockMb]] does not carry the inlined line filter
 // and the values it keeps live.
 #[Swag.NoInline]
-func filterChromaStrongVertical(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
+func filterChromaStrongVertical(samples: [..] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
     // The class of a macroblock decides for its whole edge, so every segment is strong unless
     // several macroblocks share it.
@@ -1323,17 +1249,17 @@ func filterChromaStrongVertical(pix: [*] u8, stride: u64, strengths: *const Edge
        strengths.bs[2] == 4 and
        strengths.bs[3] == 4
     {
-        let edge   = loadChromaColumns(pix, stride)
+        let edge   = loadChromaColumns(samples, stride)
         let active = (Math.abs(edge.p0 - edge.q0) < Simd.splat(cast(s16, alpha))) &
                      (Math.abs(edge.p1 - edge.p0) < Simd.splat(cast(s16, beta))) &
                      (Math.abs(edge.q1 - edge.q0) < Simd.splat(cast(s16, beta)))
         let newP0 = Simd.select(active, (2 * edge.p1 + edge.p0 + edge.q1 + 2) >> 2, edge.p0)
         let newQ0 = Simd.select(active, (2 * edge.q1 + edge.q0 + edge.p1 + 2) >> 2, edge.q0)
-        storeChromaColumns(pix, stride, newP0, newQ0)
+        storeChromaColumns(samples, stride, newP0, newQ0)
         return
     }
 
-    var line = pix
+    var line = 0_u64
     for segment in 4_u64
     {
         let bs = strengths.bs[segment]
@@ -1345,7 +1271,7 @@ func filterChromaStrongVertical(pix: [*] u8, stride: u64, strengths: *const Edge
 
         for _ in 2
         {
-            filterChroma(line, 1, stride, bs, indexA, alpha, beta)
+            filterChroma(samples[line until], 1, stride, bs, indexA, alpha, beta)
             line += stride
         }
     }
@@ -1385,16 +1311,16 @@ func chromaQpFor(qp, qpOffset: s32)->s32
     return cast(s32, ChromaQp[cast(u64, index - qpOffset)]) + qpOffset
 }
 
-// Filters one luma line across an edge; `pix` sits on the first q sample, `step` walks
-// across the edge and `lineStride` along it.
+// Filters one luma line across an edge. `samples` starts four steps before the first q sample,
+// `step` walks across the edge and `lineStride` along it.
 #[Swag.Inline]
-func filterLuma(pix: [*] u8, step, lineStride: u64, bs: u32, indexA, alpha, beta: s32)
+func filterLuma(samples: [..] u8, step, lineStride: u64, bs: u32, indexA, alpha, beta: s32)
 {
     discard lineStride
-    let p0 = cast(s32, (pix - step)[0])
-    let q0 = cast(s32, pix[0])
-    let p1 = cast(s32, (pix - 2 * step)[0])
-    let q1 = cast(s32, (pix + step)[0])
+    let p0 = cast(s32, samples[3 * step])
+    let q0 = cast(s32, samples[4 * step])
+    let p1 = cast(s32, samples[2 * step])
+    let q1 = cast(s32, samples[5 * step])
 
     // The three sample conditions of 8.7.2.2 fold into one sign test.
     if ((alpha - 1 - Math.abs(p0 - q0)) | (beta - 1 - Math.abs(p1 - p0)) | (beta - 1 - Math.abs(q1 - q0))) < 0
@@ -1403,8 +1329,8 @@ func filterLuma(pix: [*] u8, step, lineStride: u64, bs: u32, indexA, alpha, beta
     }
 
     // `-1` when the side condition holds, `0` otherwise, so the count rides on a subtraction.
-    let p2     = cast(s32, (pix - 3 * step)[0])
-    let q2     = cast(s32, (pix + 2 * step)[0])
+    let p2     = cast(s32, samples[step])
+    let q2     = cast(s32, samples[6 * step])
     let apMask = (Math.abs(p2 - p0) - beta) >> 31
     let aqMask = (Math.abs(q2 - q0) - beta) >> 31
 
@@ -1414,19 +1340,19 @@ func filterLuma(pix: [*] u8, step, lineStride: u64, bs: u32, indexA, alpha, beta
         let tc  = tc0 - apMask - aqMask
 
         let delta = Math.clamp((((q0 - p0) << 2) + (p1 - q1) + 4) >> 3, -tc, tc)
-        (pix - step)[0] = clampPixel(p0 + delta)
-        pix[0] = clampPixel(q0 - delta)
+        samples[3 * step] = clampPixel(p0 + delta)
+        samples[4 * step] = clampPixel(q0 - delta)
 
         if apMask != 0
         {
             let adjust = Math.clamp((p2 + ((p0 + q0 + 1) >> 1) - 2 * p1) >> 1, -tc0, tc0)
-            (pix - 2 * step)[0] = cast(u8, (p1 + adjust))
+            samples[2 * step] = cast(u8, (p1 + adjust))
         }
 
         if aqMask != 0
         {
             let adjust = Math.clamp((q2 + ((p0 + q0 + 1) >> 1) - 2 * q1) >> 1, -tc0, tc0)
-            (pix + step)[0] = cast(u8, (q1 + adjust))
+            samples[5 * step] = cast(u8, (q1 + adjust))
         }
 
         return
@@ -1436,37 +1362,37 @@ func filterLuma(pix: [*] u8, step, lineStride: u64, bs: u32, indexA, alpha, beta
     let shortGap = Math.abs(p0 - q0) < (alpha >> 2) + 2
     if shortGap and apMask != 0
     {
-        let p3 = cast(s32, (pix - 4 * step)[0])
-        (pix - step)[0]     = cast(u8, ((p2 + 2 * p1 + 2 * p0 + 2 * q0 + q1 + 4) >> 3))
-        (pix - 2 * step)[0] = cast(u8, ((p2 + p1 + p0 + q0 + 2) >> 2))
-        (pix - 3 * step)[0] = cast(u8, ((2 * p3 + 3 * p2 + p1 + p0 + q0 + 4) >> 3))
+        let p3 = cast(s32, samples[0])
+        samples[3 * step]     = cast(u8, ((p2 + 2 * p1 + 2 * p0 + 2 * q0 + q1 + 4) >> 3))
+        samples[2 * step] = cast(u8, ((p2 + p1 + p0 + q0 + 2) >> 2))
+        samples[step] = cast(u8, ((2 * p3 + 3 * p2 + p1 + p0 + q0 + 4) >> 3))
     }
     else
     {
-        (pix - step)[0] = cast(u8, ((2 * p1 + p0 + q1 + 2) >> 2))
+        samples[3 * step] = cast(u8, ((2 * p1 + p0 + q1 + 2) >> 2))
     }
 
     if shortGap and aqMask != 0
     {
-        let q3 = cast(s32, (pix + 3 * step)[0])
-        pix[0] = cast(u8, ((q2 + 2 * q1 + 2 * q0 + 2 * p0 + p1 + 4) >> 3))
-        (pix + step)[0]     = cast(u8, ((q2 + q1 + q0 + p0 + 2) >> 2))
-        (pix + 2 * step)[0] = cast(u8, ((2 * q3 + 3 * q2 + q1 + q0 + p0 + 4) >> 3))
+        let q3 = cast(s32, samples[7 * step])
+        samples[4 * step] = cast(u8, ((q2 + 2 * q1 + 2 * q0 + 2 * p0 + p1 + 4) >> 3))
+        samples[5 * step]     = cast(u8, ((q2 + q1 + q0 + p0 + 2) >> 2))
+        samples[6 * step] = cast(u8, ((2 * q3 + 3 * q2 + q1 + q0 + p0 + 4) >> 3))
     }
     else
     {
-        pix[0] = cast(u8, ((2 * q1 + q0 + p1 + 2) >> 2))
+        samples[4 * step] = cast(u8, ((2 * q1 + q0 + p1 + 2) >> 2))
     }
 }
 
-// Filters one chroma line across an edge.
+// Filters one chroma line across an edge. `samples` starts two steps before the first q sample.
 #[Swag.Inline]
-func filterChroma(pix: [*] u8, step, _: u64, bs: u32, indexA, alpha, beta: s32)
+func filterChroma(samples: [..] u8, step, _: u64, bs: u32, indexA, alpha, beta: s32)
 {
-    let p0 = cast(s32, (pix - step)[0])
-    let q0 = cast(s32, pix[0])
-    let p1 = cast(s32, (pix - 2 * step)[0])
-    let q1 = cast(s32, (pix + step)[0])
+    let p0 = cast(s32, samples[step])
+    let q0 = cast(s32, samples[2 * step])
+    let p1 = cast(s32, samples[0])
+    let q1 = cast(s32, samples[3 * step])
     if ((alpha - 1 - Math.abs(p0 - q0)) | (beta - 1 - Math.abs(p1 - p0)) | (beta - 1 - Math.abs(q1 - q0))) < 0
     {
         return
@@ -1476,11 +1402,11 @@ func filterChroma(pix: [*] u8, step, _: u64, bs: u32, indexA, alpha, beta: s32)
     {
         let tc    = cast(s32, DeblockTc0[cast(u64, indexA) * 3 + cast(u64, (bs - 1))]) + 1
         let delta = Math.clamp((((q0 - p0) << 2) + (p1 - q1) + 4) >> 3, -tc, tc)
-        (pix - step)[0] = clampPixel(p0 + delta)
-        pix[0] = clampPixel(q0 - delta)
+        samples[step] = clampPixel(p0 + delta)
+        samples[2 * step] = clampPixel(q0 - delta)
         return
     }
 
-    (pix - step)[0] = cast(u8, ((2 * p1 + p0 + q1 + 2) >> 2))
-    pix[0] = cast(u8, ((2 * q1 + q0 + p1 + 2) >> 2))
+    samples[step] = cast(u8, ((2 * p1 + p0 + q1 + 2) >> 2))
+    samples[2 * step] = cast(u8, ((2 * q1 + q0 + p1 + 2) >> 2))
 }

@@ -1384,7 +1384,7 @@ impl LossyCoder
 
             if level.lumaAlpha and level.lumaBeta
             {
-                filterLumaVertical(frame.pixLuma(x + cast(s32, edge) * 4, y), frame.strideLuma, ref strengths, level.luma, level.lumaAlpha, level.lumaBeta)
+                filterLumaVertical(frame.planeEdge!{u8, true}(0, x + cast(s32, edge) * 4, y, 4, 16), frame.strideLuma, ref strengths, level.luma, level.lumaAlpha, level.lumaBeta)
             }
 
             if (edge == 0 or edge == 2) and level.chromaAlpha and level.chromaBeta
@@ -1395,7 +1395,7 @@ impl LossyCoder
                            strengths.bs[3] < 4
                 for plane in 2_u32
                 {
-                    let pix = frame.pixChroma(plane, x / 2 + cast(s32, edge) * 2, y / 2)
+                    let pix = frame.planeEdge!{u8, true}(plane + 1, x / 2 + cast(s32, edge) * 2, y / 2, 2, 8)
                     if weak
                     {
                         filterChromaWeakVertical(pix, frame.strideChroma, ref strengths, level.chroma, level.chromaAlpha, level.chromaBeta)
@@ -1446,7 +1446,7 @@ impl LossyCoder
                        strengths.bs[3] < 4
             if level.lumaAlpha and level.lumaBeta
             {
-                let pix = frame.pixLuma(x, y + cast(s32, edge) * 4)
+                let pix = frame.planeEdge!{u8, false}(0, x, y + cast(s32, edge) * 4, 4, 16)
                 if weak
                 {
                     filterLumaWeakHorizontal(pix, frame.strideLuma, ref strengths, level.luma, level.lumaAlpha, level.lumaBeta)
@@ -1461,7 +1461,7 @@ impl LossyCoder
             {
                 for plane in 2_u32
                 {
-                    let pix = frame.pixChroma(plane, x / 2, y / 2 + cast(s32, edge) * 2)
+                    let pix = frame.planeEdge!{u8, false}(plane + 1, x / 2, y / 2 + cast(s32, edge) * 2, 2, 8)
                     if weak
                     {
                         filterChromaWeakHorizontal(pix, frame.strideChroma, ref strengths, level.chroma, level.chromaAlpha, level.chromaBeta)

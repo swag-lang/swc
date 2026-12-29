@@ -538,6 +538,24 @@ impl Frame
         return first[0 until cast(u64, (endRow - .firstRow - 1)) * stride + cast(u64, (width + FramePadding * 2))]
     }
 
+    // The samples the deblocking of an edge of one plane works on, luma being plane zero. The first
+    // sample past the edge is at `x`, `y`, the filter reads up to `reach` samples before it, and
+    // the edge is `lines` lines long, up to sixteen. The kernels load sixteen samples a row.
+    #[Swag.Inline]
+    mtd planeEdge!{T, Vertical: bool}(plane: u32, x, y: s32, reach, lines: u64)->[..] T
+    {
+        let stride = .planeStride(plane)
+        let edge   = .planeAt!{T}(plane, x, y)
+        #static if Vertical
+        {
+            return (edge - reach)[0 until (lines - 1) * stride + 16]
+        }
+        else
+        {
+            return (edge - reach * stride)[0 until (2 * reach - 1) * stride + 16]
+        }
+    }
+
     // Returns the row pitch of one colour plane, luma being plane zero.
     #[Swag.Inline]
     mtd const planeStride(plane: u32)->u64 => plane == 0 ? .strideLuma : .strideChroma
@@ -941,32 +959,4 @@ func intraArea!{T}(dst: [*] T, stride, width, height: u64)->[..] T => (dst - str
 func intraPredict4x4(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool)
 {
     intraPredict4x4(mode, intraArea(dst, stride, 4, 4), stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
-}
-
-// The samples that the filter of a deep luma edge reads; `pix` is the first sample past the edge.
-#[Swag.Inline]
-func deepLumaEdge!{Vertical: bool}(pix: [*] u16, stride: u64)->[..] u16
-{
-    #static if Vertical
-    {
-        return (pix - 4)[0 until blockSpan(stride, 8, 16)]
-    }
-    else
-    {
-        return (pix - 4 * stride)[0 until blockSpan(stride, 16, 8)]
-    }
-}
-
-// The same for a subsampled colour edge of `Lines` lines. A vertical one loads eight samples a line.
-#[Swag.Inline]
-func deepChromaEdge!{Vertical: bool, Lines: u64}(pix: [*] u16, stride: u64)->[..] u16
-{
-    #static if Vertical
-    {
-        return (pix - 2)[0 until blockSpan(stride, 8, Lines)]
-    }
-    else
-    {
-        return (pix - 2 * stride)[0 until blockSpan(stride, Lines, 4)]
-    }
 }

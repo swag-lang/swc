@@ -94,6 +94,110 @@ func requireMirror(mirror, source: *const RenderWorld)
     requireMirror(ref mirror, ref source)
 }
 
+// Catalog-only packets leave the placement journal valid. A placement may use the new
+// catalog in the same packet, including when a third mount waits for a free packet.
+#test
+{
+    const Placed = 16_384
+    let scene = rowScene(Placed)
+    var region = rowScene(0)
+    region.meshes[0].primitives[0].positions[2] = {0, 7, 0}
+    var source, mirror: RenderWorld
+    source.extract(ref scene)
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    let beginning = source.changeCursor()
+
+    let first = handoff.writer
+    source.appendMeshCatalog(ref region)
+    Swag.require(handoff.publish(ref source))
+    let packet = ref handoff.packets[first]
+    Swag.require(not packet.full and packet.records.isEmpty() and packet.log.isEmpty(),
+                 Format.toString("one new mesh copied % existing placement slots", packet.world.slotCount()))
+    Swag.require(source.changeCursor().origin == beginning.origin and source.changeCursor().serial == beginning.serial)
+
+    var morph: MorphTarget
+    morph.positions.add([{0, 0, 0}, {0, 0, 0}, {0, 2, 0}])
+    region.meshes[0].primitives[0].targets.add(#move morph)
+    let second = handoff.writer
+    source.appendMeshCatalog(ref region)
+    let a = source.add(2, Matrix4x4.createTranslation({0, 0, 3}))
+    Swag.require(handoff.publish(ref source))
+    Swag.require(not handoff.packets[second].full and handoff.packets[second].records.count == 1)
+
+    source.appendMeshCatalog(ref region)
+    let b = source.add(3, Matrix4x4.createTranslation({0, 0, 4}))
+    Swag.require(not handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 2)
+    Swag.require(mirror.meshFirst.toSlice() == [0, 1, 2, 3] and mirror.contains(a) and not mirror.contains(b))
+    requireVector(mirror.primitiveBoxes[2].extent, source.primitiveBoxes[2].extent)
+
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(mirror.meshFirst.toSlice() == [0, 1, 2, 3, 4] and mirror.contains(a) and mirror.contains(b))
+    Swag.require(mirror.targetFirst.toSlice() == [0, 0, 0, 1, 2] and mirror.targetBoxes.count == 2)
+    Swag.require(Memory.bytesEqual(ref mirror.targetBoxes[1], ref source.targetBoxes[1]))
+    var changed: Array!{u32}
+    Swag.require(mirror.changedSlots(beginning, ref changed) and changed.toSlice() == [a.slot, b.slot])
+    requireMirror(ref mirror, ref source)
+
+    source.clear()
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    source.appendMeshCatalog(ref region)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(mirror.meshFirst.toSlice() == [0, 1] and mirror.targetFirst.toSlice() == [0, 1])
+}
+
+// Uploads the append in place while the draw and cull records for a static world remain current.
+// Replacing existing mesh bounds must take the full catalog path even without a placement edit.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var table: DrawTable
+    defer table.release(gpu)
+    var scene = rowScene(4096)
+    let mesh = scene.meshes[0]
+    for _ in 15
+    {
+        scene.meshes.add(mesh)
+    }
+
+    var source, mirror: RenderWorld
+    source.extract(ref scene)
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    expect table.upload(gpu, ref mirror, true)
+    let boxBuffer = table.primitiveBoxes.buffer
+    let meshBuffer = table.meshPrimitives.buffer
+    let cullRevision = table.cullRevision
+    device.bufferWrites.clear()
+
+    var region = rowScene(0)
+    region.meshes[0].primitives[0].positions[2] = {0, 10, 0}
+    source.appendMeshCatalog(ref region)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    expect table.upload(gpu, ref mirror, true)
+    Swag.require(table.cullRevision == cullRevision and table.cullRecords.count == 4096)
+    Swag.require(table.primitiveBoxes.buffer == boxBuffer and table.meshPrimitives.buffer == meshBuffer)
+    Swag.require(device.bufferWrites.count == 2)
+    Swag.require(device.bufferWrites[0].buffer == boxBuffer.id and device.bufferWrites[0].offset == 16 * 2 * #sizeof(Vector4) and device.bufferWrites[0].size == 2 * #sizeof(Vector4))
+    Swag.require(device.bufferWrites[1].buffer == meshBuffer.id and device.bufferWrites[1].offset == 16 * #sizeof(u32) and device.bufferWrites[1].size == #sizeof(Vector4))
+    let words: [4] u32 = [16, 17, 0, 0]
+    let meshBytes = device.contents[meshBuffer.id - 1].toSlice()
+    Swag.require(Memory.compare(ref meshBytes[16 * #sizeof(u32)], ref words[0], #sizeof(#typeof(words))) == 0)
+    let extent = Vector4{0.5, 5, 0, 0}
+    let boxBytes = device.contents[boxBuffer.id - 1].toSlice()
+    Swag.require(Memory.compare(ref boxBytes[33 * #sizeof(Vector4)], ref extent, #sizeof(Vector4)) == 0)
+
+    source.primitiveBoxes[0].extent.y = 3
+    source.restartChanges()
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    expect table.upload(gpu, ref mirror, true)
+    let replaced = Vector4{0.5, 3, 0, 0}
+    let bytes = device.contents[boxBuffer.id - 1].toSlice()
+    Swag.require(Memory.compare(ref bytes[#sizeof(Vector4)], ref replaced, #sizeof(Vector4)) == 0)
+}
+
 struct FinalPublication
 {
     handoff: *WorldHandoff

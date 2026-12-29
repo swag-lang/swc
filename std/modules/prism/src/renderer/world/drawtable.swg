@@ -38,6 +38,8 @@ struct DrawTable
     meshCounts:     Array!{u32}            // Live slots that place each mesh undeformed, at `mesh * 2`, plus one when mirrored.
     primitiveBoxes: ElementArray           // Local box of each primitive, center then half extents.
     meshPrimitives: ElementArray           // First primitive of each mesh, then the primitive count, as words.
+    catalogOrigin:  u64                    // Change log that names the uploaded bounds.
+    catalogMeshes:  u64                    // Meshes included in that upload.
     catalogStale:   bool                   // Whether the two arrays above must be written again.
     cullCurrent:    bool                   // Whether the three arrays above hold the culling of `records`.
 }
@@ -98,6 +100,11 @@ impl DrawTable
 
         if revision and revision == .revision and culling == .cullCurrent
         {
+            if culling
+            {
+                try .writeCatalog(device, world)
+            }
+
             if culling and .treeDeferred
             {
                 try .uploadHierarchy(device, world, profiler, parent, dense: false)
@@ -156,10 +163,7 @@ impl DrawTable
             defer profiler?.endJob(writing)
             let culls = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .cullRecords.storage())), count * PerCull)
             try writeRecords(device, ref .cullBuffer, ref .cullDirty, culls, PerCull, CullHeadroom)
-            if .catalogStale
-            {
-                try .writeCatalog(device, world)
-            }
+            try .writeCatalog(device, world)
         }
         else
         {
@@ -463,8 +467,7 @@ impl DrawTable
         .meshCounts[index] = cast(u32, cast(s32, .meshCounts[index]) + step)
     }
 
-    // Rewrites the culling record of every slot and the counts of every mesh, and marks the
-    // catalog of the world's meshes to be written.
+    // Rewrites the culling record of every slot and the counts of every mesh.
     private mtd refreshAllCulls(world: *const RenderWorld)
     {
         let count = world.slotCount()
@@ -478,15 +481,44 @@ impl DrawTable
         }
 
         .cullDirty.markAll()
-        .catalogStale = true
     }
 
-    // Writes the local box of every primitive of the world and the primitives of each mesh.
+    // Uploads the new bounds and offsets after an append. A new log can also contain
+    // replacements of existing bounds, so it requires a complete upload.
     private mtd writeCatalog(device: IDevice, world: *const RenderWorld) fail
     {
+        let meshes = world.meshBoxes.count
+        let sameCatalog = not .catalogStale and .catalogOrigin == world.changeOrigin
+        if sameCatalog and .catalogMeshes == meshes
+        {
+            return
+        }
+
+        defer #fail .catalogStale = true
+        var firstBox, firstWord: u64
+        if sameCatalog and .catalogMeshes < meshes
+        {
+            firstBox  = world.meshFirst[.catalogMeshes]
+            // Start at the first padded word of the old array, rounded down to an element.
+            firstWord = (.catalogMeshes + 1) & ~3_u64
+        }
+
+        if not (device is VulkanDevice)
+        {
+            if world.primitiveBoxes.count * 2 > .primitiveBoxes.count
+            {
+                firstBox = 0
+            }
+
+            if (world.meshFirst.count + 3) / 4 > .meshPrimitives.count
+            {
+                firstWord = 0
+            }
+        }
+
         var boxes: Array!{Vector4}
-        boxes.reserve(world.primitiveBoxes.count * 2)
-        for box in world.primitiveBoxes
+        boxes.reserve((world.primitiveBoxes.count - firstBox) * 2)
+        for box in world.primitiveBoxes.toSlice()[firstBox until world.primitiveBoxes.count]
         {
             boxes.add({box.center.x, box.center.y, box.center.z, 0})
             boxes.add({box.extent.x, box.extent.y, box.extent.z, 0})
@@ -494,15 +526,49 @@ impl DrawTable
 
         // Four words to an element, the last one padded.
         var words: Array!{u32}
-        words.add(world.meshFirst.toSlice())
+        words.add(world.meshFirst.toSlice()[firstWord until world.meshFirst.count])
         while words.count % 4
         {
             words.add(0)
         }
 
-        try .primitiveBoxes.write(device, boxes.toSlice())
-        try .meshPrimitives.write(device, Swag.makeSlice(cast([*] const Vector4, cast(*const void, words.storage())), words.count / 4))
-        .catalogStale = false
+        let offsets = Swag.makeSlice(cast([*] const Vector4, cast(*const void, words.storage())), words.count / 4)
+        try writeCatalogRange(device, ref .primitiveBoxes, firstBox * 2, boxes.toSlice())
+        try writeCatalogRange(device, ref .meshPrimitives, firstWord / 4, offsets)
+        .meshCounts.resize(meshes * 2)
+        .catalogOrigin = world.changeOrigin
+        .catalogMeshes = meshes
+        .catalogStale  = false
+    }
+
+    // Keeps the uploaded prefix on Vulkan even when the new bounds need a larger buffer.
+    private func writeCatalogRange(device: IDevice, buffer: *ElementArray, first: u64, elements: [..] const Vector4) fail
+    {
+        if elements.count == 0
+        {
+            return
+        }
+
+        let total = first + elements.count
+        if total <= buffer.count
+        {
+            try buffer.writeAt(device, first, elements)
+        }
+        else if device is VulkanDevice as vulkan where first
+        {
+            let capacity = total + Math.min(ElementArray.SnapshotHeadroom, total / 4)
+            var replacement = ElementArray{concurrentRead: buffer.concurrentRead}
+            defer #fail replacement.release(device)
+            try replacement.replace(device, capacity, [], minimumCapacity: total)
+            try vulkan.copyUploadBufferPrefix(buffer.buffer, replacement.buffer, first * #sizeof(Vector4))
+            try replacement.writeAt(device, first, elements)
+            buffer.publishSnapshot(device, ref replacement)
+        }
+        else
+        {
+            Swag.assert(first == 0)
+            try buffer.write(device, elements, ElementArray.SnapshotHeadroom)
+        }
     }
 
     // Compares every slot with its record, and marks the changed ones as one range from the first

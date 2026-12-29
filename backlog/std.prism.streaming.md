@@ -983,23 +983,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   staging budget, and each pack still names the bytes cooked.
 - Related: std.prism.streaming.047, std.assets.001
 
-### std.prism.streaming.078 — Keep existing placement deltas valid when mounting catalog entries
-
-- Tags: #optim #3d #streaming
-- Evidence: every batch of regional HLOD descriptors calls
-  `appendMeshCatalog` and restarts the world change log. Existing
-  instance slots can remain identical, yet the next handoff copies
-  the whole world and the draw tables compare every slot. A mount
-  spread across frames can repeat the work at each step.
-- Next: mount a large region in small batches beside a large
-  static world. Measure copied snapshot bytes and slot scans.
-  Carry append-only catalog changes separately from the live
-  placement journal and preserve ordering before the first placement
-  references a new entry.
-- Done when: attaching a small batch adds work proportional to
-  the new catalog rows and actual slot changes, and later handoffs
-  render the new meshes with matching bounds.
-
 ### std.prism.streaming.080 — Keep texture residency decodes moving during Vulkan BC7 cooks
 
 - Tags: #bug #optim #concurrency #gpu #image #3d #streaming

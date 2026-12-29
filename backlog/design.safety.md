@@ -944,6 +944,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Open decisions of the owner, from `audio`: a release method in the public interfaces `ICodec` and `IPacketCodec` (the readers and writers of `video` need the same), and
   a handle or a shared owner for `Voice` and `Bus`. Eleven files of `audio` wait for them.
 - Files whose code is ready, and that only wait for the checker or for a release:
+  - `core/src/thread/thread.linux.swg` and `core/src/time/timer.{linux,win32}.swg`: the entry of a thread can wait since the checker of this source tree,
+    which the compiler of the last step does not have. They are accepted with `#global #[Swag.StrictSafety]` alone, to add with the next release.
   - `core/src/text/{dtoa,format}.swg`: the released step parses `apart from` without judging it, so that sources which the compiler reaches wait for the next one.
   - `core/src/compress/{gzip,zlib}/codec.swg`: another module that decompresses in a loop is told that its input shows storage of the codec.
   - `core/src/serialization/read/xml.swg`: `apart from me` is lost once a method of `me` returned a view. `serialization/write/xml.swg`: it is lost by a value that

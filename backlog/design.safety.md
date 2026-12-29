@@ -979,6 +979,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `reverse` of `slice/treat`, `rand/rng`, `priorityqueue`, and part of `staticarray`, `orderedmap` and `deque`. (2) The end of a lock ends the views of `me`
   in `SharedList!{maybe *Thing}`: `return .elementAt(index)` after the scope that locked is refused. `sharedlist` has no other error that its source cannot
   answer: trusted blocks around the places of its blocks, `total.add(1)` for the store of its own load, `addOnce` calling `isSame` without the lock.
+- Tried on 2026-12-29 on the two limits above. (1) Reduced: `swap!{T}(x, y: *T)` of three `#relocate`, with `T` a struct of a `String` and a `maybe string`,
+  is refused in its instance and for its callers. A view field alone, or an owner alone, is accepted. A move out of `x` ends the views of what `x`
+  owns, and nothing in the signature says that the two values only change places, so that a caller cannot tell an exchange inside one block,
+  which ends nothing, from one between two owners, which moves a buffer to another one. A rule inside one function helps no caller of `swap`. It needs
+  a fact of the signature that says that two places are exchanged, inferred or written, which the owner of the language decides.
+  (2) `SharedList.add` has a source answer: a method that locks, adds and returns the index, then `return .elementAt(index)` in `add`, which the
+  checker accepts. The file then still has `addOnce`, which calls `isSame` under the lock: no type of function says `never locks`. Calling `isSame`
+  without the lock and adding in a second method, only when the count did not change, needs that method to move the value out of a pointer, which
+  is limit (1) again. So the file is not changed.
 - Tried on 2026-12-29 with every source of `core/src/{serialization,compress}` marked: 555 errors in 33 files, and none became strict. Two limits of the
   memory checker block most codecs. A `parallel for` closure forgets that the local array that it fills is apart from the slice that it reads
   (`compress/{snappy/codec,snappy/frame,zstd/encoder,lz4/frame,deflate/parallel}`), also with `where result apart from` on the callee. And

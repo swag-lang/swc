@@ -4,10 +4,11 @@ using Core
 
 const CommonText = "#global internal\nfunc shared() {}\n"
 
-// Constructs the two-file source that a pipeline receives from the shader store.
+// Constructs the source that a pipeline receives from the shader store.
 func tracedStage(trace: string)->String
 {
-    return String.join("//@swag trace 3\n//@file a.swg\n", CommonText, "\n//@file trace.swg\n", trace, "\n")
+    return String.join("//@swag trace 3\n//@file a.swg\n", CommonText, "\n//@file trace.swg\n", trace,
+                       "\n//@file ", SwagGeneratedFilePrefix, "options.swg\nconst UsePages = true\n")
 }
 
 // A file is found by its text, whatever its name, then by the end of its name and the lines that did not change.
@@ -25,6 +26,8 @@ func tracedStage(trace: string)->String
     Swag.require(shaderFileOf(files, "scatter.sample.swg", "six\nseven\n") == 2)
     Swag.require(shaderFileOf(files, "trace.swg", "nine\n") == Swag.U32.Max)
     Swag.require(shaderFileOf(files, "test.swg", "one\ntwo\n") == Swag.U32.Max)
+    let generated = String.join(SwagGeneratedFilePrefix, "trace.swg")
+    Swag.require(shaderFileOf(files, generated.toString(), "one\ntwo\nthree\n") == Swag.U32.Max)
 }
 
 // The texts of a pipeline come from the folder, and only a changed file makes it wait.
@@ -35,10 +38,11 @@ func tracedStage(trace: string)->String
     var reload: VulkanShaderReload
     reload.files.add({"/x/shaders/a.swg", String.join(CommonText, "\n"), false})
     reload.files.add({"/x/shaders/long.trace.swg", "func trace() {}\n\n", false})
+    reload.files.add({"/x/shaders/options.swg", "const UsePages = false\n", false})
     reload.track(2, {compute: Traced.toString(), name: "traced"})
     reload.track(3, {compute: Other, name: "other"})
     reload.track(4, {compute: "not a stage", name: "unknown"})
-    Swag.require(not reload.hasWaiting and reload.embedded.count == 2)
+    Swag.require(not reload.hasWaiting and reload.embedded.count == 3)
     Swag.require(reload.pipelines[0].stages.isEmpty() and reload.pipelines[3].stages.isEmpty())
     Swag.require(reload.textOf(ref reload.pipelines[1].stages[0], fromFolder: true) == Traced.toString())
 

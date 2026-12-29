@@ -58,8 +58,11 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   Hosts can also require shader 64-bit integers, buffer or shared 64-bit atomics and indirect
   draw counts. Discovery and startup check the complete capability and report the same first
   unmet requirement. The default profile continues to enable these capabilities where available.
-- Next: Report presentation compatibility before opening. Compare available and enabled extension
-  features, and let the host supply optional feature preferences.
+- Progress: `VulkanDevice.adaptersForWindow` runs the startup presentation checks for a host
+  XCB or Win32 window before opening a logical device. The result carries both headless and
+  window requirements. The XCB fixture compares discovery with the adapter selected at startup.
+- Next: Compare available and enabled extension features, and let the host supply optional
+  feature preferences.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic
   rendering, synchronization2, timelines, descriptor indexing, host query reset and depth clip
   control constrain admission.

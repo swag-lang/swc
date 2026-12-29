@@ -203,8 +203,6 @@ struct DrawConstants
 
 #assert(#sizeof(DrawConstants) == DrawRecordVectors * #sizeof(F32x4))
 
-const HasDrawRecordPages = true
-
 func drawRecordAt(binding, slot: u32)->*const DrawConstants
 {
     #static if HasDrawRecordPages

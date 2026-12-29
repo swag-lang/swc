@@ -417,6 +417,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   microseconds. Four paired full-render runs restricted to a single view traded p95
   across the two viewport layouts (2.44 to 2.91 ms and 2.84 to 2.55 ms) at equal draws
   and transient heap size. Keep the existing scheduling path.
+- Evidence: The accepted-view report fixture changes cameras across a three-view batch with a
+  failed middle view. The submitted prefix advances its history, the failed view retries with
+  a fresh history, and the skipped view uses its last submitted camera when drawn independently.
+  The fixture checks the corresponding serials and queue tickets through both retries.
+- Evidence: Fusing camera setup and culling for a hosted view was tested with 512 placements
+  and one or three pool workers. Four paired Release rounds per worker count matched
+  16,000 batch ticks across one, two, four and eight views, including chains and shared
+  overlays. Indexed work, submission counts and peak heap bytes matched. With one worker
+  and one view, fixed-total-pixel p95 fell from 374 to 308 µs. With eight views holding a
+  shared overlay and fixed per-view pixels, it rose from 1.94 to 3.60 ms. Keep separate jobs.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe
@@ -461,6 +471,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   cancelling the last serial from 13.4 to 0.08 µs. Ordered removal still keeps the queue
   in request order. The fixture takes a later completion while an earlier request remains
   pending and checks that a cancelled serial leaves the result untouched.
+- Progress: A cancelled in-flight pick holds its copy ticket until the GPU completes it.
+  The view then retires the copy without invalidating or reading its discarded pixel. The
+  owned and borrowed checks queue another pick behind the cancelled one and preserve the
+  later request's frame and result.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding

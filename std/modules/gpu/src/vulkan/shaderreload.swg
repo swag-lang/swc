@@ -132,6 +132,11 @@ func readShaderFiles(root: string)->Array!{ShaderFile} fail
 // the one of a fitting name with the most lines in common.
 func shaderFileOf(files: [..] const ShaderFile, name, text: string)->u32
 {
+    if Utf8.startsWith(name, SwagGeneratedFilePrefix)
+    {
+        return Swag.U32.Max
+    }
+
     for file, index in files where file.text == text
     {
         return cast(u32, index)

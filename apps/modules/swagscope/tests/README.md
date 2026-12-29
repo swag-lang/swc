@@ -1994,7 +1994,9 @@ under the memory budget and report any images below the requested detail. Set
 PNG path to save a 640-pixel-wide Low frame for checking geometry and material coverage. Set
 `SWAGSCOPE_TEST_UNREAL_REPORT_ALL=1` to include approximations in the report. Once visible content
 matches the reference, use `SWAGSCOPE_TEST_UNREAL_CAPTURE_QUALITY=high` for a 1280-pixel-wide High
-frame with shadows and without diagnostic overlays. `SWAGSCOPE_TEST_UNREAL_POSE` sets the camera for a reference
+frame with shadows and without diagnostic overlays. Set `SWAGSCOPE_TEST_UNREAL_CAPTURE_NEUTRAL_TONE`
+to a separate PNG path to save an additional frame with Prism's neutral tone curve at the same
+settings, including the imported LUT when available. `SWAGSCOPE_TEST_UNREAL_POSE` sets the camera for a reference
 without a saved camera actor. Give eight space-separated numbers for the eye XYZ, target XYZ,
 vertical field of view in degrees and aspect ratio. Lengths are in Prism's Y-up meters.
 Keep the output

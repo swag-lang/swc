@@ -68,13 +68,15 @@ struct VulkanAdapter
 {
     public readonly
     {
-        id:         Guid128                  // Device UUID reported by Vulkan, or zero when unavailable.
-        name:       String                   // Name supplied by the driver.
-        kind:       VkPhysicalDeviceType     // Adapter classification supplied by Vulkan.
-        apiVersion: u32                      // Packed Vulkan API version supported by the adapter.
-        vendorId:   u32                      // Vulkan vendor identifier.
-        deviceId:   u32                      // Vulkan device identifier within that vendor.
-        headlessRequirement: String          // First missing headless prerequisite, or empty when the prerequisites are met.
+        id:                  Guid128                    // Device UUID reported by Vulkan, or zero when unavailable.
+        name:                String                     // Name supplied by the driver.
+        kind:                VkPhysicalDeviceType       // Adapter classification supplied by Vulkan.
+        apiVersion:          u32                        // Packed Vulkan API version supported by the adapter.
+        vendorId:            u32                        // Vulkan vendor identifier.
+        deviceId:            u32                        // Vulkan device identifier within that vendor.
+        headlessRequirement: String                     // First missing headless prerequisite, or empty when the prerequisites are met.
+        queueFamilies:       Array!{VkQueueFamilyProperties}     // Available families in Vulkan index order.
+        limits:              VkPhysicalDeviceLimits     // Physical limits reported by the driver.
     }
 }
 
@@ -962,7 +964,8 @@ internal impl VulkanDevice
                 continue
             }
 
-            let requirement = windowRequirement.count ? windowRequirement : try .missingDeviceRequirement(physical, presentation)
+            let requirement = windowRequirement.count ? windowRequirement :
+                              try .missingDeviceRequirement(physical, .physicalQueueFamilies(physical).toSlice(), presentation)
             if requirement.count
             {
                 if not missing.count
@@ -1010,8 +1013,23 @@ internal impl VulkanDevice
         .selectedAdapterId = chooseById ? wantedId : .physicalAdapterId(best)
     }
 
-    // Returns the first unavailable required feature or extension of a Vulkan 1.3 device.
-    mtd missingDeviceRequirement(physical: VkPhysicalDevice, presentation: maybe *const void)->string fail
+    private mtd const physicalQueueFamilies(physical: VkPhysicalDevice)->Array!{VkQueueFamilyProperties}
+    {
+        var count: u32
+        .vki.vkGetPhysicalDeviceQueueFamilyProperties(physical, ref count, null)
+        var result: #returntype
+        if count
+        {
+            result.resize(count)
+            .vki.vkGetPhysicalDeviceQueueFamilyProperties(physical, ref count, result.buffer)
+            result.resize(count)
+        }
+
+        return result
+    }
+
+    // Returns the first unavailable prerequisite of a Vulkan 1.3 device.
+    mtd missingDeviceRequirement(physical: VkPhysicalDevice, families: [..] const VkQueueFamilyProperties, presentation: maybe *const void)->string fail
     {
         var clipControl: VkPhysicalDeviceDepthClipControlFeaturesEXT
         var features13 = VkPhysicalDeviceVulkan13Features{pNext: ref clipControl}
@@ -1042,11 +1060,6 @@ internal impl VulkanDevice
             return VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME
         }
 
-        var familyCount: u32
-        .vki.vkGetPhysicalDeviceQueueFamilyProperties(physical, ref familyCount, null)
-        var families: Array!{VkQueueFamilyProperties}
-        families.resize(familyCount)
-        .vki.vkGetPhysicalDeviceQueueFamilyProperties(physical, ref familyCount, families.buffer)
         let wanted   = VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT | .VK_QUEUE_COMPUTE_BIT
         var graphics = false
         for family, index in families where family.queueCount and (family.queueFlags & wanted) == wanted
@@ -1123,11 +1136,7 @@ internal impl VulkanDevice
             .warmAcceleration = properties.vendorID == 0x8086 and properties.deviceID == 0x7D55
         }
 
-        var familyCount: u32
-        .vki.vkGetPhysicalDeviceQueueFamilyProperties(.physical, ref familyCount, null)
-        var families: Array!{VkQueueFamilyProperties}
-        families.resize(familyCount)
-        .vki.vkGetPhysicalDeviceQueueFamilyProperties(.physical, ref familyCount, families.buffer)
+        let families = .physicalQueueFamilies(.physical)
 
         // A graphics family, then a compute family without graphics and a transfer-only family.
         let graphicsBits = VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT | .VK_QUEUE_COMPUTE_BIT
@@ -1688,7 +1697,8 @@ func hasExtension(extensions: Array!{VkExtensionProperties}, name: string)->bool
 
 impl VulkanDevice
 {
-    // Lists physical Vulkan adapters and their headless prerequisites without opening a device.
+    // Lists physical Vulkan adapters, headless prerequisites, available queue families and
+    // physical limits without opening a logical device.
     //
     // The list includes unsuitable adapters. Use the `id` of a compatible adapter in
     // [[Gpu.VulkanDeviceOptions.adapterId]] to select it in [[Gpu.VulkanDevice.open]].
@@ -1704,12 +1714,15 @@ impl VulkanDevice
         {
             var properties: VkPhysicalDeviceProperties
             probe.vki.vkGetPhysicalDeviceProperties(physical, ref properties)
-            let id = properties.apiVersion >= VK_API_VERSION_1_1 ? probe.physicalAdapterId(physical) : Guid128{}
-            let requirement = properties.apiVersion < VK_API_VERSION_1_3 ? "Vulkan 1.3" : try probe.missingDeviceRequirement(physical, null)
+            let id          = properties.apiVersion >= VK_API_VERSION_1_1 ? probe.physicalAdapterId(physical) : Guid128{}
+            var families    = probe.physicalQueueFamilies(physical)
+            let requirement = properties.apiVersion < VK_API_VERSION_1_3 ? "Vulkan 1.3" :
+                              try probe.missingDeviceRequirement(physical, families.toSlice(), null)
             result.add(VulkanAdapter{id: id, name: String.from(toString(properties.deviceName)),
                                      kind: properties.deviceType, apiVersion: properties.apiVersion,
                                      vendorId: properties.vendorID, deviceId: properties.deviceID,
-                                     headlessRequirement: String.from(requirement)})
+                                     headlessRequirement: String.from(requirement), queueFamilies: #move families,
+                                     limits: properties.limits})
         }
 
         return result

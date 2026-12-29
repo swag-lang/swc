@@ -144,6 +144,10 @@ struct VirtualTextureAtlas
     private tick:       u64
     private publication: u64
     private tailCount:  u32
+    private packedTailHeight: u32
+    private tailRows:   [Shading.VirtualTextureMipWords] u32
+    private missingTailPages: u32
+    private tailRepair: Array!{u8}
     private width:      u32
     private height:     u32
     private format:     TextureFormat
@@ -187,7 +191,8 @@ impl VirtualTextureAtlas
 
         atlas.layers = Math.min(capacity, wordCount - Shading.VirtualTextureFirstPageWord)
         let tableDesc = BufferDesc{size: cast(u64, wordCount) * #sizeof(u32), usage: .Storage}
-        var bytes = (try device.textureMemory(atlas)).size + (try device.bufferMemory(tableDesc)).size
+        let tableBytes = (try device.bufferMemory(tableDesc)).size
+        var bytes = (try device.textureMemory(atlas)).size + tableBytes
         if paired
         {
             var plane = atlas
@@ -195,38 +200,51 @@ impl VirtualTextureAtlas
             bytes += (try device.textureMemory(plane)).size
         }
 
+        var cacheDesc: TextureDesc
+        var cacheBytes: u64
+        var packedTailHeight: u32
+        var tailRows: [Shading.VirtualTextureMipWords] u32
+        if caches and options.usage == .Color and atlas.layers > tailCount
+        {
+            var fine = atlas
+            fine.layers -= tailCount
+            var tail = atlas
+            tail.layers = 1
+            tail.height = 0
+            for mip in layout.tailMip() until layout.levels()
+            {
+                tailRows[mip] = tail.height
+                let page = try layout.extent({mip, 0, 0})
+                tail.height += page.storedHeight
+            }
+
+            let local = (try device.textureMemory(tail)).size + tableBytes
+            let shared = (try device.textureMemory(fine)).size
+            if local <= budget and shared <= budget - local
+            {
+                atlas            = tail
+                bytes            = local
+                cacheDesc        = fine
+                cacheBytes       = shared
+                packedTailHeight = tail.height
+            }
+        }
+
         if bytes > budget
         {
             fail BadParameterError{"the virtual texture atlas and table exceed their budget"}
         }
 
-        var cacheDesc: TextureDesc
-        var cacheBytes: u64
-        if caches and options.usage == .Color and atlas.layers > tailCount
-        {
-            var tail = atlas
-            tail.layers = tailCount
-            var fine = atlas
-            fine.layers -= tailCount
-            let local = (try device.textureMemory(tail)).size + (try device.bufferMemory(tableDesc)).size
-            let shared = (try device.textureMemory(fine)).size
-            if local <= budget and shared <= budget - local
-            {
-                atlas      = tail
-                bytes      = local
-                cacheDesc  = fine
-                cacheBytes = shared
-            }
-        }
-
         .device    = device
         .source    = source
         .layout    = layout
-        .width     = atlas.width
-        .height    = atlas.height
+        .width     = extent.storedWidth
+        .height    = extent.storedHeight
         .format    = format
         .gpuBytes  = bytes
         .tailCount = tailCount
+        .packedTailHeight = packedTailHeight
+        .tailRows  = tailRows
         defer #fail .close()
 
         if cacheBytes
@@ -249,11 +267,16 @@ impl VirtualTextureAtlas
         .sampler   = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None})
         .samplerId = try device.createSamplerDescriptor(.sampler)
         let binding = .binding()
-        #assert(#sizeof(Shading.VirtualTextureBinding) == Shading.VirtualTextureHeaderWords * #sizeof(u32))
+        #assert(#sizeof(Shading.VirtualTextureBinding) == Shading.VirtualTextureTailHeightWord * #sizeof(u32))
         Memory.copy(.words.storage(), ref binding, #sizeof(Shading.VirtualTextureBinding))
         if let cache = .cache
         {
             .words[Shading.VirtualTextureCacheWord] = cache.entry.index
+        }
+
+        if .packedTailHeight
+        {
+            try .openPackedTail(device, source)
         }
 
         let contents = cast([..] const u8, .words.toSlice())
@@ -266,7 +289,12 @@ impl VirtualTextureAtlas
             .table = try device.createBuffer(tableDesc, contents)
         }
 
-        .tableId   = try device.createBufferDescriptor(.table, 0, tableDesc.size)
+        .tableId = try device.createBufferDescriptor(.table, 0, tableDesc.size)
+        if .packedTailHeight
+        {
+            return
+        }
+
         for layer in tailCount
         {
             let mip  = layout.tailMip() + layer
@@ -317,6 +345,9 @@ impl VirtualTextureAtlas
             .texture   = {}
             .words.clear()
             .slots.clear()
+            .tailRepair.free()
+            .missingTailPages = 0
+            .packedTailHeight = 0
             .tick = 0
             .publication = 0
             .gpuBytes = 0
@@ -427,7 +458,14 @@ impl VirtualTextureAtlas
 
         if coord.mip >= .layout.tailMip()
         {
-            try .publish(coord, extent, bytes, coord.mip - .layout.tailMip())
+            if .packedTailHeight
+            {
+                try .repairPackedTail(device, coord, extent, bytes)
+            }
+            else
+            {
+                try .publish(coord, extent, bytes, coord.mip - .layout.tailMip())
+            }
             return true
         }
 
@@ -446,6 +484,65 @@ impl VirtualTextureAtlas
 
         try .publish(coord, extent, bytes, slot)
         return true
+    }
+
+    // Place block-aligned tail pages in one layer and publish their row offsets with the table.
+    private mtd openPackedTail(device: IDevice, source: *Pack.Source) fail
+    {
+        .words[Shading.VirtualTextureTailHeightWord] = .packedTailHeight
+        var packed: Array!{u8}
+        packed.resize(.format.byteCount(.width, .packedTailHeight))
+        for mip in .layout.tailMip() until .layout.levels()
+        {
+            let page = try Cook.VirtualTexture.readPage(source, {mip, 0, 0})
+            if page.coord.mip == mip
+            {
+                .copyPackedTailPage(packed.toSlice(), mip, page.extent, page.bytes.toSlice())
+                .words[.wordAt(page.coord)] = .packedTailWord(mip)
+                .publication += 1
+            }
+            else
+            {
+                .missingTailPages += 1
+            }
+        }
+
+        try device.writeTexture({texture: .texture}, packed.toSlice())
+        // Keep a CPU copy only while a missing page can still need to update the shared layer.
+        if .missingTailPages
+        {
+            .tailRepair = #move packed
+        }
+    }
+
+    private mtd repairPackedTail(device: IDevice, coord: Cook.VirtualTexture.Coord, extent: Cook.VirtualTexture.Extent,
+                                 bytes: [..] const u8) fail
+    {
+        Swag.assert(.missingTailPages)
+        .copyPackedTailPage(.tailRepair.toSlice(), coord.mip, extent, bytes)
+        try device.writeTexture({texture: .texture}, .tailRepair.toSlice())
+        try .writeWord(.wordAt(coord), .packedTailWord(coord.mip))
+        .missingTailPages -= 1
+        if not .missingTailPages
+        {
+            .tailRepair.free()
+        }
+    }
+
+    private mtd const packedTailWord(mip: u32)->u32
+        => Shading.VirtualTexturePackedTail | (.tailRows[mip] + 1)
+
+    private mtd const copyPackedTailPage(target: [..] u8, mip: u32, extent: Cook.VirtualTexture.Extent,
+                                         bytes: [..] const u8)
+    {
+        let block = .format.isCompressed() ? 4_u32 : 1_u32
+        let sourcePitch = .format.byteCount(extent.storedWidth, block)
+        let targetPitch = .format.byteCount(.width, block)
+        let start = .tailRows[mip] / block
+        for y in extent.storedHeight / block
+        {
+            Memory.copy(target.buffer + (start + y) * targetPitch, bytes.buffer + y * sourcePitch, sourcePitch)
+        }
     }
 
     private mtd const canReplace()->bool
@@ -487,7 +584,7 @@ impl VirtualTextureAtlas
         {
             (unwrap .cache).touch(layer)
         }
-        else
+        else if (entry & Shading.VirtualTexturePackedTail) == 0
         {
             .touch(layer)
         }

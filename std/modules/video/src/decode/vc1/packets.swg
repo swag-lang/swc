@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: VC-1 (SMPTE ST 421) pictures as containers store them.
 //! Supported: Pictures of every profile, with or without start codes, and pictures that repeat the one before them.
 //! Not supported: This file does not read past the start of a picture header.
@@ -28,7 +29,7 @@ func summarize(sequence: *const Sequence, header: [..] const u8)->PictureSummary
 {
     var storage: [KindBytes + PayloadPadding] u8
     let count = Math.min(header.count, KindBytes)
-    Memory.copy(storage.buffer, header.buffer, count)
+    Slice.copy(storage[0 until count], header[0 until count])
     var bits = Mpeg2.BitReader.create(storage, 0, count)
     var picture: PictureHeader
     if sequence.profile == .Advanced

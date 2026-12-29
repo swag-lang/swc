@@ -331,7 +331,9 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, typeNode:
     else
     {
         let isEmpty = body.isPair(type) and not body.program.types.allowsNull(type)
-        body.store(place, isEmpty ? Operand.data(type, 0) : Operand.constant(type, 0))
+        var first: u64
+        discard firstDefault(body, type, ref first)
+        body.store(place, isEmpty ? Operand.data(type, 0) : Operand.constant(type, first))
     }
 
     place.flags = place.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable

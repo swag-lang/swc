@@ -42,10 +42,12 @@ struct SliceDecoder
     targets:      [3] [*] u8
     strides:      [3] u64
     references:   [2, 2, 3] Reference     // By direction, by parity of the field and by plane.
-    vectors:      [2] [*] Vector          // By direction.
+    #[Swag.View]
+    vectors:      [2] [..] Vector         // By direction.
     vectorStride: u64
     fieldScales:  [2, 2] FieldScale
-    macroblocks:  [*] Macroblock
+    #[Swag.View]
+    macroblocks:  [..] Macroblock
     macro:        *Macroblock     // The one that is being decoded.
     states:       [*] BlockState
     differences:  [3] [*] s16
@@ -70,7 +72,7 @@ impl SliceDecoder
         let frame    = ref decoder.current
         let isField  = header.coding == .Field
         let isBottom = isField and header.isBottom
-        let motion   = frame.vectors.storage() + frame.vectorBase(isBottom)
+        let motion   = frame.vectors.toSlice()[frame.vectorBase(isBottom) to]
         var result   = SliceDecoder{
             sequence: ref decoder.sequence,
             header: header,
@@ -81,9 +83,9 @@ impl SliceDecoder
             columns: cast(s32, frame.columns),
             pictureRows: cast(s32, isField ? frame.fieldRows() : frame.rows),
             targets: [frame.planes[0].storage(), frame.planes[1].storage(), frame.planes[2].storage()],
-            vectors: [header.isBidirectional() ? decoder.grids[Forward].storage() : motion, decoder.grids[Backward].storage()],
+            vectors: [header.isBidirectional() ? decoder.grids[Forward].toSlice() : motion, decoder.grids[Backward].toSlice()],
             vectorStride: frame.columns * 2,
-            macroblocks: decoder.macroblocks.storage(),
+            macroblocks: decoder.macroblocks.toSlice(),
             macro: decoder.macroblocks.storage(),
             states: decoder.states.storage(),
             differences: [decoder.differences[0].storage(), decoder.differences[1].storage(), decoder.differences[2].storage()],

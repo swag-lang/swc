@@ -817,9 +817,10 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   Materials using the same stable pack version and layer capacity share its atlas, page table
   and resident pages. Each binding keeps a separate shader feedback ID range. Compatible
   distinct base-color packs can also share their physical fine layers with `shareFinePages`.
-  Each pack keeps its own pinned tail and page table. An eviction clears its former owner's
-  mapping and invalidates the dependent materials. Replacement accounts for the prior readers
-  of every atlas using that cache.
+  Each pack keeps its own pinned tail and page table. A shared-cache pack places all its
+  block-aligned tail pages in one layer and uploads them together. An eviction clears its
+  former owner's mapping and invalidates the dependent materials. Replacement accounts for
+  the prior readers of every atlas using that cache.
 - Evidence: The 8K R8 fixture uses 208,896 bytes for its nine-layer software GPU atlas and
   page table. It loads and replaces a fine page within that allocation. Raster fixtures
   compare the coarse, fine and authored colors. A held Graphics and Compute replay checks
@@ -828,14 +829,16 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   or 995,704 Vulkan bytes instead of 31,862,528 on llvmpipe. An unbind keeps the allocation
   live for the other materials, and a replaced file uses a new atlas. Repeated demands for
   a shared one-layer cache publish only one replacement. Two distinct 1,024 × 512 RGBA8 packs
-  with one shared fine layer use 1,411,072 recorded device bytes instead of 1,494,016,
-  or 1,410,800 Vulkan bytes instead of 1,493,744 on llvmpipe. After an eviction the first
-  pack samples its own tail and the second samples its new fine data. A gated Vulkan replay
-  confirms that a pending reader of one atlas samples its old page while a different atlas
-  queues its replacement.
-- Next: Pack the coarse tail into fewer physical layers. Automatic demand and traced reflection
-  hits are available in std.prism.streaming.163.
-  Compare fixed-cache bytes, sampling cost and visible misses to ordinary textures in
+  use 1,494,016 device bytes with dedicated atlases, 1,411,072 with one shared fine layer
+  and separate tail layers, and 388,096 with packed tails on the software device. Vulkan
+  on llvmpipe used 387,832 RGBA8 bytes versus 1,493,752 dedicated bytes, and 97,528 BC7
+  bytes versus 374,008 dedicated bytes. After an eviction the first pack samples its own
+  tail and the second samples its new fine data.
+  A gated Vulkan replay confirms that a pending reader of one atlas samples its old page
+  while a different atlas queues its replacement. All packed tail levels and fractional
+  blends match the dedicated atlas, and repair of a damaged tail page preserves the other
+  levels.
+- Next: Compare fixed-cache bytes, sampling cost and visible misses to ordinary textures in
   std.prism.validation.036. Keep small maps on the direct whole-mip path.
 - Done when: a scene whose textures exceed GPU memory several times renders without visible
   blur at the camera, within a fixed texture memory budget.
@@ -1419,13 +1422,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.172 — Scale publication work with the remaining frame time
 
 - Tags: #optim #validate #concurrency #gpu #rendering #3d #streaming
-- Next: Instrument advanceStreaming from enqueue through publishing.wait. Separate time
-  queued behind presentation, CPU admission, driver calls, transfer execution and proxy
+- Next: Match the device queue and caller wait spans to presentation. Split publication
+  into admission and driver work, then correlate it with transfer completion and proxy
   builds. Compare the current window with one based on frame slack and outstanding bytes
-  at 30, 60 and 120 Hz. Exercise interactive, fixed-step and service-only paths separately.
-- Evidence: StreamingFrameBudget.hasRoom checks 3 ms between publications when limited.
-  That represents 9%, 18% and 36% of those frame intervals. The proxy GPU allowance does
-  not bound general uploads or the duration of a single driver call.
+  at 30, 60 and 120 Hz. Measure interactive, fixed-step and service-only paths separately.
+- Evidence: A capture records the caller wait, the device queue interval and worker
+  publication independently, including polls between frames. The 3 ms limit is checked
+  between publications and covers 9%, 18% and 36% of those frame intervals.
 - Done when: Report p50/p95/p99 wait and frame times, missed presentations, bytes admitted
   and oldest visible base age. Lower tail latency without permanent starvation or longer
   time to useful detail. Preserve deterministic fixed-step output under repeated replays.
@@ -1452,12 +1455,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.174 — Decide when to merge reads or bypass the file cache
 
 - Tags: #optim #validate #linux #windows #archive #3d #streaming
-- Next: Replay the same pack offsets with threaded FileSource, available io_uring modes
-  and Windows batched reads. Compare adjacent-range merging at 4 KiB, 64 KiB, 256 KiB
-  and 1 MiB with aligned and unaligned requests. Separate cold storage, warm OS cache
-  and warm packs after GPU eviction. Cancel a subset while the merged read is pending.
-- Evidence: FileSource can fall back to blocking workers. A warm direct read can reissue
-  device I/O for a range already cached by the OS.
+- Next: Replay identical pack offsets on local SSD and slower storage with threaded
+  FileSource, available io_uring modes and Windows batched reads. Use aligned and
+  unaligned 4 KiB, 64 KiB, 256 KiB and 1 MiB ranges. Separate cold storage, warm OS
+  cache and warm packs after GPU eviction. Check priority and cancellation on each backend.
+- Evidence: Threaded Linux combines adjacent cached ranges within the existing publication
+  limit. A warm tmpfs replay reduced read and seek calls from 110,800 to 4,400 with the
+  same bytes delivered. Page-cache bypass still needs a physical storage comparison.
 - Done when: Record actual backend, physical and useful bytes, CPU per MiB, faults,
   queue depth, p99 latency and first drawable time. Choose defaults from measured
   crossovers on local SSD and slower storage. Preserve byte identity, priority and

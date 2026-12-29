@@ -34,10 +34,10 @@ private struct GatherInputs
 
 impl GatherInputs
 {
-    private func create(device: *CpuDevice, layers: TracedLayers)->GatherInputs
+    private func create(device: *CpuDevice, layers: TracedLayers, materialFactors = false)->GatherInputs
     {
         const CellBytes = (Shading.GatherCells + 1 + 2 * Shading.GatherClaims) * 16_u64
-        var result = GatherInputs{gather: GatherScene.create(), probes: ProbeScene.create(false, isCentered: true), traced: TracedTrial.create(device, layers)}
+        var result = GatherInputs{gather: GatherScene.create(), probes: ProbeScene.create(false, isCentered: true), traced: TracedTrial.create(device, layers, materialFactors)}
         var random: Random.Generator
         for _ in result.gather.scene.depth.count
         {
@@ -200,6 +200,54 @@ private func countCells(bytes: [..] const u8)->CellCount
         }
 
         Swag.require(images[0].toSlice() == images[1].toSlice())
+    }
+}
+
+// A factor-only scene keeps the same samples and refreshed cells with either shader.
+#test
+{
+    for hasTop in [false, true]
+    {
+        let device = TracedTrial.open(hasTop)
+        defer CpuDevice.close(device)
+        device.useThreadPool(false)
+        var inputs = GatherInputs.create(device, .Opaque, materialFactors: true)
+        let scene = ref inputs.traced.renderer.rayScene
+        Swag.require(GlobalIllumination.factorTrace(scene))
+        inputs.placeReceivers()
+        var referenceImage, referenceCells: Array!{u8}
+        for factors in [false, true]
+        {
+            inputs.cells.fill(0)
+            var gather: StageTrial
+            inputs.addTo(ref gather)
+            gather.addImage(GatherScene.Width, GatherScene.Height, .Rgba32Float)
+            let trace = ScreenSpaceLighting.gatherStage(false, hasTop, scene.traceMaterials, factors)
+            gather.run!{Shading.GatherPush}(trace.sources(), inputs.push(10, 0), func(push, tables) => GatherInputs.fill(push, tables),
+                                          [GatherScene.TilesX, GatherScene.TilesY, 1])
+
+            inputs.cells.clear()
+            inputs.cells.add(gather.results[3].toSlice())
+            var refresh: StageTrial
+            inputs.addTo(ref refresh)
+            refresh.addImage(GatherScene.Width, GatherScene.Height, .Rgba32Float)
+            let light = ScreenSpaceLighting.gatherStage(true, hasTop, scene.traceMaterials, factors)
+            refresh.run!{Shading.GatherPush}(light.sources(), inputs.push(10, 0), func(push, tables) => GatherInputs.fill(push, tables),
+                                            [Shading.GatherClaims / 64, 1, 1])
+
+            if factors
+            {
+                Swag.require(referenceImage.toSlice() == gather.results[4].toSlice())
+                Swag.require(referenceCells.toSlice() == refresh.results[3].toSlice())
+                Swag.require(trace.text != ScreenSpaceLighting.gatherStage(false, hasTop, scene.traceMaterials).text)
+            }
+            else
+            {
+                Swag.require(countCells(refresh.results[3].toSlice()).cells > 60)
+                referenceImage.add(gather.results[4].toSlice())
+                referenceCells.add(refresh.results[3].toSlice())
+            }
+        }
     }
 }
 

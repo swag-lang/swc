@@ -300,7 +300,8 @@ impl Renderer
                                                      .settings.screenSpace.diffuse.finalGather != .Off and
                                                      probesUsed
             {
-                ScreenSpaceLighting.prepareGather(vulkan, .rayScene.traceMaterials)
+                let factors = GlobalIllumination.factorTrace(ref .rayScene) and not .rayScene.hasLights()
+                ScreenSpaceLighting.prepareGather(vulkan, .rayScene.traceMaterials, factors: factors)
             }
 
             if let vulkan = .deferredPipelines where probesUsed

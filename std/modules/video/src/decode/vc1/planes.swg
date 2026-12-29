@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: VC-1 (SMPTE ST 421) decoder component.
 //! Supported: The seven codings of a bit plane, section 8.7.
 //! Not supported: This file does not know what a plane stands for.
@@ -32,10 +33,11 @@ impl BitPlane
 {
     // Makes a plane whose flags are all clear.
     mtd clear(count: u64)
+        where ends .flags
     {
         .isRaw = false
         .flags.resize(count)
-        Memory.set(.flags.storage(), 0, count)
+        Slice.clear(.flags.toSlice())
     }
 
     // Returns the flag of the macroblock `index`, which `bits` reads the header of.
@@ -43,6 +45,7 @@ impl BitPlane
     mtd const flag(bits: *Mpeg2.BitReader, index: u64)->bool => .isRaw ? bits.flag() : .flags[index] != 0
 
     mtd read(bits: *Mpeg2.BitReader, tiles: *const CodeTable, width, height: u64) fail
+        where ends .flags
     {
         .clear(width * height)
         let isInverted = bits.flag()

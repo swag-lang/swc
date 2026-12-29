@@ -318,11 +318,12 @@ private impl FileLane
         .work.submit(func|lane|() { lane.drain() }, .Background, ref .executor)
     }
 
+    const BatchBytes = 256 * 1024_u64
+    const BatchReads = 32_u64
+
     // Reads until the queue is empty and publishes completed ranges before unrelated I/O.
     mtd drain()
     {
-        const BatchBytes = 256 * 1024_u64
-        const BatchReads = 32_u64
         for
         {
             var pending:  Array!{FileLaneRead}
@@ -353,11 +354,24 @@ private impl FileLane
 
             var batch: Array!{*Read}
             var bytes = 0_u64
+            var mergedUntil = 0_u64
             for i in pending.count
             {
                 let entry = pending[i]
                 let read  = entry.read
-                .perform(read)
+                #static if #os == Swag.TargetOs.Linux
+                {
+                    if i >= mergedUntil and batch.isEmpty() and read.size < BatchBytes
+                    {
+                        mergedUntil = i + .readAdjacent(pending.toSlice()[i to])
+                    }
+                }
+
+                if i >= mergedUntil
+                {
+                    .perform(read)
+                }
+
                 batch.add(read)
                 bytes += read.size
 
@@ -383,6 +397,93 @@ private impl FileLane
                 batch.clear()
                 bytes = 0
             }
+        }
+    }
+
+    #static if #os == Swag.TargetOs.Linux
+    {
+        // Reads a prefix directly into its separate destinations. A short read leaves
+        // the first incomplete range and any that follow for the ordinary read path.
+        mtd readAdjacent(pending: [..] const FileLaneRead)->u64
+        {
+            if pending.count < 2
+            {
+                return 0
+            }
+
+            let first = ref pending[0]
+            let start = first.read.offset
+            const MaxOffset = cast(u64, Swag.S64.Max)
+            if start > MaxOffset
+            {
+                return 0
+            }
+
+            var bytes = 0_u64
+            var count = 0_u64
+            for entry in pending[until Math.min(pending.count, BatchReads)]
+            {
+                let read = entry.read
+                if entry.completions != first.completions or read.resource != first.read.resource or
+                   read.stampFile or read.transientFile or read.offset != start + bytes or
+                   not read.size or read.size > read.destination.count or read.size > BatchBytes - bytes
+                {
+                    break
+                }
+
+                count += 1
+                bytes += read.size
+            }
+
+            if count < 2 or bytes > MaxOffset - start
+            {
+                return 0
+            }
+
+            let stream = catch .open(first.read.resource, null) { return 0 }
+            let fd = catch stream.nativeFileDescriptor() { return 0 }
+            var vectors: [BatchReads] Linux.iovec
+            var profiles: Array!{ReadProfile}
+            for entry, index in pending[until count]
+            {
+                let read = entry.read
+                vectors[index] = {cast(maybe [*] void, read.destination.buffer), read.size}
+                if read.profileCapture
+                {
+                    let profile = read.beginProfile("Read streamed asset")
+                    if profile.work.capture
+                    {
+                        profiles.add(profile)
+                    }
+                }
+            }
+
+            let ranges = vectors[until count]
+            let received = Linux.preadv(fd, ranges.buffer, cast(s32, count), cast(s64, start))
+            for ref profile in profiles
+            {
+                profile.finish()
+            }
+
+            if received <= 0
+            {
+                return 0
+            }
+
+            var remaining = cast(u64, received)
+            var completed = 0_u64
+            for vector in ranges
+            {
+                if remaining < vector.iov_len
+                {
+                    break
+                }
+
+                remaining -= vector.iov_len
+                completed += 1
+            }
+
+            return completed
         }
     }
 

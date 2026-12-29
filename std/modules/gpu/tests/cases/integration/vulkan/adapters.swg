@@ -32,6 +32,28 @@ using Core
     device.vki.vkGetPhysicalDeviceProperties2(device.physical, ref properties)
     Swag.require(Guid128.fromBytes(native.deviceUUID) == adapter.id)
     Swag.require(properties.properties.deviceType == adapter.kind)
+    Swag.require(adapter.limits.maxImageDimension2D == properties.properties.limits.maxImageDimension2D)
+    Swag.require(adapter.limits.maxComputeWorkGroupCount == properties.properties.limits.maxComputeWorkGroupCount)
+
+    var familyCount: u32
+    device.vki.vkGetPhysicalDeviceQueueFamilyProperties(device.physical, ref familyCount, null)
+    Swag.require(familyCount == adapter.queueFamilies.count and familyCount != 0)
+    var families: Array!{VkQueueFamilyProperties}
+    families.resize(familyCount)
+    device.vki.vkGetPhysicalDeviceQueueFamilyProperties(device.physical, ref familyCount, families.buffer)
+    for ref family, index in families
+    {
+        let discovered = ref adapter.queueFamilies[index]
+        Swag.require(discovered.queueFlags == family.queueFlags)
+        Swag.require(discovered.queueCount == family.queueCount)
+        Swag.require(discovered.timestampValidBits == family.timestampValidBits)
+    }
+
+    for queue in device.queues
+    {
+        Swag.require(queue.family < adapter.queueFamilies.count)
+        Swag.require(adapter.queueFamilies[queue.family].queueCount != 0)
+    }
 
     var reason: Gpu.VulkanStartupFailure
     catch

@@ -6,6 +6,7 @@ struct VirtualTextureTestPush
 {
     binding: Shading.VirtualTextureBinding
     output:  u32
+    baseMip: f32
 }
 
 const SampleVirtualTextureStage = #run testStage("sampleVirtualTexture", """
@@ -13,6 +14,7 @@ const SampleVirtualTextureStage = #run testStage("sampleVirtualTexture", """
     {
         binding: VirtualTextureBinding
         output:  u32
+        baseMip: f32
     }
 
     #[Swag.Shader.Compute(8)]
@@ -20,30 +22,30 @@ const SampleVirtualTextureStage = #run testStage("sampleVirtualTexture", """
     {
         let i = Swag.Shader.globalInvocationId().x
         let x = i & 1 ? 0.75_f32 : 0.25
-        let mip = cast(f32, i / 2) * 0.5
+        let mip = push.baseMip + cast(f32, i / 2) * 0.5
         let binding = VirtualTextureBinding.fromTable(push.binding.sources.z)
         writableAt!{F32x4}(push.output)[i] = binding.sample([x, 0.5], mip)
     }
     """, files: [swagFile("virtualtexture.swg", #include("../../../src/renderer/streaming/shaders/virtualtexture.swg"))])
 
-func sampleAtlas(gpu: IDevice, pipeline: PipelineHandle, atlas: *Streaming.VirtualTextureAtlas)->Array!{f32}
+func sampleAtlas(gpu: IDevice, pipeline: PipelineHandle, atlas: *Streaming.VirtualTextureAtlas, baseMip = 0.0_f32)->Array!{f32}
 {
     let output = expect gpu.createBuffer({size: 8 * 16, usage: .Storage | .CopySource}, [])
     defer gpu.destroyBuffer(output)
     let id = expect gpu.createBufferDescriptor(output, 0, 0)
     defer gpu.destroyDescriptor(id)
-    discard submitAtlasSample(gpu, pipeline, atlas, output, id)
+    discard submitAtlasSample(gpu, pipeline, atlas, output, id, baseMip: baseMip)
     return readFloats(gpu, output, 0, 32)
 }
 
 func submitAtlasSample(gpu: IDevice, pipeline: PipelineHandle, atlas: *Streaming.VirtualTextureAtlas,
                        output: BufferHandle, id: Descriptor, queue = QueueKind.Graphics,
-                       waits: [..] const SubmitTicket = [])->SubmitTicket
+                       waits: [..] const SubmitTicket = [], baseMip = 0.0_f32)->SubmitTicket
 {
     var commands: CommandList
     commands.barrier(Barrier.ofBuffer(output, .AnyRead, .ShaderWrite))
     commands.setPipeline(pipeline)
-    commands.setPushConstants(VirtualTextureTestPush{atlas.binding(), id.index})
+    commands.setPushConstants(VirtualTextureTestPush{atlas.binding(), id.index, baseMip})
     commands.dispatch(1)
     commands.barrier(Barrier.ofBuffer(output, .ShaderWrite, .AnyRead))
     let lists: [1] *const CommandList = [ref commands]
@@ -204,7 +206,8 @@ func exerciseVirtualMaterial(gpu: IDevice, delivery = VirtualTextureDelivery.Man
     let baseline = renderVirtualColor(gpu, ref renderer, ref world, camera, target)
     Swag.require(baseline[0] >= 250 and baseline[1] >= 250 and baseline[2] >= 250,
                  Format.toString("authored RGB %/%/%", baseline[0], baseline[1], baseline[2]))
-    expect renderer.bindVirtualBaseColor(0, path.toString(), capacity: 9, budget: 4 * 1024 * 1024)
+    expect renderer.bindVirtualBaseColor(0, path.toString(), capacity: 9, budget: 4 * 1024 * 1024,
+                                         shareFinePages: delivery == .Automatic)
     let coarse = renderVirtualColor(gpu, ref renderer, ref world, camera, target)
     Swag.require(coarse[0] > 24 and coarse[1] > 24 and coarse[2] <= 2,
                  Format.toString("virtual tail RGB %/%/%", coarse[0], coarse[1], coarse[2]))
@@ -559,7 +562,7 @@ func exerciseSharedVirtualTexture(gpu: IDevice)
 }
 
 // Distinct packs share one fine layer, with independent tails and page tables.
-func exerciseSharedFinePages(gpu: IDevice)
+func exerciseSharedFinePages(gpu: IDevice, format = TextureFormat.Rgba8)
 {
     let pipeline = expect gpu.createComputePipeline({shaders: {compute: SampleVirtualTextureStage, name: "test.sharedFinePages"},
                                                      pushConstantBytes: #sizeof(VirtualTextureTestPush)})
@@ -587,17 +590,33 @@ func exerciseSharedFinePages(gpu: IDevice)
 
         let name = Format.toString("shared-fine-%.swagpack", material)
         let path = files.write(name.toString(), [])
-        expect Cook.VirtualTexture.cook(path.toString(), ref image, {usage: .Color})
-        expect renderer.bindVirtualBaseColor(material, path.toString(), capacity: 9, budget: 4 * 1024 * 1024, shareFinePages: true)
+        expect Cook.VirtualTexture.cook(path.toString(), ref image, {usage: .Color, format})
+        expect renderer.bindVirtualBaseColor(material, path.toString(), capacity: 9, budget: 512 * 1024, shareFinePages: true)
     }
 
     let left = (unwrap renderer.virtualTextureMounts.tryFind(0)).value
     let right = (unwrap renderer.virtualTextureMounts.tryFind(1)).value
     Swag.require(left != right and left.atlas.sharesFinePages(ref right.atlas))
-    let separate = left.atlas.allocatedBytes() + right.atlas.allocatedBytes()
     let shared = left.atlas.allocatedBytes() + right.atlas.ownedBytes()
-    Swag.require(shared < separate)
-    Console.printf("Two distinct virtual packs: % shared bytes versus % with separately allocated fine layers\n", shared, separate)
+    scope
+    {
+        var dedicated: Streaming.VirtualTextureAtlas
+        expect dedicated.open(gpu, ref left.source, 9, budget: 4 * 1024 * 1024)
+        let dedicatedBytes = 2 * dedicated.allocatedBytes()
+        Console.printf("Two distinct % virtual packs: % GPU bytes with packed tails and shared fine pages versus % dedicated bytes\n",
+                       format, shared, dedicatedBytes)
+        Swag.require(shared * 2 < dedicatedBytes)
+        // Compare all tail levels and their fractional blends to the independent-layer atlas.
+        for mip in [3.0_f32, 5, 7, 9]
+        {
+            let expected = sampleAtlas(gpu, pipeline, ref dedicated, baseMip: mip)
+            let packed = sampleAtlas(gpu, pipeline, ref left.atlas, baseMip: mip)
+            for value, index in expected
+            {
+                Swag.require(Math.abs(packed[index] - value) < 0.002)
+            }
+        }
+    }
 
     let loader = Memory.new!{Streaming.Loader}()
     deref loader = Streaming.Loader.create({manual: true})
@@ -632,11 +651,65 @@ func exerciseSharedFinePages(gpu: IDevice)
     Swag.require(right.atlas.isResident(Page))
 }
 
+// Repairing an unreadable tail page keeps the other rows in the packed layer.
+func exercisePackedTailRepair(gpu: IDevice)
+{
+    let pipeline = expect gpu.createComputePipeline({shaders: {compute: SampleVirtualTextureStage, name: "test.repairPackedTail"},
+                                                     pushConstantBytes: #sizeof(VirtualTextureTestPush)})
+    defer gpu.destroyPipeline(pipeline)
+    var image = Pixel.Image.create(256, 256, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(0, 0, 0))
+    for y in 256_u64
+    {
+        for x in [63_u64, 64]
+        {
+            image.pixels[(y * 256 + x) * 4] = 255
+        }
+    }
+
+    var files = documentFiles()
+    let path = files.write("damaged-virtual-tail.swagpack", [])
+    expect Cook.VirtualTexture.cook(path.toString(), ref image, {usage: .Color})
+    var file = Streaming.FileSource.create({threads: 1})
+    let index = expect Streaming.Pack.Index.load(path.toString())
+    let resource = index.find("page/1/0/0")
+    let chunk = index.chunk(index.resourceChunks(resource).first)
+    var source: Streaming.Pack.Source
+    source.open(index, path.toString(), ref file)
+    var good = expect Cook.VirtualTexture.readPage(ref source, {1, 0, 0})
+    Swag.require(good.coord.mip == 1)
+    scope
+    {
+        var stream = expect File.open(path.toString(), .Open, .ReadWrite, .Zero)
+        expect stream.seek(.Begin, cast(s64, chunk.fileOffset))
+        var bytes: [1] u8
+        Swag.require(expect stream.readExact(bytes))
+        bytes[0] ^= 0x40
+        expect stream.writeAllAt(chunk.fileOffset, bytes)
+    }
+
+    var caches: Streaming.VirtualTextureCaches
+    defer caches.trim(gpu)
+    var atlas: Streaming.VirtualTextureAtlas
+    expect atlas.open(gpu, ref source, 9, budget: 512 * 1024, caches: ref caches)
+    Swag.require(not atlas.isResident({1, 0, 0}) and atlas.isResident({2, 0, 0}))
+    let coarse = sampleAtlas(gpu, pipeline, ref atlas, baseMip: 1)
+    Swag.require(expect atlas.publishPage(good.coord, good.bytes.toSlice()))
+    Swag.require(atlas.isResident({1, 0, 0}))
+    let repaired = sampleAtlas(gpu, pipeline, ref atlas, baseMip: 1)
+    Swag.require(repaired[0] > coarse[0] + 0.1)
+    for index in 16 until 32
+    {
+        Swag.require(Math.abs(repaired[index] - coarse[index]) < 0.002)
+    }
+}
+
 #test
 {
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     exerciseSharedFinePages(device)
+    exercisePackedTailRepair(device)
 }
 
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -645,4 +718,9 @@ func exerciseSharedFinePages(gpu: IDevice)
     let device = openTestDevice()
     defer closeTestDevice(device)
     exerciseSharedFinePages(device)
+    exercisePackedTailRepair(device)
+    if device.features().bcTextures
+    {
+        exerciseSharedFinePages(device, .Bc7)
+    }
 }

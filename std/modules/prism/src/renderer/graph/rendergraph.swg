@@ -1300,6 +1300,7 @@ private impl RenderGraph
 
         let binding = .beginJob("bind graph and build barriers", compiling)
         defer .endJob(binding)
+        var validated: [3] SubmitTicket
         for ref passEntry, passIndex in .passes
         {
             passEntry.firstBarrier = cast(u32, .barriers.count)
@@ -1338,7 +1339,7 @@ private impl RenderGraph
                 }
             }
 
-            try .passBarriers(device, cast(u32, passIndex))
+            try .passBarriers(device, cast(u32, passIndex), validated)
             passEntry.barrierCount = cast(u32, .barriers.count) - passEntry.firstBarrier
 
             var released = passEntry.firstRelease
@@ -1421,19 +1422,29 @@ private impl RenderGraph
 
     // Checks whether the device issued the ticket, independently of whether it has completed.
     // Backends that only report completion can accept a producer after it completes.
-    func issuedProducerTicket(device: IDevice, ticket: SubmitTicket)->bool fail
+    func issuedProducerTicket(device: IDevice, ticket: SubmitTicket, validated: [..] SubmitTicket)->bool fail
     {
-        if cast(u32, ticket.queue) > cast(u32, QueueKind.Transfer)
+        let queue = cast(u32, ticket.queue)
+        if queue >= validated.count
         {
             return false
         }
 
-        if device is Gpu.ISubmissionTicketValidation as validation
+        // Several imports may name one host submission. Remember the last successful check
+        // on each queue during this compilation.
+        if validated[queue] == ticket
         {
-            return validation.ownsSubmissionTicket(ticket)
+            return true
         }
 
-        if device is Gpu.ISubmissionTicketPolling as polling
+        if device is Gpu.ISubmissionTicketValidation as validation
+        {
+            if not validation.ownsSubmissionTicket(ticket)
+            {
+                return false
+            }
+        }
+        else if device is Gpu.ISubmissionTicketPolling as polling
         {
             discard catch polling.pollSubmissionTicket(ticket) as error
             {
@@ -1444,15 +1455,18 @@ private impl RenderGraph
 
                 fail error
             }
-
-            return true
+        }
+        else if not device.isComplete(ticket)
+        {
+            return false
         }
 
-        return device.isComplete(ticket)
+        validated[queue] = ticket
+        return true
     }
 
     // Appends the barriers that move every resource of pass `pass` into the states it needs.
-    mtd passBarriers(device: IDevice, pass: u32) fail
+    mtd passBarriers(device: IDevice, pass: u32, validated: [..] SubmitTicket) fail
     {
         let passEntry = .passes[pass]
         var stages    = ShaderStages.All
@@ -1479,7 +1493,7 @@ private impl RenderGraph
                     fail Errors.BadParameterError{Errors.mkString(Format.toString("the producer of '%' released it to graphics", resource.name))}
                 }
 
-                if not (try issuedProducerTicket(device, resource.producerTicket))
+                if not (try issuedProducerTicket(device, resource.producerTicket, validated))
                 {
                     fail Errors.BadParameterError{Errors.mkString(Format.toString("the producer ticket of '%' names no usable submission on this device", resource.name))}
                 }

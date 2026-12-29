@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Avif
 #global internal
 
@@ -39,7 +40,7 @@ impl AdaptiveCdf
         let toward0 = splat(0_u16) - (values >> rate)
         let toward1 = (splat(32768_u16) - values) >> rate
         let changes = (toward0 & smaller) | (toward1 & ~smaller)
-        store(.bounds, values + changes)
+        Slice.storeAt(.bounds, 0, values + changes)
         .used += cast(u32, .used < 32)
     }
 
@@ -148,6 +149,6 @@ impl SymbolWriter
         where ends .pending
     {
         .writeSymbol(symbol, model.bounds[0 until model.symbols])
-        model.updateMap(symbol, Math.Simd.load(model.bounds))
+        model.updateMap(symbol, Slice.loadAt!{Math.Simd.U16x8}(model.bounds))
     }
 }

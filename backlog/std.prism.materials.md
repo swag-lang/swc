@@ -1264,8 +1264,8 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.019 — Stabilize water reflection and refraction across the waterline
 
 - Tags: #feature #gpu #rendering #3d
-- Next: move a thin post out of frame in grazing, submerge and resurface in waterline
-  and waterline-split, then add a bridge behind the camera and foreground glass.
+- Next: submerge and resurface in waterline and waterline-split, then add a bridge behind the
+  camera and foreground glass. Replay leaving the view at grazing incidence on moving waves.
   Compare hierarchical depth tracing and reprojection using surface velocity with
   disocclusion rejection. Use a planar reflection for a calm lake and a traced
   reference for steep waves. Check the near-plane crossing mask with MSAA off and on.
@@ -1278,6 +1278,15 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   optics probe compares distinct markings on the two paths at 1× and 4× MSAA.
   At 960 by 540 on lavapipe, 64 moving frames per variant measured median water
   surface time of 21.08 to 20.87 ms and median frame time of 34.42 to 33.83 ms.
+- Evidence: The reflection fades over a pixel-space margin based on the viewport's short side
+  and surface roughness. In fifteen 832 by 468 views of painted posts leaving a flat pool's
+  capture, mean RGB error in the reflected posts falls from 31.89 to 12.72 display levels
+  against the center crop of a wider render with the same lens and camera. Six captures with
+  reflection distance zero match byte for byte.
+- Cost: Six paired single-worker Lavapipe runs, placed on alternating cores and timed over
+  108 warmed frames per version, give water surface median 66.29 to 66.67 ms and p95 109.45
+  to 113.57 ms. Individual medians range from 53.20 to 94.78 ms across the pairs. The march and
+  refinement keep their existing sample bounds.
 - Done when: bound temporal radiance error, reflected feature drift and invalid history
   at screen exits, depth edges and lens crossings against the reference. Verify continuous
   extinction of submerged foreground objects and record cost with reflections disabled.

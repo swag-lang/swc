@@ -37,7 +37,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   tickets. A view returns its state in the successful submission job, so late cancellation
   preserves its history and skips the next view. Batch completion restores incomplete views.
   Scheduling rejects missing, expired or foreign predecessor jobs before adding nodes.
-  Reset invalidates old handles even after the host graph reuses their storage.
+  Reset invalidates old handles even after the host graph reuses their storage. A running or
+  completed graph rejects new batches before changing its jobs or the preceding GPU reports.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired
@@ -91,7 +92,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   changes one mip while the following view still reads the other.
   A device that forwards fallible ticket polling can validate a pending producer without the
   separate ownership service. The graph submits a GPU wait, rejects unissued tickets, and
-  propagates other polling errors before submitting any work.
+  propagates other polling errors before submitting any work. The graph reuses its last
+  successful check per queue during compilation when several imports name the same ticket.
+  Each resource still receives its acquire, and a different producer or a later compilation
+  validates the ticket again.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global
@@ -111,7 +115,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   pass writes that input. Excess record writes identify the pass, reservation and list before
   any record flush or GPU submission.
   An overlay that declares an access after adding another pass now fails before recording.
-  The named error applies across scene, output and screen stages. The next valid frame can draw.
+  The named error applies across scene, output and screen stages. A pass that uses an undeclared
+  buffer or texture also fails before recording. The same renderer can draw the next valid frame.
 - Done when: Reject undeclared writes, reads before production and dependency cycles with
   pass and resource names. Preserve external side effects through pruning, isolate bindings
   and produce the same composed pixels as explicit sequential passes. Document which graph
@@ -145,7 +150,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Partial and load-preserving writes keep their earlier producers. Transient lifetimes follow the
   live accesses even when an older version is dead. The liveness fixture covers a diagnostic
   after a replacement and a read belonging to a discarded pass. A later diagnostic keeps the
-  replacement as its producer. An earlier live reader keeps the earlier producer.
+  replacement as its producer. An earlier live reader keeps the earlier producer. When one
+  pass replaces two outputs and reads only one previous version, only that producer chain
+  remains live. The recording-device check covers both declaration orders and confirms that
+  the other chain's transient input stays unbound.
 - Evidence: A 1920 × 1080 motion-vector debug frame with bloom kept its output but dropped three
   passes and 14.5 MiB of summed transient allocations with exposure off. With exposure on, it
   dropped three passes and 10.7 MiB while retaining global meter updates. Earlier passes still
@@ -474,8 +482,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: Pose writes carry a separate change-log stamp. Moving 10,000 placements with 100
   joints and eight weights copies no pose rows across either relay, down from about 46 MiB per
   packet. Editing one pose carries its 302 records and preserves the other palettes.
-- Next: Alternate small and large rigs across slots and measure unused ranges and high-water
-  memory. Reclaim ranges with safe reuse and verify bounds and motion across both frame slots.
+- Progress: A CPU palette displaced by slot growth can serve another slot of the exact size.
+  Three paired Release replays alternating 48- and 96-joint rigs reduced the logical source
+  and mirror palettes from 72.75 to 54.50 MiB at 8,192 replacements. The source's reserved
+  capacity stayed at 73 MiB. Combined allocation and relay p95 fell from 407 to 366 ms.
+  Both relay snapshots preserve the existing weights until they receive the replacement.
+- Next: Measure other rig-size distributions and reclaim unused backing capacity.
 - Related: std.prism.frame.023, std.prism.frame.029
 
 ### std.prism.frame.029 — Bound sparse world storage and replication across game views

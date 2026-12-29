@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: ISO Base Media File Format (MP4) interrupted fragmented recording recovery.
 //! Supported: Completed H.264 and AAC-LC fragments with an incomplete final box or index.
 //! Not supported: Classic sample tables, encrypted tracks, and files changing during recovery.
@@ -54,8 +55,8 @@ func rebuildFragmentedIndex(fileName: string)->u32 fail
             fail OverflowError{"fragmented MP4 recovery has too many key frames for its final index"}
         }
 
-        let entry = RandomAccessEntry{point.info.decodeTime, point.fragmentOffset, point.sampleNumber}
-        try entries.writeAll(Swag.makeSlice(cast([*] const u8, ref entry), #sizeof(RandomAccessEntry)))
+        let entry: [1] RandomAccessEntry = [{point.info.decodeTime, point.fragmentOffset, point.sampleNumber}]
+        try entries.writeAll(Slice.asBytes!{RandomAccessEntry}(entry))
         count += 1
     }
 

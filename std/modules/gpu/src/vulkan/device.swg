@@ -115,6 +115,7 @@ internal func selectVulkanQueueFamilies(families: [..] const VkQueueFamilyProper
 }
 
 // A physical adapter reported by [[Gpu.VulkanDevice.adapters]].
+// Compare `coreFeatures` with [[Gpu.VulkanDevice.features]] for the capabilities of an opened device.
 struct VulkanAdapter
 {
     public readonly
@@ -128,6 +129,7 @@ struct VulkanAdapter
         headlessRequirement: String                     // First missing headless prerequisite, or empty when the prerequisites are met.
         queueFamilies:       Array!{VkQueueFamilyProperties}     // Available families in Vulkan index order.
         limits:              VkPhysicalDeviceLimits     // Physical limits reported by the driver.
+        coreFeatures:        VkPhysicalDeviceFeatures   // Vulkan 1.0 features available on the physical adapter.
     }
 }
 
@@ -1756,7 +1758,9 @@ impl VulkanDevice
         for physical in devices
         {
             var properties: VkPhysicalDeviceProperties
+            var features:   VkPhysicalDeviceFeatures
             probe.vki.vkGetPhysicalDeviceProperties(physical, ref properties)
+            probe.vki.vkGetPhysicalDeviceFeatures(physical, ref features)
             let id          = properties.apiVersion >= VK_API_VERSION_1_1 ? probe.physicalAdapterId(physical) : Guid128{}
             var families    = probe.physicalQueueFamilies(physical)
             let requirement = properties.apiVersion < VK_API_VERSION_1_3 ? "Vulkan 1.3" :
@@ -1765,7 +1769,7 @@ impl VulkanDevice
                                      kind: properties.deviceType, apiVersion: properties.apiVersion,
                                      vendorId: properties.vendorID, deviceId: properties.deviceID,
                                      headlessRequirement: String.from(requirement), queueFamilies: #move families,
-                                     limits: properties.limits})
+                                     limits: properties.limits, coreFeatures: features})
         }
 
         return result

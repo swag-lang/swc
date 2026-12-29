@@ -229,6 +229,19 @@ internal impl ViewPublisher
         .releaseReadbacks(view, failed)
     }
 
+    // Finds the retained frame of a pick in the scene revision the caller requested.
+    mtd const findPickFrame(pick: PickRequest)->maybe *const RenderedViewFrame
+        where result from me
+    {
+        for ref rendered in .recent where rendered.request.serial == pick.frame and
+                                          rendered.request.sceneRevision == pick.sceneRevision
+        {
+            return rendered
+        }
+
+        return null
+    }
+
     // Hands the frame of `record` to the owner of `view`, and keeps its request and pose for picks.
     mtd publish(view: *View, record: *ViewFrameRecord)
     {
@@ -238,7 +251,8 @@ internal impl ViewPublisher
             return
         }
 
-        if record.failure.isEmpty()
+        let currentScene = record.request.sceneRevision == view.sceneRevision
+        if currentScene and record.failure.isEmpty()
         {
             // Keep the presented pose and the two newest submissions independently.
             var oldest = Swag.U64.Max
@@ -261,7 +275,7 @@ internal impl ViewPublisher
         }
 
         view.frame            = #move record.frame
-        view.picking          = #move record.picking
+        view.picking          = currentScene ? #move record.picking : PickingBuffer{}
         view.frameSerial      = record.request.serial
         view.framePending     = true
         view.failure          = #move record.failure

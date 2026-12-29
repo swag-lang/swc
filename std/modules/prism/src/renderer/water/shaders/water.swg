@@ -198,6 +198,19 @@ private func waterGridVertex(push: WaterPush)->WaterVertex
     return waterVertexAt(body, push, p, pixel)
 }
 
+// Measures the tangent slopes at the same position as the sampled height. A one-sided
+// difference moves the normals by half a simulation cell and offsets reflected highlights.
+func shallowWaterSlope(height: Sampled, sampler: SamplerSlot, uv, texel, scale: F32x2)->F32x2
+{
+    let x = cast(F32x2, [0.5 * texel.x, 0])
+    let z = cast(F32x2, [0, 0.5 * texel.y])
+    let east  = height.sample(sampler, uv + x).x
+    let west  = height.sample(sampler, uv - x).x
+    let south = height.sample(sampler, uv + z).x
+    let north = height.sample(sampler, uv - z).x
+    return clamp(cast(F32x2, [east - west, south - north]) * scale / texel, splat2(-2), splat2(2))
+}
+
 private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x2, pixel: f32)->WaterVertex
 {
     var shoreWeight = 0.0_f32
@@ -295,9 +308,7 @@ private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x
     {
         let field = push.simulation.sample(push.sampler, simulationUV)
         let texel = body.shallowTexel.xy
-        let east  = push.simulation.sample(push.sampler, simulationUV + cast(F32x2, [texel.x, 0])).x
-        let north = push.simulation.sample(push.sampler, simulationUV + cast(F32x2, [0, texel.y])).x
-        let slope = clamp((cast(F32x2, [east, north]) - field.x) * body.shallowDomain.zw / texel, splat2(-2), splat2(2))
+        let slope = shallowWaterSlope(push.simulation, push.sampler, simulationUV, texel, body.shallowDomain.zw)
         var shallowDisplacement: F32x3 = [0, (body.shallowTexel.z - body.origin.y) + field.x, 0]
         dx.y += slope.x * simulated
         dz.y += slope.y * simulated

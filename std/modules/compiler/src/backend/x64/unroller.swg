@@ -125,7 +125,7 @@ private impl Unroller
         if last.op != .Branch or
            not (last.flags & .Fused) or
            last.a > block or
-           last.b != block + 1 or
+           (last.b != block + 1 and last.b >= last.a) or
            block - last.a >= MaxBlocks
         {
             return false
@@ -156,7 +156,7 @@ private impl Unroller
 
         .counter = test.a
         let info = ref .body().values[.counter]
-        if info.isParam or info.defs != 2 or info.type != test.type
+        if info.isParam or (info.defs != 2 and info.defs != 3) or info.type != test.type
         {
             return false
         }
@@ -387,6 +387,44 @@ private impl Unroller
         }
     }
 
+    // A guarded loop and its fast copy may share an initial counter and a common exit before the copy.
+    // Accept the constant one block earlier only if the guard is the sole way in and the entry preserves it.
+    mtd guardOf(entry: u32)->u32
+    {
+        if not entry or .findOnly(.counter) != .growth
+        {
+            return NoCopy
+        }
+
+        let body = .body()
+        for i in body.blocks[entry].first until body.blocks[entry].end where body.insts[i].dst == .counter
+        {
+            return NoCopy
+        }
+
+        var guard = NoCopy
+        for i in cast(u32, body.blocks.count)
+        {
+            let last = ref body.insts[body.blocks[i].end - 1]
+            if last.op == .Jump and last.a == entry
+            {
+                return NoCopy
+            }
+
+            if last.op == .Branch and (last.a == entry or last.b == entry)
+            {
+                if guard != NoCopy
+                {
+                    return NoCopy
+                }
+
+                guard = i
+            }
+        }
+
+        return guard
+    }
+
     // Tells whether the counter starts from a constant each time, and how many times the loop turns.
     mtd checkEntry()->bool
     {
@@ -413,13 +451,20 @@ private impl Unroller
             entry = i
         }
 
+        if entry != NoCopy and body.values[.counter].defs == 3
+        {
+            entry = .guardOf(entry)
+        }
+
         if entry == NoCopy
         {
             return false
         }
 
-        for i in body.blocks[entry].first until body.blocks[entry].end
+        var i = body.blocks[entry].end
+        while i > body.blocks[entry].first
         {
+            i -= 1
             let inst = ref body.insts[i]
             if inst.dst != .counter
             {
@@ -515,6 +560,7 @@ private impl Unroller
     mtd findScale()
     {
         .scaled = NoValue
+
         // Saving a single product rarely pays for keeping it live across a larger body.
         if .copies == 2
         {

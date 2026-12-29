@@ -496,3 +496,49 @@ func holds(program: *const JitProgram, mark: u32)->bool
         }
     }
 }
+
+// The fast loop jumps back to a shared return. Its counter can start before the guard only if the entry preserves it.
+#test
+{
+    for isReset in [false, true]
+    {
+        var b: IrBuilder
+        discard b.begin("guarded", .I64, [.I64, .I64, .I64, .I64])
+        let index = b.value(.I64)
+        let total = b.value(.I64)
+        let slow  = b.newBlock()
+        let done  = b.newBlock()
+        let entry = b.newBlock()
+        let fast  = b.newBlock()
+        b.copy(index, b.constant(.I64, 0))
+        b.copy(total, 1)
+        b.branch(b.compare(.LtU, .I64, 0, 2), entry, slow)
+        b.enter(slow)
+        if isReset
+        {
+            b.jump(done)
+        }
+        else
+        {
+            b.copy(total, b.binary(.Xor, .I64, total, index))
+            b.copy(index, b.binary(.Add, .I64, index, b.constant(.I64, 1)))
+            b.branch(b.compare(.LtU, .I64, index, b.constant(.I64, 32)), slow, done)
+        }
+
+        b.enter(done)
+        b.ret(.I64, total)
+        b.enter(entry)
+        if isReset
+        {
+            b.copy(index, b.constant(.I64, 3))
+        }
+
+        b.copy(total, 3)
+        b.jump(fast)
+        b.enter(fast)
+        b.copy(total, b.binary(.Add, .I64, total, index))
+        b.copy(index, b.binary(.Add, .I64, index, b.constant(.I64, 1)))
+        b.branch(b.compare(.LtU, .I64, index, b.constant(.I64, 32)), fast, done)
+        Swag.require(checkModule(ref b.module))
+    }
+}

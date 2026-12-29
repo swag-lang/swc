@@ -4,7 +4,7 @@ Prism contains `swc` and compiles each stage from Swag to SPIR-V 1.6 for Vulkan 
 process and reads no file, and several threads compile at once.
 
 - [[Gpu.ShaderTextSource]] is the text of one stage. Its first line names the function and the bits of its generic
-  arguments, so each variant is a text of its own. The [device contract](01-device-contract.md) gives its form.
+  arguments, so each variant is a text of its own. The [device contract](../../gpu/help/01-device-contract.md) gives its form.
 - [[Prism.ShaderCache]] compiles a source, or finds its SPIR-V in the tiers of cooked shaders.
 - [[Gpu.Vulkan.Shader.Reflection.parse]] reads the SPIR-V words of one stage, and [[Gpu.Vulkan.Shader.Layout.merge]]
   combines the stages of a pipeline into its descriptor sets and push-constant range.

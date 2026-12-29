@@ -2156,7 +2156,7 @@ impl ModelView
             page.addLink(strings.ui_Panorama,
                          .skyName(),
                          func|view = me|(opened) { view.describeSkyOptions(opened) },
-                         icon: .theme().icon(.Appearance, themeRowIconSize(.themeMetrics())))
+                         icon: .theme().icon(.FileImage, themeRowIconSize(.themeMetrics())))
             page.addStepper(strings.ui_EnvironmentRotation,
                             Format.toString(strings.ui_Degrees, rotation),
                             func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.environmentRight" : "scope.model.environmentLeft") })
@@ -2930,11 +2930,25 @@ impl ModelView
         }
 
         let strings = texts()
-        page.addToggle(strings.ui_Play, not .player.paused, func|view = me|(on) { view.sendCommand!{ModelTuningOptions}(ModelTuning, {playing: on}) })
-        page.addLink(strings.ui_Clip, .clipLabel(.player.clip), func|view = me|(clips) { view.describeClips(clips) })
+        let theme   = .theme()
+        let size    = themeRowIconSize(.themeMetrics())
+        page.addToggle(strings.ui_Play,
+                       not .player.paused,
+                       func|view = me|(on) { view.sendCommand!{ModelTuningOptions}(ModelTuning, {playing: on}) },
+                       icon: theme.icon(.Play, size))
+        if .clipNames.count <= 3
+        {
+            page.addHeading(strings.ui_Clip)
+            .describeClips(page)
+        }
+        else
+        {
+            page.addLink(strings.ui_Clip, .clipLabel(.player.clip), func|view = me|(clips) { view.describeClips(clips) }, icon: theme.icon(.Rows, size))
+        }
+
         if .player.clip != Prism.NoAnimation
         {
-            page.addAction(strings.cmd_ReplayAnimation, func|view = me|() { view.sendCommandEvent(ModelCommands.ReplayAnimation) }, closesSheet: true)
+            page.addAction(strings.cmd_ReplayAnimation, func|view = me|() { view.sendCommandEvent(ModelCommands.ReplayAnimation) }, closesSheet: true, icon: theme.icon(.RepeatOne, size))
         }
     }
 

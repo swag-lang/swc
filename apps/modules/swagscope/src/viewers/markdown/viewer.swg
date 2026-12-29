@@ -605,19 +605,14 @@ func showOptions(anchor: *IconButton, view: *Markdown.View, zoom: *ZoomButton)
 
 func describeOptions(page: *OptionSheet.Page, view: *Markdown.View, zoom: *ZoomButton)
 {
-    page.addLink(texts().ui_Width,
-                 widthName(g_ViewerSettings.widthIndex),
-                 func|zoom|(widths)
-                 {
-                     for index in WidthCount
-                     {
-                         widths.addChoice(widthName(index), index == g_ViewerSettings.widthIndex, func|zoom, index|()
-                         {
-                             zoom.sendCommand!{ReadingOptions}(ConfigureReading, {width: ReadingWidths[index]})
-                         })
-                     }
-                 },
-                 icon: view.theme().icon(.FitWidth, themeRowIconSize(view.themeMetrics())))
+    page.addHeading(texts().ui_Width)
+    for index in WidthCount
+    {
+        page.addChoice(widthName(index), index == g_ViewerSettings.widthIndex, func|zoom, index|()
+        {
+            zoom.sendCommand!{ReadingOptions}(ConfigureReading, {width: ReadingWidths[index]})
+        })
+    }
 
     page.addLink(texts().ui_Theme,
                  themeName(g_ViewerSettings.themeIndex),

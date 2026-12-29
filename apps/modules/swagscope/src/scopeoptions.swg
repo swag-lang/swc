@@ -125,6 +125,9 @@ impl ViewerWindow
             grid.setSectionIcon(plugin.displayName(), .pluginIcon(plugin))
         }
 
+        // Leave the wider column to the settings and their descriptions.
+        dialog.applyLayout()
+        grid.splitter.setPaneSize(0, grid.splitter.clientRect().width / 3)
         return dialog
     }
 

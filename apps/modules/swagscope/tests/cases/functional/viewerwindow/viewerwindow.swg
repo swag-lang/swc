@@ -2521,8 +2521,7 @@ func createPictureFolder(stem: string, names: [..] const string)->String
     Swag.require(not window.viewerBar.isLocallyVisible())
 
     window.revealViewerBar()
-    host.activateOptionRowWhenShown(appStrings().ui_PlayMode)
-    host.thenActivateOptionRow(appStrings().ui_PlayShuffle)
+    host.activateOptionRowWhenShown(appStrings().ui_PlayShuffle)
     button.showOptions()
     Swag.require(window.playMode == .Shuffle and button.icon.index == cast(s32, ThemeIcons.Shuffle))
 
@@ -2530,8 +2529,7 @@ func createPictureFolder(stem: string, names: [..] const string)->String
     Swag.require(window.viewerBar.isLocallyVisible())
     window.revealViewerBar()
 
-    host.activateOptionRowWhenShown(appStrings().ui_PlayMode)
-    host.thenActivateOptionRow(appStrings().ui_PlayFolder)
+    host.activateOptionRowWhenShown(appStrings().ui_PlayFolder)
     host.thenActivateOptionRow(appStrings().ui_PlaySlide)
     host.thenActivateOptionRow("10 s")
     button.showOptions()

@@ -302,8 +302,10 @@ impl Panel
         }
 
         page.addHeading(cellLabel(.document.columns[column]))
-        page.addAction(strings.ui_FilterColumn, func|view, column|() { run(view, "scope.table.filterColumn", column) }, closesSheet: true)
-        page.addLink(strings.ui_ColumnFrequencies, "", func|view, column|(report) { view.describeFrequencies(report, column) })
+        let theme = .theme()
+        let size  = themeRowIconSize(.themeMetrics())
+        page.addAction(strings.ui_FilterColumn, func|view, column|() { run(view, "scope.table.filterColumn", column) }, closesSheet: true, icon: theme.icon(.Filter, size))
+        page.addLink(strings.ui_ColumnFrequencies, "", func|view, column|(report) { view.describeFrequencies(report, column) }, icon: theme.icon(.Histogram, size))
 
         let first = .sortColumn == column
         page.addChoice(app.cmd_SortAscending, first and not .descending, func|view, column|() { run(view, "scope.table.sortColumn", column, "descending: false") })

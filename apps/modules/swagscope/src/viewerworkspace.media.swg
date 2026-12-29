@@ -669,9 +669,14 @@ impl ViewerWorkspace
                            icon: .theme().icon(scene.maximized ? .ExitFullScreen : .FullScreen, size))
         }
 
-        if .isMediaScene() or .hasViewLinks()
+        if .isMediaScene()
         {
             page.addLink(text.scene_ViewLinks, "", func|workspace|(links) { workspace.describeLinks(links) }, icon: .theme().icon(.Link, size))
+        }
+        else if .hasViewLinks()
+        {
+            page.addHeading(text.scene_ViewLinks)
+            .describeLinks(page)
         }
 
         if not .hasSceneTransport()

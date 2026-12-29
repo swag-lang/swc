@@ -247,3 +247,25 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     var image = host.render(view)
     assertScopeImageGolden(ref image, "viewer.markdown.whitey.justified")
 }
+
+// The reading width is visible on the first page even in a short French window.
+#[Swag.TestTag("golden")]
+#test
+{
+    let previous = MarkdownText.g_ViewerSettings
+    defer MarkdownText.g_ViewerSettings = previous
+    MarkdownText.g_ViewerSettings = {widthIndex: 1}
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, width: 720, height: 420, light: true)
+    defer host.shutdown()
+    expect host.app.setLanguage("fr")
+    defer discard catch host.app.setLanguage(ReferenceLanguage)
+    host.notify(.LanguageChanged)
+    workspace.openScene([markdownFixturePath()], .Single)
+    openViews(ref host, workspace)
+    let window = workspace.activeDocument()
+    let view   = assume cast(*Markdown.View, window.currentView)
+    let button = assume cast(*IconButton, window.instances[window.activeChoiceIndex].actions!.children[0])
+    completeLoading(ref host, "the document to load", func|view|()->bool => view.isLoading())
+    assertScopeAnchoredMenu(ref host, window, button, "viewer.markdown.options.paper.fr")
+}

@@ -94,7 +94,7 @@ impl Shading.MaterialConstants
             }
         }
 
-        for reference, slot in material.textures
+        for reference, slot in material.textures[until Shading.FirstShaderTexture]
         {
             let mapping = TextureMapping.of(reference)
             result.mappings[slot * 2]     = vectorOf(mapping.row0)

@@ -17,7 +17,7 @@ struct WaterConstants
     sunlight:              F32x4
     sky:                   F32x4
     ground:                F32x4
-    viewport:              F32x4
+    viewport:              F32x4     // Extent, orthographic flag and reciprocal near plane for the mask.
     waves:                 [6] F32x4
     cascadeLengths:        F32x4
     cascadeOrigins:        [3] F32x4 // Periodic texture origin in each cascade.
@@ -371,8 +371,11 @@ func paintWaterlineMask(vertex: WaterVertex, push: WaterPush)->F32x4
         Swag.Shader.discardFragment()
     }
 
-    // Coverage and entered-water coverage resolve independently under MSAA.
-    return [1, Swag.Shader.isFrontFacing() ? 1.0_f32 : 0.0_f32, 0, 1]
+    // Resolve entry distance with its coverage. Fragment W is reciprocal
+    // clip W, so the distance fraction runs from the eye to the near plane.
+    let entered  = Swag.Shader.isFrontFacing()
+    let fraction = entered ? clamp(body.viewport.w / Swag.Shader.fragmentPosition().w, 0.0_f32, 1.0_f32) : 0.0_f32
+    return [1, entered ? 1.0_f32 : 0.0_f32, fraction, 1]
 }
 
 private func insideWaterView(p: F32x3)->bool
@@ -485,33 +488,36 @@ func paintWaterMedium(vertex: WaterMediumVertex, push: WaterPush)->F32x4
     let body   = push.constants.items()
     let raster = Swag.Shader.fragmentPosition()
     let uv     = raster.xy / body.viewport.xy
-    let near   = body.toWorld(uv, 0)
     let ortho  = body.viewport.z != 0
-    let ray    = normalize((ortho ? body.toWorld(uv, 1) : near) - (ortho ? near : body.eye.xyz))
-    var mask: F32x2
+    var mask: F32x3
     if push.waterlineMask.exists()
     {
-        mask = push.waterlineMask.fetch(cast(S32x2, raster.xy)).xy
+        mask = push.waterlineMask.fetch(cast(S32x2, raster.xy)).xyz
     }
 
-    let eye     = ortho or push.waterlineMask.exists() ? near : body.eye.xyz
-    let top     = vertex.surface.x + Swag.vecDot(vertex.surface.yz, eye.xz - body.eye.xz)
-    let gap     = top - eye.y
-    let inside  = ortho ? gap >= 0 : vertex.surface.x >= body.eye.y
-    let stayed  = inside ? (1 - mask.x) * vertex.surface.w : 0.0_f32
-    let entered = mask.y
-    if stayed + entered <= 0
+    let near     = body.toWorld(uv, 0)
+    let eye      = ortho ? near : body.eye.xyz
+    let top      = vertex.surface.x + Swag.vecDot(vertex.surface.yz, eye.xz - body.eye.xz)
+    let inside   = ortho ? top >= eye.y : vertex.surface.x >= eye.y
+    let stayed   = inside ? (1 - mask.x) * vertex.surface.w : 0.0_f32
+    let coverage = stayed + mask.y
+    if coverage <= 0
     {
         Swag.Shader.discardFragment()
     }
 
-    let z    = waterDepth(body, push.depth, uv)
-    var exit = z < 1 ? Swag.vecLength(body.toWorld(uv, z) - eye) : UnresolvedPath
+    // Only the air segment before an entry is excluded, even when the
+    // interface itself was clipped. Use the covered samples' mean entry.
+    let entry   = mask.z / coverage
+    let ray     = (ortho ? body.toWorld(uv, 1) : near) - eye
+    let raySpan = Swag.vecLength(ray)
+    let z       = waterDepth(body, push.depth, uv)
+    var exit    = z < 1 ? Swag.vecLength(body.toWorld(uv, z) - eye) - raySpan * entry : UnresolvedPath
 
     if body.origin.w == 0
     {
-        let at      = eye.xz - body.origin.xz
-        let inverse = 1 / Swag.max(Swag.abs(ray.xz), splat2(0.00001))
+        let at      = eye.xz - body.origin.xz + ray.xz * entry
+        let inverse = raySpan / Swag.max(Swag.abs(ray.xz), splat2(0.00001 * raySpan))
         let sign    = Swag.vecSelect(ray.xz >= 0, splat2(1), splat2(-1))
         let sides   = (body.bounds.xy - at * sign) * inverse
         exit = Swag.min(exit, Swag.min(sides.x, sides.y))
@@ -529,7 +535,7 @@ func paintWaterMedium(vertex: WaterMediumVertex, push: WaterPush)->F32x4
     // If a ray exits before reaching the opaque receiver, the surface draw
     // replaces this background at the actual depth of that exit.
     let scene = push.scene.sample(push.sampler, uv).xyz
-    return [mix(scene, throughWater(body, scene, exit), stayed + entered), 1]
+    return [mix(scene, throughWater(body, scene, exit), coverage), 1]
 }
 
 private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush, origin: F32x3, raster: F32x4, lobe, direction: F32x3, roughness: f32, above: bool)->F32x3
@@ -870,7 +876,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     var lit         = mix(refracted, reflection, fresnel)
     if not above
     {
-        let eye = body.viewport.z != 0 or body.viewport.w != 0 ? body.toWorld(uv, 0) : body.eye.xyz
+        let eye = body.viewport.z != 0 ? body.toWorld(uv, 0) : body.eye.xyz
         lit = throughWater(body, lit, Swag.vecLength(eye - vertex.world))
     }
 

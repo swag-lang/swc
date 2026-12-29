@@ -68,7 +68,7 @@ impl FileLocator
     }
 
     // Returns `relative` with the case its file has on disk, or an empty string without such a file.
-    private mtd existingPath(relative: string)->String
+    mtd existingPath(relative: string)->String
     {
         if let package = .package
         {
@@ -116,12 +116,21 @@ impl FileLocator
             .listings.add(directory, #move names)
         }
 
+        // Nothing tells which one a name means when several differ from it in case only.
+        var result:  String
+        var matches: u32
         for entry in .listings[directory] where Latin1.compare(entry.toString(), name, ignoreCase: true) == 0
         {
-            return deref entry
+            if entry.toString() == name
+            {
+                return deref entry
+            }
+
+            result   = deref entry
+            matches += 1
         }
 
-        return {}
+        return matches == 1 ? result : String{}
     }
 }
 

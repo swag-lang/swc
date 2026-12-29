@@ -148,7 +148,7 @@ impl ClipSolid
             }
 
             let a = item.corners[0]
-            item.normal = (item.corners[1] - a).cross(item.corners[2] - a).normalizedOrZero()
+            item.normal = unitFaceNormal(a, item.corners[1], item.corners[2])
             if item.normal == Vector3.Zero
             {
                 continue
@@ -510,7 +510,7 @@ impl ClipSolid
         {
             let from   = other.corners[corner]
             let edge   = other.corners[(corner + 1) % 3] - from
-            let inward = other.normal.cross(edge).normalizedOrZero()
+            let inward = unitVector(other.normal.cross(edge))
             let a      = inward.dot(points[0] - from)
             let b      = inward.dot(points[1] - from)
             if a < 0 and b < 0

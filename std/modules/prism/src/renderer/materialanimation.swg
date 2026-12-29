@@ -135,7 +135,7 @@ impl Renderer
             next.imagePublication = record.imagePublication
             next.virtualBaseColor = record.virtualBaseColor
             next.virtualFeedbackBase = record.virtualFeedbackBase
-            for slot in next.maps.count
+            for slot in Shading.FirstShaderTexture
             {
                 next.mappings[slot * 2 + 1].w = record.mappings[slot * 2 + 1].w
             }

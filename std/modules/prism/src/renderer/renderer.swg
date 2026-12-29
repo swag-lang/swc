@@ -359,7 +359,8 @@ impl Renderer
         result.resolvePipeline = try device.createPipeline(resolveDesc())
         result.copyPipeline    = try device.createPipeline(copyDesc())
 
-        if (preparation?.canCookStage() orelse false) and AlphaResources.supports(features, 1, 1)
+        if AlphaResources.supports(features, 1, 1) and
+           ((preparation?.canCookStage() orelse false) or result.bakedAlphaStagesAvailable(features.maxStorageBufferBytes))
         {
             try result.createAlphaPipelines()
         }

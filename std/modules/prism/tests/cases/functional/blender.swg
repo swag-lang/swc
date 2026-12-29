@@ -218,6 +218,8 @@ using Core, Core.Math
 }
 
 // Cameras and lights survive on their own, including physical sizes in a scene with scaled units.
+// Blender renders in its own units whatever the unit scale says, so lengths halved by this scene's
+// scale come with a quarter of the flux. A spot has the intensity of a point light of its power.
 #test
 {
     let model = expect Scene.load(testFixturePath("views-5.3.blend"))
@@ -247,7 +249,7 @@ using Core, Core.Math
             let light = ref model.lights[node.light]
             Swag.require(light.kind == .Rect and light.width == 1.5 and light.height == 0.75)
             Swag.require(light.color == Vector3{0.25, 0.5, 0.75})
-            Swag.require(Math.abs(light.power() - 60 * 683) < 0.01)
+            Swag.require(Math.abs(light.power() - 60 * 683 * 0.25) < 0.01)
         }
         else if node.name == "Spot"
         {
@@ -256,6 +258,7 @@ using Core, Core.Math
             Swag.require(light.range == 6.5)
             Swag.require(Math.abs(light.outerConeAngle.radians - Math.ConstF32.Pi / 6) < 1e-5)
             Swag.require(Math.abs(light.innerConeAngle.radians - Math.ConstF32.Pi / 8) < 1e-5)
+            Swag.require(Math.abs(light.intensity - 18 * 683 * 0.25 / (4 * Math.ConstF32.Pi)) < 0.01)
         }
         else
         {
@@ -306,4 +309,80 @@ using Core, Core.Math
             }
         }
     }
+}
+
+// Saved by Blender 5.3 with two quads, each parenting the armature that deforms it, one linked
+// before and one after its armature. The points are the ones Blender evaluates, turned to Y up.
+#test
+{
+    let scene  = expect Scene.load(testFixturePath("armature-child-5.3.blend"))
+    let worlds = scene.worldTransforms()
+    requireCounts(scene, 6, 2, 0, 0, 4)
+    Swag.require(scene.skins.count == 2)
+    for name, sheet in ["Sheet first", "Sheet second"]
+    {
+        let node = nodeNamed(ref scene, name)
+        let rig  = nodeNamed(ref scene, sheet == 0 ? "Rig first" : "Rig second")
+        Swag.require(scene.nodes[node].children.count == 1 and scene.nodes[node].children[0] == rig)
+
+        let depth                = -3 * cast(f32, sheet)
+        let points: [4] Vector3 = [{2, 0, depth}, {3, 0, depth}, {2.43301, 1.61603, depth}, {1.56699, 1.11603, depth}]
+        let skin                 = ref scene.skins[scene.nodes[node].skin]
+        let part                 = ref scene.meshes[scene.nodes[node].mesh].primitives[0]
+        Swag.require(part.positions.count == 4)
+        for point in points
+        {
+            var found = false
+            for position, vertex in part.positions
+            {
+                var moved: Vector3
+                for ref set in part.influences
+                {
+                    let weights = set.weights[vertex]
+                    let amounts = [weights.x, weights.y, weights.z, weights.w]
+                    for amount, slot in amounts where amount > 0
+                    {
+                        let joint = set.joints[vertex * 4 + slot]
+                        let pose  = skin.inverseBindMatrices[joint].multiplied(worlds[skin.joints[joint]])
+                        moved     += pose.transformPoint(position) * amount
+                    }
+                }
+
+                found = found or moved.isEqualEpsilon(point, 1e-4)
+            }
+
+            Swag.require(found)
+        }
+    }
+}
+
+// Parenting the mesh back to its armature closes a real cycle of transforms.
+#test
+{
+    let bytes = expect File.readAllBytes(testFixturePath("armature-child-5.3.blend"))
+    var raw   = expect Compress.Zstd.decompress(bytes.toSlice(), 4 * 1024 * 1024)
+    var document = Blender.Document{reader: {bytes: raw.toSlice()}}
+    expect document.read()
+
+    var rig: u64
+    var sheet: maybe *const Blender.Block
+    for ref block in document.blocks where block.code == Blender.blockCode("OB")
+    {
+        let object = expect document.record(deref block, "Object")
+        let name   = expect document.idName(object)
+        if name == "Rig first"
+        {
+            rig = block.address
+        }
+        else if name == "Sheet first"
+        {
+            sheet = block
+        }
+    }
+
+    Swag.require(rig != 0)
+    let object = expect document.record(deref unwrap sheet, "Object")
+    let parent = object.offset + (expect document.field(object, "parent")).offset
+    Math.writeLittleEndian!{u64}(raw.toSlice(), parent, rig)
+    requireError(try Scene.decode(raw.toSlice(), "cycle.blend"), Errors.InvalidFormatError)
 }

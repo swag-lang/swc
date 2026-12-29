@@ -15,6 +15,10 @@ CHANGING_ALLOWANCE_MODES = (*MODES, 'shared-changing')
 ALLOWANCE_ORDER = (1, 2, 0)
 ALLOWANCE_TICKS = 5
 TIMINGS = ('animation delay', 'physics delay', 'simulation', 'render tail', 'whole tick')
+PARTITIONS = 8
+PARTITION_TIMINGS = ('Animation dispatch', 'Physics dispatch', 'Animation work', 'Physics work')
+RECORDING_VIEWS = ('Main', 'Map')
+MAP_INTERVAL = 6
 HANDOFF_MODES = ('Keep mirror', 'Replace mirror')
 HANDOFF_TIMINGS = ('Receipt', 'Render submission', 'Presentation')
 SPARSE_SLOTS = (131_072, 1_000_000)
@@ -133,6 +137,71 @@ def samples(log, worker_occupancy=None, changing_allowance=False):
                 raise ValueError(f'{log}: {modes[mode]} changed replay work at tick {tick}')
     timings = {mode: {tick: data[0] for tick, data in ticks.items()} for mode, ticks in by_mode.items()}
     return (frequency, timings), workers
+
+
+def partition_samples(log, replay):
+    frequency, modes = replay
+    partitions = {}
+    workers = {}
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if line.startswith('host partition '):
+            mode, tick, partition, *marks = map(int, line.split()[2:])
+            key = mode, tick, partition
+            if key in partitions or len(marks) != 6 or marks[0] <= 0 or marks != sorted(marks):
+                raise ValueError(f'{log}: invalid partition timing for {key}')
+            partitions[key] = marks
+        elif line.startswith('host workers '):
+            mode, tick, partition, animation, physics = map(int, line.split()[2:])
+            key = mode, tick, partition
+            if key in workers or min(animation, physics) <= 0:
+                raise ValueError(f'{log}: invalid partition workers for {key}')
+            workers[key] = animation, physics
+
+    expected = {(mode, tick, partition) for mode, ticks in modes.items()
+                for tick in ticks for partition in range(PARTITIONS)}
+    if partitions.keys() != expected or workers.keys() != expected:
+        raise ValueError(f'{log}: incomplete host partition trace')
+
+    timings = {mode: {tick: [0, 0, 0, 0] for tick in ticks} for mode, ticks in modes.items()}
+    changes = {mode: 0 for mode in modes}
+    for key, marks in partitions.items():
+        mode, tick, _ = key
+        animation_ready, animation_start, animation_end, physics_ready, physics_start, physics_end = marks
+        sample = timings[mode][tick]
+        sample[0] = max(sample[0], animation_start - animation_ready)
+        sample[1] = max(sample[1], physics_start - physics_ready)
+        sample[2] += animation_end - animation_start
+        sample[3] += physics_end - physics_start
+        animation, physics = workers[key]
+        changes[mode] += animation != physics
+    return (frequency, timings), changes
+
+
+def recording_samples(log, replay):
+    _, modes = replay
+    recordings = {(mode, view): {} for mode in modes for view in range(len(RECORDING_VIEWS))}
+    for line in log.read_text(encoding='utf-8').splitlines():
+        if not line.startswith('host recording '):
+            continue
+
+        fields = line.split()[2:]
+        mode, tick, view, serial, pieces, dropped = map(int, fields[:6])
+        delay, work = map(float, fields[6:])
+        key = mode, view
+        if key not in recordings or tick in recordings[key]:
+            raise ValueError(f'{log}: invalid command recording view for {(mode, tick, view)}')
+        expected_serial = tick + (tick + MAP_INTERVAL - 1) // MAP_INTERVAL + view + 1
+        if serial != expected_serial or min(pieces, dropped) < 0 or (mode == 0 and pieces):
+            raise ValueError(f'{log}: invalid command recording identity for {(mode, tick, view)}')
+        if any(not math.isfinite(value) or value < 0 for value in (delay, work)) or (not pieces and (delay or work)):
+            raise ValueError(f'{log}: invalid command recording time for {(mode, tick, view)}')
+        recordings[key][tick] = pieces, dropped, delay, work
+
+    for (mode, view), rows in recordings.items():
+        expected = {tick for tick in modes[mode] if view == 0 or tick % MAP_INTERVAL == 0}
+        if rows.keys() != expected:
+            raise ValueError(f'{log}: incomplete command recording trace for mode {mode}, view {view}')
+    return recordings
 
 
 def handoff_samples(log):
@@ -576,6 +645,38 @@ def report(replays, modes=MODES, metrics=TIMINGS, percentiles=(0.5, 0.99)):
         print(f'| {label} | ' + ' | '.join(columns) + ' |')
 
 
+def report_partitions(traces, modes):
+    replays = [replay for replay, _ in traces]
+    print('\nHost partition timings. Median of run p50 / p95 / p99 in microseconds.')
+    report(replays, modes, PARTITION_TIMINGS, (0.5, 0.95, 0.99))
+    print('\nWorker changes between animation and physics.')
+    print('| Mode | Changes | Partitions | Share |')
+    print('| --- | ---: | ---: | ---: |')
+    for mode, label in enumerate(modes):
+        changes = sum(workers[mode] for _, workers in traces)
+        count = sum(len(timings[mode]) * PARTITIONS for _, timings in replays)
+        print(f'| {label} | {changes:,} | {count:,} | {100 * changes / count:.1f}% |')
+
+
+def report_recording_trace(replays, modes):
+    print('\nCommand recording by view. Median of run p50 / p95 / p99 in microseconds.')
+    print('| Mode | View | Timed frames | Timed lists | Untimed frames | Incomplete frames | Dispatch | CPU work |')
+    print('| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |')
+    for mode, label in enumerate(modes):
+        for view, view_label in enumerate(RECORDING_VIEWS):
+            runs = [replay[(mode, view)].values() for replay in replays]
+            valid = [[row for row in run if row[0] and not row[1]] for run in runs]
+            timed = sum(len(run) for run in valid)
+            pieces = sum(row[0] for run in valid for row in run)
+            incomplete = sum(row[1] > 0 for run in runs for row in run)
+            untimed = sum(len(run) for run in runs) - timed - incomplete
+            measured = [run for run in valid if run]
+            timing = [duration_summary([[row[index] for row in run] for run in measured], (0.5, 0.95, 0.99))
+                      for index in (2, 3)] if measured else ['—', '—']
+            print(f'| {label} | {view_label} | {timed:,} | {pieces:,} | {untimed:,} | {incomplete:,} | '
+                  + ' | '.join(timing) + ' |')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
@@ -584,7 +685,7 @@ def main():
                                               'morphs', 'queue-boundary', 'record-layout', 'native-encoding',
                                               'view-retirement'), default='scheduling')
     parser.add_argument('--rounds', type=int, default=8)
-    parser.add_argument('--trace-views', action='store_true', help='record view stages in scheduling replay logs')
+    parser.add_argument('--trace-views', action='store_true', help='measure view stages and host partition scheduling')
     parser.add_argument('--native-cadence', action='store_true', help='pace cadence at 60 Hz and poll native Vulkan tickets')
     parser.add_argument('--cadence-gaps', action='store_true', help='skip two groups of host wakes during the cadence replay')
     parser.add_argument('--cadence-contention', action='store_true',
@@ -623,6 +724,8 @@ def main():
         return
 
     replays = []
+    traces = []
+    recordings = []
     counts = set()
     for round_index in range(args.rounds):
         log = output / f'replay-{round_index + 1:02}.log'
@@ -650,6 +753,9 @@ def main():
             replay, workers = samples(log, args.worker_occupancy, args.changing_allowance)
             replays.append(replay)
             counts.add(workers)
+            if args.trace_views:
+                traces.append(partition_samples(log, replay))
+                recordings.append(recording_samples(log, replay))
 
     if args.scenario == 'handoff':
         print(f'{len(replays)} rounds. Median of run p50 / p99 in microseconds.')
@@ -697,6 +803,9 @@ def main():
     else:
         print(f'{prefix} Median of run p50 / p99 in microseconds.')
         report(replays, modes)
+    if traces:
+        report_partitions(traces, modes)
+        report_recording_trace(recordings, modes)
 
 
 if __name__ == '__main__':

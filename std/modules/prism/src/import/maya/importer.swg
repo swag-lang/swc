@@ -51,6 +51,27 @@ impl ISceneImporter for Importer
         try document.expandDag(options)
         var scene = try document.build(options, baseDirectory, bytes.count)
         scene.generateTangents()
+        try checkVertexBudget(ref scene, options)
         return scene
+    }
+}
+
+// Tangent generation splits the vertices that two frames share, after the mesh builder has
+// counted the vertices of each shape.
+private func checkVertexBudget(scene: *const Scene, options: ImportOptions) fail
+{
+    let maxVertices = Math.min(options.maxVertices, Swag.U32.Max)
+    var vertices: u64
+    for ref mesh in scene.meshes
+    {
+        for ref primitive in mesh.primitives
+        {
+            vertices += primitive.positions.count
+        }
+    }
+
+    if vertices > maxVertices
+    {
+        fail limitError("Maya scene exceeds the limit of % output vertices", maxVertices)
     }
 }

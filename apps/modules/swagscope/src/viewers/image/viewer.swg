@@ -1097,7 +1097,7 @@ impl Panel
         if .thumbnailPixels.isValid()
         {
             .thumbnailPixels.fill(Color{r: 0, g: 0, b: 0, a: 0})
-            discard .app().renderer.updateTexture(.thumbnailList.texture, cast(*const u8, .thumbnailPixels.pixels.storage()))
+            discard .app().renderer.updateTexture(.thumbnailList.texture, .thumbnailPixels.pixels.toSlice())
         }
     }
 
@@ -1203,7 +1203,7 @@ impl Panel
             }
         }
 
-        return .app().renderer.updateTexture(.thumbnailList.texture, cast(*const u8, .thumbnailPixels.pixels.storage()))
+        return .app().renderer.updateTexture(.thumbnailList.texture, .thumbnailPixels.pixels.toSlice())
     }
 
     // Keeps the completed cycle's last frame until the host explicitly requests another cycle.

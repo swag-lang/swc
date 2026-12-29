@@ -427,10 +427,9 @@ internal impl BorrowedView
         {
             Sync.scopedLock(ref view.mutex)
             changingScene = view.scene != null
-            for pending in view.picks where not pending.ready
+            if view.firstPick
             {
-                pick = pending.request
-                break
+                pick = view.picks[view.firstPick - 1].request
             }
         }
 

@@ -222,14 +222,16 @@ impl SceneBuilder
             break
         }
 
+        // The scene rests on the pose of the frame where the animation starts.
+        let start = cast(f64, .document.start)
         var node: Node
         node.name = entry.name == DummyObject and not entry.instance.isEmpty() ? entry.instance : entry.name
         let turns = ref .turnsOf[index]
-        node.translation = entry.position.valueAt(0, {})
+        node.translation = entry.position.valueAt(start, {})
         if entry.kind == .Object
         {
-            node.rotation = entry.rotation.rotationAt(0, turns)
-            node.scale    = entry.scale.valueAt(0, {1, 1, 1})
+            node.rotation = entry.rotation.rotationAt(start, turns)
+            node.scale    = entry.scale.valueAt(start, {1, 1, 1})
         }
 
         .nodeOf[index] = try .addNode(#move node, parent)
@@ -239,7 +241,7 @@ impl SceneBuilder
         }
 
         var isShown = true
-        for key in entry.hide.keys where key.frame <= 0
+        for key in entry.hide.keys where key.frame <= .document.start
         {
             isShown = not isShown
         }
@@ -322,7 +324,7 @@ impl SceneBuilder
         var frames: Array!{f64}
         for track in tracks
         {
-            track.listFrames(ref frames, cast(f64, .document.end))
+            track.listFrames(ref frames, cast(f64, .document.start), cast(f64, .document.end))
         }
 
         if frames.isEmpty()
@@ -541,9 +543,10 @@ impl SceneBuilder
         let entry   = ref .document.nodes[index]
         let builder = me
         let isBound = entry.position.keys.isEmpty()
-        let start   = isBound ? eye : .placeOf(index, 0)
-        let end     = goal == NoIndex or .document.nodes[goal].position.keys.isEmpty() ? target : .placeOf(goal, 0)
-        let turn    = entry.roll.keys.isEmpty() ? roll : entry.roll.valueAt(0, {}).x
+        let first   = cast(f64, .document.start)
+        let start   = isBound ? eye : .placeOf(index, first)
+        let end     = goal == NoIndex or .document.nodes[goal].position.keys.isEmpty() ? target : .placeOf(goal, first)
+        let turn    = entry.roll.keys.isEmpty() ? roll : entry.roll.valueAt(first, {}).x
         let node    = try .addNode({name: name, translation: start, rotation: viewRotation(end - start, turn)}, .root)
         if isBound
         {
@@ -597,7 +600,7 @@ impl SceneBuilder
         let track = ref .document.nodes[index].fov
         if not track.keys.isEmpty()
         {
-            .scene.cameras[number].verticalFov = Angle.fromRadians(fovOf(track.valueAt(0, {}).x))
+            .scene.cameras[number].verticalFov = Angle.fromRadians(fovOf(track.valueAt(cast(f64, .document.start), {}).x))
         }
 
         try .bakeTrack(number, .VerticalFov, 1, track, func|track|(frame)->[4] f32 => [fovOf(track.valueAt(frame, {}).x), 0, 0, 0])
@@ -607,9 +610,23 @@ impl SceneBuilder
     private mtd addLight(entry: *const LightEntry, index: u32)->u32 fail
     {
         let node  = try .addViewer(entry.name, entry.position, entry.isSpot ? entry.target : entry.position - Vector3.UnitZ, 0, index)
-        var light = Light{name: entry.name, kind: entry.isSpot ? .Spot : .Point, color: entry.color, intensity: entry.isOff ? 0 : entry.intensity, range: entry.range}
-        light.outerConeAngle = coneOf(entry.falloff)
-        light.innerConeAngle = coneOf(Math.min(entry.hotspot, entry.falloff))
+        // The keyframer has the last word on what the light is when the animation starts.
+        var color   = entry.color
+        var hotspot = entry.hotspot
+        var falloff = entry.falloff
+        if index != NoIndex
+        {
+            let source = ref .document.nodes[index]
+            let first  = cast(f64, .document.start)
+            let shown  = source.color.valueAt(first, color)
+            color   = {Math.max(shown.x, 0), Math.max(shown.y, 0), Math.max(shown.z, 0)}
+            hotspot = source.hotspot.valueAt(first, {hotspot, 0, 0}).x
+            falloff = source.falloff.valueAt(first, {falloff, 0, 0}).x
+        }
+
+        var light = Light{name: entry.name, kind: entry.isSpot ? .Spot : .Point, color: color, intensity: entry.isOff ? 0 : entry.intensity, range: entry.range}
+        light.outerConeAngle = coneOf(falloff)
+        light.innerConeAngle = coneOf(Math.min(hotspot, falloff))
         let number = cast(u32, .scene.lights.count)
         .scene.lights.add(#move light)
         .scene.nodes[node].light = number

@@ -859,7 +859,7 @@ internal impl Renderer
             if body.clipsSurface
             {
                 let samples = d.sceneColorDesc.samples
-                body.constants.viewport.w = 1
+                body.constants.viewport.w = 1 / near
                 body.mask = graph.createTarget("waterline coverage", {d.width, d.height, samples: samples, format: .Rgba8, sampled: true}, descriptors: true)
                 let mask = ref passes.waterlineMask
                 deref mask = {body, try .water.prepareWaterlineMask(.device, samples)}

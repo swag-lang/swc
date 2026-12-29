@@ -178,9 +178,17 @@ impl ViewObjects
             return NoLight
         }
 
-        if light.kind != .Directional
+        // Blender renders in its own units whatever the scene's unit scale says. Lengths are
+        // scaled by `unit`, so the flux of a light at a distance follows its square. The
+        // illuminance of a sun does not depend on any length.
+        if light.kind == .Spot
         {
-            light.setPower(power)
+            // Blender's cone only masks a point light: it does not concentrate the flux.
+            light.intensity = power * .unit * .unit / (4 * Math.ConstF32.Pi)
+        }
+        else if light.kind != .Directional
+        {
+            light.setPower(power * .unit * .unit)
         }
 
         if not Math.isFinite(light.intensity)

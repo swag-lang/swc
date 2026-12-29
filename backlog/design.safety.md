@@ -803,6 +803,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Limit: a call through a function of a C library can take any lock. The aliases of `std/modules/linux` need `never locks`, about 233 of them.
 - Decided: `#global #[Swag.NeverLocks]` gives `never locks` to each function of the source that has no clause about locks or waits
   (`threads.never_locks.swg`). `core` can use it in step 3, once the compiler that builds `swc` first knows this attribute.
+- Question for the owner (C50): a parallel loop that captures one struct of several `Swag.Rects` and writes through two of its fields is refused, because nothing
+  says that the fields show storages apart. It is right to refuse: the same loop over two local `Rects` is accepted only because the loop and the caller prove
+  them apart, and two fields of a struct can be cut from one storage. `pixel/src/image/decode/jxr/low.swg` is in this case. Either a struct can say that its
+  views are apart, and whoever makes it proves it, or that file keeps a trusted block at each loop.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, design.safety.007, language.parallelism.002
 
@@ -984,14 +988,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: that trusted block is removed, with a right program and a wrong one in `tests/strict/threads`.
 - Related: design.safety.004, design.safety.005
 
-### design.safety.011 — A synchronized object can be moved out while another task uses it
+### design.safety.011 — A function can move a synchronized object that it lent to a task
 
 - Tags: #safety #threads #soundness
-- Problem: `var other = #move one`, in the closure of a task, takes the whole of an object made of atomics while another task works on it, and is accepted.
-  A move reads the object with no synchronization, and can write what it leaves behind.
-- Evidence: a `Counter` holding a `Swag.AtomicValue!{u32}`, moved by `#move` in one task while the caller adds to it, gives no diagnostic. A plain copy is
-  refused by the language (`sema_err_cannot_copy_nocopy`).
-- Next: check what the move writes in the source, then treat the move of a value that holds a lock or an atomic as its assignment is treated: it needs trust.
-  A move through a pointer (`#move deref counter`) is the same case.
-- Done when: the move is refused in strict code while another task can use the object, and a test keeps the right neighbours accepted.
+- Problem: a function that lends to a task a local variable made of atomics or locks can move that variable while the task runs, and is accepted. Moving reads
+  the object with no synchronization and writes what it leaves behind. A move through a pointer or of a captured variable needs trust, as an assignment does.
+- Evidence: `group.spawn(func|ref one|() { bump(ref one) })` followed, before `join`, by `var other = #move one` gives no diagnostic.
+- Next: in the threads checker, make a move of a lent variable a write that meets the loan, also when the loan is shared. Assigning over it is refused today
+  wherever the storage is.
+- Done when: that program is refused, and a move of a variable that no task has is accepted.
 - Related: design.safety.005

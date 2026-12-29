@@ -74,24 +74,24 @@ impl DepthOfField
         }
     }
 
-    // Queues only the requested variants on an interactive Vulkan device. The view keeps its
+    // Queues only the requested variants when the device adopts prepared pipelines. The view keeps its
     // resolved color while any of these stages is still being prepared.
-    mtd prepare(device: IDevice, samples: u32, interactive: maybe *VulkanDevice)->bool fail
+    mtd prepare(device: IDevice, samples: u32, adoption: maybe Gpu.IPipelineAdoption)->bool fail
     {
         let variant = samples > 1 ? 1 : 0
         if not .prefilterPipelines[variant].id
         {
-            .prefilterPipelines[variant] = try prepareStage(device, interactive, .Prefilter, samples > 1)
+            .prefilterPipelines[variant] = try prepareStage(device, adoption, .Prefilter, samples > 1)
         }
 
         if not .gatherPipeline.id
         {
-            .gatherPipeline = try prepareStage(device, interactive, .Gather, false)
+            .gatherPipeline = try prepareStage(device, adoption, .Gather, false)
         }
 
         if not .composePipeline.id
         {
-            .composePipeline = try prepareStage(device, interactive, .Compose, false)
+            .composePipeline = try prepareStage(device, adoption, .Compose, false)
         }
 
         return .prefilterPipelines[variant].id != 0 and
@@ -99,10 +99,10 @@ impl DepthOfField
                .composePipeline.id != 0
     }
 
-    private func prepareStage(device: IDevice, interactive: maybe *VulkanDevice, stage: DepthOfFieldStage, multisampled: bool)->PipelineHandle fail
+    private func prepareStage(device: IDevice, adoption: maybe Gpu.IPipelineAdoption, stage: DepthOfFieldStage, multisampled: bool)->PipelineHandle fail
     {
         let desc = ComputePipelineDesc{shaders: shaders(stage, multisampled), pushConstantBytes: ScreenDispatch.PushConstantBytes}
-        return interactive ? interactive.adoptCompute(desc) : try device.createComputePipeline(desc)
+        return adoption ? adoption.adoptComputePipeline(desc) : try device.createComputePipeline(desc)
     }
 
     mtd release(device: IDevice)

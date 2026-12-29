@@ -23,32 +23,32 @@ impl VirtualTextureBinding
                 [header[8], header[9], header[10], header[11]]}
     }
 
-    mtd const sampleGradients!{Feedback: bool = false}(uv, dx, dy: F32x2, bias: f32, feedback = 0_u32)->F32x4
+    mtd const sampleGradients!{Feedback: bool = false}(uv, dx, dy: F32x2, bias: f32, feedback = 0_u32, partition = 0_u32)->F32x4
     {
         let dims: F32x2 = [cast(f32, .image.x), cast(f32, .image.y)]
         let sx = dx * dims
         let sy = dy * dims
         let footprint = Swag.max(Swag.vecDot(sx, sx), Swag.vecDot(sy, sy))
-        return .sample!{Feedback}(uv, 0.5 * Swag.log2(Swag.max(1e-20, footprint)) + bias, feedback)
+        return .sample!{Feedback}(uv, 0.5 * Swag.log2(Swag.max(1e-20, footprint)) + bias, feedback, partition)
     }
 
-    mtd const sample!{Feedback: bool = false}(uv: F32x2, lod: f32, feedback = 0_u32)->F32x4
+    mtd const sample!{Feedback: bool = false}(uv: F32x2, lod: f32, feedback = 0_u32, partition = 0_u32)->F32x4
     {
         let wrapped: F32x2 = [virtualWrap(uv.x, .tiles.z), virtualWrap(uv.y, .tiles.w)]
         let at = Swag.min(Swag.max(lod, 0), cast(f32, .image.z - 1))
         let first = cast(u32, at)
         let weight = at - cast(f32, first)
-        let fine = .sampleMip!{Feedback}(wrapped, first, feedback)
+        let fine = .sampleMip!{Feedback}(wrapped, first, feedback, partition)
         if weight == 0
         {
             return fine
         }
 
-        let coarse = .sampleMip!{Feedback}(wrapped, first + 1, feedback)
+        let coarse = .sampleMip!{Feedback}(wrapped, first + 1, feedback, partition)
         return fine + (coarse - fine) * weight
     }
 
-    private mtd const sampleMip!{Feedback: bool}(uv: F32x2, wanted, feedback: u32)->F32x4
+    private mtd const sampleMip!{Feedback: bool}(uv: F32x2, wanted, feedback, partition: u32)->F32x4
     {
         let table = bufferAt!{u32}(.sources.z)
         for mip in wanted until .image.z
@@ -71,7 +71,7 @@ impl VirtualTextureBinding
                         let base = table[VirtualTextureFeedbackBaseWord]
                         if base
                         {
-                            recordVirtualPage(feedback, base + (word - VirtualTextureFirstPageWord), 0)
+                            recordVirtualPage(feedback, base + (word - VirtualTextureFirstPageWord), partition)
                         }
                     }
                 }

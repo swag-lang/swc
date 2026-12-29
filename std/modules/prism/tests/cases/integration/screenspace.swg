@@ -497,6 +497,81 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     }
 }
 
+// Moving the reflected emitter should shorten the mirror's history. A pan of the same scene keeps it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0.045})
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, emissive: {1, 0, 0}, emissiveStrength: 4})
+    let floor: [1] ScreenTestBox = [{{-4, -0.2, -4}, {4, 0, 4}}]
+    let cube:  [1] ScreenTestBox = [{{-0.4, 0.6, -0.4}, {0.4, 1.4, 0.4}}]
+    addBoxes(ref scene, floor, 0)
+    addBoxes(ref scene, cube, 1)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let emitter = world.instanceOf(1)
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                brdfTableSize: 8, brdfTableSamples: 4})
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.antiAliasing.enabled = false
+    renderer.settings.screenSpace.reflections.resolution = .Half
+    renderer.settings.screenSpace.debugView = .Reflections
+    renderer.settings.aliasTransients = false
+    renderer.settings.tracedReflections.enabled = false
+    expect renderer.upload(ref scene)
+
+    let target = expect gpu.createTarget({width: 160, height: 96})
+    defer gpu.destroyTarget(target)
+    var camera = OrbitCamera{target: {0, 0.5, 0}, distance: 4, pitch: Angle.fromDegrees(25), sceneRadius: 5}
+    for _ in 4
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    for movingEmitter in [false, true]
+    {
+        if movingEmitter
+        {
+            world.setTransform(emitter, Matrix4x4.createTranslation({0.15, 0, 0}))
+        }
+        else
+        {
+            camera.target.x += 0.15
+        }
+
+        expect renderer.render(ref world, camera, target, {})
+        var hits, reactive: u32
+        for ref resource in renderer.graph.resources where resource.name == "reflection hit distance"
+        {
+            let distance = expect Prism.readTexture(gpu, {resource.texture})
+            for y in distance.height
+            {
+                for x in distance.width
+                {
+                    let hit = texelAt(distance, x, y).x
+                    hits     += hit != 0 ? 1 : 0
+                    reactive += hit < 0 ? 1 : 0
+                }
+            }
+        }
+
+        Console.printf("mirror hits %, reactive %, moving emitter %\n", hits, reactive, movingEmitter)
+        Swag.require(hits > 12, "the mirror must see the emitter")
+        Swag.check(movingEmitter ? reactive > 8 : reactive == 0, "only the moving emitter makes the mirror reactive")
+    }
+}
+
 // A floor mirror must not reflect the visible front of a one-sided panel when its ray reaches
 // the back. Tilting the same panel toward the mirror makes the reflection valid.
 #[Swag.TestTag("integration.renderer.vulkan")]

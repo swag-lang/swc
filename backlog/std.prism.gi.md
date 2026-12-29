@@ -3406,6 +3406,20 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   checks that the reflected bar retains its color and does not extend into the blue wall.
   Median combined screen and scene tracing on lavapipe was 41.9 to 40.6 ms for the 640 × 360
   mirror and 184.5 to 186.4 ms for the 1280 × 720 polished floor (16 timed frames per version).
+- The screen-space resolve now shortens history based on the reflected geometry's
+  motion relative to the projected reflection footprint. In four matched 640 × 360 poses of the
+  moving-bar replay at half reflection resolution with TAA disabled, mean absolute linear-luminance error
+  in the mirror crop fell from 0.72 to 0.42 percentage points against the same poses after
+  convergence. The stationary replay, the camera-pan control and the moving replay on a rougher
+  floor kept identical output. The [Vulkan test](../std/modules/prism/tests/cases/integration/screenspace.swg)
+  checks that the history receives reactive hits when the emitter moves and retains its behavior
+  when only the camera pans.
+- The temporal filter reads each hit distance once and skips the wide Gaussian for a
+  narrow lobe. At 960 × 540 on Vulkan lavapipe, the moving mirror's median resolve time was
+  10.82 to 11.08 ms, the temporal pass was 54.04 to 48.73 ms and the full frame was 139.52 to
+  131.83 ms. The stationary mirror's full frame measured 138.64 to 136.24 ms, and the moving
+  scene on the rougher floor measured 200.42 to 198.53 ms. Each comparison used 48 frames per
+  variant in counterbalanced runs following warm-up.
 - Done when: Check constant-radiance closure and edge continuity against a full trace. Report
   hits, rays per pixel, history rejection and recovery. No missing or doubled highlight at the
   screen boundary, capture handoff or roughness fade.

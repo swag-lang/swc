@@ -583,7 +583,8 @@ private func measureNeighborhood!{Signal: TemporalSignal}(push: *const TemporalP
             }
 
             // A diffuse receiver of the gather integrates every distance. The plane and normal tests already reject a different receiver.
-            var distanceWeight = HasHits ? hitAgreement(centerHit, Swag.abs(tileHits!{Signal}()[place])) : 1.0_f32
+            let tapHit = HasHits ? tileHits!{Signal}()[place] : 0.0_f32
+            var distanceWeight = HasHits ? hitAgreement(centerHit, Swag.abs(tapHit)) : 1.0_f32
             let delta = cast(F32x2, cell) - position
             var spatial: f32
             if Signal == .Reflections
@@ -591,9 +592,13 @@ private func measureNeighborhood!{Signal: TemporalSignal}(push: *const TemporalP
                 // Reconstruct the lobe on a newly visible surface before it has history. A rough reflection can legitimately include both
                 // nearby and distant hits.
                 let tent = Swag.max(1 - Swag.abs(delta), 0.0_f32)
-                spatial        = Swag.max(Swag.abs(x), Swag.abs(y)) > 1 ? 0.0_f32 : tent.x * tent.y + 0.01
-                spatial        = mix(spatial, Swag.exp(-0.5 * Swag.vecDot(delta, delta) / cast(f32, radius)), broadness)
-                distanceWeight = mix(distanceWeight, 1, broadness)
+                spatial  = tent.x * tent.y + 0.01
+                if radius > 1
+                {
+                    spatial        = Swag.max(Swag.abs(x), Swag.abs(y)) > 1 ? 0.0_f32 : spatial
+                    spatial        = mix(spatial, Swag.exp(-0.25 * Swag.vecDot(delta, delta)), broadness)
+                    distanceWeight = mix(distanceWeight, 1, broadness)
+                }
 
                 // Coplanar parts of a patterned surface can reflect very different lobes.
                 let ratio = (Swag.min(surface.roughness, TileRoughness[place]) + 0.02) / (Swag.max(surface.roughness, TileRoughness[place]) + 0.02)
@@ -624,10 +629,7 @@ private func measureNeighborhood!{Signal: TemporalSignal}(push: *const TemporalP
             m2 += value * value * moment
             if Signal == .Reflections
             {
-                if BroadTileHits[place] < 0
-                {
-                    changing += moment
-                }
+                changing += tapHit < 0 ? moment : 0.0_f32
             }
 
             result.momentTotal += moment

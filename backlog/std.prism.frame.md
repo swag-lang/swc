@@ -239,6 +239,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   in two runs and rose in one. A scratch hard limit on recording concurrency reduced
   competing job latency but increased the rendering p99, so the allowance sizes the
   recording pieces and the host pool continues to schedule them.
+- Progress: A recording worker claims the longest remaining piece when it starts. The
+  priority uses command density over that piece's own range, including for passes with a
+  hard maximum item count. Changes in ready-job order cannot move heavy pieces to the back.
+- Evidence: Eight paired Release task-graph replays kept identical cuts and submitted the
+  same ordered draws on a recording device with three workers. With zero to two competing
+  jobs and the allowance changing every five frames, the heaviest piece's median start
+  delay fell from 169.4 to 28.6 µs. The p99 through the end of recording fell from 2.68 to
+  2.00 ms. Without competing jobs the median stayed near 0.53 ms and p99 rose from 2.80
+  to 3.17 ms. These are medians of the eight 200-sample runs per mode.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small

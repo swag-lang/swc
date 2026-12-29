@@ -442,6 +442,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   unlit triangle, with 915 stage packs and a failed import that preserves the prior set.
   The published tier replays the scenes and fixed passes with 2,380 shader hits, zero compiles
   and zero Vulkan validation messages.
+- Progress: Every shipped pack records the stage, entry point, exact generic arguments and
+  ordered compiler input names of its cooked source. The bake matches this record to the
+  verified pack path, including when a geometry alias chooses the ordinary source. The
+  native comparison found 106 entry names and 836 specialized stages across 915 packs
+  whose bytes matched the previous shipment.
 - Next: Enumerate zone assets, runtime material features, weather, quality settings and pass
   declarations per device profile. Merge recorded sessions and keep the inclusion reason.
   Separate stage entry, arguments and dependencies from layout, attachments, sample count, fixed

@@ -61,7 +61,7 @@ let words = try cache.load({text: computeText, stage: .Compute})
 struct ShaderCache
 {
     store:           Cook.Cache
-    observerLock:    Swag.Mutex               // Guards the compile observer.
+    observerLock:    Swag.Mutex               // Guards the compile and pack observers.
     compiler:        maybe IStageCompiler     // Compiles what no tier holds when present.
     toolchains:      Array!{String}           // Identities keys may name: the compiler's first, then those the local tiers list.
     assetsLock:      Swag.Mutex
@@ -71,6 +71,7 @@ struct ShaderCache
     countersLock:    Swag.Mutex
     counters:        ShaderCacheStats
     compileObserver: maybe func||()
+    packObserver:    maybe func||(ShaderTextSource, string)
     profileCapture:  maybe Gpu.IDeviceProfile
     viewActivity:    maybe *ViewActivityLog     // Set once before the view starts preparing pipelines.
 }
@@ -186,6 +187,20 @@ impl ShaderCache
         .observerLock.lock()
         defer .observerLock.unlock()
         .compileObserver = observer
+    }
+
+    // Sets an observer of stages newly cooked to packs. It receives the selected source and
+    // the path of the verified pack, borrowed for the call. A geometry alias reports the source
+    // actually cooked.
+    //
+    // The observer runs on the cooking thread while the observer lock is held. It must not
+    // call back into this cache and must remain valid until cleared with `null` or cache release.
+    mtd setPackObserver(observer: maybe func||(source: ShaderTextSource, path: string))
+        where .packObserver keeps observer
+    {
+        .observerLock.lock()
+        defer .observerLock.unlock()
+        .packObserver = observer
     }
 
     // Returns the identity of the compiler shaders are cooked with, or the first one the local
@@ -370,7 +385,18 @@ internal impl ShaderCache
             return {error: asset.error}
         }
 
-        return .readStagePack(asset.path, asset.key, asset.cooked ? .Cooked : .Found)
+        let cooked = .readStagePack(asset.path, asset.key, asset.cooked ? .Cooked : .Found)
+        if cooked.origin == .Cooked
+        {
+            .observerLock.lock()
+            defer .observerLock.unlock()
+            if .packObserver
+            {
+                .packObserver(source, asset.path)
+            }
+        }
+
+        return cooked
     }
 
     mtd readStagePack(path: string, key: Cook.Key, origin: ShaderOrigin)->CookedShader

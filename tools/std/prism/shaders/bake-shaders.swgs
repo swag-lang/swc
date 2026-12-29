@@ -10,6 +10,7 @@
 // to the validator executable when spirv-val is installed outside PATH.
 // Audit an existing publication with `--run-arg=--validate --run-arg OUTPUT/shaders`.
 #import("core", location: "swag@std")
+#import("gpu", location: "swag@std")
 #import("prism", location: "swag@std")
 
 using Core
@@ -27,10 +28,25 @@ struct BakeScene
     rendered: bool
 }
 
+struct BakeStage
+{
+    stage:     String
+    entry:     String
+    arguments: Array!{String}   // Decimal u64 literals retain all bits in JSON readers.
+    sources:   Array!{String}
+}
+
 struct BakeArtifact
 {
-    path:  String
-    bytes: u64
+    path:   String
+    bytes:  u64
+    source: BakeStage
+}
+
+struct StageFile
+{
+    public name: string
+    public text: string
 }
 
 struct ShaderValidator
@@ -101,10 +117,24 @@ func bakeShipping(output, scenes: string)->struct {scenes, compiled: u64} fail
     defer catch Directory.delete(stage, recurse: true)
 
     var coverage: BakeCoverage
+    var sources: HashTable!{String, BakeStage}
     var compiled: u64
     scope
     {
-        let device = try Prism.openVulkanDevice({validation: true, cacheDirectory: cache, bakedShaders: empty})
+        let options  = Gpu.VulkanDeviceOptions{validation: true, cacheDirectory: cache, bakedShaders: empty}
+        let factory  = Prism.windowDeviceServices()
+        let services = try factory(options)
+        switch unwrap services.shaders
+        {
+        case Prism.ShaderCache as shaders:
+            shaders.setPackObserver(func|ref sources|(source: Gpu.ShaderTextSource, path: string)
+            {
+                let name = unwrap Path.fileName(path)
+                discard sources.add(String.from(name), describeStage(source))
+            })
+        }
+
+        let device = try Gpu.VulkanDevice.openObserved(options, services.shaders, services.directory, pipelineStore: services.pipelines)
         defer Prism.VulkanDevice.close(device)
         let gpu: Prism.IDevice = device
         let features = device.features()
@@ -128,7 +158,7 @@ func bakeShipping(output, scenes: string)->struct {scenes, compiled: u64} fail
 
     let portable = Path.combine(stage, "portable")
     try Directory.create(portable)
-    try collectPacks(Path.combine(cache, "shaders"), portable, ref coverage)
+    try collectPacks(Path.combine(cache, "shaders"), portable, ref coverage, ref sources)
     coverage.validation = try validateShaderPacks(ref validator, portable, Path.combine(stage, "validate.spv"), ref coverage)
     try writeCoverage(portable, ref coverage)
     let published = Path.combine(root, "shaders")
@@ -235,8 +265,28 @@ func isPortableStageFile(name: string)->bool
            (Utf8.startsWith(name, "shader-") and (Utf8.endsWith(name, ".swagpack") or Utf8.endsWith(name, ".cookmanifest")))
 }
 
+// Describes the actual source compiled for a new pack, in compiler input order.
+func describeStage(source: Gpu.ShaderTextSource)->BakeStage
+{
+    let split  = Gpu.splitStage!{StageFile}(source.text)
+    let header = Latin1.trim(split.entry)
+    let words  = Tokenize.split(header[Gpu.SwagEntryMark.count until], " ")
+    var result = BakeStage{stage: String.from(source.stage.name()), entry: String.from(words[0])}
+    for word in words[1 until]
+    {
+        result.arguments.add(String.from(word))
+    }
+
+    for ref file in split.files
+    {
+        result.sources.add(String.from(Latin1.trim(file.name)))
+    }
+
+    return result
+}
+
 // Separates the shader packs from driver caches and records their inventory.
-func collectPacks(cache, portable: string, coverage: *BakeCoverage) fail
+func collectPacks(cache, portable: string, coverage: *BakeCoverage, sources: *const HashTable!{String, BakeStage}) fail
 {
     let files = try sortedShaderFiles(cache)
     for ref file in files
@@ -249,7 +299,13 @@ func collectPacks(cache, portable: string, coverage: *BakeCoverage) fail
 
         if Utf8.endsWith(name, ".swagpack")
         {
-            coverage.stages.add({String.from(name), file.size})
+            let source = sources.tryFind(String.from(name))
+            if not source
+            {
+                fail Errors.InvalidFormatError{Errors.mkString(Format.toString("no source was recorded for shader pack '%'", name))}
+            }
+
+            coverage.stages.add({String.from(name), file.size, source.value})
         }
 
         try File.move(Path.combine(portable, name), file.fullName, replace: false)

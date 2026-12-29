@@ -66,7 +66,8 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     return address
 }
 
-// A borrowed view reports a lost device while polling its host's graphics timeline.
+// A borrowed view and its readback report loss on the host's graphics timeline. A replacement
+// device rejects their old submission.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -78,12 +79,20 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     defer g_ViewPollResult = .VK_SUCCESS
 
     let gpu: IDevice = device
+    let target = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(target)
+    let readback = expect gpu.createBuffer({size: 4 * 4 * 4, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
     var commands: Gpu.CommandList
+    commands.beginPass(target, {})
+    commands.endPass()
+    expect gpu.wait(expect submitList(gpu, ref commands))
+    commands.clear()
     let lists: [1] *const Gpu.CommandList = [ref commands]
     g_ViewPollResult = .VK_TIMEOUT
     g_ViewCompleted  = device.graphicsCompleted()
     let completed = expect gpu.submit({lists: lists})
-    let pending = expect gpu.submit({lists: lists})
+    let pending = expect gpu.copyTargetToBuffer(target, readback, 0)
     Swag.require(completed.value > device.graphicsCompleted())
     g_ViewCompleted = completed.value
     Swag.require(not (expect view.drawBorrowedRequest()))
@@ -103,6 +112,8 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
         Swag.require(false, "the borrowed view did not report device loss while polling")
     }
 
+    // A later poll can see a pending driver response, even after another observer saw the loss.
+    g_ViewPollResult = .VK_TIMEOUT
     var pollError: Swag.Error
     discard catch report.pollReady(gpu) into pollError
     if pollError.value() is ResultError as native
@@ -113,4 +124,22 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     {
         Swag.require(false, "the submission report did not report device loss while polling")
     }
+
+    var waitError: Swag.Error
+    catch report.waitForUses(gpu) into waitError
+    if waitError.value() is ResultError as native
+    {
+        Swag.require(native.result == .VK_ERROR_DEVICE_LOST)
+    }
+    else
+    {
+        Swag.require(false, "the submission report did not report device loss while waiting for readback")
+    }
+
+    let replacement = openTestDevice()
+    defer closeTestDevice(replacement)
+    let next: IDevice = replacement
+    requireError(try report.pollReady(next), Errors.BadParameterError)
+    requireError(try report.waitForUses(next), Errors.BadParameterError)
+    expect next.wait(expect next.submit({lists: lists}))
 }

@@ -649,3 +649,5 @@ the compiler 12,250.0 / 12,249.9, `gui` 18,629.4 / 18,627.7, `swagvault` 10,557.
 **The copy of a value that holds a lock needs trust.** No source of the workspaces copies one; `sema` is not measured again, the test runs only on a copy of an aggregate.
 
 **A wait on a condition ends what was read under its lock, also without a time limit.** One entry in a list at the wait; no walk is added.
+
+**The first field of a global that is a lock has the level of the field.** It had the one of the variable. No walk is added.

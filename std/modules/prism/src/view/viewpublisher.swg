@@ -323,6 +323,7 @@ internal impl ViewPublisher
         view.picking          = currentScene ? #move record.picking : PickingBuffer{}
         view.frameSerial      = record.request.serial
         view.completedTiming  = record.request.requestedAt ? {record.request.requestedAt, Time.monotonicTicks()} : {}
+        view.completedOriginRevision = record.request.originRevision
         view.framePending     = not view.frame.pixels.isEmpty()
         view.failure          = #move record.failure
         view.drawnMeshRegions = record.drawnMeshRegions
@@ -646,23 +647,24 @@ internal func renderViewRequest(renderer: *Renderer,
                                 mirrored: bool,
                                 view: *View,
                                 target: TargetHandle,
-                                request: FrameRequest,
                                 water: [..] const WaterSurface,
                                 overlays: [..] const IRenderOverlay,
-                                picking: *PickingBuffer,
+                                pending: *ViewPendingFrame,
                                 completed: maybe func||(maybe any),
                                 work: *ViewSceneWork,
                                 vulkan: *VulkanDevice,
                                 output: *ViewOutput) fail
-    where picking.generations keeps worlds
+    where pending.picking.generations keeps worlds
 {
+    let request = ref pending.request
     let slot    = worlds.nextSlot()
     let world   = ref worlds.slots[slot].world
-    let prepare = func|worlds, view, renderer, mirrored, slot, work, serial = request.serial|(_: Threading.TaskJob) fail
+    let prepare = func|worlds, world, view, renderer, mirrored, slot, work, pending, serial = request.serial|(_: Threading.TaskJob) fail
     {
         work.extract(worlds, renderer.profiler())
         worlds.prepare(view, renderer, mirrored, slot)
         worlds.slots[slot].serial = serial
+        pending.request.originRevision = world.originRevision
     }
 
     var prepareScene: maybe func||(Threading.TaskJob) fail
@@ -689,7 +691,7 @@ internal func renderViewRequest(renderer: *Renderer,
         frameRequest: request.serial}
     if request.picking
     {
-        deref picking = try renderer.renderPickingPrepared(world, prepare, frame, prepareScene, viewDemandOnly: true)
+        pending.picking = try renderer.renderPickingPrepared(world, prepare, frame, prepareScene, viewDemandOnly: true)
     }
     else
     {

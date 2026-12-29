@@ -15,6 +15,7 @@ internal struct FrameRequest
     waterTime:     f64
     sceneRevision: u64     // Scene selected when the rendering thread takes the request.
     requestedAt:   u64     // Monotonic tick when the owner handed over this request.
+    originRevision: u64    // Origin of the world prepared for this request.
 }
 
 // Software Vulkan performs both the shader JIT and rendering on the host. For an
@@ -148,6 +149,7 @@ struct View
     picks:            Array!{PendingViewPick}
     frameSerial:      u64
     completedTiming:  ViewCompletionTiming
+    completedOriginRevision: u64
     skippedReadbacks: u64
     lastSkippedReadbackFrame: u64
     replacedUnreadFrames: u64
@@ -347,8 +349,9 @@ impl View
         .serial += 1
         if .deviceFailed.isRaised()
         {
-            .frameSerial     = .serial
-            .completedTiming = {}
+            .frameSerial             = .serial
+            .completedTiming         = {}
+            .completedOriginRevision = 0
             return .serial
         }
 
@@ -548,14 +551,20 @@ impl View
 
     // Returns the newest frame rendered since the last call, or an empty image when there is none.
     //
-    // When supplied, `serial` receives the request number of that image, or zero for an empty image.
+    // When supplied, `serial` and `originRevision` receive the request number and coordinate
+    // origin of that image. Both are zero for an empty image. An unspecified origin is also zero.
     // [[Prism.View.status]] counts unread images replaced when a newer frame result arrives.
-    mtd takeFrame(serial: maybe *u64 = null)->Pixel.Image
+    mtd takeFrame(serial: maybe *u64 = null, originRevision: maybe *u64 = null)->Pixel.Image
     {
         Sync.scopedLock(ref .mutex)
         if serial
         {
             deref serial = .framePending ? .frameSerial : 0
+        }
+
+        if originRevision
+        {
+            deref originRevision = .framePending ? .completedOriginRevision : 0
         }
 
         if not .framePending
@@ -848,7 +857,8 @@ impl View
         let skipped = .borrowed ? .borrowed.exchange.skippedFrames() : {count: 0_u64, lastSerial: 0_u64}
         return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
                 failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
-                resolution: .resolution, completedTiming: .completedTiming, deviceLost: .deviceFailed.isRaised(),
+                resolution: .resolution, completedTiming: .completedTiming, completedOriginRevision: .completedOriginRevision,
+                deviceLost: .deviceFailed.isRaised(),
                 replacedRequests: .replacedRequests, lastReplacedFrame: .lastReplacedFrame,
                 skippedReadbacks: .skippedReadbacks, lastSkippedReadbackFrame: .lastSkippedReadbackFrame,
                 replacedUnreadFrames: .replacedUnreadFrames, lastReplacedUnreadFrame: .lastReplacedUnreadFrame,
@@ -1058,8 +1068,9 @@ internal impl View
             .failure = #move message
             if .frameSerial != .serial
             {
-                .frameSerial     = .serial
-                .completedTiming = {}
+                .frameSerial             = .serial
+                .completedTiming         = {}
+                .completedOriginRevision = 0
             }
         }
 
@@ -1679,6 +1690,7 @@ internal impl View
                         work.extract(ref worlds, profiler)
                         worlds.prepare(view, ref renderer, mirrored, slot)
                         worlds.slots[slot].serial = request.serial
+                        frame.request.originRevision = world.originRevision
                         if work.asksDevice()
                         {
                             failure = work.apply(ref renderer, view, vulkan, ref output.swappedPipelines)
@@ -1702,10 +1714,9 @@ internal impl View
                                           mirrored,
                                           view,
                                           target,
-                                          request,
                                           scene.waterSurfaces.toSlice(),
                                           drawn.toSlice(),
-                                          ref frame.picking,
+                                          frame,
                                           overlapped ? completed : null,
                                           ref work,
                                           vulkan,

@@ -1030,6 +1030,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   Four alternating 28-frame lavapipe runs per scene at 960 x 540 measure median GPU times
   of 30.18 to 34.82 ms on the fence and 46.10 to 44.01 ms on the fern route. The two
   fern baseline run medians span 44.51 to 49.53 ms.
+- When masks use nearest texels and blend mip levels, tied alpha values sit symmetrically
+  around a single cutoff. A linear texel filter for any mask use keeps the weighted cook.
+  The two recipes have distinct cache keys. In the 17-frame Vulkan motion chart, the
+  maximum coverage drift falls from 19.43 to 0.92 percentage points for both decoded
+  and streamed images. The six measurements of the linearly filtered sparse-mask chart
+  match the previous cook exactly.
 - Next: Check the first transition from the authored level and compare anisotropic sampling
   on leaves, fences and hair cards. Measure visible area, shadows and ray hits, including
   atlas padding. Target under two percentage points of mean coverage drift.

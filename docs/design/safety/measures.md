@@ -642,3 +642,5 @@ with no walk added: not measured.
 **No condition on an `opEquals` that the compiler calls.** One test by condition of a function, with no walk: not measured.
 
 **A lock or an atomic that a task has is not moved.** Millions of instructions of `sema`, before / after: `core` 3,983.8 / 3,986.6, `gui` 18,633 / 18,642.
+
+**The copy of a value that holds a lock needs trust.** No source of the workspaces copies one; `sema` is not measured again, the test runs only on a copy of an aggregate.

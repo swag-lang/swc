@@ -106,6 +106,54 @@ private func lightFiles()->string
     return kept(result)
 }
 
+// Returns the ordinary source of a stock geometry stage that embeds virtual base-color files.
+// Match the entire body so a live edit or a custom stage still gets its own compiled recipe.
+func sharedVirtualGeometry(text: string, stage: ShaderTextStage)->String
+{
+    if (stage != .Vertex and stage != .Task and stage != .Mesh) or not Gpu.isSwagStage(text)
+    {
+        return ""
+    }
+
+    let lineEnd = Utf8.indexOf(text, "\n")
+    if lineEnd == Swag.U64.Max
+    {
+        return ""
+    }
+
+    let entryEnd = Math.min(lineEnd, Utf8.indexOf(text[until lineEnd], " ", Gpu.SwagEntryMark.count))
+    let entry = text[Gpu.SwagEntryMark.count until entryEnd]
+    const PagedFiles = #run kept(String.join(ClusterPagePool.SwagFile, SwagPagedVertex))
+    var suffix: string
+    switch entry
+    {
+    case "placeSurface":          suffix = ""
+    case "placePagedSurface":     suffix = PagedFiles
+    case "placeDeformedSurface":  suffix = SwagDeformedVertex
+    case "launchMeshlets", "identifyMeshlet", "buildMeshlet": suffix = SwagMeshlets
+    default: return ""
+    }
+
+    let files = text[lineEnd + 1 until]
+    if files.count < suffix.count or files[files.count - suffix.count until] != suffix
+    {
+        return ""
+    }
+
+    let body = files[until files.count - suffix.count]
+    if body == SwagVirtualSurface
+    {
+        return String.join(text[until lineEnd + 1], SwagSurface, suffix)
+    }
+
+    if body == SwagDirectVirtualSurface
+    {
+        return String.join(text[until lineEnd + 1], SwagDirectSurface, suffix)
+    }
+
+    return ""
+}
+
 // Bits of a key that only choose the state of the pipeline, or a variant that the options name.
 private const StateMask = ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit | (7_u64 << ShaderKey.PassShift) | ShaderKey.ProbesBit | ShaderKey.FilteredLightBit |
                           ShaderKey.PunctualOnlyBit | ShaderKey.SamplesMask | ShaderKey.PagedBit | ShaderKey.DeformedBit | ShaderKey.NeutralBit | ShaderKey.NoShadowMapsBit | ShaderKey.PointLightsOnlyBit

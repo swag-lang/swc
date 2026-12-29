@@ -131,28 +131,32 @@ impl Gltf.IPrimitiveDecoder for GltfDecoder
     mtd impl extension()->string => "KHR_draco_mesh_compression"
 
     mtd impl decodePrimitive(source: [..] const u8, requests: [..] const Gltf.AttributeRequest)->Gltf.DecodedPrimitive fail
+        => try decodeRequests(source, requests, {})
+}
+
+// Decodes `source` within `limits` into the indices and the attributes of `requests`.
+internal func decodeRequests(source: [..] const u8, requests: [..] const Gltf.AttributeRequest, limits: Limits)->Gltf.DecodedPrimitive fail
+{
+    var mesh = try decode(source, limits)
+    var result: Gltf.DecodedPrimitive
+    for request in requests
     {
-        var mesh = try decode(source)
-        var result: Gltf.DecodedPrimitive
-        for request in requests
+        let attribute = mesh.findAttribute(request.id)
+        if attribute == null
         {
-            let attribute = mesh.findAttribute(request.id)
-            if attribute == null
-            {
-                fail InvalidFormatError{"Draco mesh has no attribute with the requested identifier"}
-            }
-
-            if attribute.componentCount != request.components or request.count != mesh.pointCount
-            {
-                fail InvalidFormatError{"Draco attribute does not match its accessor"}
-            }
-
-            result.attributes.add(try convertAttribute(deref attribute, request.componentType))
+            fail InvalidFormatError{"Draco mesh has no attribute with the requested identifier"}
         }
 
-        result.indices = #move mesh.indices
-        return result
+        if attribute.componentCount != request.components or request.count != mesh.pointCount
+        {
+            fail InvalidFormatError{"Draco attribute does not match its accessor"}
+        }
+
+        result.attributes.add(try convertAttribute(deref attribute, request.componentType))
     }
+
+    result.indices = #move mesh.indices
+    return result
 }
 
 // Returns component `index` of an attribute as a float, normalized if the attribute is.

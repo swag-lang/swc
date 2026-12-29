@@ -7,9 +7,10 @@ struct DeviceOptions
 {
     public
     {
-        validation:      bool            // Whether the device runs under the Khronos validation layer, which must be installed; `SWAG_PRISM_VALIDATION=1` sets it too.
-        shaderFallbacks: bool = true     // Whether a pipeline whose shaders are cooked nowhere draws with its fallback while they cook ([[Prism.VulkanDeviceOptions]]).
-        adapterId:       Guid128         // Exact Vulkan UUID from [[Gpu.VulkanDevice.adapters]], or zero for default selection.
+        validation:            bool            // Whether the device runs under the Khronos validation layer, which must be installed; `SWAG_PRISM_VALIDATION=1` sets it too.
+        shaderFallbacks:       bool = true     // Whether a pipeline whose shaders are cooked nowhere draws with its fallback while they cook ([[Prism.VulkanDeviceOptions]]).
+        adapterId:             Guid128         // Exact Vulkan UUID from [[Gpu.VulkanDevice.adapters]], or zero for automatic selection.
+        preferredCoreFeatures: Gpu.VulkanCoreRequirements     // Capabilities preferred during automatic selection.
     }
 }
 
@@ -28,8 +29,9 @@ internal func openObservedDevice(options: DeviceOptions, onCompile: maybe func||
     where result from nothing
     where ends profile.startupWork
 {
-    let validation      = options.validation or Env.variable("SWAG_PRISM_VALIDATION") == "1"
-    let vulkan          = VulkanDeviceOptions{validation: validation, shaderFallbacks: options.shaderFallbacks, adapterId: options.adapterId}
+    let validation = options.validation or Env.variable("SWAG_PRISM_VALIDATION") == "1"
+    let vulkan     = VulkanDeviceOptions{validation: validation, shaderFallbacks: options.shaderFallbacks, adapterId: options.adapterId,
+                                         preferredCoreFeatures: options.preferredCoreFeatures}
     let device: IDevice = try openObservedVulkanDevice(vulkan, onCompile, profile)
     return device
 }

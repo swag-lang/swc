@@ -1173,6 +1173,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: Batch validation reports the consumer and producer positions for a self-read
   or forward dependency. A three-view cycle leaves all views skipped and issues no work.
   The same views can submit in producer order after the dependency is corrected.
+- Evidence: A Vulkan host graph rejects a three-view loop after all three destinations
+  change size. No native work is issued and all reports remain skipped. A retry in the
+  same graph samples the completed previous root from the first view and keeps the two
+  same-batch dependencies. The views receive consecutive render serials and increasing graphics tickets.
+  The retry completes under Vulkan synchronization validation.
 - Progress: Batch preflight verifies unique view and destination identities as it inserts them.
   A duplicate, self-read or forward read keeps its original diagnostic and issues zero work.
 - Evidence: A Release recording-device replay compared 630,784 preflight calls across

@@ -30,6 +30,8 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Tags: #performance #streaming #memory #3d
 - Evidence: uncached whole-image and KTX2 decodes reserve process-wide workspace before
   allocating pixels. Their charge is based on input bytes and texel counts.
+- Progress: Whole-image extent probes borrow the staged encoded bytes and release their
+  temporary image index before reserving decode workspace.
 - Next: Measure peak allocations for high-bit-depth, animated and BasisLZ inputs, separating
   decoder tables, conversion scratch and delivered output. Compare the observed peak with
   the reservation on each codec.
@@ -43,12 +45,15 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   complete compressed file before building geometry, and Maya retains sparse source data before
   emitting corner-expanded buffers. A local 2.1-million-triangle GoZ reached roughly 580 MiB
   peak RSS in the Release import probe.
+- Progress: glTF checks cancellation before each primitive. A task cancelled during the first
+  Draco decode of a 4,096-primitive mesh returns before starting the second. A new import
+  builds the complete mesh.
 - Next: measure parsing, tessellation, partitioning and depth/texture preparation separately.
-  Extend budget and cancellation checks to expensive loops that precede output checks.
+  Extend budget and cancellation checks to expensive inner loops within a primitive or codec.
   Evaluate deferred buffers or an incremental cook where the source provides stable ranges.
   Include parser, archive expansion, geometry snapshots, simplification and pack writes in the
-  process peak. Measure cancellation latency within one mesh containing thousands of primitives
-  and time until reservations return without another frame.
+  process peak. Measure cancellation latency within large decode steps and the time until
+  reservations return without another frame.
 - Done when: a reproducible density series measures time and peak RSS for raw and compressed
   inputs, shared placements and image sidecars. Over-budget imports and cancellations leave
   no partial scene. Repeat the dense-scene checks in Scope on a supported renderer.

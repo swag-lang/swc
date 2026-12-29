@@ -218,6 +218,11 @@ mtd const at(index: u64)->*const T
 The places are parameters, their fields and globals. They replace the names of lifetimes: `result from source.text`
 says more than `'a`, and there is nothing to declare or to pass along.
 
+A list needs no `apart from` for what it receives. A function that says `ends .items` and `.items keeps value`, where the type of `value` is an
+argument of the generic, a pointer to it or a slice of it, keeps the views of this value after the end. Each call proves that they do not lead
+to the storage that ends: by the views that the caller knows, or by the types. A `Line` cannot lead to a list of `*Line`, and a structure
+with a view of its own type can show an element of the list, so that the call is refused or says `apart from`.
+
 A private function needs no clause. The compiler reads what its body does, the functions that it calls before it, inside
 its file only. When private functions call each other in a circle, one of them has its clauses written. What was found
 is in the table of the signatures like the rest, for the code of the file that is copied elsewhere. A clause that is
@@ -606,6 +611,10 @@ comes from the default allocator, and not from the one of the first caller.
 They never race. The orders weaker than the default one stay available, since a wrong order gives an old value and
 never a broken one: what is published through them has to be one of the cases of the table. A structure without locks
 that publishes plain storage is trusted code, in a type with a small surface.
+
+A lock, an atomic and the other types that every task uses at the same time are made once, and then used by their operations. An assignment over
+one, also over a value that holds it, and `Swag.init` on a value that exists need a trusted block: they write around the operations, which another
+task can be running. No analysis of who has the storage is made, so the rule is the same for a local variable.
 
 ## Deadlocks
 

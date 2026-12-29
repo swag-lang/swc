@@ -567,6 +567,27 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     host.click(screenPoint(map, heading.center()), .Right)
     host.app.sigFrame.clear()
     Swag.require(chosen and panel.selected.name == "nested")
+
+    chosen = false
+    host.app.sigFrame += func|host = ref host, panel, ref chosen|(_)
+    {
+        if let menu = host.capturedPopupMenu() where not chosen
+        {
+            chosen = true
+            let metrics = panel.themeMetrics()
+            let anchor  = panel.mapButton.surfaceRect()
+            let first   = menu.localToSurface(Math.Point{0, menu.items[0]!.pos})
+            Swag.require(first.y >= anchor.bottom() + metrics.menuPopup_AnchorGap and
+                         first.y <= anchor.bottom() + metrics.menuPopup_AnchorGap + metrics.menuPopup_Padding + metrics.menuPopup_SpaceLines)
+            Swag.require(menu.items.count == 3 and menu.items[0]!.checked)
+            Swag.require(host.clickPopupMenuItem("scope.diskUsage.showDiskSunburst"))
+        }
+    }
+
+    host.clickWnd(panel.mapButton)
+    host.app.sigFrame.clear()
+    host.pumpPostedEvents()
+    Swag.require(chosen and panel.map.mode == .Sunburst)
 }
 
 // The folder menu keeps its analysis action below the general commands and uses the linked reader.

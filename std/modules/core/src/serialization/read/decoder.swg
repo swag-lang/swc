@@ -277,6 +277,8 @@ impl Decoder
     // Reads a framed type value into caller-owned storage described by its runtime type.
     mtd readTypeValue(typedVal: TypeValue, data: maybe [*] void) fail
         where ends data
+        where data apart from typedVal
+        where me apart from data
         where ends me
         where ends any Array!{UnknownField}
     {
@@ -436,6 +438,7 @@ impl Decoder
         where ends data
         where ends me
         where ends any Array!{UnknownField}
+        where me apart from data
     {
         if not dataType
         {
@@ -932,6 +935,7 @@ impl IDecoder for Decoder
         where ends data
         where ends me
         where ends any Array!{UnknownField}
+        where me apart from data
     {
         try .readTypedContent(data, dataType)
     }

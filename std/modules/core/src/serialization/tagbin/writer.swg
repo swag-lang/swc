@@ -336,6 +336,8 @@ impl TagBin
         where .records keeps data
         where ends .bytes
         where ends .frames
+        where .bytes apart from data, plan
+        where .frames apart from data, plan
     {
         let isRoot = .rootPending and .records.isEmpty()
         var record: TagBinWriteRecord
@@ -563,6 +565,7 @@ impl TagBin
     #[Swag.NoDoc]
     mtd writePlannedField(id: u32, kind: Serialization.TagBinPlanWriteKind, data: maybe [*] const u8)->bool fail
         where ends .bytes
+        where .bytes apart from data
     {
         if kind == .Unsupported
         {

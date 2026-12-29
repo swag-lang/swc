@@ -568,7 +568,9 @@ internal impl Renderer
             }
         }
 
-        .frameProfiler.endFrame(.device, .graph.submissions())
+        let hosted = .viewBatch.owner.isValid()
+        let serial = hosted ? .acceptedViewSerial : 0
+        .frameProfiler.endFrame(.device, .graph.submissions(), serial)
         .previousPoseUpload = poseUpload
         if keepsTemporal
         {
@@ -580,7 +582,7 @@ internal impl Renderer
         }
 
         // Finish a submitted host view in the same job, even if the host cancelled the graph.
-        if .viewBatch.owner.isValid()
+        if hosted
         {
             .leaveView(false)
             .viewBatch.submitted += 1

@@ -264,6 +264,7 @@ impl NameFilter
         where .terms keeps candidates
         where ends .terms
         where ends any Parser.RegExp
+        where .terms apart from candidates
     {
         var at: u64
         while at < .terms.count

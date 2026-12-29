@@ -1343,7 +1343,7 @@ impl ModelView
         let backend = unwrap app.vulkanDevice()
 
         // Frame events and deferred destruction run between painter submissions on this thread.
-        let lastUse = Gpu.SubmitTicket{queue: .Graphics, value: backend.graphicsSubmitted()}
+        let lastUse = backend.graphicsTicket()
         Swag.require(.view!.releaseBorrowedFrame(.borrowedFrame.lease, lastUse))
         .borrowedFrame = {}
     }

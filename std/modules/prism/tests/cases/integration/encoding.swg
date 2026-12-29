@@ -363,6 +363,36 @@ func sameImage(a, b: Pixel.Image)->bool
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
+    checkSplitPass(device)
+}
+
+// Runs the same suspends and resumes with GPU-assisted validation and a separate device so
+// the diagnostic baseline covers only the layer's setup of this device.
+#[Swag.TestTag("integration.renderer.vulkan.gpu_assisted")]
+#test
+{
+    let device = expect Prism.openVulkanDevice({validation: true, shaderFallbacks: false, cacheDirectory: testShaderDirectory()})
+    defer Prism.VulkanDevice.close(device)
+    let startup = device.validationReport()
+    Swag.require(startup.layerVersion >= Gpu.Vulkan.makeApiVersion(0, 1, 4, 329), "GPU-assisted validation requires a layer with the split-pass fix")
+    Swag.require(startup.received == 2 and startup.messages.count == 2 and startup.waived == 0,
+                 "expected two setup warnings with VK_LAYER_GPUAV_ENABLE=1 and VK_LAYER_VALIDATE_CORE=0")
+    for ref message in startup.messages
+    {
+        Swag.require(message.id == "WARNING-Setting-Limit-Adjusted" and message.severity == .VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT)
+    }
+
+    Swag.require(startup.messages[0].text.contains("Forcing shaderInt16 to VK_TRUE"))
+    Swag.require(startup.messages[1].text.contains("maxUpdateAfterBindDescriptorsInAllPools"))
+
+    checkSplitPass(device)
+    device.collectCompletedResources()
+    Swag.require(device.validationReport().received == startup.received,
+                 "GPU-assisted encoding, submission or readback reported a new Vulkan diagnostic")
+}
+
+func checkSplitPass(device: *Prism.VulkanDevice)
+{
     let gpu: IDevice = device
 
     var cells  = CellResources.create(gpu, [-1, -1, -0.5, -1, -0.5, -0.5, -1, -0.5], depthWrite: false)

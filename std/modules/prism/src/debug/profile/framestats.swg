@@ -90,7 +90,9 @@ struct FrameStats
 {
     public
     {
-        frameIndex:     u64                     // Number of frames the profiler ended before this one.
+        frameIndex:       u64    // Number of frames the profiler ended before this one.
+        submissionSerial: u64    // [[Prism.ViewSubmission]] serial. Zero for standalone frames.
+
         frameMs:        f64                     // From the end of the previous frame to the end of this one; zero for the first.
         cpuMs:          f64                     // From the start of the first job to the end of the last.
         jobsMs:         f64                     // Sum of the frame jobs, those without a parent, that work.
@@ -149,6 +151,7 @@ impl FrameStats
         .jobs.add(other.jobs.toSlice())
         .passes.add(other.passes.toSlice())
         .frameIndex         = other.frameIndex
+        .submissionSerial   = other.submissionSerial
         .frameMs            = other.frameMs
         .cpuMs              = other.cpuMs
         .jobsMs             = other.jobsMs

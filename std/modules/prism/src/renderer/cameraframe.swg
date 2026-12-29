@@ -8,6 +8,7 @@ struct FrameMeasure
     valid:      bool
     frameIndex: u64
     frameMs:    f32
+    outputMs:   f32     // Measured output-sized work on the graphics queue.
 }
 
 impl FrameMeasure
@@ -22,7 +23,21 @@ impl FrameMeasure
         }
 
         let stats = profiler.frameStats()
-        return {stats.gpuTimed, stats.frameIndex, cast(f32, stats.gpuMs)}
+        var outputMs = 0.0_f64
+        if stats.gpuTimed
+        {
+            // These passes cover the output extent. Counting only the graphics queue
+            // keeps asynchronous work out of the estimate of fixed frame cost.
+            for pass in stats.passes where pass.queue == .Graphics
+            {
+                if pass.name == "output" or pass.name == "temporal upscale" or pass.name == "sharpen"
+                {
+                    outputMs += pass.gpuMs
+                }
+            }
+        }
+
+        return {stats.gpuTimed, stats.frameIndex, cast(f32, stats.gpuMs), cast(f32, outputMs)}
     }
 }
 
@@ -244,16 +259,17 @@ impl CameraFrame
             return
         }
 
-        var frameMs = 0_f32
+        var frameMs, outputMs: f32
         if .measured.valid and .measured.frameIndex != .measuredFrame
         {
             .measuredFrame = .measured.frameIndex
             frameMs        = .measured.frameMs
+            outputMs       = .measured.outputMs
         }
 
         if not resized
         {
-            discard .resolution.update(frameMs, resolution)
+            discard .resolution.updateMeasured(frameMs, outputMs, resolution)
         }
     }
 }

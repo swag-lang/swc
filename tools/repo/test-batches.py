@@ -95,7 +95,8 @@ def default_workers(cores, memory, configuration, *, vulkan=False):
     if vulkan:
         # Those tests mostly wait for one another.
         return max(1, min(5, cores * 3 // 4))
-    workers = cores * 2 // 5
+    # A test does not fill a small machine by itself: from four cores on, two batches run side by side.
+    workers = max(cores * 2 // 5, min(2, cores // 2))
     if memory is not None:
         # The system keeps a part of the memory that the host reports.
         workers = min(workers, round(memory / WORKER_MEMORY[configuration]))
@@ -279,6 +280,8 @@ class Runner:
                 log = self.logs / f'{module}-{self.count}.log'
                 log.write_text(output, encoding='utf-8')
                 self.passed[workspace, module] += len(passed)
+                print(f'batch {workspace}/{module} files={len(files)} tests={len(started)} time={elapsed:.1f} s log={log}',
+                      flush=True)
                 match = MESSAGE.search(output)
                 message = match.group(1)[:200] if match else ''
                 if status:
@@ -386,11 +389,11 @@ def main(arguments=None):
         runner.add(workspace, module)
     print(f'built in {time.monotonic() - begin:.0f} s', flush=True)
     runner.run()
-    # A module that failed stopped early, so its time says nothing.
+    # A module that failed may have stopped early: its time can raise the kept one, never lower it.
     times = costs.setdefault(pass_name, {})
     for (workspace, module), spent in runner.spent.items():
-        if not runner.failures[workspace, module]:
-            times[f'{workspace}/{module}'] = round(spent, 1)
+        kept = times.get(f'{workspace}/{module}', 0) if runner.failures[workspace, module] else 0
+        times[f'{workspace}/{module}'] = round(max(spent, kept), 1)
     costs_path.parent.mkdir(parents=True, exist_ok=True)
     costs_path.write_text(json.dumps(costs, indent=1, sort_keys=True), encoding='utf-8')
     for (workspace, module), passed in runner.passed.items():

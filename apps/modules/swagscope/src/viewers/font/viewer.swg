@@ -445,7 +445,7 @@ struct Panel
         commands:   *Wnd
         sampleEdit: *EditBox
         pageLabel:  *IconButton
-        faceButton: *PushButton
+        faceButton: *IconButton
         document:   *DocumentView
     }
 
@@ -652,21 +652,18 @@ private impl Panel
             return
         }
 
-        let icon         = .theme().icon(.GoTo, themeRowIconSize(.themeMetrics()))
-        let panel        = me
-        let names        = panel.faceNames
-        let selectedFace = panel.faceIndex
-        with let menu    = MenuCtrl.createPopup(me, owner: me)
+        let sheet = OptionSheet.View.create(.faceButton, func|panel = me|(page)
         {
-            for name, index in names
+            for name, index in panel.faceNames
             {
-                let label  = index == selectedFace ? Format.toString("✓ %", deref name) : deref name
-                let option = Format.toString("face: %", index + 1)
-                .addItem(label, "scope.font.chooseFace", icon).setArguments([option.toString()])
+                page.addChoice(deref name, index == panel.faceIndex, func|panel, index|()
+                {
+                    panel.sendCommand!{FaceOptions}("scope.font.chooseFace", {face: cast(u32, index + 1)})
+                })
             }
-        }
-
-        discard menu.doModal(.faceButton.surfaceRect().center(), autoDestroy: true)
+        }, owner: me)
+        sheet.afterChoice = .Close
+        sheet.doModal(.faceButton, autoDestroy: true)
     }
 
     mtd chooseFace(arguments: [..] const string)
@@ -1111,8 +1108,10 @@ impl Panel
     // Creates the sample field and the character-page controls in the command group.
     private mtd createCommandBar()
     {
-        with .faceButton = PushButton.create(.commands, texts().ui_Faces, {0, 0, 128, 36})
+        with .faceButton = IconButton.createQuiet(.commands, "scope.font.faces")
         {
+            .resize(128, 36)
+            .setText(texts().ui_Faces)
             .dockStyle = .Left
             .toolTip   = texts().ui_ChooseFace
             .enable(false)

@@ -277,3 +277,118 @@ impl IDevice for QueueTraceDevice
 
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
+
+// Independent host graphs share a submission owner without sharing cancellation.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let native: IDevice = device
+    var traced          = QueueTraceDevice{base: {device: native}}
+    let gpu:    IDevice = ref traced
+    let options = RendererOptions{quality: .Reference, cook: {enabled: false}}
+    var firstRenderer  = expect Renderer.create(gpu, options)
+    var secondRenderer = expect Renderer.create(gpu, options)
+    let firstTarget = expect gpu.createTarget({width: 20, height: 16})
+    defer gpu.destroyTarget(firstTarget)
+    let secondTarget = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(secondTarget)
+    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let firstView: [1] RenderView = [{view: firstRenderer.createView(), target: firstTarget, settings: settings}]
+    let secondView: [1] RenderView = [{view: secondRenderer.createView(), target: secondTarget, settings: settings}]
+    var firstWorld, secondWorld: RenderWorld
+    firstWorld.originRevision  = 17
+    secondWorld.originRevision = 21
+    var first, second: TaskGraph
+    var release: Sync.Event
+    var gate: Swag.Work
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+    defer traced.owner = 0
+    var transfer, compute, drained: SubmitTicket
+    var prefix, skipped, independent: [1] ViewSubmission
+    let graphics = cast(u32, QueueKind.Graphics)
+
+    let uploaded = first.add(func|gpu, ref transfer|(_) fail
+    {
+        transfer = try gpu.submit({queue: .Transfer, lists: []})
+    })
+    first.pin(uploaded, ref executor)
+    let accepted = expect firstRenderer.scheduleViews(ref first, ref firstWorld, firstView, prefix, [uploaded], executor: ref executor)
+    let stop = first.add(func|ref prefix, graphics|(job)
+    {
+        Swag.require(prefix[0].status == .Submitted and prefix[0].tickets[graphics].isValid())
+        job.graph().cancel()
+    })
+    first.pin(stop, ref executor)
+    first.precede(accepted, stop)
+    discard expect firstRenderer.scheduleViews(ref first, ref firstWorld, firstView, skipped, [stop], executor: ref executor)
+
+    let computed = second.add(func|gpu, ref transfer, ref compute|(_) fail
+    {
+        Swag.require(transfer.isValid())
+        compute = try gpu.submit({queue: .Compute, lists: [], waits: [transfer]})
+    })
+    second.pin(computed, ref executor)
+    let resumed = second.addCaller(func(job) { Swag.require(not job.isCancelled()) })
+    second.precede(computed, resumed)
+    let rendered = expect secondRenderer.scheduleViews(ref second, ref secondWorld, secondView, independent, [resumed], executor: ref executor)
+    let consume  = second.add(func|gpu, ref compute, ref independent, ref drained, graphics|(_) fail
+    {
+        Swag.require(independent[0].status == .Submitted and independent[0].tickets[graphics].isValid())
+        drained = try gpu.submit({lists: [], waits: [compute, independent[0].tickets[graphics]]})
+    })
+    second.pin(consume, ref executor)
+    second.precede(rendered, consume)
+
+    release.init()
+    gate.submit(func|ref traced, ref release|()
+    {
+        traced.owner = Env.Process.currentThreadId()
+        release.wait()
+    }, executor: ref executor)
+    first.start()
+    second.start()
+    release.signal()
+    gate.wait()
+    expect first.join()
+    Swag.require(not second.isDone())
+    expect second.join()
+
+    Swag.require(traced.owner != Env.Process.currentThreadId())
+    Swag.require(Slice.contains(traced.tickets.toSlice(), prefix[0].tickets[graphics]))
+    Swag.require(Slice.contains(traced.tickets.toSlice(), independent[0].tickets[graphics]))
+    Swag.require(prefix[0].serial == 1 and prefix[0].originRevision == 17)
+    Swag.require(independent[0].serial == 1 and independent[0].originRevision == 21)
+    Swag.require(skipped[0].status == .Skipped and skipped[0].serial == 0)
+    for ticket in skipped[0].tickets
+    {
+        Swag.require(not ticket.isValid())
+    }
+
+    Swag.require(traced.tickets.count >= 5 and traced.tickets[0] == transfer and traced.tickets[1] == compute)
+    let families = [device.queueFamily(.Graphics), device.queueFamily(.Compute), device.queueFamily(.Transfer)]
+    var lastOnFamily: [3] u64
+    for ticket in traced.tickets
+    {
+        let owner = Slice.findLinear(families, families[cast(u32, ticket.queue)])
+        Swag.require(ticket.value > lastOnFamily[owner])
+        lastOnFamily[owner] = ticket.value
+    }
+
+    let issued = traced.tickets.count
+    first.reset()
+    let drain = first.add(func|gpu, ref traced, ref prefix, drained|(_) fail
+    {
+        Swag.require(Env.Process.currentThreadId() == traced.owner)
+        try prefix[0].waitForUses(gpu)
+        try gpu.wait(drained)
+    })
+    first.pin(drain, ref executor)
+    expect first.run()
+    Swag.require(traced.tickets.count == issued and gpu.isComplete(transfer) and gpu.isComplete(compute))
+    Swag.require(expect prefix[0].pollReady(gpu) and expect independent[0].pollReady(gpu))
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}

@@ -88,6 +88,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   resource back through graphics, whose ViewSubmission ticket covers the release. Vulkan
   verifies two host writes and readbacks through the same buffer, and a texture overwrite that
   changes one mip while the following view still reads the other.
+  A device that forwards fallible ticket polling can validate a pending producer without the
+  separate ownership service. The graph submits a GPU wait, rejects unissued tickets, and
+  propagates other polling errors before submitting any work.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global

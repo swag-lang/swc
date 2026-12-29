@@ -676,6 +676,8 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 - Evidence: Sponza resolves all 25 material references and 37 images after recovering the authored
   diffuse bindings and height-derived normals. The 25 reported approximations include the
   Interchange conversion and the normals derived from the connected height textures.
+  Compare from the same atrium landmarks with the imported directional light and sky. The capture
+  uses those inputs when present. Record the Prism solar rig only when it supplies fallback lighting.
   Compare the remaining normal, gloss and opacity differences with the saved Unreal reference.
 - Next: use the import report and a 640-pixel Low capture to verify visible placements and
   texture assignments. Once the scene content matches, capture High at the same camera to

@@ -272,6 +272,77 @@ private struct ProxyStorageGrowth
     work:            Swag.Work
 }
 
+private struct ProxyCompactionMove
+{
+    primitive:     u32
+    source:        TracedSpan
+    rootOffset:    u32
+    oldTriangle:   u32
+    triangleCount: u32
+    firstNode:     u32
+    firstVertex:   u32
+    firstTriangle: u32
+}
+
+// The worker reads the published layout without changing primitive records. The renderer
+// takes the completed arrays and rebases records at the start of their publication.
+#[Swag.NoCopy]
+private struct ProxyCompaction
+{
+    sourceNodes:     [..] const Gpu.BvhNode = []
+    sourceVertices:  [..] const TracedVertex = []
+    sourceTriangles: [..] const TracedTriangle = []
+    baseNodes:       u64
+    baseVertices:    u64
+    baseTriangles:   u64
+    moves:           Array!{ProxyCompactionMove}
+    nodes:           Array!{Gpu.BvhNode}
+    vertices:        Array!{TracedVertex}
+    triangles:       Array!{TracedTriangle}
+    cancelled:       Swag.AtomicFlag
+    work:            Swag.Work
+}
+
+impl ProxyCompaction
+{
+    mtd copy()
+    {
+        if .cancelled.isRaised()
+        {
+            return
+        }
+
+        .nodes.add(.sourceNodes[until .baseNodes])
+        .vertices.add(.sourceVertices[until .baseVertices])
+        .triangles.add(.sourceTriangles[until .baseTriangles])
+        for move in .moves
+        {
+            if .cancelled.isRaised()
+            {
+                return
+            }
+
+            let span = move.source
+            .vertices.add(.sourceVertices[span.firstVertex until span.firstVertex + span.vertexCount])
+
+            // An inner node names its left child, a leaf its first triangle.
+            .nodes.add(.sourceNodes[span.firstNode until span.firstNode + span.nodeCount])
+            for ref node in .nodes.toSlice()[move.firstNode to]
+            {
+                node.first = node.count ? node.first - move.oldTriangle + move.firstTriangle : node.first - span.firstNode + move.firstNode
+            }
+
+            .triangles.add(.sourceTriangles[move.oldTriangle until move.oldTriangle + move.triangleCount])
+            for ref triangle in .triangles.toSlice()[move.firstTriangle to]
+            {
+                triangle.a = triangle.a - span.firstVertex + move.firstVertex
+                triangle.b = triangle.b - span.firstVertex + move.firstVertex
+                triangle.c = triangle.c - span.firstVertex + move.firstVertex
+            }
+        }
+    }
+}
+
 // Counters of the traced scene of a [[Prism.Renderer]], for the streamed primitives that enter it
 // through a proxy level of detail.
 struct TracedSceneStats
@@ -477,6 +548,7 @@ struct RayScene
     pendingPrimitives:  ElementArray
     pendingUpload:      bool     // Whether the CPU proxy batch still needs to reach the GPU.
     private proxyGrowth: maybe *ProxyStorageGrowth
+    private proxyCompaction: maybe *ProxyCompaction
     compacted:          bool
     keptNodes:          u64
     keptVertices:       u64
@@ -671,6 +743,15 @@ impl RayScene
             Memory.delete(growth)
             .proxyGrowth = null
         }
+
+        if let compaction = .proxyCompaction
+        {
+            compaction.cancelled.raise()
+            compaction.work.wait()
+            Memory.delete(compaction)
+            .proxyCompaction = null
+        }
+
         .releaseProxyTransfer(device)
         .blasNodeArray.release(device)
         .vertexArray.release(device)
@@ -2051,9 +2132,9 @@ internal impl RayScene
 
     mtd const hasProxyGrowth()->bool => .proxyGrowth != null
 
-    // Small reallocations finish on the caller. A growth that would copy over this much
-    // resident geometry is deferred to the same worker pool that builds proxies.
-    private const ProxyGrowthCopyLimit = 2 * 1024 * 1024_u64
+    // Small copies finish on the caller. Large copies of resident geometry run on the
+    // same worker pool that builds proxies.
+    private const ProxyCopyLimit = 2 * 1024 * 1024_u64
 
     private mtd const proxyGrowthPlan(proxy: *const StagedProxy)->ProxyGrowthPlan
     {
@@ -2170,6 +2251,17 @@ internal impl RayScene
         if .pendingUpload
         {
             clock.start()
+            if let compaction = .proxyCompaction
+            {
+                if compaction.work.isPending()
+                {
+                    return false
+                }
+
+                .publishCompaction(compaction)
+                Memory.delete(compaction)
+                .proxyCompaction = null
+            }
             return try .publishProxies(device, clock, asyncTransfer, profile)
         }
 
@@ -2190,7 +2282,7 @@ internal impl RayScene
             }
         }
 
-        let canGrowAsync = asyncTransfer and device is VulkanDevice and Swag.workerCount() != 0
+        let canCopyAsync = asyncTransfer and device is VulkanDevice and Swag.workerCount() != 0
         if first < .staged.count and .leaving.isEmpty()
         {
             if budget.startNs and not .readySinceNs
@@ -2199,10 +2291,10 @@ internal impl RayScene
             }
 
             // Start the storage copy during the batch's coalescing interval.
-            if canGrowAsync
+            if canCopyAsync
             {
                 let plan = .proxyGrowthPlan(.staged[first])
-                if plan.copiedBytes > ProxyGrowthCopyLimit
+                if plan.copiedBytes > ProxyCopyLimit
                 {
                     .startProxyGrowth(plan)
                     return false
@@ -2237,9 +2329,9 @@ internal impl RayScene
         {
             let proxy   = .staged[index]
             let pending = proxy.work.isPending()
-            if canGrowAsync and not pending and not pausedForGrowth
+            if canCopyAsync and not pending and not pausedForGrowth
             {
-                pausedForGrowth = .proxyGrowthPlan(proxy).copiedBytes > ProxyGrowthCopyLimit
+                pausedForGrowth = .proxyGrowthPlan(proxy).copiedBytes > ProxyCopyLimit
             }
             if pending or pausedForGrowth or (admitted and not budget.hasRoom())
             {
@@ -2264,13 +2356,17 @@ internal impl RayScene
 
         // Departed proxies are dropped once they hold as many triangles as the live ones.
         let streamedTriangles = .triangles.count - .baseTriangles
-        .compacted = .garbage and .garbage * 2 >= streamedTriangles
-        if .compacted
+        .compacted     = false
+        .pendingUpload = true
+        if .garbage and .garbage * 2 >= streamedTriangles
         {
-            .compact()
+            .compact(canCopyAsync)
+            if .proxyCompaction
+            {
+                return false
+            }
         }
 
-        .pendingUpload = true
         return try .publishProxies(device, clock, asyncTransfer, profile)
     }
 
@@ -2700,69 +2796,70 @@ private impl RayScene
 
     // Rewrites the arrays after those of the upload with the geometry of the proxies traced now,
     // in the order of their primitives, dropping that of departed ones.
-    mtd compact()
+    mtd compact(asyncCopy = false)
     {
-        var nodes:     Array!{Gpu.BvhNode}
-        var vertices:  Array!{TracedVertex}
-        var triangles: Array!{TracedTriangle}
-        let sourceNodes     = .blasNodes.toSlice()
-        let sourceVertices  = .vertices.toSlice()
-        let sourceTriangles = .triangles.toSlice()
+        let compaction = Memory.new!{ProxyCompaction}()
+        compaction.sourceNodes     = .blasNodes.toSlice()
+        compaction.sourceVertices  = .vertices.toSlice()
+        compaction.sourceTriangles = .triangles.toSlice()
+        compaction.baseNodes       = .baseNodes
+        compaction.baseVertices    = .baseVertices
+        compaction.baseTriangles   = .baseTriangles
+
         var liveNodes     = .baseNodes
         var liveVertices  = .baseVertices
         var liveTriangles = .baseTriangles
         for span, primitive in .spans where span.streamed
         {
+            let record = ref .primitives[primitive]
+            compaction.moves.add({primitive: cast(u32, primitive), source: span, rootOffset: record.root - span.firstNode,
+                                  oldTriangle: record.firstTriangle, triangleCount: record.triangleCount,
+                                  firstNode: cast(u32, liveNodes), firstVertex: cast(u32, liveVertices),
+                                  firstTriangle: cast(u32, liveTriangles)})
             liveNodes     += span.nodeCount
             liveVertices  += span.vertexCount
-            liveTriangles += .primitives[primitive].triangleCount
+            liveTriangles += record.triangleCount
         }
 
-        // Reserve once while the old arrays are still available for published focus queries.
+        // Reserve once while focus queries and GPU readers still have their old layout.
         // Leave room for appends after the compaction.
-        nodes.reserve(liveNodes + liveNodes / 4)
-        vertices.reserve(liveVertices + liveVertices / 4)
-        triangles.reserve(liveTriangles + liveTriangles / 4)
-        nodes.add(sourceNodes[0 until .baseNodes])
-        vertices.add(sourceVertices[0 until .baseVertices])
-        triangles.add(sourceTriangles[0 until .baseTriangles])
-        for ref span, primitive in .spans where span.streamed
+        compaction.nodes.reserve(liveNodes + liveNodes / 4)
+        compaction.vertices.reserve(liveVertices + liveVertices / 4)
+        compaction.triangles.reserve(liveTriangles + liveTriangles / 4)
+        let bytes = liveNodes * #sizeof(Gpu.BvhNode) + liveVertices * #sizeof(TracedVertex) + liveTriangles * #sizeof(TracedTriangle)
+        if asyncCopy and bytes > ProxyCopyLimit
         {
-            .keepFocusPrimitive(cast(u32, primitive))
-            let record        = ref .primitives[primitive]
-            let firstVertex   = cast(u32, vertices.count)
-            let firstNode     = cast(u32, nodes.count)
-            let firstTriangle = cast(u32, triangles.count)
-            vertices.add(sourceVertices[span.firstVertex until span.firstVertex + span.vertexCount])
+            .proxyCompaction = compaction
+            compaction.work.submit(func|compaction|() { compaction.copy() })
+            return
+        }
 
-            // An inner node names its left child, a leaf its first triangle.
-            nodes.add(sourceNodes[span.firstNode until span.firstNode + span.nodeCount])
-            for ref node in nodes.toSlice()[firstNode to]
-            {
-                node.first = node.count ? node.first - record.firstTriangle + firstTriangle : node.first - span.firstNode + firstNode
-            }
+        compaction.copy()
+        .publishCompaction(compaction)
+        Memory.delete(compaction)
+    }
 
-            triangles.add(sourceTriangles[record.firstTriangle until record.firstTriangle + record.triangleCount])
-            for ref triangle in triangles.toSlice()[firstTriangle to]
-            {
-                triangle.a = triangle.a - span.firstVertex + firstVertex
-                triangle.b = triangle.b - span.firstVertex + firstVertex
-                triangle.c = triangle.c - span.firstVertex + firstVertex
-            }
-
-            record.root          = record.root - span.firstNode + firstNode
-            record.firstTriangle = firstTriangle
-            span.firstVertex     = firstVertex
-            span.firstNode       = firstNode
+    mtd publishCompaction(compaction: *ProxyCompaction)
+    {
+        for move in compaction.moves
+        {
+            .keepFocusPrimitive(move.primitive)
+            let record = ref .primitives[move.primitive]
+            let span   = ref .spans[move.primitive]
+            record.root          = move.firstNode + move.rootOffset
+            record.firstTriangle = move.firstTriangle
+            span.firstVertex     = move.firstVertex
+            span.firstNode       = move.firstNode
         }
 
         .focusNodes     = #move .blasNodes
         .focusVertices  = #move .vertices
         .focusTriangles = #move .triangles
-        .blasNodes      = #move nodes
-        .vertices       = #move vertices
-        .triangles      = #move triangles
+        .blasNodes      = #move compaction.nodes
+        .vertices       = #move compaction.vertices
+        .triangles      = #move compaction.triangles
         .garbage        = 0
+        .compacted      = true
     }
 
     // Reports whether the surfaces of `material` belong in the light list. One without any opacity shows no light: it would take

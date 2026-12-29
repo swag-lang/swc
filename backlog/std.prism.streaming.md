@@ -950,6 +950,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   43.99–45.56 ms against 50.36–61.38 ms before. An unpaced drain control reduced peak
   service time while increasing elapsed publication. Native validation covers retained
   geometry, withdrawal, teardown and subsequent publication.
+- Large proxy compactions also build their replacement geometry on a worker. Primitive
+  offsets change at the publication boundary, and CPU focus continues to read the old layout
+  through compaction and transfer. In a paired llvmpipe replay compacting 24 MiB of vertices
+  at 16 ms polling intervals, the median longest service call falls from 11.13–13.57 ms
+  to 3.72–3.88 ms. Median publication moves from 32.18–34.61 ms to 38.14–55.68 ms. Native
+  validation checks a published focus view, successful replacement and teardown while
+  compaction is pending.
 - Next: measure between-graph publication on a hardware device, isolate the worst driver calls,
   and move dedicated allocation retirement off that path while keeping it charged through
   completion. Write mesh deliveries into mapped buffers from the loader and lend the source
@@ -1172,11 +1179,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.154 — Stream cooked mesh cluster pages into device memory
 
 - Tags: #feature #optim #gpu #linux #windows #archive #3d #streaming
-- Next: split page placement into reservation and publication. Reserve and charge a range
-  in `ClusterPagePool` before submitting device-targeted I/O. Publish residency after the
-  storage write is complete and visible to shader reads. Keep in-flight ranges alive through
-  cancel or failure, then reclaim them. Keep host reads available for classic LOD merges
-  that consume page bytes on the CPU.
+- Next: Submit a device-targeted read into a reserved pool range. Order the storage write
+  after prior readers and make it visible to shader reads before publishing residency.
+  Retire cancelled or failed ranges after the writer can no longer access them. Keep host
+  reads available for classic LOD merges that consume page bytes on the CPU.
+- Evidence: `ClusterPagePool.reserve` charges a range before its producer writes it.
+  The host upload path uses the same reservation and returns its run if the write fails.
 - Validate a single page from a cooked pack on each target before scaling up to scene streaming.
   - Windows PC: use DirectStorage buffer requests and GDeflate GPU decompression. Verify Vulkan
     can read the shared destination after the storage write, with correct fence and resource states.

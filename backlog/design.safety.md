@@ -962,8 +962,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - `core/src/serialization/read/xml.swg`: `apart from me` is lost once a method of `me` returned a view. `serialization/write/xml.swg`: it is lost by a value that
     is a choice. `serialization/tagbin/codec.swg` and `filesystem/tweakfile.swg`: it is lost by a value that goes through a local array.
   - `pixel/src/image/decode/jxr/low.swg`: several `Swag.Rects` in one value, each taken at the index of the turn, are not seen as apart.
-- Waiting files of `core`: a closure that is passed on (`system/commands`, `compress/zip/payload`, `compress/deflate/stream`), `withAllocator` in a `parallel for`
-  (`snappy`, `lz4/frame`, `zstd`, `deflate/parallel`), an entry given to the system that waits or takes a lock (`system/desktop.cursor.linux`, `system/environment.chooser.linux`), the swap of two owners (`priorityqueue`, `orderedmap`, `algorithms/generic`, `rng`, `slice/treat`), and a view field beside an owner field of the same object (`serialization/bytesource`, `serialization/read/json.index`).
+- Waiting files of `core`: a closure that is passed on (`system/commands`, `compress/zip/payload`, `compress/deflate/stream`), the tasks of a `parallel for` that
+  write parts of one buffer at positions that a plan gives (`snappy/frame`, `lz4/frame`, `zstd/frame`: a trusted block does not lift the
+  refusal, so that a function that splits a buffer in parts apart is what they miss), an entry given to the system that waits or takes a lock (`system/desktop.cursor.linux`, `system/environment.chooser.linux`), the swap of two owners (`priorityqueue`, `orderedmap`, `algorithms/generic`, `rng`, `slice/treat`), and a view field beside an owner field of the same object (`serialization/bytesource`, `serialization/read/json.index`).
 - Read again on 2026-12-29, the threads refusals of `core` are of three sorts, and none is a defect of the source. (1) Limit of the checker:
   `decompressStream` of `compress/deflate/stream.swg` holds its two closures in a local struct whose address goes to its methods, and a closure is not followed
   into a struct. `compress/zip/payload.swg` only waits for it. What it takes, which is more than following the address: every effect of a

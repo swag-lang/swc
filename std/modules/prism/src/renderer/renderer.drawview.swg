@@ -52,6 +52,8 @@ internal struct ViewDraw
     declaring:   ProfileJob                         // The profiler job that times the declaration of the passes.
     passes:      maybe *ViewPasses                  // The passes of the view, once created.
     depthSlot:   maybe *StreamingDepthSlot          // The streaming depth the frame reduces, when it needs one.
+    virtualTextureSlot: maybe *Streaming.VirtualTextureFeedbackSlot // Missing virtual pages reported by this view.
+    virtualTextureRequests: GraphResource           // The shader-written feedback buffer in this frame's graph.
     virtualSlot: u32 = VirtualShadowMaps.NoSlot     // The frame slot of the input of the virtual shadow maps, when the frame marks their pages.
 
     sceneColorDesc:   TargetDesc                // Format and size of the scene color.
@@ -112,6 +114,17 @@ internal impl Renderer
         d.upscaling    = d.width != d.outputWidth or d.height != d.outputHeight
 
         d.frame                = prepared.frame
+        if not .virtualTextureMounts.isEmpty() and .device.features().fragmentStores
+        {
+            let frame = d.cameraFrame
+            .viewState.virtualTextureFeedback.observe({d.request.camera, frame.outputProjection, frame.width,
+                                                       frame.height, frame.explicitCamera, d.request.view.generation})
+            d.virtualTextureSlot = try .viewState.virtualTextureFeedback.capture(.device, .virtualTextureEpoch)
+            if let capture = d.virtualTextureSlot
+            {
+                d.frame.virtualTextureFeedback = capture.descriptor.index
+            }
+        }
         d.outputViewProjection = d.cameraFrame.outputProjection
         d.exposure             = d.neutral ? 1_f32 : .settings.exposure.scale
         d.probeDebug           = d.cameraFrame.probeDebug
@@ -1616,7 +1629,17 @@ internal impl Renderer
             forwardPass.visibilityTiles  = d.tiles
             forwardPass.pyramid          = me.meshFrame and me.meshRuns ? me.gpuCulling.depthPyramid : {}
             forwardPass.occlusion        = {0, me.gpuCulling.pyramidSize, me.gpuCulling.pyramidLevels, me.gpuCulling.pyramidDepthSize}
+            if let feedback = d.virtualTextureSlot
+            {
+                d.virtualTextureRequests = .importBuffer("virtual texture requests", feedback.output)
+            }
+
             let shaded = .addPass("forward", recordSlots: 1)
+            if d.virtualTextureRequests.isValid()
+            {
+                .use(shaded, d.virtualTextureRequests, .StorageWrite)
+            }
+
             readViewTextures(graph, shaded, d.inputs.toSlice())
             readViewTextures(graph, shaded, d.wetnessInputs.toSlice())
             readCulledDraws(graph, shaded, d.culled)
@@ -2460,6 +2483,7 @@ internal impl Renderer
 
         let output = profiler.beginJob("Declare output passes", d.declaring)
         try .declareViewOutput(ref d)
+        .declareVirtualTextureReadback(ref d)
         profiler.endJob(output)
         profiler.endJob(d.declaring)
 
@@ -2473,13 +2497,14 @@ internal impl Renderer
         let passes      = unwrap d.passes
         let recorders   = ref passes.recorders
         let depthSlot   = d.depthSlot
+        let virtualFeedback = d.virtualTextureSlot
         let marks       = d.virtualSlot
         let keepsTemporal = d.cameraFrame.usesGBuffer()
         let tracing     = d.emissive or d.reflects or d.traces
         let proxyPublication = d.reflects ? .rayScene.revision : 0
         if not job.current().isValid()
         {
-            try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks)
+            try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks, virtualFeedback)
             .finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication)
             return
         }
@@ -2491,7 +2516,7 @@ internal impl Renderer
         let renderer = me
         let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, poseUpload, proxyPublication, submission|(_) fail
         {
-            try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission)
+            try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission, passes.virtualTextureReadback.slot)
             renderer.finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication)
         })
         let renderGraph = ref .graph
@@ -2499,6 +2524,25 @@ internal impl Renderer
         {
             let piece = jobs.pool(func|renderGraph, passes|(_) { renderGraph.recordNextPiece(passes.recorders.toSlice()) })
             jobs.precede(piece, submit)
+        }
+    }
+}
+
+internal impl Renderer
+{
+    mtd declareVirtualTextureReadback(draw: *ViewDraw)
+        where ends .graph
+        where ends any ViewPasses.recorders
+    {
+        if let slot = draw.virtualTextureSlot
+        {
+            let passes = unwrap draw.passes
+            let target = .graph.importBuffer("virtual texture readback", slot.readback, .CopyDest)
+            let pass = .graph.addPass("virtual texture readback", .Copy)
+            .graph.use(pass, draw.virtualTextureRequests, .CopySource)
+            .graph.use(pass, target, .CopyDest)
+            passes.virtualTextureReadback = {draw.virtualTextureRequests, target, slot}
+            passes.recorders.add(ref passes.virtualTextureReadback)
         }
     }
 }

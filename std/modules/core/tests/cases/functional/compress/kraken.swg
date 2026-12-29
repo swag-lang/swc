@@ -95,3 +95,16 @@ using Core.Compress
     broken[15] = 90
     requireError(try Kraken.decompressInto(output, broken), Errors.InvalidFormatError)
 }
+
+// A nested literal stream supplies the run value. Both commands follow
+// the nested payload and must be read from the remaining outer bytes.
+#test
+{
+    const Runs = [140_u8, 6, 0, 0, 9, 48, 0, 56, 0, 5, 128, 1, 42, 255, 1]
+    var output: [15] u8
+    expect Kraken.decompressInto(output, Runs)
+    for value in output
+    {
+        Swag.require(value == 42)
+    }
+}

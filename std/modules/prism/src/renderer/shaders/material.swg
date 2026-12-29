@@ -487,7 +487,7 @@ impl MaterialReader
         return color
     }
 
-    private mtd const applyBaseColorMap(color: F32x4)->F32x4
+    private mtd const applyBaseColorMap!{Feedback: bool}(color: F32x4, feedback: u32)->F32x4
     {
         #static if HasVirtualBaseColor
         {
@@ -496,7 +496,7 @@ impl MaterialReader
                 let at = .coordinates(.BaseColor)
                 let steps = .isResolved() or .parallaxGradients ? .steps(.BaseColor) : {Swag.Shader.dFdx(at), Swag.Shader.dFdy(at)}
                 let pageMap = VirtualTextureBinding.fromTable(.material.virtualBaseColor)
-                return color * pageMap.sampleGradients(at, steps.dx, steps.dy, .bias)
+                return color * pageMap.sampleGradients!{Feedback}(at, steps.dx, steps.dy, .bias, feedback)
             }
         }
 
@@ -504,7 +504,7 @@ impl MaterialReader
         return .find(.BaseColor, ref found) ? color * .readColor(.BaseColor) : color
     }
 
-    mtd const baseColor()->F32x4
+    mtd const baseColor!{Feedback: bool = false}(feedback = 0_u32)->F32x4
     {
         if .hasTerrain()
         {
@@ -512,7 +512,7 @@ impl MaterialReader
         }
 
         var found: U32x2
-        var result = .applyBaseColorMap(.material.baseColor)
+        var result = .applyBaseColorMap!{Feedback}(.material.baseColor, feedback)
 
         if .find(.Opacity, ref found)
         {

@@ -2197,6 +2197,23 @@ private impl GuardProver
                 return false
             }
 
+            // An exact ordered difference is nonnegative. Subtracting a nonnegative
+            // lower bound can only reduce the upper bound.
+            if isSigned and .isBelow(def.b, def.a, true, 0, moment)
+            {
+                if isLeast and question.base == NoValue and question.offset.isAtMost(Wide{})
+                {
+                    return true
+                }
+
+                if not isLeast and
+                   .prove(Question{def.b, NoValue, true, false, true, {}}, moment, depth - 1) and
+                   .proveOperand(question, def.a, true, {}, moment, depth)
+                {
+                    return true
+                }
+            }
+
             let taken = .rangeOf(def.b, isSigned, not isLeast, moment, MaxRange)
             return .proveOperand(question, def.a, isSigned, taken, moment, depth) or .proveByRange(question, moment)
 
@@ -2706,6 +2723,15 @@ private impl GuardProver
                    .fitsWithRange(def.b, def.a, isSigned, moment, depth)
 
         case .Sub:
+
+            // For 0 <= b <= a, the signed difference stays between zero and a.
+            if isSigned and
+               .isBelow(def.b, def.a, true, 0, moment) and
+               .prove(Question{def.b, NoValue, true, false, true, {}}, moment, depth - 1)
+            {
+                return true
+            }
+
             return .fitsSum(def, true, isSigned, moment) or
                    not isSigned and
                    .proveFrom(Question{def.b, def.a, false, false, false, {}}, moment)

@@ -1,6 +1,7 @@
 //! Role: Encodes reversible JPEG 2000 code blocks as complete EBCOT passes.
 
 #global namespace Jp2Tier1
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -13,8 +14,10 @@ internal struct EncodedCodeBlock
 
 private struct WriteBlock
 {
-    flags:        [*] u16
-    coefficients: [*] const u32
+    #[Swag.View]
+    flags:        [..] u16
+    #[Swag.View]
+    coefficients: [..] const u32
     width, height, stride: u32
     orientation:  Orientation
     coder:        MqEncoder
@@ -26,12 +29,12 @@ private func magnitudeBit(value, mask: u32)->u32 => cast(u32, (value & mask) != 
 private impl WriteBlock
 {
     #[Swag.Inline]
-    mtd setSignificant(flag: [*] u16, coefficient, row: u32)
+    mtd setSignificant(flag: u64, coefficient, row: u32)
     {
         let negative = coefficient >> 31
-        let coding   = signCoding(flag[0])
+        let coding   = signCoding(.flags[flag])
         .coder.write(coding & 31, negative ^ (coding >> 5))
-        updateSignificance(flag, negative, row, .stride, false)
+        updateSignificance(.flags, flag, negative, row, .stride, false)
     }
 
     mtd significancePass(mask: u32)
@@ -40,12 +43,12 @@ private impl WriteBlock
         {
             let y       = strip * 4
             let rows    = Math.min(4, .height - y)
-            let flags   = .flags + (strip + 1) * .stride + 4
-            let samples = .coefficients + y * .width
+            let flags   = cast(u64, (strip + 1) * .stride + 4)
+            let samples = cast(u64, y * .width)
             for x in .width
             {
                 let column = flags + x * 4
-                let group  = deref cast(*const u64, column)
+                let group  = Slice.loadAt!{u64}(.flags, column)
                 if not (group & GroupNeighbors) or ((group | (group >> 1)) & GroupSignificant) == GroupSignificant
                 {
                     continue
@@ -54,13 +57,13 @@ private impl WriteBlock
                 for row in rows
                 {
                     let flag  = column + row
-                    let state = flag[0]
+                    let state = .flags[flag]
                     if (state & (Significant | Visited)) or not (state & Neighbors)
                     {
                         continue
                     }
 
-                    let sample = samples[row * .width + x]
+                    let sample = .coefficients[samples + row * .width + x]
                     let bit    = magnitudeBit(sample, mask)
                     .coder.write(zeroCoding(.orientation, state), bit)
                     if bit
@@ -68,7 +71,7 @@ private impl WriteBlock
                         .setSignificant(flag, sample, cast(u32, row))
                     }
 
-                    flag[0] |= Visited
+                    .flags[flag] |= Visited
                 }
             }
         }
@@ -78,21 +81,21 @@ private impl WriteBlock
     {
         for strip in (.height + 3) / 4
         {
-            let flags   = .flags + (strip + 1) * .stride + 4
-            let samples = .coefficients + strip * 4 * .width
+            let flags   = cast(u64, (strip + 1) * .stride + 4)
+            let samples = cast(u64, strip * 4 * .width)
             for x in .width
             {
                 let column  = flags + x * 4
-                let group   = deref cast(*const u64, column)
+                let group   = Slice.loadAt!{u64}(.flags, column)
                 var pending = group & GroupSignificant & ~(group >> 1)
                 while pending
                 {
                     let row     = Math.trailingZeros(pending) / 16
                     let flag    = column + row
-                    let state   = flag[0]
+                    let state   = .flags[flag]
                     let context = state & Refined ? 16 : (state & Neighbors ? 15 : 14)
-                    .coder.write(context, magnitudeBit(samples[row * .width + x], mask))
-                    flag[0] |= Refined
+                    .coder.write(context, magnitudeBit(.coefficients[samples + row * .width + x], mask))
+                    .flags[flag] |= Refined
                     pending &= pending - 1
                 }
             }
@@ -105,22 +108,22 @@ private impl WriteBlock
         {
             let y       = strip * 4
             let rows    = Math.min(4, .height - y)
-            let flags   = .flags + (strip + 1) * .stride + 4
-            let samples = .coefficients + y * .width
+            let flags   = cast(u64, (strip + 1) * .stride + 4)
+            let samples = cast(u64, y * .width)
             for x in .width
             {
                 let column = flags + x * 4
-                let group  = deref cast(*const u64, column)
+                let group  = Slice.loadAt!{u64}(.flags, column)
                 if ((group | (group >> 1)) & GroupSignificant) == GroupSignificant
                 {
-                    deref cast(*u64, column) = group & ~GroupVisited
+                    Slice.storeAt(.flags, column, group & ~GroupVisited)
                     continue
                 }
 
                 var begin: u32
                 if rows == 4 and not group
                 {
-                    while begin < 4 and not magnitudeBit(samples[begin * .width + x], mask)
+                    while begin < 4 and not magnitudeBit(.coefficients[samples + begin * .width + x], mask)
                     {
                         begin += 1
                     }
@@ -133,17 +136,17 @@ private impl WriteBlock
 
                     .coder.write(Uniform, begin >> 1)
                     .coder.write(Uniform, begin & 1)
-                    .setSignificant(column + begin, samples[begin * .width + x], begin)
+                    .setSignificant(column + begin, .coefficients[samples + begin * .width + x], begin)
                     begin += 1
                 }
 
                 for row in begin until rows
                 {
                     let flag  = column + row
-                    let state = flag[0]
+                    let state = .flags[flag]
                     if not (state & (Significant | Visited))
                     {
-                        let sample = samples[row * .width + x]
+                        let sample = .coefficients[samples + row * .width + x]
                         let bit    = magnitudeBit(sample, mask)
                         .coder.write(zeroCoding(.orientation, state), bit)
                         if bit
@@ -152,7 +155,7 @@ private impl WriteBlock
                         }
                     }
 
-                    flag[0] &= ~Visited
+                    .flags[flag] &= ~Visited
                 }
             }
         }
@@ -167,8 +170,8 @@ internal func encodeBlock(coefficients: [..] const s32, width, height: u32, orie
     let pitch = stride ? stride : width
     for y in height
     {
-        let source = coefficients.buffer + cast(u64, y) * pitch
-        let target = packed.buffer + y * width
+        let source = coefficients[cast(u64, y) * pitch until cast(u64, y) * pitch + width]
+        let target = packed[y * width until y * width + width]
         for x in width
         {
             let value     = source[x]
@@ -186,7 +189,7 @@ internal func encodeBlock(coefficients: [..] const s32, width, height: u32, orie
     result.planes = 32 - Math.leadingZeros(maxMagnitude)
     result.passes = 3 * result.planes - 2
     var flags: [MaxFlags] u16
-    var block = WriteBlock{flags: flags.buffer, coefficients: packed.buffer, width: width, height: height,
+    var block = WriteBlock{flags: flags, coefficients: packed, width: width, height: height,
                            stride: (width + 2) * 4, orientation: orientation}
     block.coder.start()
     var mask = 1_u32 << (result.planes - 1)

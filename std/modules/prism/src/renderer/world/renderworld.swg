@@ -36,6 +36,16 @@ impl InstanceHandle
     mtd const isValid()->bool => .generation != 0
 }
 
+// One absolute placement change in a [[Prism.RenderWorld.setTransforms]] batch.
+struct InstanceTransformEdit
+{
+    public
+    {
+        instance:  InstanceHandle     // Handle from the target world.
+        transform: Matrix4x4          // New absolute transform in world coordinates.
+    }
+}
+
 // A reference to an instance of one [[Prism.RenderWorld]] lifetime, including hand-off mirrors.
 // Clearing, re-extracting or copying a world starts a new lifetime. Pass the reference back to
 // [[Prism.RenderWorld.resolveInstance]] before applying delayed edits or selections.
@@ -623,6 +633,88 @@ impl RenderWorld
         }
     }
 
+    // Applies a column of absolute transforms and returns the number of placements changed.
+    //
+    // Supply handles from this world. Empty and stale handles are skipped. The last live
+    // edit for each instance wins, and an unchanged final transform adds no journal entry.
+    // The change log follows the order of the winning edits. Placement and depth revisions
+    // are published once after all changes. Call with exclusive access to this world and
+    // keep the input stable until it returns, including while its worker jobs run.
+    mtd setTransforms(edits: [..] const InstanceTransformEdit)->u64
+    {
+        if not edits.count or not .liveCount
+        {
+            return 0
+        }
+
+        // Monotone slots need no duplicate tracking. Otherwise take only the last live edit.
+        var ordered = true
+        for index in 1 until edits.count
+        {
+            if edits[index].instance.slot <= edits[index - 1].instance.slot
+            {
+                ordered = false
+                break
+            }
+        }
+
+        // Inspect large batches before dispatching jobs. A mostly unchanged column should
+        // not wait on unrelated workers just to discover that most edits do nothing.
+        const SelectionThreshold = 32768_u64
+        const ParallelThreshold  = 4096_u64
+        let canSplit = edits.count >= SelectionThreshold and Swag.workerCount() != 0
+        var winners: Array!{u64}
+        if not ordered or canSplit
+        {
+            .collectEffectiveTransforms(edits, ordered, ref winners)
+            if winners.isEmpty()
+            {
+                return 0
+            }
+        }
+
+        let count   = winners.count ? winners.count : edits.count
+        let changed = canSplit and count >= ParallelThreshold ?
+            .moveTransformEditsParallel(edits, winners.toSlice()) :
+            .moveTransformEdits(edits, winners.toSlice(), count)
+        if changed
+        {
+            .notePlacementChange(depthChanged: true)
+        }
+
+        return changed
+    }
+
+    private mtd const collectEffectiveTransforms(edits: [..] const InstanceTransformEdit, ordered: bool, winners: *Array!{u64})
+    {
+        var seen: BitArray
+        if not ordered
+        {
+            seen.resize(.slotCount())
+        }
+
+        for offset in edits.count
+        {
+            let index = edits.count - 1 - offset
+            let edit  = ref edits[index]
+            let slot  = edit.instance.slot
+            if not .contains(edit.instance) or (not ordered and seen[slot])
+            {
+                continue
+            }
+
+            if not ordered
+            {
+                seen[slot] = true
+            }
+
+            if .transformDiffers(slot, ref edit.transform)
+            {
+                winners.add(index)
+            }
+        }
+    }
+
     // Removes the instance `instance`; its handle no longer names anything.
     mtd remove(instance: InstanceHandle)
         where ends .freeSlots
@@ -933,6 +1025,65 @@ internal impl RenderWorld
         }
 
         return true
+    }
+
+    private mtd moveTransformEdits(edits: [..] const InstanceTransformEdit, winners: [..] const u64, count: u64)->u64
+    {
+        let first = .changeEnd
+        var changed = 0_u64
+        for row in count
+        {
+            let index = winners.count ? winners[count - 1 - row] : row
+            let edit  = ref edits[index]
+            if .contains(edit.instance) and .moveIfChanged(edit.instance.slot, edit.transform, journal: false)
+            {
+                if .changeRing.count
+                {
+                    .changeRing[(first + changed) & (.changeRing.count - 1)] = edit.instance.slot
+                }
+
+                changed += 1
+            }
+        }
+
+        if changed and .changeRing.count
+        {
+            Swag.atomicStore(ref .changeEnd, first + changed)
+        }
+
+        return changed
+    }
+
+    private mtd moveTransformEditsParallel(edits: [..] const InstanceTransformEdit, winners: [..] const u64)->u64
+    {
+        const Block = 1024_u64
+        let count = winners.count
+        let ring  = .changeRing.toSlice()
+        let rows  = {world: me, edits, winners, ring, serial: .changeEnd, firstRetained: count - Math.min(count, ring.count)}
+        let input = ref rows
+        parallel for |input| block in (count + Block - 1) / Block
+        {
+            let first = block * Block
+            let end   = Math.min(first + Block, input.winners.count)
+            for row in first until end
+            {
+                let edit = ref input.edits[input.winners[input.winners.count - 1 - row]]
+                let slot = edit.instance.slot
+                input.world.noteMotion(slot)
+                input.world.writePlacement(slot, edit.transform)
+                if row >= input.firstRetained
+                {
+                    input.ring[(input.serial + row) & (input.ring.count - 1)] = slot
+                }
+            }
+        }
+
+        if ring.count
+        {
+            Swag.atomicStore(ref .changeEnd, rows.serial + count)
+        }
+
+        return count
     }
 
     // Computes placement data without adding an instance, for a cell prepared over several frames.
@@ -1737,7 +1888,7 @@ private impl RenderWorld
     #[Swag.Inline]
     mtd moveIfChanged(slot: u32, transform: Matrix4x4, journal = true)->bool
     {
-        if Memory.compare(ref .transforms[slot], ref transform, #sizeof(Matrix4x4)) == 0
+        if not .transformDiffers(slot, ref transform)
         {
             return false
         }
@@ -1751,6 +1902,10 @@ private impl RenderWorld
 
         return true
     }
+
+    #[Swag.Inline]
+    mtd const transformDiffers(slot: u32, transform: *const Matrix4x4)->bool
+        => Memory.compare(ref .transforms[slot], transform, #sizeof(Matrix4x4)) != 0
 
     // Sets the transform of slot `slot` and everything derived from it.
     mtd place(slot: u32, transform: Matrix4x4, deformed: bool = false)

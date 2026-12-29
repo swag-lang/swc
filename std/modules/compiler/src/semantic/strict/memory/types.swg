@@ -1541,6 +1541,13 @@ impl MemoryTypes
         return result
     }
 
+    // Returns whether a type has no address, and nothing that is unknown.
+    mtd isWordless(type: TypeId)->bool
+        where ends .words
+    {
+        return not .isOpaque(type) and .placeWords(type) & 0xFFFFFFFF == 0
+    }
+
     // Returns one of the addresses that `placeWords` found.
     #[Swag.Inline]
     mtd const wordOf(index: u64)->AddressWord => .words[index]

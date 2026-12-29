@@ -108,9 +108,6 @@ impl MeshSource
         return result
     }
 
-<<<<<<< HEAD
-    mtd const build(document: *const Document, vertexBudget, indexBudget, slots: u64, triangleSlots: *Array!{u32}, shapeVertices: maybe *Array!{u32}, issue: *PolygonIssue)->Primitive fail
-=======
     // The edges a file marks sharp, the edge of every corner, and the normals it authors.
     private mtd readEdges(document: *const Document, mesh: Record) fail
     {
@@ -165,8 +162,7 @@ impl MeshSource
         }
     }
 
-    mtd const build(document: *const Document, vertexBudget, indexBudget, slots: u64, triangleSlots: *Array!{u32}, shapeVertices: maybe *Array!{u32})->Primitive fail
->>>>>>> 13d1fbd5fb (Preserve Blender split normals and named UV sets)
+    mtd const build(document: *const Document, vertexBudget, indexBudget, slots: u64, triangleSlots: *Array!{u32}, shapeVertices: maybe *Array!{u32}, issue: *PolygonIssue)->Primitive fail
     {
         var result: Primitive
         if not .faceCount
@@ -198,7 +194,7 @@ impl MeshSource
 
         var topology: CornerTopology
         var triangles: Array!{u32}     // Corner indices of the output triangles.
-        try .readFaces(document, sourcePositions.toSlice(), indexBudget, slots, triangleSlots, ref topology, ref triangles)
+        try .readFaces(document, sourcePositions.toSlice(), indexBudget, slots, triangleSlots, ref topology, ref triangles, issue)
 
         var smoothing: Array!{Vector3}
         smoothing.resize(.vertexCount)
@@ -299,7 +295,7 @@ impl MeshSource
 
     // Reads the faces and their corners, cuts them into triangles and measures their normals.
     private mtd const readFaces(document: *const Document, positions: [..] const Vector3, indexBudget, slots: u64,
-                                triangleSlots: *Array!{u32}, topology: *CornerTopology, triangles: *Array!{u32}) fail
+                                triangleSlots: *Array!{u32}, topology: *CornerTopology, triangles: *Array!{u32}, issue: *PolygonIssue) fail
     {
         var cutter:  PolygonCutter
         var outline: Array!{Vector3}
@@ -348,12 +344,8 @@ impl MeshSource
             }
 
             cutter.cut(outline.toSlice())
-<<<<<<< HEAD
             issue.add(face, cutter.fallback)
-            if cutter.triangles.count > indexBudget - result.indices.count
-=======
             if cutter.triangles.count > indexBudget - triangles.count
->>>>>>> 13d1fbd5fb (Preserve Blender split normals and named UV sets)
             {
                 fail limitError("Blender mesh exceeds the triangle index limit")
             }

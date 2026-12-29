@@ -667,9 +667,15 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 - Evidence: on Lavapipe 26.1.6, the default High Turn of `salon-cove` also ended with SIGSEGV.
   The High Turn of `Sponza345` with the archived GLB timed out after 720 seconds without an
   image. During both replays the view was observed compiling code in LLVM's MCJIT.
+- Evidence: on Lavapipe 26.1.6, a Periscope Black High replay failed before its first image.
+  An ORC build of the same Mesa source reported unresolved `fminf` and `fmaxf`. The Linux Vulkan
+  device now exposes the driver's math library for JIT resolution (`ccf11d4382`). The stock
+  driver completes both full Periscope Black paths with that fix and no preload.
+- Evidence: on a cold Uplink Gold High Turn at `b1dff56996`, waiting after each graph pass
+  isolated the first long wait to `probe trace (hardware)`. The software adapter advertises
+  Vulkan ray queries. A Lavapipe worker was promoting stack variables to SSA in LLVM's SROA pass.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
-  variants. Isolate the first pending pass in the Uplink Gold replay. Measure cold compilation
-  time and peak memory independently from frame execution.
+  variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change
   preserves the pixels and its cold and warm cost on the supported adapters.
 - Related: std.prism.shaders.103, std.prism.postprocess.018

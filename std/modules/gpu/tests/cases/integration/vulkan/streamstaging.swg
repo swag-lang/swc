@@ -310,3 +310,44 @@ impl DeviceTable
     Swag.require((expect gpu.mapBuffer(readback))[until 4] == payload[0 to])
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
+
+// A single-queue adapter can still exercise an implicit write waiting on a second timeline.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect VulkanDevice.open({validation: Env.variable("SWAG_GPU_VALIDATION") == "1"})
+    defer VulkanDevice.close(device)
+    if device.queues.count != 1
+    {
+        return
+    }
+
+    let gpu: IDevice = device
+    let target = expect gpu.createBuffer({size: 4, usage: .Storage}, [])
+    defer gpu.destroyBuffer(target)
+    let timeline = VkSemaphoreTypeCreateInfo{semaphoreType: .VK_SEMAPHORE_TYPE_TIMELINE}
+    let create = VkSemaphoreCreateInfo{pNext: ref timeline}
+    var reader: VkSemaphore
+    expect check(device.vkd.vkCreateSemaphore(device.device, ref create, null, ref reader))
+    defer device.vkd.vkDestroySemaphore(device.device, reader, null)
+    let previous = device.kindQueue[1]
+    device.kindQueue[1] = 1
+    device.queues.add({timeline: reader, submitted: 1})
+    defer
+    {
+        device.queues.resize(1)
+        device.kindQueue[1] = previous
+    }
+
+    let readers: [1] SubmitTicket = [{.Compute, 1, device.ticketIssuer}]
+    expect device.orderUploadsAfter(readers)
+    let bytes: [4] u8 = [17, 18, 19, 20]
+    expect gpu.writeBuffer(target, 0, bytes)
+    expect device.flushUploads()
+    let upload = device.graphicsTicket()
+    let completedEarly = expect device.waitQueueFor(0, upload.value, 20_000_000)
+    let signal = VkSemaphoreSignalInfo{semaphore: reader, value: 1}
+    expect check(device.vkd.vkSignalSemaphore(device.device, ref signal))
+    expect gpu.wait(upload)
+    Swag.require(not completedEarly and not device.uploadWaits[1].isValid())
+}

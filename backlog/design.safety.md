@@ -1003,3 +1003,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `never recurses` today: the owner can choose which.
 - Done when: the program above is refused.
 - Related: design.safety.007
+
+### design.safety.018 — A closed enum can hold a number that none of its values has
+
+- Tags: #safety #values #language
+- Problem: An enum without a value 0 can still be 0: a variable, a field or an item of an `Array` that receives no value is zero. A strict source needs
+  trust to forge a value with `cast #bit`, and none to obtain this one.
+- Evidence: with `enum C { R = 1, G = 2 }`, `var c: C`, a field `c: C` of a default struct and `Array!{C}.resize` all give 0, in a strict source. No
+  memory error follows from it: the bounds tests stay, and an exhaustive `switch` keeps its test for the value that no case has.
+- Next: the owner chooses. Either a strict source refuses the default value of such a type, or the default of an enum is its first value, or a closed
+  enum does not promise that it holds one of its values, and then `cast #bit` needs no trust either.
+- Done when: the reference says what a closed enum can hold, and the checker agrees.
+- Related: design.safety.005

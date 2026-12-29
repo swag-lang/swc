@@ -53,6 +53,76 @@ func readLight(builder: *const SceneBuilder, prim: u32, world: Affine)->Light
     return result
 }
 
+// Lists the inputs of the light `prim` that no scene light holds.
+func reportLightInputs(builder: *SceneBuilder, prim: u32)
+{
+    let element = ref builder.stage.prims[prim]
+
+    // Returns the light parameter `name`, which older files author without its namespace.
+    func input(element: *const Prim, name: string)->maybe *const Property
+    {
+        return element.property(Format.toString("inputs:%", name)) orelse element.property(name)
+    }
+
+    // Reports whether parameter `name` differs from `fallback` at any time.
+    func isChanged(element: *const Prim, name: string, fallback: f64)->bool
+    {
+        let property = input(element, name)
+        if property == null
+        {
+            return false
+        }
+
+        if property.sampleCount() == 0
+        {
+            let numbers = property.numbersAt(0)
+            return not numbers.isEmpty() and numbers[0] != fallback
+        }
+
+        for sample in property.sampleCount()
+        {
+            let numbers = property.numbersAt(property.samples.times[sample])
+            if not numbers.isEmpty() and numbers[0] != fallback
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    func hasFile(element: *const Prim, name: string)->bool
+    {
+        let property = input(element, name)
+        return property != null and property.value.text().count != 0
+    }
+
+    if element.typeName == "RectLight" and hasFile(element, "texture:file")
+    {
+        builder.ignore("UsdLuxRectLight texture")
+    }
+
+    if hasFile(element, "shaping:ies:file")
+    {
+        builder.ignore("UsdLuxShapingAPI ies")
+    }
+
+    if isChanged(element, "shaping:focus", 0)
+    {
+        builder.ignore("UsdLuxShapingAPI focus")
+    }
+
+    if isChanged(element, "diffuse", 1)
+    {
+        builder.ignore("UsdLuxLightAPI diffuse")
+    }
+
+    if isChanged(element, "specular", 1)
+    {
+        builder.ignore("UsdLuxLightAPI specular")
+    }
+}
+
 // Returns the values the light `element` has at `code`, in a stage of `units` meters.
 func lightAt(element: *const Prim, units: f64, world: Affine, code: f64, traits: LightTraits)->Light
 {

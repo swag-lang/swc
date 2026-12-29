@@ -608,17 +608,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   sampler reference copies the accessor again (`gltf/animation.swg`). Read in the code.
 - Related: std.prism.import.003, std.pixel.image.036
 
-### std.prism.import.055 — Share one decoded-value budget across a composed USD import
-
-- Tags: #bug #security #memory #archive #3d
-- Next: Charge decoded values and package member bytes to one budget for every layer, and key package
-  members by their resolved name.
-- Done when: Many sublayers naming one large member through different spellings fail with a limit error or
-  decode it once.
-- Evidence: Each layer starts a fresh `maxValueBytes`, member bytes never enter `readBytes`, and `a.usdc`,
-  `./a.usdc` or a stripped directory give distinct keys. Read in the code.
-- Related: std.prism.import.003
-
 ### std.prism.import.056 — Bound COLLADA node instancing
 
 - Tags: #bug #crash #security #memory #3d
@@ -642,43 +631,13 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   recheck the budget after tangents.
 - Related: std.prism.import.003
 
-### std.prism.import.058 — Keep collection material bindings distinct across USD instances
-
-- Tags: #bug #conformance #3d
-- Next: Include the collection membership of each instance path in `hierarchy.meshKey`.
-- Done when: Two `instanceable` references bound to different materials by a collection each keep their own,
-  including under a material variant, and equal bindings still share one mesh.
-- Evidence: With `/W/A` in a collection bound to red and a direct blue binding on `/W`, the instanced `/W/B`
-  renders red. The same scene without instancing gives red and blue.
-- Related: std.prism.194
-
-### std.prism.import.059 — Keep a USD Plane double-sided when it has a material
-
-- Tags: #bug #conformance #rendering #3d
-- Next: Apply the schema's `doubleSided` fallback on the bound-material path of `materialbinding.swg`.
-- Done when: A `Plane` with no authored `doubleSided` has the same sidedness with and without a material.
-- Evidence: The plane is double-sided with no material and single-sided once one is bound.
-
 ### std.prism.import.060 — Skin USD curves, points, patches and solids
 
-- Tags: #bug #conformance #3d
-- Next: Apply skeleton influences and the geometry bind transform to every point-based prim, or report
-  the prim as left in its rest pose.
-- Done when: A skinned groom and point cloud follow their character at two poses, or each is named in the
-  import report.
-- Evidence: `readInfluences` is called for meshes only and `finishSkeletons` skips the rest. Read in the code.
+- Tags: #feature #conformance #3d #animation
+- Next: Apply skeleton influences and the geometry bind transform to every point-based prim, which
+  the importer today reports and leaves in its rest pose.
+- Done when: A skinned groom and point cloud follow their character at two poses.
 - Related: std.prism.import.005, std.prism.194
-
-### std.prism.import.061 — Report or import the USD inputs that are dropped silently
-
-- Tags: #bug #conformance #3d
-- Next: Evaluate or report `.spline` animation, general `UsdPrimvarReader` connections, per-instance
-  `PointInstancer` primvars, rect light textures, IES and focus shaping, and the light diffuse and
-  specular multipliers.
-- Done when: Each input either changes the scene as OpenUSD does or appears in `ignoredExtensions`.
-- Evidence: A spline rotation and a `color` primvar reader import with an empty ignored list. The primvar
-  reader, instancer and light cases follow from reading the code.
-- Related: std.prism.import.001, std.prism.194, std.prism.shadows.002, std.prism.shadows.022
 
 ### std.prism.import.062 — Verify the layer offset of an internal USD reference
 

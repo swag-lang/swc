@@ -68,6 +68,7 @@ internal func paletteValue(colors: [..] const s32, index: s32, size, component, 
 }
 
 internal func restorePalettePlane!{Rows, T}(output: [..] s32, indices: [..] const s32, colors: [..] const s32, palette: *const ModularStep, width, height, component, storedDepth: u32, weights: *const Weights) fail
+    where drops Rows
 {
     let depth    = Math.min(storedDepth, MaximumColorDepth)
     let mode     = palette.predictor

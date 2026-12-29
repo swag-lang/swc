@@ -9,6 +9,9 @@ measures motion against settled images on the same path and compares two version
 Build the Release driver using [Build and run](README.md#build-and-run). Keep a copy of the
 reference driver outside the checkout **before** editing the renderer, then build the candidate
 in a separate output directory. Use the same compiler, device, power settings and scene files.
+Build each driver from its own source directory. The compiler searches the current directory
+and its parents before `SWAG_PATH`. Check the standard library path with `swc info` when using
+an exported source tree.
 Run the commands below from the repository root with Python 3.10+, Pillow and NumPy.
 The examples use Windows executable names. Each output directory must be new.
 
@@ -29,7 +32,7 @@ Both optional arguments accept a scene directory and default to
 `../filesamples/samples/scene3d`. Use `--list` to see filenames, cameras, lighting and steps.
 The five Khronos comparison inputs are under `Prism/ComparisonInputs` within that directory.
 Sponza and Bistro stay local and are never required for the default tests.
-A missing requested file fails the run. No assets are downloaded.
+A missing requested file fails the run by default. No assets are downloaded.
 Run the preflight when starting a GI validation pass. It reports every missing or mismatched
 path and does not need a driver. A GLB from a separate corpus can have the same name and a
 different fingerprint. A partial selection can be replayed with `--scene`; record its coverage
@@ -55,6 +58,11 @@ against the archived run on Intel Arc graphics, whose timing is machine specific
 ```sh
 python bench/render-benchmark/motion.py --driver ../after/prismbench.exe --baseline bench/render-benchmark/reports/gi-motion.csv --output ../gi-check --scene salon-cove --repeat 3
 ```
+
+For a full campaign, use `--keep-going` to attempt the other paths when an asset is unavailable
+or a capture fails. `coverage.csv` tracks every requested path, including those still pending
+during the run. A path contributes summary metrics once all of its requested captures finish.
+An incomplete campaign exits nonzero, even when every completed path meets the thresholds.
 
 Use a live reference for performance decisions. Driver order alternates across paths and
 repetitions. Each driver gets its own Prism cache under `cache/` through `LOCALAPPDATA` on
@@ -83,7 +91,10 @@ records measurements. Check the process status before using a partial CSV.
 - With at least two launches, `replay` compares the eight moving images at identical poses
   against the first launch of the same driver. It reports the median of those mean absolute
   differences, excluding the first launch. A baseline without this metric still checks all
-  previous limits. Each log records `load_frames` to identify a shift in the sampling phase.
+  previous limits. `runs.csv` records `load_frames` when the driver reports it. The runner warns
+  when the two builds in a pair load for different numbers of frames. A shift in the sampling
+  phase can change the image scores on its own. Repeat with warm caches and equal load counts to
+  verify the difference.
 - Inspect the saved `f.move.N.png` and `f.settled.N.png` side by side. The local checks in
   [motion.py](motion.py) cover fixed 32 × 32 patches, wall stripes, corners, seams, peaks
   and bright trails on clear backgrounds. Whole-image averages can hide these defects.

@@ -77,7 +77,8 @@ impl Renderer
         let projection = .frameSlots[.frameSlot].camera.outputProjection
         var readback   = try .device.readTargetTexels(.pickingTarget)
         return PickingBuffer{width: desc.width, height: desc.height, texels: #move readback.bytes,
-                             generations: world.generations, lifetime: world.lifetime, inverseViewProjection: projection.inverted()}
+                             generations: world.generations, lifetime: world.lifetime, originRevision: world.originRevision,
+                             inverseViewProjection: projection.inverted()}
     }
 
     // Crops the unjittered view to the tile containing one output pixel. The tile origin
@@ -245,7 +246,9 @@ impl Renderer
         commands.barriers([color, depth])
         pass.recordTarget(.pickingTarget, ref commands, recordEntry.index)
         let lists: [1] *const CommandList = [ref commands]
-        return try .device.submit(SubmitDesc{lists: lists})
+        let ticket = try .device.submit(SubmitDesc{lists: lists})
+        .trackVirtualTextureUse(ticket)
+        return ticket
     }
 
     // Waits for the frames of the renderer's own view still in flight, oldest first, and tells
@@ -655,6 +658,7 @@ internal impl Renderer
             for ticket in .graph.submissions()
             {
                 .frames.track(ticket)
+                .trackVirtualTextureUse(ticket)
                 if submission
                 {
                     submission.tickets[cast(u32, ticket.queue)] = ticket

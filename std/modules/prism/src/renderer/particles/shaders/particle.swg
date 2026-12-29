@@ -11,6 +11,14 @@ struct ParticleVertex
     effect: F32x3
 }
 
+// A radial offset in units of the puff's radius, along the axes of its billboard.
+private func particleOffset(view: Columns4x4, corner: F32x2)->F32x3
+{
+    let right = normalize([view[0].x, view[1].x, view[2].x])
+    let up    = normalize([view[0].y, view[1].y, view[2].y])
+    return right * corner.x + up * corner.y
+}
+
 #[Swag.Shader.Vertex]
 func placeParticle(push: ForwardPush)->ParticleVertex
 {
@@ -44,9 +52,7 @@ func placeParticle(push: ForwardPush)->ParticleVertex
     }
     else
     {
-        let right = normalize([view[0].x, view[1].x, view[2].x])
-        let up    = normalize([view[0].y, view[1].y, view[2].y])
-        place = particle.sphere.xyz + (right * corner.x + up * corner.y) * particle.sphere.w
+        place = particle.sphere.xyz + particleOffset(view, corner) * particle.sphere.w
     }
 
     let effect: F32x3 = [particle.effect.x, particle.effect.y, trail != 0 ? 1.0_f32 : 0.0_f32]
@@ -71,20 +77,29 @@ private func particleSoftFade(frame: *const FrameConstants, at: F32x4, depth: u3
     return clamp(gap / distance, 0.0_f32, 1.0_f32)
 }
 
-private func particleLamp!{Directional: bool}(lights: *const SceneLights, light: LightRecord, surface: *const ShadowSurface)->F32x3
+private func particleLamp!{Directional: bool}(lights: *const SceneLights, light: LightRecord, surface: *const ShadowSurface, lobe: F32x4)->F32x3
 {
-    let toward = light.toward(surface.place)
-    let cosine = clamp(Swag.vecDot(surface.normal, toward) / Swag.sqrt(Swag.max(Swag.vecDot(toward, toward), 1e-8)), 0.0_f32, 1.0_f32)
-    if cosine <= 0
+    let toward   = light.toward(surface.place)
+    let distance = Swag.sqrt(Swag.max(Swag.vecDot(toward, toward), 1e-8))
+    var response = clamp(Swag.vecDot(lobe.xyz, toward) / distance + lobe.w, 0.0_f32, 1.0_f32)
+    #static if not Directional
+    {
+        if lobe.w > 0
+        {
+            response *= light.window(distance) * light.falloff(toward)
+        }
+    }
+
+    if response <= 0
     {
         return splat3(0)
     }
 
     let visible = lights.casterVisibility!{Directional, false, true, false}(ref light, surface)
-    return light.centerIlluminance(toward) * visible * cosine
+    return light.centerIlluminance(toward) * visible * response
 }
 
-private func particleLighting(frame: *const FrameConstants, push: *const ForwardPush, surface: ShadowSurface, pixel: F32x2)->F32x3
+private func particleLighting(frame: *const FrameConstants, push: *const ForwardPush, surface: ShadowSurface, pixel, corner: F32x2, ribbon: bool)->F32x3
 {
     if frame.exposure.y > 0
     {
@@ -105,14 +120,22 @@ private func particleLighting(frame: *const FrameConstants, push: *const Forward
     {
         let lights = SceneLights{descriptor: push.lightData}
         let list   = lights.listAt(surface.place, pixel)
+        if list.directional == 0 and list.count == 0
+        {
+            return ambient + incident / Pi
+        }
+
+        // A round puff keeps the sphere's mean projected cosine at its center.
+        // The chord midpoint gives a gradient toward the lamp.
+        let lobe = ribbon ? withAlpha(surface.normal, 0) : withAlpha(particleOffset(frame.viewProjection, corner) * 0.25, 0.25)
         for i in list.directional
         {
-            incident += particleLamp!{true}(ref lights, lights.directionalLight(ref list, i), ref surface)
+            incident += particleLamp!{true}(ref lights, lights.directionalLight(ref list, i), ref surface, lobe)
         }
 
         for i in Swag.min(list.count, 8_u32)
         {
-            incident += particleLamp!{false}(ref lights, lights.localLight(ref list, i), ref surface)
+            incident += particleLamp!{false}(ref lights, lights.localLight(ref list, i), ref surface, lobe)
         }
     }
 
@@ -128,7 +151,8 @@ private func shadeParticle(input: *const ParticleVertex, push: *const ForwardPus
         Swag.Shader.discardFragment()
     }
 
-    let radius   = input.effect.z > 0.5 ? input.corner.x * input.corner.x : Swag.vecDot(input.corner, input.corner)
+    let ribbon   = input.effect.z > 0.5
+    let radius   = ribbon ? input.corner.x * input.corner.x : Swag.vecDot(input.corner, input.corner)
     let coverage = Swag.max(1 - radius, 0)
     let alpha    = input.color.w * coverage * coverage * particleSoftFade(frame, at, push.material, input.effect.y)
     if alpha <= 0
@@ -138,7 +162,7 @@ private func shadeParticle(input: *const ParticleVertex, push: *const ForwardPus
 
     let normal  = normalize(frame.towardCamera(input.place))
     let surface = ShadowSurface{input.place, normal, dx, dy, frame.viewDepth(at)}
-    let color   = input.color.xyz * (particleLighting(frame, push, surface, at.xy) + input.effect.x)
+    let color   = input.color.xyz * (particleLighting(frame, push, surface, at.xy, input.corner, ribbon) + input.effect.x)
     return withAlpha(throughFog(frame, color, input.place, at) * frame.exposure.x, alpha)
 }
 

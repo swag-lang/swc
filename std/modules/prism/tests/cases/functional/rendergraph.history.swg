@@ -291,5 +291,5 @@ func historyBarrier(barriers: [..] const Barrier, texture: TextureHandle)->Barri
     let early  = graph.addPass("early")
     graph.read(early, next.current)
     graph.write(early, output)
-    requireError(try graph.execute(gpu, recorders), message: "the render graph reads 'temporal' before any pass writes it")
+    requireError(try graph.execute(gpu, recorders), message: "render graph pass 'early' reads 'temporal' before any pass writes it")
 }

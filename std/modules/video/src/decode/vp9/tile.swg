@@ -31,7 +31,7 @@ private const IntraPartitionProbabilities: [16, 3] u8 = [
     [150, 40, 39], [78, 12, 26], [67, 33, 11], [24, 7, 5],
     [174, 35, 49], [68, 11, 27], [57, 15, 9], [12, 3, 3]]
 
-func readPartition(reader: *RangeReader, probabilities: [*] const u8, hasRight, hasBottom: bool)->Partition fail
+func readPartition(reader: *RangeReader, probabilities: [..] const u8, hasRight, hasBottom: bool)->Partition fail
 {
     // The frame edge forces a split in the direction that leaves it.
     if not hasBottom
@@ -45,13 +45,13 @@ func readPartition(reader: *RangeReader, probabilities: [*] const u8, hasRight, 
     }
 
     const Partitions = [Partition.None, .Horizontal, .Vertical, .Split]
-    return Partitions[try readTree(reader, PartitionTree.buffer, probabilities)]
+    return Partitions[try readTree(reader, PartitionTree, probabilities)]
 }
 
-private func readIntraMode(reader: *RangeReader, probabilities: [*] const u8)->IntraMode fail
+private func readIntraMode(reader: *RangeReader, probabilities: [..] const u8)->IntraMode fail
 {
     const Modes = [IntraMode.Dc, .Vertical, .Horizontal, .D45, .D135, .D117, .D153, .D207, .D63, .TrueMotion]
-    return Modes[try readTree(reader, IntraModeTree.buffer, probabilities)]
+    return Modes[try readTree(reader, IntraModeTree, probabilities)]
 }
 
 impl Tile
@@ -91,7 +91,7 @@ impl Tile
         let left      = .leftPartitions.buffer + (row & 7)
         let context   = cast(u32, above[0] < level + 3) + 2 * cast(u32, left[0] < level + 3) + level * 4
         let partition = try readPartition(ref .reader,
-                                          state.intraOnly ? cast([*] const u8, IntraPartitionProbabilities.buffer) + context * 3 : cast([*] const u8, ref state.context.partition[context, 0]),
+                                          state.intraOnly ? IntraPartitionProbabilities[context] : state.context.partition[context],
                                           not half or hasRight,
                                           not half or hasBottom)
         if state.counting
@@ -183,7 +183,7 @@ impl Tile
 
     private mtd readSegment()->u8 fail
     {
-        return cast(u8, try readTree(ref .reader, SegmentTree.buffer, ref .state.layout.segmentation.treeProbs[0]))
+        return cast(u8, try readTree(ref .reader, SegmentTree, .state.layout.segmentation.treeProbs))
     }
 
     private mtd storeSegment(segment: u8, columns, rows: u32)
@@ -346,10 +346,10 @@ impl Tile
 
             let aboveMode = quarter & 2 ? block.intraModes[quarter - 2] : (above ? above.intraModes[quarter + 2] : .Dc)
             let leftMode  = quarter & 1 ? block.intraModes[quarter - 1] : (left ? left.intraModes[quarter + 1] : .Dc)
-            block.intraModes[quarter] = try readIntraMode(ref .reader, cast([*] const u8, KeyLumaModeProbs.buffer) + (cast(u32, aboveMode) * 10 + cast(u32, leftMode)) * 9)
+            block.intraModes[quarter] = try readIntraMode(ref .reader, KeyLumaModeProbs[cast(u32, aboveMode), cast(u32, leftMode)])
         }
 
-        block.chromaMode = try readIntraMode(ref .reader, cast([*] const u8, KeyChromaModeProbs.buffer) + cast(u32, block.intraModes[3]) * 9)
+        block.chromaMode = try readIntraMode(ref .reader, KeyChromaModeProbs[cast(u32, block.intraModes[3])])
     }
 
     private mtd readIntraModes(block: *BlockInfo) fail
@@ -370,7 +370,7 @@ impl Tile
                 continue
             }
 
-            let mode = try readIntraMode(ref .reader, ref state.context.lumaMode[group, 0])
+            let mode = try readIntraMode(ref .reader, state.context.lumaMode[group])
             block.intraModes[quarter] = mode
             if state.counting
             {
@@ -379,7 +379,7 @@ impl Tile
         }
 
         let luma = cast(u32, block.intraModes[3])
-        block.chromaMode    = try readIntraMode(ref .reader, ref state.context.chromaMode[luma, 0])
+        block.chromaMode    = try readIntraMode(ref .reader, state.context.chromaMode[luma])
         block.interpolation = .Switchable
         if state.counting
         {
@@ -482,7 +482,7 @@ impl Tile
     private mtd readInterMode(context: u32)->InterMode fail
     {
         const Modes = [InterMode.Nearest, .Near, .Zero, .New]
-        let symbol = try readTree(ref .reader, InterModeTree.buffer, ref .state.context.interMode[context, 0])
+        let symbol = try readTree(ref .reader, InterModeTree, .state.context.interMode[context])
         if .state.counting
         {
             .counts.interMode[context, symbol] += 1
@@ -506,7 +506,7 @@ impl Tile
         let context     = leftFilter == aboveFilter or aboveFilter == .Switchable ? contextOf(leftFilter) :
                           (leftFilter == .Switchable ? contextOf(aboveFilter) : 3)
         const Filters = [Interpolation.Regular, .Smooth, .Sharp]
-        let symbol = try readTree(ref .reader, InterpolationTree.buffer, ref state.context.interpolation[context, 0])
+        let symbol = try readTree(ref .reader, InterpolationTree, state.context.interpolation[context])
         if state.counting
         {
             .counts.interpolation[context, symbol] += 1
@@ -643,7 +643,7 @@ impl Tile
     private mtd readVector(prediction: MotionVector)->MotionVector fail
     {
         let precise = usesHighPrecision(prediction, .state.layout.highPrecisionMotion)
-        let joint   = try readTree(ref .reader, MotionJointTree.buffer, ref .state.context.motionJoint[0])
+        let joint   = try readTree(ref .reader, MotionJointTree, .state.context.motionJoint)
         if .state.counting
         {
             .counts.motionJoint[joint] += 1
@@ -665,7 +665,7 @@ impl Tile
         let probabilities = ref .state.context.motionComponents[index]
         let reader        = ref .reader
         let negative      = try reader.read(probabilities.sign)
-        let class         = try readTree(reader, MotionClassTree.buffer, ref probabilities.classes[0])
+        let class         = try readTree(reader, MotionClassTree, probabilities.classes)
         var integer: u32
         if class
         {
@@ -679,7 +679,7 @@ impl Tile
             integer = cast(u32, try reader.read(probabilities.class0))
         }
 
-        let fraction = try readTree(reader, FractionTree.buffer, class ? ref probabilities.fraction[0] : ref probabilities.class0Fraction[integer, 0])
+        let fraction = try readTree(reader, FractionTree, class ? probabilities.fraction : probabilities.class0Fraction[integer])
         let high     = not precise or (try reader.read(class ? probabilities.high : probabilities.class0High))
         if .state.counting
         {

@@ -2852,8 +2852,10 @@ internal impl Renderer
     // traced, each takes the proxy level whose error stays below `proxyError` world units where
     // the scene places it largest.
     // Only a consumed catalog supplies its own mutable mesh slice. Uploaded
-    // scenes and mounted packs keep ownership of their file ranges.
-    mtd startMeshStreaming(scene: *const Scene, bound: f32, primitiveFirst: u32 = 0, backing: maybe Streaming.ISource = null, ownedMeshes: [..] Mesh = [])
+    // scenes and mounted packs keep ownership of their file ranges. Only the base
+    // scene supplies materials that its variants can select.
+    mtd startMeshStreaming(scene: *const Scene, bound: f32, primitiveFirst: u32 = 0, backing: maybe Streaming.ISource = null,
+                           ownedMeshes: [..] Mesh = [], variantMaterialCount: u32 = 0)
     {
         // The largest scale each mesh is placed at, one for a mesh no node places.
         func meshScales(scene: *const Scene)->Array!{f32}
@@ -2909,7 +2911,7 @@ internal impl Renderer
                                      .device.features().storageBuffers and
                                      not mesh.isSkinned() and
                                      not mesh.targetCount() and
-                                     not .materials[.primitives[index].material].transparent
+                                     canPageMaterials(primitive, .materials.toSlice(), .primitives[index].material, variantMaterialCount)
                     var deferred: PrimitiveFile
                     if ownedMeshes.count
                     {

@@ -808,19 +808,24 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.002 — Sample textures through virtual texturing
 
 - Tags: #feature #optim #memory #gpu #image #3d #streaming
-- Evidence: streaming loads whole mip levels by priority (std.prism.streaming.001); scenes with many large
-  textures still hold texels the view never samples.
-- Next: sparse textures or an indirection page table of 128 by 128 texel pages, filled from the
-  pages a feedback pass records as sampled, with tile-based transcoding from the cooked pack and
-  a fixed physical page cache.
-- Next: First verify whole-mip demand and filtering against std.prism.streaming.018
-  and std.prism.streaming.019.
-  Use std.prism.streaming.162 for packs and std.prism.streaming.163 for
-  demand. Compare fixed-cache bytes, sampling cost and visible misses to ordinary textures in
-  std.prism.validation.036. Keep a direct path for small maps whose full chains are cheaper.
+- Progress: A scene material can bind a cooked virtual base-color map. A bounded atlas and
+  page table hold its 128 × 128 useful texel pages. The shader blends adjacent mips and
+  follows resident ancestors. The mip tail stays pinned. Explicit page loads can replace an
+  unpinned layer after its graphics and compute users retire. The atlas uploads both normal
+  planes before it publishes their mapping. Only pipelines for bound materials compile
+  virtual sampling. Masked virtual maps use hardware coverage in software visibility frames.
+- Evidence: The 8K R8 fixture uses 208,896 bytes for its nine-layer software GPU atlas and
+  page table. It loads and replaces a fine page within that allocation. Raster fixtures
+  compare the coarse, fine and authored colors. A held Graphics and Compute replay checks
+  that an attempted replacement changes neither the mapping nor the wait counter.
+- Next: Wire automatic demand in std.prism.streaming.163. Share atlas storage across textures
+  of the same format and sample virtual maps in traced material paths. Compare fixed-cache
+  bytes, sampling cost and visible misses to ordinary textures in std.prism.validation.036.
+  Keep small maps on the direct whole-mip path.
 - Done when: a scene whose textures exceed GPU memory several times renders without visible
   blur at the camera, within a fixed texture memory budget.
-- Related: std.prism.streaming.001
+- Related: std.prism.streaming.001, std.prism.streaming.018, std.prism.streaming.019,
+  std.prism.streaming.162, std.prism.streaming.163
 
 ### std.prism.streaming.003 — Take the rest of the streaming integration off the frame thread
 

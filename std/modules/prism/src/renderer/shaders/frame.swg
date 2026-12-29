@@ -1,6 +1,9 @@
 #global internal
 #global namespace Shading
 
+const GlassExitPixelBudget = 40960_u32
+const GlassExitFadePixels   = 8192_u32
+
 // What a pass reads once.
 //
 // It sits in a buffer of the buffer table that the pass writes as it records, and its maps are table entries.
@@ -18,7 +21,7 @@ struct FrameConstants
     emissiveLighting:         U32x4          // Entry of the emissive radiance of each pixel, zero for none, then the grid width and height in 16 bits each.
     indirectOcclusion:        U32x4          // Transparent visibility texture, sampler and near-field reach in float bits.
     glassTextures:            U32x4          // Reflection texture, roughness limit in float bits (negative for temporal samples), packed origin and full grid size.
-    glassExit:                U32x4          // Refraction texture, sampler, packed origin and strength.
+    glassExit:                U32x4          // Two exit textures, first packed origin, then second origin or single-region strength.
     transmissionDepth:        U32x4          // Opaque depth texture and sampler, then nearest pane depth and clip mode.
     transparentLayers:        U32x4          // Alpha storage buffer, second pane depth, filtered glass radiance and filtered glass depth.
     fogVolume:                U32x4          // Integrated volumetric fog texture, linear sampler, slices, far depth in float bits.

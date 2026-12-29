@@ -17,6 +17,27 @@ using Core, Core.Math, Gpu.Vulkan
     Swag.require(after.blendKeys.isEmpty() and after.blendKeys.buffer == blend)
 }
 
+// Two disjoint glass groups fit the ray budget even when their full bounds do not.
+#test
+{
+    let left       = TransmissionRegion{16, 32, 128, 144}
+    let right      = TransmissionRegion{448, 24, 560, 136}
+    var horizontal = [right, left]
+    let across     = GlassRefractionPass.chooseRegions(horizontal, left.united(right))
+    Swag.require(across[0] == left and across[1] == right)
+
+    let top      = TransmissionRegion{32, 16, 144, 128}
+    let bottom   = TransmissionRegion{24, 448, 136, 560}
+    var vertical = [top, bottom]
+    let down     = GlassRefractionPass.chooseRegions(vertical, top.united(bottom))
+    Swag.require(down[0] == top and down[1] == bottom)
+
+    let large       = TransmissionRegion{16, 24, 560, 144}
+    var overlapping = [large, right]
+    let fallback    = GlassRefractionPass.chooseRegions(overlapping, large)
+    Swag.require(fallback[0].isEmpty() and fallback[1].isEmpty())
+}
+
 // What one recorded draw binds and pushes.
 struct RecordedDraw
 {
@@ -544,38 +565,55 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
     Swag.require(device.liveCount() == fixed)
 }
 
-// A failed upload releases what it created and leaves nothing to draw.
+// A refused buffer in the second replacement primitive must retire all of the
+// new allocations and leave the old draw intact until a retry succeeds.
 #test
 {
     var device: RecordingDevice
-    var renderer = studioRenderer(ref device)
-
-    var scene: Scene
-    place(ref scene, triangle(NoMaterial))
-    place(ref scene, triangle(NoMaterial))
-    expect renderer.upload(ref scene)
-    let created = device.liveCount()
-    Swag.require(created == 25 + 2 + 4)
-
-    device.bufferQuota = 3
-    requireError(try renderer.upload(ref scene), message: "the recording device is out of buffers")
-    Swag.require(device.liveCount() == created - 4)
-
-    // The scene the renderer no longer holds is not drawn, even though its world places meshes.
-    // The frame still uploads its light data, its material table, its draw table and the records
-    // its passes write.
-    device.bufferQuota = 4
     let gpu: IDevice = ref device
-    let target       = expect gpu.createTarget({width: 8, height: 8})
+    var renderer = studioRenderer(gpu)
+    let target = expect gpu.createTarget({width: 32, height: 32})
     defer gpu.destroyTarget(target)
+    var scene = texturedSquare({magFilter: .Nearest})
+    scene.images.add(Pixel.Image.create(4, 4, .RGBA8))
     var world: RenderWorld
     world.extract(ref scene)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
+    expect renderer.upload(ref scene)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    Swag.require(recordedDraws(device).isEmpty())
-}
+    renderer.finishFrames()
+    let old = recordedDraws(device)[0]
+    let oldIndices = renderer.primitives[0].indices
+    let map = unit(.BaseColor)
+    let live = device.liveCount()
 
+    var replacement = texturedSquares(2, {magFilter: .Linear})
+    replacement.images.add(Pixel.Image.create(4, 4, .RGBA8))
+    replacement.images.add(Pixel.Image.create(8, 8, .RGBA8))
+    device.bufferQuota = 3
+    requireError(try renderer.upload(ref replacement), message: "the recording device is out of buffers")
+    Swag.require(device.bufferQuota == 0)
+    Swag.check(device.liveCount() == live, "a rejected replacement changed the live resources")
+    Swag.require(device.owns(old.vertices, .Buffer) and device.owns(oldIndices.id, .Buffer) and
+                 device.owns(old.textures[map], .Texture) and device.owns(old.samplers[map], .Sampler),
+                 "a refused replacement buffer discarded the active scene")
+
+    device.bufferQuota = Swag.U32.Max
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let unchanged = recordedDraws(device)
+    Swag.require(unchanged.count == 1 and unchanged[0].vertices == old.vertices and
+                 unchanged[0].textures[map] == old.textures[map] and unchanged[0].samplers[map] == old.samplers[map])
+    Swag.require(renderer.primitives[0].indices == oldIndices)
+
+    expect renderer.upload(ref replacement)
+    Swag.require(not device.owns(old.vertices, .Buffer) and not device.owns(oldIndices.id, .Buffer))
+    world.extract(ref replacement)
+    camera.fit(replacement.bounds())
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let after = recordedDraws(device)
+    Swag.require(after.count == 2 and after[0].textures[map] != after[1].textures[map])
+}
 
 // A rejected second material texture must leave the active geometry and bindings drawable.
 // A retry installs the replacement and retires the previous scene.

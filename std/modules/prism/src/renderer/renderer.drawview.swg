@@ -2000,8 +2000,8 @@ internal impl Renderer
                d.gbuffer.isValid() and
                d.sceneColorDesc.samples == 1
             {
-                let volume = me.glassRefractionRegion(d.world, matrixOf(d.frame.viewProjection), d.width, d.height)
-                let region = volume.region
+                let volume = me.glassRefractionRegions(d.world, matrixOf(d.frame.viewProjection), d.width, d.height)
+                let region = volume.regions[0]
                 if not region.isEmpty() and not me.glassRefractionPipeline.isValid()
                 {
                     me.glassRefractionPipeline = try me.optionalCompute(GlassRefractionPass.pipelineDesc(me.device.features().rayQuery))
@@ -2009,13 +2009,22 @@ internal impl Renderer
 
                 if not region.isEmpty() and me.glassRefractionPipeline.isValid()
                 {
-                    let strength    = Math.min(1.0, cast(f32, GlassRefractionPass.PixelBudget - GlassRefractionPass.workPixels(region)) / 8192.0)
                     let opaqueDepth = gbufferPass.itemCount() ? d.gbuffer : GraphResource{}
-                    deref glassRefraction = {pipeline: me.glassRefractionPipeline, constants: {scene: me.rayScene.tables()}, region: region,
+                    deref glassRefraction = {pipeline: me.glassRefractionPipeline, constants: {scene: me.rayScene.tables()}, regions: volume.regions,
                                              paneDepth: paneDepth, opaqueDepth: opaqueDepth, nearest: volume.nearest, sampler: me.screenSpace.nearest}
                     glassRefraction.declare(graph, d.top, d.width, d.height, d.inputs.toSlice())
+                    let second = volume.regions[1]
                     transparentPass.frame.glassExit[2] = region.left | (region.top << 16)
-                    transparentPass.frame.glassExit[3] = cast #bit (u32, strength)
+                    if second.isEmpty()
+                    {
+                        let strength = Math.min(1.0, cast(f32, GlassRefractionPass.PixelBudget - GlassRefractionPass.workPixels(region)) / GlassRefractionPass.FadePixels)
+                        transparentPass.frame.glassExit[3] = cast #bit (u32, strength)
+                    }
+                    else
+                    {
+                        transparentPass.frame.glassExit[3] = second.left | (second.top << 16)
+                    }
+
                     recorders.add(glassRefraction)
                 }
             }
@@ -2090,7 +2099,7 @@ internal impl Renderer
                     stage.opaqueDepth  = d.gbuffer
                     if not drawsRearPane
                     {
-                        stage.refraction = glassRefraction.output
+                        stage.refraction = glassRefraction.outputs
                     }
                 }
 
@@ -2153,9 +2162,9 @@ internal impl Renderer
                     .read(blended, stage.transmission)
                 }
 
-                if stage.refraction.isValid()
+                for output in stage.refraction where output.isValid()
                 {
-                    .read(blended, stage.refraction)
+                    .read(blended, output)
                 }
 
                 if stage.opaqueDepth.isValid()

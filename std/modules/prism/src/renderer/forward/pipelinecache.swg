@@ -32,6 +32,7 @@ struct ShaderKey
 {
     bits:      u64
     drawPages: bool     // The draw records use multiple storage descriptors.
+    virtualBaseColor: bool // The material can read its base color from a virtual atlas.
 }
 
 impl ShaderKey
@@ -265,13 +266,13 @@ impl ShaderKey
                            MultisampleBit |
                            PrimitiveMask |
                            LevelFadeBit
-        return {.bits & kept, .drawPages}
+        return {.bits & kept, .drawPages, .virtualBaseColor}
     }
 
     mtd const features()->MaterialFeatures => cast(MaterialFeatures, cast(u32, (.bits >> FeatureShift) & ((1_u64 << FeatureBits) - 1)))
     mtd const textureMask()->u32           => cast(u32, .bits & ((1_u64 << TextureMaskBits) - 1))
     mtd const extraTexCoords()->u32        => cast(u32, (.bits >> TexCoordShift) & 3)
-    mtd const matches(key: ShaderKey)->bool => .bits == key.bits and .drawPages == key.drawPages
+    mtd const matches(key: ShaderKey)->bool => .bits == key.bits and .drawPages == key.drawPages and .virtualBaseColor == key.virtualBaseColor
     mtd const has(bit: u64)->bool          => (.bits & bit) != 0
 
     // Returns the bits of a sample count of a pipeline built off-thread, zero for none.
@@ -296,7 +297,7 @@ impl ShaderKey
 #[Swag.NoCopy]
 struct PipelineCache
 {
-    indices: [2] HashTable!{u64, u32}     // Index of each key, for direct and paged draw records.
+    indices: [4] HashTable!{u64, u32}     // Index of each key by draw record layout and base-color sampling path.
     blocks:  [PipelineCache.MaxBlocks] maybe *PipelineBlock     // Handles and keys by index.
     used:    u32     // Pipelines added.
 }
@@ -327,10 +328,15 @@ impl PipelineCache
         }
     }
 
+    private func variantOf(key: ShaderKey)->u32
+    {
+        return cast(u32, key.drawPages) | (cast(u32, key.virtualBaseColor) << 1)
+    }
+
     // Returns the index of the pipeline of `key`, or `Missing`.
     mtd const find(key: ShaderKey)->u32
     {
-        let entry = .indices[cast(u32, key.drawPages)].tryFind(key.bits)
+        let entry = .indices[variantOf(key)].tryFind(key.bits)
         return entry ? entry.value : Missing
     }
 
@@ -349,7 +355,7 @@ impl PipelineCache
         block.keys[index % BlockSize]      = key
         block.originals[index % BlockSize] = original
         .used = index + 1
-        discard .indices[cast(u32, key.drawPages)].add(key.bits, index)
+        discard .indices[variantOf(key)].add(key.bits, index)
         return index
     }
 

@@ -2,12 +2,13 @@
 
 using Core, Cook.VirtualTexture
 
-// Cook a real 8K atlas and read a reproducible spread of pages without loading the other pages.
+// Cook an 8K atlas, read independent pages and keep its active subset in a fixed-size cache.
 #[Swag.TestTag("stress")]
 #test
 {
     const AtlasSize = 8192_u32
     var image = Pixel.Image.create(cast(s32, AtlasSize), cast(s32, AtlasSize), .RGBA8)
+    Memory.clear(image.pixels.storage(), image.byteCount)
     for y in AtlasSize
     {
         for x in AtlasSize
@@ -43,6 +44,15 @@ using Core, Cook.VirtualTexture
         let left = (x * 128 + AtlasSize - 1) % AtlasSize
         Swag.require(page.bytes[first - 1] == codeAt(left, y * 128))
     }
+
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    var atlas: Streaming.VirtualTextureAtlas
+    expect atlas.open(device, ref source, 9, budget: 1024 * 1024)
+    Swag.require(expect atlas.makeResident({0, 0, 0}))
+    Swag.require(expect atlas.makeResident({0, 63, 63}))
+    Swag.require(atlas.allocatedBytes() < 1024 * 1024)
+    Console.printf("8K virtual texture atlas and page table allocate % bytes\n", atlas.allocatedBytes())
 }
 
 func codeAt(x, y: u32)->u8 => cast(u8, (x * 13 + y * 37 + (x >> 7) + (y >> 7) * 11) & 255)

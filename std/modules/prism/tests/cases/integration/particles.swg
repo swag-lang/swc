@@ -205,3 +205,83 @@ internal func particleRenderer(gpu: Prism.IDevice)->Prism.Renderer fail
     let limited = expect Prism.readTarget(gpu, target)
     Swag.require(limited.pixelColor(71, 32).r < 25)
 }
+
+// A fixed lamp keeps illuminating a round sprite as the camera passes into its shadow side.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect particleRenderer(gpu)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.shadows.enabled     = false
+
+    var scene: Prism.Scene
+    scene.lights.add({kind: .Directional, intensity: 3})
+    scene.nodes.add(Prism.Node{light: 0})
+    scene.roots.add(0)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    expect renderer.upload(ref scene)
+
+    let target = expect gpu.createTarget({width: 129, height: 129})
+    defer gpu.destroyTarget(target)
+    let view = renderer.createView()
+    defer renderer.destroyView(view)
+    let sprites: [1] Prism.ParticleSprite = [{radius: 0.63}]
+    var request = Prism.RenderView{view: view, target: target, camera: frontCamera(), settings: renderer.settings,
+                                   particles: sprites, background: {0, 0, 0, 1}}
+
+    for halfHeight in [0_f32, 1.12]
+    {
+        request.camera.halfHeight = halfHeight
+        var center: u8
+        for angle in [0_s32, 90, 180]
+        {
+            request.camera.yaw = Angle.fromDegrees(cast(f32, angle))
+            expect renderer.renderViews(ref world, [request])
+            let image = expect Prism.readTarget(gpu, target)
+            let value = image.pixelColor(64, 64).r
+            Swag.require(value > 80)
+            if angle == 0
+            {
+                center = value
+            }
+            else
+            {
+                Swag.require(Math.abs(cast(s32, value) - cast(s32, center)) <= 2)
+            }
+
+            // Across the puff, the side toward the lamp gets more light at the same coverage.
+            if angle == 90
+            {
+                let left  = image.pixelColor(48, 64).r
+                let right = image.pixelColor(80, 64).r
+                Swag.require(cast(s32, left) > cast(s32, right) + 22)
+            }
+        }
+    }
+
+    // The effect must also receive punctual light from behind, within its range and cone.
+    scene.lights[0] = {kind: .Spot, intensity: 30, range: 4, outerConeAngle: Angle.fromDegrees(15)}
+    scene.nodes[0].translation = {0, 0, 2}
+    world.extract(ref scene)
+    request.camera.yaw = Angle.fromDegrees(180)
+    expect renderer.renderViews(ref world, [request])
+    let lit = (expect Prism.readTarget(gpu, target)).pixelColor(64, 64).r
+    Swag.require(lit > 100)
+
+    scene.nodes[0].translation.x = 1
+    world.extract(ref scene)
+    expect renderer.renderViews(ref world, [request])
+    let outsideCone = (expect Prism.readTarget(gpu, target)).pixelColor(64, 64).r
+    Swag.require(outsideCone <= 2)
+
+    scene.lights[0].kind  = .Point
+    scene.lights[0].range = 1
+    world.extract(ref scene)
+    expect renderer.renderViews(ref world, [request])
+    let outsideRange = (expect Prism.readTarget(gpu, target)).pixelColor(64, 64).r
+    Swag.require(outsideRange <= 2)
+}

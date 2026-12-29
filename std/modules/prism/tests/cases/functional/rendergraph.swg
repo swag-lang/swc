@@ -55,17 +55,24 @@ func transient(width: u32 = 4)->TargetDesc => {width: width, height: 4, format: 
     Swag.require(device.submissions[0].commands[0].target.id == graph.target(color).id)
     Swag.require(device.submissions[1].commands[0].target.id == display.id)
 
-    // Reading before any write fails without running anything.
+    // The first invalid read still fails when a later pass writes its input.
     graph.begin()
-    let early  = graph.createTarget("early", transient())
-    let shown  = graph.importTarget("display", display)
-    var reader = LoggedPass{shown}
-    let pass   = graph.addPass("reader")
+    let early   = graph.createTarget("early", transient())
+    let missing = graph.createTarget("missing", transient())
+    let shown   = graph.importTarget("display", display)
+    var reader  = LoggedPass{shown}
+    let pass    = graph.addPass("reader")
     graph.read(pass, early)
     graph.write(pass, shown)
-    let alone: [1] IRenderPass = [ref reader]
-    requireError(try graph.execute(gpu, alone), message: "the render graph reads 'early' before any pass writes it")
-    Swag.require(not reader.recorded)
+    let writer = graph.addPass("writer")
+    graph.write(writer, early)
+    let later = graph.addPass("later reader")
+    graph.read(later, missing)
+    graph.write(later, shown)
+    let before = device.batches.count
+    let invalid: [3] IRenderPass = [ref reader, ref reader, ref reader]
+    requireError(try graph.execute(gpu, invalid), Errors.BadParameterError, message: "render graph pass 'reader' reads 'early' before any pass writes it")
+    Swag.require(not reader.recorded and device.batches.count == before)
 }
 
 // A pass that notes that it recorded, and records nothing.
@@ -252,22 +259,26 @@ impl IRenderPass for RecordWriterPass
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
+    let gpu:    IDevice = ref device
     let buffer = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
     defer gpu.destroyBuffer(buffer)
     var graph: RenderGraph
     defer graph.release(gpu)
-    var writer = RecordWriterPass{2}
-    let recorders: [1] IRenderPass = [ref writer]
+    var prepareWriter = RecordWriterPass{1}
+    var writer        = RecordWriterPass{2}
+    let recorders: [2] IRenderPass = [ref prepareWriter, ref writer]
     for slots in [0_u32, 1, 2]
     {
         graph.begin()
-        let output = graph.importBuffer("output", buffer)
+        let output  = graph.importBuffer("output", buffer)
+        let prepare = graph.addPass("prepare", .Compute, recordSlots: 1)
+        graph.write(prepare, output)
         let pass = graph.addPass("writer", .Compute, recordSlots: slots)
         graph.write(pass, output)
         if slots < 2
         {
-            requireError(try graph.execute(gpu, recorders), Errors.BadParameterError, message: "a graph pass wrote more records than it reserved")
+            let message = Format.toString("render graph pass 'writer' exceeded its reservation of % records for list 1", slots)
+            requireError(try graph.execute(gpu, recorders), Errors.BadParameterError, message: message.toString())
             Swag.require(device.flushes == 0 and device.batches.isEmpty() and graph.records.current == 0)
         }
         else

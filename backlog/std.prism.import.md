@@ -374,16 +374,13 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.029 — Align cluster admission and verify dense scene reloads
 
 - Tags: #conformance #streaming #geometry #stress #3d
-- Progress: decoded and file-backed static cutouts now both enter the cluster path at 1,536
-  triangles. The fixture checks the threshold on both sides for opaque, masked and blended
-  materials. A lavapipe replay with shadow casters compares settled cutout draws and picks
-  through the texture holes.
-- Evidence: decoded mesh admission still excludes material variants. The file-range path can
-  cook them with the default material before a switch. Scope reloads during lookup, cook,
-  publication and level upload still need an end-to-end pass.
-- Next: compare picking IDs, page choice, coverage per sample and shadows after a variant
-  switch on equivalent decoded, deferred and recooked primitives. Cancel and reopen
-  large native scenes during the successive stages in Scope.
+- Progress: decoded and file-backed static primitives share the 1,536-triangle threshold and
+  check the base material and its alternatives. Opaque and masked variants can use clusters.
+  A blended or transmissive alternative keeps classic geometry available throughout the switch.
+  The lavapipe replay compares settled cutout draws with shadows, picks through the holes, and
+  switches to the opaque variant and back.
+- Next: compare per-sample coverage and page choices after recooking. Cancel and reopen
+  large native scenes during lookup, cook, publication and level upload in Scope.
 - Done when: eligible inputs preserve matching surfaces and use cluster packs whether decoded
   or deferred. Reloads reclaim the abandoned cook workspace and fall back or restore the
   correct cached levels under a bounded GPU and CPU budget.
@@ -495,10 +492,10 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.042 — Publish reimported resources as a coherent game revision
 
 - Tags: #feature #test #concurrency #gpu #api #3d #streaming
-- Progress: Renderer upload prepares authored images and samplers while the current scene
-  remains available. A preparation failure retires the temporary GPU resources before
-  returning. The Vulkan replay keeps both views pixel-identical after the second authored
-  texture is refused, then displays the retry.
+- Progress: Renderer upload prepares authored geometry, images and samplers while the current
+  scene remains available. A preparation failure retires temporary GPU resources and returns
+  the CPU reservation for any abandoned eager cook. The Vulkan replays keep both views
+  pixel-identical after a texture or geometry buffer is refused, then display the retry.
 - Next: Replace a mesh, skeleton and material together while two views draw and a cell streams.
   Cancel during decode, cache publication and upload. Save again while old work is pending.
 - Evidence: Independent asynchronous completions can belong to different project revisions.

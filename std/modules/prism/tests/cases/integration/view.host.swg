@@ -36,6 +36,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
     let wanted   = view.request(camera, 32, 24, {0, 0, 0, 1})
     let pending  = view.status()
     Swag.require(wanted == replaced + 1 and pending.requestedFrame == wanted and pending.completedFrame == 0)
+    Swag.require(pending.replacedRequests == 1 and pending.lastReplacedFrame == replaced)
 
     let previous = device.graphicsTicket()
     Swag.require(expect view.drawBorrowedRequest(), view.frameFailure())
@@ -66,6 +67,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
     let terminal = view.status()
     Swag.require(terminal.requestedFrame == failed and terminal.completedFrame == failed)
     Swag.require(terminal.failure.contains("host overlay rejected the frame") and not terminal.deviceLost)
+    Swag.require(terminal.replacedRequests == 1 and terminal.lastReplacedFrame == replaced)
     Swag.require(terminal.completedTiming.requestedAt >= completed.completedTiming.publishedAt and
                  terminal.completedTiming.publishedAt >= terminal.completedTiming.requestedAt)
     copiedSerial = Swag.U64.Max
@@ -206,6 +208,7 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
         Swag.require(not (expect view.drawBorrowedRequest()))
         let blocked = view.status()
         Swag.require(blocked.requestedFrame == resized and blocked.completedFrame == held[2].serial)
+        Swag.require(blocked.replacedRequests == 1 and blocked.lastReplacedFrame == discarded)
         Swag.require(blocked.failure.isEmpty() and device.graphicsTicket() == before and not view.takeBorrowedFrame().lease.isValid())
 
         let middle = held[1]

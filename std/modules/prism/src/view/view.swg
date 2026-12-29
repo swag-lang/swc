@@ -137,6 +137,8 @@ struct View
     colorLutSet:      bool            // Whether the next rendered frame changes its table.
     requested:        bool
     serial:           u64
+    replacedRequests: u64
+    lastReplacedFrame: u64
     fallbacks:        bool     // Whether the device draws with fallback shaders while others cook.
     frame:            Pixel.Image
     picking:          PickingBuffer
@@ -321,7 +323,8 @@ impl View
     // Asks for a frame of `width` by `height` pixels seen from `camera`, cleared to `background`.
     //
     // Returns the request serial at once. A later request replaces a pending request before it
-    // starts rendering. A completed frame carries the serial of its request. `background` is a
+    // starts rendering. [[Prism.View.status]] counts these replacements and reports the last
+    // replaced serial. A completed frame carries the serial of its request. `background` is a
     // display color. After device loss, a new request immediately completes with the device
     // failure and zero completion timestamps.
     #[Swag.Discardable]
@@ -342,6 +345,12 @@ impl View
             .frameSerial     = .serial
             .completedTiming = {}
             return .serial
+        }
+
+        if .requested
+        {
+            .replacedRequests += 1
+            .lastReplacedFrame = .wanted.serial
         }
 
         .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime,
@@ -814,7 +823,8 @@ impl View
         Sync.scopedLock(ref .mutex)
         return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
                 failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
-                resolution: .resolution, completedTiming: .completedTiming, deviceLost: .deviceFailed.isRaised()}
+                resolution: .resolution, completedTiming: .completedTiming, deviceLost: .deviceFailed.isRaised(),
+                replacedRequests: .replacedRequests, lastReplacedFrame: .lastReplacedFrame}
     }
 
     // Reads resource preparation counters without clearing [[Prism.View.takeActivity]].

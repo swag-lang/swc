@@ -34,6 +34,8 @@ struct ViewStatus
         resolution:       ViewResolution     // Sizes of the completed frame, zero before a frame.
         completedTiming:  ViewCompletionTiming    // Host timestamps for the same completed request.
         deviceLost:       bool               // Whether this view has observed terminal device loss.
+        replacedRequests: u64                // Requests replaced by newer requests before rendering started.
+        lastReplacedFrame: u64               // Serial of the latest replaced request, or zero before a replacement.
     }
 }
 

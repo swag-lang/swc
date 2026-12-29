@@ -9,8 +9,9 @@ enum SurfaceParts: u32
     Transmission   = 0x01     // The light that goes through them.
     SharedEmission = 0x02     // Without the emission that only an image can see, for a light that several frames keep.
     FrontOnly      = 0x04     // Nothing but the place, for the back of a surface with one side. See [[TraceSurface.isRejected]].
-    MaterialFactors = 0x08    // The scene has only unmapped, nontransmitting surfaces and no baked irradiance.
+    MaterialFactors = 0x08    // Read the material factors without maps or baked irradiance.
     VirtualBaseColor = 0x10   // Read virtual pages for base color where the raster material has a binding.
+    BaseColorOnly   = 0x20    // Read base color, with no other material map or baked irradiance.
 }
 
 // A point of a surface, with its material.
@@ -203,17 +204,18 @@ impl TraceScene
         let emission = material.emission
         let flags    = cast #bit (u32, emission.w)
         let values   = material.surface
-        const HasMaps = (Parts & .MaterialFactors) == .None
+        const HasMaps = (Parts & (.MaterialFactors | .BaseColorOnly)) == .None
+        const HasBaseColor = HasMaps or (Parts & .BaseColorOnly) != .None
         let textures = HasMaps ? material.textures : cast(U32x4, [0, 0, 0, 0])
         let samplers = material.samplers
-        let viewMaps = HasMaps ? .viewColorMask(primitive.z) : 0
+        let viewMaps = HasBaseColor ? .viewColorMask(primitive.z) : 0
         result.liveColor = viewMaps != 0
         let paint    = .vertexColor(triangle.xyz, primitive.w, w)
         var base     = material.base * ((flags & MaterialIgnoresVertexRgb) == 0 ? withAlpha(paint.xyz, 1) : splat4(1))
-        if HasMaps
+        if HasBaseColor
         {
             base *= .hitColor!{(Parts & .VirtualBaseColor) != .None}(primitive.z, flags, ref at, .BaseColor,
-                                                                  MapBaseColor, textures.x, samplers.x, viewMaps, feedback)
+                                                                  MapBaseColor, material.textures.x, samplers.x, viewMaps, feedback)
         }
 
         if HasMaps and (Parts & .Transmission) != .None and (flags & MaterialDiffuseTransmission) != 0

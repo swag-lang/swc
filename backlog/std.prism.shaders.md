@@ -720,6 +720,15 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   tinted panes and absorbing shells and checks that adding a map restores the general variant.
   Dye Dense Travel and Canopy Single Turn reached nine loading frames and produced their four
   High replay images without Vulkan validation errors on Lavapipe 26.1.6.
+- Progress: A scene whose traced surfaces are all unlit uses specialized probes, gather, cell
+  refresh and reflections. The shaders keep base color textures and alpha-mask coverage. In an
+  instrumented cold Transparency Mask Turn on Lavapipe 26.1.6, the probe trace went from 1,201.8
+  to 18.8 seconds and the adaptive gather from 215.6 to 10.6. The general replay timed out at
+  1,600 seconds during cell refresh, before its first image. The specialized replay reached
+  readback in 130.5 seconds and saved four images after nine loading frames. Uninstrumented
+  Transparency Mask and Transparency Intersection replays also saved four High images each.
+  Native stage fixtures compare the masked unlit trace with the general shader on both
+  traversals and verify selection falls back after a material becomes lit.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

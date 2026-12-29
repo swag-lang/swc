@@ -372,9 +372,11 @@ def notification_timing(notifications, timestamps):
 
 def presentation_summary(events):
     """Match one view's notifications to its request and CPU submission timestamps."""
-    requests, submissions, notifications = {}, {}, []
+    requests, submissions, replacements = {}, {}, {}
+    notifications = []
     for event in events:
-        request = event.get("args", {}).get("frame_request")
+        args = event.get("args", {})
+        request = args.get("frame_request")
         if not request:
             continue
         kind = event.get("cat"), event.get("ph")
@@ -382,9 +384,15 @@ def presentation_summary(events):
             submissions[request] = event_end(event)
         elif kind == ("request", "I"):
             requests[request] = event["ts"]
+        elif kind == ("request_replaced", "I"):
+            replacement = args.get("replacement_request")
+            if type(request) is int and type(replacement) is int and 0 < request < replacement:
+                replacements.setdefault(request, replacement)
         elif kind == ("presentation", "I"):
             notifications.append((request, event["ts"]))
 
+    last_replacements = set(replacements.values()) - replacements.keys()
+    rendered = requests.keys() | submissions.keys()
     notified = {request for request, _ in notifications}
     measured, unmatched, inconsistent, timings = notification_timing(notifications, submissions)
     requested, missing_request, before_request, request_timings = notification_timing(notifications, requests)
@@ -397,6 +405,9 @@ def presentation_summary(events):
         "measured_presentations": measured,
         "submit_to_host_notification": timings,
         "recorded_host_requests": len(requests),
+        "replaced_host_requests": len(replacements),
+        "replacement_chains_with_completed_draw": len(last_replacements & rendered),
+        "replacement_chains_without_completed_draw": len(last_replacements - rendered),
         "host_requests_without_presentation": len(requests.keys() - notified),
         "presentations_without_host_request": missing_request,
         "presentations_before_host_request": before_request,

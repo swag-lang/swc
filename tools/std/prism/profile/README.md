@@ -179,6 +179,12 @@ distributions each use their own matching pairs. Counts describe missing events 
 and negative intervals outside trace rounding. Notifications can precede scanout. Captures without
 a starting or ending event for an interval return a null distribution for that interval.
 
+`replaced_host_requests` counts distinct pending requests reported as replaced before
+rendering. The two `replacement_chains` counts describe whether the last observed replacement
+in each chain has a recorded draw. A completed draw can still lack a presentation notification.
+These counts reflect the observed trace events. Use `skipped_replaced_request_events` in
+`capture.json` to see whether the replacement event budget was reached.
+
 ## Replay a delayed screen pass
 
 The replay alternates an immediate screen overlay and one that takes 20 ms to record.

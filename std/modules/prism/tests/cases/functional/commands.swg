@@ -337,6 +337,44 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     Swag.require(players.isEmpty())
 }
 
+// A headless host can match delayed timing results to the request that was measured.
+#test
+{
+    var view:   Prism.View
+    var camera: Prism.OrbitCamera
+    let provider = Prism.ViewCommands{view: ref view, camera: ref camera,
+                                      cameraChanged: func()->Prism.CameraChange => Prism.CameraChange{}}
+    var catalog: Commands.Catalog
+    expect provider.register(ref catalog, "main", "View")
+
+    let name = Prism.ViewCommands.Timings.name
+    var result:  Prism.FrameTimings
+    let receive: Commands.Receive = func|ref result|(value) fail
+    {
+        if value is Prism.FrameTimings as timings
+        {
+            result = timings
+        }
+    }
+
+    expect catalog.run("main", name, [], receive)
+    Swag.require(not result.measured and not result.frameRequest and not result.simulationTick.known)
+
+    view.frameSerial          = 8
+    view.stats.frameIndex     = 4
+    view.stats.frameRequest   = 6
+    view.stats.originRevision = 29
+    view.stats.simulationTick = {known: true, value: 0}
+    view.stats.submitNs       = 15
+    expect catalog.run("main", name, [], receive)
+    Swag.require(view.status().completedFrame == 8 and result.measured and result.frameIndex == 4)
+    Swag.require(result.frameRequest == 6 and result.originRevision == 29)
+    Swag.require(result.simulationTick.known and result.simulationTick.value == 0 and not result.submissionSerial)
+
+    let encoded = expect Mcp.runTargetCommand(ref catalog, "{\"target\":\"main\",\"name\":\"prism.view.frameStats\"}")
+    Swag.require(Utf8.contains(encoded, "\"frameRequest\"") and Utf8.contains(encoded, "\"simulationTick\""), encoded)
+}
+
 // Profile status and invalid combinations are handled by the view command without opening a device.
 #test
 {

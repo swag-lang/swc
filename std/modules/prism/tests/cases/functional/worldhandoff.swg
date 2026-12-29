@@ -1876,3 +1876,37 @@ func changeWorld(thread: *const Threading.Thread)
         Swag.require(mirror.deformation[mirror.deformFirst[0]].x == value)
     }
 }
+
+#test
+{
+    var scene = Scene{environmentIntensity: 2}
+    var sampler = AnimationSampler{components: 1}
+    sampler.times.add([0_f32, 1_f32])
+    sampler.values.add([2_f32, 0_f32])
+    var clip: Animation
+    clip.samplers.add(#move sampler)
+    clip.channels.add({path: .EnvironmentIntensity, target: 0, sampler: 0})
+    scene.animations.add(#move clip)
+
+    var source, mirror: RenderWorld
+    source.extract(ref scene)
+    let rig = AnimationRig.create(ref scene)
+    var pose = AnimationInstance.create(ref rig)
+    pose.bind(ref source)
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(mirror.environmentIntensity == 2)
+
+    // An environment-only pose must publish even though no direct light or node moved.
+    pose.players.add({clip: 0, time: 0.75, weight: 0.5})
+    pose.evaluate(ref source)
+    Swag.require(pose.environmentIntensity() == 1.25)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(mirror.environmentIntensity == 1.25)
+
+    pose.players.clear()
+    pose.evaluate(ref source)
+    Swag.require(pose.environmentIntensity() == 2)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(mirror.environmentIntensity == 2)
+}

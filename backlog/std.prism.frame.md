@@ -63,7 +63,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   from 65 to 73 ns and run p95 stayed at 86 ns. The one-predecessor build stayed near 42 ns.
   At 512 distinct predecessors, run p50 was 3.81 to 3.83 µs and run p95 was 9.47 to 11.36 µs.
   An empty batch uses one completion job, which preserves predecessor ordering and lets
-  dependent cleanup jobs run after cancellation without touching renderer state.
+  dependent cleanup jobs run after cancellation without touching renderer state. It runs
+  on the host pool even when the supplied device executor is stopped.
   A nonempty batch cancelled by the host while waiting for a predecessor clears its reports
   before the host's cleanup job runs. It issues no GPU work or view serial, and a retry on
   the same executor submits the next serial.

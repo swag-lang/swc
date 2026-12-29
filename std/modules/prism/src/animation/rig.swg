@@ -74,6 +74,7 @@ struct AnimationRig
     durations:    Array!{f32}     // Length of each clip.
     meshes:       Array!{RigMesh}
     lights:       Array!{Light}       // Lights of the scene, without their names.
+    environmentIntensity: f32 = 1     // Authored environment lighting at rest.
     cameras:      Array!{Camera}      // Cameras of the scene, without their names.
     items:        Array!{RigItem}     // What the nodes place: mesh placements, then lights.
     skins:        Array!{RigSkin}
@@ -92,6 +93,7 @@ struct AnimationRig
     animatesMaterials: bool
     animatesLights:    bool
     animatesCameras:   bool
+    animatesEnvironment: bool
 }
 
 impl AnimationRig
@@ -100,6 +102,7 @@ impl AnimationRig
     func create(scene: *const Scene)->AnimationRig
     {
         var result: #returntype
+        result.environmentIntensity = scene.environmentIntensity
         let nodeCount = scene.nodes.count
         result.parents.resize(nodeCount)
         result.nodeWeights.resize(nodeCount)
@@ -277,6 +280,11 @@ private impl AnimationRig
             case .Camera:
                 .animatesCameras = true
                 numbers = cameraNumbers(ref .cameras[target], channel.path)
+
+            case .Environment:
+                .animatesEnvironment = true
+                .restValues.add(.environmentIntensity)
+                continue
             }
 
             for component in components

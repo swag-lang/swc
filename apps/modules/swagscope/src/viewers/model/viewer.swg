@@ -658,7 +658,6 @@ private struct LoadedModel
     approximateUnrealMaterials: u32
     unrealReport:               Unreal.ImportReport
     unrealFiles:                Unreal.SceneFiles
-    unrealSkyIntensity:         f32 = -1
     unrealSkyAppearance:        Unreal.SkyAppearance
     unrealFog:                  bool
     unrealFixedExposure:        Prism.Exposure = {scale: 0}
@@ -811,7 +810,6 @@ struct ModelView
     approximateUnrealMaterials: u32
     unrealReport:               Unreal.ImportReport
     unrealFiles:                Unreal.SceneFiles
-    unrealSkyIntensity:         f32                 = -1
     unrealSkyAppearance:        Unreal.SkyAppearance
     unrealFog:                  bool
     unrealFixedExposure:        Prism.Exposure      = {scale: 0}
@@ -1046,7 +1044,6 @@ impl ModelView
         .approximateUnrealMaterials = model.approximateUnrealMaterials
         .unrealReport               = #move model.unrealReport
         .unrealFiles                = #move model.unrealFiles
-        .unrealSkyIntensity         = model.unrealSkyIntensity
         .unrealSkyAppearance        = model.unrealSkyAppearance
         .unrealFog                  = model.unrealFog
         .unrealFixedExposure        = model.unrealFixedExposure
@@ -1129,14 +1126,12 @@ impl ModelView
     private mtd frameSettings()->Prism.RenderSettings
     {
         var result = renderSettings(.prism.render, ref .settings, .hasSceneLights, .renderView(), customSky: .hasOwnSky(), sunlight: .sunlight)
+        result.useSceneEnvironmentIntensity = .settings.environmentBackground and not .settings.solarSky and .skyPath.isEmpty() and
+                                              not result.neutralLighting and .renderView() == .None
         if not result.neutralLighting and .renderView() == .None
         {
-            if .unrealSkyIntensity >= 0 and
-               .settings.environmentBackground and
-               not .settings.solarSky and
-               .skyPath.isEmpty()
+            if result.useSceneEnvironmentIntensity
             {
-                result.environmentIntensity = .unrealSkyIntensity
                 .unrealSkyAppearance.apply(ref result)
             }
 
@@ -3030,7 +3025,6 @@ private func loadModel(fileName: string)->LoadedModel fail
         result.approximateUnrealMaterials = unreal.approximateMaterials
         result.unrealReport               = #move unreal.report
         result.unrealFiles                = #move unreal.files
-        result.unrealSkyIntensity         = unreal.skyIntensity
         result.unrealSkyAppearance        = unreal.skyAppearance
         result.unrealColorGrade           = #move unreal.colorGrade
         result.unrealFog                  = result.scene.fog.density > 0

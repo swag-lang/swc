@@ -41,6 +41,7 @@ impl SubmitTicket
     // use tickets without an issuer, whose equality compares only their queue and value.
     // Use [[Gpu.ISubmissionTicketValidation]] to check that a device issued a ticket.
     mtd const opEquals(other: SubmitTicket)->bool
+        where never locks
         => .value == other.value and (not .value or (.queue == other.queue and .issuer == other.issuer))
 
     // Reports whether both tickets name work from the same device lifetime.

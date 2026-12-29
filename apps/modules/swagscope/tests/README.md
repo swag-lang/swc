@@ -1989,7 +1989,11 @@ The test reports missing dependencies and checks scene references, file sizes an
 geometry decoding. Set `SWAGSCOPE_TEST_UNREAL_RENDER=1` to render a 320-pixel-wide view on
 a Vulkan device. The test uses an authored camera if one is available and waits for three stable
 visibility samples with drawable resources. Set `SWAGSCOPE_TEST_UNREAL_CAPTURE` to an absolute
-PNG path to also save a 1280-pixel-wide frame without diagnostic overlays. Keep the output
+PNG path to also save a 1280-pixel-wide frame at High quality with shadows and without
+diagnostic overlays. `SWAGSCOPE_TEST_UNREAL_POSE` optionally sets the camera for a reference
+without a saved camera actor. Give eight space-separated numbers for the eye XYZ, target XYZ,
+vertical field of view in degrees and aspect ratio. Lengths are in Prism's Y-up meters.
+Keep the output
 inside the test sandbox. To retain it outside the checkout, build with `--out-dir` pointing
 to a scratch directory and run the test executable with the following arguments. Set the
 capture path inside the explicit sandbox root.

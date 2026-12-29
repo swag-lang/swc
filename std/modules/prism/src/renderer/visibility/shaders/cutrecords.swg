@@ -34,6 +34,10 @@ struct CutFrame
     gatedSeeds:    u32     // Seeds that the gated views can take,
     gatedPool:     u32     // and words of the values of the camera.
     cosine:        f32     // Of the widest angle between the direction of view and what the camera sees.
+    classicHistory: u32    // Classic levels drawn in this camera, indexed by slot and primitive.
+    classicStride:  u32    // Words of the history of each slot, zero when disabled.
+    cullTable:      u32    // Instance flags, which include the slot generation.
+    hysteresis:     f32
 }
 
 // A view of a hierarchy, as the CPU writes it for an instance that it queues.
@@ -93,7 +97,7 @@ struct CutPrimitive
     shadow:     u32     = CutNone                // Its first bucket in those of a shadow view, `CutNone` when it casts no seeded shadow.
     gates:      [2] u32 = [CutNone, CutNone]     // Gate of its casters, then of its views of the camera, `CutNone` when they always draw clusters.
     classic:    [2] u32 = [CutNone, CutNone]     // With a gate of the camera, bucket of its first classic level, unmirrored then mirrored.
-    unused:     u32
+    classicSlot: u32                            // Offset of the primitive in its mesh, independent of the gates of this frame.
 }
 
 // What chooses between the clusters and a classic level of a primitive. Its classic levels follow.

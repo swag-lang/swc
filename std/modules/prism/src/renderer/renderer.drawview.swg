@@ -205,7 +205,8 @@ internal impl Renderer
             let hardware = .rayScene.frame.hasTop() or .awaitsTopLevel()
             try .screenSpace.prepareEffects(.device, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy,
                                             hardware, .rayScene.traceMaterials, .pipelineAdoption,
-                                            gatherFactors: GlobalIllumination.factorTrace(ref .rayScene), gatherUnlit: .rayScene.onlyUnlitSurfaces())
+                                            gatherFactors: GlobalIllumination.factorTrace(ref .rayScene), gatherUnlit: .rayScene.onlyUnlitSurfaces(),
+                                            gatherEmitterFactors: GlobalIllumination.emitterFactorTrace(ref .rayScene))
         }
 
         // Sharpening and output overlays run at the resolved size.

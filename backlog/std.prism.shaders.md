@@ -789,6 +789,15 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   serial pass replay spends 43.7–43.9 seconds in the first ordered alpha capture and 2 ms in the
   second. The timed baseline peaks at 1.07 GiB RSS. A trial sharing the two visibility sampling
   sites in the fragment preserves both image checksums and takes 42.4 seconds in the cold capture.
+- Progress: Scenes with constant materials and mesh emitters use specialized probe trace, deferred
+  light, gather and cell refresh shaders. The native fixtures compare ray, atlas and cell bytes
+  with the general shaders on both traversals. On Lavapipe 26.1.6, the 960 × 540 High Turn of
+  Salon Cove has 24 emissive triangles. The general replay saved its first image at 1,345.5
+  seconds and reached the 1,400-second limit before completing. With an empty Mesa cache the
+  specialized replay read back its first frame at 257.5 seconds, saved its first image at 295.2
+  seconds and completed all 35 captures after nine loading frames, with no Vulkan validation
+  errors. At three common poses the mean absolute RGB difference is 0.56–0.64 levels out of 255.
+  The full image metrics stay within the thresholds against the `b1dff56996` Lavapipe replay.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

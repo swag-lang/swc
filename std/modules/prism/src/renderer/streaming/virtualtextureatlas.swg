@@ -3,8 +3,6 @@
 
 using Core, Core.Math, Core.Errors
 
-private const VirtualTextureMipWords = 32_u32
-
 private struct VirtualTextureSlot
 {
     page: u32 // Page-table word or zero when free.
@@ -65,8 +63,8 @@ impl VirtualTextureAtlas
         let paired = format == .Bc5
         var atlas = TextureDesc{width: extent.storedWidth, height: extent.storedHeight,
                                 format, mipmaps: false, dimension: .Array2D, layers: capacity}
-        var offsets: [VirtualTextureMipWords] u32
-        var wordCount = Shading.VirtualTextureHeaderWords + VirtualTextureMipWords
+        var offsets: [Shading.VirtualTextureMipWords] u32
+        var wordCount = Shading.VirtualTextureFirstPageWord
         for mip in layout.levels()
         {
             offsets[mip] = wordCount
@@ -75,7 +73,7 @@ impl VirtualTextureAtlas
             wordCount += atlasPages(w) * atlasPages(h)
         }
 
-        atlas.layers = Math.min(capacity, wordCount - Shading.VirtualTextureHeaderWords - VirtualTextureMipWords)
+        atlas.layers = Math.min(capacity, wordCount - Shading.VirtualTextureFirstPageWord)
         let tableDesc = BufferDesc{size: cast(u64, wordCount) * #sizeof(u32), usage: .Storage}
         var bytes = (try device.textureMemory(atlas)).size + (try device.bufferMemory(tableDesc)).size
         if paired
@@ -102,7 +100,7 @@ impl VirtualTextureAtlas
 
         .slots.resize(atlas.layers)
         .words.resize(wordCount)
-        Slice.copy(.words.toSlice()[Shading.VirtualTextureHeaderWords until Shading.VirtualTextureHeaderWords + VirtualTextureMipWords], offsets)
+        Slice.copy(.words.toSlice()[Shading.VirtualTextureHeaderWords until Shading.VirtualTextureFirstPageWord], offsets)
         .texture   = try createAtlasTexture(device, atlas)
         .textureId = try device.createTextureDescriptor(.texture)
         if paired
@@ -180,6 +178,28 @@ impl VirtualTextureAtlas
 
     mtd const allocatedBytes()->u64 => .gpuBytes
     mtd const revision()->u64 => .publication
+    mtd const feedbackPageCount()->u32 => cast(u32, .words.count) - Shading.VirtualTextureFirstPageWord
+
+    // Installs this mount's range of page IDs before any draw can sample it.
+    mtd setFeedbackPageBase(base: u32) fail
+    {
+        try .writeWord(Shading.VirtualTextureFeedbackBaseWord, base)
+    }
+
+    mtd const feedbackCoord(offset: u32)->Cook.VirtualTexture.Coord
+    {
+        let word = offset + Shading.VirtualTextureFirstPageWord
+        var mip = .layout.levels() - 1
+        while word < .words[Shading.VirtualTextureHeaderWords + mip]
+        {
+            mip -= 1
+        }
+
+        let first = .words[Shading.VirtualTextureHeaderWords + mip]
+        let columns = atlasPages(Math.max(.layout.width() >> mip, 1))
+        let page = word - first
+        return {mip, page % columns, page / columns}
+    }
 
     mtd const binding()->Shading.VirtualTextureBinding
     {

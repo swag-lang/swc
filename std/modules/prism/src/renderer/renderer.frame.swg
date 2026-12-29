@@ -620,13 +620,14 @@ internal impl Renderer
         .graph.beginView()
     }
 
-    mtd executeViewGraph(recorders: [..] const IRenderPass, profiler: maybe *FrameProfiler, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot) fail
+    mtd executeViewGraph(recorders: [..] const IRenderPass, profiler: maybe *FrameProfiler, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot,
+                         virtualFeedback: maybe *Streaming.VirtualTextureFeedbackSlot = null) fail
         where .graph keeps profiler
         where ends .graph
     {
         let pieces = try .beginViewExecution(recorders, profiler)
         .graph.recordPieces(pieces, recorders)
-        try .endViewExecution(recorders, feedback, marks)
+        try .endViewExecution(recorders, feedback, marks, virtualFeedback: virtualFeedback)
     }
 
     // Compiles the declared graph of a view and returns the pieces of its passes to record
@@ -647,7 +648,8 @@ internal impl Renderer
 
     // Submits the recorded passes of a view, and tracks the tickets of its submissions. `marks` is
     // the frame slot of the virtual shadow maps of the view, `VirtualShadowMaps.NoSlot` for none.
-    mtd endViewExecution(recorders: [..] const IRenderPass, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot, submission: maybe *ViewSubmission = null) fail
+    mtd endViewExecution(recorders: [..] const IRenderPass, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot, submission: maybe *ViewSubmission = null,
+                         virtualFeedback: maybe *Streaming.VirtualTextureFeedbackSlot = null) fail
         where ends .graph
     {
         var published = false
@@ -674,6 +676,11 @@ internal impl Renderer
                     feedback.ticket    = ticket
                     feedback.published = published
                 }
+            }
+
+            if virtualFeedback
+            {
+                virtualFeedback.submit(.graph.submissions(), published)
             }
 
             .shadows.virtual.submitted(marks, graphics, published)

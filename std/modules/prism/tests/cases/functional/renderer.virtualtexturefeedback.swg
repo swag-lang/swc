@@ -1,0 +1,205 @@
+#global private
+
+using Core
+
+const VirtualFeedbackStage = #run testStage("collectVirtualFeedback", """
+    struct FeedbackTestPush
+    {
+        buffer: u32
+    }
+
+    #[Swag.Shader.Compute(64)]
+    func collectVirtualFeedback(push: FeedbackTestPush)
+    {
+        let i = Swag.Shader.globalInvocationId().x
+        recordVirtualPage(push.buffer, i + 1000, 1)
+        if i < 64
+        {
+            recordVirtualPage(push.buffer, 1 + (i & 3), 0)
+        }
+    }
+    """, files: [swagFile("virtualtexturefeedback.swg", #include("../../../src/renderer/streaming/shaders/virtualtexturefeedback.swg"))])
+
+func writeFeedback(gpu: IDevice, pipeline: PipelineHandle, slot: *Streaming.VirtualTextureFeedbackSlot)
+{
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(slot.output, .AnyRead, .ShaderWrite))
+    commands.setPipeline(pipeline)
+    commands.setPushConstants(slot.descriptor.index)
+    commands.dispatch(32)
+    commands.barrier(Barrier.ofBuffer(slot.output, .ShaderWrite, .CopySource))
+    commands.copyBuffer(slot.output, 0, slot.readback, 0, Streaming.VirtualTextureFeedbackSlot.Bytes)
+    commands.barrier(Barrier.ofBuffer(slot.output, .CopySource, .AnyRead))
+    let lists: [1] *const CommandList = [ref commands]
+    let ticket = expect gpu.submit({lists: lists})
+    slot.submit([ticket], published: true)
+    expect gpu.wait(ticket)
+}
+
+func exerciseVirtualPageFeedback(gpu: IDevice)
+{
+    let pipeline = expect gpu.createComputePipeline({shaders: {compute: VirtualFeedbackStage, name: "test.virtualTextureFeedback"},
+                                                     pushConstantBytes: 4})
+    defer gpu.destroyPipeline(pipeline)
+    var first, second: Streaming.VirtualTextureFeedback
+    defer first.release(gpu)
+    defer second.release(gpu)
+
+    let primary = unwrap (expect first.capture(gpu, 1))
+    let auxiliary = unwrap (expect second.capture(gpu, 1))
+    writeFeedback(gpu, pipeline, primary)
+    writeFeedback(gpu, pipeline, auxiliary)
+    // The second view moved before its buffer became visible to the consumer.
+    second.reset()
+
+    var expected, discarded: Streaming.VirtualTextureFeedbackBatch
+    expect first.poll(gpu, 1, ref expected)
+    expect second.poll(gpu, 1, ref discarded)
+    Swag.require(discarded.pages.isEmpty())
+    Swag.require(discarded.dropped[0] == 0 and discarded.dropped[1] == 0)
+    var main = 0_u32
+    var indirect = 0_u32
+    var ids: HashSet!{u32}
+    for page in expected.pages
+    {
+        Swag.require(not ids.contains(page.page))
+        ids.add(page.page)
+        if page.partition == 0
+        {
+            Swag.require(page.page >= 1 and page.page <= 4 and page.hits == 16)
+            main += 1
+        }
+        else
+        {
+            Swag.require(page.page >= 1000 and page.page < 3048 and page.hits == 1)
+            indirect += 1
+        }
+    }
+
+    Swag.require(main == 4 and expected.dropped[0] == 0)
+    Swag.require(indirect <= Shading.VirtualFeedbackCapacity)
+    Swag.require(indirect + expected.dropped[1] == 2048)
+
+    let stale = unwrap (expect second.capture(gpu, 1))
+    writeFeedback(gpu, pipeline, stale)
+    // A changed mount must invalidate the old identifiers even when the view did not move.
+    expect second.poll(gpu, 2, ref discarded)
+    Swag.require(discarded.pages.isEmpty())
+}
+
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    exerciseVirtualPageFeedback(device)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    exerciseVirtualPageFeedback(device)
+}
+
+func renderFeedbackViews(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, views: [..] const RenderView)
+{
+    var submissions: [2] ViewSubmission
+    expect renderer.renderViews(world, views, submissions)
+    for submission in submissions
+    {
+        Swag.require(submission.status == .Submitted)
+        for ticket in submission.tickets
+        {
+            expect gpu.wait(ticket)
+        }
+    }
+}
+
+func exerciseFeedbackViews(gpu: IDevice)
+{
+    if not gpu.features().fragmentStores
+    {
+        return
+    }
+
+    var scene = texturedSquares(2, {})
+    for ref texture in scene.textures
+    {
+        texture.image = NoImage
+    }
+
+    for square in 2
+    {
+        for ref uv in scene.meshes[square].primitives[0].texCoordSets[0]
+        {
+            deref uv = {square == 0 ? 0.25 : 0.75, 0.5}
+        }
+    }
+
+    var image = Pixel.Image.create(256, 8, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(255, 96, 20))
+    var files = documentFiles()
+    let path = files.write("virtual-view-pages.swagpack", [])
+    expect Cook.VirtualTexture.cook(path.toString(), ref image, {usage: .Color})
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    expect renderer.upload(ref scene)
+    expect renderer.bindVirtualBaseColor(0, path.toString(), capacity: 9, budget: 4 * 1024 * 1024)
+    expect renderer.bindVirtualBaseColor(1, path.toString(), capacity: 9, budget: 4 * 1024 * 1024)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var views: [2] RenderView
+    defer
+    {
+        for view in views
+        {
+            renderer.destroyView(view.view)
+            gpu.destroyTarget(view.target)
+        }
+    }
+
+    for ref view, i in views
+    {
+        var camera: OrbitCamera
+        camera.fit(squareBounds(cast(u32, i)))
+        deref view = {view: renderer.createView(), camera,
+                      target: expect gpu.createTarget({width: 48, height: 48}), settings: renderer.settings}
+    }
+
+    renderFeedbackViews(gpu, ref renderer, ref world, views)
+    for view, i in views
+    {
+        let feedback = expect renderer.takeVirtualBaseColorFeedback(view.view)
+        Swag.require(feedback.requests.count == 1 and feedback.cameraOverflow == 0)
+        let request = feedback.requests[0]
+        Swag.require(request.material == i and request.page.mip == 0 and request.page.x == i)
+    }
+
+    renderFeedbackViews(gpu, ref renderer, ref world, views)
+    expect renderer.resetView(views[1].view)
+    let first = expect renderer.takeVirtualBaseColorFeedback(views[0].view)
+    let cut = expect renderer.takeVirtualBaseColorFeedback(views[1].view)
+    Swag.require(first.requests.count == 1 and first.requests[0].material == 0)
+    Swag.require(cut.requests.isEmpty())
+
+    renderFeedbackViews(gpu, ref renderer, ref world, views)
+    renderer.unbindVirtualBaseColor(0)
+    let stale = expect renderer.takeVirtualBaseColorFeedback(views[0].view)
+    Swag.require(stale.requests.isEmpty())
+}
+
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    exerciseFeedbackViews(device)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    exerciseFeedbackViews(device)
+}

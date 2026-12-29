@@ -14,18 +14,20 @@ using Core
 #assert(Shading.TaskClusters == MeshClusterTable.TaskClusters)
 
 // The files of the forward passes.
-const SwagSurface       = #run surfaceFiles()
-private const SwagDirectSurface = #run directSurfaceFiles()
+const SwagSurface                      = #run surfaceFiles()
+private const SwagDirectSurface        = #run directSurfaceFiles(SwagSurface)
+private const SwagVirtualSurface       = #run surfaceFiles(virtualBaseColor: true)
+private const SwagDirectVirtualSurface = #run directSurfaceFiles(SwagVirtualSurface)
 
-private func directSurfaceFiles()->string
+private func directSurfaceFiles(files: string)->string
 {
-    var result = String.from(SwagSurface)
+    var result = String.from(files)
     result.replace("const HasDrawRecordPages = true", "const HasDrawRecordPages = false")
-    Swag.assert(result != SwagSurface)
+    Swag.assert(result != files)
     return kept(result)
 }
 
-private func surfaceFiles()->string
+private func surfaceFiles(virtualBaseColor = false)->string
 {
     var result: String
     result += SwagCommon
@@ -36,8 +38,14 @@ private func surfaceFiles()->string
     result += SwagFrame
     result += swagFile("surface.swg", #include("../shaders/surface.swg"))
     result += swagFile("windvertex.swg", #include("../shaders/windvertex.swg"))
-    result += swagFile("virtualtexture.swg", #include("../streaming/shaders/virtualtexture.swg"))
-    result += swagFile("material.swg", #include("../shaders/material.swg"))
+    var material = String.from(#include("../shaders/material.swg"))
+    if virtualBaseColor
+    {
+        result += swagFile("virtualtexture.swg", #include("../streaming/shaders/virtualtexture.swg"))
+        material.replace("const HasVirtualBaseColor = false", "const HasVirtualBaseColor = true")
+    }
+
+    result += swagFile("material.swg", material.toString())
     result += swagFile("volume.swg", #include("../shaders/volume.swg"))
     result += swagFile("forward.swg", #include("../shaders/forward.swg"))
     result += swagFile("shadowfilter.swg", #include("../shaders/shadowfilter.swg"))
@@ -102,7 +110,8 @@ func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, i
 {
     var result: #returntype
     let pass = key.pass()
-    let surface = key.drawPages ? SwagSurface : SwagDirectSurface
+    let surface = key.virtualBaseColor ? (key.drawPages ? SwagVirtualSurface : SwagDirectVirtualSurface) :
+                                         (key.drawPages ? SwagSurface : SwagDirectSurface)
     var entry:  string
     switch pass
     {

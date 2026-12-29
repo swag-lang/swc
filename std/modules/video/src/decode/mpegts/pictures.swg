@@ -49,6 +49,7 @@ interface IPictureParser
     // Adds the closed captions that a unit holds to `captions`.
     mtd readCaptions(unit: *const CodedUnit, captions: *Subtitle.CaptionData)
         where ends captions.pairs
+        where captions.pairs apart from unit
 
     // Records that the picture described last enters the index.
     mtd acceptPicture()

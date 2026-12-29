@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core.Errors
@@ -134,7 +135,7 @@ func writeSourceFixture(name: string, count: u64)->String
     var bytes: Array!{u8}
     bytes.resize(Split)
     bytes.fill(0xA5)
-    Memory.copy(bytes.storage(), Head.buffer, Head.count)
+    Slice.copy(bytes.toSlice()[until Head.count], Head)
     bytes.add(Edge)
 
     let path = CoreTests.makeFilesystemTestPath("bytesource_typed_window.bin")

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -21,7 +22,7 @@ using Swag
     Swag.require(Crypto.constantTimeEqual(output, expected.toSlice()))
 
     var overlapping: [64] u8
-    Swag.memcpy(ref overlapping[0], password.buffer, password.count)
+    Slice.copy(overlapping[until password.count], password)
     expect Crypto.scrypt(cast([..] const u8, overlapping[until 8]), salt, 16, 1, 2, 8192, overlapping)
     Swag.require(Crypto.constantTimeEqual(overlapping, expected.toSlice()))
 }

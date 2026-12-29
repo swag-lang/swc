@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 #test
@@ -56,7 +57,7 @@
 #test
 {
     var key: [131] u8
-    Memory.set(key.buffer, 0xAA_u8, key.count)
+    Slice.fill(key[to], 0xAA_u8)
     let data        = cast([..] const u8, "Test Using Larger Than Block-Size Key - Hash Key First")
     let expected512 = hexBytes("80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598")
     let expected384 = hexBytes("4ece084485813e9088d2c63a041bc5b44f9ef1012a2b588f3cd11f05033ac4c60c2ef6ab4030fe8296248df163f44952")

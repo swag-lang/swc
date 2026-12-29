@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -183,7 +184,10 @@ struct TweakTexts
 
     var content = String.from("title  50 % #1 of the list\ncaption \"  Tab\\tNext\"   # a comment\nowned Raw \\n \"text\"\ncount 3 # a comment\n")
     discard expect tweak.parse(content.toString())
-    Memory.set(unwrap content.buffer, '?', content.length)
+    #[Swag.Trusted("The address and the length are those of the string, which nothing reads after")]
+    {
+        Memory.set(unwrap content.buffer, '?', content.length)
+    }
 
     Swag.require(texts.title == "50 % #1 of the list")
     Swag.require(texts.caption == "  Tab\tNext")

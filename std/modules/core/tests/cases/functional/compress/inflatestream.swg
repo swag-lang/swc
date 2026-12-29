@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -36,7 +37,7 @@ using Swag
             let count = Math.min(97_u64, Math.min(bytes.count, packed.count - deref cursor))
             if count
             {
-                Memory.copy(bytes.buffer, unwrap packed.buffer + deref cursor, count)
+                Slice.copy(bytes[until count], packed[deref cursor until deref cursor + count])
             }
 
             deref cursor += count

@@ -377,6 +377,7 @@ struct RenderSettings
         #[Gui.Properties.Category("Environment")]
         background:           BackgroundMode = .Color     // What shows where no surface is drawn.
         environmentIntensity: f32 = 1     // Scale of the environment's radiance, linear.
+        useSceneEnvironmentIntensity: bool = true        // Multiply by the scene's authored or animated environment intensity.
         environmentBackgroundIntensity: f32 = -1         // Visible radiance of the background. Negative uses environmentIntensity.
         environmentBackgroundTint: Vector3 = Vector3.One  // Linear tint applied only to the visible environment.
         environmentRotation:  Angle       // Counter-clockwise turn of the environment about +Y, seen from above.

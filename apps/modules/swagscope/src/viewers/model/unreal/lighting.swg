@@ -177,6 +177,7 @@ struct LightingReader
 {
     templates:        HashTable!{String, LightSource}
     skyIntensity:     f32     = -1
+    skyLights:        u32
     exposurePriority: f32     = -Swag.F32.Max
     extendedExposure: bool
     gradePriority:    f32     = -Swag.F32.Max
@@ -231,6 +232,26 @@ func lightIntensity(source: *const LightSource, intensity: f32)->f32 fail
 }
 
 func linearLightIntensity(source: *const LightSource)->bool => source.light.kind == .Directional or source.units != .Luminance
+
+func skyLightIntensity(package: *const Package, object: ObjectExport)->f32 fail
+{
+    var reader = try package.objectData(object)
+    try package.beginObjectProperties(ref reader)
+    var intensity = 1_f32
+    var visible = true
+    var property: Property
+    while try package.readProperty(ref reader, ref property)
+    {
+        switch package.name(property.nameIndex)
+        {
+        case "Intensity": intensity = try lightFloat(property.data)
+        case "bVisible":  visible = property.truth
+        default: break
+        }
+    }
+
+    return visible ? Math.max(intensity, 0) : -1
+}
 
 func lightComponentKind(name: string)->LightComponentKind
 {
@@ -290,29 +311,20 @@ impl LightingReader
 
     mtd readSceneLighting(scene: *Prism.Scene, package: *const Package, object: ObjectExport, kind: string) fail
     {
-        var reader = try package.objectData(object)
-        try package.beginObjectProperties(ref reader)
         if kind == "SkyLightComponent"
         {
-            var intensity = 1_f32
-            var visible   = true
-            var property  = Property{}
-            while try package.readProperty(ref reader, ref property)
-            {
-                switch package.name(property.nameIndex)
-                {
-                case "Intensity": intensity = try lightFloat(property.data)
-                case "bVisible":  visible = property.truth
-                default:          break
-                }
-            }
-
-            if visible
+            let intensity = try skyLightIntensity(package, object)
+            if intensity >= 0
             {
                 .skyIntensity = Math.max(.skyIntensity, intensity)
+                .skyLights += 1
             }
+            return
         }
-        else if kind == "SkyAtmosphereComponent"
+
+        var reader = try package.objectData(object)
+        try package.beginObjectProperties(ref reader)
+        if kind == "SkyAtmosphereComponent"
         {
             var visible = true
             var luminance = Vector3.One

@@ -174,15 +174,16 @@ impl Renderer
         }
 
         let environment = unwrap .frameEnvironment
-        environment.intensity = .settings.environmentIntensity
+        let authored = .settings.useSceneEnvironmentIntensity and not solar and not .settings.neutralLighting
+        environment.intensity = .settings.environmentIntensity * (authored ? world.environmentIntensity : 1)
         environment.rotation  = Quaternion.fromAxisAngle({0, 1, 0}, azimuth)
     }
 
     internal mtd const frameSun()->RenderLight
     {
-        if not .settings.solarSky.enabled and not .settings.neutralLighting and .settings.environmentIntensity > 0
+        if not .settings.solarSky.enabled and not .settings.neutralLighting
         {
-            if let sky = .frameEnvironment where sky.panoramaSun.live
+            if let sky = .frameEnvironment where sky.panoramaSun.live and sky.intensity > 0
             {
                 var sun = sky.panoramaSun
                 sun.direction = sky.rotation.rotate(sun.direction)

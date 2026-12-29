@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Lens
 
@@ -329,12 +330,15 @@ private func takesValue(type: typeinfo, word: string)->bool
         return hasEnumValue(type, word)
     }
 
-    var scratch: [4] u64
+    // The parser writes a whole value of the type, which can be a large struct or array.
+    var scratch: Array!{u64}
+    scratch.resize((cast(u64, type.sizeof) + 7) / 8)
     var rest = word
     var ok   = true
     catch
     {
-        rest = try StrConv.parseValue(ref scratch, type, word)
+        #[Swag.Trusted("The buffer is zeroed, aligned on eight bytes, and has no less than the 'type.sizeof' bytes of the value")]
+        rest = try StrConv.parseValue(unwrap scratch.buffer, type, word)
     }
     {
         ok = false

@@ -410,12 +410,16 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.093 — Bound repeated stage lookup and duplicate compilation
 
 - Tags: #optim #test #memory #concurrency #gpu #streaming
-- Next: Count normalization, key construction, graph runs, pack reads, bytes and compiler
-  invocations per distinct stage. Request the same missing stage from concurrent views and
-  pipeline lanes. Compare current behavior with shared in-flight work and a bounded memory
-  cache.
-- Evidence: ShaderCache.run builds a graph per attempted toolchain and reads the resulting pack
-  on success. A lookup without compilation can still involve storage.
+- Progress: Two simultaneous requests for one absent stage called the compiler twice with
+  one cache or with two caches on the same local tier. Both now compile once. A pending
+  cook coordinates by content key and writable local tier, and waiting callers reuse the
+  published pack. A test also holds two separate local tiers in their compilers at the same time
+  and retries the same key after a compiler failure.
+- Next: Count normalization, key construction, pack reads, bytes and compiler invocations per
+  distinct stage. Compare a bounded memory cache with direct pack reads and exercise cancellation
+  while waiting for an active cook.
+- Evidence: ShaderCache.find reads by content key. A lookup without compilation can still
+  involve storage, including a shared tier.
 - Done when: Verify a single successful cook per simultaneous identical miss, independent
   cancellation of waiters and retry after failure. Measure hot, absent, damaged and disconnected
   tiers. No shared I/O wait on the interactive path and no stale negative result after a pack

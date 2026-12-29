@@ -237,6 +237,7 @@ func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->V
     device.queues.add(VulkanQueue{family: 5, submitted: 4, completed: 2})
     device.kindQueue[cast(u32, QueueKind.Compute)] = 1
     device.ticketIssuer = expect issueResourceId(0)
+    device.selectedAdapterId = expect Guid128.parse("00112233-4455-6677-8899-aabbccddeeff")
     let gpu: IDevice = device
     let timeline = cast(ISubmissionTicketPolling, device)
     let computePending = SubmitTicket{.Compute, 4, device.ticketIssuer}
@@ -332,6 +333,11 @@ func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->V
     device.observeStatus(.VK_ERROR_DEVICE_LOST, "secondary error")
     let report = expect File.readAllText(Path.combine(directory, "vulkan-device-lost.txt"))
     Swag.require(Utf8.contains(report, "vkGetSemaphoreCounterValue returned VK_ERROR_DEVICE_LOST"))
+    let identity = Format.toString("process % device issuer % Vulkan adapter %", Env.Process.currentProcessId(),
+                                   device.ticketIssuer, device.selectedAdapterId)
+    let frequency = Format.toString(" at % ticks/second\n", Time.monotonicFrequency())
+    Swag.require(Utf8.contains(report, identity.toString()))
+    Swag.require(Utf8.contains(report, "host monotonic tick ") and Utf8.contains(report, frequency.toString()))
     Swag.require(Utf8.contains(report, "submitted 8 last known complete 5"))
     Swag.require(Utf8.contains(report, "image readback"))
 }

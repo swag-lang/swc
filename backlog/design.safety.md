@@ -995,6 +995,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   is said to show what its drop ended (`truetype/woff`, `pixel` `tiff/blocks`). In `serialization`, the readers and writers take an address and a type:
   `IDecoder.beginSequence` and `IEncoder.beginSequence` have to say `NeedsTrust`, `replaceArray` needs a form that takes its values away from a local, and
   `plan.swg` and `tagbin/plan.swg` keep views of their own fields and return views of guarded tables that live as long as the program.
+- Read again on 2026-12-29 for the two limits above. A closure now takes what a call ends in a variable that it captured by reference as
+  apart from a view that it captured by value, which its function proves. The codecs still wait, for one of two other causes. (a) A closure that
+  captures the allocator of its caller for `Memory.withAllocator` stores an interface, whose object has no type, into the context: what it captured
+  is then no longer apart for the reads that follow. A private function that takes the allocator as a parameter does not get around it. (b) A strict
+  `ZLib` says `where .decoder.stream.stream keeps buffer`, on fields that another module cannot name, and there the drop of the `ZLib` is taken to end
+  the input (`truetype/woff` in a closure, `pixel` `tiff/blocks` in sequence). `Inflate` alone, and a wrapper of one module, are accepted.
 - Waiting files of `pixel`: `sccimage.swg`, `metafile/{wmf,plus,decoder}`, `text/typeface`,
   `encode/png/animation`, `encode/jpg/{progressive,sequentialsegments}`  meet refusals that the owner of the checker has. `image/decode/tiff/tiff.swg` waits
   for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The tessellator, the painter and the CPU and GPU devices belong to other sessions.

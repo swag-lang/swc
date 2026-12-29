@@ -645,6 +645,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   captures. At one million slots, publication p95 for 8,192 ordered edits fell from 392 to
   260 µs. Four ordered edits fell from 0.23 to 0.18 µs. The scattered controls at that size
   took 3.97 to 4.31 µs for 128 edits and 625 to 688 µs for 8,192 edits.
+- Evidence: The [sparse-world replay](../bench/render-benchmark/host/README.md#sparse-world-replication)
+  verified 48 initial snapshots and 9,600 warmed deltas across one, two and four CPU mirrors.
+  At one million slots and 128 live placements, each mirror held 217.23 MiB of slot columns
+  and change ring. Cold publication medians were 82.58, 164.67 and 483.53 ms. The 128-edit
+  warm publication p95 was 3.9, 7.6 and 17.4 µs, with receipt p95 of 2.8, 5.9 and 14.4 µs.
 - Done when: Report allocated versus live slots, per-stage copied bytes, simultaneous CPU and
   GPU peaks, p50/p95/p99 and input latency for 1, 2 and 4 views. Include cold transfer,
   sustained edits, stalls and recovery on physical GPUs. Compare IDs, histories and draws with

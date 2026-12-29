@@ -43,7 +43,7 @@ struct InstanceCullPush
     frustum:      u32     // Word of the input of the planes of the frustum, then of the transform to clip and of the eye.
     visibility:   Elements!{u32}     // Descriptor of the visibility of each slot, with occlusion.
     phase:        InstanceCullPhase
-    history:      u32     // Whether the visibility is that of the frame before. Without it, the first phase keeps everything.
+    history:      u32     // Valid previous visibility and optional occlusion measurement flags.
     pyramid:      u32     // Depth pyramid, for the second phase,
     sampler:      u32     // and its sampler.
     levels:       u32
@@ -89,6 +89,8 @@ impl InstanceCullPush
 const NoCullDemand  = 0xFFFFFFFF_u32
 const NoCullTree    = 0xFFFFFFFF_u32
 const NoCullCounter = 0xFFFFFFFF_u32
+const CullHistoryValid = 1_u32
+const CullMeasureHidden = 2_u32
 
 // What the input has in place of the bucket of a primitive, besides `CutNone`.
 const DemandOnly = 0xFFFFFFFE_u32     // It is only measured.
@@ -193,6 +195,11 @@ func resetInstances(push: InstanceCullPush)
         return
     }
 
+    if word == 0 and push.history & CullMeasureHidden != 0
+    {
+        output[push.scratch - 1] = 0
+    }
+
     if word < TreeCounts and push.step == 1
     {
         output[push.scratch + word] = 0
@@ -256,7 +263,13 @@ private impl InstanceCullPush
         }
 
         let pyramid = DepthPyramid{.pyramid, cast(s32, .levels), cast(S32x2, .viewSize), cast(S32x2, .pyramidSize)}
-        return pyramid.hides(ref box)
+        let hidden = pyramid.hides(ref box)
+        if hidden and .history & CullMeasureHidden != 0
+        {
+            discard Swag.Shader.atomicOr(ref .output[.scratch - 1], 1)
+        }
+
+        return hidden
     }
 
     // Raises the demand of a primitive with a placed box, as [[Prism.Renderer.screenMeasure]] measures a draw.
@@ -501,7 +514,7 @@ private impl InstanceCullPush
         let key     = (flags & SlotGeneration) | 1
         let isFirst = .phase == .FrustumOnly or
                       isShadow or
-                      .history == 0 or
+                      .history & CullHistoryValid == 0 or
                       (.visibility[slot] == key and not wasHidden)
         if .phase == .Second
         {

@@ -546,6 +546,11 @@ internal impl Renderer
 
             .recordClusterDemandSubmission(graphics)
             .recordInstanceDemandSubmission(graphics)
+            let culling = ref .gpuCulling
+            if culling.instanceSecond and culling.secondPass.occlusionReadback.isValid()
+            {
+                culling.buffers[culling.current].occlusionTicket = graphics
+            }
         }
 
         if tracing and .rayScene.frame.hasTop()

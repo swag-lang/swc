@@ -367,6 +367,8 @@ struct GpuCulling
     // instance culling seeds every streamed draw.
     cpuClusterDraws: u64
 
+    occlusionPolicy: OcclusionPolicy     // A delayed sample of whether the stable view hid any geometry.
+
     instanced:        bool     // Whether the current frame culls instances, beside a cut or alone.
     instanceSecond:   bool     // Whether it culls them in two phases.
     instanceDeclared: bool     // Whether the graph of the current frame declared the instance culling.
@@ -431,6 +433,10 @@ struct GpuCullBuffer
     meshDemand:       bool     // and for fixed streamed meshes and meshes that seed cluster cuts.
     demandBatch:      u64
     demandTicket:     SubmitTicket
+    occlusionReadback: BufferHandle
+    occlusionTicket:   SubmitTicket
+    occlusionEpoch:    u64
+
 }
 
 impl GpuCulling
@@ -595,6 +601,7 @@ impl GpuCulling
     mtd release(device: IDevice)
         where ends .cut.frames
     {
+        .occlusionPolicy.reset()
         for ref buffer in .buffers
         {
             buffer.release(device)
@@ -905,6 +912,10 @@ impl GpuCullBuffer
 
     mtd release(device: IDevice)
     {
+        device.destroyBuffer(.occlusionReadback)
+        .occlusionReadback = {}
+        .occlusionTicket = {}
+
         .releaseInput(device)
         .releaseOutput(device)
         .releaseReadback(device)
@@ -970,6 +981,7 @@ struct InstanceCullPass
     pyramid:    GraphResource          // The depth pyramid the second phase reads.
     buffer:     BufferHandle           // The culled buffer.
     readback:    BufferHandle           // Where the final phase writes demand.
+    occlusionReadback: BufferHandle     // One optional result of the second phase.
     compact:     PipelineHandle
     compactTarget: Descriptor
     groups:     u32                    // Without a tree, the workgroups over the slots.
@@ -1096,6 +1108,15 @@ impl IRenderPass for InstanceCullPass
                 commands.barrier(Barrier.ofBuffer(.buffer, .CopySource, .ShaderWrite))
             }
         }
+
+        if .occlusionReadback.isValid()
+        {
+            commands.barrier(Barrier.ofBuffer(.buffer, .ShaderWrite, .CopySource))
+            commands.copyBuffer(.buffer, (cast(u64, constants.scratch) - 1) * #sizeof(u32),
+                                .occlusionReadback, 0, #sizeof(u32))
+            commands.barrier(Barrier.ofBuffer(.buffer, .CopySource, .ShaderWrite))
+        }
+
     }
 }
 
@@ -1453,6 +1474,11 @@ impl Renderer
         let slots = world.slotCount()
         if not frame.gpuCulling or not slots or table.cullRecords.count != slots
         {
+            if culling.occlusionPolicy.active
+            {
+                culling.occlusionPolicy.reset()
+            }
+
             return
         }
 
@@ -1554,7 +1580,11 @@ impl Renderer
         // past the entries of every first list, those of the cut's clusters included.
         // Cluster and instance buckets share the second draw pass. If the cut
         // had room for the first phase alone, keep all the camera draws in it.
-        let occludes    = not buckets.isEmpty() and .occludesFor(screenSpace, frame.samples) and (not culling.clusters or culling.occludes)
+        let requested   = not buckets.isEmpty() and .occludesFor(screenSpace, frame.samples) and (not culling.clusters or culling.occludes)
+        let policy      = ref culling.occlusionPolicy
+        let adaptive    = requested and slots >= OcclusionPolicy.MinSlots and not culling.clusters and not .meshFrame and not .meshStreaming and not .imageStreaming
+        try policy.begin(.device, culling.buffers.toSlice(), slot, frame, world, .cullRevision, adaptive)
+        let occludes    = requested and policy.occludes()
         let count       = cast(u64, buckets.count)
         let blocks      = occludes ? count * 2 : count
         let lists       = blocks * GpuCulling.ArgumentWords
@@ -1670,6 +1700,15 @@ impl Renderer
             culling.nodeHistoryBase = hierarchy ? nodeBase : 0
         }
 
+        let sample = occludes and policy.due() and counted < buffer.outputCapacity and
+                     try buffer.prepareOcclusionReadback(.device)
+        if sample
+        {
+            buffer.occlusionEpoch  = policy.epoch
+            buffer.occlusionTicket = {}
+            policy.next = policy.age + OcclusionPolicy.Interval
+        }
+
         culling.instanced      = true
         culling.instanceSecond = occludes
         culling.occludes       = culling.occludes or occludes
@@ -1695,12 +1734,12 @@ impl Renderer
                                                   bucketCount: cast(u32, count),
                                                   frustum: cast(u32, frustum),
                                                   phase: occludes ? .First : .FrustumOnly,
-                                                  history: remembered ? 1 : 0,
+                                                  history: remembered ? Shading.CullHistoryValid : 0,
                                                   base: cast(u32, base),
                                                   demand: demands ? cast(u32, base + lists) : Shading.NoCullDemand,
                                                   demandWords: cast(u32, demandWords),
                                                   tree: hierarchy ? table.tree.buffer.descriptor.index : Shading.NoCullTree,
-                                                  scratch: cast(u32, base + outputWords)}
+                                                  scratch: cast(u32, base + outputWords + (sample ? 1 : 0))}
             if seeding
             {
                 .constants.seedBase     = culling.cut.constants.seedBase
@@ -1722,9 +1761,15 @@ impl Renderer
             let layout = HzbLayout.forCulling(frame.width, frame.height)
             culling.secondPass = culling.pass
             culling.secondPass.readback = demands ? buffer.readback : BufferHandle{}
+            culling.secondPass.occlusionReadback = sample ? buffer.occlusionReadback : BufferHandle{}
             with culling.secondPass.constants
             {
                 .phase       = .Second
+                if sample
+                {
+                    .history |= Shading.CullMeasureHidden
+                }
+
                 .sampler     = me.clampEntry.index
                 .levels      = layout.levels
                 .viewSize    = [frame.width, frame.height]
@@ -1940,6 +1985,11 @@ impl Renderer
         graph.read(pass, pyramid)
         graph.write(pass, culling.secondPass.output)
         graph.write(pass, culling.secondPass.visibility)
+        if culling.secondPass.occlusionReadback.isValid()
+        {
+            graph.use(pass, graph.importBuffer("instance occlusion sample", culling.secondPass.occlusionReadback, .CopyDest), .CopyDest)
+        }
+
         recorders.add(ref culling.secondPass)
         return true
     }

@@ -267,6 +267,17 @@ window samples the scene texture directly. Headless callers can request CPU read
   of about 25 profiled frames, worker count set by `SWAG_RUNTIME_THREADS` (capped at 3): the
   `record` job falls from 1.66 ms on one worker to 1.28 on two and 1.12 and 1.06 on three, while
   its pieces sum to about 1.5 ms throughout; `submit` stays 5.0 to 6.2 ms.
+- Evidence (recording jobs): A CPU control matched 172,800 samples with one, two or four lists
+  per host job, three workers, and zero or two workers held. Two lists per job cut recording
+  p95 from 746 to 313 µs for 512 one-command lists with the workers available. With two held,
+  p95 rose from 50 to 57 µs for 32 lists of 32 commands.
+  The renderer replay adds 128 empty screen passes to the 8,192-placement host scheduling
+  workload. It groups recording jobs in pairs only above 127 lists and matches 34,560 sampled
+  ticks across separate builds and a same-executable switch. With 131–134 lists and two workers
+  held, median recording fell from 106 to 91 µs and from 110 to 92 µs. Whole-tick p99 moved
+  from 6.52 to 7.74 ms in the separate builds and from 6.45 to 5.97 ms with the switch. In the
+  latter six pairs it improved twice. The small-list control also varied with grouping inactive.
+  Keep one job per list pending a repeatable improvement in whole-tick tails.
 - Next: run the same comparison on a GPU driver whose recording scales (Intel Arc, Windows),
   where the tuner should settle on more parts than one per pass; then cut the cost per translated
   command (about 1 us on lavapipe).

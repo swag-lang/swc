@@ -198,8 +198,14 @@ private impl OverflowFlags
 
         for result in [first.a, first.b, second.a, second.b]
         {
-            let def = .blockDef(result)
-            if not def or not isPlain(def) or def.type != compare.type or def.op != .Add and def.op != .Sub
+            let from = .resultAt(result, jump)
+            if from == NoValue or (.body().values[result].defs != 1 and (from >= .indexOf(first) or from >= .indexOf(second)))
+            {
+                continue
+            }
+
+            let def = ref .body().insts[from]
+            if not isPlain(def) or def.type != compare.type or def.op != .Add and def.op != .Sub
             {
                 continue
             }
@@ -215,7 +221,6 @@ private impl OverflowFlags
                 continue
             }
 
-            let from = .indexOf(def)
             if .isSame(def.a, from, .indexOf(first)) and
                .isSame(def.a, from, .indexOf(second)) and
                .isSame(b.value, from, .indexOf(first)) and
@@ -224,11 +229,39 @@ private impl OverflowFlags
                 .addInner(compare.a)
                 .addInner(both.a)
                 .addInner(both.b)
-                return .change(compare, def, jump, true)
+                return .change(compare, def, jump, true, from)
             }
         }
 
         return false
+    }
+
+    // A rotated loop can write the same result on entry and on the back edge. Only the last
+    // write in the block can supply both sign tests and the branch.
+    mtd resultAt(value, jump: u32)->u32
+    {
+        if value == NoValue
+        {
+            return NoValue
+        }
+
+        let body = .body()
+        if body.values[value].defs == 1
+        {
+            return .blockDef(value) ? body.values[value].lastDef - 1 : NoValue
+        }
+
+        var i = jump
+        while i > .first and jump - i < MaxGap
+        {
+            i -= 1
+            if body.insts[i].dst == value and body.insts[i].op != .Nop
+            {
+                return i
+            }
+        }
+
+        return NoValue
     }
 
     // A small unsigned sample plus a bias can also fit in a signed word over its whole range.
@@ -490,10 +523,10 @@ private impl OverflowFlags
     }
 
     // Makes the comparison read the flags of `operation`, which the jump follows, and tells whether it can.
-    mtd change(compare, operation: *Inst, jump: u32, isSigned: bool)->bool
+    mtd change(compare, operation: *Inst, jump: u32, isSigned: bool, at = NoValue)->bool
     {
         let body = .body()
-        if not .isReached(.indexOf(operation), jump)
+        if not .isReached(at == NoValue ? .indexOf(operation) : at, jump)
         {
             return false
         }

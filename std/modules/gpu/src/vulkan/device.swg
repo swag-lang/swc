@@ -701,6 +701,13 @@ impl VulkanDevice
     func openObserved(options: VulkanDeviceOptions, shaderCache: maybe IShaderStore, directory: string = "", profile: maybe IDeviceProfile = null, loader: maybe *const Loader = null, pipelineStore: maybe IPipelineStore = null)->*VulkanDevice fail
         => try openWithPresentation(options, shaderCache, directory, profile, loader, pipelineStore)
 
+    // Opens a device with the specified stores, observer and loader and copies its startup validation report.
+    // The report is available after both a successful and a failed initialization.
+    func openObserved(options: VulkanDeviceOptions, shaderCache: maybe IShaderStore, startupValidation: *VulkanValidationReport,
+                      directory: string = "", profile: maybe IDeviceProfile = null, loader: maybe *const Loader = null,
+                      pipelineStore: maybe IPipelineStore = null)->*VulkanDevice fail
+        => try openWithPresentation(options, shaderCache, directory, profile, loader, pipelineStore, startupValidation: startupValidation)
+
     private func allocate()->*VulkanDevice
     {
         // Entry points and native handles start clear. The work unit needs its own identity.
@@ -710,10 +717,22 @@ impl VulkanDevice
         return result
     }
 
-    internal func openWithPresentation(options: VulkanDeviceOptions, shaderCache: maybe IShaderStore, directory: string = "", profile: maybe IDeviceProfile = null, loader: maybe *const Loader = null, pipelineStore: maybe IPipelineStore = null, presentation: maybe *const void = null)->*VulkanDevice fail
+    internal func openWithPresentation(options: VulkanDeviceOptions, shaderCache: maybe IShaderStore, directory: string = "",
+                                       profile: maybe IDeviceProfile = null, loader: maybe *const Loader = null,
+                                       pipelineStore: maybe IPipelineStore = null, presentation: maybe *const void = null,
+                                       startupValidation: maybe *VulkanValidationReport = null)->*VulkanDevice fail
     {
         let result = allocate()
         defer #fail VulkanDevice.close(result)
+        // Copy the log before failure cleanup closes the device.
+        defer
+        {
+            if let report = startupValidation
+            {
+                deref report = result.validationReport()
+            }
+        }
+
         result.options          = options
         result.shaderCache      = shaderCache
         result.pipelineStore    = pipelineStore
@@ -2053,6 +2072,14 @@ impl VulkanDevice
     // Opens a Vulkan device using shader code compiled with the program.
     func open(options: VulkanDeviceOptions = {}, pipelineStore: maybe IPipelineStore = null)->*VulkanDevice fail
         => try openObserved(options, null, pipelineStore: pipelineStore)
+
+    // Opens a headless Vulkan device and copies the diagnostics received through initialization.
+    //
+    // Set [[Gpu.VulkanDeviceOptions.validation]] to enable diagnostics. The supplied snapshot is
+    // replaced on each attempt and remains available if opening the device raises a startup error.
+    func open(options: VulkanDeviceOptions, startupValidation: *VulkanValidationReport,
+              pipelineStore: maybe IPipelineStore = null)->*VulkanDevice fail
+        => try openObserved(options, null, startupValidation, pipelineStore: pipelineStore)
 }
 
 // The driver must identify the adapter as a physical GPU to satisfy a strict compute request.

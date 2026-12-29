@@ -119,7 +119,7 @@ using Core, Core.Math
     let first = view.requestPick(2, 3, 1)
     let hole  = view.requestPick(4, 5, 1)
     let last  = view.requestPick(6, 7, 1)
-    view.cancelPick(hole)
+    Swag.require(view.cancelPick(hole))
     view.publishPick(last, {frameRequest: 1, width: 23, available: true})
 
     var result = ViewPick{frameRequest: 9, width: 19}
@@ -127,10 +127,16 @@ using Core, Core.Math
     Swag.require(result.frameRequest == 9 and result.width == 19)
     Swag.require(view.takePick(last, ref result) and result.frameRequest == 1 and result.width == 23)
     Swag.require(not view.takePick(last, ref result))
+    Swag.require(not view.cancelPick(last) and not view.cancelPick(hole) and not view.cancelPick(0))
 
-    view.cancelPick(hole)
     view.publishPick(first, {frameRequest: 1, width: 11, available: true})
     Swag.require(view.takePick(first, ref result) and result.frameRequest == 1 and result.width == 11)
+
+    let ready = view.requestPick(7, 8, 1)
+    view.publishPick(ready, {frameRequest: 1, width: 32, available: true})
+    Swag.require(view.cancelPick(ready))
+    Swag.require(not view.takePick(ready, ref result) and not view.cancelPick(ready))
+    Swag.require(result.frameRequest == 1 and result.width == 11)
 }
 
 private struct WaitingPick
@@ -184,7 +190,7 @@ private func waitForViewPick(thread: *const Threading.Thread)
     view.publishPick(serials[1], {frameRequest: 2, width: 20, height: 12, available: true, inBounds: true})
     Swag.require(expect later.waitFor(5_s))
     Swag.require(second.result.available and second.result.inBounds and second.result.frameRequest == 2)
-    view.cancelPick(serials[0])
+    Swag.require(view.cancelPick(serials[0]) and not view.cancelPick(serials[1]))
     Swag.require(expect earlier.waitFor(5_s))
     Swag.require(not first.result.available and first.result.frameRequest == view.frameSerial)
 }

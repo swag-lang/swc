@@ -1,9 +1,12 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Math
 
 impl GpuPaintRecording
 {
     // The solid stroke's second draw zeros the alpha written by its first draw.
     mtd drawStroke(renderer: *RenderGpu, draw: *const GpuPaintDraw, reusable: bool) fail
+        where ends .list
     {
         let known = .zeroStrokeAlpha
         let clip  = draw.clip
@@ -20,6 +23,7 @@ impl GpuPaintRecording
     }
 
     mtd clearCoverage(renderer: *RenderGpu, clip: Gpu.PassRegion) fail
+        where ends .list
     {
         .enterPass()
         .setScissor(clip)

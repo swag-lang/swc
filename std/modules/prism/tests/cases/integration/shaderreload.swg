@@ -271,12 +271,12 @@ impl ReloadTrial
     check(Pixel.Argb.Lime)
     Swag.require(trial.value(fill) == 201)
 
-    // The line and the column are those of the file, and the pipelines say it once. The one that does not need the wrong
-    // function goes on.
+    // All pipelines in the failed save keep their previous shaders. Shared diagnostics
+    // identify the original line and column once.
     trial.save("return color", "return missingColor")
     trial.settle()
     check(Pixel.Argb.Lime)
-    Swag.require(trial.value(fill) == 101)
+    Swag.require(trial.value(fill) == 201)
     let broken = trial.device.shaderReload()
     Swag.require(broken.failed == count - 1)
     Swag.require(Utf8.startsWith(broken.message, Format.toString("%:22:12: ", trial.path)), broken.message)
@@ -315,6 +315,56 @@ impl ReloadTrial
     trial.settle()
     Swag.require(trial.color(paint) == Pixel.Argb.Red)
     Swag.require(trial.device.shaderReload().saves == 0)
+}
+
+// Every dependent pipeline publishes together. A compile error or a newer save keeps
+// the previous generation visible until a complete set is ready.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var trial = ReloadTrial.create()
+    defer trial.close()
+    let paint = trial.createPaint(PaintReload)
+    let more  = trial.createPaint(PaintReloadMore)
+    let gpu: IDevice = trial.device
+    defer gpu.destroyPipeline(paint)
+    defer gpu.destroyPipeline(more)
+    Swag.require(trial.color(paint) == Pixel.Argb.Lime and trial.color(more) == Pixel.Argb.Lime)
+
+    const Entry = "func paintReload!{Scale: u32}(push: ReloadPush)->F32x4 => tint(push.color) * cast(f32, Scale)"
+    const Broken = """
+        func paintReload!{Scale: u32}(push: ReloadPush)->F32x4
+        {
+            #static if Scale == 2
+            {
+                return missingColor
+            }
+
+            return [1, 0, 0, 1]
+        }
+        """
+    trial.save(Entry, Broken)
+    trial.settle()
+    let broken = trial.device.shaderReload()
+    let first = trial.color(paint)
+    let second = trial.color(more)
+    Swag.require(broken.failed == 1 and broken.reloaded == 0)
+    Swag.require(first == Pixel.Argb.Lime and second == Pixel.Argb.Lime)
+
+    let lanes = trial.device.pipelineConcurrency()
+    trial.device.setPipelineConcurrency(0)
+    defer trial.device.setPipelineConcurrency(lanes)
+    trial.save("return color // As it comes.", "return color.yxzw")
+    Swag.require(trial.color(paint) == Pixel.Argb.Lime)
+    Swag.require(trial.device.shaderReload().pending == 2)
+
+    trial.save("return color // As it comes.", "return color.xzyw")
+    trial.device.setPipelineConcurrency(lanes)
+    trial.device.waitForShaderCooks()
+    Swag.require(trial.color(paint) != Pixel.Argb.Red)
+    Swag.require(trial.color(more) != Pixel.Argb.Red)
+    trial.settle()
+    Swag.require(trial.color(paint) == Pixel.Argb.Blue and trial.color(more) == Pixel.Argb.Blue)
 }
 
 // What the program gives to a shader is what it was built with: another size of the push constants or of the groups is refused,

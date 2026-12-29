@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Math
 
 // An edge adds signed vertical coverage to every cell on its right. The
@@ -18,6 +20,8 @@ internal struct AreaScratch
 internal impl AreaScratch
 {
     mtd rasterize(points: [..] const Vector2, width, height: s32, firstRow = 0_s32)
+        where ends .rows
+        where ends .coverage
     {
         .rows.growResize(cast(u64, height))
         for i in firstRow until height
@@ -59,7 +63,7 @@ internal impl AreaScratch
 
     // Split the clipped edge segment at pixel boundaries. Its signed
     // vertical length is distributed in proportion to horizontal distance.
-    func accumulateArea(cells: *Array!{AreaCell}, low, high, delta: f64, width: s32)
+    private func accumulateArea(cells: *Array!{AreaCell}, low, high, delta: f64, width: s32)
         where ends cells
     {
         if low >= cast(f64, width)
@@ -101,79 +105,83 @@ internal impl AreaScratch
 
     mtd resolve(row: s32, width: s32)->struct {values: [*] f32, first, end: u64}
     {
-        let values = .coverage.storage()
-        let cells  = ref .rows[row]
-        if not cells.count
+        #[Swag.Trusted("Cells come from 'rasterize' on finite contours, so their columns lie in the widest coverage asked, which never shrinks")]
         {
-            return {values, 0, 0}
-        }
-
-        let entries = cells.storage()
-        if cells.count > 32
-        {
-            cells.sort(func||(lhs, rhs) => lhs.column <=> rhs.column)
-        }
-        else
-        {
-            for index in 1 until cells.count
+            let values = .coverage.storage()
+            let cells  = ref .rows[row]
+            if not cells.count
             {
-                let entry = entries[index]
-                var slot  = index
-                while slot and entries[slot - 1].column > entry.column
+                return {values, 0, 0}
+            }
+
+            let entries = cells.storage()
+            if cells.count > 32
+            {
+                cells.sort(func||(lhs, rhs) => lhs.column <=> rhs.column)
+            }
+            else
+            {
+                for index in 1 until cells.count
                 {
-                    entries[slot] = entries[slot - 1]
-                    slot -= 1
+                    let entry = entries[index]
+                    var slot  = index
+                    while slot and entries[slot - 1].column > entry.column
+                    {
+                        entries[slot] = entries[slot - 1]
+                        slot -= 1
+                    }
+
+                    entries[slot] = entry
+                }
+            }
+
+            let first   = entries[0].column
+            var current = first
+            var position: u64
+            var running:  f64
+            while position < cells.count
+            {
+                let column = entries[position].column
+                let fill   = cast(f32, Math.min(Math.abs(running), 1.0_f64) * VerticalSamples)
+                let packed = Math.Simd.splat(fill)
+                while column - current >= 4
+                {
+                    Math.Simd.store(values + current, packed)
+                    current += 4
                 }
 
-                entries[slot] = entry
+                for x in current until column
+                {
+                    values[x] = fill
+                }
+
+                var area, advance: f64
+                while position < cells.count and entries[position].column == column
+                {
+                    area     += entries[position].area
+                    advance  += entries[position].advance
+                    position += 1
+                }
+
+                values[column] = cast(f32, Math.min(Math.abs(running + area), 1.0_f64) * VerticalSamples)
+                running        += advance
+                current        = column + 1
             }
+
+            if Math.abs(running) > 0.00001
+            {
+                let fill  = cast(f32, Math.min(Math.abs(running), 1.0_f64) * VerticalSamples)
+                let limit = Math.min(width, cast(s32, .coverage.count))
+                for x in current until limit
+                {
+                    values[x] = fill
+                }
+
+                current = limit
+            }
+
+            return {values, cast(u64, first), cast(u64, current)}
         }
-
-        let first   = entries[0].column
-        var current = first
-        var position: u64
-        var running:  f64
-        while position < cells.count
-        {
-            let column = entries[position].column
-            let fill   = cast(f32, Math.min(Math.abs(running), 1.0_f64) * VerticalSamples)
-            let packed = Math.Simd.splat(fill)
-            while column - current >= 4
-            {
-                Math.Simd.store(values + current, packed)
-                current += 4
-            }
-
-            for x in current until column
-            {
-                values[x] = fill
-            }
-
-            var area, advance: f64
-            while position < cells.count and entries[position].column == column
-            {
-                area     += entries[position].area
-                advance  += entries[position].advance
-                position += 1
-            }
-
-            values[column] = cast(f32, Math.min(Math.abs(running + area), 1.0_f64) * VerticalSamples)
-            running        += advance
-            current        = column + 1
-        }
-
-        if Math.abs(running) > 0.00001
-        {
-            let fill = cast(f32, Math.min(Math.abs(running), 1.0_f64) * VerticalSamples)
-            for x in current until width
-            {
-                values[x] = fill
-            }
-
-            current = width
-        }
-
-        return {values, cast(u64, first), cast(u64, current)}
     }
 }
 

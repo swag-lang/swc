@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 impl Volume
@@ -299,6 +301,7 @@ impl Volume
     // Reads the record of block `physical` and decrypts it into `destination`, failing as
     // corrupted when it was not sealed as a record of `kind` at that block.
     mtd readRecord(physical: u64, kind: u32, destination: [..] u8) fail
+        where lends destination
     {
         Swag.assert(destination.count == BlockSize)
         var record: [BlockRecordSize] u8
@@ -322,6 +325,7 @@ impl Volume
 
     // Reads the metadata page stored at block `physical`.
     mtd readMetadataPage(physical: u64, destination: [..] u8) fail
+        where lends destination
     {
         try .readRecord(physical, MetadataPageKind, destination)
     }
@@ -468,9 +472,12 @@ impl Volume
         Slice.copy(record[until HeaderLocatorCheckSize], locator[until HeaderLocatorCheckSize])
         Crypto.store32(record[HeaderLocatorCheckSize until HeaderLocatorCheckSize + 4], cast(u32, plain.count) ^ Crypto.load32(locator[HeaderLocatorCheckSize until HeaderLocatorCheckSize + 4]))
 
-        let nonce      = record[Crypto.RecordLocatorSize until HeaderRecordPrefixSize]
-        let ciphertext = record[HeaderRecordPrefixSize until HeaderRecordPrefixSize + plain.count]
-        let tag        = record[HeaderRecordPrefixSize + plain.count until used]
+        // The ciphertext goes to the tasks of the seal, so that it is cut apart from what is beside it.
+        let head       = Swag.splitAt(record.toSlice(), HeaderRecordPrefixSize)
+        let body       = Swag.splitAt(head.after, plain.count)
+        let nonce      = head.before[Crypto.RecordLocatorSize until HeaderRecordPrefixSize]
+        let ciphertext = body.before
+        let tag        = body.after
         try Crypto.seal(ref .keys, recordKind, recordId, plain, nonce, ciphertext, tag)
         Sync.scopedLock(ref .ioLock)
         try .file.writeAllAt(offset, record.toSlice())

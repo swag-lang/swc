@@ -2,7 +2,7 @@
 
 using Core, Core.Math, Core.Errors
 
-private const MaxFaceCorners = 65536_u64
+const MaxFaceCorners = 65536_u64
 
 private func mix(hash: u64, value: u32)->u64 => (hash ^ value) * #wrap 0x100000001B3_u64
 private func mix(hash: u64, value: f32)->u64 => mix(hash, cast #bit(u32, value))

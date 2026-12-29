@@ -13,7 +13,8 @@ private const CameraObject                 = 11_u64
 private const BaseVisibleInDefaultViewport = 1_u64 << 4
 private const HiddenInViewport    = 1_u64 << 0
 private const DuplicateCollection = 1_u64 << 8
-private const EvaluatedDuplicates = (1_u64 << 4) | (1_u64 << 9) | (1_u64 << 11)
+private const ParticleDuplicates  = 1_u64 << 11
+private const ShowDuplicatorInViewport = 1_u64 << 0
 
 private struct PendingSkin
 {
@@ -24,9 +25,10 @@ private struct PendingSkin
 // A mesh object whose node exists, and whose mesh and armature are still to be read.
 private struct PendingMesh
 {
-    object: Record
-    data:   u64
-    node:   u32
+    object:  Record
+    data:    u64
+    node:    u32
+    address: u64     // The object, when a duplicator may place it several times.
 }
 
 private struct CollectionInstance
@@ -52,6 +54,8 @@ private struct Placement
     meshObjects:   Array!{PendingMesh}
     armatures:     HashTable!{u64, u32}
     instances:     Array!{CollectionInstance}
+    duplicators:   Array!{u64}
+    duplicated:    HashTable!{u64, u64}     // Each child a duplicator places, to its duplicator.
 }
 
 struct Builder
@@ -343,9 +347,21 @@ impl Builder
 
         let kind   = try .document.numberIf(object, "type")
         let flags = try .document.numberIf(object, "transflag")
-        if flags & EvaluatedDuplicates
+        if flags & ParticleDuplicates
         {
-            .scene.noteIgnored("Blender evaluated instances")
+            .scene.noteIgnored("Blender particle instances (make the instances real before saving)")
+        }
+
+        if flags & (InstancesOnVertices | InstancesOnFaces)
+        {
+            if kind == MeshObject and try .canDuplicate(object)
+            {
+                placement.duplicators.add(address)
+            }
+            else
+            {
+                .scene.noteIgnored("Blender instances of a modified mesh (make the instances real before saving)")
+            }
         }
 
         let instance      = try .instanceCollection(object)
@@ -360,6 +376,187 @@ impl Builder
             placement.selected.add(address, true)
             placement.activeObjects.add(address)
         }
+    }
+
+    // Reports whether the stored mesh is the one Blender places instances on. A modifier or shape
+    // keys change it in ways that only Blender evaluates.
+    private mtd const canDuplicate(object: Record)->bool fail
+    {
+        if .document.schema.find(object.structure, "modifiers")
+        {
+            var link = try .document.first(object, "modifiers")
+            var seen: HashTable!{u64, bool}
+            while link
+            {
+                let block = try .document.requireBlock(link, object.owner)
+                if seen.contains(link) or block.structure >= .document.schema.structures.count
+                {
+                    fail invalidError("Blender modifier list is invalid")
+                }
+
+                seen.add(link, true)
+                let type     = .document.schema.structures[block.structure].name.toString()
+                let modifier = try .document.record(block, type)
+                let base     = type == "ModifierData" ? modifier : try .document.embedded(modifier, try .document.field(modifier, "modifier"))
+                // Only modifiers shown in the viewport change the evaluated mesh.
+                if (try .document.numberIf(base, "mode")) & 1
+                {
+                    return false
+                }
+
+                link = try .document.pointerIf(base, "next")
+            }
+        }
+
+        let data = try .document.pointerIf(object, "data")
+        if not data
+        {
+            return false
+        }
+
+        let block = try .document.requireBlock(data, object.owner)
+        if block.code == #run blockCode("ID")
+        {
+            return false
+        }
+
+        return not try .document.pointerIf(try .document.record(block, "Mesh"), "key")
+    }
+
+    // Children of a duplicator appear once per element of its mesh, not at their own place.
+    private mtd findDuplicated(placement: *Placement) fail
+    {
+        for duplicator in placement.duplicators
+        {
+            for address in placement.activeObjects
+            {
+                let object = try .document.record(try .document.requireBlock(address), "Object")
+                if try .document.pointer(object, try .document.field(object, "parent")) != duplicator
+                {
+                    continue
+                }
+
+                let kind  = try .document.numberIf(object, "type")
+                let flags = try .document.numberIf(object, "transflag")
+                if kind == ArmatureObject or
+                   (kind == MeshObject and (try .document.armatureModifier(object, ref .scene)).armature)
+                {
+                    .scene.noteIgnored("Blender instances of an armature or a skinned mesh (make the instances real before saving)")
+                }
+                else if flags & (InstancesOnVertices | InstancesOnFaces)
+                {
+                    .scene.noteIgnored("Blender nested duplicators (make the instances real before saving)")
+                }
+                else
+                {
+                    placement.duplicated.add(address, duplicator)
+                }
+            }
+        }
+    }
+
+    private mtd addDuplicates(placement: *Placement) fail
+    {
+        for duplicator in placement.duplicators
+        {
+            let parent = unwrap placement.objects.tryFind(duplicator)
+            let node   = parent.value
+            let object = try .document.record(try .document.requireBlock(duplicator), "Object")
+            let data   = try .document.requireBlock(try .document.pointerIf(object, "data"), object.owner)
+            let mesh   = try .document.record(data, "Mesh")
+            let flags  = try .document.numberIf(object, "transflag")
+            let limit  = Math.min(.options.maxVertices, cast(u64, Swag.U32.Max))
+            let source = try .document.duplicatorMesh(mesh, limit, ref .scene)
+            let onFaces = (flags & InstancesOnFaces) != 0
+            let factor  = try .document.floatIf(object, "dupfacesca", 1)
+            let count   = onFaces ? (source.starts.isEmpty() ? 0_u64 : source.starts.count - 1) : source.positions.count
+            for address in placement.activeObjects
+            {
+                let owner = placement.duplicated.tryFind(address)
+                if not owner or owner.value != duplicator
+                {
+                    continue
+                }
+
+                let child         = try .document.record(try .document.requireBlock(address), "Object")
+                let track         = try .document.numberIf(child, "trackflag")
+                let up            = try .document.numberIf(child, "upflag")
+                let parentInverse = try .document.objectParentInverse(child)
+                for element in count
+                {
+                    let spot = onFaces ? source.facePlacement(element, (flags & InstancesScaled) != 0, factor, parentInverse)
+                               : source.vertexPlacement(element, (flags & InstancesRotated) != 0, track, up)
+                    try .addDuplicate(placement, address, child, node, spot, parentInverse)
+                    if element % 256 == 0
+                    {
+                        try checkImportCancellation("Blender")
+                    }
+                }
+            }
+        }
+    }
+
+    // One instance: a node at the element, the child with its own transform, then its content.
+    private mtd addDuplicate(placement: *Placement, address: u64, object: Record, parent: u32, spot: DuplicatePlacement,
+                             parentInverse: Matrix4x4) fail
+    {
+        let name   = try .document.idName(object)
+        let anchor = try .addDuplicateNode(parent, name, Matrix4x4.createTranslation(spot.center))
+        let child  = try .addDuplicateNode(anchor, name, try .document.objectTransform(object, parentInverse))
+        .scene.nodes[child].visible = not try .hidesByAnimation(object)
+        try .animation.addObject(child, object, parentInverse)
+
+        var content = child
+        if spot.frame != Matrix4x4.createIdentity()
+        {
+            content = try .addDuplicateNode(child, name, spot.frame)
+        }
+
+        let data = try .document.pointerIf(object, "data")
+        let kind = try .document.numberIf(object, "type")
+        if data
+        {
+            switch kind
+            {
+            case CameraObject:
+                .scene.nodes[content].camera = try .views.camera(data, ref .scene)
+
+            case LightObject:
+                .scene.nodes[content].light = try .views.light(data, ref .scene)
+
+            case MeshObject:
+                placement.meshObjects.add({object, data, content, address})
+            }
+        }
+
+        let collection = try .instanceCollection(object)
+        if collection
+        {
+            placement.instances.add({collection, object.owner, content})
+        }
+    }
+
+    private mtd addDuplicateNode(parent: u32, name: String, matrix: Matrix4x4)->u32 fail
+    {
+        if .scene.nodes.count >= Math.min(.options.maxNodes, cast(u64, NoNode)) or
+           .instancedNodes >= MaxInstancedNodes
+        {
+            fail limitError("Blender scene exceeds the output node limit")
+        }
+
+        for row in 4
+        {
+            for column in 4 where not Math.isFinite(matrix.m[row, column])
+            {
+                fail invalidError("Blender instance transform is not finite")
+            }
+        }
+
+        .instancedNodes += 1
+        let index = cast(u32, .scene.nodes.count)
+        .scene.nodes.add({name: name, hasMatrix: true, matrix: matrix})
+        .scene.nodes[parent].children.add(index)
+        return index
     }
 
     private mtd const isHidden(object: Record)->bool fail
@@ -394,6 +591,7 @@ impl Builder
 
     private mtd addPlacement(placement: *Placement) fail
     {
+        try .findDuplicated(placement)
         for address, index in placement.activeObjects
         {
             discard try .addObject(placement, address, 0)
@@ -402,6 +600,8 @@ impl Builder
                 try checkImportCancellation("Blender")
             }
         }
+
+        try .addDuplicates(placement)
 
         // Meshes come once the hierarchy is known. An armature can then be a child of the mesh it
         // deforms: the mesh needs the rig, and the rig only needs the node of the mesh. A rig
@@ -527,7 +727,14 @@ impl Builder
         node.matrix = try .document.objectTransform(object, adjustment)
         let data = try .document.pointerIf(object, "data")
         let kind = try .document.numberIf(object, "type")
-        let selected = placement.selected.contains(address)
+        // A duplicator places the content of its children itself, and can hide its own mesh.
+        var selected = placement.selected.contains(address) and not placement.duplicated.contains(address)
+        if selected and kind == MeshObject and placement.duplicators.contains(address)
+        {
+            selected = ((try .document.numberIf(object, "duplicator_visibility_flag", ShowDuplicatorInViewport)) &
+                        ShowDuplicatorInViewport) != 0
+        }
+
         if selected and data
         {
             switch kind
@@ -628,7 +835,8 @@ impl Builder
             return
         }
 
-        if placement.parent != NoNode
+        // Instanced collections and the elements of a duplicator add placements of one object.
+        if placement.parent != NoNode or placement.duplicated.contains(source.address)
         {
             if .instancedMeshes >= .options.maxInstances
             {

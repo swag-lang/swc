@@ -799,6 +799,11 @@ impl Document
         }
 
         try sizeAreaLights(ref scene, areaNodes.toSlice(), .meters)
+        if builder.holesLeft
+        {
+            scene.noteIgnored("Maya polygon hole outside its face")
+        }
+
         .publishTransforms(ref scene)
         .dag.publish(ref scene)
         .generators.publish(ref scene)
@@ -831,7 +836,24 @@ impl Document
             }
         }
 
-        var parts = try builder.build(.geometry(node.shape), node.name, binding, skin)
+        let geometry = .geometry(node.shape)
+        let normals  = geometry.normalsNote()
+        if normals != ""
+        {
+            scene.noteIgnored(normals)
+        }
+
+        if geometry.otherColors
+        {
+            scene.noteIgnored("Maya color sets after the first")
+        }
+
+        if geometry.moreUv.count + (geometry.uv.isEmpty() ? 0 : 1) > 4
+        {
+            scene.noteIgnored("Maya UV sets after the fourth")
+        }
+
+        var parts = try builder.build(geometry, node.name, binding, skin)
         try builder.issue.report(scene, builder.options, "Maya", node.name)
         var mesh  = NoMesh
         if not parts.isEmpty()

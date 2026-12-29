@@ -257,6 +257,8 @@ private func readNode(form: BinaryChunk, wide: bool, document: *Document) fail
             shape.edges.clear()
             shape.faces.clear()
             shape.uv.clear()
+            shape.moreUv.clear()
+            shape.lockedBinary = false
             shape.faceCount = 0
             try readBinaryMesh(outMesh.count != 0 ? outMesh : cachedMesh, shape)
         }

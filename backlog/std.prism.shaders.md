@@ -624,6 +624,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   reference.
 - Evidence: Pass-specific meanings and state masking permit intentional stage reuse. A collision
   can be invisible when the same scene always requests variants in one order.
+- Progress: Prism's Vulkan fixtures share native pipelines only for the default adapter and
+  ray-query options. A validated replay opens default, ray queries disabled, then default and
+  compares the same image on each. Previously the middle profile borrowed pipelines made for
+  a five-binding descriptor set and used a four-binding set, reporting 26 layout violations
+  on graphics draws and compute dispatches. A fixture with a restricted profile opens its own device.
 - Done when: Reverse request order and randomize insertion across mirrored, paged, deformed,
   mesh and indexed paths. Shared stage keys produce equivalent code and shared native entries
   preserve all required state. Report the smallest conflicting pair and compare rendered IDs and

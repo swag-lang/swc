@@ -194,9 +194,9 @@ func failsToSubmit(device: Prism.IDevice, commands: *const Prism.CommandList)->b
 // and compiling shaders at once rather than drawing with a fallback, so that every frame read back
 // is exact.
 //
-// The devices of a process take turns on one native device and keep its pipelines, which are most
-// of the cost of a test: see [[Gpu.Vulkan.SharedGpu]]. A test of the opening, the closing or the shader
-// cache of a device calls [[Prism.VulkanDevice.open]].
+// Fixtures with the default adapter and ray-query options share a native device and its
+// compiled pipelines. Fixtures with a different native profile open an independent device.
+// A test of the device lifecycle or shader cache calls [[Prism.VulkanDevice.open]].
 func openTestDevice(options: Prism.VulkanDeviceOptions = {validation: true, shaderFallbacks: false})->*Prism.VulkanDevice
 {
     var opened    = options
@@ -206,7 +206,8 @@ func openTestDevice(options: Prism.VulkanDeviceOptions = {validation: true, shad
         opened.cacheDirectory = directory
     }
 
-    return expect openObservedVulkanDevice(opened, null, loader: sharedGpuLoader())
+    let loader = opened.rayQueries and not opened.requireHardwareCompute ? sharedGpuLoader() : null
+    return expect openObservedVulkanDevice(opened, null, loader: loader)
 }
 
 var g_TestShaderDirectory: String

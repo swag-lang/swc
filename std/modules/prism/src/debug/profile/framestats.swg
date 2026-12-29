@@ -122,17 +122,24 @@ struct FrameStats
 
 impl FrameStats
 {
-    // Returns the summed GPU time of the passes named `name`, zero when none ran.
-    mtd const passMs(name: string)->f64
+    // Returns the summed GPU time of recorded samples for passes named `name`, in milliseconds.
+    //
+    // `valid` says whether the frame has a timing sample for the named pass. A valid sample
+    // can have a duration of zero.
+    mtd const timedPassMs(name: string)->struct {milliseconds: f64, valid: bool}
     {
-        var result: f64 = 0
+        var result: #returntype
         for pass in .passes where pass.name == name
         {
-            result += pass.gpuMs
+            result.milliseconds += pass.gpuMs
+            result.valid = true
         }
 
         return result
     }
+
+    // Returns the summed GPU time of the passes named `name`, zero when no timing is available.
+    mtd const passMs(name: string)->f64 => .timedPassMs(name).milliseconds
 
     // Returns the summed CPU time of the jobs named `name`, zero when none ran.
     mtd const jobMs(name: string)->f64

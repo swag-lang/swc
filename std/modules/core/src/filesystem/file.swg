@@ -542,6 +542,31 @@ func writeAllBytes(fullName: string, buffer: ConcatBuffer)->u64 fail
     return buffer.count()
 }
 
+// Creates or replaces a file with the spans in order, borrowing each span until the write returns.
+func writeAllSpans(fullName: string, spans: [..] const ([..] const u8)) fail
+{
+    var stream = try openWrite(fullName)
+    var batch: [WriteSpanBatchSize] WriteSpan
+    var count = 0_u64
+    for bytes in spans where bytes.count
+    {
+        batch[count] = bytes
+        count += 1
+        if count == batch.count
+        {
+            try stream.writeSpans(batch[until count])
+            count = 0
+        }
+    }
+
+    if count
+    {
+        try stream.writeSpans(batch[until count])
+    }
+
+    try stream.closeChecked()
+}
+
 // Creates or replaces a file with the UTF-8 bytes of `text` and returns the number of bytes written.
 #[Swag.Discardable]
 func writeAllText(fullName: string, text: string)->u64 fail => try writeAllBytes(fullName, cast([..] const u8, text))

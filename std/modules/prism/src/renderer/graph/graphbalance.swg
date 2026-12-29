@@ -113,7 +113,7 @@ impl GraphPassCost
     }
 
     // Takes in one frame of the pass: the commands of each slice in `samples`, and the `ticks`
-    // its lists took.
+    // its lists took. Intervals below the clock resolution supply no timing sample.
     mtd fold(samples: [..] const GraphCostSample, ticks: u64)
     {
         var commands, items: f64
@@ -123,7 +123,7 @@ impl GraphPassCost
             items    += sample.items
         }
 
-        if items <= 0 or commands <= 0
+        if not ticks or items <= 0 or commands <= 0
         {
             return
         }
@@ -256,12 +256,16 @@ impl GraphTuner
     }
 }
 
-// Keeps the recording probes for one logical view, with independent samples by worker allowance.
-struct GraphTuning
+// Keeps the learned pass costs and worker-specific tuning samples of one logical view.
+struct GraphRecordingHistory
 {
-    tuner:        GraphTuner           // Parts per worker when the whole pool is available.
-    workerTuners: Array!{GraphTuner}    // Separate cost comparisons for smaller host allowances.
-    tunedWorkers: u32                  // Effective allowance, zero for the whole pool.
+    costs:         Array!{GraphPassCost}
+    costIndices:   HashTable!{u64, u32}       // One past the retained cost index by key.
+    frame:         u64                       // Graph executions of this view.
+    nextExpiry:    u64 = Swag.U64.Max         // Earliest frame when a retained cost could expire.
+    tuner:         GraphTuner                // Parts per worker when the whole pool is available.
+    workerTuners:  Array!{GraphTuner}        // Separate cost comparisons for smaller host allowances.
+    tunedWorkers:  u32                       // Effective allowance, zero for the whole pool.
 }
 
 // Splits the passes of a [[RenderGraph]] into parts of balanced cost, from the costs measured in
@@ -281,14 +285,10 @@ struct GraphTuning
 // the share of the frame it takes, not the speed of the machine.
 struct GraphBalance
 {
-    costs:        Array!{GraphPassCost}
-    costIndices:  HashTable!{u64, u32}     // One past the retained cost index by key.
-    nextKeys:     HashTable!{string, u64}  // Next key of a name while assigning a frame's keys.
-    keys:         Array!{u64}             // Key of each declared pass of the frame.
-    frame:        u64
-    nextExpiry:   u64 = Swag.U64.Max      // Earliest frame when a retained cost could expire.
-    using tuning: GraphTuning     // Probes of the active view. Learned pass costs remain shared.
-    minPartTicks: u64            // Fewest predicted ticks a part takes; zero for 250 microseconds.
+    using history: GraphRecordingHistory  // Measurements of the active view or the stand-alone graph.
+    nextKeys:      HashTable!{string, u64}  // Next key of a name while assigning a frame's keys.
+    keys:          Array!{u64}             // Key of each declared pass of the frame.
+    minPartTicks:  u64                     // Fewest predicted ticks a part takes; zero for 250 microseconds.
 }
 
 impl GraphBalance

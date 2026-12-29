@@ -142,8 +142,9 @@ The host decides when to render, so a stopped, hidden, or idle view can produce 
 ## Replay a delayed screen pass
 
 The replay alternates an immediate screen overlay and one that takes 20 ms to record.
-It warms a 64 × 48 borrowed Vulkan view before capturing 30 frame requests. Build and
-run the tagged test with the Vulkan validation layer available. On Linux, run the
+It warms a 64 × 48 borrowed Vulkan view before capturing 30 frame requests. Two extra
+requests let the profiler publish delayed GPU results before stopping. Build and run the
+tagged test with the Vulkan validation layer available. On Linux, run the
 resulting test executable directly to keep its timeline in the selected data directory.
 
 ```sh
@@ -156,12 +157,18 @@ XDG_DATA_HOME="$prism_replay_dir" "$prism_replay_dir/out/prism.test" \
   swag.test swag.test-tag=integration.renderer.vulkan.earlyprefix
 ```
 
-Open the printed timeline and group the CPU and GPU events by `frame_index`. Use the
-`replay late overlay` label to identify the delay. Compare the end of `Compile render
-passes`, the first completed recording and the overlay's end with `Submit` and the
-first GPU timestamp. Use calibrated frames for CPU-to-GPU comparisons. For a scheduling
-change, compare both delay groups by median and p95, and include the time of the last
-GPU pass because a larger GPU extent can include the gap before the overlay runs.
+Pass the printed timeline path to the report command.
+
+```sh
+python3 tools/std/prism/profile/profile.py prefix-replay <timeline-path>
+```
+
+The report groups measured frames by overlay delay and excludes the two drain requests.
+First list readiness and the first and last GPU timestamps are relative to the end of
+`Compile render passes`. GPU comparisons use calibrated frames. The report also shows
+which passes the submitting thread recorded between the first list becoming ready and
+the overlay finishing, with the time spent recording in that interval. Open the timeline
+and group events by `frame_index` to inspect individual frames.
 
 ## Check reflection changes in motion
 

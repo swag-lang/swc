@@ -36,6 +36,7 @@ const FrameSparseEmitters = 4_u32      // Cosine rays seldom find the emitting s
 const FramePanorama       = 8_u32      // The frame uses an explicit sky panorama.
 const FrameMixedEmitters  = 16_u32     // Bright sources share the hemisphere with much dimmer panels.
 const FrameUnlitSurfaces  = 32_u32     // A traced surface can return color without any scene light.
+const FrameViewTextures   = 64_u32     // The raster material table contains view texture bindings.
 
 // The rows of an affine transform.
 struct TraceRows

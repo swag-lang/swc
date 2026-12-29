@@ -190,7 +190,7 @@ impl GlassReflectionPass
         return [left | (bottom << 16), right | (top << 16)]
     }
 
-    mtd declare(graph: *RenderGraph, top: GraphResource, probes: ProbeResources, volume: u32, width, height: u32, settings: TracedReflectionSettings, bounds: Bounds, projection: Matrix4x4)
+    mtd declare(graph: *RenderGraph, top: GraphResource, probes: ProbeResources, volume: u32, width, height: u32, settings: TracedReflectionSettings, bounds: Bounds, projection: Matrix4x4, viewTextures: [..] const GraphResource = [])
         where ends graph
     {
         let grid    = transparentSignalSize(settings.resolution, width, height)
@@ -213,6 +213,7 @@ impl GlassReflectionPass
         .constants.low          = region[0]
         .constants.high         = region[1]
         let pass = graph.addPass("glass reflections", .Compute)
+        readViewTextures(graph, pass, viewTextures)
         if top.isValid()
         {
             graph.read(pass, top)

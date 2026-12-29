@@ -45,21 +45,23 @@ using Core, Core.Math
 
     var handoff: WorldHandoff
     var frame: WorldFrameSnapshot
-    Swag.require(handoff.publishFrame(ref source, [request], 100))
+    Swag.require(handoff.publishFrame(ref source, [request], 100, originRevision: 8))
     source.remove(old)
     let reused = source.add(0, Matrix4x4.createTranslation({0, 0, 1}))
     Swag.require(reused.slot == old.slot and reused.generation != old.generation)
     camera.view = Matrix4x4.createLookAt({1, 0, 4}, {}, {0, 1, 0})
 
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and frame.simulationTick() == 100)
+    Swag.require(frame.originRevision() == 8)
     expect renderer.renderViews(ref mirror, frame.views())
     let received = expect readTarget(gpu, target)
     Swag.require(received.pixels.toSlice() == expected.pixels.toSlice())
     let oldPick = expect renderer.pickPixel(ref mirror, frame.views()[0].camera, Width, Height, Width / 2, Height / 2)
     Swag.require(oldPick.instance == old and Math.abs(oldPick.position.z) < 0.001)
 
-    Swag.require(handoff.publishFrame(ref source, [request], 101))
+    Swag.require(handoff.publishFrame(ref source, [request], 101, originRevision: 9))
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and frame.simulationTick() == 101)
+    Swag.require(frame.originRevision() == 9)
     expect renderer.renderViews(ref mirror, frame.views())
     let newPick = expect renderer.pickPixel(ref mirror, frame.views()[0].camera, Width, Height, Width / 2, Height / 2)
     Swag.require(newPick.instance == reused and Math.abs(newPick.position.z - 1) < 0.001)

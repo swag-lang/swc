@@ -234,6 +234,8 @@ private impl Renderer
 
         let prepare = jobs.device(func|renderer, world, views, profiler|(_) fail
         {
+            let mark = profiler.beginJob("prepare view batch")
+            defer profiler.endJob(mark)
             renderer.requestVisibleAssets(world, views, renderer.cameraFrames.toSlice(), profiler)
             renderer.graph.advancePool()
             try renderer.beginViewBatch(views)
@@ -692,10 +694,12 @@ private impl Renderer
     mtd enterView(request: *const RenderView, state: *RenderViewState)
     {
         swap(ref .viewState, state)
+        let mark = .frameProfiler.beginJob("enter view")
+        defer .frameProfiler.endJob(mark)
         .viewState.setFixedFrame(.fixedFrameSeconds, request.timing)
         swap(ref .screenSpace.pipelines, ref state.screenSpace.pipelines)
         swap(ref .graph.history, ref .viewState.histories)
-        swap(ref .graph.balance.tuning, ref .viewState.recordingTuning)
+        swap(ref .graph.balance.history, ref .viewState.recordingHistory)
         .activeView  = request.view
         .settings    = request.settings
         .enteredView = {state: state, request: request}
@@ -746,7 +750,7 @@ private impl Renderer
         .frameEnvironment = null
         .enteredView      = {}
         swap(ref .graph.history, ref .viewState.histories)
-        swap(ref .graph.balance.tuning, ref .viewState.recordingTuning)
+        swap(ref .graph.balance.history, ref .viewState.recordingHistory)
         swap(ref .viewState, state)
         swap(ref .screenSpace.pipelines, ref state.screenSpace.pipelines)
     }

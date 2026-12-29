@@ -838,3 +838,32 @@ impl Streaming.ISource for PackSpanSource
     source.open(index, "local.pack", ref memory, localCook: true)
     requireError(try source.readResource("data"), Errors.InvalidFormatError)
 }
+
+// The staged writer preserves the final index order, descriptors, multipart raw ranges and
+// padding. More than 32 chunks also exercises the parallel in-memory assembly it must match.
+#test
+{
+    var writer = Streaming.Pack.Writer.create(7, 0x1234)
+    const Split = 5 * 1024 * 1024
+    let noise = testBytes(Split + 97, 21, false)
+    let tail  = testBytes(331, 4, true)
+    let parts: [3] ([..] const u8) = [noise[until 34], noise[34 until Split], noise[Split to]]
+
+    writer.add(BufferKind, "replace", [tail.toSlice()])
+    writer.addRaw(BufferKind, "raw", parts, "3 raw ranges", 1)
+    writer.add(TextureKind, "replace", [tail.toSlice(), tail.toSlice()], "replacement texture")
+
+    let memory = writer.finish()
+    let directory = CookDirectory.create("sequential-pack-layout")
+    let path = directory.file("layout.pack")
+    expect writer.save(path)
+    let saved = expect File.readAllBytes(path)
+    Swag.require(saved == memory)
+
+    let index = expect Streaming.Pack.Index.load(path)
+    let raw = index.find("raw")
+    let replacement = index.find("replace")
+    Swag.require(index.partCount(raw) == 3 and index.partCount(replacement) == 2)
+    Swag.require(index.resourceKind(replacement) == TextureKind)
+    Swag.require(cast(string, index.descriptor(raw)) == "3 raw ranges")
+}

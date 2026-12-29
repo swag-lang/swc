@@ -981,9 +981,17 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   The next cook can publish the replacement under its own key. Packed lookups share digest work
   within the same mounted source. Two mounts with the same resource name and range can produce
   different cook keys, while duplicate requests within either mount still share their read.
-- Next: count repeated logical reads for cold mesh and texture
-  cooks. Reuse unchanged input data from the lookup under a
-  bounded lease, and test replacement while a cook is queued.
+- Progress: A mounted mesh with one unencoded range can hand its verified staging read
+  to the cold cook. Pending lookups use at most one eighth of the smaller applicable
+  staging budget. Hits and cancellations release the retained read. If a pack is
+  replaced while the lookup awaits delivery, its already verified bytes can cook
+  under the original mount's key. A new mount hashes the replacement under its own key.
+- Measured: A cold raw mesh range of 30,768 bytes went from two source reads to one and
+  from 61,536 to 30,768 bytes read, with a peak loader staging charge of 96,304 bytes
+  in both runs. A cold 1,048,630-byte BMP read that many bytes both for its source key
+  and again for the texture cook.
+- Next: Reuse verified reads for ordinary files and for packed meshes with multiple or
+  encoded ranges. Preserve source generation checks and the bounded fallback.
 - Done when: a cold miss reuses verified ranges within the
   staging budget, and each pack still names the bytes cooked.
 - Related: std.prism.streaming.047, std.assets.001
@@ -1131,9 +1139,8 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   cancel or failure, then reclaim them. Keep host reads available for classic LOD merges
   that consume page bytes on the CPU.
 - Validate a single page from a cooked pack on each target before scaling up to scene streaming.
-  - Windows PC: use DirectStorage buffer requests and GDeflate GPU decompression. Prove a
-    D3D12 destination can be shared with Vulkan with correct fence and resource-state handling,
-    or use a D3D12 backend for the destination.
+  - Windows PC: use DirectStorage buffer requests and GDeflate GPU decompression. Verify Vulkan
+    can read the shared destination after the storage write, with correct fence and resource states.
   - Xbox Series X|S: use the GDK DirectStorage queue, native GPU destination and supported
     general-purpose hardware codec for mesh pages. BCPack applies to texture payloads.
   - PS5: use the SDK storage queue and hardware Kraken decompression into a GPU-visible

@@ -7,8 +7,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.001 — Let a game host submit a frame on its own device
 
 - Tags: #feature #design #concurrency #gpu #rendering #api #3d
-- Next: Exercise a host-owned device, target and presenter in one loop. Correlate a request
-  replaced before acceptance with the presented output and each accepted render serial.
+- Next: Trace an accepted request through a partial native submission when the host stops
+  sending requests, including the terminal failure and work the host can still retire.
 - Evidence: Renderer.render returns after CPU submission. The overlap callback of renderPrepared
   is internal and may run on a later call. View.request updates the latest wanted frame.
 - Progress: Renderer.renderViews assigns a serial on acceptance and reports each draw's final
@@ -19,6 +19,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   cancels the batch. A host graph checks that reusing a slice preserves the first batch's
   report until it is consumed and leaves the cancelled batch with no serial or GPU tickets.
   A rejected schedule preserves the tickets the host still needs from the preceding batch.
+  A headless Vulkan host submits the latest of two queued requests and takes one borrowed
+  frame with that serial. A subsequent accepted failure reports its serial and error in
+  View.status without publishing an image. View.takeFrame returns zero for completions
+  that supply no CPU image, including a borrowed frame or a failed readback.
 - Done when: A host submits and observes a frame without a Prism-owned window or calls into
   renderer internals. Every accepted serial has one terminal outcome even when no later frame
   arrives. Retain the standalone and synchronous paths with matching output.
@@ -62,6 +66,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   partitioned animation and physics with independent route jobs and two view cadences.
   It compares synchronous rendering with hosted worker allowances and background
   priority. Each sampled tick checks simulation totals and recorded indexed instances.
+- Evidence: Eight Release rounds of the host replay on an EPYC 7763 with three pool
+  workers kept the same indexed instance and simulation totals. An allowance of two
+  reduced whole-tick p99 from 7.63 to 4.60 ms and simulation p99 from 4.70 to
+  2.10 ms compared with synchronous rendering on the shared runtime.
 - Next: measure simulation p99, runnable delay and render tail in a captured game replay
   with those same comparisons.
 - Done when: one worker, a saturated pool and cancellation during nested recording
@@ -134,7 +142,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   resize, observes a new target for the resized view and returns every lease before teardown.
   The borrowed view polls the graphics timeline without blocking and propagates device loss to
   its owner. An injected Vulkan error verifies this path, including a completed older submission
-  while the latest host submission is still pending.
+  while the latest host submission is still pending. On device loss the borrowed view
+  completes queued frame requests with the failure, resolves pending picks as unavailable
+  and retires later requests immediately. The native fixture checks both queued and later
+  requests. A functional worker test verifies that a blocking pick wakes before teardown.
 - Progress: A graph that fails during allocation or submission retires its own pooled resources
   and the current view's history images. It reports accepted tickets and keeps their upload
   records alive. On Lavapipe, a real accepted graphics prefix followed by an injected native
@@ -203,8 +214,18 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   9.35 to 6.81 µs with 2,048. At 64 retained costs with 32-pass and 16-pass graphs it fell
   from 2.85 to 2.75 µs. Results cover 32 warmed batches of 300 frames per variant in interleaved
   runs. The same pass keys select the same costs and command-list counts.
-- Next: Measure allocations and prediction error on a live editor view family that alternates
-  its main view and minimap.
+- Progress: An interval below the clock resolution no longer initializes a pass cost to zero
+  or pulls a learned estimate toward zero. The first two measured intervals still seed the
+  cost from the faster one.
+- Progress: Each logical view keeps its own learned command density, timing and part counts.
+  A view starts with its own samples and expires them on its own graph executions. The main
+  view and minimap still use the same graph compilation workspace.
+- Evidence: Eight paired Release recording-device replays alternated groups of main and minimap
+  frames over 8,192 placements. Median error for the minimap forward pass fell from 582% to
+  zero for command counts and from 611% to 21% for recorded CPU time. The 280 sampled compiles
+  requested 6.9 KiB across five growth requests in each run, before and after the change.
+- Next: Measure absolute compile cost and retained cost storage on a live editor view family
+  that alternates its main view and minimap.
 - Done when: Publish elapsed compilation cost, allocations and lookup work. Preserve key
   identity and expiration through removal and reinsertion. Check prediction error when
   alternating a minimap and a main view. Keep the simpler path where indexing costs more.
@@ -251,8 +272,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Evidence: Two 12-observation epochs span 400 ms at 60 Hz with one eligible observation
   per frame. A change of load or view can span only part of that comparison.
 - Progress: GraphTuner keeps separate reference and probe samples for each effective
-  host worker allowance. Returning to an allowance resumes its measurement, and the
-  pass cost estimates stay shared. A regression changes allowances partway through an
+  host worker allowance. Returning to an allowance resumes its measurement using the same
+  view's pass cost estimates. A regression changes allowances partway through an
   epoch and preserves both the timing samples and the bounded command ordering.
   Each logical view keeps its own reference and probe epochs, including when a minimap
   runs at a different cadence. A host batch leaves the standalone renderer's samples intact.
@@ -285,6 +306,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   with the join. The immediate case added 0.16 ms of CPU submission time in the median
   and changed from one submission to two, with similar GPU start. Use the existing join
   in production while testing when a split pays off.
+- Evidence: The [replay report](../tools/std/prism/profile/README.md#replay-a-delayed-screen-pass)
+  drains pending profiler results before capture stops. A three-worker lavapipe run retained
+  15 calibrated frames per delay. In the delayed group, the first list was ready after a
+  median of 25.6 µs and GPU work started after 21.02 ms, always after the tail completed.
+  The submitting thread recorded the delayed overlay on five of 15 frames.
 - Done when: Quantify idle time removed, extra submissions, CPU overhead and full GPU span.
   Preserve draw order, query pairing and resource lifetimes on one and multiple queues.
   Inject an error after the prefix and retire its resources without publishing incomplete
@@ -317,6 +343,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   with the compact layout. Keep entity handles stable throughout the experiment.
 - Evidence: A 144-byte draw record padded to 192 bytes would grow by one third. Adjacent
   values written by different workers warrant a coherence measurement before adding space.
+- Evidence: A Release recording-device replay compared 8-byte recording times with
+  64-byte aligned entries for 32, 128 and 512 lists. Twelve paired runs used two pool
+  workers and the caller on three EPYC 7763 virtual CPUs. The recorded draw order matched.
+  At 512 lists padding added 28 KiB. Median paired changes in whole-graph process CPU
+  time were -7.2% with four uniform items per list and +15.4% with 16 uneven items
+  per list. The 32- and 128-list changes stayed within 2%. Keep recording times compact.
+  The host exposed no hardware CPU cycle event for a coherence comparison.
 - Done when: Report cycles per visible item, bandwidth, working set, available L1/L2/LLC,
   TLB and coherence counters, migrations and end-to-end frame cost. Separate cold and warm
   runs. Preserve draw identities and accept changes only with a measured benefit at a
@@ -340,7 +373,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   and draw variant. With 16,385 placements and eight independent recording-device views,
   two paired Release runs reduced host p50 from 15.0–15.9 ms to 7.8–8.8 ms. With alternating
   winding it fell from 24.6–25.7 ms to 11.8–12.7 ms. The same 1 MiB transient heap served each batch.
-  Overlapping view preparation is still open.
+- Evidence: The [host preparation trace](../bench/render-benchmark/host/README.md#view-preparation-trace)
+  records camera setup, culling, view entry and submission on one clock, using each view's
+  submission serial. In the 8,192-body recording replay with three workers, the second view
+  finished culling before the first submitted on 23 or 24 of 24 two-view ticks in each mode.
+  Median cull-to-entry time for the second view ranged from 0.58 to 0.80 ms. The interval
+  includes the serialized handoff to the second view's shared renderer work.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe
@@ -350,8 +388,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.017 — Return a game pick for the requested displayed frame asynchronously
 
 - Tags: #feature #test #gpu #rendering #api #3d
-- Next: Compare retained picks after an LOD or residency change and a replacement of a pending
-  frame request. Keep synchronous renderPicking available to tools.
+- Next: Compare retained picks after an LOD or residency change. Keep synchronous
+  renderPicking available to tools.
 - Evidence: Renderer.renderPicking waits for GPU readback. The latest requested frame can
   differ from the one the player clicked.
 - Progress: A shared auto-reset event could wake a blocking caller whose pick still depended on a
@@ -368,6 +406,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   The owned worker also waits for pick copies through its existing graphics notifier. Vulkan
   tests retire consecutive queued picks with no new frame request. Each view holds at most one
   pick readback while it waits on the GPU.
+  A headless host test retains the displayed pick and its instance while it accepts the last
+  of two newer requests. The replaced serial is unavailable, and a pick on the new frame
+  uses the new placement. Taking a ready result after a scene change consumes an unavailable
+  result, as does a pick completed after its scene was replaced.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding
@@ -551,6 +593,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   both signed edges, an unaligned follower and a duplicate streamer. A rejected request preserves
   the placements, wind origin and view histories. Vulkan restores identical terrain and scatter
   pixels after shifting the shared origin while a frame is in flight.
+- Progress: `WorldHandoff.publishFrame` and `deliverFrame` carry the host's origin revision with
+  the same packet as its world, views and simulation tick. The snapshot keeps its last applied
+  revision when a full queue rejects a publication or a replacement mirror discards a delta.
+  The retry and full resend apply the newer revision with their paired inputs.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.
@@ -700,9 +746,17 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.040 — Budget secondary views by cadence and output age
 
 - Tags: #optim #memory #gpu #rendering #3d
-- Next: Replay a 60 Hz main camera, four staggered 15 Hz monitors and a 5 Hz map. Suspend
-  one feed for 120 frames, then cut to a different room. Compare full-rate rendering with
-  deadlines, visibility priorities and explicit maximum ages per consumer.
+- Progress: The [host cadence replay](../bench/render-benchmark/host/README.md#secondary-view-cadence)
+  runs a 60 Hz main view, four staggered 15 Hz monitors and a 5 Hz map for 360 ticks. Secondary
+  slots go to visible feeds in order of when their output expires. One feed pauses for 120
+  ticks and restarts its view history after a camera cut. The presenter samples its new
+  output on the following tick once the submission is ready.
+- Evidence: With one simulated tick of completion delay, cadence reduces secondary draws
+  from 1,680 to 361. The main view makes all 360 submissions and its sample age stays at
+  one tick after the first output. Across secondary feeds, six refreshes miss their intended
+  tick and nine visible samples exceed their maximum age.
+- Next: Replay actual GPU completion and measure main-view residency, retained memory and
+  probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.
 - Done when: Report missed deadlines, sampled image age, main-view residency and LOD changes,

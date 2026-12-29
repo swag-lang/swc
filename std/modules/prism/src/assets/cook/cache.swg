@@ -1119,10 +1119,12 @@ impl Cache
         where ends loader
             => .requestLookup(loader, source, recipe, priority, "", .Unspecified, coalesceTouch: false)
 
-    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStampRequests = null, packedResource: string = "", fileRanges = false, allowEncodedShared = false)->Streaming.Request
+    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStampRequests = null, packedResource: string = "", fileRanges = false, allowEncodedShared = false, packedRead: maybe *Streaming.Request = null)->Streaming.Request
         where ends loader
     {
         Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
+        Swag.assert(not packedRead or (packedResource.count and recipe.inputs.count == 1 and not fileRanges),
+                    "retaining a packed read requires one packed input")
         let cache  = me
         var direct: SourceStamps
         var own: SourceStampRequests
@@ -1182,6 +1184,27 @@ impl Cache
                 // The resource name and range can repeat in separate mounts. Their source
                 // interfaces distinguish the in-flight work, not the persisted recipe key.
                 appendValue(ref identity, source)
+                if let retained = packedRead
+                {
+                    // The mounted index checks the resource bytes before this request is ready.
+                    // Keep the decoded resource range in loader staging for a possible cook.
+                    let readKey = Hash.xxHash64(identity.toSlice(), 0xA889_F3ED_9281_0CA3)
+                    let read = loader.request({source, resource: packedResource, offset: input.offset, size, priority,
+                                               key: readKey ? readKey : 1, profileAsset: asset, profileType: assetType})
+                    deref retained = read
+                    let hash = func||(context: *Streaming.DecodeContext) fail
+                    {
+                        context.output.add(Hash.Md5.compute(context.dependency(0)))
+                    }
+
+                    let hashKey = Hash.xxHash64(identity.toSlice(), 0x27CA_2560_0633_E14F)
+                    appendValue(ref parameters, cast(u8, 0))
+                    appendValue(ref parameters, cast(u32, hashes.count))
+                    hashes.add(loader.request({priority: priority, key: hashKey ? hashKey : 1, after: [read], decode: hash,
+                                               profileAsset: asset, profileStage: "Hash asset source", profileType: assetType}))
+                    continue
+                }
+
                 let resource = packedResource
                 let offset = input.offset
                 let hash = func|cache, source, resource, offset, size|(context: *Streaming.DecodeContext) fail
@@ -1597,7 +1620,35 @@ internal impl Cache
         return committed == .Committed
     }
 
-    mtd publishGraph(cooker: Cooker, key: Key, pack: #move Array!{u8}, manifest: Manifest, memory: Shared!{MemoryCharge})
+    mtd publishGraph(cooker: Cooker, key: Key, writer: *Streaming.Pack.Writer, manifest: Manifest, memory: Shared!{MemoryCharge})
+    {
+        for tier in .tiers where tier.shared and tier.access != .Read
+        {
+            // Shared jobs need an owned pack to survive the graph worker.
+            var pack = writer.finish()
+            deref writer = {}
+            .publishGraphBytes(cooker, key, #move pack, manifest, memory)
+            return
+        }
+
+        scope
+        {
+            var prepared = writer.prepare()
+            let pack = ref prepared
+            discard .putLocal(fileName(cooker, key), pack.size, func|pack|(path: string, reserve: u64) fail
+            {
+                try writeReplacing(path, func|pack|(stagedPath: string) fail
+                {
+                    try pack.writeFile(stagedPath)
+                }, minimumFreeSpace: reserve)
+            })
+        }
+
+        deref writer = {}
+        .writeManifest(manifest)
+    }
+
+    private mtd publishGraphBytes(cooker: Cooker, key: Key, pack: #move Array!{u8}, manifest: Manifest, memory: Shared!{MemoryCharge})
     {
         var metadata = manifest.encode()
         let bytes = addWorkingBytes(pack.capacity, metadata.capacity, 1)
@@ -1627,6 +1678,14 @@ internal impl Cache
 
     mtd putLocal(name: string, bytes: [..] const u8)->PublicationState
     {
+        return .putLocal(name, bytes.count, func|bytes|(path: string, reserve: u64) fail
+        {
+            try writeReplacing(path, bytes, minimumFreeSpace: reserve)
+        })
+    }
+
+    private mtd putLocal(name: string, size: u64, write: func||(string, u64) fail)->PublicationState
+    {
         var result = PublicationState.Failed
         for tier in .tiers where tier.access != .Read and not tier.shared
         {
@@ -1635,7 +1694,7 @@ internal impl Cache
                 before(name)
             }
 
-            let state = .writeLocal(tier, name, bytes)
+            let state = .writeLocal(tier, name, size, write)
             if tier.access == .ReadWrite and (state == .Committed or (state == .CacheFull and result != .Committed))
             {
                 result = state
@@ -1655,10 +1714,18 @@ internal impl Cache
     // destination intact if room cannot be made or the write fails.
     mtd writeLocal(tier: *CacheTier, name: string, bytes: [..] const u8)->PublicationState
     {
+        return .writeLocal(tier, name, bytes.count, func|bytes|(path: string, reserve: u64) fail
+        {
+            try writeReplacing(path, bytes, minimumFreeSpace: reserve)
+        })
+    }
+
+    private mtd writeLocal(tier: *CacheTier, name: string, size: u64, write: func||(string, u64) fail)->PublicationState
+    {
         let local = unwrap tier.local
         Sync.scopedLock(ref local.writer)
         let budget = .options.localBudget
-        if budget and bytes.count > budget
+        if budget and size > budget
         {
             .noteWriteFailure(.CacheFull)
             return .CacheFull
@@ -1668,7 +1735,7 @@ internal impl Cache
         discard writer
         let volume = catch Directory.volumeSpace(tier.path) as error { return .noteLocalWriteError(error) }
         let reserve = .options.localFreeSpaceReserve
-        if reserve > volume.capacity or bytes.count > volume.capacity - reserve
+        if reserve > volume.capacity or size > volume.capacity - reserve
         {
             .noteWriteFailure(.CacheFull)
             return .CacheFull
@@ -1680,11 +1747,11 @@ internal impl Cache
 
         // The quota counts published packs. The volume must also hold the staged
         // pack while the old destination is still on disk.
-        let needed = bytes.count + reserve
+        let needed = size + reserve
         let reclaim = needed - Math.min(needed, volume.available)
-        if reclaim or (budget and otherBytes > budget - bytes.count)
+        if reclaim or (budget and otherBytes > budget - size)
         {
-            if not .evictTier(tier, local, bytes.count, name, reclaim) or
+            if not .evictTier(tier, local, size, name, reclaim) or
                (reclaim and not waitForReclaimedSpace(tier.path, needed))
             {
                 .noteWriteFailure(.CacheFull)
@@ -1692,12 +1759,12 @@ internal impl Cache
             }
         }
 
-        catch writeReplacing(path, bytes, minimumFreeSpace: reserve) as error
+        catch write(path, reserve) as error
         {
             return .noteLocalWriteError(error)
         }
 
-        local.used = local.used - Math.min(local.used, old.size) + bytes.count
+        local.used = local.used - Math.min(local.used, old.size) + size
         if Utf8.endsWith(name, PackExtension) and packLeasesEnabled(tier.path)
         {
             let alternate = Path.combine(tier.path, compactPackName(name))

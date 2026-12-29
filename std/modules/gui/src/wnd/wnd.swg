@@ -770,8 +770,8 @@ impl Wnd
 
     // Schedules this window and its subtree for destruction at the end of the frame.
     //
-    // The window is hidden and gives up focus at once. Its destroy event and storage release
-    // follow once dispatch is safe, so this is the form to call from an event handler.
+    // The window is hidden and gives up focus and the mouse capture at once. Its destroy event and
+    // storage release follow once dispatch is safe, so this is the form to call from an event handler.
     mtd destroy()
     {
         if not .beginDestruction()
@@ -811,6 +811,14 @@ impl Wnd
         // so where it stood is still known — otherwise the focus is simply dropped when the window
         // is finally unregistered, and the next Tab restarts at the top of the surface.
         .releaseFocus()
+
+        // Nor does it keep the mouse: the release of a window can wait for as long as a command does,
+        // and a captured pointer would send every move and click to what the user no longer sees.
+        if srfn.app.mouseCaptureWnd == me
+        {
+            srfn.app.releaseMouse()
+        }
+
         .wndFlags.add(.Hidden)
         .isPendingDestroy = true
         .hiddenAtPaint    = srfn.completePaints

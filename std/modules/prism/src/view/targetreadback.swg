@@ -73,9 +73,9 @@ impl TargetReadback
     mtd const isReady(device: IDevice, slot: u32)->bool fail
     {
         let ticket = .slots[slot].ticket
-        if device is VulkanDevice as vulkan
+        if device is Gpu.ISubmissionTicketPolling as polling
         {
-            return try vulkan.pollTicket(ticket)
+            return try polling.pollSubmissionTicket(ticket)
         }
 
         return device.isComplete(ticket)

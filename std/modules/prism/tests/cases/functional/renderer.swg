@@ -1612,6 +1612,24 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     Swag.require(next.pixels[0] == cast(u8, copies[1].ticket.value))
 }
 
+// Readback polling uses the device's error-reporting service when it is available.
+#test
+{
+    let owner = expect Gpu.CpuDevice.open()
+    defer Gpu.CpuDevice.close(owner)
+    let other = expect Gpu.CpuDevice.open()
+    defer Gpu.CpuDevice.close(other)
+    let issued: IDevice = owner
+    let foreign: IDevice = other
+
+    let ticket = expect issued.submit({lists: []})
+    var readback: TargetReadback
+    readback.slots[0] = {ticket: ticket, pending: true}
+    Swag.require(expect readback.isReady(issued, 0))
+    requireError(try readback.isReady(foreign, 0), Errors.BadParameterError)
+    Swag.require(readback.isPending(0))
+}
+
 // Pending copies cannot replace a displayed frame. A completed prefix publishes its newest pose.
 #test
 {
@@ -1700,8 +1718,11 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     published.startReadback(ref view, gpu, target)
     published.notifier.indicateFailure(.VK_ERROR_DEVICE_LOST)
     published.publishReady(ref view, gpu, ref profiler)
-    let failure = view.status().failure
-    Swag.require(failure == "cannot render the scene: wait for frame copy returned VkResult.VK_ERROR_DEVICE_LOST", failure)
+    let status = view.status()
+    Swag.require(status.completedFrame == 1)
+    Swag.require(status.failure == "cannot render the scene: wait for frame copy returned VkResult.VK_ERROR_DEVICE_LOST", status.failure)
+    var serial = Swag.U64.Max
+    Swag.require(view.takeFrame(ref serial).pixels.isEmpty() and serial == 0)
     Swag.require(published.reserved == 0 and published.hasReadbackRoom() and device.waited == 0)
 }
 

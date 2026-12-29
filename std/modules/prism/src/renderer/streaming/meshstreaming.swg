@@ -333,6 +333,8 @@ internal struct StreamedMesh
     backing:          maybe Streaming.ISource     // Mounted world pack, when the ranges are relative to its GLB.
     cook:             MeshCook                    // How it is cooked into a pack of levels of detail.
     cookDigests:      Array!{Hash.Md5.Digest}     // Source generation of each range in the cook lookup.
+    lookupRead:       Streaming.Request    // A verified packed range held until the lookup completes.
+    lookupBytes:      u64
     cookPath:         String                      // File of its pack, once a lookup found it.
     localCook:        bool                        // The cooked pack is read from the local cache.
     looking:          bool                        // Whether `head` is the lookup of its pack.
@@ -432,6 +434,7 @@ internal struct MeshStreaming
     retiredPacks:    Array!{*Streaming.Pack.Source}
     pendingPacks:    u32
     pendingCooks:    u32
+    lookupBytes:     u64     // Staging reserved for pack lookups that can hand a read to the cook.
     cache:           maybe *Cook.Cache     // Where primitives are cooked; null for none. Borrowed from the renderer.
     prepareBounds:  bool
     prepareCutBounds: bool
@@ -673,6 +676,7 @@ internal impl MeshStreaming
         .meshes.clear()
         .pendingPacks = 0
         .pendingCooks = 0
+        .lookupBytes  = 0
         .active.clear()
         .owners.clear()
         .ready.clear()
@@ -786,11 +790,67 @@ internal impl MeshStreaming
         streamed.looking   = true
         streamed.requested = .coarsePriority(streamed)
         .forget(streamed.head)
+        .releaseLookupRead(streamed)
         let source: Streaming.ISource = streamed.backing orelse .source
         let resource = streamed.backing ? WorldPack.Resource : ""
         let recipe   = MeshCook.recipe(unwrap streamed.file, streamed.cook.paged)
-        streamed.head = (unwrap .cache).requestLookup(ref .loader, source, recipe, streamed.requested, streamed.profileName, .Mesh, includeDigests: true, stamps: stamps, packedResource: resource, fileRanges: not streamed.backing, allowEncodedShared: true)
+        var retain = false
+        if let backing = streamed.backing where .onDemand and not streamed.reopen
+        {
+            if backing is Streaming.Pack.Source as pack
+            {
+                retain = .admitLookupRead(streamed, pack)
+            }
+        }
+
+        streamed.head = (unwrap .cache).requestLookup(ref .loader, source, recipe, streamed.requested, streamed.profileName, .Mesh,
+                                                      includeDigests: true, stamps: stamps, packedResource: resource, fileRanges: not streamed.backing,
+                                                      allowEncodedShared: true, packedRead: retain ? ref streamed.lookupRead : null)
         .owners.add(streamed.head.id(), index)
+    }
+
+    // Limit the destinations that a lookup can hold across delivery to the renderer.
+    // The loader still charges the reads and the pack's temporary buffers normally.
+    mtd admitLookupRead(mesh: *StreamedMesh, pack: *const Streaming.Pack.Source)->bool
+    {
+        let file = unwrap mesh.file
+        if file.ranges.count != 1
+        {
+            return false
+        }
+
+        let range = ref file.ranges[0]
+        let local = .loader.options.stagingBudget
+        let limit = Math.min(local, .loader.sharedStaging?.limit orelse local) / 8
+        let room  = limit - Math.min(limit, .lookupBytes)
+        if not range.size or range.size > room or range.isEncoded()
+        {
+            return false
+        }
+
+        let read = Streaming.Read{resource: String.from(WorldPack.Resource), offset: range.offset, size: range.size, outputSize: range.size}
+        let size = Streaming.StagingArena.capacityFor(range.size)
+        let cost = Cook.addWorkingBytes(size, pack.readStaging(ref read).reading, 1)
+        if cost > room
+        {
+            return false
+        }
+
+        mesh.lookupBytes = cost
+        .lookupBytes += cost
+        return true
+    }
+
+    mtd releaseLookupRead(mesh: *StreamedMesh)
+    {
+        if mesh.lookupRead.isValid()
+        {
+            .loader.release(mesh.lookupRead)
+            mesh.lookupRead = {}
+        }
+
+        .lookupBytes -= mesh.lookupBytes
+        mesh.lookupBytes = 0
     }
 
     // Takes the lookup of the pack of a primitive: reads the index of the pack found, or cooks
@@ -819,6 +879,7 @@ internal impl MeshStreaming
         streamed.cookDigests = #move result.digests
         if lookup.isHit()
         {
+            .releaseLookupRead(streamed)
             // A cook may have published the pack over a file the source still holds open.
             streamed.cookPath  = lookup.path
             streamed.localCook = (unwrap .cache).lookupUsesLocalFile(lookup)
@@ -836,8 +897,15 @@ internal impl MeshStreaming
         // A primitive read without cooking is delivered whole, without levels.
         let cooking = .onDemand and not lookup.key.isEmpty()
         streamed.cook.enabled = cooking
+        let retained = streamed.lookupRead
+        streamed.lookupRead = {}
+        defer if retained.isValid()
+        {
+            .loader.release(retained)
+        }
+
         .stop(index)
-        .loadWhole(index, cooking)
+        .loadWhole(index, cooking, retained: retained)
     }
 
     // Keep the drawable levels when the new pack cannot be reopened. A later
@@ -883,7 +951,7 @@ internal impl MeshStreaming
 
     // Requests the ranges of a primitive, then the decode of its streams from them; the decode
     // cooks its levels when `cooking`.
-    mtd loadWhole(index: u32, cooking: bool, retry = false)
+    mtd loadWhole(index: u32, cooking: bool, retry = false, retained: Streaming.Request = {})
     {
         let streamed = ref .meshes[index]
         streamed.requested    = .coarsePriority(streamed)
@@ -972,9 +1040,16 @@ internal impl MeshStreaming
         }
 
         var ranges: Array!{Streaming.Request}
+        let reuse = verify and file.ranges.count == 1 and retained.isValid()
         ranges.reserve(file.ranges.count)
         for ref range, number in file.ranges
         {
+            if reuse
+            {
+                ranges.add(retained)
+                continue
+            }
+
             var key = range.key()
             if verify
             {
@@ -1055,8 +1130,9 @@ internal impl MeshStreaming
         streamed.request = share ? .loader.requestContent(desc, cook.key.digest) : .loader.request(desc)
         .owners.add(streamed.request.id(), index)
 
-        // The decode holds its ranges until it has read them.
-        for request in ranges
+        // The decode holds its ranges until it has read them. The lookup's caller
+        // releases the retained tickets even if the cook could not be admitted.
+        for request in ranges where request != retained
         {
             .loader.release(request)
         }
@@ -1209,6 +1285,7 @@ internal impl MeshStreaming
         .waitForCook(streamed, false)
         .forget(streamed.head)
         .forget(streamed.request)
+        .releaseLookupRead(streamed)
         streamed.head          = {}
         streamed.preparingHead = {}
         streamed.request       = {}

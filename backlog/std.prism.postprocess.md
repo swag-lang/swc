@@ -329,11 +329,21 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Evidence: The height profile attenuates incident light. The cell shader approximates a further
   isotropic bounce. Surface dimming omits the corresponding scattered return and the sky
   fallback reads the mean coefficient.
-- Next: With High and UltraHigh compare 8, 9, 16 and 17 overlapping local lights, including a
-  dominant spot moved from first to last in the input list. Match surface and shaft
-  contributions to an exhaustive reference over a lake and through foliage. Record omitted
-  energy and flicker during admission changes. Lights with positive incident energy still
-  receive the cell's budget in cluster order.
+- Evidence: In a crowded cluster, the final local-light slot goes to the strongest remaining
+  pre-shadow scattered contribution at the cell. The shadow-read budget stays the same.
+  At 960 x 540 with a limit of eight, an amber spot submitted after eight blue fills keeps its
+  beam. On 32,754 pixels where the previous render differed by more than 20 codes in any channel,
+  mean RGB error against the nine-light reference falls from 32.84 to 0.34 codes. A Vulkan
+  test checks that putting the strong light first or last yields the same contribution. The
+  three-light control is pixel-identical before and after the change.
+- Cost: At 800 x 450 on lavapipe, four alternating runs of 24 measured frames give
+  median fog injection times of 44.52 to 46.96 ms with three local lights, 58.92 to
+  62.24 ms with nine lights for eight slots, and 88.53 to 95.18 ms with seventeen lights
+  for sixteen slots. Whole-frame medians are 97.65 to 102.02, 126.50 to 126.07, and
+  181.57 to 183.78 ms respectively, with substantial run-to-run variation.
+- Next: Match surface and shaft contributions to an exhaustive reference over a lake and through
+  foliage. Measure several competing shafts, fog shadow coverage and flicker during admission
+  changes. Earlier local slots still follow cluster order.
 - Done when: Compare direct and diffuse energy against reference rays for pure absorption and
   varying albedo and anisotropy. A zero-density layer preserves the receiver. Avoid adding the
   same bounce through probes and ambient fog. Measure extra samples and cost.

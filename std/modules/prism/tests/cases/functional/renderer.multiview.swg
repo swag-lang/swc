@@ -2,7 +2,7 @@
 
 using Core, Core.Math
 
-// Host camera recording must not use the renderer's standalone probe samples.
+// Each logical view keeps its learned recording costs and tuning samples.
 #test
 {
     var device: RecordingDevice
@@ -23,6 +23,7 @@ using Core, Core.Math
         {view: renderer.createView(), camera: camera, target: mainTarget, settings: settings},
         {view: renderer.createView(), camera: camera, target: mapTarget, settings: settings}]
     let standaloneFrames = renderer.graph.balance.tuner.frames
+    let standaloneCosts = renderer.graph.balance.costs.count
 
     for _ in 4
     {
@@ -31,15 +32,22 @@ using Core, Core.Math
 
     let main = unwrap renderer.stateOf(views[0].view)
     let map  = unwrap renderer.stateOf(views[1].view)
-    let mainFrames = main.recordingTuning.tuner.frames
-    Swag.require(mainFrames != 0 and map.recordingTuning.tuner.frames == 0)
-    for _ in 4
+    let mainFrames = main.recordingHistory.tuner.frames
+    Swag.require(mainFrames != 0 and map.recordingHistory.tuner.frames == 0)
+    Swag.require(not main.recordingHistory.costs.isEmpty() and map.recordingHistory.costs.isEmpty())
+    let mainCostFrames = main.recordingHistory.costs[0].frames
+    Swag.require(mainCostFrames >= 2)
+
+    expect renderer.renderViews(ref world, views[1 until])
+    Swag.require(not map.recordingHistory.costs.isEmpty() and not map.recordingHistory.costs[0].known)
+    for _ in 3
     {
         expect renderer.renderViews(ref world, views[1 until])
     }
 
-    Swag.require(main.recordingTuning.tuner.frames == mainFrames and map.recordingTuning.tuner.frames != 0)
-    Swag.require(renderer.graph.balance.tuner.frames == standaloneFrames)
+    Swag.require(main.recordingHistory.tuner.frames == mainFrames and map.recordingHistory.tuner.frames != 0)
+    Swag.require(main.recordingHistory.costs[0].frames == mainCostFrames and map.recordingHistory.costs[0].known)
+    Swag.require(renderer.graph.balance.tuner.frames == standaloneFrames and renderer.graph.balance.costs.count == standaloneCosts)
 }
 
 // Reuses the input-target set between views and imports each sampled target only once.
@@ -734,6 +742,7 @@ impl IRenderOverlay for RejectHostView
         let jobs   = state.frameProfiler.frameStats().jobs
         var record = 0_u32
         var submit = 0_u32
+        var cameraSetup, cull, enter, batch: JobTiming
         for job, index in jobs
         {
             if job.name == "record" and not job.parent
@@ -744,6 +753,34 @@ impl IRenderOverlay for RejectHostView
             {
                 submit = cast(u32, index + 1)
             }
+            else if job.name == "camera setup"
+            {
+                cameraSetup = job
+            }
+            else if job.name == "cull" and not job.parent
+            {
+                cull = job
+            }
+            else if job.name == "enter view"
+            {
+                enter = job
+            }
+            else if job.name == "prepare view batch"
+            {
+                batch = job
+            }
+        }
+
+        Swag.require(cameraSetup.name.count and cull.name.count and enter.name.count)
+        Swag.require(cameraSetup.endMs <= cull.startMs and cull.endMs <= enter.startMs)
+        Swag.require(enter.thread == deviceThread)
+        if request.view == views[0].view
+        {
+            Swag.require(batch.name.count and batch.endMs <= enter.startMs)
+        }
+        else
+        {
+            Swag.require(not batch.name.count)
         }
 
         Swag.require(record != 0 and submit != 0)

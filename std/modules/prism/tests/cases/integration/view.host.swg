@@ -193,7 +193,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
     Swag.require(not (expect view.drawBorrowedRequest()))
     let cancelledCopy = device.graphicsTicket()
     Swag.require(cancelledCopy.value > beforeCancel.value and not view.takePick(cancelled, ref result))
-    view.cancelPick(cancelled)
+    Swag.require(view.cancelPick(cancelled) and not view.cancelPick(cancelled))
     let retried = view.requestPick(24, 18, shown.serial)
     result = {frameRequest: discarded, width: 40}
     expect gpu.wait(cancelledCopy)

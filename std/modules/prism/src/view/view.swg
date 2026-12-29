@@ -814,13 +814,17 @@ impl View
     }
 
     // Releases a pending or completed pick without waiting for any work already running.
-    mtd cancelPick(serial: u64)
+    //
+    // Returns true if this call removed the request. Returns false for unknown, consumed
+    // and already cancelled serials.
+    #[Swag.Discardable]
+    mtd cancelPick(serial: u64)->bool
     {
         Sync.scopedLock(ref .mutex)
         let index = .findPick(serial)
         if index == .picks.count
         {
-            return
+            return false
         }
 
         let completion = .picks[index].completion
@@ -829,6 +833,8 @@ impl View
         {
             completion.publish({frameRequest: .frameSerial})
         }
+
+        return true
     }
 
     // Requests a pick and waits for its result when the caller can block.

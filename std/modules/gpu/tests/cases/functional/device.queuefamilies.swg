@@ -343,6 +343,45 @@ func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->V
     Swag.require(Utf8.contains(report, "image readback"))
 }
 
+// Separate devices using the same cache keep separate reports after their first loss.
+#test
+{
+    let directory = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-loss-history-%{X016}", Guid64.random().value))
+    expect Directory.create(directory, true)
+    defer catch Directory.delete(directory, true)
+
+    let first = cast(*VulkanDevice, Memory.alloc(#sizeof(VulkanDevice), alignment: #alignof(VulkanDevice)))
+    Memory.clear(first, #sizeof(VulkanDevice))
+    defer VulkanDevice.close(first)
+    let second = cast(*VulkanDevice, Memory.alloc(#sizeof(VulkanDevice), alignment: #alignof(VulkanDevice)))
+    Memory.clear(second, #sizeof(VulkanDevice))
+    defer VulkanDevice.close(second)
+    first.cacheDirectory  = directory
+    second.cacheDirectory = directory
+    first.ticketIssuer    = expect issueResourceId(0)
+    second.ticketIssuer   = expect issueResourceId(0)
+
+    first.observeStatus(.VK_ERROR_DEVICE_LOST, "first loss")
+    first.observeStatus(.VK_ERROR_DEVICE_LOST, "repeated loss")
+    second.observeStatus(.VK_ERROR_DEVICE_LOST, "second loss")
+
+    let latest = Path.combine(directory, "vulkan-device-lost.txt")
+    let report = expect File.readAllText(latest)
+    Swag.require(Utf8.contains(report, "second loss returned VK_ERROR_DEVICE_LOST"))
+
+    let files = expect Directory.enumerateFiles(directory, ".txt")
+    Swag.require(files.count == 3)
+    var archivedFirst, archivedSecond: bool
+    for ref file in files where file.fullName != latest
+    {
+        let archived = expect File.readAllText(file.fullName)
+        archivedFirst  = archivedFirst or Utf8.contains(archived, "first loss returned VK_ERROR_DEVICE_LOST")
+        archivedSecond = archivedSecond or Utf8.contains(archived, "second loss returned VK_ERROR_DEVICE_LOST")
+    }
+
+    Swag.require(archivedFirst and archivedSecond)
+}
+
 // Standalone asset servicing sees the terminal error even when no graphics frame is submitted.
 #test
 {

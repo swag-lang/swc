@@ -496,11 +496,12 @@ impl GlobalIllumination
 
     private func diffuseTrace(scene: *const RayScene)->bool => not scene.advancedProbeSurfaces and not scene.hasLights()
 
-    // Without maps, transmission, baked light or a panorama, the probe trace needs only
-    // coverage and surface factors. Omitting the unused sampling code limits cold driver work.
+    // Constant materials use only coverage and surface factors. An active panorama also
+    // tests visibility between probes and the viewer, so that environment uses the full shader.
     func factorTrace(scene: *const RayScene)->bool
     {
-        return scene.complexProbeMaterials == 0 and scene.frame.counts.x == 0 and scene.frame.environment.x == 0 and
+        let panorama = scene.frame.environment.x > 0 and (scene.frame.counts.w & Shading.FramePanorama) != 0
+        return scene.complexProbeMaterials == 0 and scene.frame.counts.x == 0 and not panorama and
                scene.frame.irradiance.x == 0 and scene.frame.irradiance.w == 0 and
                (scene.frame.counts.w & Shading.FrameViewTextures) == 0
     }

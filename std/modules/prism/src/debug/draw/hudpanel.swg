@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace DebugDraw
 #global internal
 
@@ -34,11 +35,13 @@ impl HudPanelPlacement
 // The writer, style, clock and pointer of one frame of a HUD, and what it makes react to the pointer.
 struct HudDraw
 {
+    #[Swag.View]
     writer:   *Writer
     style:    HudStyle
     now:      u64
     pointer:  Vector2
     pointing: bool
+    #[Swag.View]
     areas:    maybe *Array!{HudArea}
 }
 
@@ -48,6 +51,7 @@ impl HudDraw
 
     // Draws a close mark centered in `bounds`, and makes `bounds` react to the pointer as `target`.
     mtd closeMark(bounds: Rectangle, target: HudTarget, opacity: f32)
+        where ends any Array!{HudArea}.buffer
     {
         let size = Math.min(bounds.width, bounds.height) * 0.62
         var ink  = .style.softInk
@@ -66,6 +70,8 @@ impl HudDraw
 }
 
 func drawHudPanels(draw: *HudDraw, content: *const HudContent, width, height: f32, logPanel: *HudLogPanel)
+    where ends any Array!{HudArea}.buffer
+    where ends logPanel.rows
 {
     let style      = draw.style
     let inset      = style.margin
@@ -381,6 +387,8 @@ impl HudLogPanel
     mtd const isVisible()->bool => .rows.count != 0 or .footer > 0
 
     mtd draw(draw: *HudDraw, lines: [..] const HudLine, groups: [..] const HudGroup, placement: HudPanelPlacement)
+        where ends .rows
+        where ends any Array!{HudArea}.buffer
     {
         let style         = draw.style
         let now           = draw.now

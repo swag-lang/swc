@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Blender
 
 using Core, Core.Math
@@ -47,6 +48,7 @@ struct ViewSource
 
 struct ViewObjects
 {
+    #[Swag.View]
     document:        *const Document
     unit:            f32 = 1
     aspect:          f32 = 1
@@ -76,6 +78,9 @@ impl ViewObjects
     }
 
     mtd camera(address: u64, scene: *Scene)->u32 fail
+        where ends .cameraSources
+        where ends scene.cameras
+        where ends scene.ignoredExtensions
     {
         if let known = .cameras.tryFind(address)
         {
@@ -164,6 +169,9 @@ impl ViewObjects
     }
 
     mtd light(address: u64, scene: *Scene)->u32 fail
+        where ends .lightSources
+        where ends scene.ignoredExtensions
+        where ends scene.lights
     {
         if let known = .lights.tryFind(address)
         {

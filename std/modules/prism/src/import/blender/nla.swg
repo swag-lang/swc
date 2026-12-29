@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Blender
 
 using Core, Core.Math
@@ -60,12 +61,14 @@ struct NlaStack
 // Reads the NLA tracks and the active action of an animated data-block.
 struct NlaReader
 {
+    #[Swag.View]
     document: *const Document
 }
 
 impl NlaReader
 {
     mtd const stack(source: Record, scene: *Scene, budget: *u64)->NlaStack fail
+        where ends scene.ignoredExtensions
     {
         var result: NlaStack
         let pointer = try .document.pointerIf(source, "adt")
@@ -480,6 +483,7 @@ impl NlaStack
 
     // Samples the composed channels between two frames into curves with linear keys.
     mtd const compose(start, stop: f64, scene: *Scene, budget: *u64)->Array!{FCurve} fail
+        where ends scene.ignoredExtensions
     {
         var result: #returntype
         var groups: Array!{ChannelGroup}
@@ -707,6 +711,7 @@ impl FCurve
 {
     // Adds a linear key, dropping the previous one when it lies on the line to this one.
     mtd addReduced(frame, value: f64)
+        where ends .keys
     {
         let point = CurvePoint{frame, value}
         if .keys.count >= 2

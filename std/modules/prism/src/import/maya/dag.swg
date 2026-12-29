@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Maya
 
 using Core, Core.Math, Core.Errors
@@ -34,6 +35,8 @@ struct DagInstances
 impl DagInstances
 {
     mtd add(parent, child: u32, name: string, inheritMaterial: bool)
+        where .linked keeps name
+        where ends .links
     {
         let edge = Math.make64(parent, child)
         if not .parents.contains(edge)
@@ -65,6 +68,7 @@ impl DagInstances
     }
 
     mtd const publish(scene: *Scene)
+        where ends scene.ignoredExtensions
     {
         if .unresolved
         {
@@ -76,6 +80,7 @@ impl DagInstances
 impl Document
 {
     mtd readParents() fail
+        where ends .dag.links
     {
         var names: Array!{string}
         var add, world, noConnections = false

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Blender
 
 using Core, Core.Math, Core.Errors
@@ -49,6 +50,11 @@ struct ArmatureRig
 impl ArmatureRig
 {
     mtd read(document: *const Document, object: Record, address, maxNodes: u64, scene: *Scene) fail
+        where ends .groups
+        where ends .joints
+        where ends .poses
+        where ends scene.ignoredExtensions
+        where ends scene.nodes
     {
         let block = try document.requireBlock(address, object.owner)
         if block.code == #run blockCode("ID")
@@ -220,6 +226,7 @@ struct ArmatureBinding
 impl Document
 {
     mtd const armatureModifier(object: Record, scene: *Scene)->ArmatureBinding fail
+        where ends scene.ignoredExtensions
     {
         var result: ArmatureBinding
         if not .schema.find(object.structure, "modifiers")

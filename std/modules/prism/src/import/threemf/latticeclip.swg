@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace ThreeMf
 
 using Core, Core.Math
@@ -170,6 +171,7 @@ impl ClipSolid
     // Builds the node of `count` triangles from `first`, sorted along their longest side, and returns
     // its index. Halves keep the tree shallow.
     private mtd buildNode(first, count: u64)->u32
+        where ends .nodes
     {
         let index = cast(u32, .nodes.count)
         var node: ClipNode
@@ -297,6 +299,11 @@ impl ClipSolid
     // Adds to `target` the part of the triangles of `source` that is inside of the solid. Returns
     // what it added.
     mtd clip(target: *Primitive, source: *const Primitive, look: Look)->SurfaceSize fail
+        where ends target.colors
+        where ends target.indices
+        where ends target.normals
+        where ends target.positions
+        where ends target.texCoordSets
     {
         let start: #returntype = {target.positions.count, target.indices.count}
         var kept:  Array!{u32}     // Vertex of the target for each one of the source, whole triangles sharing them.
@@ -535,6 +542,11 @@ impl ClipSolid
     // closes a shape cut open. `ends` holds what the shape has at both ends of its axis. Returns what it
     // added.
     mtd close(target: *Primitive, planes: [..] const ClipPlane, bounds: Bounds, ends: ClipAxis, look: Look)->SurfaceSize fail
+        where ends target.colors
+        where ends target.indices
+        where ends target.normals
+        where ends target.positions
+        where ends target.texCoordSets
     {
         let start: #returntype = {target.positions.count, target.indices.count}
         var near:  Array!{u32}

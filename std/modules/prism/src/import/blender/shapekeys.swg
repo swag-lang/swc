@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Blender
 
 using Core, Core.Math, Core.Errors
@@ -23,6 +24,7 @@ struct ShapeKeys
 impl ShapeKeys
 {
     func read(document: *const Document, mesh, object: Record, vertices: u64, elements: *u64, scene: *Scene)->ShapeKeys fail
+        where ends scene.ignoredExtensions
     {
         var result: ShapeKeys
         let address = try document.pointerIf(mesh, "key")
@@ -111,6 +113,8 @@ impl ShapeKeys
     }
 
     mtd const apply(document: *const Document, primitive: *Primitive, vertices: [..] const u32, weights: *Array!{f32}, budget: u64) fail
+        where ends primitive.targets
+        where ends weights.buffer
     {
         if not .targetCount
         {

@@ -132,27 +132,25 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.009 — Recover visible Maya geometry from common shape sources
 
 - Tags: #feature #conformance #3d
-- Evidence: Maya construction history can carry polygon spheres, cylinders with cap layouts
-  beyond a single triangle fan, and planes in binary files. Curves, NURBS, smooth preview,
-  creases and cache-backed geometry also lack an import path.
-- Next: reconstruct the remaining cylinder cap layouts, polygon spheres and binary planes
-  with stable face IDs for bindings. Reuse Prism's curve, NURBS and subdivision geometry for
-  authored shapes and define a policy for cache-backed and evaluated geometry.
-- Done when: standalone and skinned procedural inputs import in both encodings. Native samples
-  for curves, a NURBS patch and smooth preview match reference topology and bounds under the
-  chosen tessellation. Remaining histories name what they need baked.
+- Next: Check polygon sphere and ringed cylinder cap numbering against a Maya-saved file, then let
+  skins, blend shapes, tweaks and face materials bind to them. Establish the binary type IDs and
+  data of planes, spheres and NURBS shapes. Add sphere UVs, round caps, smooth preview and creases.
+- Done when: Standalone and skinned procedural inputs import in both encodings, and native samples
+  of curves, a NURBS patch and smooth preview match reference topology and bounds.
+- Evidence: ASCII spheres, cylinder cap layouts and NURBS surfaces and curves draw, but their
+  numbering and the NURBS layout have no Maya-saved sample. Binary NURBS shapes are skipped
+  without a note.
 
 ### std.prism.import.010 — Import Maya blend shapes and ordered deformer history
 
-- Tags: #feature #conformance #animation #3d
-- Evidence: the skin graph reads selected paths through a skin cluster, group parts and tweaks.
-  It can substitute a stored original. Additional tweak payloads and multiple deformer stages
-  can change the result, and blend shapes do not become Prism targets.
-- Next: extract targets, in-betweens, weight channels and component masks from a saved linear
-  blend-shape and skin stack. Distinguish deformer order and preserve original mesh bindings.
-- Done when: a saved face rig matches Maya vertex positions at the base pose and between
-  shape keys, with weights retained after triangulation and material splitting. Unsupported
-  downstream deformers identify the affected mesh.
+- Tags: #feature #conformance #3d #animation
+- Next: Validate the ASCII import on a face rig saved by Maya, decode the binary `blendShape` node
+  from a native sample, add target normals and apply tweak node offsets in history order.
+- Done when: A saved face rig matches Maya vertex positions at the base pose and between shape
+  keys, in both encodings.
+- Evidence: ASCII blend shapes before a skin cluster become morph targets, tested on hand-written
+  files only. Binary blend shapes are named as unsupported deformers, and shapes after the skin
+  cluster are named and left out.
 - Related: std.prism.import.005, std.prism.025
 
 ### std.prism.import.011 — Preserve Maya texture sampling and authored shader inputs

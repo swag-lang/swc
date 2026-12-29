@@ -378,8 +378,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.017 — Return a game pick for the requested displayed frame asynchronously
 
 - Tags: #feature #test #gpu #rendering #api #3d
-- Next: Compare retained picks after an LOD or residency change and a replacement of a pending
-  frame request. Keep synchronous renderPicking available to tools.
+- Next: Compare retained picks after an LOD or residency change. Keep synchronous
+  renderPicking available to tools.
 - Evidence: Renderer.renderPicking waits for GPU readback. The latest requested frame can
   differ from the one the player clicked.
 - Progress: A shared auto-reset event could wake a blocking caller whose pick still depended on a
@@ -396,6 +396,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   The owned worker also waits for pick copies through its existing graphics notifier. Vulkan
   tests retire consecutive queued picks with no new frame request. Each view holds at most one
   pick readback while it waits on the GPU.
+  A headless host test retains the displayed pick and its instance while it accepts the last
+  of two newer requests. The replaced serial is unavailable, and a pick on the new frame
+  uses the new placement. Taking a ready result after a scene change consumes an unavailable
+  result, as does a pick completed after its scene was replaced.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding

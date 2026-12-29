@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Test-only 2048-bit RSA key generated with OpenSSL; never use it outside these fixtures.
@@ -16,7 +17,7 @@ func rsaTestPrivateExponent()->Array!{u8} => hexBytes("4c6a3f341bae7b9922685d90d
     Swag.require(Crypto.constantTimeEqual(plaintext[0 until length], "RSA OAEP interoperability"))
 
     var untouched: [256] u8
-    Swag.memset(ref untouched[0], 0xA5, untouched.count)
+    Slice.fill(untouched[to], 0xA5)
     requireError(try Crypto.rsaOaepSha256Decrypt(modulus.toSlice(), privateExponent.toSlice(), ciphertext.toSlice(), "wrong label", untouched), Errors.BadParameterError)
     for byte in untouched
     {
@@ -24,7 +25,7 @@ func rsaTestPrivateExponent()->Array!{u8} => hexBytes("4c6a3f341bae7b9922685d90d
     }
 
     var outOfRange: [256] u8
-    Swag.memset(ref outOfRange[0], 0xFF, outOfRange.count)
+    Slice.fill(outOfRange[to], 0xFF)
     requireError(try Crypto.rsaOaepSha256Decrypt(modulus.toSlice(), privateExponent.toSlice(), outOfRange, "swag-rsa-label", untouched), Errors.BadParameterError)
 }
 

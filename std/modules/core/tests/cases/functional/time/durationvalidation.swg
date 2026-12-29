@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -25,8 +26,12 @@ using Swag
 #test
 {
     var invalid = Time.Duration.fromSeconds(1)
-    let seconds = cast(*f64, ref invalid)
-    deref seconds = -1
+    #[Swag.Trusted("Writes the seconds of a duration, one 'f64', to make a value that its functions never build")]
+    {
+        let seconds = cast(*f64, ref invalid)
+        deref seconds = -1
+    }
+
 
     let failure = Swag.catchPanic(func|ref invalid|()
     {
@@ -38,16 +43,24 @@ using Swag
 #test
 {
     var infinite        = Time.Duration.fromSeconds(1)
-    let infiniteSeconds = cast(*f64, ref infinite)
-    deref infiniteSeconds = Swag.F64.Inf
+    #[Swag.Trusted("Writes the seconds of a duration, one 'f64', to make a value that its functions never build")]
+    {
+        let infiniteSeconds = cast(*f64, ref infinite)
+        deref infiniteSeconds = Swag.F64.Inf
+    }
+
     let infiniteFailure = Swag.catchPanic(func|ref infinite|()
     {
         discard infinite.milliseconds()
     })
 
     var notANumber = Time.Duration.fromSeconds(1)
-    let nanSeconds = cast(*f64, ref notANumber)
-    deref nanSeconds = Swag.F64.NaN
+    #[Swag.Trusted("Writes the seconds of a duration, one 'f64', to make a value that its functions never build")]
+    {
+        let nanSeconds = cast(*f64, ref notANumber)
+        deref nanSeconds = Swag.F64.NaN
+    }
+
     let nanFailure = Swag.catchPanic(func|ref notANumber|()
     {
         discard notANumber.milliseconds()

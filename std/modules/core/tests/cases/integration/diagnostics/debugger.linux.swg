@@ -1,10 +1,14 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
 func observeUntracedWorker(thread: *const Threading.Thread)
 {
-    let traced = cast(*bool, unwrap thread.userParam)
-    deref traced = Debugger.isAttached()
+    #[Swag.Trusted("Only 'Thread.init' of a flag runs this function, and the test waits for the thread before the value ends")]
+    {
+        let traced = cast(*bool, unwrap thread.userParam)
+        deref traced = Debugger.isAttached()
+    }
 }
 
 // Select only when the test process has no attached debugger or syscall tracer.

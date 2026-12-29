@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -32,7 +33,7 @@ using Swag
 #test
 {
     var key: [131] u8
-    Memory.set(key.buffer, 0xAA_u8, key.count)
+    Slice.fill(key[to], 0xAA_u8)
     let data     = cast([..] const u8, "Test Using Larger Than Block-Size Key - Hash Key First")
     let expected = hexBytes("95e9a0db962095adaebe9b2d6f0dbce2d499f112f2d2b7273fa6870e")
     Swag.require(Crypto.constantTimeEqual(Crypto.HmacSha224.compute(key, data), expected.toSlice()))

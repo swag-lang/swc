@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -96,7 +97,7 @@ using Swag
     var generator: [Crypto.P256PublicKeySize] u8
     generator[0] = 4
     let coordinates = hexBytes("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5")
-    Swag.memcpy(ref generator[1], ref coordinates[0], coordinates.count)
+    Slice.copy(generator[1 until 1 + coordinates.count], coordinates.toSlice())
     generator[64] ^= 1
     var shared: [Crypto.P256ScalarSize] u8
     var one:    [Crypto.P256ScalarSize] u8
@@ -105,7 +106,7 @@ using Swag
 
     generator[64] ^= 1
     let fieldModulus = hexBytes("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff")
-    Swag.memcpy(ref generator[1], ref fieldModulus[0], fieldModulus.count)
+    Slice.copy(generator[1 until 1 + fieldModulus.count], fieldModulus.toSlice())
     requireError(try Crypto.p256Ecdh(one, generator, shared), Errors.BadParameterError)
 }
 
@@ -122,7 +123,7 @@ using Swag
     let zero = Crypto.p256Rfc6979Nonce(key.toSlice(), digest)
     Swag.require(Crypto.constantTimeEqual(zero, zeroExpected.toSlice()))
 
-    Memory.copy(digest.buffer, order.toSlice().buffer, digest.count)
+    Slice.copy(digest[to], order.toSlice())
     let atOrder = Crypto.p256Rfc6979Nonce(key.toSlice(), digest)
     Swag.require(Crypto.constantTimeEqual(atOrder, zeroExpected.toSlice()))
 

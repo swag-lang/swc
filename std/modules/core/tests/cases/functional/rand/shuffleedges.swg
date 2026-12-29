@@ -1,9 +1,10 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
 
 struct NoDrawRandomSource {}
-var RandomDrawCount: u32
+tls var RandomDrawCount: u32
 
 internal impl NoDrawRandomSource
 {

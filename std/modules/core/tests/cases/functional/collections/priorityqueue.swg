@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -8,7 +9,7 @@ struct PriorityItem
     id:       s32
 }
 
-var g_PriorityItemDrops: s32
+tls var g_PriorityItemDrops: s32
 
 impl PriorityItem
 {

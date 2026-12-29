@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Swag
@@ -70,5 +71,5 @@ func isExactString(value: String, expected: string)->bool
            value.count == expected.count and
            value.toSlice().count == expected.count and
            text.count == expected.count and
-           Memory.compare(text.buffer, expected.buffer, expected.count) == 0
+           Slice.equals(cast([..] const u8, text), cast([..] const u8, expected))
 }

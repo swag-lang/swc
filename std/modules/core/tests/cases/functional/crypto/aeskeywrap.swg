@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -51,9 +52,9 @@ using Swag
     // Authenticated unwraps leave caller output untouched when an integrity check fails.
     let key = hexBytes("000102030405060708090a0b0c0d0e0f")
     var wrapped: [24] u8
-    Memory.set(wrapped.buffer, 0_u8, wrapped.count)
+    Slice.fill(wrapped[to], 0_u8)
     var output: [16] u8
-    Memory.set(output.buffer, 0xA5_u8, output.count)
+    Slice.fill(output[to], 0xA5_u8)
     requireError(try Crypto.aesKeyUnwrap(key.toSlice(), wrapped, output), Errors.BadParameterError)
     for byte in output
     {
@@ -61,9 +62,9 @@ using Swag
     }
 
     var paddedWrapped: [16] u8
-    Memory.set(paddedWrapped.buffer, 0_u8, paddedWrapped.count)
+    Slice.fill(paddedWrapped[to], 0_u8)
     var paddedOutput: [8] u8
-    Memory.set(paddedOutput.buffer, 0x5A_u8, paddedOutput.count)
+    Slice.fill(paddedOutput[to], 0x5A_u8)
     requireError(try Crypto.aesKeyUnwrapWithPadding(key.toSlice(), paddedWrapped, paddedOutput), Errors.BadParameterError)
     for byte in paddedOutput
     {

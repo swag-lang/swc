@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -48,16 +49,16 @@ using Swag
     let invalidBytes: [5] u8 = ['s', 'r', 'c', '/', 0x80]
     let otherBytes:   [5] u8 = ['s', 'r', 'c', '/', 0x81]
     let upperBytes:   [5] u8 = ['S', 'R', 'C', '/', 0x80]
-    let invalid              = Swag.makeString(invalidBytes.buffer, invalidBytes.count)
-    let other                = Swag.makeString(otherBytes.buffer, otherBytes.count)
-    let upper                = Swag.makeString(upperBytes.buffer, upperBytes.count)
+    let invalid              = cast(string, invalidBytes[to])
+    let other                = cast(string, otherBytes[to])
+    let upper                = cast(string, upperBytes[to])
     Swag.require(not Path.equals(invalid, other))
     Swag.require(not Path.equals(invalid, "src/\uFFFD"))
     Swag.require(Path.equals(upper, invalid) == WINDOWS)
     Swag.require(Path.equals(invalid, invalid))
     if WINDOWS
     {
-        Swag.require(Path.equals(upper, Swag.makeString(invalidBytes.buffer, invalidBytes.count)))
+        Swag.require(Path.equals(upper, cast(string, invalidBytes[to])))
     }
 
     Swag.require(Path.equals("src/\uFFFD.swg", "src/\uFFFD.swg"))

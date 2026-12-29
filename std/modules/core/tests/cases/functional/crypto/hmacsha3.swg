@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -6,7 +7,7 @@ using Swag
 {
     // Standard HMAC-SHA-3 vectors cover SHA3-224, -256, -384, and -512 output sizes.
     var key: [20] u8
-    Memory.set(key.buffer, 0x0B_u8, key.count)
+    Slice.fill(key[to], 0x0B_u8)
     let message     = "Hi There"
     let expected224 = hexBytes("3b16546bbc7be2706a031dcafd56373d9884367641d8c59af3c860f7")
     let expected256 = hexBytes("ba85192310dffa96e2a3a40e69774351140bb7185e1202cdcc917589f95e16bb")

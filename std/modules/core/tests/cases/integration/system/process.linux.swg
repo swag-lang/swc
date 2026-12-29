@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -95,7 +96,10 @@
     var directory = Format.toString("/proc/%", pid)
     process.close()
     process.close()
-    Swag.require(Linux.kill(pid, 0) == 0)
+    #[Swag.Trusted("Signal zero only asks whether the process exists, and takes no memory")]
+    {
+        Swag.require(Linux.kill(pid, 0) == 0)
+    }
 
     // A zombie keeps its entry, so this never completes unless the closed child is reaped.
     Threading.waitUntil("the closed child is reaped", func|ref directory|()->bool => not Directory.exists(directory.toString()))
@@ -188,7 +192,7 @@
         var buffer:      [3] u8
         var endOfStream: bool
         let count = expect process.readStandardOutputAvailable(buffer, ref endOfStream)
-        received.append(Swag.makeString(buffer.buffer, count))
+        received.append(cast(string, buffer[until count]))
         Swag.require(received.count <= payload.count)
         return endOfStream
     })
@@ -212,7 +216,7 @@
     var bytes:       [4096] u8
     var endOfStream: bool
     Swag.require(expect process.readStandardOutputAvailable(bytes, ref endOfStream) == 0 and not endOfStream)
-    let data = Swag.makeString(bytes.buffer, bytes.count)
+    let data = cast(string, bytes[to])
     var full = false
     for _ in 512
     {

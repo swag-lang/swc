@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -16,21 +17,24 @@ struct AtomicCounterShared
 
 func incrementAtomicCounter(thread: *const Threading.Thread)
 {
-    let shared = cast(*AtomicCounterShared, unwrap thread.userParam)
-    discard Atomic.add(ref shared.ready, 1)
-    while Atomic.get(ref shared.start) == 0
+    #[Swag.Trusted("Only 'Thread.init' of a counter runs this function, and the test waits for the thread before the value ends")]
     {
-        Threading.Thread.yield()
-    }
+        let shared = cast(*AtomicCounterShared, unwrap thread.userParam)
+        discard Atomic.add(ref shared.ready, 1)
+        while Atomic.get(ref shared.start) == 0
+        {
+            Threading.Thread.yield()
+        }
 
-    var previousSum = 0_u64
-    for _ in 10000
-    {
-        previousSum += Atomic.add(ref shared.value, 1)
-    }
+        var previousSum = 0_u64
+        for _ in 10000
+        {
+            previousSum += Atomic.add(ref shared.value, 1)
+        }
 
-    discard Atomic.add(ref shared.previousSum, previousSum)
-    discard Atomic.add(ref shared.done, 1)
+        discard Atomic.add(ref shared.previousSum, previousSum)
+        discard Atomic.add(ref shared.done, 1)
+    }
 }
 
 #test

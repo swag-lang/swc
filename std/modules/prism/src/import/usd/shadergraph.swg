@@ -516,7 +516,7 @@ impl ShaderGraph
     }
 
     // The vertices carry the display color, which multiplies the base color, so reading it is
-    // white here. Other primvars have no place in a scene and give their fallback.
+    // white here. Other primvars have no place in a scene: they give their fallback, and are listed.
     mtd evaluatePrimvar(prim: u32, primvar, fallback: string, depth: u32)->Signal
         where ends .sampled
     {
@@ -530,6 +530,11 @@ impl ShaderGraph
         {
             .readsDisplayColor = true
             return Signal.scalar(1)
+        }
+
+        if primvar.count != 0
+        {
+            .lose(Format.toString("UsdShade reader of primvar %", primvar))
         }
 
         return .evaluate(prim, Format.toString("inputs:%", fallback), depth)

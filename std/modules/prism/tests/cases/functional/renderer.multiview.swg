@@ -512,6 +512,16 @@ impl IRenderOverlay for SlotOverlay
 
     requireError(try renderer.renderViews(ref world, views, reports[until 1]), Errors.BadParameterError)
 
+    let secondView = views[1].view
+    views[1].view = views[0].view
+    requireError(try renderer.renderViews(ref world, views, reports), Errors.BadParameterError,
+                 message: "each draw needs a distinct live view")
+    views[1].view = secondView
+    views[1].target = first
+    requireError(try renderer.renderViews(ref world, views, reports), Errors.BadParameterError,
+                 message: "each view needs a distinct destination target")
+    views[1].target = second
+
     // The third output would close the two existing dependencies into a cycle.
     views[0].textures = inputsC
     requireError(try renderer.renderViews(ref world, views, reports), Errors.BadParameterError,

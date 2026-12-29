@@ -55,6 +55,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   job policies or waiting on a job.
   An empty batch uses one completion job, which preserves predecessor ordering and lets
   dependent cleanup jobs run after cancellation without touching renderer state.
+  A nonempty batch cancelled by the host while waiting for a predecessor clears its reports
+  before the host's cleanup job runs. It issues no GPU work or view serial, and a retry on
+  the same executor submits the next serial.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired
@@ -242,6 +245,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   With neither available it stayed near 1.01 µs. The indexed version raised p95 from 1.08 to
   1.28 µs with 64 passes on unavailable queues, including index construction. The guard adds
   no retained metadata.
+- Progress: A graph with one command list records in place before submission. It now skips
+  building the parallel recording order and allocating its two arrays on first use. Empty,
+  in-place and parallel frames can alternate on the same graph.
+- Evidence: Eight paired Release runs measured 921,600 layouts in blocks of 48. A single list
+  of 64 items went from 79.6 to 57.9 ns at p95. One live pass among 16 declarations went from
+  237.2 to 227.5 ns. Controls with 64 live passes went from 3.28 to 3.42 µs, and 128 split
+  passes went from 19.03 to 18.84 µs. Deferring the first entry until a second pass needed it
+  raised p95 in the 128-pass control from 19.23 to 24.80 µs.
 - Done when: Publish hit rates, invalidation causes, bytes retained and p95 CPU cost for a
   stable camera, dynamic scale, camera cut, shader reload, reordered views and changed graph
   outputs. Compare against fresh compilation for hazards, live producers and pixels. Bound
@@ -303,6 +314,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   matched 28,800 samples on a three-worker pool. Whole-tick p99 for the changing mode was
   5.76 ms without held workers and 3.73 ms with one held worker. The fixed allowance of two
   recorded 3.47 and 2.33 ms under those conditions.
+- Progress: An opt-in host graph records the runnable time of each scheduled command-list
+  piece. The replay separates the largest dispatch interval from summed recording CPU time for
+  each view. Two Release rounds with one of three workers held matched all 7,200 simulation
+  ticks and timed 21,000 lists across 7,000 hosted views, with no dropped profiler jobs.
+  For the changing allowance, the median run p95/p99 of the per-view maximum dispatch
+  interval was 65.0/89.4 microseconds. The median run p95 for the summed recording
+  time was 45.3 microseconds. The standalone control has no host dispatch samples.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small
@@ -541,6 +559,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   separately from this count. A separate count identifies published CPU images replaced before
   the host takes them. The owned Vulkan fixture holds one published image through another frame
   request and confirms that the host takes the newer serial.
+- Progress: The per-view trace records the serial of each pending request replaced during
+  capture and the serial that replaced it. The native borrowed replay checks a chain of
+  two replacements with only the final request rendered. Capture metadata counts omitted
+  replacement events at the recording limit.
 - Progress: `ViewStatus` counts borrowed frame offers superseded when the presenter takes a
   newer serial. The exchange counts an older offer published late and records the highest
   superseded serial. The native presenter takes the third of three completed offers and
@@ -637,6 +659,18 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   captures. At one million slots, publication p95 for 8,192 ordered edits fell from 392 to
   260 µs. Four ordered edits fell from 0.23 to 0.18 µs. The scattered controls at that size
   took 3.97 to 4.31 µs for 128 edits and 625 to 688 µs for 8,192 edits.
+- Evidence: The [sparse-world replay](../bench/render-benchmark/host/README.md#sparse-world-replication)
+  verified 48 initial snapshots and 9,600 warmed deltas across one, two and four CPU mirrors.
+  At one million slots and 128 live placements, each mirror held 217.23 MiB of slot columns
+  and change ring. Cold publication medians were 82.58, 164.67 and 483.53 ms. The 128-edit
+  warm publication p95 was 3.9, 7.6 and 17.4 µs, with receipt p95 of 2.8, 5.9 and 14.4 µs.
+- Progress: World bounds read only live placements in a world with holes. The bounds of
+  a source and its mirror cover the same occupied slots even with gaps before and after the
+  final live placement. A reserved world with zero live placements has empty bounds.
+- Evidence: Six paired Release rounds matched the bounds in 32,256 CPU scans. At one million
+  slots, scan p95 fell from 1.81 to 1.13 ms with 977 scattered placements and from 2.24 to
+  1.05 ms with 62,500. With 937,500 live placements, p95 rose from 1.86 to 2.07 ms. A fully
+  occupied world uses the dense scan.
 - Done when: Report allocated versus live slots, per-stage copied bytes, simultaneous CPU and
   GPU peaks, p50/p95/p99 and input latency for 1, 2 and 4 views. Include cold transfer,
   sustained edits, stalls and recovery on physical GPUs. Compare IDs, histories and draws with
@@ -681,6 +715,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   completed serial, and `View.takeFrame` can return the revision and serial of the same image.
   The owned fixture publishes a revision-only change and checks the replacement image and
   the earlier pick against their respective revisions.
+- Evidence: Two views on one Vulkan device consume independent hand-offs from one source.
+  The main view reaches tick three while the slow view's full queue rejects it. A draw of
+  the slow view reports tick two and its matching origin. Retrying reaches tick three
+  while the presenter still holds the frame tagged with tick zero.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.
@@ -937,6 +975,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: Batch validation reports the consumer and producer positions for a self-read
   or forward dependency. A three-view cycle leaves all views skipped and issues no work.
   The same views can submit in producer order after the dependency is corrected.
+- Progress: Batch preflight verifies unique view and destination identities as it inserts them.
+  A duplicate, self-read or forward read keeps its original diagnostic and issues zero work.
+- Evidence: A Release recording-device replay compared 630,784 preflight calls across
+  independent views and chains, from one to 512 views. A 31-view chain's median run p95 fell
+  from 1.41 to 1.31 µs, and from 1.40 to 1.32 µs in the pinned replay. At 512 chained views
+  the first p95 rose from 30.88 to 32.82 µs. The pinned control lowered p95 from 32.59 to
+  28.59 µs and raised p99 from 93.13 to 95.67 µs. Both variants accepted and rejected the same
+  inputs. The measurement covers preflight.
 - Done when: Record peak live targets, actual view count, image age, rejected work and
   frame p99 per budget. Verify deterministic fallback on the first frame, during resize
   and after cancellation. No read-write alias or reuse before the final reader completes.

@@ -528,15 +528,19 @@ impl ITimestampCalibration for CalibratedDevice
     var events: u64 = 6     // Names of the two processes and of the four tracks.
     for _ in 2
     {
-        profiler.endJob(profiler.beginJob("odd \"name\"\\\n"))
+        let ready = Time.monotonicTicks()
+        profiler.endJob(profiler.beginScheduledJob("odd \"name\"\\\n", {}, ready))
         runFrame(gpu, ref graph, ref profiler, display, 0)
         let stats = profiler.frameStats()
+        Swag.require(stats.jobs[0].readyNs == Gpu.monotonicTicksToNanoseconds(ready))
+        Swag.require(stats.jobs[1].readyNs == 0)
         trace.add(stats)
         events += 1 + stats.jobs.count + stats.passes.count
     }
 
     Swag.require(trace.frameCount() == 2)
     let json  = trace.toJson()
+    Swag.require(json.contains("\"ready_us\":"))
     var reader: Serialization.Read.Json
     let nodes = expect reader.indexValues(json.toSlice(), 100_000)
     let text  = json.toString()

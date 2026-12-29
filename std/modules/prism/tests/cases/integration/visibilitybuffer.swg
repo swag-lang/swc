@@ -178,7 +178,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
 }
 
 // A late visibility pipeline must preserve the already drawable forward frame, including its
-// depth. Hold both the standalone capture and the capture integrated into the G-buffer.
+// depth. Withhold capture and then resolve, with both standalone and G-buffer capture.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -263,6 +263,48 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
             let captured = expect Prism.readTarget(gpu, target)
             Swag.require(renderer.visibilityFrame and renderer.visibilityInGBuffer == screenSpace)
             Swag.require(captured.pixelColor(48, 32).argb != captured.pixelColor(0, 0).argb)
+
+            var resolve = PipelineCache.Missing
+            for _ in 6
+            {
+                device.waitForShaderCooks()
+                device.publishCompletedPipelines()
+                expect renderer.render(ref world, camera, target, clear)
+                if onGpu
+                {
+                    for bucket in renderer.viewState.gpuCulling.buckets where bucket.resolve != PipelineCache.Missing
+                    {
+                        resolve = bucket.resolve
+                        break
+                    }
+                }
+                else
+                {
+                    for draw in renderer.drawPipelines where draw.resolve != PipelineCache.Missing
+                    {
+                        resolve = draw.resolve
+                        break
+                    }
+                }
+
+                if resolve != PipelineCache.Missing
+                {
+                    break
+                }
+            }
+
+            Swag.require(resolve != PipelineCache.Missing and renderer.visibilityFrame, "no ready visibility resolve")
+            let resolveHandle = renderer.pipelines.handle(resolve)
+            let layout = expect Gpu.Diagnostics.withholdPipelineLayout(device, resolveHandle)
+            defer expect Gpu.Diagnostics.restorePipelineLayout(device, resolveHandle, layout)
+            let before = device.stats()
+            expect renderer.render(ref world, camera, target, clear)
+            let pending = expect Prism.readTarget(gpu, target)
+            let after = device.stats()
+            Swag.require(renderer.visibilityFrame and livePasses(ref renderer, "forward") == 1)
+            Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+            Swag.require(after.validationMessages == before.validationMessages)
+            Swag.require(pending.pixels.toSlice() == forward.pixels.toSlice(), "pending resolve changed forward coverage or shading")
         }
     }
 }

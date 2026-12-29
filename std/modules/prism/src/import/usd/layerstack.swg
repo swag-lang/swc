@@ -64,6 +64,7 @@ struct LayerSet
     variableBytes:  u64     // Length of `variableKeys`.
     stackedLayers:  u64     // Layers over all the stacks.
     primCount:      u64
+    decodedBytes:   u64     // Bytes of the layer files and of what their readers decoded, against `limits.maxValueBytes`.
     missing:        Array!{String}
     reported:       HashSet!{String}
 }
@@ -89,6 +90,7 @@ impl LayerSet
         result.variableSets.add({})
         result.variableKeys.add("", 0)
         result.registerLayer(root)
+        result.decodedBytes = root.decodedBytes
         result.layersByPath.add(anchorAsset("", root.identifier), 0)
         return result
     }
@@ -131,13 +133,39 @@ impl LayerSet
             return known.value
         }
 
+        // Two spellings of one file are one layer.
+        var name = String.from(path)
+        if .source is IAssetNaming as naming
+        {
+            name = naming.resolveName(path)
+        }
+
+        if let known = .layersByPath.tryFind(name)
+        {
+            let index = known.value
+            .layersByPath.add(path, index)
+            return index
+        }
+
+        // Every layer of the stage takes its bytes from the same budget.
         func read(set: *LayerSet, path: string)->Layer fail
         {
             let bytes = try set.source.read(path)
-            return try readLayer(bytes.toSlice(), path, set.limits)
+            let left  = set.limits.maxValueBytes - Math.min(set.limits.maxValueBytes, set.decodedBytes)
+            if bytes.count > left
+            {
+                fail limitError("USD layers exceed the limit of % decoded bytes", set.limits.maxValueBytes)
+            }
+
+            set.decodedBytes += bytes.count
+            var limits = set.limits
+            limits.maxValueBytes = left - bytes.count
+            let layer = try readLayer(bytes.toSlice(), path, limits)
+            set.decodedBytes += layer.decodedBytes
+            return #move layer
         }
 
-        var layer = catch read(me, path) as e
+        var layer = catch read(me, name) as e
         {
             // Only the files are optional: the limits and the cancellation hold for the whole import.
             try checkImportCancellation("USD")
@@ -158,6 +186,7 @@ impl LayerSet
             }
 
             .layersByPath.add(path, NoLayer)
+            .layersByPath.add(name, NoLayer, updateValue: false)
             return NoLayer
         }
 
@@ -172,6 +201,7 @@ impl LayerSet
         if known != NoLayer
         {
             .layersByPath.add(path, known)
+            .layersByPath.add(name, known)
             return known
         }
 
@@ -184,6 +214,7 @@ impl LayerSet
         .loaded.add(#move layer)
         .registerLayer(ref .loaded[index - 1])
         .layersByPath.add(path, index)
+        .layersByPath.add(name, index)
         .layersByPath.add(identifier, index)
         return index
     }

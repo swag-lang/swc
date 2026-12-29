@@ -34,6 +34,7 @@ func readCrate(bytes: [..] const u8, identifier: string, limits: ReadLimits = {}
     var reader = CrateReader{file: try CrateFile.open(bytes, limits), layer: {identifier: identifier}}
     try reader.indexSpecs()
     try reader.readPrims()
+    reader.layer.decodedBytes = reader.file.charged
     return #move reader.layer
 }
 

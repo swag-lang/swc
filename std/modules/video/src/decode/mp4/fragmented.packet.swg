@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: ISO Base Media File Format (MP4) fragmented packet reader.
 //! Supported: Encoded H.264 samples and AAC-LC samples with their original track timestamps.
 //! Not supported: Classic MP4 sample tables, other codecs, and remuxing negative composition times.
@@ -119,6 +120,7 @@ impl FragmentedPacketReader
     mtd readPacket(index: u64, bytes: *Array!{u8})->EncodedPacket fail
         where result from bytes
         where ends bytes.buffer
+        where ends .source
     {
         if index >= .layout.track.fragments.count
         {
@@ -173,6 +175,7 @@ impl FragmentedPacketReader
     mtd readAudioPacket(trackIndex, packetIndex: u64, bytes: *Array!{u8})->EncodedPacket fail
         where result from bytes
         where ends bytes.buffer
+        where ends .source
     {
         if trackIndex >= .layout.audioTracks.count or
            packetIndex >= .layout.audioTracks[trackIndex].fragments.count

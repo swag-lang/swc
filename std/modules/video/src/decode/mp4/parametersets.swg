@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: ISO Base Media File Format (MP4) parameter sets of H.264 and H.265 tracks.
 //! Supported: Configuration records without sets, whose stream repeats them, and tracks whose samples change between sample entries.
 //! Not supported: Sample entries of one track that name different codecs or lengths of the unit size.
@@ -98,6 +99,8 @@ private func unitLengthSize(kind: PictureKind, config: [..] const u8)->u64
 //
 // The `avc3` and `hev1` sample entries allow a stream to hold its sets in the samples alone.
 func completeConfiguration(source: *ByteSource, sample: SampleEntry, kind: PictureKind, config: *Array!{u8}) fail
+    where ends config.buffer
+    where ends source.window
 {
     const MaxSetupSize = 64 * 1024_u64
     if try holdsSequence(kind, config.toSlice())
@@ -220,6 +223,7 @@ impl Track
     // An entry that cannot be read only matters when a sample uses it.
     mtd parseLaterDescriptions(source: *ByteSource, count: u32, end: u64) fail
         where ends .laterDescriptions
+        where ends source.window
     {
         for _ in count
         {
@@ -242,6 +246,9 @@ impl Track
 
     // Selects the configuration of the first sample, and checks that the others can follow it.
     mtd selectDescriptions(frames: [..] const FrameEntry) fail
+        where ends .laterDescriptions
+        where ends .sampleSets
+        where ends .videoConfig
     {
         if .laterDescriptions.isEmpty()
         {

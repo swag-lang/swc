@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: Elementary streams inside an MPEG-2 transport stream.
 //! Supported: Random access to the bytes of one packet identifier, or of several that follow each other, as a contiguous stream.
 //! Not supported: This file does not interpret elementary stream bytes.
@@ -174,7 +175,7 @@ impl IByteLayout for ElementaryLayout
             {
                 let skipped = offset + done - position
                 let count   = Math.min(span.bytes.count - skipped, buffer.count - done)
-                Memory.copy(buffer.buffer + done, span.bytes.buffer + skipped, count)
+                Slice.copy(buffer[done until done + count], span.bytes[skipped until skipped + count])
                 done += count
             }
 

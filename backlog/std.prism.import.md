@@ -576,16 +576,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ## Importer defects
 
-### std.prism.import.049 — Reject non-numeric COLLADA sources before indexing them
-
-- Tags: #bug #crash #conformance #security #robustness #3d
-- Next: Make `collada/source.swg` reject a `Name_array`, `IDREF_array` or `bool_array` used as a
-  numeric source.
-- Done when: Such a source raises a located format error for positions, normals, texture
-  coordinates, weights and animation samplers alike, with a regression case.
-- Evidence: A POSITION source holding a `Name_array` stops on `index out of range`.
-- Related: std.prism.import.004
-
 ### std.prism.import.051 — Apply the import budgets to the glTF Draco decoder
 
 - Tags: #bug #security #robustness #memory #3d
@@ -607,15 +597,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Evidence: `startImages` decodes every entry and `maxImageBytes` applies to each one alone. Every morph or
   sampler reference copies the accessor again (`gltf/animation.swg`). Read in the code.
 - Related: std.prism.import.003, std.pixel.image.036
-
-### std.prism.import.056 — Bound COLLADA node instancing
-
-- Tags: #bug #crash #security #memory #3d
-- Next: Detect an `instance_node` cycle and count pending COLLADA nodes against `maxNodes`.
-- Done when: A self-instancing node fails quickly with bounded memory under default options.
-- Evidence: A 2.5 MB file whose node instances itself 100,000 times reaches 1.7 GB before the
-  depth error.
-- Related: std.prism.import.003
 
 ### std.prism.import.057 — Remove unbounded quadratic work from Blender and Maya parsing
 

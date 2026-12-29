@@ -85,14 +85,15 @@ impl SkinBinding
                 continue
             }
 
-            let source = try Source.read(document, origin)
             switch document.attribute(input, "semantic")
             {
             case "JOINT":
+                let source = try Source.read(document, origin, asNames: true)
                 result.names  = source.names
                 result.isById = document.child(origin, "IDREF_array") != NoElement
 
             case "INV_BIND_MATRIX":
+                let source = try Source.read(document, origin)
                 if source.width < 16
                 {
                     fail invalidError("COLLADA skin of \"%\" has bind matrices of % numbers", shown(document.label(document.parent(element))), source.width)
@@ -228,7 +229,7 @@ impl MorphBinding
             switch document.attribute(input, "semantic")
             {
             case "MORPH_TARGET":
-                let source = try Source.read(document, origin)
+                let source = try Source.read(document, origin, asNames: true)
                 for name in source.names
                 {
                     let target = Deformation.read(document, document.find(name)).geometry

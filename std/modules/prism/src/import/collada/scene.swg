@@ -8,14 +8,18 @@ private const MaxHierarchyDepth = 1024_u32
 // Joints over all skins, one bind matrix each.
 private const MaxSkinJoints = 1024 * 1024_u64
 
+// Nodes that instances add, each of which copies a whole subtree of the document.
+private const MaxInstancedNodes = 1024 * 1024_u64
+
 private const ExternalReference = "COLLADA references to other files"
 
 // A `node` element still to become a scene node.
 private struct PendingNode
 {
-    element: u32
-    parent:  u32     // Scene node, or `NoElement`.
-    depth:   u32
+    element:     u32
+    parent:      u32      // Scene node, or `NoElement`.
+    depth:       u32
+    isInstanced: bool     // Reached through an `instance_node`, its own or that of an ancestor.
 }
 
 // What materials need to know of a geometry, before its primitives are built.
@@ -76,6 +80,7 @@ struct SceneBuilder
     private
     {
         headers:    HashTable!{u32, GeometryHeader}
+        instanced:  u64                 // Nodes queued through an instance.
         loaded:     Geometry            // Last geometry read.
         loadedFrom: u32 = NoElement     // Its element, or `NoElement` once its parts are taken.
         meshes:     HashTable!{u32, Array!{BuiltMesh}}     // Meshes made from each source element.
@@ -128,11 +133,14 @@ impl SceneBuilder
         }
     }
 
+    private mtd const nodeLimitError()->Errors.OverflowError
+        => limitError("COLLADA scene exceeds the limit of % nodes", .options.maxNodes)
+
     private mtd addNode(node: #move Node, parent: u32)->u32 fail
     {
         if .scene.nodes.count >= .options.maxNodes
         {
-            fail limitError("COLLADA scene exceeds the limit of % nodes", .options.maxNodes)
+            fail .nodeLimitError()
         }
 
         let index = cast(u32, .scene.nodes.count)
@@ -150,15 +158,31 @@ impl SceneBuilder
     }
 
     // Adds the nodes of the visual scene, parents before children. An instance of a node adds a copy
-    // of all that is under it.
+    // of all that is under it, so a node that instantiates itself or one above it never ends.
     private mtd addHierarchy(root: u32) fail
     {
         var pending: Array!{PendingNode}
-        .queueChildren(.visual, root, 0, ref pending)
+        var path:    Array!{u32}       // Elements of the current node and of those above it.
+        var onPath:  HashSet!{u32}     // The same, to find one.
+        try .queueChildren({.visual, root, 0, false}, root, 0, ref pending)
         while not pending.isEmpty()
         {
             try checkImportCancellation("COLLADA")
             let entry = pending.popBack()
+
+            // The queue is read from its end, so the path to an entry is the start of the last one.
+            while path.count > entry.depth
+            {
+                onPath.remove(path.popBack())
+            }
+
+            if onPath.contains(entry.element)
+            {
+                fail invalidError("COLLADA node \"%\" instantiates itself", shown(.document.label(entry.element)))
+            }
+
+            path.add(entry.element)
+            onPath.add(entry.element)
             if entry.depth >= MaxHierarchyDepth
             {
                 fail limitError("COLLADA nodes are nested deeper than the limit of %", MaxHierarchyDepth)
@@ -166,36 +190,54 @@ impl SceneBuilder
 
             let index = try .addNode(try .nodeOf(entry.element), entry.parent)
             .place(entry.element, index)
-            .queueChildren(entry.element, index, entry.depth + 1, ref pending)
+            try .queueChildren(entry, index, entry.depth + 1, ref pending)
             try .addContents(entry.element, index)
         }
     }
 
-    // Queues the nodes under `element`, last first since the queue is read from its end.
-    private mtd queueChildren(element, parent, depth: u32, pending: *Array!{PendingNode})
+    // Queues the nodes under the element of `entry`, or under the visual scene, as children of the
+    // scene node `parent`. The last one goes first since the queue is read from its end.
+    private mtd queueChildren(entry: PendingNode, parent, depth: u32, pending: *Array!{PendingNode}) fail
     {
         let document = .document
-        for child in reversed(document.children(element).toSlice())
+        for child in reversed(document.children(entry.element).toSlice())
         {
+            var next = PendingNode{child, parent, depth, entry.isInstanced}
             switch document.name(child)
             {
             case "node":
-                pending.add({child, parent, depth})
+                break
 
             case "instance_node":
-                let target = document.target(child, "url", "node")
-                if target != NoElement
-                {
-                    pending.add({target, parent, depth})
-                }
-                else
+                next.element     = document.target(child, "url", "node")
+                next.isInstanced = true
+                if next.element == NoElement
                 {
                     .noteMissing(document.attribute(child, "url"))
+                    continue
                 }
 
             default:
-                break
+                continue
             }
+
+            // Every queued entry becomes a scene node: refuse it before it takes memory.
+            if .scene.nodes.count + pending.count >= .options.maxNodes
+            {
+                fail .nodeLimitError()
+            }
+
+            if next.isInstanced
+            {
+                if .instanced >= MaxInstancedNodes
+                {
+                    fail limitError("COLLADA instances exceed the limit of % nodes", MaxInstancedNodes)
+                }
+
+                .instanced += 1
+            }
+
+            pending.add(next)
         }
     }
 

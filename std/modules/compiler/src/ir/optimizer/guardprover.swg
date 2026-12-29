@@ -36,6 +36,7 @@ struct GuardProver
         ranges:      Array!{KnownRange}     // Ends found for the test being looked at
         entries:     u32                    // Table entries left to read for this test
         steps:       u32                    // What can still be tried for this test
+        findsSum:    bool                   // Looking at the contribution of one turn to a sum
         findsSign:   bool                   // The question is already about a sign
         isDerived:   bool                   // The question is already about what is made of the value that another one is about
         passes:      Array!{Pass}
@@ -3123,6 +3124,135 @@ private impl GuardProver
         return result
     }
 
+    mtd beforeCopy(value: u32)->u32
+    {
+        let def = .definitionOf(value)
+        return def and def.op == .Copy ? def.a : value
+    }
+
+    // A counter starting at zero and going up by one cannot continue after
+    // reaching the largest possible limit, even if the limit changes.
+    mtd backEdges(header, latch, back: u32)->u64
+    {
+        let block = .function!.blocks[latch]
+        let jump  = .code[block.first + block.count - 1]
+        if jump.op != .Branch or jump.a != header or jump.b == header
+        {
+            return Swag.U64.Max
+        }
+
+        let test = .definitionOf(jump.dst)
+        if not test or test.op != .LtS and test.op != .LtU
+        {
+            return Swag.U64.Max
+        }
+
+        let next = .beforeCopy(test.a)
+        let step = .definitionOf(next)
+        if not step or step.op != .Add or step.a == NoValue
+        {
+            return Swag.U64.Max
+        }
+
+        let index = .names[step.a]
+        let one   = .constantOf(step.b)
+        if index.block != header or
+           index.input == NoValue or
+           not one.isKnown or
+           one.bits != 1 or
+           .beforeCopy(.inputs[index.input + back]) != next
+        {
+            return Swag.U64.Max
+        }
+
+        let initial = .constantOf(.beforeCopy(.inputs[index.input + (1 - back)]))
+        if not initial.isKnown or initial.bits != 0
+        {
+            return Swag.U64.Max
+        }
+
+        let edge  = Moment{latch, header}
+        let limit = .rangeOf(test.b, test.op == .LtS, false, edge, MaxRange)
+        if limit.isNegative() or limit.isZero()
+        {
+            return 0
+        }
+
+        // A successful bound check on the counter can also cap completed
+        // turns. The current turn can be the first to fail that check.
+        let count = limit.low - 1
+        let last  = .rangeOfInput(step.a, false, false, false, edge, MaxRange)
+        return last.high == 0 and last.low < count ? last.low + 1 : count
+    }
+
+    // A sum at a loop header consists of its initial value and one addition per
+    // completed turn. Check both ends of a signed sum: wrapping below its
+    // smallest value would also invalidate the upper bound.
+    mtd sumBound(value: u32, isSigned, isLeast: bool)->Wide
+    {
+        let name  = .names[value]
+        let limit = limitOf(name.type, isSigned, isLeast)
+        let graph = unwrap .graph
+        let paths = graph.predecessorsOf(name.block)
+        if paths.count != 2 or .findsSum or .active.count != 0 or .loop != NoValue
+        {
+            return limit
+        }
+
+        let back  = graph.dominates(name.block, paths[0]) ? 0_u32 : 1_u32
+        let latch = paths[back]
+        if not graph.dominates(name.block, latch) or graph.dominates(name.block, paths[1 - back])
+        {
+            return limit
+        }
+
+        let sum = .definitionOf(.beforeCopy(.inputs[name.input + back]))
+        if not sum or sum.op != .Add or sum.a != value and sum.b != value
+        {
+            return limit
+        }
+
+        .findsSum = true
+        defer .findsSum = false
+        let initial = .constantOf(.beforeCopy(.inputs[name.input + (1 - back)]))
+        let count   = .backEdges(name.block, latch, back)
+        if not initial.isKnown or count == Swag.U64.Max
+        {
+            return limit
+        }
+
+        let part   = sum.a == value ? sum.b : sum.a
+        let start  = numberOf(initial.bits, name.type, isSigned)
+        var answer = limit
+        for lower in [false, true] where isSigned or not lower
+        {
+            // Only a turn that takes this edge contributes. Never assume that the
+            // accumulator grows, even when its range points in one direction.
+            let each      = .rangeOf(part, isSigned, lower, {latch, name.block}, MaxRange)
+            let magnitude = lower ? each.negated() : each
+            let product   = Math.mulU64(count, magnitude.isNegative() ? 0 : magnitude.low)
+            if product.hi != 0 or magnitude.high > 0
+            {
+                return limit
+            }
+
+            let delta = Wide{product.lo, 0}
+            let end   = lower ? start.minus(delta) : start.plus(delta)
+            let edge  = limitOf(name.type, isSigned, lower)
+            if lower ? end.isBelow(edge) : edge.isBelow(end)
+            {
+                return limit
+            }
+
+            if lower == isLeast
+            {
+                answer = end
+            }
+        }
+
+        return answer
+    }
+
     // Finds the range of a merge from what is known on each way to it.
     //
     // A way that tells nothing, such as the end of a turn, can still give a number that the merge has to be compared with:
@@ -3134,8 +3264,17 @@ private impl GuardProver
         .firstNow = cast(u32, .assumed.count)
         defer .firstNow = first
 
-        let name   = .names[value]
-        let limit  = limitOf(name.type, isSigned, isLeast)
+        let name  = .names[value]
+        let limit = limitOf(name.type, isSigned, isLeast)
+        if not isLeast or isSigned
+        {
+            let bound = .sumBound(value, isSigned, isLeast)
+            if not isSame(bound, limit)
+            {
+                return bound
+            }
+        }
+
         var end    = limit
         var isSure = true
         var isAny  = false

@@ -587,7 +587,8 @@ impl View
     // including the one retained by [[Prism.View.setPresentedFrame]]. For a frame drawn from a
     // hand-off, a deferred pick returns unavailable once a newer frame reuses its world slot.
     // Geometry and textures use their current residency. A pick does not present a frame or
-    // replace a view request.
+    // replace a view request. When the device is lost, outstanding picks and new requests
+    // complete as unavailable with the serial of their requested frame.
     // Collect each request with [[Prism.View.takePick]] or release it with [[Prism.View.cancelPick]].
     mtd requestPick(x, y: u32, expectedFrame: u64 = 0)->u64
         where ends .picks
@@ -604,9 +605,10 @@ impl View
         let frame   = expectedFrame ? expectedFrame : .frameSerial
         let request = PickRequest{.pickSerial, frame, x, y, .sceneRevision}
         var pick    = PendingViewPick{request: request, completion: completion}
-        if not .frameSerial or .scene or .startupFailed or .deviceFailed.isRaised()
+        let deviceLost = .deviceFailed.isRaised()
+        if deviceLost or not .frameSerial or .scene or .startupFailed
         {
-            pick.result = {frameRequest: .frameSerial}
+            pick.result = {frameRequest: deviceLost ? frame : .frameSerial}
             pick.ready  = true
         }
         else if .frameSerial == frame and .failure.isEmpty() and .picking.size().width
@@ -696,6 +698,11 @@ impl View
         }
 
         let pick = ref .picks[index]
+        if pick.ready
+        {
+            return
+        }
+
         let resolved = pick.request.sceneRevision == .sceneRevision ? result : ViewPick{frameRequest: .frameSerial}
         if let completion = pick.completion
         {
@@ -720,7 +727,15 @@ impl View
         Sync.scopedLock(ref .mutex)
         for ref pick, index in .picks where pick.request.serial == serial and pick.ready
         {
-            deref result = pick.request.sceneRevision == .sceneRevision ? pick.result : ViewPick{frameRequest: .frameSerial}
+            if pick.request.sceneRevision == .sceneRevision
+            {
+                deref result = pick.result
+            }
+            else
+            {
+                deref result = {frameRequest: .deviceFailed.isRaised() ? pick.request.frame : .frameSerial}
+            }
+
             .picks.removeAtOrdered(index)
             return true
         }
@@ -1011,7 +1026,6 @@ internal impl View
         .framePending     = false
         .drawnMeshRegions = 0
 
-        let unavailable = ViewPick{frameRequest: .frameSerial}
         for index in reversed(.picks.count)
         {
             let pick = ref .picks[index]
@@ -1020,6 +1034,7 @@ internal impl View
                 continue
             }
 
+            let unavailable = ViewPick{frameRequest: pick.request.frame}
             if let completion = pick.completion
             {
                 .picks.removeAtOrdered(index)

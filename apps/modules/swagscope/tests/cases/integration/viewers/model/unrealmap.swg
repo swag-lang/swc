@@ -183,17 +183,22 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
         view.setScene(#move opened.scene)
         var stable = 0_u32
         var previousMeshes, previousImages: u32
+        var memory: Prism.RendererMemory
         for index in 120
         {
             let height = cast(u32, cast(f32, width) / aspect)
             let frame = expect view.render(camera, width, height, {0, 0, 0, 1})
             Swag.require(frame.width == cast(s32, width) and frame.height == cast(s32, height))
-            let memory = view.memoryReport()
+            let failure = view.frameFailure()
+            Swag.require(failure.isEmpty(), failure)
+            memory = view.memoryReport()
             // Zero missing on startup can mean that visibility has not been sampled yet.
             let sampled = (memory.meshVisible or memory.imageVisible) or
                           (not report.streamedVertices and not report.streamedImages)
             let unchanged = memory.meshVisible == previousMeshes and memory.imageVisible == previousImages
-            stable = sampled and unchanged and not memory.meshMissing and not memory.imageMissing ? stable + 1 : 0
+            let drawable = not memory.meshMissing and not memory.imageMissing
+            let ready = capture.isEmpty() or memory.imageSettled == memory.imageVisible
+            stable = sampled and unchanged and drawable and ready ? stable + 1 : 0
             previousMeshes = memory.meshVisible
             previousImages = memory.imageVisible
             if stable >= 3
@@ -207,8 +212,8 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
 
                 Console.println("Frame ", index + 1, " quality ", quality, " streamed meshes ", memory.meshVisible,
                                 " images ", memory.imageVisible, " mesh bytes ", memory.meshResident,
-                                " image bytes ", memory.imageResident, " coarse images ", memory.imageCoarse)
-                Swag.require(view.frameFailure().isEmpty())
+                                " image bytes ", memory.imageResident, " settled images ", memory.imageSettled,
+                                " coarse images ", memory.imageCoarse)
                 if not capture.isEmpty()
                 {
                     expect frame.save(capture)
@@ -218,6 +223,9 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
             }
         }
 
-        Swag.require(false, "Visible Unreal resources did not become drawable")
+        Console.println("Unreal capture residency after 120 frames, missing meshes ", memory.meshMissing,
+                        " visible images ", memory.imageVisible, " missing images ", memory.imageMissing,
+                        " settled images ", memory.imageSettled, " coarse images ", memory.imageCoarse)
+        Swag.require(false, "Visible Unreal resources did not converge")
     }
 }

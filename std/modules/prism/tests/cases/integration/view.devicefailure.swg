@@ -123,11 +123,11 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     let status = view.status()
     Swag.check(status.completedFrame == frame and not status.failure.isEmpty())
     Swag.check(not status.completedTiming.requestedAt and not status.completedTiming.publishedAt)
-    Swag.check(view.takePick(pick, ref result) and not result.available)
+    Swag.check(view.takePick(pick, ref result) and not result.available and result.frameRequest == 1)
     let laterFrame = view.request({}, 4, 4, {})
     let laterPick  = view.requestPick(2, 2, 1)
     Swag.check(view.status().completedFrame == laterFrame and not view.hasRequest())
-    Swag.check(view.takePick(laterPick, ref result) and not result.available)
+    Swag.check(view.takePick(laterPick, ref result) and not result.available and result.frameRequest == 1)
 
     // A later poll can see a pending driver response, even after another observer saw the loss.
     g_ViewPollResult = .VK_TIMEOUT

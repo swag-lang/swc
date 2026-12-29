@@ -1,8 +1,10 @@
 #global namespace StrConv
+#global #[Swag.StrictSafety]
 
 using Swag, Core.Errors
 
 // Reject overflow before touching the destination, and return the consumed byte count.
+#[Swag.Trusted("The address shows a value of the type that comes with it: strict code answers for it where it gives an address without a type")]
 private func storeParsedNumber!{T}(destination: *void, parsed: struct {value: T, eat: u32, ovf: bool})->u32 fail
 {
     if parsed.ovf
@@ -15,6 +17,7 @@ private func storeParsedNumber!{T}(destination: *void, parsed: struct {value: T,
 }
 
 // Reads the value of an enum from its `size` bytes, whatever its underlying type.
+#[Swag.Trusted("The address shows a value of the type that comes with it: strict code answers for it where it gives an address without a type")]
 private func loadEnumBits(source: *const void, size: u32)->u64
 {
     switch size
@@ -27,6 +30,7 @@ private func loadEnumBits(source: *const void, size: u32)->u64
     }
 }
 
+#[Swag.Trusted("The address shows a value of the type that comes with it: strict code answers for it where it gives an address without a type")]
 private func storeEnumBits(destination: *void, size: u32, bits: u64)
 {
     switch size
@@ -40,6 +44,7 @@ private func storeEnumBits(destination: *void, size: u32, bits: u64)
 }
 
 // Parses one array element into `slot`, and returns the text after it and its trailing blanks.
+#[Swag.Trusted("The address shows a value of the type that comes with it: strict code answers for it where it gives an address without a type")]
 private func parseArrayElement(slot: *void, elementType: typeinfo, text: string)->string fail
 {
     let rest = try parseValue(slot, elementType, text)
@@ -52,6 +57,7 @@ private func parseArrayElement(slot: *void, elementType: typeinfo, text: string)
 }
 
 // Parses an enum value, or '|'-separated flags for an enum with `Swag.EnumFlags`.
+#[Swag.Trusted("The address shows a value of the type that comes with it: strict code answers for it where it gives an address without a type")]
 private func parseEnumValue(addr: *void, enumType: *const TypeInfoEnum, text: string)->string fail
 {
     let rawType = unwrap enumType.rawType
@@ -106,6 +112,7 @@ private func parseEnumValue(addr: *void, enumType: *const TypeInfoEnum, text: st
 }
 
 // Parses a brace-enclosed list of field values in declaration order.
+#[Swag.Trusted("The address shows a value of the type that comes with it: strict code answers for it where it gives an address without a type")]
 private func parseStruct(addr: *void, structType: *const TypeInfoStruct, text: string)->string fail
 {
     if not text.count or text[0] != '{'
@@ -150,7 +157,7 @@ private func parseStruct(addr: *void, structType: *const TypeInfoStruct, text: s
 //
 // When `type` is a static array or a [[Core.Array]] of those types, `buf` holds several values
 // separated with blanks, up to its end or a '#'. Each array element parser must consume input.
-#[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
+#[Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states"), Swag.Trusted("The address shows a value of the type that comes with it: strict code answers for it where it gives an address without a type")]
 public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
     where result from buf
     where ends addr

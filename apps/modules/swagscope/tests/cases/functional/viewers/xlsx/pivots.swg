@@ -119,12 +119,12 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
             return
         }
 
-        if let menu = host.capturedPopupMenu()
+        if let options = host.capturedOptionSheet()
         {
             deref choseGroup = true
-            Swag.require(menu.items.count == 4 and
-                         menu.items[3]!.id == Xlsx.WorkbookCommands.PivotGroup and
-                         menu.items[3]!.checked)
+            Swag.require(options.page.rows.count == 4 and
+                         options.page.rows[3].kind == .Choice and
+                         options.page.rows[3].label == "South" and options.page.rows[3].checked)
             host.keyPress(.Home)
             host.keyPress(.Down)
             host.keyPress(.Return)
@@ -140,7 +140,10 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     panel.setPivotGroup(0, 0, Swag.U32.Max)
     Swag.require(sheet.cellAt({2, 0})!.text == "North" and sheet.cellAt({3, 0})!.text == "South")
     Swag.require(sheet.cellAt({6, 0})!.text == "Grand Total" and sheet.cellAt({6, 1})!.number == 5)
-    panel.setPivotColumn(0, 0, 2)
+    host.activateOptionRowWhenShown("Q2")
+    host.click(grid.localToSurface(grid.filterButtonRect({0, 1}).center()))
+    host.pumpPostedEvents()
+    Swag.require(host.autoHandled and pivot.columns.selected == 2, host.autoFailure)
     Swag.require(sheet.cellAt({2, 0})!.text == "South" and sheet.cellAt({3, 0})!.text == "Complete")
     Swag.require(sheet.cellAt({5, 0})!.text == "Grand Total" and sheet.cellAt({5, 3})!.text == "7")
     Swag.require(not sheet.cellAt({5, 1})!.text.count and sheet.cellAt({5, 2})!.text == "7")
@@ -234,7 +237,12 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
 
     panel.setPivotGroup(0, 0, 1)
     Swag.require(sheet.cellAt({1, 0})!.text == "South" and sheet.cellAt({4, 1})!.text == "2")
-    panel.requestPivotStatus(0, 0, 1)
+    let grid = unwrap panel.grid
+    host.activateOptionRowWhenShown(pivot.cache.fieldName)
+    host.thenActivateOptionRow("Open")
+    host.click(grid.localToSurface(grid.filterButtonRect(pivot.filterHeader).center()))
+    host.pumpPostedEvents()
+    Swag.require(host.autoHandled and pivot.status == 1, host.autoFailure)
     Swag.require(not panel.pivotLoad.started and
                  not sheet.cellAt({4, 1})!.text.count and
                  sheet.cellAt({4, 2})!.text == "1")
@@ -313,7 +321,16 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     host.finishAnimations()
     Swag.require(window.lens.results.sections.count == 1)
     window.lens.close()
-    panel.requestPivotStatus(0, 0, 0)
+    let pageControl = grid.localToSurface(grid.filterButtonRect({0, 1}).center())
+    let chooseValues = Format.toString("%…", Xlsx.texts().ui_ChoosePivotValues)
+    host.activateOptionRowWhenShown(chooseValues)
+    host.thenClickModalButton(Dialog.BtnCancel)
+    host.click(pageControl)
+    Swag.require(host.autoHandled and not pivot.pageEdited, host.autoFailure)
+
+    host.activateOptionRowWhenShown("11-Nov")
+    host.click(pageControl)
+    Swag.require(host.autoHandled, host.autoFailure)
     panel.pivotLoad.task.wait()
     host.pump()
     host.finishAnimations()

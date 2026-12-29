@@ -1247,7 +1247,7 @@ private impl Panel
         entries.add(strings.ui_Continuous, .Outline, func|view = me|() { view.pdfView.setPageLayout(.Continuous) }, checked: .pdfView.pageLayout == .Continuous, bindId: "scope.pdf.layoutContinuous")
         entries.add(strings.ui_SinglePage, .File, func|view = me|() { view.pdfView.setPageLayout(.Single) }, checked: .pdfView.pageLayout == .Single, bindId: "scope.pdf.layoutSingle")
         entries.add(strings.ui_Facing, .Columns, func|view = me|() { view.pdfView.setPageLayout(.Facing) }, checked: .pdfView.pageLayout == .Facing, bindId: "scope.pdf.layoutFacing")
-        entries.add(strings.ui_ContinuousFacing, .Columns, func|view = me|() { view.pdfView.setPageLayout(.ContinuousFacing) }, checked: .pdfView.pageLayout == .ContinuousFacing, bindId: "scope.pdf.layoutContinuousFacing")
+        entries.add(strings.ui_ContinuousFacing, .Grid, func|view = me|() { view.pdfView.setPageLayout(.ContinuousFacing) }, checked: .pdfView.pageLayout == .ContinuousFacing, bindId: "scope.pdf.layoutContinuousFacing")
         entries.add(strings.ui_CoverPage,
                     .File,
                     func|view = me|() { view.pdfView.setCoverPage(not view.pdfView.coverPage) },
@@ -1717,11 +1717,15 @@ private impl Panel
                      shortcut: .keyShortcutName("scope.pdf.fitWidth", "W"),
                      checked: .pdfView.zoomMode == .FitWidth)
         menu.addSeparator()
-        menu.addItem(texts().ui_Continuous, "scope.pdf.layoutContinuous", .theme().icon(.Outline, themeRowIconSize(.themeMetrics())), checked: .pdfView.pageLayout == .Continuous)
-        menu.addItem(texts().ui_SinglePage, "scope.pdf.layoutSingle", .theme().icon(.File, themeRowIconSize(.themeMetrics())), checked: .pdfView.pageLayout == .Single)
-        menu.addItem(texts().ui_Facing, "scope.pdf.layoutFacing", .theme().icon(.Columns, themeRowIconSize(.themeMetrics())), checked: .pdfView.pageLayout == .Facing)
-        menu.addItem(texts().ui_ContinuousFacing, "scope.pdf.layoutContinuousFacing", .theme().icon(.Columns, themeRowIconSize(.themeMetrics())), checked: .pdfView.pageLayout == .ContinuousFacing)
-        menu.addItem(texts().ui_CoverPage, "scope.pdf.coverPage", disabled: not .showsPairs(), checked: .pdfView.coverPage)
+        let layout = MenuCtrl.createPopup(menu, owner: me)
+        for id in ["scope.pdf.layoutContinuous", "scope.pdf.layoutSingle", "scope.pdf.layoutFacing", "scope.pdf.layoutContinuousFacing"]
+        {
+            layout.addRadioItem(null, id)
+        }
+
+        layout.addSeparator()
+        layout.addItem("scope.pdf.coverPage")
+        menu.addPopup(appStrings().scene_Layout, layout, icon: .theme().icon(.Columns, themeRowIconSize(.themeMetrics())))
         menu.addSeparator()
         menu.addItem(texts().ui_RotateClockwise,
                      "scope.pdf.rotateClockwise",

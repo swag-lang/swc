@@ -765,11 +765,10 @@ impl Panel
     private mtd chooseChart()
     {
         let menu = MenuCtrl.createPopup(.mapButton, owner: me)
-        menu.addItem(Action.Treemap)
-        menu.addItem(Action.Sunburst)
-        menu.addItem(Action.Flame)
-        let anchor = .mapButton.surfaceRect()
-        discard menu.doModal({anchor.x, anchor.bottom() + 6}, autoDestroy: true)
+        menu.addRadioItem(null, Action.Treemap)
+        menu.addRadioItem(null, Action.Sunburst)
+        menu.addRadioItem(null, Action.Flame)
+        discard menu.doModal(.mapButton, autoDestroy: true)
     }
 
     private mtd changeChart(mode: MapMode)

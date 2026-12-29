@@ -342,15 +342,20 @@ impl SceneTabs
     // Lists the scenes the strip has no room for.
     private mtd showHiddenMenu(position: Math.Point)
     {
-        let menu = MenuCtrl.createPopup(me, owner: .workspace.activeDocument())
-        for scene in .hidden
+        let owner = .workspace.activeDocument()
+        let sheet = OptionSheet.View.create(me, func|tabs = me, owner|(page)
         {
-            let icon   = .hasGlyph(scene) ? .glyph(scene) : Icon{}
-            let option = Format.toString("tab: %", scene + 1)
-            menu.addItem(.label(scene), TabCommands.Select, icon: icon).setArguments([option.toString()])
-        }
-
-        discard menu.doModal(position, autoDestroy: true)
+            for scene in tabs.hidden
+            {
+                let icon = tabs.hasGlyph(scene) ? tabs.glyph(scene) : Icon{}
+                page.addChoice(tabs.label(scene), scene == tabs.workspace.active, func|owner, scene|()
+                {
+                    owner.sendCommand!{TabOptions}(TabCommands.Select, {tab: scene + 1})
+                }, icon: icon)
+            }
+        }, owner: owner)
+        sheet.afterChoice = .Close
+        sheet.doModal(position, autoDestroy: true)
     }
 
     private mtd showTabMenu(index: u64, position: Math.Point)
@@ -358,14 +363,12 @@ impl SceneTabs
         let owner = .workspace.activeDocument()
         let menu  = MenuCtrl.createPopup(me, owner: owner)
         let scene = unwrap .workspace.scenes[index]
-        var path, location: String
         if scene.views.count == 1 and
            not scene.views[0].path.isEmpty() and
            not scene.views[0].showsPlaces()
         {
             let view = ref scene.views[0]
-            path     = view.path
-            location = path
+            let path      = view.path
             let document  = view.document
             let explorer  = document?.explorer
             let folderTab = .isExplorerTab(index)
@@ -373,16 +376,16 @@ impl SceneTabs
             {
                 let member  = explorer ? explorer.requestedFolder.toString() : view.explorerState.folder.toString()
                 let archive = (explorer?.listing.isArchive orelse view.explorerArchive) or member.count != 0
-                if member.count
-                {
-                    location = Format.toString("%/%", path, member)
-                }
-
+                let location = member.count ? Format.toString("%/%", path, member) : String.from(path)
                 owner.addLocationActions(menu, directory: not archive, archive: archive)
+                setPathMenuArguments(menu, path, location: location)
             }
             else
             {
-                owner.addFileActions(menu, path)
+                let file = MenuCtrl.createPopup(menu, owner: owner)
+                owner.addFileActions(file, path)
+                setPathMenuArguments(file, path)
+                menu.addPopup(appStrings().lens_File, file, icon: .theme().icon(.File, themeRowIconSize(.themeMetrics())))
             }
 
             menu.addSeparator()
@@ -398,7 +401,6 @@ impl SceneTabs
         }
 
         menu.addItem(TabCommands.CloseAll)
-        setPathMenuArguments(menu, path, location: location)
         discard menu.doModal(position, .AnchorBottomCenter, autoDestroy: true)
     }
 

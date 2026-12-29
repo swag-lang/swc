@@ -8,6 +8,7 @@
 // choose other stage variants. A failed bake preserves the last published set.
 // The bake checks the published modules with SPIRV-Tools v2025.1. Set SWAG_SPIRV_VAL
 // to the validator executable when spirv-val is installed outside PATH.
+// Audit an existing publication with `--run-arg=--validate --run-arg OUTPUT/shaders`.
 #import("core", location: "swag@std")
 #import("prism", location: "swag@std")
 
@@ -67,9 +68,19 @@ struct BakeCoverage
 #main
 {
     let arguments = Env.arguments()
+    if arguments.count > 1 and arguments[1] == "--validate"
+    {
+        Swag.require(arguments.count == 3, "shader validation needs the published shader directory")
+        let validation = expect validatePublishedShaders(arguments[2])
+        Console.printf("spirv-val checked % modules in % packs for % using %\n",
+                       validation.modules, validation.packs, validation.target, validation.version)
+        return
+    }
+
     if arguments.count < 2
     {
         Console.print("usage: bake-shaders <output directory> [scene directory]\n")
+        Console.print("       bake-shaders --validate <shader directory>\n")
         return
     }
 
@@ -227,8 +238,7 @@ func isPortableStageFile(name: string)->bool
 // Separates the shader packs from driver caches and records their inventory.
 func collectPacks(cache, portable: string, coverage: *BakeCoverage) fail
 {
-    var files = try Directory.enumerateFiles(cache)
-    files.sort(func(left, right: File.FileInfo)->s32 => Utf8.compare(left.fullName, right.fullName))
+    let files = try sortedShaderFiles(cache)
     for ref file in files
     {
         let name = unwrap Path.fileName(file.fullName)
@@ -251,6 +261,72 @@ func collectPacks(cache, portable: string, coverage: *BakeCoverage) fail
     {
         fail Errors.InvalidFormatError{"the shader bake produced no portable stage set"}
     }
+}
+
+func sortedShaderFiles(directory: string)->Array!{File.FileInfo} fail
+{
+    var files = try Directory.enumerateFiles(directory)
+    files.sort(func(left, right: File.FileInfo)->s32 => Utf8.compare(left.fullName, right.fullName))
+    return files
+}
+
+// Audits an existing shader tier, using only a temporary file for the validator.
+func validatePublishedShaders(directory: string)->ShaderValidation fail
+{
+    let validator = try openShaderValidator()
+    let encoded = try File.readAllBytes(Path.combine(directory, CoverageFile))
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    let coverage = try decoder.readAll!{BakeCoverage}(encoded.toSlice())
+    defer Memory.delete(coverage)
+    if coverage.version != 1
+    {
+        fail Errors.InvalidFormatError{Errors.mkString(Format.toString("shader coverage needs version 1 and found %", coverage.version))}
+    }
+
+    if coverage.stages.isEmpty()
+    {
+        fail Errors.InvalidFormatError{"shader coverage has no stage packs"}
+    }
+
+    let toolchain = try File.readAllText(Path.combine(directory, Prism.ShaderToolchainFileName))
+    if Latin1.trim(toolchain) != coverage.toolchain
+    {
+        fail Errors.InvalidFormatError{"the shader toolchain list differs from the coverage manifest"}
+    }
+
+    coverage.stages.sort(func(left, right: BakeArtifact)->s32 => Utf8.compare(left.path, right.path))
+    let files = try sortedShaderFiles(directory)
+    var listed = 0_u64
+    for ref file in files where Utf8.endsWith(file.fullName, ".swagpack")
+    {
+        let name = unwrap Path.fileName(file.fullName)
+        if listed >= coverage.stages.count
+        {
+            fail Errors.InvalidFormatError{Errors.mkString(Format.toString("shader pack '%' is absent from the coverage manifest", name))}
+        }
+
+        let expected = ref coverage.stages[listed]
+        if expected.path != name
+        {
+            fail Errors.InvalidFormatError{Errors.mkString(Format.toString("shader pack inventory has '%' where the coverage manifest lists '%'", name, expected.path))}
+        }
+
+        if file.size != expected.bytes
+        {
+            fail Errors.InvalidFormatError{Errors.mkString(Format.toString("shader pack '%' has % bytes and the coverage manifest lists %", name, file.size, expected.bytes))}
+        }
+
+        listed += 1
+    }
+
+    if listed < coverage.stages.count
+    {
+        fail Errors.InvalidFormatError{Errors.mkString(Format.toString("the coverage manifest lists missing shader pack '%'", coverage.stages[listed].path))}
+    }
+
+    let temp = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-validate-%.spv", Guid128.random()))
+    defer catch File.delete(temp)
+    return try validateShaderPacks(ref validator, directory, temp, coverage)
 }
 
 // Checks the validator before opening Vulkan or preparing files for publication.

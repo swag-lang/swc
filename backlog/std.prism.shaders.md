@@ -483,6 +483,9 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   pack count and module count. A native bake verified 577 modules across 915 packs.
   Preflight rejects an absent or different validator, and a valid pack containing SPIR-V
   without an `OpMemoryModel` is rejected with the pack and compiler identity in the error.
+- Progress: `bake-shaders --validate` audits an existing tier without Vulkan. It checks
+  the compiler identity, pack inventory and declared sizes before revalidating the
+  distinct modules. Missing, extra, resized and malformed packs fail the audit.
 - Next: Run a pinned spirv-val for the declared Vulkan target over unique manifest modules
   before publication and after any optimization. Connect validation failures to the source,
   entry point, arguments, compiler identity and owning assets.

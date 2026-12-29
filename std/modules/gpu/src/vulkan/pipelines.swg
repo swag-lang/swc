@@ -424,13 +424,20 @@ impl VulkanDevice
         var properties12: VkPhysicalDeviceVulkan12Properties
         var properties = VkPhysicalDeviceProperties2{pNext: ref properties12}
         .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties)
-        var limits: [DescriptorTableCount] u32
-        limits[cast(u32, DescriptorKind.Texture)] = Math.min(properties12.maxDescriptorSetUpdateAfterBindSampledImages, properties12.maxPerStageDescriptorUpdateAfterBindSampledImages)
-        limits[cast(u32, DescriptorKind.Sampler)] = Math.min(properties12.maxDescriptorSetUpdateAfterBindSamplers, properties12.maxPerStageDescriptorUpdateAfterBindSamplers)
-        limits[cast(u32, DescriptorKind.Buffer)]  = Math.min(properties12.maxDescriptorSetUpdateAfterBindStorageBuffers, properties12.maxPerStageDescriptorUpdateAfterBindStorageBuffers)
+        let constraints = ref .descriptorCounts
+        constraints.maxAllPools       = properties12.maxUpdateAfterBindDescriptorsInAllPools
+        constraints.maxStageResources = properties12.maxPerStageUpdateAfterBindResources
+        constraints.maxTableEntries   = MaxTableEntries
+        constraints.tables[cast(u32, DescriptorKind.Texture)] = {maxPerSet: properties12.maxDescriptorSetUpdateAfterBindSampledImages,
+                                                                maxPerStage: properties12.maxPerStageDescriptorUpdateAfterBindSampledImages}
+        constraints.tables[cast(u32, DescriptorKind.Sampler)] = {maxPerSet: properties12.maxDescriptorSetUpdateAfterBindSamplers,
+                                                                maxPerStage: properties12.maxPerStageDescriptorUpdateAfterBindSamplers}
+        constraints.tables[cast(u32, DescriptorKind.Buffer)]  = {maxPerSet: properties12.maxDescriptorSetUpdateAfterBindStorageBuffers,
+                                                                maxPerStage: properties12.maxPerStageDescriptorUpdateAfterBindStorageBuffers}
         if .storageImages
         {
-            limits[cast(u32, DescriptorKind.StorageTexture)] = Math.min(properties12.maxDescriptorSetUpdateAfterBindStorageImages, properties12.maxPerStageDescriptorUpdateAfterBindStorageImages)
+            constraints.tables[cast(u32, DescriptorKind.StorageTexture)] = {maxPerSet: properties12.maxDescriptorSetUpdateAfterBindStorageImages,
+                                                                           maxPerStage: properties12.maxPerStageDescriptorUpdateAfterBindStorageImages}
         }
 
         if .rayQuery
@@ -438,18 +445,19 @@ impl VulkanDevice
             var accelProperties = VkPhysicalDeviceAccelerationStructurePropertiesKHR{}
             var properties2     = VkPhysicalDeviceProperties2{pNext: ref accelProperties}
             .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties2)
-            limits[cast(u32, DescriptorKind.AccelerationStructure)] = Math.min(accelProperties.maxDescriptorSetUpdateAfterBindAccelerationStructures, accelProperties.maxPerStageDescriptorUpdateAfterBindAccelerationStructures)
+            constraints.tables[cast(u32, DescriptorKind.AccelerationStructure)] = {maxPerSet: accelProperties.maxDescriptorSetUpdateAfterBindAccelerationStructures,
+                                                                                   maxPerStage: accelProperties.maxPerStageDescriptorUpdateAfterBindAccelerationStructures}
         }
 
         // All tables are visible to every stage and come from the same update-after-bind pool.
-        // Apply the shared budget before each binding's own limit.
-        let tables = 3_u32 + cast(u32, .storageImages) + cast(u32, .rayQuery)
-        let budget = Math.min(properties12.maxPerStageUpdateAfterBindResources, properties12.maxUpdateAfterBindDescriptorsInAllPools)
-        let share  = Math.min(MaxTableEntries, budget / tables)
-        for limit, index in limits
+        var limits: [DescriptorTableCount] u32
+        for ref table, index in constraints.tables
         {
-            .tableSizes[index] = Math.min(share, limit)
+            limits[index] = Math.min(table.maxPerSet, table.maxPerStage)
         }
+
+        let budget = Math.min(constraints.maxStageResources, constraints.maxAllPools)
+        .tableSizes = chooseVulkanDescriptorTableSizes(limits, budget)
 
         // Every stage sees every table and the whole push constant block.
         var stages = Vulkan.Shader.StageFlags.Vertex | .Fragment | .Compute
@@ -475,6 +483,11 @@ impl VulkanDevice
         for binding in layout.bindings
         {
             let count = .tableSizes[binding.binding]
+            if not count
+            {
+                fail Swag.SystemError{Errors.mkString(Format.toString("the Vulkan descriptor limits cannot reserve index zero for %", binding.kind))}
+            }
+
             counts.add({set: binding.set, binding: binding.binding, count: count})
             sizes.add({type: descriptorType(binding.kind), descriptorCount: count})
         }
@@ -682,18 +695,25 @@ impl VulkanDevice
             .collect(false)
         }
 
+        var result: u32
         if .tableFree[table].count
         {
-            return .tableFree[table].popBack()
+            result = .tableFree[table].popBack()
         }
-
-        if .tableNext[table] >= .tableSizes[table]
+        else
         {
-            fail Swag.SystemError{Errors.mkString(Format.toString("the bindless table % is full (% entries, % free)", kind, .tableNext[table], .tableFree[table].count))}
+            if .tableNext[table] >= .tableSizes[table]
+            {
+                fail Swag.SystemError{Errors.mkString(Format.toString("the bindless table % is full (% entries, % free)", kind, .tableNext[table], .tableFree[table].count))}
+            }
+
+            result = .tableNext[table]
+            .tableNext[table] += 1
         }
 
-        let result = .tableNext[table]
-        .tableNext[table] += 1
+        let occupied = .tableNext[table] - 1 - cast(u32, .tableFree[table].count)
+        let counts = ref .descriptorCounts.tables[table]
+        counts.peakOccupied = Math.max(counts.peakOccupied, occupied)
         return result
     }
 }

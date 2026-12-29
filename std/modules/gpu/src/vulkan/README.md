@@ -169,6 +169,11 @@ The portable contract is described in `../../help/01-device-contract.md`.
   - binding 3: `STORAGE_IMAGE[]`, with storage textures;
   - binding 4: `ACCELERATION_STRUCTURE_KHR[]`, with ray queries, written through
     `VkWriteDescriptorSetAccelerationStructureKHR`.
+- The pool shares the smaller of the aggregate pool and per-stage resource limits across the
+  enabled tables. Each table is capped by its own per-set and per-stage limits and by 16,384
+  entries. A table with a tighter limit gives its unused share to the other tables.
+  `descriptorStats()` reports the limits, reserved index zero, live, retiring and free entries,
+  and peak occupancy from the device owner's thread, without polling the GPU.
 - One push constant range of 128 bytes for every stage. With `meshShaders` the bindings and the
   range also name the task and mesh stages.
 - Index 0 of each table holds a null entry: an opaque black 2D texture, a repeat sampler and a

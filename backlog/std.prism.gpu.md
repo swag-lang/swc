@@ -84,12 +84,15 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 ### std.prism.gpu.012 — Expose and budget usable bindless capacity per table
 
 - Tags: #feature #test #memory #gpu #api
-- Next: Report the aggregate, per-stage and per-type constraints used by Vulkan pipelines.swg,
-  reserved zero, live, retired, free and peak counts. Compare equal shares with quotas derived
-  from declared graph, material and host needs.
-- Evidence: With aggregate 65,536, a 16,384 cap and no tighter limits, four tables allow 16,383
-  usable entries each and five allow 13,106. Four simultaneous sets of 1,024 parts at four
-  descriptors per part need 16,384 entries in one table.
+- Progress: `VulkanDevice.descriptorStats` reports the aggregate and per-type limits, reserved
+  zero, live, retiring, free and peak occupied entries without polling. A table constrained by its
+  per-type limit leaves the rest of its share to the other tables. With aggregate 65,536 and five
+  tables capped at 16,384, limiting samplers to 1,024 raises each other table from 13,107 to 16,128
+  entries. The lavapipe test fills 4,096 buffer indices, observes the retired index while its reader
+  is held, and reuses it with a new identity after completion.
+- Next: Compare with quotas derived from declared graph, material and host needs. Preflight
+  complete batches before allocating a buffer or writing its descriptors. Four simultaneous
+  sets of 1,024 parts at four descriptors per part need 16,384 usable entries in one table.
 - Done when: Test three to five tables with tiny and real limits and delayed readers. At
   capacity and one past it, admission either succeeds completely or returns a specific pressure
   result without partial publication, overwriting live entries or consuming the host reserve.

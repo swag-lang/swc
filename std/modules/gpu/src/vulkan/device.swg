@@ -234,6 +234,7 @@ struct VulkanDevice
     bindless:     PipelineLayout     // Layout of set zero and the push constants.
     bindlessPool: VkDescriptorPool
     bindlessSet:  VkDescriptorSet
+    descriptorCounts: VulkanDescriptorStats
     tableSizes:   [DescriptorTableCount] u32             // Capacity of each bindless table.
     tableNext:    [DescriptorTableCount] u32             // First never used index of each table.
     tableFree:    [DescriptorTableCount] Array!{u32}     // Released indices of each table.

@@ -41,7 +41,20 @@ impl DeviceTable
     defer gpu.destroySampler(sampler)
 
     let table = cast(u32, DescriptorKind.Buffer)
-    let limit = device.tableSizes[table]
+    let limits = device.descriptorStats()
+    var assigned = 0_u64
+    for ref stats in limits.tables
+    {
+        Swag.require(stats.capacity <= Math.min(limits.maxTableEntries, Math.min(stats.maxPerSet, stats.maxPerStage)))
+        Swag.require(stats.capacity == stats.reserved + stats.live + stats.retiring + stats.free)
+        assigned += stats.capacity
+    }
+
+    Swag.require(assigned <= Math.min(limits.maxAllPools, limits.maxStageResources))
+    let limit = limits.tables[table].capacity
+    Swag.require(limits.tables[table].reserved == 1)
+    Console.printf("bindless storage buffers: capacity %, per set %, per stage %, total assigned %\n",
+                   limit, limits.tables[table].maxPerSet, limits.tables[table].maxPerStage, assigned)
     let base = device.tableNext[table]
     Swag.require(limit > base + 1)
     let count = Math.min(limit - base - 1, 4096)
@@ -67,6 +80,9 @@ impl DeviceTable
         descriptors.add(expect gpu.createBufferDescriptor(buffer, 0, 0))
     }
 
+    let full = device.descriptorStats().tables[table]
+    Swag.require(full.capacity == base + count and full.reserved == 1 and not full.free and not full.retiring)
+    Swag.require(full.live == limits.tables[table].live + count and full.peakOccupied == full.live)
     Swag.require(g_DescriptorPolls == 0, Format.toString("% timeline polls for % fresh descriptors", g_DescriptorPolls, count))
 
     g_DescriptorLimit = 0
@@ -84,6 +100,9 @@ impl DeviceTable
     requireError(try gpu.createBufferDescriptor(buffer, 0, 0), Swag.SystemError)
     Swag.require(g_DescriptorPolls == device.queues.count)
     Swag.require(device.tableFree[table].isEmpty())
+    let held = device.descriptorStats().tables[table]
+    Swag.require(held.live == full.live - 1 and held.retiring == 1 and not held.free and held.peakOccupied == full.peakOccupied)
+    Swag.require(g_DescriptorPolls == device.queues.count)
 
     g_DescriptorLimit = Swag.U64.Max
     expect device.waitQueue(0, ticket.value)
@@ -92,5 +111,8 @@ impl DeviceTable
     defer gpu.destroyDescriptor(reused)
     Swag.require(reused.index == previous.index and reused.identity != previous.identity)
     Swag.require(device.tableNext[table] == base + count)
+    let recovered = device.descriptorStats().tables[table]
+    Swag.require(recovered.live == full.live and not recovered.retiring and recovered.peakOccupied == full.peakOccupied)
+    Swag.require(recovered.free == limit - recovered.reserved - recovered.live)
     Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
 }

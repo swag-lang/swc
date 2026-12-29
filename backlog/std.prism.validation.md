@@ -683,8 +683,12 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   uses those inputs when present. Record the Prism solar rig only when it supplies fallback lighting.
   The calibrated 1280 × 812 High replay converged at frame 16 with all seven visible streamed
   textures settled at their requested detail. The sunlit strip and cast shadow align with
-  the reference. Prism keeps brighter shaded stone and a bluer sky. Keep the missing engine
-  grading texture out of renderer error measurements until the authored LUT is available.
+  the reference. In a paired High capture, the imported film response moves the sky sample
+  from RGB (152, 187, 241) to (174, 200, 223) against (198, 205, 212) in Unreal. The shaded
+  floor remains too bright, and a Low control shows its strong sensitivity to the authored
+  indirect sun multiplier of four. Lumen 5.3 also applies that multiplier. Compare bounce
+  distribution and color transforms with the same multiplier and grading on both sides.
+  The engine LUT is required for the authored grading comparison.
   Compare the remaining normal, gloss and opacity differences with the saved Unreal reference.
 - Next: use the import report and a 640-pixel Low capture to verify visible placements and
   texture assignments. Once the scene content matches, capture High at the same camera to

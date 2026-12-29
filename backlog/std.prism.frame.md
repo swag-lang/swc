@@ -45,6 +45,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   completed graph rejects new batches before changing its jobs or the preceding GPU reports.
   A host batch rejected at entry because a standalone frame owns the renderer also keeps the
   previous reports and their tickets intact for the caller to retire.
+  A shared-executor fixture queues two independent host graphs ahead of the renderer's first
+  child job. The second graph's busy rejection preserves its earlier report. The first graph
+  submits on the executor, and the second submits when its caller retries after the first joins.
   Guarded Core operations check job ownership and build before adding edges, changing
   job policies or waiting on a job.
 - Evidence: animation and physics supply real predecessors. A test completes with one

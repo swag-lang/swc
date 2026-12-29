@@ -248,7 +248,7 @@ private impl Vectorizer
             root = .rootOf(root, 0, ref isSigned)
         }
 
-        let pairs = .pairsOf(root, addend.type)
+        let pairs = .pairsOf(root, addend.type, isSigned)
         if pairs != NoValue
         {
             .addTo(addend.total, addend.type, pairs, isMinus)
@@ -309,7 +309,7 @@ private impl Vectorizer
 
     // Returns pairs of products of words or distances between bytes or words added together,
     // or `NoValue` when `index` computes something else.
-    mtd pairsOf(index: u32, type: IrType)->u32
+    mtd pairsOf(index: u32, type: IrType, signedSum: bool)->u32
     {
         let op      = .body().vectorOps[index]
         let product = vectorCodeOf(.Mul, .I32)
@@ -324,6 +324,11 @@ private impl Vectorizer
                 {
                     return .widen(.pairOp(PairSumWords, .I32, delta, delta), type, false)
                 }
+            }
+
+            if type == .I64 and not .hasOneSize()
+            {
+                return .widePairs(op, signedSum)
             }
 
             if type != .I32 or op.type != .I32
@@ -385,6 +390,44 @@ private impl Vectorizer
         }
 
         return NoValue
+    }
+
+    // Two signed words multiply without loss in 32 bits. Their products add to a value
+    // in -2147418112..2147483648, just one above the signed range.
+    mtd widePairs(op: VectorOp, signedSum: bool)->u32
+    {
+        var signedA, signedB: bool
+        let a = .rootOf(op.a, 1, ref signedA)
+        let b = .rootOf(op.b, 1, ref signedB)
+        let x = .body().vectorOps[a]
+        let y = .body().vectorOps[b]
+        if x.type != .I16 or y.type != .I16 or
+           (not signedA and x.max > greatestSigned(.I16)) or
+           (not signedB and y.max > greatestSigned(.I16))
+        {
+            return NoValue
+        }
+
+        // Extending a negative product without its sign changes the sum.
+        let nonnegative = a == b or (not signedA and not signedB)
+        if op.type == .I32 and not signedSum and not nonnegative
+        {
+            return NoValue
+        }
+
+        .hasPairs = true
+        let pair = .pairOp(PairSumWords, .I32, a, b)
+
+        // Squares never need a sign, and a byte or a nonnegative operand excludes -32768.
+        if nonnegative or not signedA or not signedB or x.shape == .Widen or y.shape == .Widen
+        {
+            return .widen(pair, .I64, not nonnegative)
+        }
+
+        // Only two products of -32768 by itself can reach 2^31. Shift the interval
+        // down one in 32 bits before extending it and restore the unit in 64 bits.
+        let biased = .binaryOp(.Sub, .I32, pair, .constantOp(.I32, 1))
+        return .binaryOp(.Add, .I64, .widen(biased, .I64, true), .constantOp(.I64, 1))
     }
 
     // Returns 16-bit lanes with the values, read with a sign, of the 32-bit lanes of `index`, or

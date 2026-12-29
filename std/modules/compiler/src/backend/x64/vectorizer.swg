@@ -153,6 +153,7 @@ struct Vectorizer
         stride:    u32     // Fields that the addresses suggest, or zero
         way:       s8      // 1 when the addresses grow, -1 when they go down, zero before the first access
         hasStore:  bool
+        hasPairs:  bool     // A total sums pairs of word products in 64 bits
         isPatient: bool     // A condition can apply to what a total merged
         laneSize:  u8       // Size of the lanes that fill one register
         mostCount: u64      // The vector loop is right up to this number of iterations
@@ -441,6 +442,7 @@ private impl Vectorizer
         .stride      = 0
         .way         = 0
         .hasStore    = false
+        .hasPairs    = false
         .needsScalar = false
         .isPatient   = false
         .mostCount   = Swag.U64.Max
@@ -2173,7 +2175,7 @@ private impl Vectorizer
     mtd canHalve()->bool
     {
         // Larger lanes leave few iterations to the scalar loop.
-        if .fields > 1 or .laneSize != 0
+        if .fields > 1 or (.laneSize != 0 and not .usesWordStep())
         {
             return false
         }
@@ -2226,10 +2228,18 @@ private impl Vectorizer
         return true
     }
 
+    // One register of words already gives sixteen products and takes two accumulators.
+    // Finish with a half step to leave at most seven products to the scalar loop.
+    mtd usesWordStep()->bool => .hasPairs and .laneSize == 1 and .fields == 1 and not .hasStore
+
     // Returns the number of copies to try first.
     mtd mostCopies()->u32
     {
         const Common = 32_u32
+        if .usesWordStep()
+        {
+            return 1
+        }
 
         // Lanes of several sizes come with more elements at once, which a short loop does not have.
         let lanes = VectorBytes >> .laneSize
@@ -2547,7 +2557,7 @@ private impl Vectorizer
         // A last step works on one copy, or on half of the only one.
         let hasRest = copies == 2 ? .fields == 1 : copies == 1 and .canHalve()
         let rest    = hasRest and not isDot ? width / 2 : width
-        let minimum = isDot ? Math.max(rest, MinProductCount) : rest
+        let minimum = isDot or (.usesWordStep() and count.kind != .Constant) ? Math.max(rest, MinProductCount) : rest
         let few     = .searches.isEmpty() ? minimum : Math.max(minimum, rest * SearchSteps)
         let least   = constant(.I64, few - (.needsScalar ? 0 : 1))
         let turns   = .mostTurns(count)

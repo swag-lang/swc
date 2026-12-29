@@ -30,6 +30,8 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Tags: #performance #streaming #memory #3d
 - Evidence: uncached whole-image and KTX2 decodes reserve process-wide workspace before
   allocating pixels. Their charge is based on input bytes and texel counts.
+- Progress: Whole-image extent probes borrow the staged encoded bytes and release their
+  temporary image index before reserving decode workspace.
 - Next: Measure peak allocations for high-bit-depth, animated and BasisLZ inputs, separating
   decoder tables, conversion scratch and delivered output. Compare the observed peak with
   the reservation on each codec.

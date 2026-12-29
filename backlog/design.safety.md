@@ -993,17 +993,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: that trusted block is removed, with a right program and a wrong one in `tests/strict/threads`.
 - Related: design.safety.004, design.safety.005
 
-### design.safety.011 — A function can move a synchronized object that it lent to a task
-
-- Tags: #safety #threads #soundness
-- Problem: a function that lends to a task a local variable made of atomics or locks can move that variable while the task runs, and is accepted. Moving reads
-  the object with no synchronization and writes what it leaves behind. A move through a pointer or of a captured variable needs trust, as an assignment does.
-- Evidence: `group.spawn(func|ref one|() { bump(ref one) })` followed, before `join`, by `var other = #move one` gives no diagnostic.
-- Next: in the threads checker, make a move of a lent variable a write that meets the loan, also when the loan is shared. Assigning over it is refused today
-  wherever the storage is.
-- Done when: that program is refused, and a move of a variable that no task has is accepted.
-- Related: design.safety.005
-
 ### design.safety.013 — `never recurses` is not checked through an interface
 
 - Tags: #safety #values #soundness

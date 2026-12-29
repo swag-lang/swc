@@ -129,6 +129,82 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     closeTestDevice(reader)
 }
 
+// Draws the square with an optional cooked virtual base-color map.
+func virtualPackColor(options: VulkanDeviceOptions, scene: *const Scene, pack: string)->Pixel.Color fail
+{
+    let device = try Prism.openVulkanDevice(options)
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = try Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings.samples = 1
+    renderer.settings.solarSky.enabled = false
+    renderer.settings.shadows.enabled = false
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.gpuCulling = false
+    renderer.settings.toneMapper = .Clamp
+    try renderer.upload(scene)
+    if pack.count
+    {
+        try renderer.bindVirtualBaseColor(0, pack, capacity: 9, budget: 4 * 1024 * 1024)
+    }
+
+    var world: RenderWorld
+    world.extract(scene)
+    let target = try gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    try renderer.render(ref world, frontCamera(), target, {0, 0, 0, 1})
+    if not options.compileShaders
+    {
+        Swag.require(not shadersOf(device).canCompile())
+        Swag.require(device.stats().shaderCompiles == 0)
+    }
+
+    return (try Prism.readTarget(gpu, target)).pixelColor(32, 32)
+}
+
+// A virtual base-color map and its shaders ship in separate packs. The ordinary shaders cover
+// the shared geometry stages. The virtual fragment must be baked for the compilerless player.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let folder = freshDirectory("virtual-install")
+    defer catch Directory.delete(folder, recurse: true)
+    let baking = Path.combine(folder, "baking")
+    let empty  = Path.combine(folder, "empty")
+    expect Directory.create(empty, recurse: true)
+    let pack  = Path.combine(folder, "base-color.swagpack")
+    var image = Pixel.Image.create(256, 8, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(0, 255, 0))
+    expect Cook.VirtualTexture.cook(pack.toString(), ref image, {usage: .Color})
+
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {1, 1, 1, 1}, unlit: true})
+    addSquare(ref scene, 1, 0, 0)
+    let baker = VulkanDeviceOptions{validation: true, cacheDirectory: baking, bakedShaders: empty}
+    let plain = expect virtualPackColor(baker, ref scene, "")
+    Swag.require(plain.r > 120 and plain.b > 120)
+
+    let ordinaryInstall = Path.combine(folder, "ordinary-install")
+    let baked           = shaderTier(baking)
+    var offline         = VulkanDeviceOptions{validation: true, cacheDirectory: ordinaryInstall,
+                                              bakedShaders: baked, compileShaders: false}
+    Swag.require(expect virtualPackColor(offline, ref scene, "") == plain)
+    var missing: String
+    catch { discard try virtualPackColor(offline, ref scene, pack) } as error
+    {
+        missing = Errors.message(error)
+    }
+
+    Swag.require(missing.contains("material.Opaque") and missing.contains("(fragment)") and
+                 missing.contains("needs a compiler or a cooked stage"), missing)
+
+    let virtual = expect virtualPackColor(baker, ref scene, pack)
+    Swag.require(virtual.g > 120 and virtual.r < 5 and virtual.b < 5)
+    let completeInstall    = Path.combine(folder, "complete-install")
+    offline.cacheDirectory = completeInstall
+    Swag.require(expect virtualPackColor(offline, ref scene, pack) == virtual)
+}
+
 // A pipeline whose shaders no tier holds draws with its fallback at once, and its own shaders
 // cook off the frame: no frame compiles. The submission after the cook swaps the pipeline built
 // from them in, under the same handle. Without a compiler the fallback stays.

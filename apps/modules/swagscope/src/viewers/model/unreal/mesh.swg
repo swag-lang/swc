@@ -5,6 +5,7 @@ using Core, Core.Math, Core.Errors
 
 const MaximumMeshElements = 8_000_000_u32
 private const EditorVersionUsesMeshDescription = 28_s32
+private const PackageVersionCountedMeshNames   = 1018_u32
 private const AttributeWidths                  = [16_u64, 12, 8, 4, 4, 1, 0, 80]
 
 private struct MeshDescription
@@ -17,6 +18,7 @@ private struct MeshDescription
     triangles: Array!{u32}
     groups:    Array!{u32}
     slotNames: Array!{String}
+    repeatedSlotNames: u32
     active:    Array!{u8}
     polygons:  Array!{u32}
 }
@@ -143,7 +145,7 @@ private func readPackageMesh(package: *const Package, objectIndex: u64)->Importe
                     continue
                 }
 
-                var description = try readMeshDescription(bytes.toSlice())
+                var description = try readMeshDescription(bytes.toSlice(), package.version)
                 var imported = try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source))
                 imported.geometryReason = #move reason
                 return #move imported
@@ -166,7 +168,24 @@ private func readPackageMesh(package: *const Package, objectIndex: u64)->Importe
     fail UnsupportedFormatError{"This Unreal static mesh has no local editor mesh description."}
 }
 
-private func readMeshDescription(bytes: [..] const u8)->MeshDescription fail
+private func readMeshDescription(bytes: [..] const u8, version: u32)->MeshDescription fail
+{
+    if version >= PackageVersionCountedMeshNames
+    {
+        catch
+        {
+            return try decodeMeshDescription(bytes, countedNames: true)
+        }
+        {
+            // A re-saved package can retain a bulk payload from an earlier editor.
+            try checkCancellation()
+        }
+    }
+
+    return try decodeMeshDescription(bytes)
+}
+
+private func decodeMeshDescription(bytes: [..] const u8, countedNames = false)->MeshDescription fail
 {
     var result: MeshDescription
     var reader   = Archive{bytes: bytes}
@@ -185,7 +204,7 @@ private func readMeshDescription(bytes: [..] const u8)->MeshDescription fail
                 result.active.add(bits)
             }
 
-            try result.readAttributes(ref reader, channel == 0 ? element.toString() : "", modern: true)
+            try result.readAttributes(ref reader, channel == 0 ? element.toString() : "", modern: true, countedNames: countedNames)
         }
     }
 
@@ -267,7 +286,7 @@ private impl MeshDescription
         return coordinate
     }
 
-    mtd readAttributes(reader: *Archive, element: string, modern: bool) fail
+    mtd readAttributes(reader: *Archive, element: string, modern: bool, countedNames = false) fail
     {
         discard try reader.count(MaximumMeshElements)     // Owning element count.
         let attributes = try reader.count(256)
@@ -292,16 +311,22 @@ private impl MeshDescription
 
                 if kind == 6
                 {
+                    let materialNames = channel == 0 and element == "PolygonGroups" and name == "ImportedMaterialSlotName"
                     let strings = try reader.count(MaximumMeshElements)
-                    for _ in strings
+                    // New payloads store a separate serialized count and can represent a uniform array once.
+                    let stored = countedNames ? try reader.count(strings) : strings
+                    for _ in stored
                     {
                         var text = try reader.text()
-                        if channel == 0 and
-                           element == "PolygonGroups" and
-                           name == "ImportedMaterialSlotName"
+                        if materialNames
                         {
                             .slotNames.add(#move text)
                         }
+                    }
+
+                    if materialNames and stored == 1 and strings > 1
+                    {
+                        .repeatedSlotNames = strings
                     }
 
                     continue
@@ -534,9 +559,10 @@ private impl MeshDescription
 
     mtd const materialSlot(group: u32, slots: [..] const StaticMaterialSlot)->u32
     {
-        if group < .slotNames.count
+        if group < .slotNames.count or group < .repeatedSlotNames
         {
-            let name = .slotNames[group].toString()
+            let index = .repeatedSlotNames ? 0_u32 : group
+            let name = .slotNames[index].toString()
             for ref slot, index in slots where not slot.imported.isEmpty() and slot.imported == name
             {
                 return cast(u32, index)

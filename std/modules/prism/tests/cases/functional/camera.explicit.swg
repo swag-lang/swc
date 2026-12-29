@@ -147,6 +147,26 @@ using Core, Core.Math
     Swag.require(not world.resolveInstance(picking.hit(x, y).reference).isValid())
 }
 
+// A finite anisotropic lens must retain its horizontal clipping planes on the CPU.
+#test
+{
+    var projection = Matrix4x4.createPerspective(1, 1, 0.1, 80)
+    projection.m[0, 0] = 2.8e38
+    projection.m[1, 1] = 1e-37
+    projection.m[2, 0] = 2.8e38
+    let camera   = RenderCamera{view: Matrix4x4.createIdentity(), projection}
+    let settings = RenderSettings{neutralLighting: true}
+    var frame    = CameraFrame{outputWidth: 1, outputHeight: 1}
+    expect frame.prepare({}, ref settings, {}, false, explicitCamera: ref camera)
+    requireMatrix(frame.outputProjection, projection, 0)
+
+    let inside  = WorldBox{center: {0.25, 0, -0.25}}
+    let outside = WorldBox{center: {0.5, 0, -0.25}, extent: {0.01, 0.01, 0.01}}
+    Swag.require(frame.planes.classify(inside) != .Outside)
+    Swag.require(projection.transformPoint(outside.center).x > 1)
+    Swag.require(frame.planes.classify(outside) == .Outside, "the narrow horizontal plane must reject this box")
+}
+
 // Invalid host projections are rejected before any view in the batch can submit.
 #test
 {

@@ -1572,17 +1572,26 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.043 — Filter specular roughness consistently across normal encodings
 
 - Tags: #test #investigate #gpu #rendering #image #3d
-- Next: Compare alternating opposite slopes with mean Z = 0.9 in RGB, source BC5, cooked BC5
-  plus BC4 Z and supplied KTX2 mips. In material.swg isolate tilted and filteredRoughness from
-  geometric derivatives. Repeat at several normal scales and compare an alternating roughness
-  pair against supersampled GGX.
+- Next: Measure supplied KTX2 mips and signed normal encodings, where the DDS cook cannot supply
+  filtered Z. Repeat at several normal scales and compare an alternating roughness pair against
+  supersampled GGX.
 - Evidence: At unit scale, roughness 0.1 and zero geometric variation, mean length 0.9 gives
   about 0.566 filtered roughness. Reconstructing Z from zero mean XY gives length 1 and
   roughness 0.1. The source encoding determines which information survives. Traced hits now
   use the raster slope-variance kernel on the same filtered normal. The CPU shader fixture
   reads roughness 0.566 for RGB and an independent Z plane, 0.401 at half normal scale, and
   0.1 for XY alone or the original unit normals. The fixture isolates channel data before
-  quantization. Measure the errors of the actual BC and KTX2 encodings next.
+  quantization.
+- Evidence: The DDS cook completes XY normals before any downsample, then stores filtered Z in
+  the existing BC4 plane. It keeps an uploadable level zero XY block range verbatim and encodes
+  only the companion there. In a 12-frame grazing pan over metal tiles at 768 by 432, the BC5
+  replay matches the equivalent RGB source replay pixel for pixel. Mean full-frame RGB error
+  against the 3× linear-resampled replay falls from 48.80 to 14.19 display levels. On a constant
+  tilted normal, mean absolute change is 0.15 levels, with a maximum of three.
+- Cost: Paired software Vulkan captures measured 83.71 to 83.84 ms median GPU time over 144
+  warmed frames per build, with the same 294,984 resident texture bytes. A separate pinned-core
+  DDS decode and cook in memory, at 1536 by 1536, goes from 18.07 to 33.27 ms median over 48
+  cooks per build. The normal recipe version advances so the cached plane is regenerated.
 - Done when: Measure angular error, highlight width, integrated energy and motion residual at
   each mip. Select a variance representation that limits shimmer without widening a constant
   normal. Check base, coat, visibility and traced receivers.

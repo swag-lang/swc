@@ -664,6 +664,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   At one million slots and 128 live placements, each mirror held 217.23 MiB of slot columns
   and change ring. Cold publication medians were 82.58, 164.67 and 483.53 ms. The 128-edit
   warm publication p95 was 3.9, 7.6 and 17.4 µs, with receipt p95 of 2.8, 5.9 and 14.4 µs.
+- Progress: World bounds read only live placements in a world with holes. The bounds of
+  a source and its mirror cover the same occupied slots even with gaps before and after the
+  final live placement. A reserved world with zero live placements has empty bounds.
+- Evidence: Six paired Release rounds matched the bounds in 32,256 CPU scans. At one million
+  slots, scan p95 fell from 1.81 to 1.13 ms with 977 scattered placements and from 2.24 to
+  1.05 ms with 62,500. With 937,500 live placements, p95 rose from 1.86 to 2.07 ms. A fully
+  occupied world uses the dense scan.
 - Done when: Report allocated versus live slots, per-stage copied bytes, simultaneous CPU and
   GPU peaks, p50/p95/p99 and input latency for 1, 2 and 4 views. Include cold transfer,
   sustained edits, stalls and recovery on physical GPUs. Compare IDs, histories and draws with

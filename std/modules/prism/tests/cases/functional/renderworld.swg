@@ -1083,3 +1083,43 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     world.clear()
     requireBounds(ref world, ref kept)
 }
+
+// Unpopulated columns can contain zero boxes before a mirror receives the later live slots.
+#test
+{
+    var scene: Scene
+    scene.meshes.add(triangles([Vector3{}]))
+    for slots in [8_u32, 32768]
+    {
+        var source, mirror: RenderWorld
+        source.extract(ref scene)
+        let earlier = slots == 8 ? 6_u32 : 1_u32
+        var expected: Bounds
+        for index in earlier
+        {
+            let handle = source.add(0, Matrix4x4.createTranslation({40 + cast(f32, index), 50, 60}))
+            expected.add(source.boxes[handle.slot].toBounds())
+        }
+
+        source.resizeSlots(slots - 1)
+        let far = source.add(0, Matrix4x4.createTranslation({80, 90, 100}))
+        source.resizeSlots(slots + 1)
+        let near = expected
+        expected.add(source.boxes[far.slot].toBounds())
+        let actual = source.bounds()
+        Swag.require(actual.min == expected.min and actual.max == expected.max)
+
+        var handoff: WorldHandoff
+        Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+        let received = mirror.bounds()
+        Swag.require(received.min == expected.min and received.max == expected.max)
+        source.setLocalBounds(far, Bounds{})
+        Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+        let moved = mirror.bounds()
+        Swag.require(moved.min == near.min and moved.max == near.max)
+    }
+
+    var empty: RenderWorld
+    empty.resizeSlots(1024)
+    Swag.require(empty.bounds().isEmpty())
+}

@@ -151,11 +151,12 @@ impl MemoryChecker
             return
         }
 
-        for ref clause in .signatures.of(.index).clauses where clause.kind == .Ends
+        let signatures = .signatures
+        for ref clause in signatures.of(.index).clauses where clause.kind == .Ends
         {
             for ref ended in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount) where ended.root == .Param
             {
-                let params = keptValues(.program, info, .signatures.of(.index).clauses, ended)
+                let params = keptValues(.program, info, signatures.of(.index).clauses, ended)
                 if params == 0
                 {
                     continue
@@ -446,7 +447,7 @@ impl MemoryChecker
     {
         const MaxDepth = 6
         var at = region
-        for MaxDepth where .hasOnePlace(at)
+        for _ in MaxDepth where .hasOnePlace(at)
         {
             let next = .graph.find(.graph.links[.graph.regions[at].firstLink].region)
             let type = .graph.regions[next].type

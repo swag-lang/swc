@@ -20,19 +20,3 @@ pixel | Pixel.Painter.shapeRun | font keeps font | only the hidden table of fall
 pixel | Pixel.Svg.Drawing.parse | ends any LinePath.polygon.points | only the paths of the new drawing change
 pixel | Pixel.Svg.Drawing.parseVector | ends any LinePath.polygon.points | only the paths of the new drawing change
 pixel | Pixel.Svg.Drawing.parseWithRasterResolver | ends any LinePath.polygon.points | only the paths of the new drawing change
-
-# What the bodies rely on since the checker judges `apart from`: written in these signatures by the next lot of design.safety.004.
-core | Core.File.TweakFile.parse | .assigned apart from lines | the next lot writes it
-core | Core.File.TweakFile.parse | .folders apart from lines | the next lot writes it
-core | Core.Serialization.TagBin.FastReader.decode | destination apart from me | the next lot writes it
-core | Core.Text.NameFilter.isMatch | .terms apart from candidates | the next lot writes it
-core | Decoder.IDecoder.read | me apart from data | the next lot writes it
-core | Decoder.readTypedContent | me apart from data | the next lot writes it
-video | Video.Reader.decodeFrameDeepInto | target.alpha apart from me | the next lot writes it
-video | Video.Reader.decodeFrameDeepInto | target.chromaB apart from me | the next lot writes it
-video | Video.Reader.decodeFrameDeepInto | target.chromaR apart from me | the next lot writes it
-video | Video.Reader.decodeFrameDeepInto | target.luma apart from me | the next lot writes it
-video | Video.Reader.decodeFrameDeepNear | target.alpha apart from me | the next lot writes it
-video | Video.Reader.decodeFrameDeepNear | target.chromaB apart from me | the next lot writes it
-video | Video.Reader.decodeFrameDeepNear | target.chromaR apart from me | the next lot writes it
-video | Video.Reader.decodeFrameDeepNear | target.luma apart from me | the next lot writes it

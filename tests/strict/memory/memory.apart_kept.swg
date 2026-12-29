@@ -92,7 +92,6 @@ func addsItem(items: *Array!{Item}, line: *Line, text: string)
 
 // Right: the text of an element is no part of the list.
 func addsName(rows: *Array!{Row})
-    where rows.count != 0
     where rows keeps rows
     where ends rows
 {
@@ -151,7 +150,6 @@ func addsOwnSlice(rows: *Array!{Row})
 
 // Wrong: a method of the elements gives a slice of the list before the end.
 func addsOthers(rows: *Array!{Row})
-    where rows.count != 0
     where rows keeps rows
     where ends rows
 {
@@ -202,7 +200,6 @@ func usesStack(stack: *Stack!{Item}, line: *Line)
 
 // Wrong: the value is in the list.
 func pushesElement(stack: *Stack!{Item})
-    where stack.items.count != 0
     where stack keeps stack
     where ends stack
 {
@@ -211,7 +208,6 @@ func pushesElement(stack: *Stack!{Item})
 
 // Wrong: a struct is given by its address, and 'push' can read it after the end.
 func pushesValue(stack: *Stack!{Item})
-    where stack.items.count != 0
     where stack keeps stack
     where ends stack
 {
@@ -220,10 +216,61 @@ func pushesValue(stack: *Stack!{Item})
 
 // Right: the copy is made before the call.
 func pushesCopy(stack: *Stack!{Item})
-    where stack.items.count != 0
     where stack keeps stack
     where ends stack
 {
     let copy = stack.items[0]
     stack.push(copy)
+}
+
+// ------------------------------------------------------------------------------------------------
+// What the list kept ends as before
+
+struct Text
+{
+    #[Swag.View]
+    bytes: [..] const u8 = []
+}
+
+struct Node
+{
+    #[Swag.View]
+    rest: [..] const Node = []
+}
+
+impl Node
+{
+    mtd const pick(list: *const Array!{Node})->[..] const Node
+        where result from list => list.toSlice()
+}
+
+// Wrong: a method of the elements takes the list and gives a slice of it.
+func addsPicked(nodes: *Array!{Node})
+    where nodes keeps nodes
+    where ends nodes
+{
+    let all = nodes[0].pick(nodes)
+    nodes.add({rest: all})     // swc-expected-error {{strict_err_shared_argument}} swc-expected-error {{strict_err_escaping_view}}
+}
+
+// Wrong: the view that the list kept is read after its storage ended.
+func readsKept()->u8
+{
+    var all: Array!{Text}
+    var own: Array!{u8}
+    own.add(1)
+    all.add({bytes: own.toSlice()})
+    own.clear()
+    return all[0].bytes[0]     // swc-expected-error {{strict_err_ended_view}}
+}
+
+// Wrong: the same through a generic of the file.
+func readsPushed()->u8
+{
+    var stack: Stack!{Text}
+    var own: Array!{u8}
+    own.add(1)
+    stack.push({bytes: own.toSlice()})
+    own.clear()
+    return stack.items[0].bytes[0]     // swc-expected-error {{strict_err_ended_view}}
 }

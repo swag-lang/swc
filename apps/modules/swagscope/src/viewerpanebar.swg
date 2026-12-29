@@ -475,26 +475,65 @@ impl ViewerWindow
         painter.fillRoundRect({4, top, 3, 16}, 1.5, 1.5, wnd.themeColors().arc)
     }
 
-    // Builds the window-wide menu with recent files beside the appearance and window commands.
-    mtd createWindowMenu()->*MenuCtrl
+    mtd describeWindowMenu(page: *OptionSheet.Page, paths: [..] const String)
     {
-        let menu = MenuCtrl.createPopup(.windowMenuCaptionButton, owner: me)
-        if .recentViewerKey().count
+        let appearance = .appearanceButton
+        let texts      = Gui.strings()
+        const themes   = [AppearanceTheme.Dark, .Light, .System, .Document]
+        let labels     = [texts.appearance_Dark, texts.appearance_Light, texts.appearance_System, appStrings().scene_DocumentThemeShort]
+        let selected   = Slice.findLinear(themes, appearance.appearanceTheme)
+        page.addHeading(texts.appearance_Theme)
+        page.addSegments(texts.appearance_Theme, labels, cast(u32, selected),
+                         func|appearance|(index) { appearance.setAppearanceTheme(themes[index], notify: true) })
+
+        var choices: Array!{string}
+        choices.add(texts.appearance_System)
+        var language = 0_u32
+        for ref one, index in Gui.languages()
         {
-            .addViewerRecentItems(menu)
-            menu.addColumnBreak()
+            choices.add(one.nativeName.toString())
+            if one.tag == appearance.language
+            {
+                language = cast(u32, index + 1)
+            }
         }
 
-        .appearanceButton.addMenuChoices(menu)
-        menu.addSeparator()
-        menu.addItems([ViewerCommands.FullScreen, ViewerCommands.GeneralOptions, ViewerCommands.About])
-        return menu
+        page.addHeading(texts.appearance_Language)
+        page.addSegments(texts.appearance_Language, choices.toSlice(), language,
+                         func|appearance|(index)
+                         {
+                             let tag = index ? Gui.languages()[index - 1].tag.toString() : ""
+                             discard catch appearance.setAppearanceLanguage(tag, notify: true)
+                         })
+
+        let hasViewer = .recentViewerKey().count != 0
+        if hasViewer
+        {
+            .describeViewerRecent(page, paths)
+        }
+
+        page.addHeading(texts.lens_Application)
+        if hasViewer and not .recentViewerPrivate()
+        {
+            page.addCommand(ViewerCommands.ViewerRecent, me, accented: false, closesSheet: true)
+        }
+
+        for id in [ViewerCommands.FullScreen, ViewerCommands.GeneralOptions, ViewerCommands.About]
+        {
+            page.addCommand(id, me, accented: false, closesSheet: true)
+        }
     }
 
     mtd showWindowMenu()
     {
         .historyWindow().recentPopupOwner?.hideViewerRecent(restoreFocus: true)
-        discard .createWindowMenu().doModal(.windowMenuCaptionButton.button, autoDestroy: true)
+        let anchor = ref .windowMenuCaptionButton.button
+        let paths  = .viewerRecentMenuPaths()
+        let sheet  = OptionSheet.View.create(anchor,
+                                             func|window = me, paths = paths.toSlice()|(page) { window.describeWindowMenu(page, paths) },
+                                             owner: me)
+        sheet.preferredWidth = 344
+        sheet.doModal(anchor, autoDestroy: true)
     }
 
     // Offers what else applies to the pane.

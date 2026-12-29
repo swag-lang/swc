@@ -215,7 +215,7 @@ impl Page
     // An action that opens something else — a dialog, another window — passes `closesSheet`: the
     // sheet closes first, and `run` runs once it has left the screen.
     // An optional `icon` leads the label.
-    mtd addAction(label: string, run: func||(), disabled = false, closesSheet = false, icon: Icon = {})
+    mtd addAction(label: string, run: func||(), disabled = false, closesSheet = false, icon: Icon = {}, detail: maybe string = null, accented = true)
         where .rows keeps icon.imageList
         where ends .rows
     {
@@ -223,6 +223,8 @@ impl Page
         {
             .kind = .Action
             .label.set(label)
+            .detail.set(detail orelse "")
+            .plain       = not accented
             .disabled    = disabled
             .closesSheet = closesSheet
             .icon        = icon
@@ -240,8 +242,9 @@ impl Page
     // `target` at once. A hidden command adds nothing. Like a menu entry, the row borrows `id`.
     //
     // An action reads in the accent of a link unless `accented` is false, which suits a page whose
-    // accent already marks the choice in force.
-    mtd addCommand(id: WndId, target: *Wnd, accented = true)
+    // accent already marks the choice in force. Pass `closesSheet` to present the command
+    // as an action that runs once the sheet has closed.
+    mtd addCommand(id: WndId, target: *Wnd, accented = true, closesSheet = false)
     {
         let state = target.sendComputeCommandStateEvent(id)
         if state.updatedFields.has(.Hidden) and state.hidden
@@ -252,7 +255,11 @@ impl Page
         let label    = commandLabel(ref state)
         let disabled = state.updatedFields.has(.Disabled) and state.disabled
         let checked  = state.updatedFields.has(.Checked) and state.checked
-        if state.updatedFields.has(.RenderingHint) and state.renderingHint.has(.ExclusiveGroup)
+        if closesSheet
+        {
+            .addAction(label, func|target, id|() { target.sendCommandEvent(id) }, disabled: disabled, closesSheet: true)
+        }
+        else if state.updatedFields.has(.RenderingHint) and state.renderingHint.has(.ExclusiveGroup)
         {
             .addChoice(label, checked, func|target, id|() { target.sendCommandEvent(id) }, disabled: disabled)
         }

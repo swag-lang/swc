@@ -13,7 +13,7 @@ using Core, Gui
     Swag.require(button.isVisible() and button.focusPolicy == .None)
     Swag.require(button.surfaceRect().right() <= host.surfaceWnd.minimizeBtn!.surfaceRect().x)
 
-    host.clickPopupMenuItemWhenShown(ViewerCommands.FullScreen)
+    host.activateOptionRowWhenShown(appStrings().cmd_FullScreen)
     host.clickWnd(button)
     host.pumpPostedEvents()
     Swag.require(window.fullScreen and not button.isLocallyVisible())
@@ -32,7 +32,7 @@ using Core, Gui
     let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), true)
     let button = window.windowMenuCaptionButton
     Swag.require(button.isVisible())
-    host.clickPopupMenuItemWhenShown(ViewerCommands.FullScreen)
+    host.activateOptionRowWhenShown(appStrings().cmd_FullScreen)
     host.clickWnd(button)
     host.pumpPostedEvents()
     Swag.require(window.fullScreen)
@@ -45,7 +45,7 @@ using Core, Gui
     explorer.setMode(.Names)
     completeExplorer(ref host, explorer)
     Swag.require(window.isExploring() and button.isVisible())
-    host.clickPopupMenuItemWhenShown(ViewerCommands.FullScreen)
+    host.activateOptionRowWhenShown(appStrings().cmd_FullScreen)
     host.clickWnd(button)
     host.pumpPostedEvents()
     Swag.require(window.fullScreen)

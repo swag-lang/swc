@@ -98,71 +98,68 @@ impl ViewerWindow
         return false
     }
 
-    // Offers the newest entries without opening the full history panel.
-    mtd addViewerRecentItems(menu: *MenuCtrl)
+    // Captures the paths shown when the window sheet opens.
+    mtd viewerRecentMenuPaths()->Array!{String}
     {
-        let viewer = .recentViewerKey()
-        let text   = appStrings()
-        menu.addLabel(.viewerRecentTitle(viewer))
+        let viewer  = .recentViewerKey()
         let history = .historyWindow()
         discard .privacy.refresh()
         discard history.privacy.refresh()
+        var paths: Array!{String}
         if .recentViewerPrivate()
         {
-            menu.addNote(text.ui_RecentViewerPrivate)
-            return
+            return paths
         }
 
-        var entries: Array!{*const ViewerRecentFile}
         for ref entry in history.viewerRecent where entry.viewer == viewer and history.privacy.visibleRecentPath(entry.path)
         {
-            entries.add(entry)
-            if entries.count > RecentMenuLimit
+            paths.add(entry.path)
+            if paths.count == RecentMenuLimit
             {
                 break
             }
         }
 
-        let theme   = .theme()
-        let metrics = .themeMetrics()
-        let font    = unwrap theme.createDefaultFontFamily(metrics.defaultFontSize).regular
-        let shown   = entries.toSlice()[until Math.min(entries.count, RecentMenuLimit)]
-        for entry in shown
+        return paths
+    }
+
+    // Lists the newest files for the current viewer directly in the window sheet.
+    mtd describeViewerRecent(page: *OptionSheet.Page, paths: [..] const String)
+    {
+        let viewer = .recentViewerKey()
+        let theme  = .theme()
+        let size   = themeRowIconSize(.themeMetrics())
+        var heading: bool
+        for ref path, index in paths where .canOpenViewerRecent(path.toString())
         {
-            let name  = Path.fileName(entry.path) orelse entry.path.toString()
-            let label = Painter.elideString(name, font, metrics.optionSheet_Width, .deviceScale())
-            let icon  = theme.fileGlyph(entry.path, false, metrics.menuPopup_IconSize)
-            let item  = menu.addItem(label, ViewerCommands.OpenViewerRecent, icon)
-            setMenuArguments!{PathOptions}(item, {path: entry.path})
-            for other in shown where other != entry
+            if not heading
             {
-                let otherName = Path.fileName(other.path) orelse other.path.toString()
+                page.addHeading(.viewerRecentTitle(viewer))
+                heading = true
+            }
+
+            let file = path.toString()
+            let name = Path.fileName(file) orelse file
+            var detail = ""
+            for ref other, otherIndex in paths where otherIndex != index
+            {
+                let otherName = Path.fileName(other.toString()) orelse other.toString()
                 if Utf8.compare(name, otherName, .UnicodeNoCase) == 0
                 {
-                    let folder = Path.directoryName(entry.path) orelse ""
-                    item.detail = Painter.elideString(folder, font, metrics.optionSheet_Width, .deviceScale())
+                    detail = Path.directoryName(file) orelse ""
                     break
                 }
             }
-        }
 
-        if not shown.count
-        {
-            menu.addNote(text.ui_RecentViewerEmpty)
+            page.addAction(name, func|window = me, file|()
+                           {
+                               window.sendCommand!{PathOptions}(ViewerCommands.OpenViewerRecent, {path: file})
+                           },
+                           closesSheet: true,
+                           icon: theme.fileGlyph(file, false, size),
+                           detail: detail,
+                           accented: false)
         }
-
-        menu.addSeparator()
-        if entries.count > shown.count
-        {
-            menu.addItem(ViewerCommands.ViewerRecent)
-        }
-
-        if shown.count
-        {
-            menu.addItem(ViewerCommands.ClearViewerRecent)
-        }
-
-        menu.addItem(ViewerCommands.KeepViewerRecent)
     }
 
     private mtd viewerRecentTitle(viewer: string)->String

@@ -138,20 +138,79 @@ const MemoryText = #raw """
     }
     }
 
-    func compare(left, right: [*] const u8, count: u64)->s32
+    #[Swag.Inline]
+    func compareEnds!{T}(left, right: [*] const u8, count, size: u64)->s32
     {
-    var at = 0_u64
-    while count - at >= 8
-    {
-    let bits = read!{u64}(left, at) ^ read!{u64}(right, at)
-    if bits != 0
-    {
-    at += Swag.trailingZeros(bits) >> 3
+    let last  = count - size
+    let first = read!{T}(left, 0) ^ read!{T}(right, 0)
+    let tail  = read!{T}(left, last) ^ read!{T}(right, last)
+    if (first | tail) == 0 { return 0 }
+    let at = first != 0 ? cast(u64, Swag.trailingZeros(first) >> 3) : last + cast(u64, Swag.trailingZeros(tail) >> 3)
     return cast(s32, left[at]) - cast(s32, right[at])
     }
 
-    at += 8
+    func compare(left, right: [*] const u8, count: u64)->s32
+    {
+    var at = 0_u64
+    if count >= 32
+    {
+    let last = count - 32
+
+    // Most unequal prefixes can stop at the first vector.
+    let first = Swag.vecMask(read!{Wide}(left, 0) == read!{Wide}(right, 0))
+    if first != 0xFFFF_FFFF
+    {
+    at = cast(u64, Swag.trailingZeros(~first))
+    return cast(s32, left[at]) - cast(s32, right[at])
     }
+
+    at = 32
+
+    // Compare pairs but preserve the byte order when locating a difference.
+    while count - at >= 64
+    {
+    let low  = Swag.vecMask(read!{Wide}(left, at) == read!{Wide}(right, at))
+    let high = Swag.vecMask(read!{Wide}(left, at + 32) == read!{Wide}(right, at + 32))
+    if (low & high) != 0xFFFF_FFFF
+    {
+    let both = cast(u64, low) | (cast(u64, high) << 32)
+    at += cast(u64, Swag.trailingZeros(~both))
+    return cast(s32, left[at]) - cast(s32, right[at])
+    }
+
+    at += 64
+    }
+
+    if at == count { return 0 }
+    if at < last
+    {
+    let mask = Swag.vecMask(read!{Wide}(left, at) == read!{Wide}(right, at))
+    if mask != 0xFFFF_FFFF
+    {
+    at += cast(u64, Swag.trailingZeros(~mask))
+    return cast(s32, left[at]) - cast(s32, right[at])
+    }
+    }
+
+    // The overlap with an earlier vector is already known equal.
+    let tail = Swag.vecMask(read!{Wide}(left, last) == read!{Wide}(right, last))
+    if tail == 0xFFFF_FFFF { return 0 }
+    at = last + cast(u64, Swag.trailingZeros(~tail))
+    return cast(s32, left[at]) - cast(s32, right[at])
+    }
+
+    if count >= 16
+    {
+    let last = count - 16
+    let low  = Swag.vecMask(read!{Half}(left, 0) == read!{Half}(right, 0))
+    let high = Swag.vecMask(read!{Half}(left, last) == read!{Half}(right, last))
+    if (low & high) == 0xFFFF { return 0 }
+    at = low != 0xFFFF ? cast(u64, Swag.trailingZeros(~low)) : last + cast(u64, Swag.trailingZeros(~high))
+    return cast(s32, left[at]) - cast(s32, right[at])
+    }
+
+    if count >= 8 { return compareEnds!{u64}(left, right, count, 8) }
+    if count >= 4 { return compareEnds!{u32}(left, right, count, 4) }
 
     while at < count
     {
@@ -404,30 +463,21 @@ func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
         return callMemory(body, "move", [Operand.value(bytes, first), Operand.value(source, second), size], node)
     }
 
-    // Look for the difference only when there is one.
-    let count = body.scalar(size)
     if not needsOrder
     {
-        let same = builder.compute(.MemEqual, .I8, first, second, count)
+        let same = builder.compute(.MemEqual, .I8, first, second, body.scalar(size))
         let different = builder.compare(.Eq, .I8, same, builder.constant(.I8, 0))
         return Operand.value(Native.S32, builder.compute(.ExtendU, .I32, different))
     }
 
-    let result = builder.newValue(.I32)
-    let differ = builder.addBlock()
-    let after  = builder.addBlock()
-    builder.copyTo(result, builder.constant(.I32, 0))
-    builder.branch(builder.compute(.MemEqual, .I8, first, second, count), after, differ)
-    builder.begin(differ)
+    // The ordering routine compares the bytes itself. Avoid a first scan for equality.
     let order = callMemory(body, "compare", [Operand.value(source, first), Operand.value(source, second), size], node)
     if not builder.isDead
     {
-        builder.target.code.backPtr().detail = DifferenceCall
+        builder.target.code.backPtr().detail = ByteOrderCall
     }
 
-    builder.copyTo(result, body.scalar(order))
-    builder.begin(after)
-    return Operand.value(Native.S32, result)
+    return order
 }
 
 // Brings a place of the memory closer, whatever its address.

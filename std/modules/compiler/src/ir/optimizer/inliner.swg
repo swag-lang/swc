@@ -536,7 +536,7 @@ private impl Inliner
             {
                 // Keep the search for the first differing byte until an inline wrapper reaches
                 // its caller. The caller may only test the result against zero.
-                let isDeferred  = function.isInlined and function.returnType == .I32 and function.code[at].detail == DifferenceCall
+                let isDeferred  = function.isInlined and function.returnType == .I32 and function.code[at].detail == ByteOrderCall
                 let target      = function.code[at].a
                 let code        = isDeferred ? null : .codeOf(module, index, target, calls, links, copies)
                 if not code
@@ -782,14 +782,21 @@ private impl Inliner
             for at in block.first until block.first + block.count
             {
                 var inst   = callee.code[at]
-                // Only the difference between zero and nonzero survives the return. When the
-                // bytes differ, the caller needs no second scan to find which one differed.
-                if inst.op == .Call and inst.detail == DifferenceCall and inst.type == .I32 and
+                // The caller only tests zero, so the wrapper can return a mismatch bit.
+                if inst.op == .Call and inst.detail == ByteOrderCall and inst.type == .I32 and inst.imm == 3 and
                    inst.dst != NoValue and call.dst != NoValue and at + 2 == block.first + block.count and
                    callee.code[at + 1].op == .Return and callee.code[at + 1].a == inst.dst and
                    .testsZero(function, call.dst)
                 {
-                    inst = {op: .Const, type: .I32, dst: inst.dst, imm: 1}
+                    let args  = function.arguments.toSlice()[firstArgument + inst.b until firstArgument + inst.b + 3]
+                    let same  = function.addValue(.I8)
+                    let zero  = function.addValue(.I8)
+                    let other = function.addValue(.I8)
+                    .emit(call, {op: .MemEqual, type: .I8, dst: same, a: args[0], b: args[1], imm: args[2]})
+                    .emit(call, {op: .Const, type: .I8, dst: zero})
+                    .emit(call, {op: .Eq, type: .I8, dst: other, a: same, b: zero})
+                    .emit(call, {op: .ExtendU, type: .I32, dst: firstValue + inst.dst, a: other})
+                    continue
                 }
 
                 let traits = traitsOf(inst.op)

@@ -615,6 +615,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   cancelling at the first new submission, it retries in reverse order. The earlier view uses
   the projection accepted during cancellation. The skipped view uses its last submitted
   projection, and both views advance exactly one frame on retry.
+  The Vulkan version also retries both cameras in reverse order. Each camera keeps its
+  corresponding projection, request metadata and submission report. The accepted prefix
+  ticket remains usable, and each retried view's profiler sample carries its own render serial
+  and queue tickets.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe
@@ -919,6 +923,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   origin 9. The skipped report has neither identifier. A retry of that packet uses the next
   view serial and the paired tick and origin. After tick 102 and origin 10 reach the mirror,
   the delayed timings for the retry still carry tick 101, origin 9 and its submission tickets.
+- Evidence: A blocked delivery cancelled before publication leaves the two queued frames
+  available and publishes no third frame. Resuming and retrying pairs the new placement,
+  camera, tick and origin. Cancelling after publication still lets the reader apply that
+  packet. Twenty CPU runs with one and three workers covered both sides of publication.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

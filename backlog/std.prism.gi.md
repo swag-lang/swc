@@ -2766,24 +2766,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   incompatible surfaces still keep separate histories.
 - Related: std.prism.gi.029, std.prism.gi.099
 
-### std.prism.gi.109 — Release SSR history when a changing off-center source turns dark
-
-- Tags: #bug #rendering #3d
-- Evidence: the lit history stores reactive luminance in its
-  mip chain. A small display off the center of the reflection
-  footprint can mark its white flash, then stop marking new
-  samples as soon as it turns black. When the center tap stays
-  on a static wall, the previous reflection can retain the
-  flash after the raw reflected signal has gone dark.
-- Next: pulse a display lying near the edge of a wide
-  reflection footprint. Compare the raw and filtered rise
-  and fall. Preserve reactive support or prior reactive
-  state across the transition to zero energy.
-- Done when: a dark transition clears the old flash with
-  comparable latency to the bright transition and the
-  static control retains normal denoising.
-- Related: std.prism.gi.006, std.prism.gi.024
-
 ### std.prism.gi.111 — Carry colored sky transmission into smooth probe reflections
 
 - Tags: #bug #rendering #3d
@@ -2937,7 +2919,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: the affected reflection follows the new source
   as it reaches the reflection input, while unrelated glossy
   history keeps accumulating.
-- Related: std.prism.gi.109
 
 ### std.prism.gi.133 — Refresh reflection history when a streamed proxy changes the hit
 

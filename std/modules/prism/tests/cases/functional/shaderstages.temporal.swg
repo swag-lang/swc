@@ -63,6 +63,26 @@ private func signalTexels(random: *Random.Generator, count: u64, isLight: bool)-
     }
 }
 
+private func runTemporal(trial: *StageTrial, shaders: ShaderSources, push: Shading.TemporalPush, groups: [3] u32)
+{
+    trial.run!{Shading.TemporalPush}(shaders, push, func(push: *Shading.TemporalPush, tables: [..] const u32)
+    {
+        push.view                = tables[0]
+        push.depth               = tables[1]
+        push.normals             = tables[2]
+        push.motion              = tables[3]
+        push.current             = tables[4]
+        push.guide               = tables[5]
+        push.history             = tables[6]
+        push.previousDepth       = tables[7]
+        push.previousLength      = tables[8]
+        push.hitDistance         = tables[9]
+        push.cut                 = tables[10]
+        push.destination         = tables[11]
+        push.historyLengthOutput = tables[12]
+    }, groups)
+}
+
 // The accumulation of each signal, at both resolutions, without a history, with one, after a cut, and right after an edit.
 #test
 {
@@ -112,33 +132,89 @@ private func signalTexels(random: *Random.Generator, count: u64, isLight: bool)-
         trial.addTexture(ScreenScene.Width / scale, ScreenScene.Height / scale, .Rgba32Float, hits.toSlice())
         trial.addTexture(1, 1, .R32Float, isCut)
         trial.addImage(ScreenScene.Width, ScreenScene.Height, .Rgba16Float)
-        trial.addImage(ScreenScene.Width, ScreenScene.Height, signal == 3 ? .Rgba16Float : .Rg32Float)
+        let stateChannels = signal == 3 ? 4_u64 : 2
+        trial.addImage(ScreenScene.Width, ScreenScene.Height, stateChannels == 4 ? .Rgba16Float : .Rg32Float)
         let push = Shading.TemporalPush{scale: scale, signalSize: [ScreenScene.Width / scale, ScreenScene.Height / scale], flags: phase == 0 ? 0 : 3, blend: 0.1, depthTolerance: 0.05, clipGamma: 1.25, probeAge: cold ? 0 : phase == 3 ? 10 : 100, editAge: phase == 3 ? 3 : 1000}
-        trial.run!{Shading.TemporalPush}(Signals[signal], push, func(push: *Shading.TemporalPush, tables: [..] const u32)
-        {
-            push.view                = tables[0]
-            push.depth               = tables[1]
-            push.normals             = tables[2]
-            push.motion              = tables[3]
-            push.current             = tables[4]
-            push.guide               = tables[5]
-            push.history             = tables[6]
-            push.previousDepth       = tables[7]
-            push.previousLength      = tables[8]
-            push.hitDistance         = tables[9]
-            push.cut                 = tables[10]
-            push.destination         = tables[11]
-            push.historyLengthOutput = tables[12]
-        }, [signal == 3 ? 6_u32 : 12_u32, 8, 1])
+        runTemporal(ref trial, Signals[signal], push, [signal == 3 ? 6_u32 : 12_u32, 8, 1])
 
         // Without a cut, some of the histories go on.
         var longest = 0.0_f32
         let words   = Swag.makeSlice(cast([*] const f32, trial.results[2].toSlice().buffer), trial.results[2].count / 4)
-        for i in words.count / (signal == 3 ? 4_u64 : 2)
+        for i in words.count / stateChannels
         {
-            longest = Math.max(longest, words[i * (signal == 3 ? 4_u64 : 2)])
+            longest = Math.max(longest, words[i * stateChannels])
         }
 
         Swag.require((longest > 1.5) == (phase > 1), Format.toString("% frames at most for the signal %", longest, signal))
+    }
+}
+
+// With no reactive hits left, a dark raw signal should quickly replace a display's light in a broad reflection.
+// The same raw sample should leave a long history in place when the reflected surfaces have no reactive history.
+#test
+{
+    const Scale = 2_u32
+    var scene = ScreenScene.create(camera: .Still)
+    let normal = Shading.encodeOctahedral([0, 1, 0])
+    let depth  = scene.view.linearDepth(0.95)
+    for i in scene.depth.count
+    {
+        scene.depth[i]    = 0.95
+        scene.normals[i]  = [normal.x, normal.y, 0.6, 1]
+        scene.motion[i]   = [0, 0, Swag.log2(depth), 0]
+        scene.previous[i] = depth
+    }
+
+    let guide = guideOf(ref scene, Scale)
+    let views: [1] Shading.ScreenView = [scene.view]
+    var current, hits, history: Array!{Shading.F32x4}
+    for _ in guide.count
+    {
+        current.add([0.02, 0.02, 0.02, 1])
+        hits.add([3, 0, 0, 0])
+    }
+
+    for _ in scene.depth.count
+    {
+        history.add([0.5, 0.5, 0.5, 1])
+    }
+
+    // Values above one encode reactive support, with 2.3 representing a share of 0.65.
+    for historyChange in [0.0_f32, 2.3]
+    {
+        var states: Array!{Shading.F32x4}
+        for _ in scene.depth.count
+        {
+            states.add([32, historyChange, 0, 0])
+        }
+
+        var trial: StageTrial
+        trial.add(views)
+        trial.addTexture(ScreenScene.Width, ScreenScene.Height, .R32Float, scene.depth.toSlice())
+        trial.addTexture(ScreenScene.Width, ScreenScene.Height, .Rgba32Float, scene.normals.toSlice())
+        trial.addTexture(ScreenScene.Width, ScreenScene.Height, .Rgba32Float, scene.motion.toSlice())
+        trial.addTexture(ScreenScene.Width / Scale, ScreenScene.Height / Scale, .Rgba32Float, current.toSlice())
+        trial.addTexture(ScreenScene.Width / Scale, ScreenScene.Height / Scale, .Rgba32Float, guide.toSlice())
+        trial.addTexture(ScreenScene.Width, ScreenScene.Height, .Rgba32Float, history.toSlice())
+        trial.addTexture(ScreenScene.Width, ScreenScene.Height, .R32Float, scene.previous.toSlice())
+        trial.addTexture(ScreenScene.Width, ScreenScene.Height, .Rgba32Float, states.toSlice())
+        trial.addTexture(ScreenScene.Width / Scale, ScreenScene.Height / Scale, .Rgba32Float, hits.toSlice())
+        trial.addTexture(1, 1, .R32Float, [0.0_f32])
+        trial.addImage(ScreenScene.Width, ScreenScene.Height, .Rgba16Float)
+        trial.addImage(ScreenScene.Width, ScreenScene.Height, .Rg32Float)
+        let push = Shading.TemporalPush{scale: Scale, signalSize: [ScreenScene.Width / Scale, ScreenScene.Height / Scale], flags: 3, blend: 0.1, depthTolerance: 0.05, clipGamma: 1.25, editAge: 1000}
+        runTemporal(ref trial, ScreenSpaceLighting.ReflectionTemporalShaders, push, [12, 8, 1])
+
+        const Floor = 58 * ScreenScene.Width + 22
+        let image   = cast([*] const f32, trial.results[1].toSlice().buffer)
+        let state   = cast([*] const f32, trial.results[2].toSlice().buffer)
+        if historyChange > 1
+        {
+            Swag.check(image[Floor * 4] < 0.05 and state[Floor * 2] < 2)
+        }
+        else
+        {
+            Swag.check(image[Floor * 4] > 0.4 and state[Floor * 2] > 24)
+        }
     }
 }

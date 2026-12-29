@@ -171,6 +171,12 @@ impl FrameTrace
         .event("Frame result published", "publication", 3, 3, .microseconds(nanoseconds), 0, args, instant: true)
     }
 
+    internal mtd addTake(request, nanoseconds: u64)
+    {
+        let args = Format.toString("{\"frame_request\":%}", request)
+        .event("Presenter took frame", "take", 3, 4, .microseconds(nanoseconds), 0, args, instant: true)
+    }
+
     internal mtd addPresentation(request, nanoseconds: u64)
     {
         let args = Format.toString("{\"frame_request\":%}", request)
@@ -329,6 +335,8 @@ impl FrameTrace
             result += metadata("thread_name", 3, 2, "Host requests")
             result += ",\n"
             result += metadata("thread_name", 3, 3, "Host publication")
+            result += ",\n"
+            result += metadata("thread_name", 3, 4, "Presenter take")
             result += ",\n"
             result += metadata("process_name", 4, 0, "Opening")
             result += ",\n"

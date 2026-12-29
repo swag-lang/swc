@@ -584,3 +584,53 @@ private func addPairCaller(module: *IrModule, size: u32, isRecursive: bool)
         }
     }
 }
+
+// A tree with two different step sizes. Values zero through seven fit in a register.
+// Negative inputs and the first inputs outside the shortcut still take the original path.
+#test
+{
+    for type in [IrType.I32, .I64]
+    {
+        for fails in [false, true]
+        {
+            var module: IrModule
+            var b    = IrWriter.start(ref module, "branches", type, [type])
+            let leaf = b.addBlock()
+            let next = b.addBlock()
+            b.branch(b.op(.LtS, type, 0, b.integer(type, 3)), leaf, next)
+            b.begin(leaf)
+            b.ret(b.op(.Add, type, 0, b.integer(type, 1)))
+            b.begin(next)
+            if fails
+            {
+                let stop = b.addBlock()
+                let rest = b.addBlock()
+                b.branch(b.op(.Eq, type, 0, b.integer(type, 6)), stop, rest)
+                b.begin(stop)
+                b.trap(.Overflow)
+                b.begin(rest)
+            }
+
+            let first  = b.call(.Call, type, 0, [b.op(.Sub, type, 0, b.integer(type, 1))])
+            let second = b.call(.Call, type, 0, [b.op(.Sub, type, 0, b.integer(type, 3))])
+            b.ret(b.op(.Add, type, first, second))
+            let original = module
+            optimizeModule(ref module)
+            let check = verifyModule(ref module)
+            if not check.isValid()
+            {
+                Swag.panic(check.message.toString(), #curlocation)
+            }
+
+            Swag.require((countOf(ref module, 0, .ShrU) != 0) == not fails)
+            for i in 16_u64
+            {
+                let args   = [(i - #wrap 2) & maskOf(type)]
+                let before = runOnce(ref original, 0, args)
+                let after  = runOnce(ref module, 0, args)
+                Swag.require(before.status == after.status)
+                Swag.require(before.isFinished() ? before.value == after.value : after.trap == .Overflow)
+            }
+        }
+    }
+}

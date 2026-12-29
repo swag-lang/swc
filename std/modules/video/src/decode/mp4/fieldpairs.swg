@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: ISO Base Media File Format (MP4) field samples.
 //! Supported: H.264 and H.265 tracks, classic or fragmented, that store each field of a frame as a sample of its own.
 //! Not supported: Joining fields in a track whose samples all last the same and whose first 32 hold whole frames.
@@ -34,6 +35,8 @@ impl Track
     // for any other. Unlike those of H.264, the two fields of a frame can lie apart in decoding order.
     mtd readFieldStructures(source: *ByteSource, frames: [..] const FrameEntry)->Array!{u8} fail
         where waits
+        where ends source.window
+        where ends .videoConfig
     {
         var result: #returntype
         if frames.count == 0

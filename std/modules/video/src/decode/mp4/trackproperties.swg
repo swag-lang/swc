@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) track descriptions.
 //! Supported: The enabled flag, packed ISO 639-2 and classic Macintosh language codes, extended language tags, track titles, the forced role, and chapter references of a track.
 //! Role: This file reads what a track says about itself apart from its samples. All of it is optional: a malformed box leaves its property unset.
@@ -98,6 +99,9 @@ impl TrackProperties
     // Records what `box`, a child of a track or media box, states, and leaves the source on its data.
     mtd observe(source: *ByteSource, box: Box) fail
         where ends .chapterTrackIds
+        where ends .language
+        where ends .title
+        where ends source.window
     {
         discard catch .read(source, box)
         try source.seek(box.data)

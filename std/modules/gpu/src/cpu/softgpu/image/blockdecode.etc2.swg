@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Image
 #global internal
 
@@ -32,7 +33,7 @@ func signExtend3(value: u32)->s32 => value >= 4 ? cast(s32, value) - 8 : cast(s3
 
 // Decodes the color of an ETC2 block into eight-bit RGB, one entry of `red`, `green` and `blue` per texel
 // of the row-by-row output.
-func decodeEtc2Colors(block: [*] const u8, red, green, blue: [*] u32)
+func decodeEtc2Colors(block: [..] const u8, red, green, blue: [..] u32)
 {
     let b0  = cast(u32, block[0])
     let b1  = cast(u32, block[1])
@@ -221,12 +222,12 @@ func decodeEtc2Colors(block: [*] const u8, red, green, blue: [*] u32)
 }
 
 // Decodes an ETC2 RGB block; every texel is opaque.
-func decodeEtc2Rgb(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
+func decodeEtc2Rgb(block: [..] const u8, srgb: bool, texels: [..] Math.Vector4)
 {
     var red:   [16] u32
     var green: [16] u32
     var blue:  [16] u32
-    decodeEtc2Colors(block, red.buffer, green.buffer, blue.buffer)
+    decodeEtc2Colors(block, red, green, blue)
     for index in 16
     {
         put8(texels, index, red[index], green[index], blue[index], 255, srgb)
@@ -238,12 +239,12 @@ func decodeEtc2Rgb(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
 // The alpha block holds a base value, a multiplier and a table codeword in its first two bytes and
 // sixteen three-bit selectors, texel zero in the highest bits. Alpha is the base plus the table
 // modifier times the multiplier, clamped to zero to 255; a multiplier of zero gives the base.
-func decodeEtc2Rgba(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
+func decodeEtc2Rgba(block: [..] const u8, srgb: bool, texels: [..] Math.Vector4)
 {
     var red:   [16] u32
     var green: [16] u32
     var blue:  [16] u32
-    decodeEtc2Colors(block + 8, red.buffer, green.buffer, blue.buffer)
+    decodeEtc2Colors(block[8 until 16], red, green, blue)
 
     let base       = cast(s32, block[0])
     let multiplier = cast(s32, block[1] >> 4)

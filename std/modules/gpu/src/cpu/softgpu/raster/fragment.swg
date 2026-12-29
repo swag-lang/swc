@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace SoftGpu
 
@@ -42,6 +43,7 @@ struct FragmentQuad
         varyingCount:  u32     // Number of varying locations that hold values.
     }
 
+    #[Swag.View]
     rasterizer: maybe *Rasterizer     // Interpolates the primitive elsewhere in the pixels, while the quad is shaded.
 }
 

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -6,6 +7,7 @@ using Core
 struct StageWords
 {
     owned: Array!{u32}
+    #[Swag.View]
     code:  maybe *const Swag.ShaderCode     // Holds the words when it is there.
 }
 
@@ -29,6 +31,7 @@ impl StageWords
 struct KeptStage
 {
     text: String
+    #[Swag.View]
     code: maybe *const Swag.ShaderCode
 }
 

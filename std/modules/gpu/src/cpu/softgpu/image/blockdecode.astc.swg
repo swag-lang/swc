@@ -204,7 +204,7 @@ func astcSequenceBits(count, level: u32)->u32
 }
 
 // Reads `count` bits at `position`; a reversed read counts from the end of the block backwards.
-func astcRead(block: [*] const u8, position, count: u32, reversed: bool)->u32
+func astcRead(block: [..] const u8, position, count: u32, reversed: bool)->u32
 {
     if not reversed
     {
@@ -222,7 +222,7 @@ func astcRead(block: [*] const u8, position, count: u32, reversed: bool)->u32
 }
 
 // Decodes `count` values of a bit, trit and quint sequence into `values`, one entry per value.
-func astcDecodeSequence(block: [*] const u8, level, count, start: u32, reversed: bool, values: [*] u32)
+func astcDecodeSequence(block: [..] const u8, level, count, start: u32, reversed: bool, values: [..] u32)
 {
     var results: [72] u32
     var packed:  [24] u32
@@ -303,7 +303,7 @@ func astcDecodeSequence(block: [*] const u8, level, count, start: u32, reversed:
 }
 
 // The constant color of an invalid block.
-func astcMagenta(texels: [*] Math.Vector4)
+func astcMagenta(texels: [..] Math.Vector4)
 {
     for index in 16
     {
@@ -720,7 +720,7 @@ func astcUnquantColors(level, count: u32, coded: [*] u32, colors: [*] u32)
     }
 }
 
-func decodeAstc(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
+func decodeAstc(block: [..] const u8, srgb: bool, texels: [..] Math.Vector4)
 {
     let mode = readBits(block, 0, 11)
 
@@ -747,7 +747,7 @@ func decodeAstc(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
         var color: [4] f32
         for channel in 4
         {
-            let value = readU16(block + 8 + channel * 2)
+            let value = cast(u32, Slice.loadAt!{u16}(block, 8 + channel * 2))
             if srgb and channel < 3
             {
                 color[channel] = srgbToLinear(value >> 8)
@@ -779,7 +779,7 @@ func decodeAstc(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
     let realCount  = info.dual ? gridCount * 2 : gridCount
     let weightBits = astcSequenceBits(realCount, info.quant)
     var coded: [64] u32
-    astcDecodeSequence(block, info.quant, realCount, 0, true, ref coded[0])
+    astcDecodeSequence(block, info.quant, realCount, 0, true, coded)
     var grid: [2, 32] u32
     for index in gridCount
     {
@@ -881,9 +881,9 @@ func decodeAstc(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
     }
 
     var integers: [32] u32
-    astcDecodeSequence(block, level, integerCount, partitions == 1 ? 17 : 29, false, ref integers[0])
+    astcDecodeSequence(block, level, integerCount, partitions == 1 ? 17 : 29, false, integers)
     var colors: [32] u32
-    astcUnquantColors(level, integerCount, ref integers[0], ref colors[0])
+    astcUnquantColors(level, integerCount, integers, ref colors[0])
 
     // Endpoints of every partition, as 16-bit values.
     var endpoints: [4, 8] s32

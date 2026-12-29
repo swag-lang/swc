@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Spirv
 
 using Swag, Core
@@ -619,7 +620,13 @@ private func opcodeName(info: *const Swag.TypeInfoEnum, value: u32)->String
 {
     for ref caseInfo in info.values where caseInfo.value
     {
-        if deref cast(*const u32, caseInfo.value) == value
+        var caseValue: u32
+        #[Swag.Trusted("The value of an enumeration of opcodes is a constant of its 'u32' type")]
+        {
+            caseValue = deref cast(*const u32, caseInfo.value)
+        }
+
+        if caseValue == value
         {
             return String.from(unwrap caseInfo.name)
         }

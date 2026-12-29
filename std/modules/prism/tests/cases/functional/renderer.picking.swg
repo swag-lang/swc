@@ -109,6 +109,30 @@ using Core, Core.Math
     }
 }
 
+// Hosts can consume a later result before an earlier request finishes, with a cancelled serial
+// between the two. A missing or pending serial preserves the caller's result.
+#test
+{
+    var view: View
+    view.frameSerial = 1
+    view.wake.init()
+    let first = view.requestPick(2, 3, 1)
+    let hole  = view.requestPick(4, 5, 1)
+    let last  = view.requestPick(6, 7, 1)
+    view.cancelPick(hole)
+    view.publishPick(last, {frameRequest: 1, width: 23, available: true})
+
+    var result = ViewPick{frameRequest: 9, width: 19}
+    Swag.require(not view.takePick(first, ref result) and not view.takePick(hole, ref result))
+    Swag.require(result.frameRequest == 9 and result.width == 19)
+    Swag.require(view.takePick(last, ref result) and result.frameRequest == 1 and result.width == 23)
+    Swag.require(not view.takePick(last, ref result))
+
+    view.cancelPick(hole)
+    view.publishPick(first, {frameRequest: 1, width: 11, available: true})
+    Swag.require(view.takePick(first, ref result) and result.frameRequest == 1 and result.width == 11)
+}
+
 private struct WaitingPick
 {
     view:   *View

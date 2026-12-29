@@ -124,10 +124,12 @@ impl Renderer
     // drain the work when the host stops scheduling frames.
     //
     // A nonzero `workers` sizes culling and recording for the available workers.
-    // Pool jobs run at `priority`. Each batch clears its reports after its predecessors
-    // complete, including on cancellation. Read the reports after the completion job
-    // and before the next batch that uses the same storage. Cancellation skips untouched
-    // views and releases CPU ownership. Issued tickets remain in the reports, and
+    // Pool jobs run at `priority`. After its predecessors complete, a batch clears its
+    // reports on entry or cancellation. If a previous frame still owns the renderer, an
+    // attempted batch raises [[Core.Errors.BadParameterError]] and keeps the reports.
+    // Read the reports after the completion job and before the next batch that uses the
+    // same storage. Cancellation skips untouched views and releases CPU ownership.
+    // Issued tickets remain in the reports, and
     // submitted views keep their frame histories. Supply no reports or one per view.
     // A report count mismatch raises [[Core.Errors.BadParameterError]] before the graph
     // borrows the slice, so the host can still use any earlier tickets stored there.
@@ -179,12 +181,14 @@ impl Renderer
         let jobs = FrameJobs{graph: graph, executor: device, workers: workers}
         let frame = jobs.device(func|renderer, world, views, submissions, device, workers|(job) fail
         {
-            clearViewSubmissions(submissions)
-            if not job.isCancelled() and views.count
+            if job.isCancelled() or not views.count
             {
-                try renderer.scheduleViewBatch(FrameJobs{graph: job.graph(), parent: job, executor: device, workers: workers},
-                                               world, views, submissions)
+                clearViewSubmissions(submissions)
+                return
             }
+
+            try renderer.scheduleViewBatch(FrameJobs{graph: job.graph(), parent: job, executor: device, workers: workers},
+                                           world, views, submissions)
         })
         graph.setPriority(frame, priority)
         graph.keepOnCancel(frame)
@@ -224,6 +228,7 @@ private impl Renderer
             fail Errors.BadParameterError{"finish the previous Prism frame before entering a host view batch"}
         }
 
+        clearViewSubmissions(submissions)
         let features = .device.features()
         try .validateViews(views, features)
         deref batch = {owner: jobs.parent.current(), settings: .settings, features: features}

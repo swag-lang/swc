@@ -3562,7 +3562,7 @@ internal impl Renderer
 
             catch transfer.write(view, room, spent, ref streaming.bytes) as error
             {
-                if not transfer.progress and error is GpuMemoryBudgetError
+                if not transfer.progress and Gpu.isMemoryExhaustion(error)
                 {
                     transfer.release()
                 }
@@ -3749,8 +3749,8 @@ internal impl Renderer
                 let buffers = catch .uploadMeshGeometry(streaming, delivery, cast(u32, level), geometry.view, spent) into failure orelse GeometryBuffers{}
                 if not failure.isEmpty()
                 {
-                    let error = failure.value()
-                    if level < streamed.proxy and error is GpuMemoryBudgetError
+                    let error = unwrap failure.value()
+                    if level < streamed.proxy and Gpu.isMemoryExhaustion(error)
                     {
                         break
                     }

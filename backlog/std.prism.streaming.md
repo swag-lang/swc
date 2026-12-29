@@ -1398,6 +1398,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   64 MiB on each heap.
   Releasing one upload retains the pool commitment. Releasing both and the image returns
   the two usage values to zero. Measured budgets still use the driver's values.
+- Classic mesh streaming recovers from native Vulkan memory exhaustion during allocation
+  and copy. A two-heap fixture denies the large mesh on its compatible heap while the
+  aggregate budget still has room. Previously the driver error escaped the streaming
+  service and blocked the queued reader. The smaller mesh now becomes resident first,
+  and the large mesh reopens its source after the updated memory sample arrives. Staging
+  falls from the refused large delivery to 880 of 1,760 bytes, then returns to zero.
 - Next: Restrict an image and a mapped buffer to different memory types. Compare aggregate
   headroom with compatible heap headroom and record sample age, intervening commitments and
   per-heap refusals in the streaming scheduler.

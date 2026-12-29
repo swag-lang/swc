@@ -1135,7 +1135,8 @@ func checkPacklessDetail(cacheBudget: u64)
     }
 }
 
-// Allocation pressure on a large completed decode must not stop smaller mesh reads.
+// An exhausted compatible Vulkan heap can deny a large mesh even when another heap has room.
+// The smaller read can use the other heap, and the large mesh resumes when room returns.
 #test
 {
     var files = documentFiles()
@@ -1155,6 +1156,10 @@ func checkPacklessDetail(cacheBudget: u64)
     source.add("small", encoded.toSlice())
 
     var device: RecordingDevice
+    const HeapBytes = 512 * 1024 * 1024_u64
+    device.memory = {heapCount: 2, measured: true}
+    device.memory.heaps[0] = {size: HeapBytes, budget: HeapBytes, usage: HeapBytes, deviceLocal: true}
+    device.memory.heaps[1] = {size: HeapBytes, budget: HeapBytes, deviceLocal: true}
     var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
     renderer.setMeshUploadBudget(large.byteCount())
     expect renderer.upload(ref scene)
@@ -1173,7 +1178,7 @@ func checkPacklessDetail(cacheBudget: u64)
     Swag.require(streaming.loader.state(first) == .Ready and streaming.loader.stats().stagingBytes > stagingBudget)
 
     device.refusedBufferSize  = large.streams()[0].count
-    device.bufferBudgetDenial = true
+    device.bufferVulkanDenial = true
     let fitting = ref streaming.meshes[1]
     let second  = streaming.loader.request({source: ref source, resource: "small", size: encoded.count})
     streaming.active.add(1)
@@ -1198,7 +1203,8 @@ func checkPacklessDetail(cacheBudget: u64)
     Swag.require(not blocked.whole and streaming.loader.stats().stagingBytes == 0)
 
     device.refusedBufferSize = 0
-    renderer.setMeshMemoryBudget(renderer.meshMemoryBudget + large.byteCount())
+    device.memory.heaps[0].usage = 0
+    renderer.followDeviceMemory(settle: false)
     Threading.waitUntil("the formerly refused base recovers", func|renderer = ref renderer, blocked|()->bool
     {
         discard expect renderer.serviceStreaming()

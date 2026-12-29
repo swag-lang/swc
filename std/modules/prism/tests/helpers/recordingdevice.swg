@@ -100,6 +100,7 @@ struct RecordingDevice
     textureDenials:     u32                             // Creations of textures to refuse for want of GPU memory.
     textureQuota:       u64 = Swag.U64.Max              // Texture allocations remaining before a budget refusal.
     bufferBudgetDenial: bool                            // Exhausting the buffer quota reports a GPU memory budget error.
+    bufferVulkanDenial: bool                            // A refused buffer reports native Vulkan device memory exhaustion.
     structures:         Array!{RecordedStructure}       // Every created acceleration structure, in creation order.
     builds:             u32                             // Acceleration structure builds and updates recorded.
     heaps:              Array!{RecordedHeap}            // Every created heap, in creation order.
@@ -916,6 +917,11 @@ impl Prism.IDevice for RecordingDevice
         Swag.require(.featureSet.storageBuffers or not desc.usage.has(.Storage), "a storage buffer is created without storage buffers")
         if .bufferQuota == 0 or desc.size == .refusedBufferSize
         {
+            if .bufferVulkanDenial
+            {
+                fail Gpu.Vulkan.ResultError{"the recording Vulkan heap is out of memory", result: .VK_ERROR_OUT_OF_DEVICE_MEMORY}
+            }
+
             if .bufferBudgetDenial
             {
                 fail Prism.GpuMemoryBudgetError{"the recording device is out of buffers"}

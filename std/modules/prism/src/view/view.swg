@@ -675,6 +675,13 @@ impl View
         return first
     }
 
+    // Returns the matching request's index, or the end of the queue, with the view mutex held.
+    private mtd const findPick(serial: u64)->u64
+    {
+        let index = .pickLowerBound(serial)
+        return index < .picks.count and .picks[index].request.serial == serial ? index : .picks.count
+    }
+
     // Copies pending requests in publication order, with the view mutex held.
     internal mtd const collectPendingPicks(after, through: u64, requests: [..] PickRequest)->u64
     {
@@ -706,8 +713,8 @@ impl View
     internal mtd publishPick(serial: u64, result: ViewPick)
     {
         Sync.scopedLock(ref .mutex)
-        let index = .pickLowerBound(serial)
-        if index == .picks.count or .picks[index].request.serial != serial
+        let index = .findPick(serial)
+        if index == .picks.count
         {
             return
         }
@@ -740,37 +747,41 @@ impl View
     mtd takePick(serial: u64, result: *ViewPick)->bool
     {
         Sync.scopedLock(ref .mutex)
-        for ref pick, index in .picks where pick.request.serial == serial and pick.ready
+        let index = .findPick(serial)
+        if index == .picks.count or not .picks[index].ready
         {
-            if pick.request.sceneRevision == .sceneRevision
-            {
-                deref result = pick.result
-            }
-            else
-            {
-                deref result = {frameRequest: .deviceFailed.isRaised() ? pick.request.frame : .frameSerial}
-            }
-
-            .picks.removeAtOrdered(index)
-            return true
+            return false
         }
 
-        return false
+        let pick = ref .picks[index]
+        if pick.request.sceneRevision == .sceneRevision
+        {
+            deref result = pick.result
+        }
+        else
+        {
+            deref result = {frameRequest: .deviceFailed.isRaised() ? pick.request.frame : .frameSerial}
+        }
+
+        .picks.removeAtOrdered(index)
+        return true
     }
 
     // Releases a pending or completed pick without waiting for any work already running.
     mtd cancelPick(serial: u64)
     {
         Sync.scopedLock(ref .mutex)
-        for pick, index in .picks where pick.request.serial == serial
+        let index = .findPick(serial)
+        if index == .picks.count
         {
-            .picks.removeAtOrdered(index)
-            if let completion = pick.completion
-            {
-                completion.publish({frameRequest: .frameSerial})
-            }
-
             return
+        }
+
+        let completion = .picks[index].completion
+        .picks.removeAtOrdered(index)
+        if completion
+        {
+            completion.publish({frameRequest: .frameSerial})
         }
     }
 

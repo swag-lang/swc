@@ -117,7 +117,7 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
             {
                 sampleMaterials.add(channel.target)
                 let material = unwrap pose.material(channel.target)
-                Console.println("Sequence shader ", scene.materials[channel.target].name, " parameters ", material.materialShaderParameters)
+                Console.println("Sequence shader ", scene.materials[channel.target].name, " parameters ", material.materialShaderParameters, " extra ", material.extraShaderParameters)
             }
         }
         Console.println("Sequence shader channels ", shaderChannels)

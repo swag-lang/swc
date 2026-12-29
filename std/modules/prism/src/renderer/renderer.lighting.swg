@@ -815,6 +815,11 @@ private impl Renderer
             frame.counts[3] |= Shading.FramePanorama
         }
 
+        if .targetTextures.count
+        {
+            frame.counts[3] |= Shading.FrameViewTextures
+        }
+
         frame.materialTable = .materialBuffers[.drawTableSlot].descriptor.index
         frame.irradiance.x  = .bakedIrradianceTable.buffer.descriptor.index
         frame.irradiance.z = .reflectionCaptureTable.buffer.descriptor.index

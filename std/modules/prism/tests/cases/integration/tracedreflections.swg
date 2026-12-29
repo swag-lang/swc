@@ -1131,3 +1131,84 @@ func meanReflectionRegion(gpu: IDevice, renderer: *const Renderer, name: string,
     Swag.require(stable.z > 0.7 and stableAge > controlAge, "the unrelated lobe keeps its accumulation")
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
+
+// A ceiling outside the camera image shows a live producer only in the observer that binds it.
+#[Swag.TestTag("integration.renderer.vulkan.viewtracetexture")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene: Scene
+    scene.materials.add({baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0})
+    scene.materials.add({baseColor: {1, 1, 1, 1}, unlit: true})
+    addTracedBox(ref scene, {-6, -0.2, -6}, {6, 0, 6}, 0)
+    addTracedBox(ref scene, {-20, 3.5, -20}, {20, 4, 20}, 1)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                brdfTableSize: 8, brdfTableSamples: 4})
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.tracedReflections.enabled = true
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let feed = expect gpu.createTarget({width: 16, height: 16, sampled: true})
+    let boundTarget = expect gpu.createTarget({width: 49, height: 33})
+    let plainTarget = expect gpu.createTarget({width: 49, height: 33})
+    defer
+    {
+        gpu.destroyTarget(plainTarget)
+        gpu.destroyTarget(boundTarget)
+        gpu.destroyTarget(feed)
+    }
+
+    var settings = cpuRenderSettings()
+    settings.environmentIntensity = 0
+    settings.exposure.scale = 1
+    settings.shadows.enabled = false
+    var observer = settings
+    observer.screenSpace.enabled = true
+    observer.screenSpace.antiAliasing.enabled = false
+    observer.screenSpace.reflections.enabled = false
+    observer.screenSpace.diffuse.enabled = false
+    observer.screenSpace.occlusion.enabled = false
+    observer.tracedReflections = {enabled: true, resolution: .Full, maxRoughness: 0.17, samples: 1}
+    let camera = glossyFloorCamera()
+    var far = camera
+    far.target.x += 1000
+    Swag.require(renderer.rayScene.uploaded)
+    let binding: [1] ViewTexture = [{material: 1, target: feed}]
+    var views: [3] RenderView = [
+        {view: renderer.createView(), camera: far, target: feed, settings: settings},
+        {view: renderer.createView(), camera: camera, target: boundTarget, settings: observer, textures: binding},
+        {view: renderer.createView(), camera: camera, target: plainTarget, settings: observer}]
+    for green in [false, true]
+    {
+        views[0].background = green ? Vector4{0.07, 0.6, 0.1, 1} : Vector4{0.6, 0.07, 0.1, 1}
+        expect renderer.renderViews(ref world, views)
+        var traced = false
+        for pass in renderer.graph.passes where pass.live and pass.name == "traced reflection trace"
+        {
+            traced = true
+        }
+
+        Swag.require(traced, "the comparison needs a traced mirror")
+        let source = (expect Prism.readTarget(gpu, feed)).pixelColor(8, 8)
+        let bound  = (expect Prism.readTarget(gpu, boundTarget)).pixelColor(24, 16)
+        let plain  = (expect Prism.readTarget(gpu, plainTarget)).pixelColor(24, 16)
+        Console.printf("View texture through mirror, green %: feed % % %, bound % % %, unbound % % %\n", green,
+                       source.r, source.g, source.b, bound.r, bound.g, bound.b, plain.r, plain.g, plain.b)
+        let high = green ? bound.g : bound.r
+        let low  = green ? bound.r : bound.g
+        Swag.require(high > 100 and low < 55 and bound.b < 65, "the mirror must reflect the current producer color")
+        Swag.require(plain.r > 150 and plain.g > 150 and plain.b > 150, "the unbound mirror must keep the authored material")
+        Swag.require(Math.abs(cast(s32, high) - cast(s32, green ? source.g : source.r)) <= 12, "decode the view attachment before lighting")
+    }
+
+    Swag.require(device.stats().stateMismatches == 0)
+}

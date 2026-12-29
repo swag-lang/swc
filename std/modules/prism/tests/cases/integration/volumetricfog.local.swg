@@ -48,6 +48,54 @@ func fogFrame(gpu: IDevice, scene: *const Scene, localLights: u32)->Pixel.Image 
     Swag.require(mediumFirst.pixels.toSlice() == surfaceFirst.pixels.toSlice())
 }
 
+// A strong lamp in an overflowing cluster can take the last slot of a fog cell.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features()) or not gpu.features().volumeTextures
+    {
+        reportSkippedCase()
+        return
+    }
+
+    let place = Matrix4x4.createTranslation({1.2, 1.4, 0.6})
+    let fill  = Light{kind: .Point, color: {0.25, 0.62, 1}, intensity: 1, range: 8}
+    let beam  = Light{kind: .Point, color: {1, 0.64, 0.31}, intensity: 20, range: 8}
+    var lights: [9] Light
+    var places: [9] Matrix4x4
+    for i in lights.count
+    {
+        lights[i] = fill
+        places[i] = place
+    }
+
+    lights[8] = beam
+    var scene = lightingScene(lights, places)
+    scene.lights[7].scatteringScale = 0
+    let reference = expect fogFrame(gpu, ref scene, 8)
+    scene.lights[8].scatteringScale = 0
+    let muted = expect fogFrame(gpu, ref scene, 8)
+    Swag.require(differ(ref reference, ref muted), "the strong light must reach the fog")
+
+    scene.lights[7] = fill
+    for index in [8, 0]
+    {
+        scene.lights[index]     = beam
+        scene.lights[8 - index] = fill
+        let actual = expect fogFrame(gpu, ref scene, 8)
+        for sample, i in actual.pixels
+        {
+            Swag.require(Math.abs(cast(s32, sample) - cast(s32, reference.pixels[i])) <= 1,
+                         "the strong fog source must survive either light order")
+        }
+    }
+
+    Swag.require(device.stats().stateMismatches == 0)
+}
+
 // Fog uses every admitted directional light in the same order even when dimmer ones come first.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

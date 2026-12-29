@@ -303,7 +303,7 @@ func filterHorizontal!{T, Width: u32}(pixel: [*] T, stride: u32, limits: *const 
     let top = pixel - 8 * cast(s64, stride)
     for index in First until 16 - First
     {
-        lines[index] = loadEight!{T}(top + cast(u64, index) * stride)
+        lines[index] = loadEight!{T}(Swag.makeSlice(cast([*] const T, top + cast(u64, index) * stride), 8))
     }
 
     let reach = filterLines!{T, Width}(ref lines, limits)

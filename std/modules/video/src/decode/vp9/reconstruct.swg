@@ -1,6 +1,7 @@
 //! Format: VP9 block reconstruction.
 //! Role: Predicts a block, reads its residual coefficients and adds their inverse transforms.
 //
+#global #[Swag.StrictSafety]
 #global namespace Vp9
 #global internal
 
@@ -36,7 +37,8 @@ impl Tile
             let unitsX    = output.unitsX
             let unitsY    = output.unitsY
             let transform = plane ? block.chromaTransform : block.transform
-            let samples   = cast([*] T, output.samples) + cast(u64, .search.row * unitsY * 4) * output.stride + .search.column * unitsX * 4
+            let samples   = mutableSamplesOf!{T}(output.samples)
+            let at        = cast(u64, .search.row * unitsY * 4) * output.stride + .search.column * unitsX * 4
             let area      = PlaneArea{stride: output.stride,
                                       plane: plane,
                                       unitsX: unitsX,
@@ -46,16 +48,16 @@ impl Tile
                                       rows: rows * unitsY}
             if state.layout.quantization.lossless
             {
-                coded = (try .reconstructPlane!{T, u8, 1, true}(block, samples, ref area, inter)) or coded
+                coded = (try .reconstructPlane!{T, u8, 1, true}(block, samples, at, ref area, inter)) or coded
                 continue
             }
 
             switch transform
             {
-            case 0:  coded = (try .reconstructPlane!{T, u8, 1, false}(block, samples, ref area, inter)) or coded
-            case 1:  coded = (try .reconstructPlane!{T, u16, 2, false}(block, samples, ref area, inter)) or coded
-            case 2:  coded = (try .reconstructPlane!{T, u32, 4, false}(block, samples, ref area, inter)) or coded
-            default: coded = (try .reconstructPlane!{T, u64, 8, false}(block, samples, ref area, inter)) or coded
+            case 0:  coded = (try .reconstructPlane!{T, u8, 1, false}(block, samples, at, ref area, inter)) or coded
+            case 1:  coded = (try .reconstructPlane!{T, u16, 2, false}(block, samples, at, ref area, inter)) or coded
+            case 2:  coded = (try .reconstructPlane!{T, u32, 4, false}(block, samples, at, ref area, inter)) or coded
+            default: coded = (try .reconstructPlane!{T, u64, 8, false}(block, samples, at, ref area, inter)) or coded
             }
         }
 
@@ -75,8 +77,9 @@ impl Tile
         {
             let unitsX = state.planes[plane].unitsX
             let unitsY = state.planes[plane].unitsY
-            Memory.clear(state.aboveResiduals[plane].storage() + column * unitsX, width * unitsX)
-            Memory.clear(ref .leftResiduals[plane, row * unitsY], height * unitsY)
+            let above = cast(u64, column) * unitsX
+            Slice.clear(state.aboveResiduals[plane].toSlice()[above until above + width * unitsX])
+            Slice.clear(.leftResiduals[plane][row * unitsY until row * unitsY + height * unitsY])
         }
     }
 
@@ -84,7 +87,7 @@ impl Tile
     //
     // `Contexts` packs the residual contexts of one transform side. Returns whether any transform holds
     // coefficients.
-    private mtd reconstructPlane!{T, Contexts, Units: u32, Lossless: bool}(block: *const BlockInfo, samples: [*] T, area: *const PlaneArea, inter: bool)->bool fail
+    private mtd reconstructPlane!{T, Contexts, Units: u32, Lossless: bool}(block: *const BlockInfo, samples: [..] T, origin: u64, area: *const PlaneArea, inter: bool)->bool fail
     {
         const Size      = 4 * Units
         const SizeIndex = Units == 1 ? 0_u32 : (Units == 2 ? 1_u32 : (Units == 4 ? 2_u32 : 3_u32))
@@ -97,11 +100,11 @@ impl Tile
         let x         = .search.column * area.unitsX
         let y         = .search.row * area.unitsY
         let firstX    = .search.firstColumn * area.unitsX
-        let above     = state.aboveResiduals[plane].storage() + x
-        let left      = cast([*] u8, ref .leftResiduals[plane, 0]) + (y & (8 * area.unitsY - 1))
+        let above     = state.aboveResiduals[plane].toSlice()[x until state.aboveResiduals[plane].count]
+        let left      = .leftResiduals[plane][y & (8 * area.unitsY - 1) until 16]
         let quantizer = state.quantizers[block.segment, kind]
-        let nodes     = ref state.context.coefficients[SizeIndex, kind, cast(u32, inter), 0, 0, 0]
-        let counts    = ref .counts.coefficients[SizeIndex, kind, cast(u32, inter), 0, 0, 0]
+        let nodes: *const CoefficientNodes = ref state.context.coefficients[SizeIndex, kind, cast(u32, inter)]
+        let counts:    *CoefficientCounts = ref .counts.coefficients[SizeIndex, kind, cast(u32, inter)]
         var coded: bool
         for line in (area.rows + Units - 1) / Units
         {
@@ -109,13 +112,14 @@ impl Tile
             for cell in (area.columns + Units - 1) / Units
             {
                 let column    = cell * Units
-                let dst       = samples + cast(u64, row * 4) * area.stride + column * 4
+                let at        = origin + cast(u64, row * 4) * area.stride + column * 4
+                let dst       = samples[at until samples.count]
                 var transform = IntraTransform.DctDct
                 if not inter
                 {
                     let mode       = chroma ? block.chromaMode : block.intraModes[Units == 1 ? (row & 1) * 2 + (column & 1) : 0]
                     let aboveRight = Units == 1 and column + 1 < min(area.width, area.columns)
-                    predictIntraSquare!{T, Size}(dst, area.stride, (area.columns - column) * 4, (area.rows - row) * 4, mode, y + row != 0, x + column != firstX, aboveRight, bitDepth)
+                    predictIntraSquare!{T, Size}(samples, at, area.stride, (area.columns - column) * 4, (area.rows - row) * 4, mode, y + row != 0, x + column != firstX, aboveRight, bitDepth)
                     if block.skip
                     {
                         continue
@@ -127,16 +131,14 @@ impl Tile
                     }
                 }
 
-                let aboveContexts = cast(*Contexts, above + column)
-                let leftContexts  = cast(*Contexts, left + row)
-                let context       = cast(u32, deref aboveContexts != 0) + cast(u32, deref leftContexts != 0)
+                let context       = cast(u32, Slice.loadAt!{Contexts}(above, column) != 0) + cast(u32, Slice.loadAt!{Contexts}(left, row) != 0)
                 let scan          = Scans[cast(u32, transform)]
-                let coefficients  = .coefficients.buffer
+                let coefficients  = .coefficients[0 until .coefficients.count]
                 let endOfBlock    = state.counting ?
                                     (try readTransformCoefficients!{Size, true}(ref .reader, nodes, counts, scan, context, bitDepth, coefficients)) :
                                     (try readTransformCoefficients!{Size, false}(ref .reader, nodes, null, scan, context, bitDepth, coefficients))
-                deref aboveContexts = residualContexts!{Contexts, Units}(endOfBlock != 0, area.columns - column)
-                deref leftContexts  = residualContexts!{Contexts, Units}(endOfBlock != 0, area.rows - row)
+                Slice.storeAt(above, column, residualContexts!{Contexts, Units}(endOfBlock != 0, area.columns - column))
+                Slice.storeAt(left, row, residualContexts!{Contexts, Units}(endOfBlock != 0, area.rows - row))
                 if not endOfBlock
                 {
                     continue
@@ -156,7 +158,7 @@ impl Tile
                     }
 
                     addLosslessResidual4!{T}(dst, area.stride, coefficients, endOfBlock, bitDepth)
-                    Memory.clear(coefficients, 16 * 4)
+                    Slice.clear(coefficients[until 16])
                 }
                 else if Units == 1
                 {
@@ -168,7 +170,7 @@ impl Tile
                     }
 
                     addLossyResidual4!{T}(dst, area.stride, coefficients, quantizer, transform, bitDepth)
-                    Memory.clear(coefficients, 16 * 4)
+                    Slice.clear(coefficients[until 16])
                 }
                 else if Units == 2
                 {
@@ -180,17 +182,17 @@ impl Tile
                     }
 
                     addLossyResidual8!{T}(dst, area.stride, coefficients, quantizer, transform, bitDepth)
-                    Memory.clear(coefficients, 64 * 4)
+                    Slice.clear(coefficients[until 64])
                 }
                 else if Units == 4
                 {
                     addLossyResidual16!{T}(dst, area.stride, coefficients, quantizer, transform, scan, endOfBlock, bitDepth)
-                    Memory.clear(coefficients, coefficientRows16(scan, endOfBlock) * 16 * 4)
+                    Slice.clear(coefficients[until coefficientRows16(scan, endOfBlock) * 16])
                 }
                 else
                 {
                     addLossyResidual32!{T}(dst, area.stride, coefficients, quantizer, endOfBlock, bitDepth)
-                    Memory.clear(coefficients, coefficientRows32(endOfBlock) * 32 * 4)
+                    Slice.clear(coefficients[until coefficientRows32(endOfBlock) * 32])
                 }
             }
         }
@@ -243,7 +245,8 @@ impl Tile
         let cellY       = 8_s32 >> output.shiftY
         let left        = cast(s32, .search.column * cellX + x)
         let top         = cast(s32, .search.row * cellY + y)
-        let destination = cast([*] T, output.samples) + cast(u64, top) * output.stride + left
+        let samples     = mutableSamplesOf!{T}(output.samples)
+        let destination = samples[cast(u64, top) * output.stride + cast(u64, left) until samples.count]
         let source      = ref reference.planes[plane]
         let filter      = block.interpolation
         let unitX       = cast(s32, output.unitsX)     // Sixteenths of a sample in one unit of the vector.

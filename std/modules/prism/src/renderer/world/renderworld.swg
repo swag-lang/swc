@@ -513,6 +513,21 @@ impl RenderWorld
     // Returns the number of instance placements of the affected nodes.
     #[Swag.Discardable]
     mtd refresh(scene: *const Scene, nodes: [..] const u32)->u64
+        => .refreshScene(scene, nodes, [], true)
+
+    // Refreshes `nodes` and their descendants, and checks authored weights on `morphNodes`.
+    //
+    // Supply every node whose effective weights changed independently of the placement
+    // refresh. Include nodes using any mesh defaults you changed. Duplicate and unchanged
+    // entries are accepted. Entries without live placements are ignored. An empty
+    // `morphNodes` skips the unrelated weight scan.
+    // A placed node still gets its current deformation when its placement is refreshed.
+    // Returns the number of instance placements of the affected nodes.
+    #[Swag.Discardable]
+    mtd refresh(scene: *const Scene, nodes, morphNodes: [..] const u32)->u64
+        => .refreshScene(scene, nodes, morphNodes, false)
+
+    private mtd refreshScene(scene: *const Scene, nodes, morphNodes: [..] const u32, scanMorphs: bool)->u64
     {
         Swag.assert(scene.nodes.count == .nodeWorlds.count, "the scene is not the one extracted")
         var pending: Array!{u32}
@@ -564,7 +579,7 @@ impl RenderWorld
         }
 
         let beforeDeformation = .changeEnd
-        .deformRefreshed(scene)
+        .deformRefreshed(scene, morphNodes, scanMorphs)
         if result or beforeDeformation != .changeEnd
         {
             .notePlacementChange(depthChanged: true)

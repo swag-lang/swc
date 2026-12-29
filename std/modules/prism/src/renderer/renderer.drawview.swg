@@ -666,6 +666,7 @@ internal impl Renderer
                 {
                     pass.atlas = d.atlas
                     let shadow = .addPass("shadow", recordSlots: 1)
+                    me.useVirtualTextureFeedback(d, shadow)
                     readViewTextures(graph, shadow, d.inputs.toSlice())
                     readCulledDraws(graph, shadow, shadowCulled)
                     if pass.clusters.count
@@ -1068,6 +1069,7 @@ internal impl Renderer
                     let span = Math.min(group.first + group.count - pass.pageSlot, VirtualShadowMaps.StagingColumns - column)
                     passes.shadowRows.add({passes.shadowPasses.toSlice()[index until index + span]})
                     let shadow = .addPass("virtual shadow row")
+                    me.useVirtualTextureFeedback(d, shadow)
                     readViewTextures(graph, shadow, d.inputs.toSlice())
                     readCulledDraws(graph, shadow, d.shadowCulled)
                     readCulledDraws(graph, shadow, slotDraws)
@@ -1102,6 +1104,7 @@ internal impl Renderer
                     }
 
                     let moving = .addPass("virtual shadow moving pages")
+                    me.useVirtualTextureFeedback(d, moving)
                     readViewTextures(graph, moving, d.inputs.toSlice())
                     readCulledDraws(graph, moving, slotDraws)
                     .read(moving, records)
@@ -1629,17 +1632,8 @@ internal impl Renderer
             forwardPass.visibilityTiles  = d.tiles
             forwardPass.pyramid          = me.meshFrame and me.meshRuns ? me.gpuCulling.depthPyramid : {}
             forwardPass.occlusion        = {0, me.gpuCulling.pyramidSize, me.gpuCulling.pyramidLevels, me.gpuCulling.pyramidDepthSize}
-            if let feedback = d.virtualTextureSlot
-            {
-                d.virtualTextureRequests = .importBuffer("virtual texture requests", feedback.output)
-            }
-
             let shaded = .addPass("forward", recordSlots: 1)
-            if d.virtualTextureRequests.isValid()
-            {
-                .use(shaded, d.virtualTextureRequests, .StorageWrite)
-            }
-
+            me.useVirtualTextureFeedback(d, shaded)
             readViewTextures(graph, shaded, d.inputs.toSlice())
             readViewTextures(graph, shaded, d.wetnessInputs.toSlice())
             readCulledDraws(graph, shaded, d.culled)
@@ -2530,6 +2524,20 @@ internal impl Renderer
 
 internal impl Renderer
 {
+    mtd useVirtualTextureFeedback(draw: *ViewDraw, pass: GraphPass)
+        where ends .graph
+    {
+        if let slot = draw.virtualTextureSlot
+        {
+            if not draw.virtualTextureRequests.isValid()
+            {
+                draw.virtualTextureRequests = .graph.importBuffer("virtual texture requests", slot.output)
+            }
+
+            .graph.use(pass, draw.virtualTextureRequests, .StorageWrite)
+        }
+    }
+
     mtd declareVirtualTextureReadback(draw: *ViewDraw)
         where ends .graph
         where ends any ViewPasses.recorders

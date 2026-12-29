@@ -74,6 +74,20 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
     let sunDirection = lighting.daylightDirection(ref scene)
     Swag.require(sunDirection.y > fillDirection.y)
 
+    expect lighting.addDaylight(ref scene)
+    let baseline = deref cast(*const Vector3, scene.environment.pixels.storage())
+    var package: Package
+    package.names.add(String.from("None"))
+    package.data.add(0)
+    package.data.addLittleEndian(0_u64)
+    expect lighting.readSceneLighting(ref scene, ref package, {size: package.data.count}, "SkyAtmosphereComponent")
+    scene.lights[1].intensity = 0.36
+    scene.lights[1].color = {0.5, 1, 1}
+    expect lighting.addDaylight(ref scene)
+    let scaled = deref cast(*const Vector3, scene.environment.pixels.storage())
+    let expected = Vector3{baseline.x * 0.018, baseline.y * 0.036, baseline.z * 0.036}
+    Swag.require(baseline.length() > 0 and (scaled - expected).length() < 1e-5)
+
     scene.nodes[1].rotation = Quaternion.fromAxisAngle({0, 0, 1}, 0.7)
     Swag.require(lighting.daylightDirection(ref scene) == Vector3{})
 }

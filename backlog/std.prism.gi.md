@@ -1617,6 +1617,16 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   from 5.16 to 6.83, so the first halving retains the old pitch. Matched builds
   retained all three olive views. Since the earlier glass board their full-frame
   errors have risen from 4.41, 4.18 and 8.24 to 4.61, 4.28 and 8.56.
+- A 480 × 360 replay of a matte cylinder under a uniform sky reproduces the dark corners
+  with both automatic and fixed probe grids, with screen-space effects disabled. Linearly
+  interpolating the exposed diffuse probe light reduces mean absolute linear-luminance error
+  from 1.88 to 1.67 percentage points over four poses against the cosine-weighted visibility
+  of the cylinder. On the same 2% of floor pixels with the most excess darkness in the baseline,
+  the mean excess drops from 29.20 to 17.95 points. The existing square-root filter still handles
+  diffuse light in scenes without a sky or where the probes sample direct mesh emitters.
+- At 960 × 720 on Vulkan lavapipe, median GPU frame time was 188.57 to 184.27 ms over
+  48 warmed frames per version in counterbalanced runs. The difference was smaller than
+  the spread between repeated runs. The interpolation uses the same probe taps and passes.
 - Done when: the tabletop darkens smoothly under the pot without a corner pointing
   toward the camera or a dark line where the rear wall meets the floor.
 

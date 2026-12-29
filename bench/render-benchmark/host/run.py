@@ -15,6 +15,12 @@ CHANGING_ALLOWANCE_MODES = (*MODES, 'shared-changing')
 ALLOWANCE_ORDER = (1, 2, 0)
 ALLOWANCE_TICKS = 5
 TIMINGS = ('animation delay', 'physics delay', 'simulation', 'render tail', 'whole tick')
+NATIVE_BASE_TIMINGS = ('recording scope end', 'tickets observed')
+NATIVE_TIMINGS = {
+    2: NATIVE_BASE_TIMINGS,
+    3: ('last list recorded', *NATIVE_BASE_TIMINGS),
+    5: ('last list recorded', 'recording scope end', 'last submit scope end', 'graph join', 'tickets observed'),
+}
 PARTITIONS = 8
 PARTITION_TIMINGS = ('Animation dispatch', 'Physics dispatch', 'Animation work', 'Physics work')
 RECORDING_VIEWS = ('Main', 'Map')
@@ -327,9 +333,10 @@ def recording_estimates(log, replay):
 
 
 def native_scheduling_samples(log, replay):
-    _, modes = replay
+    clock, modes = replay
     by_mode = {mode: {} for mode in modes}
     list_ends = {}
+    boundaries = {}
     for line in log.read_text(encoding='utf-8').splitlines():
         if line.startswith('host list end '):
             mode, tick, recorded = map(int, line.split()[3:])
@@ -337,6 +344,12 @@ def native_scheduling_samples(log, replay):
             if key in list_ends or recorded <= 0:
                 raise ValueError(f'{log}: invalid command-list end for {key}')
             list_ends[key] = recorded
+        elif line.startswith('host submit boundary '):
+            mode, tick, submitted, joined = map(int, line.split()[3:])
+            key = mode, tick
+            if key in boundaries or not 0 < submitted <= joined:
+                raise ValueError(f'{log}: invalid native submit or join for {key}')
+            boundaries[key] = submitted, joined
         elif line.startswith('host native '):
             mode, tick, scope_end, observed = map(int, line.split()[2:])
             if mode not in by_mode or tick in by_mode[mode] or not 0 < scope_end <= observed:
@@ -345,16 +358,28 @@ def native_scheduling_samples(log, replay):
 
     if any(by_mode[mode].keys() != ticks.keys() for mode, ticks in modes.items()):
         raise ValueError(f'{log}: incomplete native scheduling trace')
-    if list_ends:
+    if list_ends or boundaries:
         expected = {(mode, tick) for mode, ticks in modes.items() for tick in ticks}
         if list_ends.keys() != expected:
             raise ValueError(f'{log}: incomplete command-list end trace')
+        if boundaries and boundaries.keys() != expected:
+            raise ValueError(f'{log}: incomplete native submit and join trace')
         for mode, ticks in by_mode.items():
             for tick, (scope_end, observed) in ticks.items():
-                recorded = list_ends[mode, tick]
+                key = mode, tick
+                recorded = list_ends[key]
                 if recorded > scope_end:
-                    raise ValueError(f'{log}: command-list end is after its recording scope for {(mode, tick)}')
-                ticks[tick] = recorded, scope_end, observed
+                    raise ValueError(f'{log}: command-list end is after its recording scope for {key}')
+                submitted_joined = boundaries.get(key, ())
+                if submitted_joined:
+                    _, _, simulated, _, finished = modes[mode][tick]
+                    expected_join = (finished - simulated) * 1_000_000_000 // clock
+                    if submitted_joined[1] != expected_join:
+                        raise ValueError(f'{log}: native graph join disagrees with the host tick for {key}')
+                sample = (recorded, scope_end, *submitted_joined, observed)
+                if sample != tuple(sorted(sample)):
+                    raise ValueError(f'{log}: native timings are out of order for {key}')
+                ticks[tick] = sample
     return 1_000_000_000, by_mode
 
 
@@ -988,16 +1013,47 @@ def report_submission_trace(replays, modes, executor):
             print(f'| {label} | {view_label} | {owner} | {count:,} | {incomplete:,} | {dispatch} | {work} |')
 
 
-def report_native_scheduling(replays, modes, owner=''):
+def native_scheduling_metrics(replays):
     widths = {len(row) for _, replay in replays for ticks in replay.values() for row in ticks.values()}
-    metrics = ('recording scope end', 'tickets observed')
-    if widths == {3}:
-        metrics = ('last list recorded', *metrics)
-    elif widths != {2}:
+    if len(widths) != 1 or not widths <= NATIVE_TIMINGS.keys():
         raise ValueError('native scheduling rounds do not share the same recording timestamps')
+    return NATIVE_TIMINGS[widths.pop()]
+
+
+def report_native_scheduling(replays, modes, owner=''):
     prefix = f'{owner} native scheduling' if owner else 'Native scheduling'
     print(f'\n{prefix}, from simulation commit. Median of run p50 / p95 / p99 in microseconds.')
-    report(replays, modes, metrics, percentiles=(0.5, 0.95, 0.99))
+    report(replays, modes, native_scheduling_metrics(replays), percentiles=(0.5, 0.95, 0.99))
+
+
+def report_paired_native(caller, executor, modes):
+    boundaries = ('commit', *native_scheduling_metrics(caller + executor))
+    metrics = [f'{start} to {end}' for start, end in zip(boundaries[:-1], boundaries[1:], strict=True)]
+    metrics.append('commit to tickets observed')
+    paired = []
+    for (clock_a, control), (clock_b, candidate) in zip(caller, executor, strict=True):
+        if clock_a != clock_b or control.keys() != candidate.keys():
+            raise ValueError('native submission pair has different clocks or scheduling modes')
+        differences = {}
+        for mode, ticks in control.items():
+            if ticks.keys() != candidate[mode].keys():
+                raise ValueError(f'native submission pair has different ticks for mode {mode}')
+            differences[mode] = {}
+            for tick, sample in ticks.items():
+                endpoints = [b - a for a, b in zip(sample, candidate[mode][tick], strict=True)]
+                intervals = tuple(after - before
+                                  for before, after in zip((0, *endpoints[:-1]), endpoints, strict=True))
+                differences[mode][tick] = (*intervals, endpoints[-1])
+        paired.append((clock_a, differences))
+
+    for with_map in (False, True):
+        filtered = [(clock, {mode: {tick: row for tick, row in ticks.items() if (tick % MAP_INTERVAL == 0) == with_map}
+                             for mode, ticks in replay.items()}) for clock, replay in paired]
+        count = sum(len(replay[0]) for _, replay in filtered)
+        views = 'Main and map' if with_map else 'Main only'
+        print(f'\n{views}, {count:,} matched ticks per mode. Executor minus caller in microseconds. '
+              'Median of pair p50 / p95 / p99.')
+        report(filtered, modes, metrics, percentiles=(0.5, 0.95, 0.99))
 
 
 def compare_scheduling_work(caller, executor, context):
@@ -1077,6 +1133,8 @@ def compare_submission_executors(artifact, output, args):
         report_submission_trace(dispatch[executor], modes, executor)
         if native[executor]:
             report_native_scheduling(native[executor], modes, label)
+    if native[False]:
+        report_paired_native(native[False], native[True], modes)
 
 
 def main():

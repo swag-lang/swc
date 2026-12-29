@@ -412,6 +412,10 @@ this one holds there. The clauses of the callee, such as `never locks`, do not c
 it to its own effects. A strict function that lets such a parameter run later says it with `keeps`. A plain `func` shows nothing, so that no
 clause says who keeps it: it can run anywhere.
 
+The closure can go to a field of a variable of the stack, and the address of this variable to functions. Their code is then read,
+whatever their signatures say: they run the closure, and the field and the address stay in them, in the functions that they call,
+and in variables of the stack. Anything else counts as running it later, and so does a function whose code is not read.
+
 A closure has no clause, and its type says nothing of what its body does with an argument. So a closure with captures that keeps what a
 parameter shows in what it captured, or in a variable of the program, is refused where it is made, even when only its function calls it.
 The body tells it: no clause and no notation do. A function without captures that keeps an argument is refused too.

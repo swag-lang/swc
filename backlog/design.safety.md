@@ -1171,16 +1171,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: `sort.swg` is strict and the tests of `core` pass.
 - Related: design.safety.004, design.safety.008
 
-### design.safety.023 — A closure in a local struct that a callee receives counts as running later
+### design.safety.024 — A list that ends can end an object with no type that it cannot own
 
-- Problem: a refusal. A closure parameter that goes to a field of a local struct is taken for one that can run after the call as soon as the
-  address of the struct goes to a function, even when this function only calls the closure. `strict_err_missing_clause` then asks for a
-  `keeps` that would be false.
-- Evidence: `tests/strict/open/threads.closure_in_local.swg`. `compress/deflate/stream.swg` of `core` is not strict for this alone
-  (`InflatePump`), and `compress/zip/payload.swg` for its calls of `decompressStream`. `ClosureUses.isKept` of
-  `semantic/strict/threads/closures.swg` follows a store into a slot only when nothing else can write that slot.
-- Next: follow the address of the struct into the callees, with the place of the closure in it, and refuse each way the field or the
-  address can leave. The step compiler of `tools/compiler/swc-base.json` checks `core` too, so that the two sources can only be marked once
-  the base has the rule.
-- Done when: the program is accepted, a callee that lets the field or the address leave stays refused, and the two sources are strict.
+- Tags: #safety #compiler
+- Problem: in the sources of `gui`, most of the views that `create` ends are refused through an object that has no type, such as the one behind an
+  interface or a `*void`: the end of the list of the children of a window is guessed to own it, then what calls found in it ends too.
+- Evidence: in a strict source, a structure has `name: Array!{*Win}` and `actions: Array!{IAct}`. A function has `where result from win` and
+  `where ends win.name`. A caller that ignores its result cannot pass `win` to another function after it: `strict_err_ended_view`.
+- Evidence: with every file of `gui` strict, limiting such guesses to contents that have a structure, a block of numbers or an address with no
+  type removes 190 of 3026 ended views, but it is not shown sound: a `*void` can show an element of a block of addresses. Filtering what the
+  parts of the ended place have, as what the other objects show, removed more, and four cases of `tests/strict` stopped being refused: a list
+  can own the objects of its pointers without a mark.
+- Next: tell an object behind an interface, which is a structure, from an address with no type, and know the lists that own their objects.
+- Done when: the program of the first evidence is accepted, and the corpus and `gui` say that nothing that ends is missed.
 - Related: design.safety.004

@@ -151,6 +151,10 @@ alias IrValue = u32
 // that its operands are, even where [[Compiler.contractFloats]] rounds a product and a sum once.
 const RoundedFloat = 1_u64
 
+// Tells, in the `detail` of a `CallIndirect`, that it runs a closure: its last argument is the address of what the closure
+// captured, 8 bytes into it.
+const ClosureCall = 1_u32
+
 // Stands for a value that is absent, such as the result of a call to a function without one.
 const NoValue = Swag.U32.Max
 

@@ -446,3 +446,88 @@ private alias UpdateRow = func(u64, u64, s64)
         Swag.require(data[k + Count] == (k & 1 ? -1 : Swag.S32.Min))
     }
 }
+
+#[Swag.CallingConvention(.C)]
+private alias MeasureLengths = func()
+
+// The last input is in the overlapping final vector. Only the original
+// sequence may decide whether an infinite input actually causes a trap.
+#test
+{
+    const Base  = 64_u64
+    const Bytes = 72_u64
+    for overlap in [false, true]
+    {
+        var b: IrBuilder
+        b.module.data.resize(Base + Bytes)
+        b.module.variables.add(IrVariable{Base, Bytes, 8, false})
+        discard b.begin("lengths", .Void, [])
+        var steps: [4] u32
+        for ref step in steps
+        {
+            deref step = b.newBlock()
+        }
+
+        let failure = b.newBlock()
+        let base    = b.emit(.GlobalAddress, .I64, .I64, NoValue, NoValue, Base)
+        let zero    = b.float64(0)
+        let no      = b.constant(.I8, 0)
+        for step, i in steps
+        {
+            let from   = b.load(.F64, base, i * 8)
+            let delta  = b.binary(.SubF, .F64, from, b.load(.F64, base, 64))
+            let square = b.binary(.MulF, .F64, delta, delta)
+            let valid  = b.compare(.LeF, .F64, zero, square)
+            b.branch(b.compare(.Eq, .I8, valid, no), failure, step)
+            b.enter(step)
+            b.store(.F64, base, b.unary(.SqrtF, .F64, square), overlap ? 64 : 32 + i * 8)
+        }
+
+        b.retVoid()
+        b.enter(failure)
+        b.trap(.Domain)
+        var guard: DomainGuard
+        let function = ref b.module.functions[0]
+        Swag.require(guard.run(function, [KeptPlace{Base, Bytes}]) == not overlap)
+        Swag.require(verifyModule(ref b.module).isValid())
+        if overlap
+        {
+            continue
+        }
+
+        let program = expect JitProgram.compile(ref b.module)
+        let run     = cast(MeasureLengths, program.address(0))
+        let data    = Swag.makeSlice(cast(*f64, program.dataAddress(Base)), 9)
+        data[8] = 1
+        for stop in 5
+        {
+            for i in 4
+            {
+                data[i]     = i == stop ? Swag.F64.NaN : 3.0
+                data[i + 4] = -1
+            }
+
+            run()
+            if stop == 4
+            {
+                Swag.require(program.trap().reason == .None)
+            }
+            else
+            {
+                Swag.require(program.trap().code == .Domain)
+            }
+
+            for i in 4
+            {
+                Swag.require(data[i + 4] == (i < stop ? 2 : -1))
+            }
+        }
+
+        data[8] = Swag.F64.Inf
+        run()
+        Swag.require(program.trap().reason == .None and data[7] == Swag.F64.Inf)
+        data[8] = Swag.F64.NaN
+        run()
+        Swag.require(program.trap().code == .Domain)
+    }
+}

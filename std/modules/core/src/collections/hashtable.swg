@@ -16,8 +16,9 @@ struct HashTableEntry!{K, V}
 
 // An open-addressing hash table that maps unique keys to values.
 //
-// Lookups, insertions, and removals take expected constant time. The table grows by rehashing,
-// which moves every entry and invalidates every entry and value pointer borrowed from it.
+// Lookups, insertions, and removals take expected constant time. Insertion can rehash the table
+// to reclaim deleted slots or to grow it. Rehashing moves every entry and invalidates pointers
+// to its entries and values.
 // Keys are compared with `==` after their hashes match, so equal keys must produce the same
 // [[Core.Hash.hash32]]. Do not mutate data that affects hashing or equality while a key is stored.
 struct HashTable!{K, V}
@@ -386,7 +387,7 @@ impl HashTable
 
     // Visits every entry in storage-slot order, binding `key` and `value`.
     //
-    // The order is unspecified and changes when the table grows. Visiting by address binds the
+    // The order is unspecified and changes when the table rehashes. Visiting by address binds the
     // key through a constant pointer and the value through a mutable pointer.
     #[Macro]
     mtd opVisit!{ptr: bool}(stmt: #code(key, value))
@@ -523,20 +524,25 @@ impl HashTable
         .count, .capacity, .deleted, .growThreshold = 0
     }
 
-    // Returns whether the next insertion grows, and so rehashes, the table.
-    //
-    // Every insertion path asks, so it is a single compare against a threshold computed once per
-    // resize. An empty table has a zero threshold and always grows.
+    // Returns whether inserting a new key requires rehashing.
+    // Every insertion path uses the threshold computed when the table last rehashed.
     #[Inline]
-    private mtd const growsOnInsert()->bool => .count + .deleted >= .growThreshold
+    private mtd const rehashesOnInsert()->bool => .count + .deleted >= .growThreshold
 
-    // Doubles the capacity when the used slots, deleted ones included, reach half of it.
+    // Reclaims deleted slots when they account for at least half the occupied slots.
     #[Inline]
-    private mtd grow()
+    private mtd prepareInsert()
     {
-        if .growsOnInsert()
+        if .rehashesOnInsert()
         {
-            .reserve(.capacity * 2)
+            if .deleted and .deleted >= .count
+            {
+                .rehash(.capacity)
+            }
+            else
+            {
+                .reserve(.capacity * 2)
+            }
         }
     }
 
@@ -550,18 +556,24 @@ impl HashTable
         where drops V
     {
         let reqCapacity = normalizeCapacity(newCapacity)
-        if reqCapacity <= .capacity
+        if reqCapacity > .capacity
         {
-            return
+            .rehash(reqCapacity)
         }
+    }
 
+    private mtd rehash(newCapacity: u64)
+        where ends .table
+        where drops K
+        where drops V
+    {
         if not .allocator
         {
             .allocator = Swag.getContext().allocator
         }
 
         let oldTable = .slots()
-        let newTable = newSlots(reqCapacity, .allocator)
+        let newTable = newSlots(newCapacity, .allocator)
 
         // Relocate the live entries into the new slots and drop the deleted ones.
         for ref slot in oldTable
@@ -676,7 +688,7 @@ impl HashTable
     {
         if not .table
         {
-            .grow()
+            .prepareInsert()
             return .insert(key, #fwd value, updateValue)
         }
 
@@ -698,9 +710,9 @@ impl HashTable
             }
         }
 
-        // Growing rehashes the table a struct `key` or `value` may live in, so take them out first.
+        // Rehashing invalidates a struct `key` or `value` stored in the table, so take them out first.
         // Any other key or value arrives by value and cannot alias the table.
-        if .growsOnInsert()
+        if .rehashesOnInsert()
         {
             #static if Reflection.isStruct(K) or Reflection.isStruct(V)
             {
@@ -708,18 +720,18 @@ impl HashTable
                 #static if Reflection.isStruct(V)
                 {
                     var stagedValue: V = #fwd value
-                    .grow()
+                    .prepareInsert()
                     return .insert(stagedKey, #move stagedValue, updateValue)
                 }
                 else
                 {
-                    .grow()
+                    .prepareInsert()
                     return .insert(stagedKey, #fwd value, updateValue)
                 }
             }
             else
             {
-                .grow()
+                .prepareInsert()
                 return .insert(key, #fwd value, updateValue)
             }
         }
@@ -748,7 +760,7 @@ impl HashTable
 
     // Maps a borrowed key to a copy of a borrowed value and returns the entry.
     //
-    // Both inputs may point into this table. They are saved before growth invalidates them;
+    // Both inputs may point into this table. They are saved before rehashing invalidates them;
     // neither pointer is retained. Updating an entry from its own value leaves it unchanged.
     #[Discardable]
     mtd addBorrowed(key: *const K, value: *const V, updateValue = true)->*HashTableEntry
@@ -774,11 +786,11 @@ impl HashTable
             }
         }
 
-        if .growsOnInsert()
+        if .rehashesOnInsert()
         {
             let stagedKey   = deref key
             var stagedValue = deref value
-            .grow()
+            .prepareInsert()
             #static if Reflection.isStruct(V)
             {
                 return .add(stagedKey, #move stagedValue, updateValue)
@@ -851,7 +863,7 @@ impl HashTable
     // Removes the entry for `key`; does nothing when the key is absent.
     //
     // The slot is only marked as deleted: its key and value are dropped when the slot is reused,
-    // when the table grows, or when it is cleared or freed.
+    // when the table rehashes, or when it is cleared or freed.
     mtd remove(key: K)
     {
         let index = .findSlot(key)
@@ -935,7 +947,7 @@ impl HashTable
     {
         if not .table
         {
-            .grow()
+            .prepareInsert()
             return .findOrAdd(key)
         }
 
@@ -952,18 +964,18 @@ impl HashTable
             }
         }
 
-        // Growing rehashes the table a struct `key` may live in, so take it out first.
-        if .growsOnInsert()
+        // Rehashing invalidates a struct `key` stored in the table, so take it out first.
+        if .rehashesOnInsert()
         {
             #static if Reflection.isStruct(K)
             {
                 let stagedKey = key
-                .grow()
+                .prepareInsert()
                 return .findOrAdd(stagedKey)
             }
             else
             {
-                .grow()
+                .prepareInsert()
                 return .findOrAdd(key)
             }
         }
@@ -989,7 +1001,7 @@ impl HashTable
 
     // Finds or inserts a borrowed key, which may point into this table.
     //
-    // The key is saved before growth invalidates it. The pointer is not retained.
+    // The key is saved before rehashing invalidates it. The pointer is not retained.
     mtd findOrAddBorrowed(key: *const K)->*HashTableEntry
         when Reflection.canCopy(K)
         where result from .table

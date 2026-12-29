@@ -1042,6 +1042,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   and in five or six on Vulkan. Declaration order has no fresh map sample in the
   96 remaining ticks in those runs. All four preceding recording-device replay tables
   match with the pause option off.
+- Evidence: With synchronized deadlines and a 24-tick pause, one slot per wake and two
+  slots on alternate wakes each offer 336 slots and admit 316 secondary draws. Both
+  keep all 360 main draws at one tick of maximum age on the recording device and in a
+  synchronization-validated Vulkan run. The first fresh map sample takes five ticks
+  with regular slots and six with alternate slots. The map draws fall from 28 to 26
+  and stale samples rise from 39 to 50. With seven host gaps the two budgets offer 329
+  and 330 slots, respectively. On Vulkan, the main age reaches five ticks in both cases
+  and the map still takes five or six ticks to recover. All eight preceding
+  recording-device control tables are identical with the burst option off.
 - Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.

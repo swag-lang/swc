@@ -96,7 +96,7 @@ impl MeshSource
         return result
     }
 
-    mtd const build(document: *const Document, vertexBudget, indexBudget, slots: u64, triangleSlots: *Array!{u32}, shapeVertices: maybe *Array!{u32})->Primitive fail
+    mtd const build(document: *const Document, vertexBudget, indexBudget, slots: u64, triangleSlots: *Array!{u32}, shapeVertices: maybe *Array!{u32}, issue: *PolygonIssue)->Primitive fail
     {
         var result: Primitive
         if not .faceCount
@@ -210,6 +210,7 @@ impl MeshSource
             }
 
             cutter.cut(outline.toSlice())
+            issue.add(face, cutter.fallback)
             if cutter.triangles.count > indexBudget - result.indices.count
             {
                 fail limitError("Blender mesh exceeds the triangle index limit")

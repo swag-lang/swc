@@ -349,6 +349,18 @@ that window and measures ticks from budget restoration to the first observed sam
 new draw. A dash means no fresh sample was observed before the replay ended. The full-rate
 control continues issuing secondary draws during the same window.
 
+Add `--cadence-budget-bursts` to compare one slot per wake with two slots on alternate
+wakes, starting on the second wake. Both cases align secondary deadlines and use earliest
+expiry ordering. The budget table reports slots offered and views admitted. This option
+combines with `--cadence-budget-pause` and `--cadence-gaps`.
+
+With the 24-tick pause on the recording device, both schedules offer 336 slots and admit
+316 secondary draws. Main submits all 360 frames and its oldest sample stays one tick old.
+The map recovers five ticks after the pause with regular slots and six with alternate slots.
+The alternate-slot case draws 26 map frames compared with 28, while its map stale time rises
+from 39 to 50 ticks. The replay reports actual offered slots when skipped wakes change the
+budget available to either schedule.
+
 ## Reconciling view requests at presentation
 
 ```sh

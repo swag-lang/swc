@@ -42,9 +42,11 @@ struct PassTiming
 // [[Prism.FrameProfiler.endJob]].
 //
 // Enable [[Core.Threading.TaskGraph.setRunnableTiming]] on the host graph before it starts
-// to sample when each scheduled command-list piece became runnable. Add `startMs` to
-// [[Prism.FrameStats.startNs]] in the same units, then subtract `readyNs` to measure the
-// dispatch interval. The trace gives the same readiness timestamp as `ready_us` in trace time.
+// to sample when each scheduled command-list piece and the submission job became runnable.
+// Add `startMs` to [[Prism.FrameStats.startNs]] in the same units, then subtract `readyNs`
+// to measure the dispatch interval. Submission dispatch is a zero-duration mark before
+// any in-place recording. The `submit` scope still measures submission work.
+// The trace gives the same readiness timestamp as `ready_us` in trace time.
 struct JobTiming
 {
     public
@@ -53,7 +55,7 @@ struct JobTiming
         thread:   u64             // Identifier of the thread that ran it.
         parent:   u32             // One more than the index of the job it belongs to, zero for a frame job.
         waits:    bool            // Whether the job waits rather than works ([[Prism.FrameProfiler.beginWait]]).
-        readyNs:  u64             // Monotonic nanoseconds when recording became runnable, zero without a sample.
+        readyNs:  u64             // Monotonic nanoseconds when the job became runnable, zero without a sample.
         startMs:  f64             // Start, from the start of the frame.
         endMs:    f64             // End, from the start of the frame.
         cpuMs:    f64             // Duration.

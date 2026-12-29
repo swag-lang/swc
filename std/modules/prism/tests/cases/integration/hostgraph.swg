@@ -157,6 +157,7 @@ impl IDevice for QueueTraceDevice
     var reports:      [2] ViewSubmission
     var transfer, compute, between, handoff: SubmitTicket
     var lastOnFamily: [3] u64
+    graph.setRunnableTiming(true)
     defer traced.owner = 0
     for _ in 3
     {
@@ -249,9 +250,28 @@ impl IDevice for QueueTraceDevice
         expect graph.run()
         Swag.require(traced.tickets.count == issued)
         Swag.require(gpu.isComplete(transfer) and gpu.isComplete(compute))
-        for report in reports
+        for report, index in reports
         {
             Swag.require(expect report.pollReady(gpu))
+            let state = unwrap renderer.stateOf(views[index].view)
+            state.frameProfiler.collect(gpu)
+            let stats = unwrap renderer.frameStats(views[index].view)
+            Swag.require(stats.submissionSerial == report.serial and stats.droppedJobs == 0)
+            var dispatch, submit: JobTiming
+            for job in stats.jobs where not job.parent
+            {
+                if job.name == "submit executor dispatch"
+                {
+                    dispatch = job
+                }
+                else if job.name == "submit"
+                {
+                    submit = job
+                }
+            }
+            let dispatchNs = stats.startNs + cast(u64, dispatch.startMs * 1_000_000 + 0.5)
+            Swag.require(dispatch.readyNs != 0 and dispatch.readyNs <= dispatchNs and dispatch.cpuMs == 0)
+            Swag.require(dispatch.thread == traced.owner and submit.thread == traced.owner and dispatch.startMs <= submit.startMs)
         }
     }
 

@@ -2976,8 +2976,12 @@ private impl GuardProver
                    : limit
 
         case .Truncate:
-            let least = .rangeOf(def.a, isSigned, true, moment, depth - 1)
-            let most  = .rangeOf(def.a, isSigned, false, moment, depth - 1)
+            // A checked product uses a wider multiply followed by truncation.
+            // Count the pair as one step so its table index remains in reach.
+            let source = .definitionOf(def.a)
+            let next   = source and source.op == .Mul ? depth : depth - 1
+            let least  = .rangeOf(def.a, isSigned, true, moment, next)
+            let most   = .rangeOf(def.a, isSigned, false, moment, next)
             let fits  = limitOf(def.type, isSigned, true).isAtMost(least) and most.isAtMost(limitOf(def.type, isSigned, false))
             return fits ? (isLeast ? least : most) : limit
 

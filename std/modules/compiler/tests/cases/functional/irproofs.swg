@@ -167,6 +167,36 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     expectTrap(next, .Bounds, 3, 32)
 }
 
+// A complete row has a first element. Width zero must still stop at the division.
+#test
+{
+    const Rows = """
+        func run(data: [..] const u8, width: u64)->u8
+        {
+        var t = 0_u8
+        for i in data.count / width
+        {
+        let row = data[i * width until (i + 1) * width]
+        t ^= row[0]
+        }
+        return t
+        }
+        """
+    requireStops(Rows, 1)
+    expectTrap(Format.toString("%\n#main { Swag.print(run([1, 2, 3], 0)) }", Rows), .DivideByZero, 4, 21)
+    expectOutput(Format.toString("%\n#main { Swag.print(run([1, 2, 3, 4, 5], 2)) }", Rows), "2")
+
+    // A quotient for another width does not protect the product. A zero factor does not preserve strict order.
+    let other = "func run(n, w, i: u64)->u64\n{ if i < n / w { return i * n }\n    return 0 }\n#main { Swag.print(run(Swag.U64.Max, 1, 2)) }"
+    expectTrap(other, .Overflow, 2, 27)
+    let empty = "func run(data: [..] u8, w: u64)->u8\n{ let row = data[w * 3 until w * 5]\n    return row[0] }\n#main { var a: [4] u8\n    Swag.print(run(a, 0)) }"
+    expectTrap(empty, .Bounds, 3, 16)
+
+    // The upper end can wrap below the lower one, even though its factor is larger.
+    let wrapped = "func run(data: [..] u8, w: u64)->u64\n{ return data[w * #wrap 3 until w * #wrap 5].count }\n#main { var a: [4] u8\n    Swag.print(run(a, Swag.U64.Max / 5 + 1)) }"
+    expectTrap(wrapped, .Bounds, 2, 15)
+}
+
 // Two equal counts share their proof, and one that is at least as large does too.
 #test
 {

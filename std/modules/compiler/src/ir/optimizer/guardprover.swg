@@ -759,8 +759,12 @@ private impl GuardProver
 
             switch def.op
             {
-            case .Truncate, .ShrU, .DivU, .RemU:
+            case .Truncate, .ShrU, .RemU:
                 .addDerived(def.a, i)
+
+            case .DivU:
+                .addDerived(def.a, i)
+                .addDerived(def.b, i)     // A product can find its limit from the divisor
 
             case .Add, .And, .Select where def.type != .I8:
                 .addDerived(def.a, i)
@@ -1809,7 +1813,12 @@ private impl GuardProver
                 continue
             }
 
-            let def  = unwrap .definitionOf(name)
+            let def = unwrap .definitionOf(name)
+            if def.op == .DivU and def.a != question.value
+            {
+                continue
+            }
+
             var next = question
             next.value = name
             if def.op == .Add
@@ -1970,6 +1979,17 @@ private impl GuardProver
             return .proveSum(question, def, moment, depth)
 
         case .Sub:
+
+            // A positive slice length follows from the strict order of its two ends.
+            if isLeast and
+               not isSigned and
+               question.base == NoValue and
+               question.offset.isAtMost(Wide{1, 0}) and
+               .prove(Question{def.b, def.a, false, false, false, Wide.of(-1)}, moment, depth - 1)
+            {
+                return true
+            }
+
             if not .isExact(value, isSigned, moment, depth - 1)
             {
                 return false
@@ -2021,15 +2041,104 @@ private impl GuardProver
 
             return isProven
 
-        case .Mul, .Shl:
+        case .Mul where not isSigned and not isLeast and not question.isBaseSigned and question.base != NoValue:
+            return .proveGroup(question, def, moment, depth) or
+                   .orderedProducts(question, def, moment, depth) or
+                   .productFits(def, question.base, question.offset, moment, depth)
+
+        case .Shl:
             return .proveGroup(question, def, moment, depth) or .proveByRange(question, moment)
 
-        case .Or, .Xor, .CountOnes, .LeadingZeros, .TrailingZeros:
+        case .Mul, .Or, .Xor, .CountOnes, .LeadingZeros, .TrailingZeros:
             return .proveByRange(question, moment)
 
         default:
             return false
         }
+    }
+
+    // Multiplication by a common unsigned factor preserves order if the larger product fits.
+    mtd orderedProducts(question: Question, def: *const IrInst, moment: Moment, depth: u32)->bool
+    {
+        let other = .definitionOf(question.base)
+        if not other or
+           other.op != .Mul or
+           other.type != def.type or
+           question.offset.isBelow(Wide.of(-1))
+        {
+            return false
+        }
+
+        for side in 2
+        {
+            let factor = side == 0 ? def.b : def.a
+            if factor == NoValue or factor != other.a and factor != other.b
+            {
+                continue
+            }
+
+            let first  = side == 0 ? def.a : def.b
+            let last   = factor == other.a ? other.b : other.a
+            let strict = question.offset.isNegative()
+            if first == NoValue or last == NoValue
+            {
+                return false
+            }
+
+            if strict and not .prove(Question{factor, NoValue, false, false, true, Wide{1, 0}}, moment, depth - 1)
+            {
+                return false
+            }
+
+            return .isExact(question.base, false, moment, depth - 1) and
+                   .prove(Question{last, first, false, false, true, strict ? Wide{1, 0} : Wide{}}, moment, depth - 1)
+        }
+
+        return false
+    }
+
+    // A quotient bounds the product by its dividend, even when the divisor is a parameter.
+    // With no requested dividend, any such bound proves the product cannot overflow.
+    mtd productFits(def: *const IrInst, base: u32, offset: Wide, moment: Moment, depth: u32)->bool
+    {
+        if offset.isBelow(Wide.of(-1)) or def.a == NoValue or def.b == NoValue
+        {
+            return false
+        }
+
+        for side in 2
+        {
+            let width = side == 0 ? def.b : def.a
+            let index = side == 0 ? def.a : def.b
+            var at    = .names[width].maker
+            while at != NoValue and .steps != 0
+            {
+                .steps -= 1
+                let name = .derived[at].name
+                at = .derived[at].next
+                let limit = unwrap .definitionOf(name)
+                if limit.op != .DivU or
+                   limit.b != width or
+                   (base != NoValue and limit.a != base) or
+                   not .graph!.dominates(.names[name].block, moment.block)
+                {
+                    continue
+                }
+
+                let change = offset.isNegative() ? Wide.of(-1) : Wide{}
+                if offset.isNegative() and not .prove(Question{width, NoValue, false, false, true, Wide{1, 0}}, moment, depth - 1)
+                {
+                    continue
+                }
+
+                if .prove(Question{index, name, false, false, false, change}, moment, depth - 1)
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     // If i < n / width, the whole group fits: i * width <= n - width, without wrapping.
@@ -2054,6 +2163,7 @@ private impl GuardProver
             at = .derived[at].next
             let limit = unwrap .definitionOf(name)
             if (limit.op == .DivU or limit.op == .ShrU) and
+               limit.a == question.base and
                .groupWidth(limit) == width and
                .graph!.dominates(.names[name].block, moment.block) and
                .prove(Question{def.a, name, false, false, false, Wide.of(-1)}, moment, depth - 1)
@@ -2272,7 +2382,7 @@ private impl GuardProver
 
         case .Mul:
             let limits = .rangeOfProduct(def, isSigned, moment, MaxRange)
-            return limits.isKnown and limits.most.isAtMost(most) and least.isAtMost(limits.least)
+            return limits.isKnown and limits.most.isAtMost(most) and least.isAtMost(limits.least) or not isSigned and .productFits(def, NoValue, {}, moment, depth)
 
         default:
             return false

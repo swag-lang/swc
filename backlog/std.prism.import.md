@@ -598,20 +598,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   sampler reference copies the accessor again (`gltf/animation.swg`). Read in the code.
 - Related: std.prism.import.003, std.pixel.image.036
 
-### std.prism.import.057 — Remove unbounded quadratic work from Blender and Maya parsing
-
-- Tags: #bug #security #memory #3d
-- Next: Limit Blender SDNA name lengths, bound the total of deform weights before reading them, stop
-  storing full Maya node paths per node, share Maya skin source geometry, and recheck `maxVertices`
-  after Maya tangent generation.
-- Done when: Crafted small files for each case fail with a limit error in bounded time and memory, and a Maya
-  import never returns more vertices than the budget.
-- Evidence: Read in the code: `blender/schema.swg` copies a long name once per field, shared `MDeformWeight`
-  blocks multiply in `blender/rigweights.swg`, `maya/document.swg` stores every full path,
-  `maya/skinstore.swg` copies the source geometry per mesh, and `maya/importer.swg` does not
-  recheck the budget after tangents.
-- Related: std.prism.import.003
-
 ### std.prism.import.060 — Skin USD curves, points, patches and solids
 
 - Tags: #feature #conformance #3d #animation
@@ -619,32 +605,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   the importer today reports and leaves in its rest pose.
 - Done when: A skinned groom and point cloud follow their character at two poses.
 - Related: std.prism.import.005, std.prism.194
-
-### std.prism.import.062 — Verify the layer offset of an internal USD reference
-
-- Tags: #validate #investigate #conformance #3d
-- Next: Compare with OpenUSD a sublayer at offset 10 that authors an internal reference or payload to an
-  animated prim.
-- Done when: Sample times match OpenUSD, with a regression case.
-- Evidence: `primindex.swg` applies the introducing layer's offset only when the arc names an asset. The
-  expected OpenUSD behaviour has not been checked.
-- Related: std.prism.194
-
-### std.prism.import.063 — Keep the bind-shape share of a COLLADA skin weight
-
-- Tags: #bug #conformance #3d
-- Next: Carry the weight of joint `-1` to a bind-pose joint instead of dropping it before normalization.
-- Done when: A vertex weighted 0.7 on `-1` and 0.3 on a joint moves by 30 % of that joint.
-- Evidence: The share is skipped in `collada/controllers.swg` and the rest is renormalized to 1.0.
-- Related: std.prism.import.005
-
-### std.prism.import.064 — Accept COLLADA hierarchies up to the stated node depth
-
-- Tags: #bug #conformance #robustness #3d
-- Next: Reconcile the XML nesting limit of `xmlreader.swg` (256) with the COLLADA node limit (1024).
-- Done when: A chain of 500 joints imports, and the depth diagnostic names one limit.
-- Evidence: About 254 nested nodes fail on the XML limit. Read in the code.
-- Related: std.prism.import.004
 
 ### std.prism.import.066 — Aim FBX cameras and lights at their targets
 
@@ -684,22 +644,11 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Done when: Such a primitive never draws its points in storage order.
 - Evidence: `gltf/parser.swg` keeps decoded indices only when the primitive declares some. Read in the code.
 
-### std.prism.import.072 — Match Blender spot intensity and scene unit scale
+### std.prism.import.075 — Index Maya partial-path lookups
 
-- Tags: #bug #validate #conformance #3d
-- Next: Render a spot beside a point light of equal power in Blender and Prism, then do the same with a
-  centimetre scene, and settle whether power follows `scale_length`.
-- Done when: Both comparisons agree within a documented tolerance and the functional case checks intensity.
-- Evidence: `setPower` spreads spot flux over the cone, about 26 times Blender's `P / 4π` at 45 degrees.
-  Positions are scaled and power is not, which a current test expects for an area light. Read in
-  the code.
-- Related: std.prism.import.013, std.prism.import.023
-
-### std.prism.import.073 — Accept a Blender armature parented to the mesh it deforms
-
-- Tags: #bug #conformance #3d
-- Next: Separate the mesh transform dependency from its armature modifier while adding objects.
-- Done when: Such a file imports, and a real parent cycle is still rejected.
-- Evidence: `blender/builder.swg` re-enters the pending mesh through the armature's parent and reports an
-  object hierarchy cycle. Read in the code.
-- Related: std.prism.import.021
+- Tags: #optim #security #3d
+- Next: Index partial names so a connection does not scan every node sharing its leaf name
+  (`findPlacement` in `maya/document.swg`).
+- Done when: A file with many namesakes and many partial references loads in time proportional to
+  its size.
+- Related: std.prism.import.003

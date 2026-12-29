@@ -78,6 +78,36 @@ func valueOf(stage: Usd.Composition, prim, name: string)->String
     }
 }
 
+// An arc inside a layer stack takes its own offset, not the one of the sublayer that authors it, as
+// OpenUSD does.
+#test
+{
+    const Animated = "def \"A\" {\n double x.timeSamples = { 0: 0, 4: 4 }\n}\n"
+    for arc in ["references", "payload"]
+    {
+        for item in [{inRoot: Animated, inSub: "", offset: "", first: 0.0},
+                     {inRoot: "", inSub: Animated, offset: "", first: 10.0},
+                     {inRoot: "", inSub: Animated, offset: " (offset = 100)", first: 110.0}]
+        {
+            var source: MemorySource
+            let sub = Format.toString("#usda 1.0\n%def \"B\" (\n % = </A>%\n) {\n}\n", item.inSub, arc, item.offset)
+            source.add("a.usda", sub.toString())
+            let stage = compose(Format.toString("(\n subLayers = [@./a.usda@ (offset = 10)]\n)\n%", item.inRoot).toString(), ref source)
+            Swag.require(stage.missing.isEmpty())
+
+            let prim  = ref stage.layer.prims[stage.layer.findPrim("/B")]
+            var found = false
+            for ref property in prim.properties where property.name == "x"
+            {
+                found = true
+                Swag.require(property.samples.times[0] == item.first and property.samples.times[1] == item.first + 4, arc)
+            }
+
+            Swag.require(found, arc)
+        }
+    }
+}
+
 // Local, inherits, variants, references and specializes, from the strongest to the weakest.
 #test
 {

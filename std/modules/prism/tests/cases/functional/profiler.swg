@@ -744,3 +744,61 @@ impl ITimestampCalibration for CalibratedDevice
     Swag.require(stats.submissionSerial == 18 and stats.frameRequest == 73 and stats.recentGpu.samples == 1)
     Swag.require(stats.originRevision == 42)
 }
+
+// A view capture keeps both timings when two slots retire in one poll, independent of host rows.
+#test
+{
+    var snapshot: ProfileSnapshot
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let display = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(display)
+    var profiler = FrameProfiler.create()
+    defer profiler.release(gpu)
+    var graphs: [2] RenderGraph
+    defer
+    {
+        for ref graph in graphs
+        {
+            graph.release(gpu)
+        }
+    }
+
+    snapshot.observeFrames(ref profiler)
+    device.holdQueues = true
+    runFrame(gpu, ref graphs[0], ref profiler, display, 0, submissionSerial: 16, frameRequest: 71)
+    snapshot.startNs = snapshotNow()
+    snapshot.durationMs = 60_000
+    snapshot.collecting.store(snapshot.startNs)
+    device.completeAll()
+    profiler.collect(gpu)
+    Swag.require(profiler.frameStats().frameRequest == 71 and snapshot.timings.isEmpty())
+
+    runFrame(gpu, ref graphs[0], ref profiler, display, 0, submissionSerial: 17, frameRequest: 72, originRevision: 41)
+    runFrame(gpu, ref graphs[1], ref profiler, display, 1, submissionSerial: 18, frameRequest: 74, originRevision: 42)
+    let first  = graphs[0].submissions()[0]
+    let second = graphs[1].submissions()[0]
+    Swag.require(first != second and snapshot.timings.isEmpty())
+
+    device.completeAll()
+    profiler.collect(gpu)
+    profiler.collect(gpu)
+    snapshot.addFrame(74, Time.monotonicTicks(), {}, {})
+    Swag.require(snapshot.read().frames == 1 and snapshot.frameRows.count == 1)
+    Swag.require(snapshot.timings.count == 2, "a completed frame disappeared from the capture")
+    let earlier  = ref snapshot.timings[0]
+    let later    = ref snapshot.timings[1]
+    let graphics = cast(u32, QueueKind.Graphics)
+    Swag.require(earlier.gpuTimed and earlier.submissionSerial == 17 and earlier.frameRequest == 72)
+    Swag.require(earlier.originRevision == 41 and earlier.tickets[graphics] == first)
+    Swag.require(later.gpuTimed and later.submissionSerial == 18 and later.frameRequest == 74)
+    Swag.require(later.originRevision == 42 and later.tickets[graphics] == second)
+    Swag.require(profiler.frameStats().frameRequest == 74 and profiler.frameStats().recentGpu.samples == 3)
+
+    var trace: FrameTrace
+    trace.addTimelineFrame(earlier)
+    trace.addTimelineFrame(later)
+    let json = trace.toJson()
+    Swag.require(json.contains("\"submission_serial\":17,\"frame_request\":72,\"origin_revision\":41"))
+    Swag.require(json.contains("\"submission_serial\":18,\"frame_request\":74,\"origin_revision\":42"))
+}

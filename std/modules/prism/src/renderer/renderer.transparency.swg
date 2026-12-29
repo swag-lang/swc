@@ -16,22 +16,36 @@ internal impl Renderer
         }
 
         .alphaCaptures.reserve(keys.count)
-        for key in keys
-        {
-            let index   = key & DrawIndexMask
-            let shader  = .pipelines.key(.drawPipelines[index].shading)
-            let gpu     = ref .primitives[.drawItems[index].primitive]
-            let capture = try .pipelineFor(gpu, .AlphaCapture, shader.has(ShaderKey.MirroredBit), shader.has(ShaderKey.DeformedBit), shader.has(ShaderKey.LevelFadeBit))
-            .alphaCaptures.add(capture)
-        }
-
         var ready = true
-        for capture in .alphaCaptures
+        catch
         {
-            if not try .compositionPipelineReady(capture, required)
+            for key in keys
             {
-                ready = false
+                let index   = key & DrawIndexMask
+                let shader  = .pipelines.key(.drawPipelines[index].shading)
+                let gpu     = ref .primitives[.drawItems[index].primitive]
+                let capture = try .pipelineFor(gpu, .AlphaCapture, shader.has(ShaderKey.MirroredBit), shader.has(ShaderKey.DeformedBit), shader.has(ShaderKey.LevelFadeBit))
+                .alphaCaptures.add(capture)
             }
+
+            for capture in .alphaCaptures
+            {
+                if not try .compositionPipelineReady(capture, required)
+                {
+                    ready = false
+                }
+            }
+        } as error
+        {
+            if not required and error is ShaderCompilationError
+            {
+                if .device is Gpu.IPipelinePreparation as preparation where not preparation.canCookStage()
+                {
+                    return false
+                }
+            }
+
+            fail error
         }
 
         if not ready

@@ -65,6 +65,7 @@ public impl View
         result.borrowed = borrowed
         borrowed.renderer.activity          = ref result.activity
         borrowed.renderer.profileCapture    = ref result.snapshot
+        result.snapshot.observeFrames(borrowed.renderer.profiler())
         borrowed.renderer.firstPresentation = ref result.firstPresentation
         borrowed.renderer.baker.activity    = ref result.activity
         borrowed.renderer.retainShadowAtlas = true
@@ -427,10 +428,9 @@ internal impl BorrowedView
         {
             Sync.scopedLock(ref view.mutex)
             changingScene = view.scene != null
-            for pending in view.picks where not pending.ready
+            if view.firstPick
             {
-                pick = pending.request
-                break
+                pick = view.picks[view.firstPick - 1].request
             }
         }
 

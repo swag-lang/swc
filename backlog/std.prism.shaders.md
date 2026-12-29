@@ -480,6 +480,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   factor-based scenes can use while the hardware top level is pending. The High warm-cache
   replay now finds that variant before the first frame and reopens with zero stage compiles.
   The replay previously cooked one software probe stage in the background on the second open.
+- Progress: A compilerless Vulkan device uses ordered alpha when the fixed stages are
+  available in its local or baked tiers. A replay of intersecting transparent surfaces
+  reads only the baked shader tier and matches the compiler-enabled image with zero
+  compiles. Removing the fixed clear or a material capture stage keeps sorted transparency.
 - Next: Install only the shipped packs. Disable stage compilation, empty writable caches and
   disconnect the shared tier. Replay camera cuts, weather, zone changes, multiple views, MSAA
   changes and optional paths on full and reduced feature profiles.

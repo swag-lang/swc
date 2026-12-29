@@ -61,9 +61,16 @@ private impl BlockingViewPick
 private struct PendingViewPick
 {
     request:    PickRequest
-    result:     ViewPick
-    ready:      bool
     completion: maybe *BlockingViewPick
+    previous:   u64     // Links use the slot index plus one, with zero at either end.
+    next:       u64     // Free slots also use this link.
+}
+
+private struct CompletedViewPick
+{
+    frame:         u64
+    sceneRevision: u64
+    result:        ViewPick
 }
 
 internal struct RenderedViewFrame
@@ -149,6 +156,11 @@ struct View
     presentedAt:      u64
     pickSerial:       u64
     picks:            Array!{PendingViewPick}
+    pickSlots:        HashTable!{u64, u64}          // Pending serial to slot index plus one.
+    pickResults:      HashTable!{u64, CompletedViewPick}
+    firstPick:        u64                          // Pending requests remain in publication order.
+    lastPick:         u64
+    freePick:         u64
     frameSerial:      u64
     completedTiming:  ViewCompletionTiming
     completedOriginRevision: u64
@@ -268,12 +280,12 @@ impl View
         scope
         {
             Sync.scopedLock(ref view.mutex)
-            for pick in view.picks
+            var slot = view.firstPick
+            while slot
             {
-                if let completion = pick.completion
-                {
-                    completion.publish({frameRequest: view.frameSerial})
-                }
+                let pick = ref view.picks[slot - 1]
+                pick.completion?.publish({frameRequest: view.frameSerial})
+                slot = pick.next
             }
         }
 
@@ -664,86 +676,125 @@ impl View
     // Collect each request with [[Prism.View.takePick]] or release it with [[Prism.View.cancelPick]].
     mtd requestPick(x, y: u32, expectedFrame: u64 = 0)->u64
         where ends .picks
+        where ends .pickSlots
+        where ends .pickResults
     {
         return .queuePick(x, y, expectedFrame, null)
     }
 
     private mtd queuePick(x, y: u32, expectedFrame: u64, completion: maybe *BlockingViewPick)->u64
         where ends .picks
+        where ends .pickSlots
+        where ends .pickResults
         where me keeps completion
     {
         Sync.scopedLock(ref .mutex)
         .pickSerial += 1
-        let frame   = expectedFrame ? expectedFrame : .frameSerial
-        let request = PickRequest{.pickSerial, frame, x, y, .sceneRevision}
-        var pick    = PendingViewPick{request: request, completion: completion}
+        let frame      = expectedFrame ? expectedFrame : .frameSerial
+        let request    = PickRequest{.pickSerial, frame, x, y, .sceneRevision}
         let deviceLost = .deviceFailed.isRaised()
+        var result: ViewPick
         if deviceLost or not .frameSerial or .scene or .startupFailed
         {
-            pick.result = {frameRequest: deviceLost ? frame : .frameSerial}
-            pick.ready  = true
+            result = {frameRequest: deviceLost ? frame : .frameSerial}
         }
         else if .frameSerial == frame and .failure.isEmpty() and .picking.size().width
         {
-            pick.result = .picking.sample(x, y, frame, frame)
-            pick.ready  = true
+            result = .picking.sample(x, y, frame, frame)
         }
         else if completion and .borrowed and .borrowed.owner == Env.Process.currentThreadId()
         {
             // The thread that would service this pick is the one asking to wait.
-            pick.result = {frameRequest: .frameSerial}
-            pick.ready  = true
+            result = {frameRequest: .frameSerial}
+        }
+        else
+        {
+            .appendPick(request, completion)
+            .wake.signal()
+            return request.serial
         }
 
-        if pick.ready and completion
+        .finishPick({request, completion}, result)
+        return request.serial
+    }
+
+    // Adds a pending request, reusing an empty slot before growing the array.
+    private mtd appendPick(request: PickRequest, completion: maybe *BlockingViewPick)
+        where ends .picks
+        where ends .pickSlots
+        where me keeps completion
+    {
+        let slot = .freePick ? .freePick : .picks.count + 1
+        let pick = PendingViewPick{request, completion, previous: .lastPick}
+        if .freePick
         {
-            completion.publish(pick.result)
+            .freePick        = .picks[slot - 1].next
+            .picks[slot - 1] = pick
         }
         else
         {
             .picks.add(pick)
-            if not pick.ready
-            {
-                .wake.signal()
-            }
         }
 
-        return .pickSerial
-    }
-
-    // The pick array is ordered by request serial. Call with the view mutex held.
-    private mtd const pickLowerBound(serial: u64)->u64
-    {
-        var first = 0_u64
-        var end   = .picks.count
-        while first < end
+        if .lastPick
         {
-            let middle = first + (end - first) / 2
-            if .picks[middle].request.serial < serial
-            {
-                first = middle + 1
-            }
-            else
-            {
-                end = middle
-            }
+            .picks[.lastPick - 1].next = slot
+        }
+        else
+        {
+            .firstPick = slot
         }
 
-        return first
+        .lastPick = slot
+        discard .pickSlots.add(request.serial, slot)
     }
 
-    // Returns the matching request's index, or the end of the queue, with the view mutex held.
-    private mtd const findPick(serial: u64)->u64
+    // Unlinks a pending request without moving any other request. The caller holds the view mutex.
+    private mtd removePick(slot: u64)->PendingViewPick
     {
-        let index = .pickLowerBound(serial)
-        return index < .picks.count and .picks[index].request.serial == serial ? index : .picks.count
+        let pick = .picks[slot - 1]
+        if pick.previous
+        {
+            .picks[pick.previous - 1].next = pick.next
+        }
+        else
+        {
+            .firstPick = pick.next
+        }
+
+        if pick.next
+        {
+            .picks[pick.next - 1].previous = pick.previous
+        }
+        else
+        {
+            .lastPick = pick.previous
+        }
+
+        .pickSlots.remove(pick.request.serial)
+        .picks[slot - 1] = {next: .freePick}
+        .freePick        = slot
+        return pick
+    }
+
+    // Completes a pick with the view mutex held.
+    private mtd finishPick(pick: PendingViewPick, result: ViewPick)
+        where ends .pickResults
+    {
+        if let completion = pick.completion
+        {
+            completion.publish(result)
+        }
+        else
+        {
+            discard .pickResults.add(pick.request.serial, {pick.request.frame, pick.request.sceneRevision, result})
+        }
     }
 
     internal mtd hasPendingPick(serial: u64)->bool
     {
         Sync.scopedLock(ref .mutex)
-        let index = .findPick(serial)
-        return index < .picks.count and not .picks[index].ready
+        return .pickSlots.contains(serial)
     }
 
     // Copies pending requests in publication order, with the view mutex held.
@@ -754,20 +805,29 @@ impl View
             return 0
         }
 
-        let first = after ? .pickLowerBound(after + 1) : 0
-        var count = 0_u64
-        for pending in .picks.toSlice()[first until .picks.count]
+        // Refill after the previous piece. It may have finished or been cancelled meanwhile.
+        var slot = .firstPick
+        if let previous = .pickSlots.tryFind(after)
         {
-            if pending.request.serial > through or count == requests.count
+            slot = .picks[previous.value - 1].next
+        }
+
+        var count: u64
+        while slot and count < requests.count
+        {
+            let pick = ref .picks[slot - 1]
+            if pick.request.serial > through
             {
                 break
             }
 
-            if not pending.ready
+            if pick.request.serial > after
             {
-                requests[count] = pending.request
+                requests[count] = pick.request
                 count += 1
             }
+
+            slot = pick.next
         }
 
         return count
@@ -777,28 +837,11 @@ impl View
     internal mtd publishPick(serial: u64, result: ViewPick)
     {
         Sync.scopedLock(ref .mutex)
-        let index = .findPick(serial)
-        if index == .picks.count
+        if let entry = .pickSlots.tryFind(serial)
         {
-            return
-        }
-
-        let pick = ref .picks[index]
-        if pick.ready
-        {
-            return
-        }
-
-        let resolved = pick.request.sceneRevision == .sceneRevision ? result : ViewPick{frameRequest: .frameSerial}
-        if let completion = pick.completion
-        {
-            .picks.removeAtOrdered(index)
-            completion.publish(resolved)
-        }
-        else
-        {
-            pick.result = resolved
-            pick.ready  = true
+            let pick     = .removePick(entry.value)
+            let resolved = pick.request.sceneRevision == .sceneRevision ? result : ViewPick{frameRequest: .frameSerial}
+            .finishPick(pick, resolved)
         }
     }
 
@@ -811,23 +854,23 @@ impl View
     mtd takePick(serial: u64, result: *ViewPick)->bool
     {
         Sync.scopedLock(ref .mutex)
-        let index = .findPick(serial)
-        if index == .picks.count or not .picks[index].ready
+        let entry = .pickResults.tryFind(serial)
+        if not entry
         {
             return false
         }
 
-        let pick = ref .picks[index]
-        if pick.request.sceneRevision == .sceneRevision
+        let pick = ref entry.value
+        if pick.sceneRevision == .sceneRevision
         {
             deref result = pick.result
         }
         else
         {
-            deref result = {frameRequest: .deviceFailed.isRaised() ? pick.request.frame : .frameSerial}
+            deref result = {frameRequest: .deviceFailed.isRaised() ? pick.frame : .frameSerial}
         }
 
-        .picks.removeAtOrdered(index)
+        .pickResults.remove(serial)
         return true
     }
 
@@ -839,20 +882,20 @@ impl View
     mtd cancelPick(serial: u64)->bool
     {
         Sync.scopedLock(ref .mutex)
-        let index = .findPick(serial)
-        if index == .picks.count
+        if let entry = .pickSlots.tryFind(serial)
         {
-            return false
+            let pick = .removePick(entry.value)
+            pick.completion?.publish({frameRequest: .frameSerial})
+            return true
         }
 
-        let completion = .picks[index].completion
-        .picks.removeAtOrdered(index)
-        if completion
+        if .pickResults.contains(serial)
         {
-            completion.publish({frameRequest: .frameSerial})
+            .pickResults.remove(serial)
+            return true
         }
 
-        return true
+        return false
     }
 
     // Requests a pick and waits for its result when the caller can block.
@@ -863,6 +906,8 @@ impl View
     // with [[Prism.View.requestPick]] and service it with [[Prism.View.drawBorrowedRequest]].
     mtd pickFrame(x, y: u32, expectedFrame: u64 = 0)->ViewPick
         where ends .picks
+        where ends .pickSlots
+        where ends .pickResults
     {
         var completion: BlockingViewPick
         completion.ready.init()
@@ -1150,27 +1195,17 @@ internal impl View
         .framePending     = false
         .drawnMeshRegions = 0
 
-        for index in reversed(.picks.count)
+        var slot = .lastPick
+        while slot
         {
-            let pick = ref .picks[index]
-            if pick.ready
-            {
-                continue
-            }
-
-            let unavailable = ViewPick{frameRequest: pick.request.frame}
-            if let completion = pick.completion
-            {
-                .picks.removeAtOrdered(index)
-                completion.publish(unavailable)
-            }
-            else
-            {
-                pick.result = unavailable
-                pick.ready  = true
-            }
+            let pick = ref .picks[slot - 1]
+            .finishPick(deref pick, {frameRequest: pick.request.frame})
+            slot = pick.previous
         }
 
+        .pickSlots.clear()
+        .picks.clear()
+        .firstPick, .lastPick, .freePick = 0
         .ready.signal()
         .wake.signal()
     }
@@ -1255,6 +1290,7 @@ internal impl View
         renderer.retainShadowAtlas = true
         renderer.activity          = activity
         renderer.profileCapture    = ref view.snapshot
+        view.snapshot.observeFrames(renderer.profiler())
         renderer.firstPresentation = ref view.firstPresentation
         renderer.baker.activity    = activity
         renderer.interactiveAccelerationWarmup = true

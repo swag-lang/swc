@@ -398,6 +398,117 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     Swag.require(covered.pixelColor(83, 64) == right)
 }
 
+// A clean installation uses the ordered alpha stages from its pack, or draws sorted
+// transparency if a fixed stage or a capture permutation is absent.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let folder = cookDirectory()
+    defer catch Directory.delete(folder, recurse: true)
+    let baking = Path.combine(folder, "baking")
+    let baked  = Path.combine(baking, "shaders")
+    let empty  = Path.combine(folder, "empty")
+    expect Directory.create(empty, recurse: true)
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 1}})
+    scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {1, 0, 0, 0.5}})
+    scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {0, 0, 1, 0.5}})
+    addSquare(ref scene, 4, -2, 0)
+    addSquare(ref scene, 1, 0, 1, Angle.fromDegrees(26).radians)
+    addSquare(ref scene, 1, 0, 2, Angle.fromDegrees(-26).radians)
+
+    var reference, sorted: Pixel.Image
+    var stagePacks: [2] String
+    scope
+    {
+        let device = expect Prism.openVulkanDevice({validation: true, cacheDirectory: baking, bakedShaders: empty})
+        defer closeTestDevice(device)
+        let gpu: IDevice = device
+        if not AlphaResources.supports(gpu.features(), 129, 129)
+        {
+            reportSkippedCase()
+            return
+        }
+
+        var renderer = expect refractionRenderer(gpu, sky: 0)
+        renderer.settings.samples = 1
+        reference = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+        Swag.require(livePasses(ref renderer, "alpha resolve") == 1)
+
+        var capture: ShaderTexts
+        for index in cast(u32, renderer.pipelines.count())
+        {
+            let key = renderer.pipelines.key(index)
+            if key.pass() == .AlphaCapture
+            {
+                capture = renderer.forwardShaders(key)
+                break
+            }
+        }
+
+        Swag.require(not capture.fragment.isEmpty())
+        let clearText = (unwrap device.shaderStore()).specializeCompute(Renderer.AlphaClearShaders.compute.text,
+                                                                        gpu.features().maxStorageBufferBytes, false)
+        let stages: [2] ShaderTextSource = [{clearText, .Compute}, {capture.fragment.toString(), .Fragment}]
+        let cache = shadersOf(device)
+        for stage, index in stages
+        {
+            let registered = cache.register(stage, 0)
+            stagePacks[index] = Path.combine(baked, Cook.Cache.fileName(ShaderCooker, registered.key))
+            cache.unregister(registered.name)
+            Swag.require(File.exists(stagePacks[index]))
+        }
+
+        let clear = renderer.alphaClearPipeline
+        renderer.alphaClearPipeline = {}
+        defer renderer.alphaClearPipeline = clear
+        sorted = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+        Swag.require(sorted.pixels.toSlice() != reference.pixels.toSlice())
+    }
+
+    // Exercise synchronous and deferred capture creation when its material stage is missing.
+    for mode in 4
+    {
+        let missing: string = mode == 0 ? "" : stagePacks[mode == 1 ? 0 : 1].toString()
+        var saved: Array!{u8}
+        if missing.count
+        {
+            saved = expect File.readAllBytes(missing)
+            expect File.delete(missing)
+        }
+
+        defer
+        {
+            if missing.count
+            {
+                expect File.writeAllBytes(missing, saved.toSlice())
+            }
+        }
+
+        let fresh  = Path.combine(folder, Format.toString("install-%", mode))
+        let device = expect Prism.openVulkanDevice({validation: true, cacheDirectory: fresh, bakedShaders: baked, compileShaders: false})
+        defer closeTestDevice(device)
+        let gpu: IDevice = device
+        var renderer = expect refractionRenderer(gpu, sky: 0, deferred: mode == 3)
+        renderer.settings.samples = 1
+        var replay = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+        if mode == 3
+        {
+            for _ in 4
+            {
+                device.waitForShaderCooks()
+                device.publishCompletedPipelines()
+                replay = expect drawnFromFront(gpu, ref renderer, ref scene, 129, 129)
+            }
+        }
+
+        Swag.require(device.stats().shaderCompiles == 0 and device.stats().validationMessages == 0)
+        Swag.require(livePasses(ref renderer, "alpha resolve") == (mode == 0 ? 1 : 0))
+        Swag.require(replay.pixels.toSlice() == (mode == 0 ? reference.pixels.toSlice() : sorted.pixels.toSlice()))
+    }
+}
+
 // Resolving an off-center alpha rectangle gives the same pixels as resolving the whole target.
 // The extra transparent square expands the area without contributing any fragments.
 #[Swag.TestTag("integration.renderer.vulkan")]

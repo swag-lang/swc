@@ -141,6 +141,41 @@ func areaOf(primitive: *const Primitive)->Vector3
     Swag.require(isNear(world[8].transformPoint({0, 1, 0}), {1, 1, 0}) and isNear(world[8].transformPoint({1, 0, 0}), {1, 0, 0}))
 }
 
+// Node chains import up to the stated depth, one limit above it, whatever the XML nesting is.
+#test
+{
+    func chain(count: u32)->String
+    {
+        var nodes = String.from("<library_visual_scenes><visual_scene id=\"s\">")
+        for _ in count
+        {
+            nodes += "<node type=\"JOINT\"><translate>1 0 0</translate>"
+        }
+
+        nodes += "<extra><technique><visibility>1</visibility></technique></extra>"
+        for _ in count
+        {
+            nodes += "</node>"
+        }
+
+        nodes += "</visual_scene></library_visual_scenes>"
+        return document(nodes)
+    }
+
+    for count in [500_u32, 1024]
+    {
+        let scene = expect load(chain(count))
+        let world = scene.worldTransforms()
+        Swag.require(scene.nodes.count == count)
+        Swag.require(isNear(world[count - 1].transformPoint({}), {cast(f32, count), 0, 0}))
+    }
+
+    for count in [1025_u32, 4000]
+    {
+        requireFailure!{Errors.OverflowError}(chain(count), "COLLADA nodes are nested deeper than the limit of 1024")
+    }
+}
+
 // A root node brings the document to meters with Y up.
 #test
 {

@@ -2,9 +2,6 @@
 
 using Core, Core.Math, Swag, Usd
 
-// Nodes nested deeper than this are refused: poses are computed by walking the hierarchy.
-private const MaxHierarchyDepth = 1024_u32
-
 // Joints over all skins, one bind matrix each.
 private const MaxSkinJoints = 1024 * 1024_u64
 
@@ -39,7 +36,7 @@ private struct BuiltMesh
     targetCount: u64
 }
 
-// The joints of a mesh, and whether some of its vertices follow the node that places it.
+// The joints of a mesh, and whether some of its weights follow the node that places it.
 private struct BuiltSkin
 {
     binding:  SkinBinding
@@ -185,7 +182,7 @@ impl SceneBuilder
             onPath.add(entry.element)
             if entry.depth >= MaxHierarchyDepth
             {
-                fail limitError("COLLADA nodes are nested deeper than the limit of %", MaxHierarchyDepth)
+                fail nodeDepthError()
             }
 
             let index = try .addNode(try .nodeOf(entry.element), entry.parent)
@@ -526,6 +523,7 @@ impl SceneBuilder
             if not skin.binding.weights.influences.isEmpty()
             {
                 let ownJoint = cast(u32, skin.binding.names.count)
+                skin.ownJoint = skin.binding.usesBind
                 for ref part in geometry.parts where part.marks.indices.isEmpty()
                 {
                     skin.ownJoint = skin.binding.weights.apply(ref part.primitive, part.origins.toSlice(), ownJoint) or skin.ownJoint

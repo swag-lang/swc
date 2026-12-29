@@ -14,7 +14,8 @@ struct SkinBinding
     isById:    bool                  // Whether `names` are identifiers rather than the `sid` of nodes.
     matrices:  Array!{Matrix4x4}     // From the mesh to each joint, for row vectors.
     bindShape: Matrix4x4             // From the mesh to the space it was bound in, for row vectors.
-    weights:   JointInfluences
+    weights:   JointInfluences       // Joint `names.count` stands for the bind shape, joint -1 of the file.
+    usesBind:  bool                  // Whether a weight is on the bind shape.
 }
 
 // The shapes that a mesh blends.
@@ -71,6 +72,7 @@ impl SkinBinding
     func read(document: *const Document, element: u32, pointCount: u64)->SkinBinding fail
     {
         var result: #returntype
+        result.bindShape = Matrix4x4.createIdentity()
         let bind = document.child(element, "bind_shape_matrix")
         if bind != NoElement
         {
@@ -179,14 +181,13 @@ impl SkinBinding
                 let index = indices[next + weight]
                 next += stride
 
-                // A joint of -1 leaves its share where the mesh was bound.
-                if point >= pointCount or bone == -1
+                if point >= pointCount
                 {
                     continue
                 }
 
-                if bone < 0 or
-                   cast(u64, bone) >= .names.count or
+                if bone < -1 or
+                   (bone >= 0 and cast(u64, bone) >= .names.count) or
                    index < 0 or
                    cast(u64, index) >= weights.count
                 {
@@ -201,7 +202,9 @@ impl SkinBinding
                 let value = weights.at(cast(u64, index), 0)
                 if value > 0
                 {
-                    influences.add({cast(u32, point), cast(u32, bone), value})
+                    // A joint of -1 leaves its share where the mesh was bound.
+                    .usesBind = .usesBind or bone == -1
+                    influences.add({cast(u32, point), bone == -1 ? cast(u32, .names.count) : cast(u32, bone), value})
                 }
             }
         }

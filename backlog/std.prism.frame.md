@@ -538,6 +538,17 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   later request's frame and result.
   The cancellation call tells the host whether it removed a pending or completed request.
   Cancelling twice or after taking the result returns false.
+- Progress: Pending picks use indexed slots linked in submission order. A removal reuses
+  its slot without moving other requests. Completed replies stay available by serial and
+  no longer pass through pending scans. The refill test cancels its previous boundary
+  and reuses a slot while preserving the original request limit.
+- Evidence: Six paired Release rounds matched the remaining order and results in 2,304
+  removal batches and 576 steady queue windows. With 8,192 requests, scattered cancellation
+  p95 per request fell from 13.58 to 0.039 microseconds and head cancellation fell from
+  27.16 to 0.022 microseconds. Each value is the median run p95 for elapsed batch time
+  divided by requests processed.
+  At eight requests, steady cancel-and-replace p95 stayed near 0.07 microseconds while the
+  combined collect, publish and take p95 rose from 0.048 to 0.063 microseconds in the scattered case.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding
@@ -742,6 +753,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   local double-precision reference and repeat 1000 round trips.
 - Evidence: StreamCell.offset subtracts integer coordinates first. Absolute f32 input at 1000 km
   already loses a 1 cm movement before conversion.
+- Evidence: A CPU fixture moves a placement and its host camera together across
+  adjacent 128 m cells, from positions near zero through both signs of 1, 100 and
+  1,000 km and at the signed grid limits. It repeats 1,000 round trips per position,
+  preserving the instance handle and restoring the original transform exactly.
+  Relative to a double-precision perspective reference, the maximum axis errors
+  at 1 m were 0.00128 pixels in HD and 0.00255 in UHD. At 10 m they were
+  0.000060 and 0.000119 pixels.
 - Done when: Report projected error at 1 m and 10 m depth in HD and UHD, testing 0.1 pixel as a
   provisional near-field target. Verify negative floor division, IDs, contacts, motion and zero
   false culling rejects. Derive a shift threshold with hysteresis per camera family.
@@ -753,6 +771,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Next: Compare floating-point depth precision as distant cells arrive with the camera held
   at ground level. Include cockpit geometry, orthographic maps and camera cuts. Compare the
   automatic planes with a fixed `nearClip` chosen by the host.
+- Evidence: A CPU projection and f32 depth-storage model varies the catalog radius from
+  4 m to 50 km over three ground-level camera distances. At the largest extent, the
+  automatic plane clips a point 0.25 m away in both perspective and orthographic cameras.
+  A 0.125 m near override preserves that point and separates a second point 1 cm behind it.
+  At 10 km, the same pair shares a stored perspective depth in all three views and
+  remains distinct in the orthographic views. The largest modeled reconstruction error
+  at 10 km was 35.68 m in perspective and 1.03 mm in orthographic projection.
 - Done when: Measure relevant near-object visibility and distant depth flicker during zoom
   and streaming transitions against fixed reference planes.
 - Related: std.prism.frame.031, std.prism.frame.033

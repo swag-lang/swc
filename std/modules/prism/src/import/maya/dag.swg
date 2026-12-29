@@ -2,10 +2,11 @@
 
 using Core, Core.Math, Core.Errors
 
-// Every DAG path past the first of a node is a copy that keeps its full path, and each level of
-// instanced parents can double their number. Both bounds hold whatever the file size is.
+// Every DAG path past the first of a node is a copy of it, and each level of instanced parents
+// can double their number. Each copy gives the scene one more node with its name. Both bounds
+// hold whatever the file size is.
 private const MaxInstancedNodes     = 1024_u64 * 1024
-private const MaxInstancedPathBytes = 256_u64 * 1024 * 1024
+private const MaxInstancedNameBytes = 32_u64 * 1024 * 1024
 
 struct DagParentLink
 {
@@ -168,23 +169,20 @@ impl Document
         }
     }
 
-    // Counts the copies and the bytes of their paths before any of them is made. `order` lists
+    // Counts the copies and the bytes of their names before any of them is made. `order` lists
     // every node after all of its parents.
     private mtd const checkExpansion(children: [..] const Array!{DagParentLink}, order: [..] const u32, options: ImportOptions) fail
     {
-        var paths, bytes: Array!{u64}
+        var paths: Array!{u64}
         paths.resize(.nodes.count)
-        bytes.resize(.nodes.count)
         for ref node, index in .nodes where node.parent == Missing
         {
             paths[index] = 1
-            bytes[index] = 1 + node.name.count
         }
 
         for link in .dag.links where link.parent == Missing
         {
             paths[link.child] += 1
-            bytes[link.child] += 1 + .nodes[link.child].name.count
         }
 
         let maxCopies = Math.min(options.maxNodes, MaxInstancedNodes)
@@ -198,21 +196,20 @@ impl Document
 
             // Failing here also keeps the sums below far from overflowing.
             copies      += paths[parent] - 1
-            copiedBytes += bytes[parent] - .nodes[parent].path.length
+            copiedBytes += (paths[parent] - 1) * .nodes[parent].name.count
             if copies > maxCopies
             {
                 fail limitError("Maya DAG instance expansion exceeds the limit of % nodes", maxCopies)
             }
 
-            if copiedBytes > MaxInstancedPathBytes
+            if copiedBytes > MaxInstancedNameBytes
             {
-                fail limitError("Maya DAG instance paths exceed the limit of % bytes", MaxInstancedPathBytes)
+                fail limitError("Maya DAG instance names exceed the limit of % bytes", MaxInstancedNameBytes)
             }
 
             for edge in children[parent]
             {
                 paths[edge.child] += paths[parent]
-                bytes[edge.child] += bytes[parent] + paths[parent] * (1 + .nodes[edge.child].name.count)
             }
         }
     }
@@ -226,7 +223,7 @@ impl Document
         }
 
         let shape = .nodes[link.child].shape
-        if shape != Missing and .shapes[shape].faceCount != 0 and not .shapes[shape].intermediate
+        if shape != Missing and .geometry(shape).faceCount != 0 and not .shapes[shape].intermediate
         {
             if deref instances >= options.maxInstances
             {

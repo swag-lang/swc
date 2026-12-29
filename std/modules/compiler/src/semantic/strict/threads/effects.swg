@@ -951,16 +951,6 @@ impl ThreadEffects
         let marks  = program.marksOf(info.target)
         let module = moduleOf(program, info.unit)
         let place  = places.placeOf(lock)
-        if place.root == .Global
-        {
-            let known = .globalAt(place.offset)
-            if known and known.offset == place.offset
-            {
-                let symbol = ref program.symbols[known.symbol]
-                return .levels.levelOf(program, symbol.attributes.uses, moduleOf(program, symbol.unit))
-            }
-        }
-
         // The last field named there is the one that the code gives.
         for i in reversed(marks.fields.count)
         {
@@ -970,6 +960,17 @@ impl ThreadEffects
                 let owner  = program.types.kindOf(field.owner) == .Struct ? program.types.structOf(field.owner).symbol : 0_u32
                 let holder = owner == 0 ? module : moduleOf(program, program.symbols[owner].unit)
                 return .levels.levelOf(program, field.uses, holder)
+            }
+        }
+
+        // A global that is the lock itself: the first field of one has its place, and its own level.
+        if place.root == .Global
+        {
+            let known = .globalAt(place.offset)
+            if known and known.offset == place.offset
+            {
+                let symbol = ref program.symbols[known.symbol]
+                return .levels.levelOf(program, symbol.attributes.uses, moduleOf(program, symbol.unit))
             }
         }
 

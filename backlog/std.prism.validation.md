@@ -647,10 +647,17 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 ### std.prism.validation.037 — Qualify interior and forest Unreal showcases in Prism
 
 - Tags: #test #validate #conformance #memory #gpu #rendering #3d #streaming
-- Next: Pin locally licensed versions of a Megascans corridor and dense jungle or equivalent
-  projects. Capture matching Unreal, native Prism and Scope camera paths from entry to close-up,
-  across a partition boundary and back. Include a cold open, warm reopen, cancellation and an
-  intentionally absent plugin.
+- Evidence: the [UE5.3 Sponza port](https://github.com/kovanci/Sponza/tree/805c9eba72159482b9b37d3fbc6ab5d5cbda161f)
+  pairs `Content/Maps/Map_Sponza.umap` with `ss.png`. Start with the saved PlayerStart and
+  align the arch and floor landmarks. The [UE5.6 Castle Environment](https://github.com/thuan310/CastleEnvironment/tree/bf17edca2e2bbed91417ec07d4e0da8b399cc2b6)
+  pairs saved terrain viewpoints with outdoor screenshots. Bookmark 2 aligns the river, cliffs
+  and mountains in `HighresScreenshot00000.png`. The shipped `Castle.umap` has no saved castle
+  or tree placements matching that image. Use only its shared landmarks.
+- Next: compare texture inputs, normal detail, shaded fabric and the sun stripe in Sponza at
+  fixed exposure. For Castle compare terrain layer blending and mountain color before pursuing
+  a complete outdoor fixture. Pin a licensed forest or jungle with all placements present and
+  use a camera path across a partition boundary. Include cold and warm opens, cancellation and
+  an intentionally absent plugin.
 - Done when: Publish a reproducible manifest, dependencies, fixed time, FOV, exposure, internal
   resolution, hardware, driver and quality. Define tolerances before comparison. Check IDs,
   transforms, depth, normals, masked coverage, shadows, fog, material samples, image differences

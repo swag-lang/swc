@@ -299,3 +299,74 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
     Swag.require(meter.enabled and meter.minEv100 == meter.maxEv100 and meter.compensation == 10.5)
     Swag.require(Math.abs(meter.minEv100 - Math.log2(960_f32)) < 1e-5)
 }
+
+// Compact tagged properties for a UE5 material graph.
+private func graphProperty(bytes: *Array!{u8}, name, kind: u32, data: [..] const u8)
+{
+    for word in [name, 0, kind, 0, 0, cast(u32, data.count)]
+    {
+        bytes.addLittleEndian(word)
+    }
+
+    bytes.add(0)
+    bytes.add(data)
+}
+
+private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
+{
+    graphProperty(bytes, name, 17, [cast(u8, expression), 0_u8, 0, 0])
+}
+
+#test
+{
+    var package = Package{version: 1012}
+    for name in ["None", "Material", "MaterialExpressionMakeMaterialAttributes", "MaterialExpressionReroute",
+                 "MaterialExpressionMultiply", "MaterialExpressionLandscapeLayerBlend",
+                 "MaterialExpressionTextureObjectParameter", "MaterialAttributes", "BaseColor", "Input",
+                 "A", "B", "Layers", "LayerName", "LayerInput", "AutoMaterial", "Texture",
+                 "StructProperty", "ArrayProperty", "NameProperty", "ObjectProperty", "/Game/Terrain/Grass"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    for index in [1_u32, 2, 3, 4, 5, 6, 21]
+    {
+        package.imports.add(ObjectImport{nameIndex: index})
+    }
+
+    // The paint is reached through MakeMaterialAttributes, a reroute and the
+    // second operand of a color adjustment.
+    for field in [7_u32, 8, 9, 11]
+    {
+        let start = package.data.count
+        let index = cast(u32, package.exports.count)
+        package.data.add(0)
+        graphLink(ref package.data, field, index + 2)
+        package.data.addLittleEndian(0_u64)
+        package.exports.add({classIndex: -cast(s32, index + 1), nameIndex: index + 1,
+                             offset: start, size: package.data.count - start})
+    }
+
+    var layers: Array!{u8}
+    layers.addLittleEndian(1_u32)
+    graphProperty(ref layers, 13, 19, [15_u8, 0, 0, 0, 0, 0, 0, 0])
+    graphLink(ref layers, 14, 6)
+    layers.addLittleEndian(0_u64)
+    let blend = package.data.count
+    package.data.add(0)
+    graphProperty(ref package.data, 12, 18, layers.toSlice())
+    package.data.addLittleEndian(0_u64)
+    package.exports.add({classIndex: -5, nameIndex: 5, offset: blend, size: package.data.count - blend})
+
+    let texture = package.data.count
+    package.data.add(0)
+    graphProperty(ref package.data, 16, 20, [249_u8, 255, 255, 255])
+    package.data.addLittleEndian(0_u64)
+    package.exports.add({classIndex: -6, nameIndex: 6, offset: texture, size: package.data.count - texture})
+
+    var mounts: ProjectMounts
+    let surfaces = expect readLandscapeSurfaces(ref mounts, ref package, package.exports[0])
+    let layer = surfaces.tryFind("automaterial")
+    Swag.require(layer != null)
+    Swag.require(layer.value.values[cast(u32, SurfaceInput.BaseColor)].texture == "/Game/Terrain/Grass")
+}

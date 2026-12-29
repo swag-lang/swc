@@ -244,8 +244,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 
 - Tags: #optim #validate #robustness #concurrency #gpu #rendering #3d
 - Next: Repeat caller-priority at a natural boundary on distinct physical graphics and compute
-  queues under real pass work. Check overflow and cancellation with a live prefix before
-  enabling an early path in the renderer.
+  queues under real pass work. Replay the overflow and cancellation cases on native queues before
+  enabling early submission in the renderer.
+- Evidence: A recording-device control keeps the accepted queue prefix pending during tail
+  reservation overflow or explicit host cancellation. Only the prefix submits. A retry uses
+  a fresh record buffer without waiting and leaves the prefix data intact. The original buffer
+  becomes reusable after the prefix completes.
 - Evidence: The [queue-boundary replay](../bench/render-benchmark/host/README.md#submitting-at-a-queue-boundary)
   matches 3,840 Vulkan frames with Compute and Graphics aliased to one native queue. With a
   20 ms tail and two existing submissions, concurrent early submission started the GPU before
@@ -290,6 +294,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   With 512 concurrent lists writing 32 records each, recording p95 rose from 1.26 to
   1.75 ms and the median rose from 284 to 333 microseconds. The payloads and flushes matched.
   Keep the existing layout for now.
+- Evidence: The [record-layout replay](../bench/render-benchmark/host/README.md#sizing-cpu-graph-record-ranges)
+  measures CPU metadata, payloads, flushes and frame timings. For four writers across 16,384
+  lists, a compact range array with a list index used 65,632 bytes instead of 393,216 and
+  reduced isolated setup p95 from 9.74 to 1.49 microseconds. Across 512 concurrent writers the
+  full-graph recording p95 rose from 243.06 to 288.09 microseconds. Skipping ranges only when
+  there were no writers also raised the recording tail of the dense control.
 - Next: Measure recording CPU cost and peak descriptors under delayed retirement on coherent and
   noncoherent devices.
 - Done when: Validate capacity before recording or provide a bounded overflow path. Report

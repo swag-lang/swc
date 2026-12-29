@@ -136,7 +136,7 @@ impl Read
     internal mtd beginProfile(name: string)->ReadProfile
         where result from me or name
     {
-        let work = .profileCapture ? .profileWork(unwrap .profileCapture, name) : ProfileWork{}
+        let work = .profileCapture ? .profileWork(.profileCapture, name) : ProfileWork{}
         if not work.capture
         {
             return {}

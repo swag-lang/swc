@@ -2592,7 +2592,7 @@ private impl Loader
     // Decompresses and decodes an entry, then records its outcome.
     mtd decodeEntry(entry: *LoadEntry)
     {
-        let span = .profileCapture ? entry.read.profileWork(unwrap .profileCapture, entry.profileStage) : ProfileWork{}
+        let span = .profileCapture ? entry.read.profileWork(.profileCapture, entry.profileStage) : ProfileWork{}
         var asset: String
         if span.capture
         {

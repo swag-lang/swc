@@ -34,6 +34,7 @@ private struct SceneReader
     materialLibrary: MaterialLibrary
     lighting:        LightingReader
     surfaces:        MapSurfaces
+    attachments:     ActorAttachments
     meshSlots:       Array!{Array!{u32}}
     lightmapUvSets:  Array!{s32}
     unresolved:      HashSet!{String}
@@ -282,6 +283,8 @@ private impl SceneReader
         }
 
         try .addExternalActors(path, rootNode, ref levels)
+        try .attachments.finish(ref .result.scene, ref .result.report)
+        .attachments = {}
         for level in levels
         {
             try checkCancellation()
@@ -670,13 +673,31 @@ private impl SceneReader
 
         let nodeIndex = cast(u32, .result.scene.nodes.count)
         .result.scene.nodes.add(#move node)
-        if parent < 0
+        var parentKey: String
+        if component.parent < 0
         {
-            .result.scene.roots.add(nodeIndex)
+            catch
+            {
+                let asset = package.importPath(component.parent)
+                let path  = try projectAsset(ref .mounts, asset, extension: "umap")
+                if Path.equals(path, .mapStack.backPtr().toString())
+                {
+                    parentKey = levelComponentKey(package, component.parent)
+                }
+            }
+            {
+                try checkCancellation()
+            }
+        }
+
+        .attachments.remember(levelComponentKey(package, cast(s32, index + 1)), nodeIndex)
+        if parentKey.isEmpty()
+        {
+            .attachments.attach(ref .result.scene, nodeIndex, parent)
         }
         else
         {
-            .result.scene.nodes[cast(u64, parent)].children.add(nodeIndex)
+            .attachments.pending.add({key: parentKey, node: nodeIndex, root: parent})
         }
 
         if kind != .None

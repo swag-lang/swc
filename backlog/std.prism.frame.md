@@ -676,6 +676,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   identity, request order and borrowed inputs surviving the compaction.
   Across four paired Release rounds, steady cancel-and-replace p95 per request went from
   0.060 to 0.085 microseconds at eight pending requests and from 0.089 to 0.104 at 8,192.
+- Evidence: Two host threads compete to cancel or take the same completed request. Across
+  1,920 attempts with one and three runtime workers, exactly one call consumed the request.
+  The losing take leaves its caller's result intact. A duplicate reply cannot restore the
+  serial, and a different completed request remains available throughout.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding

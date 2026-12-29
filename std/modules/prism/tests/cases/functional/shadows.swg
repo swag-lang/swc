@@ -300,6 +300,41 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     Swag.require(omitted.shadow == Swag.U32.Max and omitted.intensity.x == 1)
 }
 
+// Most of a bright offscreen light's influence should not evict the shadow of a light in the
+// middle of the viewport. The bright light should win again when both reach the same pixels.
+#test
+{
+    var view = gridView()
+    view.view = Matrix4x4.createIdentity()
+    for orthographic in [false, true]
+    {
+        view.projection = orthographic ? Matrix4x4.createOrthographic(-3.8, 6.2, -3, 3, view.nearPlane, view.farPlane) :
+                          Matrix4x4.createPerspective(Math.toRadians(45.0_f32), 16.0 / 9.0, view.nearPlane, view.farPlane)
+        let middle = Matrix4x4.createTranslation({orthographic ? 1.2 : 0, 0, -8})
+        let edge   = Matrix4x4.createTranslation({orthographic ? 7.90 : 7.77, 0, -8})
+        var world: RenderWorld
+        let steady = world.addLight({kind: .Point, intensity: 40, range: 2}, middle)
+        let bright = world.addLight({kind: .Point, intensity: 100, range: 2}, edge)
+        let casters = Bounds{min: {-12, -6, -12}, max: {12, 6, 0}}
+        let settings = ShadowSettings{localViews: 6}
+        var grid: LightGrid
+        var maps: ShadowMaps
+        maps.atlasSize = 4096
+
+        grid.build(ref world, view)
+        maps.plan(ref grid, settings, casters)
+        let kept = grid.gpuLights[grid.lightIndex(steady.slot)]
+        let left = grid.gpuLights[grid.lightIndex(bright.slot)]
+        Swag.require(maps.viewCount == 6 and kept.shadow != Swag.U32.Max, "a light at the edge took the central shadow views")
+        Swag.require(left.shadow == Swag.U32.Max and left.intensity.x == 100)
+
+        world.setLightTransform(bright, middle)
+        grid.build(ref world, view)
+        maps.plan(ref grid, settings, casters)
+        Swag.require(maps.viewCount == 6 and grid.gpuLights[grid.lightIndex(bright.slot)].shadow != Swag.U32.Max)
+    }
+}
+
 // The shade is five centimeters in front of a bare bulb with no explicit range.
 // Increasing exposure must not clip the shade out of the shadow map.
 #test

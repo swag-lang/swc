@@ -62,9 +62,11 @@ struct ViewTargetExchange
 {
     const Slots = 3_u32
 
-    lock:  Swag.Mutex
-    slots: [Slots] ViewTargetSlot
-    taken: u64
+    lock:              Swag.Mutex
+    slots:             [Slots] ViewTargetSlot
+    taken:             u64
+    skipped:           u64
+    lastSkippedSerial: u64
 }
 
 impl ViewTargetExchange
@@ -103,6 +105,11 @@ impl ViewTargetExchange
         slot.frame      = {lease, target, ready, serial, originRevision}
         slot.retirement = ready
         slot.state      = serial > .taken ? .Ready : .Retired
+        if slot.state == .Retired
+        {
+            .recordSkipped(serial)
+        }
+
         return true
     }
 
@@ -149,9 +156,23 @@ impl ViewTargetExchange
         for ref slot in .slots where slot.state == .Ready and slot.frame.serial <= .taken
         {
             slot.state = .Retired
+            .recordSkipped(slot.frame.serial)
         }
 
         return newest.frame
+    }
+
+    // Counts offers superseded before the presenter took them.
+    internal mtd skippedFrames()->struct {count: u64, lastSerial: u64}
+    {
+        Sync.scopedLock(ref .lock)
+        return {.skipped, .lastSkippedSerial}
+    }
+
+    private mtd recordSkipped(serial: u64)
+    {
+        .skipped += 1
+        .lastSkippedSerial = Math.max(.lastSkippedSerial, serial)
     }
 
     // Returns a taken frame after its last sampling submission, or with an empty ticket when unused.

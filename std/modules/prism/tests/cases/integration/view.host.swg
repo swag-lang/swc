@@ -78,6 +78,45 @@ impl IRenderOverlay for UnrenderableHostOverlay
     Swag.require(not (expect view.drawBorrowedRequest()) and view.status().completedFrame == failed)
 }
 
+// The presenter can skip several fully rendered borrowed offers in one poll.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let view = expect View.openBorrowed(device)
+    defer View.close(view)
+    view.setProfiling(false)
+    view.setRenderSettings(cpuRenderSettings())
+
+    var scene = screenCube()
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    view.setScene(#move scene)
+    var serial: u64
+    for _ in ViewTargetExchange.Slots
+    {
+        serial = view.request(camera, 32, 24, {0, 0, 0, 1})
+        Swag.require(expect view.drawBorrowedRequest(), view.frameFailure())
+        expect gpu.wait(device.graphicsTicket())
+    }
+
+    Swag.require(not (expect view.drawBorrowedRequest()))
+    let pending = view.status()
+    Swag.require(pending.completedFrame == serial and not pending.skippedBorrowedFrames)
+    let shown = view.takeBorrowedFrame()
+    Swag.require(shown.lease.isValid() and shown.serial == serial)
+    defer Swag.require(view.releaseBorrowedFrame(shown.lease))
+    let retired = view.status()
+    Swag.require(retired.skippedBorrowedFrames == ViewTargetExchange.Slots - 1 and
+                 retired.lastSkippedBorrowedFrame == shown.serial - 1)
+    Swag.require(not retired.replacedRequests and not retired.skippedReadbacks and not retired.replacedUnreadFrames)
+    Swag.require(not view.takeBorrowedFrame().lease.isValid())
+    Swag.require(view.status().skippedBorrowedFrames == retired.skippedBorrowedFrames)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // A pick queued for the displayed frame stays attached to it as two newer requests coalesce.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

@@ -484,6 +484,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   separately from this count. A separate count identifies published CPU images replaced before
   the host takes them. The owned Vulkan fixture holds one published image through another frame
   request and confirms that the host takes the newer serial.
+- Progress: `ViewStatus` counts borrowed frame offers superseded when the presenter takes a
+  newer serial. The exchange counts an older offer published late and records the highest
+  superseded serial. The native presenter takes the third of three completed offers and
+  accounts for both earlier offers separately from requests replaced before rendering.
 - Evidence: The [view retirement replay](../bench/render-benchmark/host/README.md#reconciling-view-requests-at-presentation)
   reconciles all 3,750 sampled request serials across steady and burst inputs at 30, 60 and
   120 Hz. Each burst run replaces 50 pending requests and skips 50 completed copies. At

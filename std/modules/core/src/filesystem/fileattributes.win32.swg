@@ -51,10 +51,14 @@ internal impl FileAttributes
 func attributes(fullName: string)->FileAttributes fail
 {
     let winPath    = try Path.nativePath(fullName)
-    let attributes = catch GetFileAttributesW(winPath.buffer) as e
+    var attributes: DWORD
+    #[Swag.Trusted("'Path.nativePath' ended the path with a zero")]
     {
-        try Errors.transformWinErrors(e)
-        fail e
+        attributes = catch GetFileAttributesW(winPath.buffer) as e
+        {
+            try Errors.transformWinErrors(e)
+            fail e
+        }
     }
 
     return FileAttributes.fromDWORD(attributes)

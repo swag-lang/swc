@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 /*
 Raw GNU/Linux x86-64 bindings for standard-library host backends.
 

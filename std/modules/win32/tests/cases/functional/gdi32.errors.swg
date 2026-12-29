@@ -1,9 +1,11 @@
 #global if #os == Swag.TargetOs.Windows
 #global private
+#global #[Swag.StrictSafety]
 
 using Swag, Win32.Gdi32
 
 // A missing font table returns GDI_ERROR without necessarily setting a last-error code.
+#[Swag.Trusted("A null buffer of no byte: the system writes nothing")]
 #test
 {
     let dc = expect CreateCompatibleDC(null)

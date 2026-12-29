@@ -87,7 +87,7 @@ impl WasapiCapture
         result.enumerator = try createEnumerator()
         result.device     = try defaultEndpoint(result.enumerator, source)
         result.client     = try activateClient(result.device)
-        result.event      = try CreateEventW(null, 0, 0, null)
+        result.event      = try createEvent()
         result.format     = try initializeClient(result.client, source)
         result.capture    = try startClient(result.client, result.event)
         result.started    = true
@@ -231,6 +231,10 @@ private
             CloseHandle(event)
         }
     }
+
+    #[Swag.Trusted("The event has no name and no attributes, so the system reads nothing of the caller")]
+    func createEvent()->HANDLE fail
+        where result from nothing => try CreateEventW(null, 0, 0, null)
 
     #[Swag.Trusted("The system only gives a number")]
     func currentThread()->DWORD => GetCurrentThreadId()

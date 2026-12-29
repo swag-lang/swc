@@ -1,6 +1,8 @@
 #global if #os == Swag.TargetOs.Windows
 #global private
+#global #[Swag.StrictSafety]
 
+#[Swag.Trusted("The slot belongs to the test, which reads it before 'value' ends and clears it")]
 #test
 {
     let slot = TlsAlloc()

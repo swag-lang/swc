@@ -1,10 +1,12 @@
 #global if #os == Swag.TargetOs.Windows
 #global private
+#global #[Swag.StrictSafety]
 
 using Swag
 
 // Both legacy file APIs can return 0xffffffff on success. A sparse temporary file proves
 // the size case without allocating four gigabytes of disk space or writing a large payload.
+#[Swag.Trusted("The arrays end each name with a zero and have the counts that the calls get, and the file is closed once")]
 #test
 {
     var directory: [1024] u8

@@ -1,8 +1,10 @@
 #global if #os == Swag.TargetOs.Windows
 #global private
+#global #[Swag.StrictSafety]
 
 using Swag
 
+#[Swag.Trusted("Each array of handles has the count that the wait gets, no event has a name, and each handle is closed once")]
 #test
 {
     let timer = CreateWaitableTimerExW(null, null, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, SYNCHRONIZE | TIMER_MODIFY_STATE)
@@ -15,6 +17,7 @@ using Swag
     Swag.require(ready == WAIT_OBJECT_0)
 }
 
+#[Swag.Trusted("The event has no name, each array of handles has the count that the wait gets, and the handle is closed once")]
 #test
 {
     let event = expect CreateEventW(null, TRUE, TRUE, null)
@@ -34,6 +37,7 @@ using Swag
     Swag.require((error is SystemError))
 }
 
+#[Swag.Trusted("'animations' is the value that the action writes, and the unknown action reads nothing")]
 #test
 {
     var animations: BOOL

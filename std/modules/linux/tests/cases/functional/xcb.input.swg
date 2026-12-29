@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
+#global #[Swag.StrictSafety]
 
 // Independently checked against xcb/xproto.h with sizeof and offsetof in C.
 #test

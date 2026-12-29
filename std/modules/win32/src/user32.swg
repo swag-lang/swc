@@ -1,4 +1,5 @@
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 #foreignlib("user32")
 using Swag
@@ -1364,6 +1365,7 @@ internal namespace User32Priv
         func DestroyIcon(hIcon: HICON)->BOOL
         func GetIconInfo(hIcon: HICON, piconinfo: *ICONINFO)->BOOL
         func CreateIconIndirect(piconinfo: *ICONINFO)->HICON
+            where result from nothing
 
         func RegisterHotKey(hWnd: HWND, id: s32, fsModifiers: UINT, vk: UINT)->BOOL
         func UnregisterHotKey(hWnd: HWND, id: s32)->BOOL
@@ -1371,10 +1373,12 @@ internal namespace User32Priv
 }
 
 // Who calls these functions answers for what the arguments show and for how much of it there is, as with the
-// functions of the system that receive them: this source stays out of the strict ones, so that a strict caller says it.
+// functions of the system that receive them: 'Swag.NeedsTrust' tells which ones ask this of a strict caller.
 #[Inline]
 {
     // Reports a native failure as [[Swag.SystemError]] instead of returning FALSE.
+    #[Swag.NeedsTrust("pvParam holds what uiAction reads or writes"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func SystemParametersInfoW(uiAction, uiParam: UINT, pvParam: LPVOID, fWinIni: UINT) fail
     {
         if not User32Priv.SystemParametersInfoW(uiAction, uiParam, pvParam, fWinIni)
@@ -1384,7 +1388,9 @@ internal namespace User32Priv
     }
 
     // Returns the native wait status; reports WAIT_FAILED as [[Swag.SystemError]].
-    #[Discardable]
+    #[Discardable,
+      Swag.NeedsTrust("pHandles holds nCount handles"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func MsgWaitForMultipleObjectsEx(nCount: DWORD, pHandles: maybe *const HANDLE, dwMilliseconds, dwWakeMask, dwFlags: DWORD)->DWORD fail
     {
         let result = User32Priv.MsgWaitForMultipleObjectsEx(nCount, pHandles, dwMilliseconds, dwWakeMask, dwFlags)
@@ -1396,6 +1402,7 @@ internal namespace User32Priv
         return result
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func RegisterHotKey(hWnd: HWND, id: s32, fsModifiers: UINT, vk: UINT) fail
     {
         if not User32Priv.RegisterHotKey(hWnd, id, fsModifiers, vk)
@@ -1404,6 +1411,7 @@ internal namespace User32Priv
         }
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func UnregisterHotKey(hWnd: HWND, id: s32) fail
     {
         if not User32Priv.UnregisterHotKey(hWnd, id)
@@ -1412,6 +1420,8 @@ internal namespace User32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the window procedure that gets the message can read wParam and lParam as addresses"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func PostMessageA(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM) fail
     {
         if not User32Priv.PostMessageA(hWnd, msg, wParam, lParam)
@@ -1420,6 +1430,8 @@ internal namespace User32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the window procedure that gets the message can read wParam and lParam as addresses"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func PostMessageW(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM) fail
     {
         if not User32Priv.PostMessageW(hWnd, msg, wParam, lParam)
@@ -1428,7 +1440,9 @@ internal namespace User32Priv
         }
     }
 
-    #[Discardable]
+    #[Discardable,
+      Swag.NeedsTrust("the system calls lpfnWndProc for each window of the class, and reads the strings, which end with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func RegisterClassA(lpWndClass: *const WNDCLASSA)->ATOM fail
     {
         let res = User32Priv.RegisterClassA(lpWndClass)
@@ -1440,7 +1454,9 @@ internal namespace User32Priv
         return res
     }
 
-    #[Discardable]
+    #[Discardable,
+      Swag.NeedsTrust("the system calls lpfnWndProc for each window of the class, and reads the strings, which end with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func RegisterClassW(lpWndClass: *const WNDCLASSW)->ATOM fail
     {
         let res = User32Priv.RegisterClassW(lpWndClass)
@@ -1452,6 +1468,8 @@ internal namespace User32Priv
         return res
     }
 
+    #[Swag.NeedsTrust("the window procedure runs during the call, and can release what the caller sees"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func UpdateWindow(hWnd: HWND) fail
     {
         if not User32Priv.UpdateWindow(hWnd)
@@ -1460,6 +1478,8 @@ internal namespace User32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the window procedure runs during the call, and can release what the caller sees"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func DestroyWindow(hWnd: HWND) fail
     {
         if not User32Priv.DestroyWindow(hWnd)
@@ -1468,6 +1488,8 @@ internal namespace User32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the window procedure runs during the call, and can release what the caller sees"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func MoveWindow(hWnd: HWND, x, y, nWidth, nHeight: s32, bRepaint: BOOL) fail
     {
         if not User32Priv.MoveWindow(hWnd, x, y, nWidth, nHeight, bRepaint)
@@ -1476,6 +1498,8 @@ internal namespace User32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the window procedure runs during the call, and can release what the caller sees"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func SetWindowPos(hWnd, hWndInsertAfter: HWND, x, y, cx, cy: s32, uFlags: UINT) fail
     {
         if not User32Priv.SetWindowPos(hWnd, hWndInsertAfter, x, y, cx, cy, uFlags)
@@ -1485,6 +1509,8 @@ internal namespace User32Priv
     }
 
     // `lpwndpl.length` is filled here, so a caller only states the placement it wants.
+    #[Swag.NeedsTrust("the window procedure runs during the call, and can release what the caller sees"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func SetWindowPlacement(hWnd: HWND, lpwndpl: *WINDOWPLACEMENT) fail
     {
         lpwndpl.length = #sizeof(WINDOWPLACEMENT)
@@ -1494,6 +1520,8 @@ internal namespace User32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the window procedure runs during the call, and can release what the caller sees"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func SetLayeredWindowAttributes(hwnd: HWND, crKey: COLORREF, bAlpha: BYTE, dwFlags: DWORD) fail
     {
         if not User32Priv.SetLayeredWindowAttributes(hwnd, crKey, bAlpha, dwFlags)
@@ -1502,6 +1530,7 @@ internal namespace User32Priv
         }
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func GetMonitorInfoA(hMonitor: HMONITOR, lpmi: *MONITORINFO) fail
     {
         lpmi.cbSize = #sizeof(MONITORINFO)
@@ -1511,6 +1540,7 @@ internal namespace User32Priv
         }
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func GetMonitorInfoW(hMonitor: HMONITOR, lpmi: *MONITORINFO) fail
     {
         lpmi.cbSize = #sizeof(MONITORINFO)
@@ -1520,6 +1550,8 @@ internal namespace User32Priv
         }
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func RegisterClipboardFormatA(name: LPCSTR)->UINT fail
     {
         let res = User32Priv.RegisterClipboardFormatA(name)
@@ -1531,6 +1563,8 @@ internal namespace User32Priv
         return res
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func RegisterClipboardFormatW(name: LPCWSTR)->UINT fail
     {
         let res = User32Priv.RegisterClipboardFormatW(name)
@@ -1542,6 +1576,7 @@ internal namespace User32Priv
         return res
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func DestroyIcon(hIcon: HICON) fail
     {
         if not User32Priv.DestroyIcon(hIcon)
@@ -1550,6 +1585,7 @@ internal namespace User32Priv
         }
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func GetIconInfo(hIcon: HICON, piconinfo: *ICONINFO) fail
     {
         if not User32Priv.GetIconInfo(hIcon, piconinfo)
@@ -1558,6 +1594,7 @@ internal namespace User32Priv
         }
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func CreateIconIndirect(piconinfo: *ICONINFO)->HICON fail
         where result from nothing
     {

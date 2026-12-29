@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Windows
 #global private
+#global #[Swag.StrictSafety]
 
 using Swag
 
@@ -26,6 +27,7 @@ using Swag
 
 // Native formatted messages use tracked storage, including spills, which a `catch` gives back. A captured
 // error keeps its message when the originating context releases that storage.
+#[Swag.Trusted("The context shows the allocator of the test, and the previous one comes back before the allocator ends")]
 #test
 {
     var allocator: Allocator

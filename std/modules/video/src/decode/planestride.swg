@@ -3,6 +3,7 @@
 //! Not supported: This file does not decode or encode a concrete picture format.
 //! Role: This file owns the stride rule the decoders with padded reference planes share.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core

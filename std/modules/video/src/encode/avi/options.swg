@@ -3,6 +3,7 @@
 //! Not supported: Audio tracks and uncompressed output.
 //! Role: This file owns public AVI Motion JPEG encoder options.
 //
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Avi
 

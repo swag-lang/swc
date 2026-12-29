@@ -119,7 +119,7 @@ using Swag, Core
 
         painter.drawPath(ref paths, pen)
         painter.end()
-        Swag.require(paths.paths[0].isFlatten == (pass == 0))
+        Swag.require(paths.at(0).isFlatten == (pass == 0))
         contours[pass] = painter.scanContourEnds.count
         expect renderer.draw(ref painter)
         images[pass] = cpu.surfaceImage()

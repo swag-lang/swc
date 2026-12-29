@@ -3,6 +3,7 @@
 //! Role: Qualifies the rendered preview and delegates pixel decoding to TIFF.
 
 #global namespace Raw
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -122,6 +123,7 @@ internal func inspectTiffRgbPreview(reader: *const Reader, fields: *const Direct
 }
 
 internal func decodeTiffRgbPreview(bytes: [..] const u8, candidate: TiffRgbPreview, options: DecodeOptions)->Image fail
+    where waits
 {
     var decoder: Tiff.Decoder
     var result = try decoder.decodePage(try Tiff.FileLayout.parse(bytes), options, candidate.directory, applyOrientation: false)

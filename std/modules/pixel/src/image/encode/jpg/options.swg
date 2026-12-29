@@ -5,6 +5,7 @@
 //
 #global public
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 // Chroma sampling for color JPEG output.
 enum EncodeChromaMode: u8

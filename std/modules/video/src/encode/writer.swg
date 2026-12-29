@@ -59,6 +59,11 @@ interface IEncoder
     // `options` is `null` for defaults, or points to the encoder-specific options structure —
     // [[Avi.EncodeOptions]] for AVI. A format with nothing to configure ignores it.
     mtd begin(sink: *ByteSink, info: StreamInfo, options: maybe any) fail
+        where ends me
+        where me apart from sink, options
+        where ends any ConcatBuffer
+        where ends sink
+        where sink apart from me, options
 
     // Encodes one frame and appends it to the stream.
     //
@@ -66,9 +71,21 @@ interface IEncoder
     // opened with. Fail for what only the format knows, such as a pixel format it cannot encode.
     mtd addFrame(sink: *ByteSink, image: Image) fail
         where ends me
+        where me apart from sink, image
+        where lends me
+        where ends any ConcatBuffer
+        where ends sink
+        where sink apart from me, image
+        where lends sink
+        where waits
 
     // Finishes the stream, writing whatever trailer the format needs.
     mtd end(sink: *ByteSink) fail
+        where ends me
+        where me apart from sink
+        where ends any ConcatBuffer
+        where ends sink
+        where sink apart from me
 }
 
 // Encodes frames into a video stream without holding the stream in memory.
@@ -190,6 +207,7 @@ impl Writer
     // ```
     func create(fileName: string, width, height: s32, frameRate: FrameRate, options: maybe any = null)->Writer fail
         where result from nothing
+        where ends any ConcatBuffer
     {
         var result: #returntype
         try result.validate(fileName, width, height, frameRate)
@@ -213,6 +231,7 @@ impl Writer
     // is for a stream a caller already knows is bounded.
     func createMemory(fileName: string, buffer: *ConcatBuffer, width, height: s32, frameRate: FrameRate, options: maybe any = null)->Writer fail
         where result from buffer
+        where ends any ConcatBuffer
     {
         var result: #returntype
         try result.validate(fileName, width, height, frameRate)
@@ -272,6 +291,8 @@ impl Writer
     // If the encoder or sink fails while appending it, the writer becomes terminal and `end`
     // re-raises that failure rather than finalizing a possibly partial frame.
     mtd addFrame(image: Image) fail
+        where ends .sink
+        where ends any ConcatBuffer
     {
         if .isEnded
         {
@@ -312,6 +333,7 @@ impl Writer
     mtd end() fail
         where ends .encoder
         where ends .sink
+        where ends any ConcatBuffer
     {
         if .isEnded
         {

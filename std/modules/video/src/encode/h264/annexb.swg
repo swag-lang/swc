@@ -3,6 +3,7 @@
 //! Not supported: Changing parameter sets after an MP4 writer has been initialized, or splitting an access unit across calls.
 //! Role: This file converts a codec's Annex B output into the AVC layout consumed by MP4.
 //
+#global #[Swag.StrictSafety]
 #global namespace H264
 #global export
 

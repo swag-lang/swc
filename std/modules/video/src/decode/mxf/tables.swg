@@ -3,6 +3,7 @@
 //! Not supported: Slices and position tables, which place the elements inside an edit unit.
 //! Role: This file finds where an edit unit is stored without reading what comes before. The caller has to check what it finds.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mxf
 #global internal
 
@@ -138,6 +139,7 @@ impl IndexTables
     mtd read(source: *ByteSource, origin: u64, bodySid: u32, cancel: maybe *u32) fail
         where ends .parts
         where ends .segments
+        where ends source.window
     {
         .isRead = true
         for position in try listPartitions(source, origin)
@@ -302,6 +304,7 @@ impl IndexTables
 
     // Finds the last key picture stored at `unit` or before it. Returns its unit and its place in the file.
     mtd const findKey(source: *ByteSource, unit: u64)->struct { isFound: bool, unit, position: u64 } fail
+        where ends source.window
     {
         let entry = try .findUnit(source, unit)
         if not entry.isFound or not entry.keyDistance
@@ -319,6 +322,7 @@ impl IndexTables
     }
 
     mtd const findUnit(source: *ByteSource, unit: u64)->struct { isFound: bool, position, keyDistance: u64 } fail
+        where ends source.window
     {
         for segment in .segments where unit >= segment.start and (not segment.count or unit - segment.start < segment.count)
         {
@@ -356,6 +360,7 @@ impl IndexTables
 
     // Lists where every edit unit starts in the essence container, up to `limit` of them.
     mtd const unitOffsets(source: *ByteSource, limit: u64)->Array!{u64} fail
+        where ends source.window
     {
         var result: #returntype
         for segment in .segments where segment.start == result.count

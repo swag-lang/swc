@@ -113,12 +113,12 @@ impl Frame
         target.studioRange = true
         target.matrix      = .matrix
         target.fieldOrder  = .order
-        copyDeepPlane!{u16}(target.luma.storage(), target.strideLuma, .planes[0].storage(), .strides[0], target.strideLuma, .height)
-        copyDeepPlane!{u16}(target.chromaB.storage(), target.strideChroma, .planes[1].storage(), .strides[1], target.strideChroma, .height)
-        copyDeepPlane!{u16}(target.chromaR.storage(), target.strideChroma, .planes[2].storage(), .strides[2], target.strideChroma, .height)
+        copyDeepPlane!{u16}(target.luma.toSlice(), target.strideLuma, .planes[0].toSlice(), .strides[0], target.strideLuma, .height)
+        copyDeepPlane!{u16}(target.chromaB.toSlice(), target.strideChroma, .planes[1].toSlice(), .strides[1], target.strideChroma, .height)
+        copyDeepPlane!{u16}(target.chromaR.toSlice(), target.strideChroma, .planes[2].toSlice(), .strides[2], target.strideChroma, .height)
         if hasAlpha
         {
-            copyDeepPlane!{u16}(target.alpha.storage(), target.strideLuma, .deepAlpha.storage(), .strides[0], target.strideLuma, .height)
+            copyDeepPlane!{u16}(target.alpha.toSlice(), target.strideLuma, .deepAlpha.toSlice(), .strides[0], target.strideLuma, .height)
         }
     }
 }

@@ -503,12 +503,11 @@ func appendGlyphCurves(ink: *Outline, face: *const TypeFace, glyph: u32, place: 
 {
     func at(place: *const Matrix, point: Math.Vector2)->Spot => place.apply({cast(f64, point.x), cast(f64, point.y)})
 
-    var built = catch face.buildGlyphOutline(glyph, GlyphSize)
-    {
-        return
+    var built = catch face.buildGlyphOutline(glyph, GlyphSize) { return
     }
-    for path in built.outline.toSlice()
+    for ref owner in built.outline.paths
     {
+        let path = owner.get()
         var last = path.startPoint
         ink.move(at(ref place, last))
         for element in path.elements

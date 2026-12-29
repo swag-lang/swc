@@ -4,6 +4,7 @@
 //! Role: This file owns Huffman table construction and entropy decoding.
 //
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -50,7 +51,7 @@ internal impl Decoder
     func compileHuffMap!{BITS: s32, PACK_AMPLITUDE: bool}(counts, symbols: [..] const u8)->struct { lookup: [1 << BITS] s32, tree: [512] s32 }
     {
         var result: #returntype
-        buildHuffMap(counts.buffer, symbols.buffer, result.lookup, result.tree, BITS, PACK_AMPLITUDE)
+        buildHuffMap(counts, symbols, result.lookup, result.tree, BITS, PACK_AMPLITUDE)
         return result
     }
 
@@ -59,13 +60,12 @@ internal impl Decoder
     const AcLuminanceMap   = #run compileHuffMap!{BaselineAcLookupBits, true}(StdAcLuminanceNrCodes, StdAcLuminanceValues)
     const AcChrominanceMap = #run compileHuffMap!{BaselineAcLookupBits, true}(StdAcChrominanceNrCodes, StdAcChrominanceValues)
 
-    func isStandardHuffMap(counts, symbols: [*] const u8, standardCounts, standardSymbols: [..] const u8)->bool
+    func isStandardHuffMap(counts, symbols, standardCounts, standardSymbols: [..] const u8)->bool
     {
-        return Memory.compare(counts, standardCounts.buffer, standardCounts.count) == 0 and
-               Memory.compare(symbols, standardSymbols.buffer, standardSymbols.count) == 0
+        return Slice.equals(counts, standardCounts) and Slice.equals(symbols[until standardSymbols.count], standardSymbols)
     }
 
-    func standardHuffMap(index: s32, counts, symbols: [*] const u8)->struct { lookup: maybe [..] const s32, tree: maybe [..] const s32 }
+    func standardHuffMap(index: s32, counts, symbols: [..] const u8)->struct { lookup: maybe [..] const s32, tree: maybe [..] const s32 }
         where result from nothing
     {
         switch index
@@ -105,7 +105,7 @@ internal impl Decoder
     // to noise instead of reporting it.
     mtd const hasNoHuffTable()->bool
     {
-        for i in MaxHuffTables where .huffNum[i].count
+        for i in MaxHuffTables where .hasHuff[i]
         {
             return false
         }
@@ -130,9 +130,8 @@ internal impl Decoder
     private mtd setHuffTable(index: s32, counts, values: [..] const u8)
     {
         .h[index].ready = false
-        .huffNum[index].resize(17)
-        .huffVal[index].resize(256)
-        Memory.copy(.huffNum[index].storage(), counts.buffer, 17)
-        Memory.copy(.huffVal[index].storage(), values.buffer, values.count)
+        .hasHuff[index] = true
+        Slice.copy(.huffNum[index], counts)
+        Slice.copy(.huffVal[index][until values.count], values)
     }
 }

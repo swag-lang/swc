@@ -159,9 +159,10 @@ impl FormText
 
                 let ring = ref .ringPaths[idx]
                 deref ring = deref borderPath
-                for glyph in pathl.toSlice()
+                for index in pathl.count()
                 {
-                    let hole = ring.newPath()
+                    let glyph = pathl.atMutable(index)
+                    let hole  = ring.newPath()
                     deref hole = deref glyph
                 }
             }

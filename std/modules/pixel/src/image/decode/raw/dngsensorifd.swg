@@ -2,11 +2,13 @@
 //! Role: Reads bounded integer, byte, and rational fields for a developed DNG preview.
 
 #global namespace Raw
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
 internal struct DngSensorField
 {
+    #[Swag.View]
     reader: *const Reader
     data:   u64
     kind:   u32
@@ -91,6 +93,7 @@ internal impl DngSensorField
 
 internal struct DngSensorIfd
 {
+    #[Swag.View]
     reader: *const Reader
     first:  u64
     count:  u32

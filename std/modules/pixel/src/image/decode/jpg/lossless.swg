@@ -3,6 +3,7 @@
 //! Role: This file reconstructs the samples of lossless scans from their prediction differences.
 //
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -11,37 +12,39 @@ internal const MaxLosslessCategory = 16
 private
 {
     // Adds the previous sample of the row to each difference.
-    func addLeft(row: [*] u16, count: u64)
+    func addLeft(row: [..] u16)
     {
         var left = row[0]
-        for x in 1 until count
+        for ref value in row[1 to]
         {
-            left   += #wrap row[x]
-            row[x] = left
+            left        += #wrap deref value
+            deref value = left
         }
     }
 
-    func addAbove(row, above: [*] u16, count: u64)
+    func addAbove(row: [..] u16, stored: [..] const u16)
     {
         using Math.Simd
-        let whole = count & ~7_u64
+        let above = stored[until row.count]
+        let whole = row.count & ~7_u64
         for var x = 0_u64; x < whole; x += 8
         {
-            store(row + x, load(row + x) + load(above + x))
+            Slice.storeAt(row, x, Slice.loadAt!{U16x8}(row, x) + Slice.loadAt!{U16x8}(above, x))
         }
 
-        for x in whole until count
+        for x in whole until row.count
         {
             row[x] += #wrap above[x]
         }
     }
 
     // Predictors three to seven read a sample of both rows.
-    func addPrediction!{Predictor: s32}(row, above: [*] u16, count: u64)
+    func addPrediction!{Predictor: s32}(row: [..] u16, stored: [..] const u16)
     {
+        let above  = stored[until row.count]
         var left   = cast(s32, row[0])
         var corner = cast(s32, above[0])
-        for x in 1 until count
+        for x in 1 until row.count
         {
             let up = cast(s32, above[x])
             var prediction: s32
@@ -61,27 +64,19 @@ private
         }
     }
 
-    // Replaces the differences of a row by its samples. The first row of a segment has nothing above it.
-    func reconstructRow(row: [*] u16, above: maybe [*] u16, count: u64, predictor: s32, initial: u16)
+    // Replaces the differences of a row by its samples.
+    func reconstructRow(row: [..] u16, above: [..] const u16, predictor: s32)
     {
-        if let previous = above
+        row[0] += #wrap above[0]
+        switch predictor
         {
-            row[0] += #wrap previous[0]
-            switch predictor
-            {
-            case 1:  addLeft(row, count)
-            case 2:  addAbove(row + 1, previous + 1, count - 1)
-            case 3:  addPrediction!{3}(row, previous, count)
-            case 4:  addPrediction!{4}(row, previous, count)
-            case 5:  addPrediction!{5}(row, previous, count)
-            case 6:  addPrediction!{6}(row, previous, count)
-            default: addPrediction!{7}(row, previous, count)
-            }
-        }
-        else
-        {
-            row[0] += #wrap initial
-            addLeft(row, count)
+        case 1:  addLeft(row)
+        case 2:  addAbove(row[1 to], above[1 to])
+        case 3:  addPrediction!{3}(row, above)
+        case 4:  addPrediction!{4}(row, above)
+        case 5:  addPrediction!{5}(row, above)
+        case 6:  addPrediction!{6}(row, above)
+        default: addPrediction!{7}(row, above)
         }
     }
 }
@@ -123,16 +118,16 @@ impl Decoder
     // Reads the differences of one row of units, in the order of the components of the scan.
     private mtd readDifferences(planes: *SamplePlanes, unitRow, columns: u64)
     {
-        var rows:   [MaxComponents] maybe [*] u16
-        var tables: [MaxComponents] maybe *HuffTables
+        var rows:   [MaxComponents] [..] u16 = [[], [], [], []]
+        var tables: [MaxComponents] s32
         var flat = true
         for index in .compsInScan
         {
             let component = .compList[index]
             let plane     = ref planes.planes[component]
             let down      = .compsInScan == 1 ? 1_u64 : cast(u64, .compSampV[component])
-            rows[index]   = plane.samples.storage() + unitRow * down * plane.stride
-            tables[index] = ref .h[.compDcTab[component]]
+            rows[index]   = plane.samples.toSlice()[unitRow * down * plane.stride until (unitRow + 1) * down * plane.stride]
+            tables[index] = .compDcTab[component]
             flat          = flat and (.compsInScan == 1 or (.compSampH[component] == 1 and down == 1))
         }
 
@@ -150,7 +145,7 @@ impl Decoder
             {
                 for index in .compsInScan
                 {
-                    (unwrap rows[index])[column] = .readDifference(unwrap tables[index], ref bits, ref count)
+                    rows[index][column] = .readDifference(ref .h[tables[index]], ref bits, ref count)
                 }
             }
 
@@ -168,7 +163,7 @@ impl Decoder
                 {
                     for x in across
                     {
-                        (unwrap rows[index])[y * stride + column * across + x] = .readDifference(unwrap tables[index], ref bits, ref count)
+                        rows[index][y * stride + column * across + x] = .readDifference(ref .h[tables[index]], ref bits, ref count)
                     }
                 }
             }
@@ -235,8 +230,19 @@ impl Decoder
                 let down      = .compsInScan == 1 ? 1_u64 : cast(u64, .compSampV[component])
                 for y in down
                 {
-                    let row = plane.samples.storage() + (unitRow * down + y) * plane.stride
-                    reconstructRow(row, first and y == 0 ? null : row - plane.stride, columns * across, predictor, initial)
+                    let start = (unitRow * down + y) * plane.stride
+                    let parts = Swag.splitAt(plane.samples.toSlice(), start)
+                    let row   = parts.after[until columns * across]
+                    if first and y == 0
+                    {
+                        // The first row of a segment has nothing above it.
+                        row[0] += #wrap initial
+                        addLeft(row)
+                    }
+                    else
+                    {
+                        reconstructRow(row, parts.before[start - plane.stride to], predictor)
+                    }
                 }
             }
 
@@ -254,6 +260,7 @@ impl Decoder
 
     // Decodes every scan of a lossless image. A probe reads the first header only.
     mtd decodeLosslessScans(planes: *SamplePlanes) fail
+        where ends planes
         where ends .metadata
     {
         for component in .compsInFrame

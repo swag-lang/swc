@@ -117,6 +117,7 @@ impl Clip
     // `options` is `null` for the defaults of the selected format, or points to that format's
     // options structure, such as [[Avi.EncodeOptions]].
     mtd const encode(fileName: string, options: maybe any = null)->ConcatBuffer fail
+        where ends any ConcatBuffer
     {
         try .validateEncode(fileName)
 
@@ -128,6 +129,7 @@ impl Clip
 
     // Encodes the clip to one contiguous owned byte array.
     mtd const encodeToBytes(fileName: string, options: maybe any = null)->Array!{u8} fail
+        where ends any ConcatBuffer
     {
         var buffer = try .encode(fileName, options)
         return buffer.moveToArray()
@@ -144,6 +146,7 @@ impl Clip
     // try clip.save("preview.avi", Video.Avi.EncodeOptions{quality: 80})
     // ```
     mtd const save(fileName: string, options: maybe any = null) fail
+        where ends any ConcatBuffer
     {
         try .validateEncode(fileName)
 

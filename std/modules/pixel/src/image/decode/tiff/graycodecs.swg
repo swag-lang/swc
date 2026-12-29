@@ -3,6 +3,7 @@
 //! Role: This file owns the two scanline codecs of early grayscale scanners and displays.
 //
 #global namespace Tiff
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -12,7 +13,7 @@ const COMPRESSION_THUNDERSCAN = 32809
 // Packs four-bit samples and remembers the last one, from which the next deltas start.
 private struct ThunderRow
 {
-    target:   [*] u8
+    target:   [..] u8
     width, x: u64
     last:     u8
 }
@@ -41,16 +42,17 @@ private impl ThunderRow
 }
 
 // Decodes rows of four-bit samples: runs of the last sample, two- or three-bit deltas, or a sample.
-func unpackThunderScan(target: [*] u8, source: [..] const u8, width, rows: u64) fail
+func unpackThunderScan(target: [..] u8, source: [..] const u8, width, rows: u64) fail
 {
     const PairDeltas:   [4] u8 = [0, 1, 0, 15]
     const TripleDeltas: [8] u8 = [0, 1, 2, 3, 0, 13, 14, 15]
     const SkipPair             = 2_u8
     const SkipTriple           = 4_u8
+    let rowBytes = (width + 1) / 2
     var at: u64
     for y in rows
     {
-        var row = ThunderRow{target + y * ((width + 1) / 2), width}
+        var row = ThunderRow{target[y * rowBytes until (y + 1) * rowBytes], width}
         while row.x < width
         {
             if at >= source.count
@@ -88,7 +90,7 @@ func unpackThunderScan(target: [*] u8, source: [..] const u8, width, rows: u64) 
 }
 
 // Decodes rows of two-bit samples: literal bytes, a literal span over white, or runs.
-func unpackNext(target: [*] u8, source: [..] const u8, width, rows: u64) fail
+func unpackNext(target: [..] u8, source: [..] const u8, width, rows: u64) fail
 {
     const LiteralRow  = 0x00_u8
     const LiteralSpan = 0x40_u8
@@ -97,8 +99,8 @@ func unpackNext(target: [*] u8, source: [..] const u8, width, rows: u64) fail
     for y in rows
     {
         // Rows without data stay white.
-        let row = target + y * rowBytes
-        Memory.set(row, 0xFF, rowBytes)
+        let row = target[y * rowBytes until (y + 1) * rowBytes]
+        Slice.fill(row, 0xFF)
         if not input.count
         {
             continue
@@ -124,7 +126,7 @@ func unpackNext(target: [*] u8, source: [..] const u8, width, rows: u64) fail
                 fail InvalidFormatError{"TIFF NeXT row is truncated or exceeds its width"}
             }
 
-            Memory.copy(row + offset, input.buffer + header, count)
+            Slice.copy(row[offset until offset + count], input[header until header + count])
             input = input[header + count until]
             continue
         }

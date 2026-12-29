@@ -3,6 +3,7 @@
 //! Not supported: Colors, fonts, the place of windows on screen, scrolling in another direction than up, and delays.
 //! Role: This file assembles caption packets and decodes their services into cues.
 //
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Subtitle
 
@@ -161,7 +162,7 @@ impl CaptionWindow
         }
     }
 
-    mtd setText(text: *String)
+    mtd const setText(text: *String)
     {
         for ref row in .rows
         {
@@ -172,7 +173,7 @@ impl CaptionWindow
 
 impl CaptionService
 {
-    private mtd text()->String
+    private mtd const text()->String
     {
         var result: #returntype
         var order:  Array!{struct { anchor, index: u32 }}
@@ -191,6 +192,7 @@ impl CaptionService
     }
 
     private mtd cut(time: f64)
+        where ends .cues
     {
         if .cues.isShown
         {
@@ -223,7 +225,7 @@ impl CaptionService
 
     private mtd startLine(time: f64)
     {
-        let window = ref .windows[.current]
+        var window = ref .windows[.current]
         if not window.isDefined
         {
             return
@@ -241,6 +243,7 @@ impl CaptionService
             .cut(time)
         }
 
+        window = ref .windows[.current]
         window.rows.removeAtOrdered(0)
         window.rows.add({})
         if window.isVisible
@@ -270,7 +273,7 @@ impl CaptionService
 
     private mtd define(time: f64, index: u32, fields: [..] const u8)
     {
-        let window    = ref .windows[index]
+        var window    = ref .windows[index]
         let isVisible = (fields[0] & 0x20) != 0
         let rows      = Math.min(cast(u64, fields[3] & 15) + 1, MaxWindowRows)
         .current = index
@@ -279,6 +282,7 @@ impl CaptionService
             .cut(time)
         }
 
+        window = ref .windows[index]
         if not window.isDefined
         {
             deref window = {isDefined: true}
@@ -340,6 +344,8 @@ impl CaptionService
 
     // Takes one block of the service. A command never spans two of them.
     mtd accept(time: f64, block: [..] const u8)
+        where ends me
+        where me apart from block
     {
         const Extension = 0x10_u8
         var at = 0_u64
@@ -410,6 +416,8 @@ impl ServiceDecoder
     }
 
     private mtd service(number: u32)->*CaptionService
+        where ends .services
+        where result from .services
     {
         for ref service in .services where service.number == number
         {
@@ -422,9 +430,11 @@ impl ServiceDecoder
 
     private mtd readPacket(time: f64)
     {
-        let bytes: [..] const u8 = .packet
-        let end = cast(u64, .size)
-        var at  = 1_u64
+        // The services change while a block of the packet is read.
+        let packet = .packet
+        let bytes: [..] const u8 = packet
+        let end    = cast(u64, .size)
+        var at     = 1_u64
         while at < end
         {
             var number = cast(u32, bytes[at] >> 5)
@@ -452,6 +462,7 @@ impl ServiceDecoder
     }
 
     mtd finish(end: f64)
+        where ends .services
     {
         for ref service in .services
         {

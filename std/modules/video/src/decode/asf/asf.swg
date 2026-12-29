@@ -94,8 +94,9 @@ private impl Decoder
     // Opens the sound tracks. One that cannot be read is left out.
     mtd openSounds(source: *ByteSource)
     {
-        for track in .index.sounds
+        for ref owner, rank in .index.sounds
         {
+            let track  = owner.getMutable()
             var isOpen = false
             if track.isPlayable and source.path().count and not track.marks.isEmpty()
             {
@@ -116,7 +117,7 @@ private impl Decoder
                 kind: .Sound,
                 codecId: track.name,
                 language: .index.header.languageOf(track.language),
-                isDefault: track == .index.sounds[0],
+                isDefault: rank == 0,
                 isPlayable: isOpen})
         }
     }
@@ -135,7 +136,7 @@ impl IDecoder for Decoder
         try .index.readPackets(source)
 
         var info: StreamInfo
-        let chosen     = .index.pictures.stream
+        let chosen     = .index.pictureStream()
         let isPlayable = chosen != null and not .index.pictures.samples.isEmpty()
         if isPlayable
         {
@@ -162,9 +163,9 @@ impl IDecoder for Decoder
                 fail UnsupportedFormatError{Errors.mkString(Format.toString("video decoder does not support the '%' pictures of this ASF file", unsupported))}
             }
 
-            for track in .index.sounds where not track.isPlayable
+            for ref owner in .index.sounds where not owner.get().isPlayable
             {
-                fail UnsupportedFormatError{Errors.mkString(Format.toString("sound decoder does not support the '%' sound of this ASF file", track.name))}
+                fail UnsupportedFormatError{Errors.mkString(Format.toString("sound decoder does not support the '%' sound of this ASF file", owner.get().name))}
             }
 
             fail InvalidFormatError{"ASF file has no picture and no sound"}
@@ -196,16 +197,17 @@ impl ITrackListDecoder for Decoder
     {
         var index: Index
         try index.readHeader(source)
-        var result = index.listPictures(index.pictures.stream)
-        for sound in index.sounds
+        var result = index.listPictures(index.pictureStream())
+        for ref owner, rank in index.sounds
         {
+            let sound = owner.get()
             result.add(TrackInfo{
                 obstacle: sound.obstacle,
                 id: sound.number,
                 kind: .Sound,
                 codecId: sound.name,
                 language: index.header.languageOf(sound.language),
-                isDefault: sound == index.sounds[0],
+                isDefault: rank == 0,
                 isPlayable: sound.isPlayable})
         }
 

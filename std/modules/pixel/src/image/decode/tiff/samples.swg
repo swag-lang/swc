@@ -4,6 +4,7 @@
 //! Role: This file converts one row of stored samples to the pixels of the decoded image.
 //
 #global namespace Tiff
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -39,10 +40,24 @@ impl SampleStorage
     }
 }
 
+// Returns the first `count` bytes of a buffer that the blocks of one worker use again: its content is what the last use left.
+func blockBytes(buffer: *Array!{u8}, count: u64)->[..] u8
+    where result from buffer
+    where ends buffer
+{
+    if buffer.count < count
+    {
+        buffer.resize(count)
+    }
+
+    return buffer.toSlice()[until count]
+}
+
 // Expands grayscale while the samples are still in registers. The predictor carries
 // the last reconstructed sample at each block boundary and restarts at every row.
-func expandGrayRow(source: [*] const u8, destination: [*] u8, count: u64, grayMask: u8, predicted: bool)
+func expandGrayRow(source: [..] const u8, destination: [..] u8, grayMask: u8, predicted: bool)
 {
+    let count = source.count
     const Shift1 = cast(Math.Simd.U8x16, [128_u8, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
     const Shift2 = cast(Math.Simd.U8x16, [128_u8, 128, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
     const Shift4 = cast(Math.Simd.U8x16, [128_u8, 128, 128, 128, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
@@ -57,7 +72,7 @@ func expandGrayRow(source: [*] const u8, destination: [*] u8, count: u64, grayMa
     var offset = 0_u64
     while count - offset >= 16
     {
-        var samples = Math.Simd.load(source + offset)
+        var samples = Slice.loadAt!{Math.Simd.U8x16}(source, offset)
         if predicted
         {
             samples += Math.Simd.shuffle(samples, Shift1)
@@ -69,10 +84,10 @@ func expandGrayRow(source: [*] const u8, destination: [*] u8, count: u64, grayMa
         }
 
         let pixels = samples ^ invert
-        let target = destination + offset * 3
-        Math.Simd.store(target, Math.Simd.shuffle(pixels, Triplets0))
-        Math.Simd.store(target + 16, Math.Simd.shuffle(pixels, Triplets1))
-        Math.Simd.store(target + 32, Math.Simd.shuffle(pixels, Triplets2))
+        let target = offset * 3
+        Slice.storeAt(destination, target, Math.Simd.shuffle(pixels, Triplets0))
+        Slice.storeAt(destination, target + 16, Math.Simd.shuffle(pixels, Triplets1))
+        Slice.storeAt(destination, target + 32, Math.Simd.shuffle(pixels, Triplets2))
         offset += 16
     }
 
@@ -87,87 +102,131 @@ func expandGrayRow(source: [*] const u8, destination: [*] u8, count: u64, grayMa
         }
 
         let gray   = sample ^ grayMask
-        let target = destination + offset * 3
+        let target = destination[offset * 3 until offset * 3 + 3]
         target[0], target[1], target[2] = gray
         offset += 1
     }
 }
 
-func expandGrayAlphaRow(source: [*] const u8, destination: [*] u8, count: u64, grayMask: u8)
+func expandGrayAlphaRow(source: [..] const u8, destination: [..] u8, grayMask: u8)
 {
-    var offset = 0_u64
-    while offset < count
+    for x in source.count / 2
     {
-        let gray   = source[offset * 2] ^ grayMask
-        let alpha  = source[offset * 2 + 1]
-        let target = destination + offset * 4
-        target[0], target[1], target[2] = gray
-        target[3] = alpha
-        offset    += 1
+        let gray  = cast(u32, source[x * 2] ^ grayMask)
+        let alpha = cast(u32, source[x * 2 + 1])
+        Slice.storeAt(destination, x * 4, Math.littleEndianToNative((alpha << 24) | (gray << 16) | (gray << 8) | gray))
     }
 }
 
-func expandPaletteRow(source: [*] const u8, destination: [*] u8, count: u64, palette: [..] const u32) fail
+func expandPaletteRow(source: [..] const u8, destination: [..] u8, palette: [..] const u32) fail
 {
+    // A sample past the last color has no pixel.
     if palette.count < 256
     {
-        for i in count where source[i] >= palette.count
+        for index in source where index >= palette.count
         {
             fail InvalidFormatError{"invalid palette index"}
         }
     }
 
-    let colors = palette.buffer
-    var src    = source
-    var dst    = destination
-    var left   = count
-    while left >= 5
+    let count = source.count
+    var x     = 0_u64
+    while count - x >= 5
     {
-        let first = cast(u64, colors[src[0]]) | (cast(u64, colors[src[1]]) << 24)
-        let last  = cast(u64, colors[src[2]]) | (cast(u64, colors[src[3]]) << 24)
+        let four  = source[x until x + 4]
+        let first = cast(u64, palette[four[0]]) | (cast(u64, palette[four[1]]) << 24)
+        let last  = cast(u64, palette[four[2]]) | (cast(u64, palette[four[3]]) << 24)
 
         // Each overlapping store stays inside the output row.
-        deref cast(*u64, dst)       = first
-        deref cast(*u64, (dst + 6)) = last
-        src                         += 4
-        dst                         += 12
-        left                        -= 4
+        Slice.storeAt(destination, x * 3, first)
+        Slice.storeAt(destination, x * 3 + 6, last)
+        x += 4
     }
 
-    for i in left - 1
+    while x < count
     {
-        deref cast(*u32, (dst + 3 * i)) = colors[src[i]]
+        let color = palette[source[x]]
+        let pixel = destination[x * 3 until x * 3 + 3]
+        pixel[0] = cast(u8, color & 0xFF)
+        pixel[1] = cast(u8, (color >> 8) & 0xFF)
+        pixel[2] = cast(u8, (color >> 16) & 0xFF)
+        x        += 1
     }
-
-    let last = colors[src[left - 1]]
-    let tail = dst + 3 * (left - 1)
-    deref cast(*u16, tail) = cast(u16, (last & 0xFFFF))
-    tail[2] = cast(u8, (last >> 16))
 }
 
-// Reads big-endian or little-endian words and accumulates horizontal differences.
-private func normalizeWords!{T}(source: [*] const u8, target: [*] T, count, stride: u64, swapped, predicted: bool)
+// Copies words of the type `T` from the bytes of a row to others, with the bytes of each word reversed.
+private func swapWords!{T}(source: [..] const u8, target: [..] u8)
 {
-    let words = cast([*] const T, source)
+    const Size  = cast(u64, #sizeof(T))
+    const Order = #sizeof(T) == 2 ? [1_u8, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14] :
+                  #sizeof(T) == 4 ? [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12] :
+                  [7_u8, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8]
+    const Mask = cast(Math.Simd.U8x16, Order)
+    var offset: u64
+    while source.count - offset >= 16
+    {
+        Slice.storeAt(target, offset, Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(source, offset), Mask))
+        offset += 16
+    }
+
+    while offset < source.count
+    {
+        Slice.storeAt(target, offset, Math.byteSwap(Slice.loadAt!{T}(source, offset)))
+        offset += Size
+    }
+}
+
+// Reads the big-endian or little-endian words of a row and accumulates horizontal differences.
+private func normalizeWords!{T}(source: [..] const u8, target: [..] u8, stride: u64, swapped, predicted: bool)
+{
+    const Size = cast(u64, #sizeof(T))
+    let count  = source.count / Size
+    let input  = source[until count * Size]
+    let output = target[until count * Size]
+    if not predicted
+    {
+        if swapped
+        {
+            swapWords!{T}(input, output)
+        }
+        else
+        {
+            Slice.copy(output, input)
+        }
+
+        return
+    }
+
     for i in count
     {
-        let value = swapped ? Math.byteSwap(words[i]) : words[i]
-        target[i] = predicted and i >= stride ? value + #wrap target[i - stride] : value
+        var value = Slice.loadAt!{T}(input, i * Size)
+        if swapped
+        {
+            value = Math.byteSwap(value)
+        }
+
+        if i >= stride
+        {
+            value += #wrap Slice.loadAt!{T}(output, (i - stride) * Size)
+        }
+
+        Slice.storeAt(output, i * Size, value)
     }
 }
 
 // Expands one bit per sample into bytes holding zero or `one`.
-private func expandBits(source: [*] const u8, target: [*] u8, count: u64, one: u8)
+private func expandBits(source: [..] const u8, target: [..] u8, one: u8)
 {
+    let count = target.count
     const Halves = cast(Math.Simd.U8x16, [0_u8, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1])
     const Masks  = cast(Math.Simd.U8x16, [128_u8, 64, 32, 16, 8, 4, 2, 1, 128, 64, 32, 16, 8, 4, 2, 1])
     let set    = Math.Simd.splat(one)
     var offset = 0_u64
     while count - offset >= 16
     {
-        let pair = cast([*] const u16, (source + offset / 8))[0]
+        let pair = Slice.loadAt!{u16}(source, offset / 8)
         let bits = Math.Simd.shuffle(cast #bit(Math.Simd.U8x16, Math.Simd.splat(pair)), Halves)
-        Math.Simd.store(target + offset, ((bits & Masks) == Masks) & set)
+        Slice.storeAt(target, offset, ((bits & Masks) == Masks) & set)
         offset += 16
     }
 
@@ -178,62 +237,74 @@ private func expandBits(source: [*] const u8, target: [*] u8, count: u64, one: u
     }
 }
 
-// Unpacks samples stored without padding, most significant bit first.
-private func unpackSamples!{T}(source: [*] const u8, target: [*] T, count: u64, bits, fullScale: u32)
+// Unpacks samples stored without padding, most significant bit first, in the values of type `T` whose bytes are `target`.
+private func unpackSamples!{T}(source: [..] const u8, target: [..] u8, bits, fullScale: u32)
 {
     let mask    = (1_u32 << bits) - 1
-    var input   = source
+    var input   = 0_u64
     var pending = 0_u32
     var held    = 0_u32
-    for i in count
+    for i in target.count / #sizeof(T)
     {
         while held < bits
         {
-            pending = (pending << 8) | input[0]
+            pending = (pending << 8) | source[input]
             input   += 1
             held    += 8
         }
 
         held -= bits
         let value = (pending >> held) & mask
-        target[i] = cast(T, fullScale ? (value * fullScale + mask / 2) / mask : value)
-        pending   &= (1_u32 << held) - 1
+        Slice.storeAt(target, i * #sizeof(T), cast(T, fullScale ? (value * fullScale + mask / 2) / mask : value))
+        pending &= (1_u32 << held) - 1
     }
 }
 
-// Keeps the color and alpha samples at the start of each pixel and drops the others.
-private func copyChannels!{T}(source: [*] const T, target: [*] T, pixels: u64, samples, channels: u32)
+// Keeps the color and alpha samples of type `T` at the start of each pixel and drops the others.
+private func copyChannels!{T}(source: [..] const u8, target: [..] u8, pixels: u64, samples, channels: u32)
 {
+    const Size = cast(u64, #sizeof(T))
+    if samples == channels
+    {
+        let bytes = pixels * channels * Size
+        Slice.copy(target[until bytes], source[until bytes])
+        return
+    }
+
     for x in pixels
     {
-        for channel in channels
+        for channel in cast(u64, channels)
         {
-            target[x * channels + channel] = source[x * samples + channel]
+            Slice.storeAt(target, (x * channels + channel) * Size, Slice.loadAt!{T}(source, (x * samples + channel) * Size))
         }
     }
 }
 
-// Multiplies the light left by a color ink and the black ink. The target can be the source.
-internal func convertCmykRow!{T}(source: [*] const T, target: [*] T, pixels: u64, samples, fullScale: u32)
+// Multiplies the light left by a color ink and the black ink, in samples of type `T`. The target can be the source.
+internal func convertCmykRow!{T}(source: [..] const u8, target: [..] u8, pixels: u64, samples, fullScale: u32)
 {
+    const Size = cast(u64, #sizeof(T))
     for x in pixels
     {
-        let inks  = source + x * samples
+        let inks  = Slice.loadAt!{[4] T}(source, x * samples * Size)
         let light = fullScale - cast(u32, inks[3])
+        var color: [3] T
         for channel in 3
         {
             let left = (fullScale - cast(u32, inks[channel])) * light
-            target[x * 3 + channel] = cast(T, (left + fullScale / 2) / fullScale)
+            color[channel] = cast(T, (left + fullScale / 2) / fullScale)
         }
+
+        Slice.storeAt(target, x * 3 * Size, color)
     }
 }
 
 // CIE L*a*b* stores signed chroma. ICC L*a*b* adds an offset of 128 instead.
-private func convertLabRow(source: [*] const u8, target: [*] u8, pixels: u64, samples: u32, signedChroma: bool)
+private func convertLabRow(source: [..] const u8, target: [..] u8, pixels: u64, samples: u32, signedChroma: bool)
 {
     for x in pixels
     {
-        let lab   = source + x * samples
+        let lab   = source[x * samples until x * samples + 3]
         let a     = signedChroma ? cast(s32, cast #bit(s8, lab[1])) : cast(s32, lab[1]) - 128
         let b     = signedChroma ? cast(s32, cast #bit(s8, lab[2])) : cast(s32, lab[2]) - 128
         let light = Icc.labToLinearSrgb(cast(f32, lab[0]) * (100.0 / 255.0), cast(f32, a), cast(f32, b))
@@ -255,7 +326,8 @@ struct SampleLayout
     littleEndian: bool
     integers:     bool     // `F32` storage holds converted integers.
     signed:       bool
-    inks:         maybe *const Icc.Transform     // Colors of the inks of a page that names them.
+    #[Swag.View]
+    inks: maybe *const Icc.Transform     // Colors of the inks of a page that names them.
 }
 
 impl SampleLayout
@@ -274,18 +346,21 @@ impl SampleLayout
     //
     // `stride` is the distance between two samples of one channel. `scratch` holds
     // intermediate bytes and never aliases `source` or `target`.
-    mtd const normalizeRow(source: [*] const u8, target: [*] u8, count, stride: u64, scratch: *Array!{u8})
+    mtd const normalizeRow(source: [..] const u8, target: [..] u8, count, stride: u64, scratch: *Array!{u8})
+        where ends scratch
     {
         let predicted = .predictor == 2
+        let input     = source[until (count * .bits + 7) / 8]
+        let output    = target[until count * .storage.byteCount()]
         if .predictor == 3
         {
-            .restoreFloatRow(source, target, count, stride, scratch)
+            .restoreFloatRow(input, output, count, stride, scratch)
             return
         }
 
         if .integers
         {
-            .convertIntegers(source, cast([*] f32, target), count, stride, scratch)
+            .convertIntegers(input, output, count, stride, scratch)
             return
         }
 
@@ -295,51 +370,51 @@ impl SampleLayout
         case 8:
             if predicted
             {
-                PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(source, count), Swag.makeSlice(target, count), stride)
+                PackedPixel.restoreHorizontalDeltas(input, output, stride)
             }
             else
             {
-                Memory.copy(target, source, count)
+                Slice.copy(output, input)
             }
 
         case 16:
-            normalizeWords!{u16}(source, cast([*] u16, target), count, stride, swapped, predicted)
+            normalizeWords!{u16}(input, output, stride, swapped, predicted)
 
         case 32:
-            normalizeWords!{u32}(source, cast([*] u32, target), count, stride, swapped, predicted)
+            normalizeWords!{u32}(input, output, stride, swapped, predicted)
 
         case 24:
             for i in count
             {
-                cast([*] u32, target)[i] = expandFloat24(.readTriplet(source + i * 3))
+                Slice.storeAt(output, i * 4, expandFloat24(.readTriplet(input, i * 3)))
             }
 
         case 64:
-            scratch.reserve(count * 8)
-            let words = cast([*] u64, scratch.storage())
-            normalizeWords!{u64}(source, words, count, stride, swapped, predicted)
+            let words = blockBytes(scratch, count * 8)
+            normalizeWords!{u64}(input, words, stride, swapped, predicted)
             for i in count
             {
-                cast([*] f32, target)[i] = cast(f32, cast #bit(f64, words[i]))
+                Slice.storeAt(output, i * 4, cast(f32, Slice.loadAt!{f64}(words, i * 8)))
             }
 
         case 1:
-            expandBits(source, target, count, .photometric == PHOTO_PALETTE ? 1 : 255)
+            expandBits(input, output, .photometric == PHOTO_PALETTE ? 1 : 255)
 
         default:
             if .storage == .U8
             {
-                unpackSamples!{u8}(source, target, count, .bits, .photometric == PHOTO_PALETTE ? 0 : 255)
+                unpackSamples!{u8}(input, output, .bits, .photometric == PHOTO_PALETTE ? 0 : 255)
             }
             else
             {
-                unpackSamples!{u16}(source, cast([*] u16, target), count, .bits, 65535)
+                unpackSamples!{u16}(input, output, .bits, 65535)
             }
         }
     }
 
     // Converts normalized interleaved samples to one row of decoded pixels.
-    mtd const convertRow(source: [*] const u8, target: [*] u8, pixels: u64, palette: [..] const u32, scratch: *Array!{u8}) fail
+    mtd const convertRow(source: [..] const u8, target: [..] u8, pixels: u64, palette: [..] const u32, scratch: *Array!{u8}) fail
+        where ends scratch
     {
         switch .photometric
         {
@@ -352,7 +427,7 @@ impl SampleLayout
                 }
                 else
                 {
-                    Icc.convertInkRow!{u16, true}(cast([*] const u16, source), cast([*] u16, target), pixels, .samples, inks, isLight: false)
+                    Icc.convertInkRow!{u16, true}(source, target, pixels, .samples, inks, isLight: false)
                 }
             }
             else if .storage == .U8
@@ -361,7 +436,7 @@ impl SampleLayout
             }
             else
             {
-                convertCmykRow!{u16}(cast([*] const u16, source), cast([*] u16, target), pixels, .samples, 65535)
+                convertCmykRow!{u16}(source, target, pixels, .samples, 65535)
             }
 
             return
@@ -372,54 +447,40 @@ impl SampleLayout
         }
 
         let whiteIsZero = .photometric == PHOTO_WHITE_IS_ZERO
+        let first       = cast(u64, .channels)
         switch #complete .storage
         {
         case .U8:
-            var samplesAt = source
-            if .samples != .channels
+            if .samples == .channels
             {
-                scratch.reserve(pixels * .channels)
-                copyChannels!{u8}(source, scratch.storage(), pixels, .samples, .channels)
-                samplesAt = scratch.storage()
+                try .convertBytes(source, target, pixels, palette, whiteIsZero)
+                return
             }
 
-            if .photometric == PHOTO_PALETTE
-            {
-                try expandPaletteRow(samplesAt, target, pixels, palette)
-            }
-            else if .channels == 1
-            {
-                expandGrayRow(samplesAt, target, pixels, whiteIsZero ? 255 : 0, false)
-            }
-            else if .channels == 2
-            {
-                expandGrayAlphaRow(samplesAt, target, pixels, whiteIsZero ? 255 : 0)
-            }
-            else
-            {
-                Memory.copy(target, samplesAt, pixels * .channels)
-            }
+            let kept = blockBytes(scratch, pixels * .channels)
+            copyChannels!{u8}(source, kept, pixels, .samples, .channels)
+            try .convertBytes(kept, target, pixels, palette, whiteIsZero)
 
         case .U16, .F16:
-            let words = cast([*] u16, target)
-            copyChannels!{u16}(cast([*] const u16, source), words, pixels, .samples, .channels)
+            copyChannels!{u16}(source, target, pixels, .samples, .channels)
             if whiteIsZero
             {
                 for x in pixels
                 {
-                    words[x * .channels] = 65535 - words[x * .channels]
+                    let at = x * first * 2
+                    Slice.storeAt(target, at, 65535_u16 - Slice.loadAt!{u16}(target, at))
                 }
             }
 
         case .F32:
-            let values = cast([*] f32, target)
-            copyChannels!{f32}(cast([*] const f32, source), values, pixels, .samples, .channels)
-            .scaleIntegers(values, pixels)
+            copyChannels!{f32}(source, target, pixels, .samples, .channels)
+            .scaleIntegers(target, pixels)
             if whiteIsZero
             {
                 for x in pixels
                 {
-                    values[x * .channels] = 1 - values[x * .channels]
+                    let at = x * first * 4
+                    Slice.storeAt(target, at, 1.0_f32 - Slice.loadAt!{f32}(target, at))
                 }
             }
         }
@@ -446,82 +507,105 @@ private func expandFloat24(value: u32)->u32
     return sign | cast #bit(u32, cast(f32, fraction) * cast #bit(f32, 49_u32 << 23))
 }
 
-private func integersToFloats!{T}(words: [*] const T, target: [*] f32, count: u64)
+// Converts the first `count` integers of type `T` whose bytes are `words` to the floats whose bytes are `target`.
+private func integersToFloats!{T}(words: [..] const u8, target: [..] u8, count: u64)
 {
     for i in count
     {
-        target[i] = cast(f32, words[i])
+        Slice.storeAt(target, i * 4, cast(f32, Slice.loadAt!{T}(words, i * #sizeof(T))))
     }
 }
 
 private impl SampleLayout
 {
-    mtd const readTriplet(bytes: [*] const u8)->u32
+    // Converts byte samples whose pixels only have the decoded channels.
+    mtd const convertBytes(source: [..] const u8, target: [..] u8, pixels: u64, palette: [..] const u32, whiteIsZero: bool) fail
     {
-        let low  = cast(u32, bytes[.littleEndian ? 0 : 2])
-        let high = cast(u32, bytes[.littleEndian ? 2 : 0])
-        return low | (cast(u32, bytes[1]) << 8) | (high << 16)
+        let samples = source[until pixels * .channels]
+        if .photometric == PHOTO_PALETTE
+        {
+            try expandPaletteRow(samples, target, palette)
+        }
+        else if .channels == 1
+        {
+            expandGrayRow(samples, target, whiteIsZero ? 255 : 0, false)
+        }
+        else if .channels == 2
+        {
+            expandGrayAlphaRow(samples, target, whiteIsZero ? 255 : 0)
+        }
+        else
+        {
+            Slice.copy(target[until samples.count], samples)
+        }
+    }
+
+    mtd const readTriplet(bytes: [..] const u8, place: u64)->u32
+    {
+        let low  = cast(u32, bytes[place + (.littleEndian ? 0_u64 : 2_u64)])
+        let high = cast(u32, bytes[place + (.littleEndian ? 2_u64 : 0_u64)])
+        return low | (cast(u32, bytes[place + 1]) << 8) | (high << 16)
     }
 
     // Undoes prediction on the stored width, then converts each integer to the nearest float.
-    mtd const convertIntegers(source: [*] const u8, target: [*] f32, count, stride: u64, scratch: *Array!{u8})
+    mtd const convertIntegers(source: [..] const u8, target: [..] u8, count, stride: u64, scratch: *Array!{u8})
+        where ends scratch
     {
         let swapped   = .littleEndian == BIG_ENDIAN
         let predicted = .predictor == 2
-        scratch.reserve(count * 8)
-        let words = scratch.storage()
+        let words     = blockBytes(scratch, source.count)
         switch .bits
         {
         case 8:
             if predicted
             {
-                PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(source, count), Swag.makeSlice(words, count), stride)
+                PackedPixel.restoreHorizontalDeltas(source, words, stride)
             }
             else
             {
-                Memory.copy(words, source, count)
+                Slice.copy(words, source)
             }
 
-            integersToFloats!{s8}(cast([*] const s8, words), target, count)
+            integersToFloats!{s8}(words, target, count)
 
         case 16:
-            normalizeWords!{u16}(source, cast([*] u16, words), count, stride, swapped, predicted)
-            integersToFloats!{s16}(cast([*] const s16, words), target, count)
+            normalizeWords!{u16}(source, words, stride, swapped, predicted)
+            integersToFloats!{s16}(words, target, count)
 
         case 24:
             for i in count
             {
-                let value = .readTriplet(source + i * 3)
-                target[i] = .signed ? cast(f32, cast #bit(s32, value << 8) >> 8) : cast(f32, value)
+                let value = .readTriplet(source, i * 3)
+                Slice.storeAt(target, i * 4, .signed ? cast(f32, cast #bit(s32, value << 8) >> 8) : cast(f32, value))
             }
 
         case 32:
-            normalizeWords!{u32}(source, cast([*] u32, words), count, stride, swapped, predicted)
+            normalizeWords!{u32}(source, words, stride, swapped, predicted)
             if .signed
             {
-                integersToFloats!{s32}(cast([*] const s32, words), target, count)
+                integersToFloats!{s32}(words, target, count)
             }
             else
             {
-                integersToFloats!{u32}(cast([*] const u32, words), target, count)
+                integersToFloats!{u32}(words, target, count)
             }
 
         default:
-            normalizeWords!{u64}(source, cast([*] u64, words), count, stride, swapped, predicted)
+            normalizeWords!{u64}(source, words, stride, swapped, predicted)
             if .signed
             {
-                integersToFloats!{s64}(cast([*] const s64, words), target, count)
+                integersToFloats!{s64}(words, target, count)
             }
             else
             {
-                integersToFloats!{u64}(cast([*] const u64, words), target, count)
+                integersToFloats!{u64}(words, target, count)
             }
         }
     }
 
     // Grayscale integers are measurements that keep their value. RGB and alpha integers are
-    // fractions of the largest value.
-    mtd const scaleIntegers(values: [*] f32, pixels: u64)
+    // fractions of the largest value. The bytes of the floats are `target`.
+    mtd const scaleIntegers(target: [..] u8, pixels: u64)
     {
         let first = .channels >= 3 ? 0_u32 : 1_u32
         if not .integers or first == .channels
@@ -535,19 +619,20 @@ private impl SampleLayout
         {
             for channel in first until .channels
             {
-                values[x * .channels + channel] *= scale
+                let at = (x * .channels + channel) * 4
+                Slice.storeAt(target, at, Slice.loadAt!{f32}(target, at) * scale)
             }
         }
     }
 
     // The floating-point predictor stores byte differences grouped by significance.
     // The most significant bytes come first, whatever the byte order of the file.
-    mtd const restoreFloatRow(source: [*] const u8, target: [*] u8, count, stride: u64, scratch: *Array!{u8})
+    mtd const restoreFloatRow(source: [..] const u8, target: [..] u8, count, stride: u64, scratch: *Array!{u8})
+        where ends scratch
     {
         let sampleBytes = cast(u64, .bits) / 8
-        scratch.reserve(count * sampleBytes)
-        let planes = scratch.storage()
-        PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(source, count * sampleBytes), Swag.makeSlice(planes, count * sampleBytes), stride)
+        let planes      = blockBytes(scratch, count * sampleBytes)
+        PackedPixel.restoreHorizontalDeltas(source, planes, stride)
         for i in count
         {
             var word = 0_u64
@@ -558,10 +643,10 @@ private impl SampleLayout
 
             switch .bits
             {
-            case 16: cast([*] u16, target)[i] = cast(u16, word)
-            case 24: cast([*] u32, target)[i] = expandFloat24(cast(u32, word))
-            case 32: cast([*] u32, target)[i] = cast(u32, word)
-            default: cast([*] f32, target)[i] = cast(f32, cast #bit(f64, word))
+            case 16: Slice.storeAt(target, i * 2, cast(u16, word))
+            case 24: Slice.storeAt(target, i * 4, expandFloat24(cast(u32, word)))
+            case 32: Slice.storeAt(target, i * 4, cast(u32, word))
+            default: Slice.storeAt(target, i * 4, cast(f32, cast #bit(f64, word)))
             }
         }
     }

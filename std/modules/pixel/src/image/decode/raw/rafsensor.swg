@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Fujifilm RAF sensor containers.
 //! Supported: Uncompressed 14-bit Bayer data of the XF10. X-Trans mosaics share the container fields.
 //! Role: Develops a half-resolution calibrated preview directly from the packed strip.
@@ -22,8 +23,8 @@ internal func hasRafSensorProfile(bytes: [..] const u8)->bool
 
 private func readRafSensorSection(bytes: [..] const u8, header: u32)->ByteRange fail
 {
-    let offset = cast(u64, Tiff.rd32(bytes.buffer + header, false))
-    let length = cast(u64, Tiff.rd32(bytes.buffer + header + 4, false))
+    let offset = cast(u64, Tiff.rd32(bytes, header, false))
+    let length = cast(u64, Tiff.rd32(bytes, header + 4, false))
     if offset < 108 or offset > bytes.count or length > bytes.count - offset
     {
         fail InvalidFormatError{"Fujifilm RAF sensor section exceeds the file"}
@@ -46,7 +47,7 @@ internal func readRafGeometry(bytes: [..] const u8, rawWidth, rawHeight: u32)->R
         fail InvalidFormatError{"Fujifilm RAF metadata table is truncated"}
     }
 
-    let count = Tiff.rd32(bytes.buffer, false)
+    let count = Tiff.rd32(bytes, 0, false)
     if count > 1024
     {
         fail UnsupportedFormatError{"Fujifilm RAF has too many metadata fields"}
@@ -62,9 +63,9 @@ internal func readRafGeometry(bytes: [..] const u8, rawWidth, rawHeight: u32)->R
             fail InvalidFormatError{"Fujifilm RAF metadata entry is truncated"}
         }
 
-        let source = bytes.buffer + offset
-        let tag    = Tiff.rd16(source, false)
-        let size   = Tiff.rd16(source + 2, false)
+        let source = bytes[offset until]
+        let tag    = Tiff.rd16(source, 0, false)
+        let size   = Tiff.rd16(source, 2, false)
         offset += 4
         if size > bytes.count - offset
         {
@@ -83,8 +84,8 @@ internal func readRafGeometry(bytes: [..] const u8, rawWidth, rawHeight: u32)->R
                 fail InvalidFormatError{"Fujifilm RAF geometry field needs two words"}
             }
 
-            let y = Tiff.rd16(source + 4, false)
-            let x = Tiff.rd16(source + 6, false)
+            let y = Tiff.rd16(source, 4, false)
+            let x = Tiff.rd16(source, 6, false)
             switch tag
             {
             case 0x0100:
@@ -193,8 +194,8 @@ private func readRafRawDirectory(reader: *const Reader, root: *const DngSensorIf
 
 internal func readRafOrientation(bytes: [..] const u8)->u32
 {
-    let offset = cast(u64, Tiff.rd32(bytes.buffer + 84, false))
-    let length = cast(u64, Tiff.rd32(bytes.buffer + 88, false))
+    let offset = cast(u64, Tiff.rd32(bytes, 84, false))
+    let length = cast(u64, Tiff.rd32(bytes, 88, false))
     if offset < 108 or offset > bytes.count or length > bytes.count - offset
     {
         return 0

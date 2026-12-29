@@ -3,6 +3,7 @@
 //! Not supported: AMF 3 values, which end the search, and every other property.
 //! Role: This file reads where the writer says the key pictures are. The caller has to check it.
 //
+#global #[Swag.StrictSafety]
 #global namespace Flv
 #global internal
 

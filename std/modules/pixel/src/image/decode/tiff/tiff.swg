@@ -57,6 +57,9 @@ private func readMissingValue(file: FileLayout, directory: *const Directory)->f3
     return result
 }
 
+// Returns the colors of the inks that a profile describes, or an empty transform without a valid one.
+private func parseInks(profile: [..] const u8)->Icc.Transform => catch Icc.Transform.parse(profile) orelse {}
+
 private func parseOrientation(file: FileLayout, directory: *const Directory)->u32 fail
 {
     let field = directory.find(TAG_ORIENTATION)
@@ -71,7 +74,7 @@ private func parseOrientation(file: FileLayout, directory: *const Directory)->u3
         fail InvalidFormatError{"TIFF orientation entry is invalid"}
     }
 
-    let orientation = rd16(entry.data, file.littleEndian)
+    let orientation = rd16(file.bytes, entry.place, file.littleEndian)
     if orientation < 1 or orientation > 8
     {
         fail InvalidFormatError{"TIFF orientation value is out of range"}
@@ -206,7 +209,7 @@ func parseChroma(file: FileLayout, directory: *const Directory)->ChromaLayout fa
     var result: ChromaLayout
     result.horizontal = 2
     result.vertical   = 2
-    if let field = directory.find(TAG_YCC_SUBSAMPLING)
+    if let field = directory.find(TAG_YCC_SUBSAMPLING) where field
     {
         let factors = try file.readValues(field)
         if factors.count != 2
@@ -345,7 +348,7 @@ private func parsePage(file: FileLayout, directory: *const Directory, options: D
 
     // The depths tell the number of samples when its own field is missing.
     var describedSamples = 1_u32
-    if let field = directory.find(TAG_BITS_PER_SAMPLE)
+    if let field = directory.find(TAG_BITS_PER_SAMPLE) where field
     {
         describedSamples = cast(u32, Math.clamp((try file.readValues(field)).count, 1_u64, cast(u64, Swag.U32.Max)))
     }
@@ -419,7 +422,7 @@ private func parsePage(file: FileLayout, directory: *const Directory, options: D
     {
         // Blobs hold typed values instead of file bytes.
         reader.samples.littleEndian = not BIG_ENDIAN
-        if let field = directory.lerc
+        if let field = directory.lerc where field
         {
             let parameters = try file.readValues(field)
             if parameters.count >= 2
@@ -532,7 +535,7 @@ private func parsePage(file: FileLayout, directory: *const Directory, options: D
 // Locates the encoded blocks of a page.
 private func parseBlocks(reader: *BlockReader, directory: *const Directory) fail
 {
-    if let field = directory.find(TAG_JPEG_TABLES)
+    if let field = directory.find(TAG_JPEG_TABLES) where field
     {
         // Drop the end marker so that the tables can precede the frame of each block.
         const EndMarker: [2] u8 = [0xFF, 0xD9]
@@ -601,9 +604,15 @@ private func parseBlocks(reader: *BlockReader, directory: *const Directory) fail
     }
 }
 
-// Reads a color map as packed RGB entries.
-private func readPalette(file: FileLayout, directory: *const Directory)->Array!{u32} fail
+// Reads the color map of a page as packed RGB entries. A page without indexes has an empty one.
+private func readPalette(file: FileLayout, directory: *const Directory, photometric: u32)->Array!{u32} fail
+    where result from nothing
 {
+    if photometric != PHOTO_PALETTE
+    {
+        return {}
+    }
+
     let field = directory.find(TAG_COLOR_MAP)
     if not field
     {
@@ -634,6 +643,9 @@ private func readPalette(file: FileLayout, directory: *const Directory)->Array!{
 }
 
 private func decodePageBlocks(reader: *const BlockReader, pixels: [..] u8, rowStride: u64) fail
+    where waits
+    where lends reader
+    where lends pixels
 {
     // Compressed blocks need enough output to amortize worker dispatch.
     const MinParallelBytes = 256 * 1024
@@ -671,6 +683,7 @@ impl Decoder
 {
     // Decodes the page whose directory starts at `offset`, or only its geometry and metadata.
     mtd const decodePage(file: FileLayout, options: DecodeOptions, offset: u64, applyOrientation = true, region: maybe *const ImageRegion = null)->Image fail
+        where waits
     {
         var directory: Directory
         try directory.init(file, offset)
@@ -717,13 +730,10 @@ impl Decoder
             }
         }
 
-        if isInk and options.decodePixels
+        inks = parseInks(isInk and options.decodePixels ? profile.value.toSlice() : [])
+        if inks.space == .Cmyk
         {
-            inks = catch Icc.Transform.parse(profile.value.toSlice()) orelse {}
-            if inks.space == .Cmyk
-            {
-                reader.samples.inks = ref inks
-            }
+            reader.samples.inks = ref inks
         }
 
         if options.decodeMetadata and profile.value.count
@@ -747,18 +757,13 @@ impl Decoder
             return result
         }
 
-        var palette: Array!{u32}
-        if reader.samples.photometric == PHOTO_PALETTE
-        {
-            palette        = try readPalette(file, ref directory)
-            reader.palette = palette.toSlice()
-        }
-
+        let palette = try readPalette(file, ref directory, reader.samples.photometric)
+        reader.palette = palette.toSlice()
         try parseBlocks(reader, ref directory)
         result.allocPixels()
         if region
         {
-            try reader.decodeRegion(result.pixels.storage(), cast(u64, result.rowStride), deref region)
+            try reader.decodeRegion(result.pixels.toSlice(), cast(u64, result.rowStride), deref region)
             return result
         }
 
@@ -782,6 +787,8 @@ private impl Decoder
     // Adds the EXIF fields and the XMP packet of a page. The orientation is left out when the
     // decoder turns the pixels, so that nobody turns them again.
     func addDescription(metadata: *Array!{ImageMetadata}, file: FileLayout, directory: *const Directory, offset: u64, isUpright: bool, options: DecodeOptions) fail
+        where ends metadata
+        where metadata apart from file, directory
     {
         var fields = Exif.Fields.collect(file, offset)
         if isUpright
@@ -797,7 +804,7 @@ private impl Decoder
             metadata.add(#move record)
         }
 
-        if let field = directory.xmp
+        if let field = directory.xmp where field
         {
             let entry  = file.readEntry(field)
             let packet = entry.type == TYPE_BYTE or entry.type == TYPE_UNDEFINED ? catch file.fieldBytes(entry, 1) orelse [] : []
@@ -811,6 +818,8 @@ private impl Decoder
 
     // Records which partial reads avoid decoding a whole page.
     mtd addCapabilities(file: FileLayout, offset: u64, options: DecodeOptions) fail
+        where ends .previews
+        where ends .regions
     {
         var directory: Directory
         try directory.init(file, offset)
@@ -839,6 +848,7 @@ impl IImageDecoder for Decoder
     mtd impl format()->ImageFormat => {"TIFF - Tagged Image File Format", ".tif;.tiff;.btf;.tf8"}
 
     mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
+        where waits
     {
         let file = try FileLayout.parse(buffer)
         return try .decodePage(file, options, file.firstDirectory)
@@ -848,6 +858,11 @@ impl IImageDecoder for Decoder
 impl IImageSetDecoder for Decoder
 {
     mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where .bytes keeps buffer
+        where ends .directories
+        where ends .previews
+        where ends .regions
+        where waits
     {
         .bytes = buffer
         .directories.clear()
@@ -907,6 +922,7 @@ impl IImageSetDecoder for Decoder
     }
 
     mtd impl readFrame(index: u32, options: DecodeOptions)->Image fail
+        where waits
     {
         if index >= .directories.count
         {
@@ -922,6 +938,7 @@ impl IImageRegionDecoder for Decoder
     mtd const impl supportsRegion(_: [..] const u8, index: u32)->bool => index < .regions.count and .regions[index]
 
     mtd const impl decodeRegion(buffer: [..] const u8, index: u32, region: ImageRegion, options: DecodeOptions)->Image fail
+        where waits
     {
         return try .decodePage(try FileLayout.parse(buffer), options, .directories[index], region: ref region)
     }
@@ -930,6 +947,8 @@ impl IImageRegionDecoder for Decoder
 internal impl IImagePreviewDecoder for Decoder
 {
     mtd impl decodePreview(target: *Image, buffer: [..] const u8, index: u32, sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+        where ends target
+        where waits
     {
         if index >= .previews.count or not .previews[index] or maximumSide <= 0
         {

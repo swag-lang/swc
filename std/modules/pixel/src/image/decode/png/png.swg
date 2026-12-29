@@ -1312,8 +1312,9 @@ internal func decodeDatastream(buffer: [..] const u8, options: DecodeOptions)->I
 //
 // Apple CgBI images retain BGR bytes or premultiplied BGRA bytes.
 // Malformed or unsupported input fails. The returned image owns its pixel data.
-public func decode(bytes: [..] const u8, options: DecodeOptions = {})->Image fail =>
-    try Image.decodeWith!{Decoder}(bytes, options)
+public func decode(bytes: [..] const u8, options: DecodeOptions = {})->Image fail
+    where waits =>
+        try Image.decodeWith!{Decoder}(bytes, options)
 
 internal impl IImageDecoder for Decoder
 {

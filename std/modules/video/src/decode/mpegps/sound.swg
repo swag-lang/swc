@@ -3,6 +3,7 @@
 //! Not supported: MPEG Layer I, which the audio module does not decode.
 //! Role: This file turns one elementary sound stream into an indexed sound track.
 //
+#global #[Swag.StrictSafety]
 #global namespace MpegPs
 #global internal
 
@@ -63,6 +64,8 @@ impl SoundIndex
     // `shifts` turns the times of each clock into those of the pictures.
     mtd build(source: *ByteSource, layout: *const StreamLayout, shifts: [..] const s64)->bool fail
         where ends .packets
+        where ends .config
+        where ends source.window
     {
         if (layout.streamId & 0xF8) == SubstreamPcm
         {
@@ -88,6 +91,8 @@ impl SoundIndex
 
     // Finds the encoding of the stream from its first frames. Returns false when the audio module decodes none.
     mtd identify(source: *ByteSource, layout: *const StreamLayout)->bool fail
+        where ends .config
+        where ends source.window
     {
         if (layout.streamId & 0xF8) == SubstreamPcm
         {

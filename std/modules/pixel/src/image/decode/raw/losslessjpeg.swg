@@ -7,6 +7,7 @@
 //! Role: Reconstructs stored integer samples from their spatial prediction differences.
 
 #global namespace Raw
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -133,12 +134,11 @@ private impl LosslessEntropy
         }
 
         let remaining = .bytes.count - .next
-        let input     = .bytes.buffer + .next
 
         // Requests are at most 15 bits, so six more bytes fit the reservoir.
         if remaining >= 8
         {
-            let word    = deref cast(*const u64, input)
+            let word    = Slice.loadAt!{u64}(.bytes, .next)
             let lowOnes = (word & 0x7F7F7F7F7F7F7F7F_u64) + 0x0101010101010101_u64
             let markers = Math.littleEndianToNative(word & lowOnes & 0x8080808080808080_u64)
 
@@ -161,7 +161,7 @@ private impl LosslessEntropy
         }
         else if remaining >= 4
         {
-            let word    = deref cast(*const u32, input)
+            let word    = Slice.loadAt!{u32}(.bytes, .next)
             let lowOnes = (word & 0x7F7F7F7F) + 0x01010101
             if (word & lowOnes & 0x80808080) == 0
             {
@@ -345,8 +345,8 @@ private impl LosslessFrame
 
         .components = components
         .bitDepth   = bytes[0]
-        .height     = Tiff.rd16(bytes.buffer + 1, false)
-        .width      = Tiff.rd16(bytes.buffer + 3, false)
+        .height     = Tiff.rd16(bytes, 1, false)
+        .width      = Tiff.rd16(bytes, 3, false)
         if .bitDepth < 2 or .bitDepth > 16 or not .width or not .height
         {
             fail InvalidFormatError{"lossless JPEG frame dimensions or precision are out of range"}
@@ -438,7 +438,7 @@ private impl LosslessFrame
             }
 
             let marker = bytes[offset]
-            let length = Tiff.rd16(bytes.buffer + offset + 1, false)
+            let length = Tiff.rd16(bytes, offset + 1, false)
             if length < 2 or length > end - offset - 1
             {
                 fail InvalidFormatError{"lossless JPEG marker extends beyond the strip"}
@@ -476,7 +476,7 @@ private impl LosslessFrame
                     fail InvalidFormatError{"lossless JPEG restart interval has an invalid length"}
                 }
 
-                result.restartInterval = Tiff.rd16(segment.buffer, false)
+                result.restartInterval = Tiff.rd16(segment, 0, false)
 
             default:
                 if (marker < 0xE0 or marker > 0xEF) and marker != 0xFE
@@ -491,7 +491,7 @@ private impl LosslessFrame
         fail UnsupportedFormatError{"lossless JPEG header has too many markers"}
     }
 
-    mtd reconstruct!{Predictor: u32}(destination: [*] u16) fail
+    mtd reconstruct!{Predictor: u32}(destination: [..] u16) fail
     {
         let table    = ref .tables[.dcSelectors[0]]
         let bitDepth = .bitDepth - .pointTransform
@@ -503,9 +503,10 @@ private impl LosslessFrame
         {
             try Jpg.checkDecodeCancellation()
 
-            let current = destination + cast(u64, y) * .width
-            let first   = y ? cast(s32, (current - .width)[0] >> shift) : start
-            let sample  = cast #bit(u32, first + try .entropy.readDifference(table)) & 65535
+            let current  = destination[cast(u64, y) * .width until cast(u64, y + 1) * .width]
+            let previous = y ? destination[cast(u64, y - 1) * .width until cast(u64, y) * .width] : current
+            let first    = y ? cast(s32, previous[0] >> shift) : start
+            let sample   = cast #bit(u32, first + try .entropy.readDifference(table)) & 65535
             if sample >= limit
             {
                 fail InvalidFormatError{"lossless JPEG sample exceeds its precision"}
@@ -518,9 +519,8 @@ private impl LosslessFrame
                 var prediction = left
                 if y
                 {
-                    let previous = current - .width
-                    let above    = cast(s32, previous[x] >> shift)
-                    let corner   = cast(s32, previous[x - 1] >> shift)
+                    let above  = cast(s32, previous[x] >> shift)
+                    let corner = cast(s32, previous[x - 1] >> shift)
                     #static switch Predictor
                     {
                     case 2: prediction = above
@@ -543,7 +543,7 @@ private impl LosslessFrame
         }
     }
 
-    mtd reconstructPairs!{Predictor: u32}(destination: [*] u16) fail
+    mtd reconstructPairs!{Predictor: u32}(destination: [..] u16) fail
     {
         let firstTable  = ref .tables[.dcSelectors[0]]
         let secondTable = ref .tables[.dcSelectors[1]]
@@ -559,12 +559,12 @@ private impl LosslessFrame
         {
             try Jpg.checkDecodeCancellation()
 
-            let current = destination + cast(u64, y) * rowSamples
-            var first   = start
-            var second  = start
+            let current  = destination[cast(u64, y) * rowSamples until cast(u64, y + 1) * rowSamples]
+            let previous = y ? destination[cast(u64, y - 1) * rowSamples until cast(u64, y) * rowSamples] : current
+            var first    = start
+            var second   = start
             if y
             {
-                let previous = current - rowSamples
                 first  = cast(s32, previous[0] >> shift)
                 second = cast(s32, previous[1] >> shift)
             }
@@ -582,7 +582,6 @@ private impl LosslessFrame
                 {
                     if y
                     {
-                        let previous = current - rowSamples
                         firstPrediction  = predictLosslessPair!{Predictor}(first, previous[sample] >> shift, previous[sample - 2] >> shift)
                         secondPrediction = predictLosslessPair!{Predictor}(second, previous[sample + 1] >> shift, previous[sample - 1] >> shift)
                     }
@@ -596,7 +595,7 @@ private impl LosslessFrame
         }
     }
 
-    mtd reconstructScan!{Predictor: u32}(destination: [*] u16) fail
+    mtd reconstructScan!{Predictor: u32}(destination: [..] u16) fail
     {
         if .components == 1
         {
@@ -644,7 +643,7 @@ private impl LosslessFrame
     }
 
     #[Swag.Inline]
-    mtd reconstructInterval(destination: [*] u16) fail
+    mtd reconstructInterval(destination: [..] u16) fail
     {
         switch .predictor
         {
@@ -717,7 +716,7 @@ private impl LosslessFrame
     }
 
     // `destination` starts with the first row of the range `first`.
-    mtd const reconstructRestartRanges(destination: [*] u16, ranges: [..] const ByteRange, rows: u32, first, last: u64) fail
+    mtd const reconstructRestartRanges(destination: [..] u16, ranges: [..] const ByteRange, rows: u32, first, last: u64) fail
     {
         let rowSamples = cast(u64, .width) * .components
         let bytes      = .entropy.bytes
@@ -730,13 +729,15 @@ private impl LosslessFrame
             let range = ranges[interval]
             decoder.height  = Math.min(rows, .height - row)
             decoder.entropy = {bytes: bytes[range.offset until range.offset + range.length]}
-            try decoder.reconstructInterval(destination + (interval - first) * rows * rowSamples)
+            try decoder.reconstructInterval(destination[(interval - first) * rows * rowSamples until])
         }
     }
 
     // A scan without restarts does not need to prepare ranges or worker tasks.
     #[Swag.NoInline]
-    mtd const reconstructRestarted(destination: [*] u16, useWorkers: bool) fail
+    mtd const reconstructRestarted(destination: [..] u16, useWorkers: bool) fail
+        where lends destination
+        where lends me
     {
         try Jpg.checkDecodeCancellation()
         let rows      = .restartInterval / .width
@@ -757,7 +758,7 @@ private impl LosslessFrame
         // Each interval resets its predictors and writes a disjoint span of rows.
         let frame = me
         let unit  = cast(u64, rows) * .width * .components
-        var parts = Swag.lanesOf(Swag.makeSlice(destination, samples), unit, lanes)
+        var parts = Swag.lanesOf(destination, unit, lanes)
         let mine  = parts.take()
         var group: Swag.TaskGroup
         for lane in 1 until parts.count()
@@ -767,16 +768,18 @@ private impl LosslessFrame
             let last  = parts.firstRow(lane + 1)
             group.spawn(func|frame, part, spans, rows, first, last|() fail
             {
-                try frame.reconstructRestartRanges(part.buffer, spans, rows, first, last)
+                try frame.reconstructRestartRanges(part, spans, rows, first, last)
             })
         }
 
-        try .reconstructRestartRanges(mine.buffer, spans, rows, 0, parts.firstRow(1))
+        try .reconstructRestartRanges(mine, spans, rows, 0, parts.firstRow(1))
         try group.join()
     }
 
     #[Swag.Inline]
-    mtd reconstructImage(destination: [*] u16, useWorkers: bool) fail
+    mtd reconstructImage(destination: [..] u16, useWorkers: bool) fail
+        where lends destination
+        where lends me
     {
         if .restartInterval and .restartInterval < cast(u64, .width) * .height
         {
@@ -790,7 +793,7 @@ private impl LosslessFrame
 
 private impl LosslessFrame
 {
-    mtd reconstructRgbRow!{HasPrevious: bool}(current, previous: [*] u16) fail
+    mtd reconstructRgbRow!{HasPrevious: bool}(current: [..] u16, previous: [..] const u16) fail
     {
         let redTable   = ref .tables[.dcSelectors[0]]
         let greenTable = ref .tables[.dcSelectors[1]]
@@ -823,16 +826,17 @@ private impl LosslessFrame
         }
     }
 
-    mtd reconstructRgb(destination: [*] u16) fail
+    mtd reconstructRgb(destination: [..] u16) fail
     {
         try Jpg.checkDecodeCancellation()
-        try .reconstructRgbRow!{false}(destination, destination)
+        try .reconstructRgbRow!{false}(destination, [])
         let rowSamples = .width * 3
         for row in 1 until .height
         {
             try Jpg.checkDecodeCancellation()
-            let current = destination + cast(u64, row) * rowSamples
-            try .reconstructRgbRow!{true}(current, current - rowSamples)
+            let first = cast(u64, row) * rowSamples
+            let rows  = Swag.splitAt(destination, first)
+            try .reconstructRgbRow!{true}(rows.after, rows.before[first - rowSamples until])
         }
     }
 }
@@ -854,14 +858,15 @@ internal func decodeDngLosslessJpegRgbInto(destination: [..] u16, bytes: [..] co
         fail UnsupportedFormatError{"DNG RGB lossless JPEG preview needs predictor seven with no restart or point transform"}
     }
 
-    try frame.reconstructRgb(destination.buffer)
+    try frame.reconstructRgb(destination)
 }
 
 internal func decodeDngLosslessJpegInto(destination: [..] u16, bytes: [..] const u8, bits, rowWidth: u32) fail
+    where lends destination
 {
     var frame = try LosslessFrame.open(bytes)
     try frame.checkGeometry(destination.count, bits, rowWidth)
-    try frame.reconstructImage(destination.buffer, false)
+    try frame.reconstructImage(destination, false)
 }
 
 internal func decodeDngLosslessJpeg(bytes: [..] const u8, sampleCount: u64, bits: u32, rowWidth: u32 = 0)->Array!{u16} fail
@@ -869,9 +874,12 @@ internal func decodeDngLosslessJpeg(bytes: [..] const u8, sampleCount: u64, bits
     var frame = try LosslessFrame.open(bytes)
     try frame.checkGeometry(sampleCount, bits, rowWidth)
     var result: #returntype = {}
-    result.reserve(sampleCount)
-    try frame.reconstructImage(result.storage(), true)
-    result.count = sampleCount
+    #[Swag.Trusted("the frame has as many samples as the result, and it writes them all, or the function fails")]
+    {
+        result.resizeUninitialized(sampleCount)
+    }
+
+    try frame.reconstructImage(result.toSlice(), true)
     return #move result
 }
 
@@ -887,7 +895,7 @@ private impl LosslessFrame
         return {lane0, lane1, lane2, lane3}
     }
 
-    mtd reconstructSonyBayer!{SharedTable: bool}(destination: [*] u16, pitch: u32) fail
+    mtd reconstructSonyBayer!{SharedTable: bool}(output: Swag.Tile!{u16}) fail
     {
         let table0 = ref .tables[.dcSelectors[0]]
         let table1 = SharedTable ? table0 : ref .tables[.dcSelectors[1]]
@@ -899,8 +907,8 @@ private impl LosslessFrame
         for row in .height
         {
             try Jpg.checkDecodeCancellation()
-            let top    = destination + cast(u64, row) * pitch * 2
-            let bottom = top + pitch
+            let top    = output[row * 2]
+            let bottom = output[row * 2 + 1]
 
             // Predictor one keeps the first spatial sample of each color lane for the next row.
             let first = try .readSonyBayerRowStart(table0, table1, table2, table3, first0, first1, first2, first3, limit)
@@ -933,7 +941,7 @@ private impl LosslessFrame
     }
 }
 
-internal func decodeSonyLosslessTile(destination: [*] u16, bytes: [..] const u8, pitch, bits, width, height: u32) fail
+internal func decodeSonyLosslessTile(output: Swag.Tile!{u16}, bytes: [..] const u8, bits, width, height: u32) fail
 {
     // Sony fills up to fifteen bytes after EOI to align the TIFF tile on sixteen bytes.
     var length = bytes.count
@@ -946,6 +954,8 @@ internal func decodeSonyLosslessTile(destination: [*] u16, bytes: [..] const u8,
     if frame.components != 4 or
        frame.width * 2 != width or
        frame.height * 2 != height or
+       output.width() != width or
+       output.count() != height or
        frame.bitDepth != bits
     {
         fail InvalidFormatError{"Sony lossless JPEG frame differs from its Bayer tile"}
@@ -960,11 +970,11 @@ internal func decodeSonyLosslessTile(destination: [*] u16, bytes: [..] const u8,
        frame.dcSelectors[0] == frame.dcSelectors[2] and
        frame.dcSelectors[0] == frame.dcSelectors[3]
     {
-        try frame.reconstructSonyBayer!{true}(destination, pitch)
+        try frame.reconstructSonyBayer!{true}(output)
     }
     else
     {
-        try frame.reconstructSonyBayer!{false}(destination, pitch)
+        try frame.reconstructSonyBayer!{false}(output)
     }
 
     if frame.entropy.count > 7 or frame.entropy.next != frame.entropy.bytes.count
@@ -1017,7 +1027,7 @@ private func openCanonLossless(bytes: [..] const u8, layout: *const CanonSliceLa
 private impl LosslessFrame
 {
     #[Swag.NoInline]
-    mtd readCanonBayerRowStart!{Components: u32}(target: [*] u16, table0, table1, table2, table3: *const LosslessHuffman, first0, first1, first2, first3: s32, limit: u32)->struct {lane0, lane1, lane2, lane3: s32} fail
+    mtd readCanonBayerRowStart!{Components: u32}(target: [..] u16, table0, table1, table2, table3: *const LosslessHuffman, first0, first1, first2, first3: s32, limit: u32)->struct {lane0, lane1, lane2, lane3: s32} fail
     {
         let lane0 = try .entropy.reconstructSample(table0, first0, limit)
         let lane1 = try .entropy.reconstructSample(table1, first1, limit)
@@ -1037,7 +1047,7 @@ private impl LosslessFrame
         }
     }
 
-    mtd reconstructCanon!{Components: u32, SharedTable: bool = false}(destination: [*] u16, layout: *const CanonSliceLayout) fail
+    mtd reconstructCanon!{Components: u32, SharedTable: bool = false}(destination: [..] u16, layout: *const CanonSliceLayout) fail
     {
         let table0 = ref .tables[.dcSelectors[0]]
         let table1 = SharedTable ? table0 : ref .tables[.dcSelectors[1]]
@@ -1060,7 +1070,8 @@ private impl LosslessFrame
             {
                 // A scan row can cross several rows of a vertical sensor slice.
                 let count  = Math.min(scanWidth - sample, width - column)
-                let target = destination + cast(u64, row) * layout.width + origin + column
+                let place  = cast(u64, row) * layout.width + origin + column
+                let target = destination[place until place + count]
                 var at: u32
                 if not sample
                 {
@@ -1147,8 +1158,8 @@ private impl LosslessFrame
             }
 
             let other = ref .tables[selector]
-            if Memory.compare(table.count.buffer, other.count.buffer, #sizeof(table.count)) or
-               Memory.compare(table.symbols.buffer, other.symbols.buffer, #sizeof(table.symbols))
+            if not Slice.equals(table.count, other.count) or
+               not Slice.equals(table.symbols, other.symbols)
             {
                 return false
             }
@@ -1158,7 +1169,7 @@ private impl LosslessFrame
     }
 }
 
-internal func decodeCanonLossless(bytes: [..] const u8, layout: *const CanonSliceLayout, destination: [*] u16)->u32 fail
+internal func decodeCanonLossless(bytes: [..] const u8, layout: *const CanonSliceLayout, destination: [..] u16)->u32 fail
 {
     var frame   = try openCanonLossless(bytes, layout)
     let uniform = layout.fullCount and
@@ -1230,7 +1241,7 @@ private impl LosslessFrame
         return {y0, y1, cb, cr}
     }
 
-    mtd reconstructCanonSmall(destination: [*] u16, layout: *const CanonSliceLayout) fail
+    mtd reconstructCanonSmall(destination: [..] u16, layout: *const CanonSliceLayout) fail
     {
         let lumaTable = ref .tables[.dcSelectors[0]]
         let blueTable = ref .tables[.dcSelectors[1]]
@@ -1248,7 +1259,8 @@ private impl LosslessFrame
             while sample < .width
             {
                 let count  = Math.min(.width - sample, width - column)
-                let target = destination + 2 * (cast(u64, row) * layout.width + origin + column)
+                let place  = 2 * (cast(u64, row) * layout.width + origin + column)
+                let target = destination[place until place + 2 * count]
                 var at: u32
                 if not sample
                 {
@@ -1306,7 +1318,7 @@ private impl LosslessFrame
     }
 }
 
-internal func decodeCanonSmallLossless(bytes: [..] const u8, layout: *const CanonSliceLayout, destination: [*] u16) fail
+internal func decodeCanonSmallLossless(bytes: [..] const u8, layout: *const CanonSliceLayout, destination: [..] u16) fail
 {
     var frame = try openCanonSmallLossless(bytes, layout)
     try frame.reconstructCanonSmall(destination, layout)

@@ -4,6 +4,7 @@
 //! Role: This file rebuilds one complete JPEG stream from the fields and the strips of a page.
 //
 #global namespace Tiff
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -33,11 +34,14 @@ private impl TableSet
 }
 
 private func beginSegment(output: *Array!{u8}, marker: u8, length: u64)
+    where ends output
 {
     output.add([0xFF_u8, marker, cast(u8, (length >> 8) & 0xFF), cast(u8, length & 0xFF)])
 }
 
 private func addHuffmanTables(output: *Array!{u8}, file: FileLayout, tables: TableSet, class: u8) fail
+    where ends output
+    where output apart from file
 {
     const DefineHuffman = 0xC4_u8
     for id in tables.count
@@ -99,6 +103,9 @@ private impl StreamHeader
 {
     // Reads the marker segments at the start of `bytes`. Returns the offset of the data after them.
     mtd read(bytes: [..] const u8)->u64 fail
+        where .scan keeps bytes
+        where ends .segments
+        where .segments apart from bytes
     {
         var offset = 0_u64
         while bytes.count - offset >= 2 and bytes[offset] == 0xFF
@@ -194,6 +201,8 @@ impl BlockReader
 {
     // Reads the frame and tables of a page that stores them in its fields.
     private mtd const readJpegFields(directory: *const Directory, header: *StreamHeader) fail
+        where ends header.segments
+        where header.segments apart from me, directory
     {
         const QuantizerBytes  = 64_u64
         const DefineQuantizer = 0xDB_u8
@@ -306,7 +315,7 @@ impl BlockReader
     // Old pages can state the levels of their samples, which a JPEG stream cannot.
     mtd readJpegLevels(directory: *const Directory) fail
     {
-        let stream = .embedded.count ? .embedded : try .file.view(.offsets.read(0), .counts.read(0))
+        let stream = try .encodedBlock(0)
         var header: StreamHeader
         discard try header.read(stream)
         if .samples.photometric != PHOTO_YCBCR or header.hasAdobe or header.count != 3
@@ -351,6 +360,7 @@ impl BlockReader
     // Finds how the JPEG data of a page is stored, and assembles a page that is not one stream already.
     // `rowsPerStrip` is the declared height of each strip, and `planes` counts the separate planes.
     mtd openOldJpeg(directory: *const Directory, interchange: [..] const u8, rowsPerStrip: u64, planes: u32) fail
+        where ends .rebuilt
     {
         let strips = .offsets.count
         if not interchange.count and planes == 1
@@ -375,6 +385,14 @@ impl BlockReader
             }
         }
 
+        .rebuilt = try .assembleJpeg(directory, interchange, rowsPerStrip, planes)
+    }
+
+    // Returns one complete stream for a page that has its tables, its frame and its scans in several places.
+    private mtd const assembleJpeg(directory: *const Directory, interchange: [..] const u8, rowsPerStrip: u64, planes: u32)->Array!{u8} fail
+        where result from nothing
+    {
+        let strips = .offsets.count
         var header: StreamHeader
         discard try header.read(interchange)
         let leading = try .file.view(.offsets.read(0), .counts.read(0))
@@ -392,7 +410,7 @@ impl BlockReader
             fail UnsupportedFormatError{"unsupported old-style JPEG layout in TIFF"}
         }
 
-        let output = ref .rebuilt
+        var output: #returntype
         output.add([0xFF_u8, StartOfImage])
         output.add(header.segments.toSlice())
         for plane in planes
@@ -410,18 +428,18 @@ impl BlockReader
             let interval = perPlane > 1 ? try .stripInterval(ref header, scanned, source, rowsPerStrip) : cast(u64, header.interval)
             if interval
             {
-                beginSegment(output, DefineRestart, 4)
+                beginSegment(ref output, DefineRestart, 4)
                 output.add([cast(u8, interval >> 8), cast(u8, interval & 0xFF)])
             }
 
             if header.scan.count
             {
-                beginSegment(output, StartOfScan, 2 + header.scan.count)
+                beginSegment(ref output, StartOfScan, 2 + header.scan.count)
                 output.add(header.scan)
             }
             else
             {
-                beginSegment(output, StartOfScan, 6 + 2 * cast(u64, scanned))
+                beginSegment(ref output, StartOfScan, 6 + 2 * cast(u64, scanned))
                 output.add(cast(u8, scanned))
                 for i in scanned
                 {
@@ -445,6 +463,6 @@ impl BlockReader
         }
 
         output.add([0xFF_u8, EndOfImage])
-        .embedded = output.toSlice()
+        return output
     }
 }

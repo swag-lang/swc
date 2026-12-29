@@ -113,7 +113,7 @@ internal func nikonCompressionKind(fields: *const DngSensorIfd)->u32 fail
         let format = try fields.field(0x0051)
         if format.kind == 7 and format.count >= 12
         {
-            kind = Tiff.rd16(fields.reader.bytes.buffer + format.data + 10, true)
+            kind = Tiff.rd16(fields.reader.bytes, format.data + 10, true)
         }
     }
 

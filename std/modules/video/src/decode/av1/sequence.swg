@@ -1,6 +1,7 @@
 //! Format: AV1 sequence headers.
 //! Role: Parses the choices that hold for a whole coded sequence.
 //
+#global #[Swag.StrictSafety]
 #global namespace Av1
 #global internal
 

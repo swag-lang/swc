@@ -21,6 +21,7 @@ using Core, Core.Math, Gpu.Vulkan
 struct RecordedDraw
 {
     pipeline:   u64                        // Pipeline id.
+    mirrored:   bool                       // Winding recorded with the pipeline binding.
     vertices:   u64                        // Vertex buffer id.
     stride:     u32                        // Bytes between two vertices.
     constants:  Shading.ForwardPush        // Push constants of the draw.
@@ -62,6 +63,7 @@ func drawsOf(pass: RecordedSubmission)->Array!{RecordedDraw}
         {
         case .SetPipeline:
             draw.pipeline = command.pipeline.id
+            draw.mirrored = command.slot != 0
 
         case .SetVertexBuffer:
             draw.vertices = command.buffer.id
@@ -366,20 +368,63 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
     scene.nodes[2].scale = {1, 1, -1}
     scene.nodes[3].scale = {-1, -1, 1}
 
+    for dynamic in [false, true]
+    {
+        var device: RecordingDevice
+        device.featureSet.dynamicFrontFace = dynamic
+        var renderer = expect Renderer.create(ref device, {quality: .Reference})
+        render(ref device, ref renderer, ref scene)
+
+        let draws = recordedDraws(device)
+        Swag.require(draws.count == 4)
+        let plain    = device.pipeline(draws[0].pipeline)
+        let twice    = device.pipeline(draws[1].pipeline)
+        let mirrored = device.pipeline(draws[2].pipeline)
+        let twoSided = device.pipeline(draws[3].pipeline)
+        let winding = dynamic ? FrontFace.CounterClockwise : FrontFace.Clockwise
+        Swag.require(plain.cullMode == .Back and plain.frontFace == .CounterClockwise)
+        Swag.require(mirrored.cullMode == .Back and mirrored.frontFace == winding)
+        Swag.require(twoSided.cullMode == .None and twoSided.frontFace == winding)
+        Swag.require(twice.id == plain.id and (mirrored.id == plain.id) == dynamic)
+        Swag.require(plain.dynamicFrontFace == dynamic and twoSided.dynamicFrontFace == dynamic)
+        Swag.require(not draws[0].mirrored and not draws[1].mirrored and draws[2].mirrored and draws[3].mirrored)
+    }
+}
+
+// A device with dynamic bias uses the shadow pass values even with baked front faces.
+#test
+{
+    var scene = screenCube()
+    scene.lights.add(Light{kind: .Directional, intensity: 3})
+    scene.nodes.add(Node{light: 0})
+    scene.roots.add(1)
     var device: RecordingDevice
+    device.featureSet.dynamicDepthBias = true
     var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    let expectedBias = Vector2{2.25, 4.5}
+    renderer.settings.shadows.depthBias = expectedBias.x
+    renderer.settings.shadows.slopeBias = expectedBias.y
     render(ref device, ref renderer, ref scene)
 
-    let draws = recordedDraws(device)
-    Swag.require(draws.count == 4)
-    let plain    = device.pipeline(draws[0].pipeline)
-    let twice    = device.pipeline(draws[1].pipeline)
-    let mirrored = device.pipeline(draws[2].pipeline)
-    let twoSided = device.pipeline(draws[3].pipeline)
-    Swag.require(plain.cullMode == .Back and plain.frontFace == .CounterClockwise)
-    Swag.require(mirrored.cullMode == .Back and mirrored.frontFace == .Clockwise)
-    Swag.require(twoSided.cullMode == .None and twoSided.frontFace == .Clockwise)
-    Swag.require(twice.id == plain.id)
+    var biasedPipelines, biasedPasses: u32
+    for ref pipeline in device.pipelines where pipeline.dynamicDepthBias
+    {
+        Swag.require(not pipeline.dynamicFrontFace and pipeline.depthBias == 0 and pipeline.slopeBias == 0)
+        biasedPipelines += 1
+    }
+
+    for ref submission in device.submissions
+    {
+        for command in submission.commands where command.kind == .BeginDepthPass and command.dataSize == #sizeof(Vector2)
+        {
+            var bias: Vector2
+            Memory.copy(ref bias, (unwrap submission.uniforms.buffer) + command.dataOffset, #sizeof(Vector2))
+            Swag.require(bias == expectedBias)
+            biasedPasses += 1
+        }
+    }
+
+    Swag.require(biasedPipelines > 0 and biasedPasses > 0)
 }
 
 // Missing normals come from the faces, given normals are kept, and tangents are uploaded as the

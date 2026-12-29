@@ -40,6 +40,7 @@ func median!{T}(x, y, z: T)->T => Swag.max(Swag.min(x, y), Swag.min(Swag.max(x, 
 // The value is returned unchanged on a big-endian target and byte-swapped otherwise.
 #[ConstExpr, Inline]
 func bigEndianToNative!{T}(x: T)->T
+    where never writes
 {
     #static if BIG_ENDIAN
     {

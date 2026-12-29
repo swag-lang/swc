@@ -2,6 +2,7 @@
 //! Role: Develops a half-size sRGB preview directly from independent lossless JPEG tiles.
 
 #global namespace Raw
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -19,8 +20,13 @@ private struct DngLinearAxisSample
     fraction: f32
 }
 
+// What the tasks that decode the tiles share.
 private struct DngLinearAxes
 {
+    #[Swag.View]
+    bytes: [..] const u8
+
+    #[Swag.View]
     x, y: [..] const DngLinearAxisSample
 }
 
@@ -380,16 +386,16 @@ private impl DngLinearPreview
         return #move result
     }
 
-    mtd const renderTiles(bytes: [..] const u8, run: Swag.RectRun!{u8}, axes: *const DngLinearAxes) fail
+    mtd const renderTiles(run: Swag.RectRun!{u8}, axes: *const DngLinearAxes) fail
     {
+        let bytes       = axes.bytes
         let xAxis       = axes.x
         let yAxis       = axes.y
         let tileWidth   = .blocks.tileWidth
         let tileHeight  = .blocks.rows
         let tileSamples = cast(u64, tileWidth) * tileHeight * 3
         var tile: Array!{u16}
-        tile.reserve(tileSamples)
-        tile.count = tileSamples
+        tile.resize(tileSamples)
         let samples = tile.toSlice()
         for turn in run.count()
         {
@@ -406,29 +412,69 @@ private impl DngLinearPreview
             let endColumn   = firstColumn + cast(u32, output.width() / 3)
             let firstRow    = firstLinearAxisSample(yAxis, top)
             let endRow      = firstRow + cast(u32, output.count())
-            let range = .blocks.ranges[index]
+            let range       = .blocks.ranges[index]
             try decodeDngLosslessJpegRgbInto(samples, bytes[range.offset until range.offset + range.length], 12, tileWidth, tileHeight)
             for row in firstRow until endRow
             {
                 try Jpg.checkDecodeCancellation()
                 let y      = ref yAxis[row]
-                var target = output[endRow - 1 - row].buffer
-                let source = samples.buffer + cast(u64, y.pixel - top) * tileWidth * 3
+                let target = output[endRow - 1 - row]
+                let source = samples[cast(u64, y.pixel - top) * tileWidth * 3 until cast(u64, y.pixel - top + 1) * tileWidth * 3]
                 for column in firstColumn until endColumn
                 {
                     let x       = ref xAxis[column]
-                    let sample  = source + cast(u64, x.pixel - left) * 3
+                    let place   = cast(u64, column - firstColumn) * 3
+                    let first   = cast(u64, x.pixel - left) * 3
+                    let sample  = source[first until first + 3]
                     let color   = .display(.linearization[sample[0]], .linearization[sample[1]], .linearization[sample[2]], x, y)
                     let indices = dngDisplayIndices(color)
-                    writeDngDisplayPixel(target, indices[0], indices[1], indices[2])
-                    target += 3
+                    writeDngDisplayPixel(target[place until place + 3], indices[0], indices[1], indices[2])
                 }
             }
         }
     }
+
+    // Renders each tile to its rectangle of `pixels`, with one task for each lane.
+    mtd const renderRaster(pixels: [..] u8, rowStride: u64, axes: *const DngLinearAxes, lanes: u32) fail
+        where lends pixels
+        where lends axes
+        where lends me
+    {
+        let places = .tilePlaces(axes)
+        let rects  = try placeRects(pixels, rowStride, places.toSlice(), "DNG LinearRaw tiles exceed the image or meet")
+
+        if not rects.count()
+        {
+            return
+        }
+
+        var runs   = rects.runs(lanes)
+        let own    = runs.take()
+        let source = me
+        var group: Swag.TaskGroup
+        for _ in 1 until runs.count()
+        {
+            let run = runs.take()
+            group.spawn(func|source, run, axes|() fail
+            {
+                try source.renderTiles(run, axes)
+            })
+        }
+
+        var renderError: Swag.Error
+        catch { try .renderTiles(own, axes) } into renderError
+        {
+            group.cancel()
+            try renderError.raise()
+        }
+
+        try group.join()
+    }
 }
 
 internal func decodeDngLinearPreview(bytes: [..] const u8, candidate: *const DngLinearPreview, options: DecodeOptions, rasterSide: u32 = 0)->Image fail
+    where lends bytes
+    where lends candidate
 {
     let fullWidth  = candidate.width / 2
     let fullHeight = candidate.height / 2
@@ -461,7 +507,7 @@ internal func decodeDngLinearPreview(bytes: [..] const u8, candidate: *const Dng
     let gain    = ref candidate.gain
     let columns = prepareLinearAxis(candidate.width, cast(u32, width), step, gain.columns, gain.entries, gain.stepX, gain.originX)
     let rows    = prepareLinearAxis(candidate.height, cast(u32, height), step, gain.rows, gain.entries * gain.columns, gain.stepY, gain.originY)
-    var axes    = DngLinearAxes{columns.toSlice(), rows.toSlice()}
+    var axes    = DngLinearAxes{bytes, columns.toSlice(), rows.toSlice()}
     let count   = cast(u32, candidate.blocks.ranges.count)
     var lanes   = 1_u32
     if count > 1 and candidate.width * cast(u64, candidate.height) >= 1_000_000
@@ -469,33 +515,6 @@ internal func decodeDngLinearPreview(bytes: [..] const u8, candidate: *const Dng
         lanes = Math.max(1_u32, Math.min(count, Swag.workerCount(), 4_u32, cast(u32, scratch / tileBytes)))
     }
 
-    let places = candidate.tilePlaces(ref axes)
-    let rects  = try placeRects(result.pixels.toSlice(), cast(u64, result.rowStride), places.toSlice(), "DNG LinearRaw tiles exceed the image or meet")
-
-    if not rects.count()
-    {
-        return result
-    }
-
-    var runs = rects.runs(lanes)
-    let own  = runs.take()
-    var group: Swag.TaskGroup
-    for _ in 1 until runs.count()
-    {
-        let run = runs.take()
-        group.spawn(func|candidate, const bytes, run, ref axes|() fail
-        {
-            try candidate.renderTiles(bytes, run, ref axes)
-        })
-    }
-
-    var renderError: Swag.Error
-    catch { try candidate.renderTiles(bytes, own, ref axes) } into renderError
-    {
-        group.cancel()
-        try renderError.raise()
-    }
-
-    try group.join()
-    return #move result
+    try candidate.renderRaster(result.pixels.toSlice(), cast(u64, result.rowStride), ref axes, lanes)
+    return result
 }

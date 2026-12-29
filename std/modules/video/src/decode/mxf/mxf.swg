@@ -309,18 +309,20 @@ impl StreamIndex
         {
             let members = membersOf(parts.toSlice(), isPair: monos == 2)
             let sound   = ref parts[0].sound
+            var layout: maybe IByteLayout
             if members.count > 1
             {
-                let layout = Memory.new!{MpegPs.StreamLayout}()
-                .joined.add(layout)
-                placeTogether(parts.toSlice(), members.toSlice(), layout, sound)
+                let joined = Memory.new!{MpegPs.StreamLayout}()
+                .joined.add(joined)
+                placeTogether(parts.toSlice(), members.toSlice(), joined, sound)
+                layout = joined
             }
             else
             {
                 catch placeSound(source, unwrap parts[0].track, sound)
             }
 
-            let isOpen = .openSound(source, sound)
+            let isOpen = .openSound(source, sound, layout)
             if isOpen
             {
                 .container.soundTracks.add(cast(u32, parts[0].listed))
@@ -341,8 +343,8 @@ impl StreamIndex
         return name
     }
 
-    // Opens one sound on the timeline of the pictures. Returns whether it plays.
-    private mtd openSound(source: *ByteSource, sound: *TimedSound)->bool
+    // Opens one sound on the timeline of the pictures. Returns whether it plays. `layout` places its packets when several tracks give it.
+    private mtd openSound(source: *ByteSource, sound: *TimedSound, layout: maybe IByteLayout)->bool
     {
         if not source.path().count or sound.isEmpty()
         {
@@ -350,7 +352,7 @@ impl StreamIndex
         }
 
         var failure: Swag.Error
-        let opened = catch sound.open(source.path(), .pictures.originSeconds()) into failure orelse {}
+        let opened = catch sound.open(source.path(), .pictures.originSeconds(), layout) into failure orelse {}
         if not failure.isEmpty()
         {
             return false

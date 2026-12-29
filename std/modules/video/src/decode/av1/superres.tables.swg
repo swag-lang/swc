@@ -1,6 +1,7 @@
 //! Format: AV1 constant tables of the super-resolution.
 //! Role: Holds the kernels of the horizontal upscaling.
 //
+#global #[Swag.StrictSafety]
 #global namespace Av1
 #global internal
 

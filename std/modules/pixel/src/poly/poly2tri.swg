@@ -7,6 +7,13 @@
 
 using Core
 
+// The parts of a triangulation live in lists of the tessellator and name each other by their place in them plus one, so that zero
+// names nothing.
+alias PointId    = u32
+alias EdgeId     = u32
+alias TriangleId = u32
+alias NodeId     = u32
+
 enum Orientation
 {
     CW
@@ -35,43 +42,36 @@ enum Orientation
 // let triangles = tessellator.takeResult().vertices
 // ```
 #[Swag.Opaque,
-  Swag.NoCopy]
+    Swag.NoCopy]
+
 public struct Tessellate
 {
-    // Sweep-line state of one tessellation: the advancing front, the node pool, and the
-    // graph being built. Read the outcome from 'Result', never from here.
+    // Sweep-line state of one tessellation: the advancing front and the graph being built. Read the outcome from 'Result', never from here.
 
     private
     {
         edgeEvent: EdgeEvent     // Constrained edge the current sweep event follows.
 
-        triangles:  Array!{*Triangle}     // Triangles produced so far.
-        edges:      Array!{*Edge}         // Constrained edges of the input.
-        points:     Array!{*Point}        // Points of the input, in sweep order.
-        triIndices: Array!{u64}           // Flat triples indexing 'points'.
+        order:      Array!{PointId}        // Points of the input, in sweep order.
+        triIndices: Array!{TriangleId}     // Triangles inside the borders.
 
-        nodes: Array!{*Node}     // Node pool of the advancing front.
-
-        // Objects returned by 'clear' and handed back out by the next tessellation.
-        freeNodes:     Array!{*Node}
-        freePoints:    Array!{*Point}
-        freeEdges:     Array!{*Edge}
-        freeTriangles: Array!{*Triangle}
+        // The parts of the triangulation, which live until 'clear'. The lists keep their storage for the next tessellation.
+        points:    Array!{Point}
+        edges:     Array!{Edge}         // Constrained edges of the input.
+        triangles: Array!{Triangle}     // Triangles produced so far.
+        nodes:     Array!{Node}         // Nodes of the advancing front.
 
         // Where every registered point sits on a grid of coincidence-sized cells, so that
         // registering one asks the nine cells that could hold a match rather than the whole
         // point set. See 'dupRegister'.
         dupCells: HashTable!{u64, u32}     // Cell key to the first slot filed in it.
-        dupNext:  Array!{u32}     // Slot to the next slot filed in the same cell.
-        dupPoint: Array!{maybe *Point}     // Slot to its point, or null once forgotten.
+        dupNext:  Array!{u32}              // Slot to the next slot filed in the same cell.
+        dupPoint: Array!{PointId}          // Slot to its point, or zero once forgotten.
 
         front:     AdvancingFront     // The advancing front itself.
-        head:      maybe *Point       // Left artificial point of the front.
-        tail:      maybe *Point       // Right artificial point of the front.
-        afHead:    maybe *Node        // Node holding 'head'.
-        afMiddle:  maybe *Node        // Node the sweep last searched from.
-        afTail:    maybe *Node        // Node holding 'tail'.
-        polyStart: u64                // Index the current polygon starts at in 'points'.
+        head:      PointId            // Left artificial point of the front.
+        tail:      PointId            // Right artificial point of the front.
+        polyStart: u64                // Index the current polygon starts at in 'order'.
 
         edgeSteps:   u32      // Steps taken to insert the current constrained edge.
         failedSweep: bool     // A constrained edge could not be inserted safely.
@@ -84,67 +84,60 @@ public struct Result
     public vertices: Array!{Math.Vector2}     // Triangle vertices stored as consecutive triples.
 }
 
-// Stores one tessellation point and its incident constrained edges.
+// Stores one tessellation point and the constrained edges that end at it.
 struct Point
 {
-    using v: Math.Vector2        // Point coordinates in path space.
-    edges:   Array!{*Edge}       // Incident constrained edges.
-    border:  [2] maybe *Edge     // Up to two boundary edges.
+    using v:   Math.Vector2     // Point coordinates in path space.
+    firstEdge: EdgeId           // First of the edges whose upper endpoint is this point.
+    lastEdge:  EdgeId           // Last of them.
 }
 
 // Connects two tessellation points with a constrained edge.
 struct Edge
 {
-    late p: *Point     // Lower endpoint according to Poly2Tri ordering.
-    late q: *Point     // Upper endpoint according to Poly2Tri ordering.
+    p:         PointId     // Lower endpoint according to Poly2Tri ordering.
+    q:         PointId     // Upper endpoint according to Poly2Tri ordering.
+    nextUpper: EdgeId      // Next edge with the same upper endpoint.
 }
 
 // Stores one triangle and its adjacency/classification state.
 struct Triangle
 {
-    constrainedEdge: [3] bool       // Whether each opposite edge is constrained.
-    delaunayEdge:    [3] bool       // Temporary Delaunay edge markers.
-    points:          [3] *Point     // Counter-clockwise triangle vertices.
-    neighbors:       [3] maybe *Triangle     // Adjacent triangles opposite each point.
-    idx:             u64            // Result-local triangle index.
-    interior:        bool           // Whether the triangle belongs to the output interior.
+    constrainedEdge: [3] bool           // Whether each opposite edge is constrained.
+    delaunayEdge:    [3] bool           // Temporary Delaunay edge markers.
+    points:          [3] PointId        // Counter-clockwise triangle vertices.
+    neighbors:       [3] TriangleId     // Adjacent triangles opposite each point.
+    interior:        bool               // Whether the triangle belongs to the output interior.
 }
 
 struct EdgeEvent
 {
-    constrainedEdge: maybe *Edge
+    constrainedEdge: EdgeId
     right: bool
 }
 
 struct Basin
 {
-    leftNode:    maybe *Node
-    rightNode:   maybe *Node
+    leftNode:    NodeId
+    rightNode:   NodeId
     width:       f64
     leftHighest: bool
 }
 
 struct Node
 {
-    late point:    *Point
-    late triangle: *Triangle
-    next:          maybe *Node
-    prev:          maybe *Node
-    value:         f64
+    point:    PointId
+    triangle: TriangleId
+    next:     NodeId
+    prev:     NodeId
+    value:    f64
 }
 
 struct AdvancingFront
 {
-    head: maybe *Node
-    tail: maybe *Node
-    late searchNode: *Node
+    head:       NodeId
+    searchNode: NodeId
 }
-
-func nnPoint(p: maybe *Point)->*Point => unwrap p
-
-func nnNode(n: maybe *Node)->*Node => unwrap n
-
-func nnTriangle(t: maybe *Triangle)->*Triangle => unwrap t
 
 impl Result
 {
@@ -152,61 +145,10 @@ impl Result
     public mtd triangleCount()->u64 => .vertices.count / 3
 
     // Removes all triangle vertices.
-    mtd clear() { .vertices.clear() }
-}
-
-impl Edge
-{
-    mtd set(p1, p2: *Point)
-        where .p keeps p1
-        where .p keeps p2
-        where .q keeps p1
-        where .q keeps p2
-        where p1.border keeps me
-        where p1.edges keeps me
-        where p2.border keeps me
-        where p2.edges keeps me
-        where ends p1.edges
-        where ends p2.edges
+    mtd clear()
+        where ends .vertices
     {
-        .p = p1
-        .q = p2
-        if p1.y > p2.y
-        {
-            .q = p1
-            .p = p2
-        }
-        else if p1.y == p2.y
-        {
-            if p1.x > p2.x
-            {
-                .q = p1
-                .p = p2
-            }
-            else if p1.x == p2.x
-            {
-                Swag.assert(false, "Edge::Edge: p1 == p2")
-            }
-        }
-
-        .q.edges.add(me)
-        if .p.border[0]
-        {
-            .p.border[1] = me
-        }
-        else
-        {
-            .p.border[0] = me
-        }
-
-        if .q.border[0]
-        {
-            .q.border[1] = me
-        }
-        else
-        {
-            .q.border[0] = me
-        }
+        .vertices.clear()
     }
 }
 
@@ -217,12 +159,7 @@ impl Triangle
         .constrainedEdge[index] = true
     }
 
-    mtd markConstrainedEdge(edge: *Edge)
-    {
-        .markConstrainedEdge(edge.p, edge.q)
-    }
-
-    mtd markConstrainedEdge(p, q: *Point)
+    mtd markConstrainedEdge(p, q: PointId)
     {
         if (q == .points[0] and p == .points[1]) or (q == .points[1] and p == .points[0])
         {
@@ -238,7 +175,7 @@ impl Triangle
         }
     }
 
-    mtd oppositePoint(t: *Triangle, p: *Point)->*Point
+    mtd const oppositePoint(t: *const Triangle, p: PointId)->PointId
     {
         let cw = t.pointCW(p)
         return .pointCW(cw)
@@ -247,7 +184,7 @@ impl Triangle
     // Index of the edge whose endpoints are 'p1' and 'p2', or -1 if 'p1'/'p2' are
     // not both vertices of this triangle. Callers (e.g. isEdgeSideOfTriangle) rely
     // on the -1 result, so this must not go through the asserting .index().
-    mtd edgeIndex(p1, p2: *Point)->s32
+    mtd const edgeIndex(p1, p2: PointId)->s32
     {
         if p1 == .points[0]
         {
@@ -289,7 +226,7 @@ impl Triangle
         return -1
     }
 
-    mtd index(p: *Point)->s32
+    mtd const index(p: PointId)->s32
     {
         if p == .points[0]
         {
@@ -310,7 +247,7 @@ impl Triangle
         return -1
     }
 
-    mtd neighborAcross(point: *Point)->maybe *Triangle
+    mtd const neighborAcross(point: PointId)->TriangleId
     {
         let idx = .index(point)
         if idx == 0
@@ -329,10 +266,10 @@ impl Triangle
         }
 
         Swag.assert(false)
-        return null
+        return 0
     }
 
-    mtd neighborCW(point: *Point)->maybe *Triangle
+    mtd const neighborCW(point: PointId)->TriangleId
     {
         let idx = .index(point)
         if idx == 0
@@ -351,10 +288,10 @@ impl Triangle
         }
 
         Swag.assert(false)
-        return null
+        return 0
     }
 
-    mtd neighborCCW(p: *Point)->maybe *Triangle
+    mtd const neighborCCW(p: PointId)->TriangleId
     {
         let idx = .index(p)
         if idx == 0
@@ -373,10 +310,10 @@ impl Triangle
         }
 
         Swag.assert(false)
-        return null
+        return 0
     }
 
-    mtd getConstrainedEdgeCCW(p: *Point)->bool
+    mtd const getConstrainedEdgeCCW(p: PointId)->bool
     {
         let idx = .index(p)
         if idx == 0
@@ -398,7 +335,7 @@ impl Triangle
         return false
     }
 
-    mtd getConstrainedEdgeCW(p: *Point)->bool
+    mtd const getConstrainedEdgeCW(p: PointId)->bool
     {
         let idx = .index(p)
         if idx == 0
@@ -420,7 +357,7 @@ impl Triangle
         return false
     }
 
-    mtd pointCW(point: *Point)->*Point
+    mtd const pointCW(point: PointId)->PointId
     {
         let idx = .index(point)
         if idx == 0
@@ -439,10 +376,10 @@ impl Triangle
         }
 
         Swag.assert(false)
-        return cast(*Point, 1_u64)
+        return 0
     }
 
-    mtd pointCCW(point: *Point)->*Point
+    mtd const pointCCW(point: PointId)->PointId
     {
         let idx = .index(point)
         if idx == 0
@@ -461,10 +398,10 @@ impl Triangle
         }
 
         Swag.assert(false)
-        return cast(*Point, 1_u64)
+        return 0
     }
 
-    mtd getDelaunayEdgeCCW(p: *Point)->bool
+    mtd const getDelaunayEdgeCCW(p: PointId)->bool
     {
         let idx = .index(p)
         if idx == 0
@@ -486,7 +423,7 @@ impl Triangle
         return false
     }
 
-    mtd getDelaunayEdgeCW(p: *Point)->bool
+    mtd const getDelaunayEdgeCW(p: PointId)->bool
     {
         let idx = .index(p)
         if idx == 0
@@ -508,7 +445,7 @@ impl Triangle
         return false
     }
 
-    mtd setDelaunayEdgeCCW(p: *Point, e: bool)
+    mtd setDelaunayEdgeCCW(p: PointId, e: bool)
     {
         let idx = .index(p)
         if idx == 0
@@ -532,7 +469,7 @@ impl Triangle
         Swag.assert(false)
     }
 
-    mtd setDelaunayEdgeCW(p: *Point, e: bool)
+    mtd setDelaunayEdgeCW(p: PointId, e: bool)
     {
         let idx = .index(p)
         if idx == 0
@@ -556,7 +493,7 @@ impl Triangle
         Swag.assert(false)
     }
 
-    mtd setConstrainedEdgeCCW(p: *Point, ce: bool)
+    mtd setConstrainedEdgeCCW(p: PointId, ce: bool)
     {
         let idx = .index(p)
         if idx == 0
@@ -580,7 +517,7 @@ impl Triangle
         Swag.assert(false)
     }
 
-    mtd setConstrainedEdgeCW(p: *Point, ce: bool)
+    mtd setConstrainedEdgeCW(p: PointId, ce: bool)
     {
         let idx = .index(p)
         if idx == 0
@@ -606,9 +543,9 @@ impl Triangle
 
     mtd clearNeighbors()
     {
-        .neighbors[0] = null
-        .neighbors[1] = null
-        .neighbors[2] = null
+        .neighbors[0] = 0
+        .neighbors[1] = 0
+        .neighbors[2] = 0
     }
 
     mtd clearDelaunayEdges()
@@ -618,12 +555,11 @@ impl Triangle
         .delaunayEdge[2] = false
     }
 
-    mtd contains(p: *Point)->bool => p == .points[0] or p == .points[1] or p == .points[2]
+    mtd const contains(p: PointId)->bool => p == .points[0] or p == .points[1] or p == .points[2]
 
-    mtd contains(p1, p2: *Point)->bool => .contains(p1) and .contains(p2)
+    mtd const contains(p1, p2: PointId)->bool => .contains(p1) and .contains(p2)
 
-    mtd markNeighbor(p1, p2: *Point, t: *Triangle)
-        where .neighbors keeps t
+    mtd markNeighbor(p1, p2: PointId, t: TriangleId)
     {
         if (p1 == .points[2] and p2 == .points[1]) or (p1 == .points[1] and p2 == .points[2])
         {
@@ -643,29 +579,7 @@ impl Triangle
         }
     }
 
-    mtd markNeighbor(t: *Triangle)
-        where .neighbors keeps t
-        where t.neighbors keeps me
-    {
-        if t.contains(.points[1], .points[2])
-        {
-            .neighbors[0] = t
-            t.markNeighbor(.points[1], .points[2], me)
-        }
-        else if t.contains(.points[0], .points[2])
-        {
-            .neighbors[1] = t
-            t.markNeighbor(.points[0], .points[2], me)
-        }
-        else if t.contains(.points[0], .points[1])
-        {
-            .neighbors[2] = t
-            t.markNeighbor(.points[0], .points[1], me)
-        }
-    }
-
-    mtd legalize(opoint, npoint: *Point)
-        where .points keeps npoint
+    mtd legalize(opoint, npoint: PointId)
     {
         let idx = .index(opoint)
         if idx == 0
@@ -696,272 +610,87 @@ impl Triangle
     }
 }
 
-impl AdvancingFront
-{
-    mtd locatePoint(point: *Point)->maybe *Node
-    {
-        let px    = point.x
-        let start = nnNode(.searchNode)
-        var node: maybe *Node = start
-        let nx    = start.point.x
-
-        if px == nx
-        {
-            if point != start.point
-            {
-                if point == nnNode(start.prev).point
-                {
-                    node = start.prev
-                }
-                else if point == nnNode(start.next).point
-                {
-                    node = start.next
-                }
-                else
-                {
-                    Swag.assert(false)
-                }
-            }
-        }
-        else if px < nx
-        {
-            node = start.prev
-            while node
-            {
-                if point == node.point
-                {
-                    break
-                }
-
-                node = node.prev
-            }
-        }
-        else
-        {
-            node = start.next
-            while node
-            {
-                if point == node.point
-                {
-                    break
-                }
-
-                node = node.next
-            }
-        }
-
-        if node
-        {
-            .searchNode = nnNode(node)
-        }
-
-        return node
-    }
-
-    mtd locateNode(x: f32)->*Node
-    {
-        let start = nnNode(.searchNode)
-        var node: maybe *Node = start
-        if x < start.value
-        {
-            node = start.prev
-            while node
-            {
-                if x >= node.value
-                {
-                    .searchNode = nnNode(node)
-                    return nnNode(node)
-                }
-
-                node = node.prev
-            }
-        }
-        else
-        {
-            node = start.next
-            while node
-            {
-                if x < node.value
-                {
-                    .searchNode = nnNode(node.prev)
-                    return nnNode(node.prev)
-                }
-
-                node = node.next
-            }
-        }
-
-        unreachable
-    }
-}
-
 impl Tessellate
 {
-    // Releases all working geometry and cached sweep nodes owned by the tessellator.
-    public mtd opDrop()
-    {
-        .clear()
-        .clearCache()
-    }
-
-    // The sweep allocates one object per input point, per constrained edge and per triangle it
-    // builds, and [[Pixel.Poly2Tri.Tessellate.clear]] hands every one of them back between two
-    // tessellations. Releasing them to the allocator instead would make a page of vector art pay
-    // millions of allocation pairs — a document whose thousands of paths are tessellated once
-    // spends more time freeing sweep state than sweeping. Every kind is therefore pooled the way
-    // the front nodes already were: `clear` returns them, the next tessellation takes them back,
-    // and [[Pixel.Poly2Tri.Tessellate.clearCache]] is what actually releases them. Because `clear`
-    // empties the working arrays each time, a pool only ever holds what the largest single
-    // tessellation needed, never what a whole document allocated.
     #[Swag.Inline]
+    mtd point(id: PointId)->*Point
+        where result from .points => ref .points[id - 1]
+
+    #[Swag.Inline]
+    mtd edge(id: EdgeId)->*Edge
+        where result from .edges => ref .edges[id - 1]
+
+    #[Swag.Inline]
+    mtd triangle(id: TriangleId)->*Triangle
+        where result from .triangles => ref .triangles[id - 1]
+
+    #[Swag.Inline]
+    mtd node(id: NodeId)->*Node
+        where result from .nodes => ref .nodes[id - 1]
+
+    // Makes a point, which is not in the order of the sweep yet.
+    mtd newPoint(v: Math.Vector2)->PointId
+        where ends .points
     {
-        mtd newPoint()->*Point
-        {
-            if .freePoints.count
-            {
-                let p = .freePoints.popBack()
-
-                // A point owns its incident-edge array, so it is reset field by field rather
-                // than re-initialized: clearing keeps the storage the next ring will refill.
-                p.v         = {}
-                p.border[0] = null
-                p.border[1] = null
-                p.edges.clear()
-                return p
-            }
-
-            return Memory.new!{Point}()
-        }
-
-        mtd deletePoint(ptr: *Point)
-            where .freePoints keeps ptr
-            where ends .freePoints
-        {
-            .freePoints.add(ptr)
-        }
-
-        mtd newEdge()->*Edge
-        {
-            // Both endpoints are written by 'Edge.set' before the edge is used, which is why a
-            // recycled edge needs no reset and a fresh one leaves them undefined.
-            if .freeEdges.count
-            {
-                return .freeEdges.popBack()
-            }
-
-            return Memory.new!{Edge}()
-        }
-
-        mtd deleteEdge(ptr: *Edge)
-            where .freeEdges keeps ptr
-            where ends .freeEdges
-        {
-            .freeEdges.add(ptr)
-        }
-
-        // A triangle names its three vertices, so it is built rather than default-initialized:
-        // its point array has no null to start from, and every other field is result state the
-        // sweep fills as it goes.
-        mtd newTriangle(a, b, c: *Point)->*Triangle
-            where .freeTriangles keeps a
-            where .freeTriangles keeps b
-            where .freeTriangles keeps c
-        {
-            var target: *Triangle
-            if .freeTriangles.count
-            {
-                target = .freeTriangles.popBack()
-            }
-            else
-            {
-                target = cast(*Triangle, Memory.alloc(#sizeof(Triangle)))
-            }
-
-            deref target = Triangle{points: [a, b, c]}
-            return target
-        }
-
-        mtd deleteTriangle(ptr: *Triangle)
-            where .freeTriangles keeps ptr
-            where ends .freeTriangles
-        {
-            .freeTriangles.add(ptr)
-        }
-
-        mtd newNode()->*Node
-        {
-            if .freeNodes.count
-            {
-                let p = .freeNodes.popBack()
-                Swag.init(p, 1)
-                return p
-            }
-
-            return Memory.new!{Node}()
-        }
-
-        mtd deleteNode(ptr: *Node)
-            where .freeNodes keeps ptr
-            where ends .freeNodes
-        {
-            .freeNodes.add(ptr)
-        }
+        .points.add(Point{v: v})
+        return cast(PointId, .points.count)
     }
 
-    // Discards the registered polylines and the last triangulation, keeping pooled storage.
-    public mtd clear()
+    // Makes the constrained edge of two points, and files it under its upper endpoint.
+    mtd newEdge(p1, p2: PointId)
+        where ends .edges
     {
-        Swag.init(ref .edgeEvent, 1)
+        let a = .point(p1).v
+        let b = .point(p2).v
+        Swag.assert(a.x != b.x or a.y != b.y, "an edge joins two different points")
+        let swapped = a.y > b.y or (a.y == b.y and a.x > b.x)
+        let upper   = swapped ? p1 : p2
+        .edges.add(Edge{p: swapped ? p2 : p1, q: upper})
+
+        let id    = cast(EdgeId, .edges.count)
+        let point = .point(upper)
+        if point.lastEdge
+        {
+            .edge(point.lastEdge).nextUpper = id
+        }
+        else
+        {
+            point.firstEdge = id
+        }
+
+        point.lastEdge = id
+    }
+
+    mtd newTriangle(a, b, c: PointId)->TriangleId
+        where ends .triangles
+    {
+        .triangles.add(Triangle{points: [a, b, c]})
+        return cast(TriangleId, .triangles.count)
+    }
+
+    mtd newNode(node: *const Node)->NodeId
+        where ends .nodes
+    {
+        .nodes.add(node)
+        return cast(NodeId, .nodes.count)
+    }
+
+    // Discards the registered polylines and the last triangulation, and keeps the storage for the next one.
+    public mtd clear()
+        where ends .triIndices
+        where ends .edges
+        where ends .nodes
+        where ends .order
+        where ends .points
+        where ends .triangles
+    {
+        .edgeEvent   = {}
+        .front       = {}
         .polyStart   = 0
         .failedSweep = false
+        .head, .tail = 0
 
-        if .head
-        {
-            .deletePoint(nnPoint(.head))
-        }
-
-        if .tail
-        {
-            .deletePoint(nnPoint(.tail))
-        }
-
-        if .afHead
-        {
-            .deleteNode(nnNode(.afHead))
-        }
-
-        if .afMiddle
-        {
-            .deleteNode(nnNode(.afMiddle))
-        }
-
-        if .afTail
-        {
-            .deleteNode(nnNode(.afTail))
-        }
-
-        .head, .tail, .afHead, .afMiddle, .afTail = null
-
-        for p in .points
-        {
-            .deletePoint(p)
-        }
-
-        for p in .edges
-        {
-            .deleteEdge(p)
-        }
-
-        for p in .triangles
-        {
-            .deleteTriangle(p)
-        }
-
-        for p in .nodes
-        {
-            .deleteNode(p)
-        }
-
+        .order.clear()
         .points.clear()
         .edges.clear()
         .triangles.clear()
@@ -970,49 +699,26 @@ impl Tessellate
         .dupClear()
     }
 
-    // Releases the pooled sweep objects a cleared tessellator is still holding.
-    mtd clearCache()
-    {
-        for p in .freeNodes
-        {
-            Memory.delete(p)
-        }
-
-        for p in .freePoints
-        {
-            Memory.delete(p)
-        }
-
-        for p in .freeEdges
-        {
-            Memory.delete(p)
-        }
-
-        for p in .freeTriangles
-        {
-            Memory.delete(p)
-        }
-
-        .freeNodes.clear()
-        .freePoints.clear()
-        .freeEdges.clear()
-        .freeTriangles.clear()
-    }
-
     // Transfers the triangulation result out of this tessellator.
     //
     // The tessellator remains reusable after the transfer. Its point, edge,
     // triangle, and index arrays are empty until new input is added.
     public mtd takeResult()->Result
+        where ends .triIndices
+        where ends .edges
+        where ends .nodes
+        where ends .order
+        where ends .points
+        where ends .triangles
     {
         var result: #returntype
         result.vertices.reserve(.triIndices.count * 3)
-        for triangleIndex in .triIndices
+        for id in .triIndices
         {
-            let triangle = .triangles[triangleIndex]
-            result.vertices.add(triangle.points[0].v)
-            result.vertices.add(triangle.points[1].v)
-            result.vertices.add(triangle.points[2].v)
+            let corners = .triangle(id).points
+            result.vertices.add(.point(corners[0]).v)
+            result.vertices.add(.point(corners[1]).v)
+            result.vertices.add(.point(corners[2]).v)
         }
 
         .clear()
@@ -1039,18 +745,20 @@ impl Tessellate
     //
     // A chain link is a slot index biased by one, so that the zero a fresh table entry starts
     // life with reads as the end of the chain rather than as slot zero pointing at itself.
-    private mtd dupRegister(p: *Point)
+    private mtd dupRegister(p: PointId)
     {
-        let entry = .dupCells.findOrAdd(dupCellKey(dupCellCoord(p.x), dupCellCoord(p.y)))
+        let at    = .point(p).v
+        let entry = .dupCells.findOrAdd(dupCellKey(dupCellCoord(at.x), dupCellCoord(at.y)))
         .dupPoint.add(p)
         .dupNext.add(entry.value)
         entry.value = cast(u32, .dupPoint.count)
     }
 
     // Drops one point from its cell, so a point the ring cleanup removed stops matching.
-    private mtd dupForget(p: *Point)
+    private mtd dupForget(p: PointId)
     {
-        let entry = .dupCells.tryFind(dupCellKey(dupCellCoord(p.x), dupCellCoord(p.y)))
+        let at    = .point(p).v
+        let entry = .dupCells.tryFind(dupCellKey(dupCellCoord(at.x), dupCellCoord(at.y)))
         if not entry
         {
             return
@@ -1061,7 +769,7 @@ impl Tessellate
         {
             if .dupPoint[link - 1] == p
             {
-                .dupPoint[link - 1] = null
+                .dupPoint[link - 1] = 0
                 return
             }
 
@@ -1092,12 +800,14 @@ impl Tessellate
                 var link = entry.value
                 while link
                 {
-                    let other = .dupPoint[link - 1]
-                    if other and
-                       Math.abs(x - other.x) < CoincidentDistance and
-                       Math.abs(y - other.y) < CoincidentDistance
+                    let id = .dupPoint[link - 1]
+                    if id
                     {
-                        return true
+                        let other = .point(id).v
+                        if Math.abs(x - other.x) < CoincidentDistance and Math.abs(y - other.y) < CoincidentDistance
+                        {
+                            return true
+                        }
                     }
 
                     link = .dupNext[link - 1]
@@ -1130,19 +840,16 @@ impl Tessellate
     // [[Pixel.Poly2Tri.Tessellate.endPolyLine]].
     public mtd startPolyLine()
     {
-        .polyStart = .points.count
+        .polyStart = .order.count
     }
 
     // Adds one point to the polygon border being registered.
     public mtd addPoint(pt: Math.Vector2)
-        where ends .dupNext
-        where ends .dupPoint
+        where ends .order
         where ends .points
     {
-        let p = .newPoint()
-        p.x = pt.x
-        p.y = pt.y
-        .points.add(p)
+        let p = .newPoint(pt)
+        .order.add(p)
         .dupRegister(p)
     }
 
@@ -1151,47 +858,35 @@ impl Tessellate
     // Coincident consecutive points and zero-area spikes are dropped from the border.
     public mtd endPolyLine()
         where ends .edges
-        where ends .freePoints
+        where ends .order
     {
-        mtd initEdges(polyline: [..] *Point)
-        {
-            for pt, i in polyline
-            {
-                let nexti = (i + 1) % polyline.count
-                let edge  = .newEdge()
-                edge.set(pt, polyline[nexti])
-                .edges.add(edge)
-            }
-        }
-
         // The sweep rejects rings that carry coincident consecutive points or
         // zero-area spikes (A, B, A), and authored outlines do contain both; drop
         // them until the ring is clean. A spike bounds no area, so removing it never
         // changes the fill.
-        func closeEnough(a, b: *Point)->bool => Math.abs(a.x - b.x) < CoincidentDistance and Math.abs(a.y - b.y) < CoincidentDistance
+        func closeEnough(a, b: Math.Vector2)->bool => Math.abs(a.x - b.x) < CoincidentDistance and Math.abs(a.y - b.y) < CoincidentDistance
 
         // A dropped point leaves the ring for good: it is unfiled from the coincidence grid so
-        // it stops matching, and returned to the pool rather than left behind.
+        // it stops matching.
         mtd dropPoint(index: u64)
+            where ends .order
         {
-            let p = .points[index]
-            .dupForget(p)
-            .points.removeAtOrdered(index)
-            .deletePoint(p)
+            .dupForget(.order[index])
+            .order.removeAtOrdered(index)
         }
 
         var i = 0_u64
-        while .points.count - .polyStart >= 3
+        while .order.count - .polyStart >= 3
         {
-            let count = .points.count - .polyStart
+            let count = .order.count - .polyStart
             if i >= count
             {
                 break
             }
 
-            let cur  = .points[.polyStart + i]
-            let next = .points[.polyStart + (i + 1) % count]
-            let prev = .points[.polyStart + (i + count - 1) % count]
+            let cur  = .point(.order[.polyStart + i]).v
+            let next = .point(.order[.polyStart + (i + 1) % count]).v
+            let prev = .point(.order[.polyStart + (i + count - 1) % count]).v
             if closeEnough(cur, next)
             {
                 dropPoint(me, .polyStart + (i + 1) % count)
@@ -1212,46 +907,55 @@ impl Tessellate
             }
         }
 
-        if .points.count - .polyStart < 3
+        if .order.count - .polyStart < 3
         {
-            while .points.count > .polyStart
+            while .order.count > .polyStart
             {
-                dropPoint(me, .points.count - 1)
+                dropPoint(me, .order.count - 1)
             }
 
-            .polyStart = .points.count
+            .polyStart = .order.count
             return
         }
 
         // A ring can retain three distinct points and still enclose no area.
         var twiceArea = 0_f64
-        var previous  = .points[.points.count - 1]
-        for i in .polyStart to .points.count - 1
+        var previous  = .point(.order.back()).v
+        for i in .polyStart to .order.count - 1
         {
-            let current = .points[i]
+            let current = .point(.order[i]).v
             twiceArea += cast(f64, previous.x) * cast(f64, current.y) - cast(f64, current.x) * cast(f64, previous.y)
             previous  = current
         }
 
         if Math.isZeroEpsilon(twiceArea)
         {
-            while .points.count > .polyStart
+            while .order.count > .polyStart
             {
-                dropPoint(me, .points.count - 1)
+                dropPoint(me, .order.count - 1)
             }
 
-            .polyStart = .points.count
+            .polyStart = .order.count
             return
         }
 
-        initEdges(me, .points[.polyStart to .points.count - 1])
+        let first = .polyStart
+        let count = .order.count - first
+        for i in count
+        {
+            .newEdge(.order[first + i], .order[first + (i + 1) % count])
+        }
     }
 
     // Registers the points of `poly` as one closed polygon border. A repeated final point that is
     // within half a pixel of the first is treated as the closing endpoint and omitted. Borders
     // with fewer than three points are ignored; zero-area borders are ignored when the line closes.
     public mtd addPolyLine(poly: Polygon)
+        where ends .order
+        where ends .points
+        where ends .edges
     {
+        .order.grow(.order.count + poly.points.count)
         .points.grow(.points.count + poly.points.count)
 
         var count = poly.points.count
@@ -1284,7 +988,6 @@ impl Tessellate
         .startPolyLine()
         for i in count
         {
-            let p  = .newPoint()
             var pt = poly.points[i]
             if .dupContains(pt.x, pt.y)
             {
@@ -1297,9 +1000,8 @@ impl Tessellate
                 pt += direction * 0.001
             }
 
-            p.x = pt.x
-            p.y = pt.y
-            .points.add(p)
+            let p = .newPoint(pt)
+            .order.add(p)
             .dupRegister(p)
         }
 
@@ -1308,8 +1010,13 @@ impl Tessellate
 
     // Triangulates every registered border; read the triangles with [[Pixel.Poly2Tri.Tessellate.takeResult]].
     public mtd triangulate()
+        where ends .triIndices
+        where ends .order
+        where ends .nodes
+        where ends .points
+        where ends .triangles
     {
-        if .points.isEmpty()
+        if .order.isEmpty()
         {
             return
         }
@@ -1324,27 +1031,31 @@ impl Tessellate
 
         .finalizationPolygon()
 
-        .points.add(nnPoint(.head))
-        .points.add(nnPoint(.tail))
-        .head = null
-        .tail = null
+        .order.add(.head)
+        .order.add(.tail)
+        .head, .tail = 0
     }
 
     internal mtd const sweepFailed()->bool => .failedSweep
 
     mtd sweepPoints()
+        where ends .nodes
+        where ends .triangles
     {
-        for i in 1 until .points.count
+        for i in 1 until .order.count
         {
-            let point = .points[i]
+            let point = .order[i]
             let node  = .pointEvent(point)
-            for e in point.edges
+            var edge  = .point(point).firstEdge
+            while edge
             {
-                .addEdgeEvent2(e, node)
+                .addEdgeEvent2(edge, node)
                 if .failedSweep
                 {
                     return
                 }
+
+                edge = .edge(edge).nextUpper
             }
         }
     }
@@ -1360,7 +1071,7 @@ impl Tessellate
         return not .failedSweep
     }
 
-    mtd addEdgeEvent(ep, eq: *Point, triangle: maybe *Triangle, point: *Point)
+    mtd addEdgeEvent(ep, eq: PointId, triangle: TriangleId, point: PointId)
     {
         if not .takeEdgeStep()
         {
@@ -1373,21 +1084,21 @@ impl Tessellate
             return
         }
 
-        if isEdgeSideOfTriangle(triangle, ep, eq)
+        if .isEdgeSideOfTriangle(triangle, ep, eq)
         {
             return
         }
 
-        let p1 = triangle.pointCCW(point)
-        let o1 = orient2d(eq, p1, ep)
+        let p1 = .triangle(triangle).pointCCW(point)
+        let o1 = .orient2d(eq, p1, ep)
         if o1 == .Collinear
         {
             .followCollinearEdge(ep, eq, p1, triangle, point)
             return
         }
 
-        let p2 = triangle.pointCW(point)
-        let o2 = orient2d(eq, p2, ep)
+        let p2 = .triangle(triangle).pointCW(point)
+        let o2 = .orient2d(eq, p2, ep)
         if o2 == .Collinear
         {
             .followCollinearEdge(ep, eq, p2, triangle, point)
@@ -1396,7 +1107,7 @@ impl Tessellate
 
         if o1 == o2
         {
-            let neighbor = o1 == .CW ? triangle.neighborCCW(point) : triangle.neighborCW(point)
+            let neighbor = o1 == .CW ? .triangle(triangle).neighborCCW(point) : .triangle(triangle).neighborCW(point)
             .addEdgeEvent(ep, eq, neighbor, point)
         }
         else
@@ -1405,22 +1116,22 @@ impl Tessellate
         }
     }
 
-    private mtd followCollinearEdge(ep, eq, next: *Point, triangle: *Triangle, point: *Point)
+    private mtd followCollinearEdge(ep, eq, next: PointId, triangle: TriangleId, point: PointId)
     {
         // The orientation tolerance can put a point on the edge's line beyond either end.
         // Advancing to that point can reverse the walk. Let the slab fill handle the contour.
-        if not triangle.contains(eq, next) or (next.v - eq.v).dot(ep.v - next.v) <= 0
+        if not .triangle(triangle).contains(eq, next) or (.point(next).v - .point(eq).v).dot(.point(ep).v - .point(next).v) <= 0
         {
             .failedSweep = true
             return
         }
 
-        triangle.markConstrainedEdge(eq, next)
-        .edgeEvent.constrainedEdge!.q = next
-        .addEdgeEvent(ep, next, triangle.neighborAcross(point), next)
+        .triangle(triangle).markConstrainedEdge(eq, next)
+        .edge(.edgeEvent.constrainedEdge).q = next
+        .addEdgeEvent(ep, next, .triangle(triangle).neighborAcross(point), next)
     }
 
-    mtd flipEdgeEvent(ep, eq: *Point, tri: *Triangle, p: *Point)
+    mtd flipEdgeEvent(ep, eq: PointId, tri: TriangleId, p: PointId)
     {
         if not .takeEdgeStep()
         {
@@ -1428,35 +1139,35 @@ impl Tessellate
         }
 
         var t  = tri
-        let ot = t.neighborAcross(p)
+        let ot = .triangle(t).neighborAcross(p)
         if not ot
         {
             .failedSweep = true
             return
         }
 
-        let op = ot.oppositePoint(t, p)
+        let op = .triangle(ot).oppositePoint(.triangle(t), p)
 
-        if inScanArea(p, t.pointCCW(p), t.pointCW(p), op)
+        if .inScanArea(p, .triangle(t).pointCCW(p), .triangle(t).pointCW(p), op)
         {
-            rotateTrianglePair(t, p, ot, op)
+            .rotateTrianglePair(t, p, ot, op)
             .mapTriangleToNodes(t)
             .mapTriangleToNodes(ot)
 
             if p == eq and op == ep
             {
-                let constrainedEdge = unwrap .edgeEvent.constrainedEdge
-                if eq == constrainedEdge.q and ep == constrainedEdge.p
+                let constrainedEdge = .edgeEvent.constrainedEdge
+                if eq == .edge(constrainedEdge).q and ep == .edge(constrainedEdge).p
                 {
-                    t.markConstrainedEdge(ep, eq)
-                    ot.markConstrainedEdge(ep, eq)
+                    .triangle(t).markConstrainedEdge(ep, eq)
+                    .triangle(ot).markConstrainedEdge(ep, eq)
                     discard .legalize(t)
                     discard .legalize(ot)
                 }
             }
             else
             {
-                let o = orient2d(eq, op, ep)
+                let o = .orient2d(eq, op, ep)
                 t = .nextFlipTriangle(o, t, ot, p, op)
                 .flipEdgeEvent(ep, eq, t, p)
             }
@@ -1469,57 +1180,55 @@ impl Tessellate
         }
     }
 
-    mtd nextFlipTriangle(o: Orientation, t, ot: *Triangle, p, op: *Point)->*Triangle
-        where result from t or ot
+    mtd nextFlipTriangle(o: Orientation, t, ot: TriangleId, p, op: PointId)->TriangleId
     {
         if o == .CCW
         {
-            let edgeIndex = ot.edgeIndex(p, op)
-            ot.delaunayEdge[edgeIndex] = true
+            let edgeIndex = .triangle(ot).edgeIndex(p, op)
+            .triangle(ot).delaunayEdge[edgeIndex] = true
             discard .legalize(ot)
-            ot.clearDelaunayEdges()
+            .triangle(ot).clearDelaunayEdges()
             return t
         }
 
-        let edgeIndex = t.edgeIndex(p, op)
-        t.delaunayEdge[edgeIndex] = true
+        let edgeIndex = .triangle(t).edgeIndex(p, op)
+        .triangle(t).delaunayEdge[edgeIndex] = true
         discard .legalize(t)
-        t.clearDelaunayEdges()
+        .triangle(t).clearDelaunayEdges()
         return ot
     }
 
-    mtd nextFlipPoint(ep, eq: *Point, ot: *Triangle, op: *Point)->*Point
-        where result from ot
+    mtd nextFlipPoint(ep, eq: PointId, ot: TriangleId, op: PointId)->PointId
     {
-        let o2d = orient2d(eq, op, ep)
+        let o2d = .orient2d(eq, op, ep)
         if o2d == .CW
         {
-            return ot.pointCCW(op)
+            return .triangle(ot).pointCCW(op)
         }
 
         // A point on the edge leaves no side to flip towards.
         .failedSweep = .failedSweep or o2d == .Collinear
-        return ot.pointCW(op)
+        return .triangle(ot).pointCW(op)
     }
 
-    mtd flipScanEdgeEvent(ep, eq: *Point, flipTriangle: *Triangle, t: *Triangle, p: *Point)
+    mtd flipScanEdgeEvent(ep, eq: PointId, flipTriangle: TriangleId, t: TriangleId, p: PointId)
     {
         if not .takeEdgeStep()
         {
             return
         }
 
-        let ot = t.neighborAcross(p)
+        let ot = .triangle(t).neighborAcross(p)
         if not ot
         {
             .failedSweep = true
             return
         }
 
-        let op = ot.oppositePoint(t, p)
-        let p1 = flipTriangle.pointCCW(eq)
-        let p2 = flipTriangle.pointCW(eq)
-        if inScanArea(eq, p1, p2, op)
+        let op = .triangle(ot).oppositePoint(.triangle(t), p)
+        let p1 = .triangle(flipTriangle).pointCCW(eq)
+        let p2 = .triangle(flipTriangle).pointCW(eq)
+        if .inScanArea(eq, p1, p2, op)
         {
             .flipEdgeEvent(eq, op, ot, op)
         }
@@ -1530,22 +1239,23 @@ impl Tessellate
         }
     }
 
-    mtd addEdgeEvent2(edge: *Edge, node: *Node)
-        where .edgeEvent.constrainedEdge keeps edge
+    mtd addEdgeEvent2(edge: EdgeId, node: NodeId)
+        where ends .triangles
     {
         .edgeEvent.constrainedEdge = edge
-        .edgeEvent.right = edge.p.x > edge.q.x
+        .edgeEvent.right = .point(.edge(edge).p).x > .point(.edge(edge).q).x
 
-        if isEdgeSideOfTriangle(node.triangle, edge.p, edge.q)
+        if .isEdgeSideOfTriangle(.node(node).triangle, .edge(edge).p, .edge(edge).q)
         {
             return
         }
 
         .fillEdgeEvent(edge, node)
-        .addEdgeEvent(edge.p, edge.q, node.triangle, edge.q)
+        .addEdgeEvent(.edge(edge).p, .edge(edge).q, .node(node).triangle, .edge(edge).q)
     }
 
-    mtd fillEdgeEvent(edge: *Edge, node: *Node)
+    mtd fillEdgeEvent(edge: EdgeId, node: NodeId)
+        where ends .triangles
     {
         if .edgeEvent.right
         {
@@ -1557,14 +1267,16 @@ impl Tessellate
         }
     }
 
-    mtd fillRightAboveEdgeEvent(edge: *Edge, n: *Node)
+    mtd fillRightAboveEdgeEvent(edge: EdgeId, n: NodeId)
         where ends .triangles
     {
         var node = n
-        while not .failedSweep and node.next and node.next.point.x < edge.p.x
+        while not .failedSweep and
+              .node(node).next and
+              .point(.node(.node(node).next).point).x < .point(.edge(edge).p).x
         {
-            let adjacent = node.next
-            if orient2d(edge.q, adjacent.point, edge.p) == .CCW
+            let adjacent = .node(node).next
+            if .orient2d(.edge(edge).q, .node(adjacent).point, .edge(edge).p) == .CCW
             {
                 let before = .triangles.count
                 .fillRightBelowEdgeEvent(edge, node)
@@ -1580,19 +1292,19 @@ impl Tessellate
         }
     }
 
-    mtd fillRightBelowEdgeEvent(edge: *Edge, node: *Node)
+    mtd fillRightBelowEdgeEvent(edge: EdgeId, node: NodeId)
         where ends .triangles
     {
-        if not .failedSweep and node.point.x < edge.p.x
+        if not .failedSweep and .point(.node(node).point).x < .point(.edge(edge).p).x
         {
-            let next = node.next
-            if not next or not next.next
+            let next = .node(node).next
+            if not next or not .node(next).next
             {
                 .failedSweep = true
                 return
             }
 
-            if orient2d(node.point, next.point, next.next.point) == .CCW
+            if .orient2d(.node(node).point, .node(next).point, .node(.node(next).next).point) == .CCW
             {
                 .fillRightConcaveEdgeEvent(edge, node)
             }
@@ -1608,23 +1320,23 @@ impl Tessellate
         }
     }
 
-    mtd fillRightConcaveEdgeEvent(edge: *Edge, node: *Node)
+    mtd fillRightConcaveEdgeEvent(edge: EdgeId, node: NodeId)
         where ends .triangles
     {
-        let remove = node.next
-        if not remove or not remove.next
+        let remove = .node(node).next
+        if not remove or not .node(remove).next
         {
             .failedSweep = true
             return
         }
 
         .fill(remove)
-        let next = node.next
-        if next and next.next and next.point != edge.p
+        let next = .node(node).next
+        if next and .node(next).next and .node(next).point != .edge(edge).p
         {
-            if orient2d(edge.q, next.point, edge.p) == .CCW
+            if .orient2d(.edge(edge).q, .node(next).point, .edge(edge).p) == .CCW
             {
-                if orient2d(node.point, next.point, next.next.point) == .CCW
+                if .orient2d(.node(node).point, .node(next).point, .node(.node(next).next).point) == .CCW
                 {
                     .fillRightConcaveEdgeEvent(edge, node)
                 }
@@ -1632,42 +1344,44 @@ impl Tessellate
         }
     }
 
-    mtd fillRightConvexEdgeEvent(edge: *Edge, node: *Node)
+    mtd fillRightConvexEdgeEvent(edge: EdgeId, node: NodeId)
         where ends .triangles
     {
-        let next = node.next
+        let next = .node(node).next
         if not next
         {
             return
         }
 
-        let nextNext = next.next
-        if not nextNext or not nextNext.next
+        let nextNext = .node(next).next
+        if not nextNext or not .node(nextNext).next
         {
             return
         }
 
-        if orient2d(next.point, nextNext.point, nextNext.next.point) == .CCW
+        if .orient2d(.node(next).point, .node(nextNext).point, .node(.node(nextNext).next).point) == .CCW
         {
             .fillRightConcaveEdgeEvent(edge, next)
         }
         else
         {
-            if orient2d(edge.q, nextNext.point, edge.p) == .CCW
+            if .orient2d(.edge(edge).q, .node(nextNext).point, .edge(edge).p) == .CCW
             {
                 .fillRightConvexEdgeEvent(edge, next)
             }
         }
     }
 
-    mtd fillLeftAboveEdgeEvent(edge: *Edge, n: *Node)
+    mtd fillLeftAboveEdgeEvent(edge: EdgeId, n: NodeId)
         where ends .triangles
     {
         var node = n
-        while not .failedSweep and node.prev and node.prev.point.x > edge.p.x
+        while not .failedSweep and
+              .node(node).prev and
+              .point(.node(.node(node).prev).point).x > .point(.edge(edge).p).x
         {
-            let adjacent = node.prev
-            if orient2d(edge.q, adjacent.point, edge.p) == .CW
+            let adjacent = .node(node).prev
+            if .orient2d(.edge(edge).q, .node(adjacent).point, .edge(edge).p) == .CW
             {
                 let before = .triangles.count
                 .fillLeftBelowEdgeEvent(edge, node)
@@ -1683,19 +1397,19 @@ impl Tessellate
         }
     }
 
-    mtd fillLeftBelowEdgeEvent(edge: *Edge, node: *Node)
+    mtd fillLeftBelowEdgeEvent(edge: EdgeId, node: NodeId)
         where ends .triangles
     {
-        if not .failedSweep and node.point.x > edge.p.x
+        if not .failedSweep and .point(.node(node).point).x > .point(.edge(edge).p).x
         {
-            let prev = node.prev
-            if not prev or not prev.prev
+            let prev = .node(node).prev
+            if not prev or not .node(prev).prev
             {
                 .failedSweep = true
                 return
             }
 
-            if orient2d(node.point, prev.point, prev.prev.point) == .CW
+            if .orient2d(.node(node).point, .node(prev).point, .node(.node(prev).prev).point) == .CW
             {
                 .fillLeftConcaveEdgeEvent(edge, node)
             }
@@ -1711,51 +1425,51 @@ impl Tessellate
         }
     }
 
-    mtd fillLeftConvexEdgeEvent(edge: *Edge, node: *Node)
+    mtd fillLeftConvexEdgeEvent(edge: EdgeId, node: NodeId)
         where ends .triangles
     {
-        let prev = node.prev
+        let prev = .node(node).prev
         if not prev
         {
             return
         }
 
-        let prevPrev = prev.prev
-        if not prevPrev or not prevPrev.prev
+        let prevPrev = .node(prev).prev
+        if not prevPrev or not .node(prevPrev).prev
         {
             return
         }
 
-        if orient2d(prev.point, prevPrev.point, prevPrev.prev.point) == .CW
+        if .orient2d(.node(prev).point, .node(prevPrev).point, .node(.node(prevPrev).prev).point) == .CW
         {
             .fillLeftConcaveEdgeEvent(edge, prev)
         }
         else
         {
-            if orient2d(edge.q, prevPrev.point, edge.p) == .CW
+            if .orient2d(.edge(edge).q, .node(prevPrev).point, .edge(edge).p) == .CW
             {
                 .fillLeftConvexEdgeEvent(edge, prev)
             }
         }
     }
 
-    mtd fillLeftConcaveEdgeEvent(edge: *Edge, node: *Node)
+    mtd fillLeftConcaveEdgeEvent(edge: EdgeId, node: NodeId)
         where ends .triangles
     {
-        let remove = node.prev
-        if not remove or not remove.prev
+        let remove = .node(node).prev
+        if not remove or not .node(remove).prev
         {
             .failedSweep = true
             return
         }
 
         .fill(remove)
-        let prev = node.prev
-        if prev and prev.prev and prev.point != edge.p
+        let prev = .node(node).prev
+        if prev and .node(prev).prev and .node(prev).point != .edge(edge).p
         {
-            if orient2d(edge.q, prev.point, edge.p) == .CW
+            if .orient2d(.edge(edge).q, .node(prev).point, .edge(edge).p) == .CW
             {
-                if orient2d(node.point, prev.point, prev.prev.point) == .CW
+                if .orient2d(.node(node).point, .node(prev).point, .node(.node(prev).prev).point) == .CW
                 {
                     .fillLeftConcaveEdgeEvent(edge, node)
                 }
@@ -1763,67 +1477,74 @@ impl Tessellate
         }
     }
 
-    func isEdgeSideOfTriangle(triangle: *Triangle, ep, eq: *Point)->bool
+    mtd isEdgeSideOfTriangle(triangle: TriangleId, ep, eq: PointId)->bool
     {
-        let index = triangle.edgeIndex(ep, eq)
+        let index = .triangle(triangle).edgeIndex(ep, eq)
         if index != -1
         {
-            triangle.markConstrainedEdge(index)
-            let t = triangle.neighbors[index]
-            t?.markConstrainedEdge(ep, eq)
+            .triangle(triangle).markConstrainedEdge(index)
+            let t = .triangle(triangle).neighbors[index]
+            if t
+            {
+                .triangle(t).markConstrainedEdge(ep, eq)
+            }
+
             return true
         }
 
         return false
     }
 
-    mtd pointEvent(point: *Point)->*Node
+    mtd pointEvent(point: PointId)->NodeId
+        where ends .nodes
+        where ends .triangles
     {
         let node = .locateNode(point)
-        Swag.assert(node.next != null, "null node")
+        Swag.assert(.node(node).next != 0, "null node")
         let newNode = .newFrontTriangle(point, node)
 
         // Point coordinates are f32; compare with an f32 epsilon so the test stays in single
         // precision (mixing an f64 epsilon here promotes the f32 operands to f64).
-        if point.x <= node.point.x + Math.ConstF32.Epsilon
+        if .point(point).x <= .point(.node(node).point).x + Math.ConstF32.Epsilon
         {
-            .fill(nnNode(node))
+            .fill(node)
         }
 
         .fillAdvancingFront(newNode)
         return newNode
     }
 
-    mtd fillAdvancingFront(n: *Node)
+    mtd fillAdvancingFront(n: NodeId)
+        where ends .triangles
     {
-        var node = n.next
-        while node and node.next
+        var node = .node(n).next
+        while node and .node(node).next
         {
-            if largeHoleDontFill(nnNode(node))
+            if .largeHoleDontFill(node)
             {
                 break
             }
 
-            .fill(nnNode(node))
-            node = nnNode(node.next)
+            .fill(node)
+            node = .node(node).next
         }
 
-        node = n.prev
-        while node and node.prev
+        node = .node(n).prev
+        while node and .node(node).prev
         {
-            if largeHoleDontFill(nnNode(node))
+            if .largeHoleDontFill(node)
             {
                 break
             }
 
-            .fill(nnNode(node))
-            node = nnNode(node.prev)
+            .fill(node)
+            node = .node(node).prev
         }
 
-        let nnext = n.next
-        if nnext and nnext.next
+        let nnext = .node(n).next
+        if nnext and .node(nnext).next
         {
-            let angle = basinAngle(n)
+            let angle = .basinAngle(n)
             if angle < Math.ConstF64.ThreePiBy4
             {
                 .fillBasin(n)
@@ -1831,25 +1552,25 @@ impl Tessellate
         }
     }
 
-    mtd fillBasin(node: *Node)
+    mtd fillBasin(node: NodeId)
         where ends .triangles
     {
         var basin: Basin
-        let next = nnNode(node.next)
-        if orient2d(node.point, next.point, nnNode(next.next).point) == .CCW
+        let next = .node(node).next
+        if .orient2d(.node(node).point, .node(next).point, .node(.node(next).next).point) == .CCW
         {
-            basin.leftNode = next.next
+            basin.leftNode = .node(next).next
         }
         else
         {
-            basin.leftNode = node.next
+            basin.leftNode = .node(node).next
         }
 
-        let leftNode   = nnNode(basin.leftNode)
+        let leftNode   = basin.leftNode
         var bottomNode = leftNode
-        while bottomNode.next and bottomNode.point.y >= nnNode(bottomNode.next).point.y
+        while .node(bottomNode).next and .point(.node(bottomNode).point).y >= .point(.node(.node(bottomNode).next).point).y
         {
-            bottomNode = nnNode(bottomNode.next)
+            bottomNode = .node(bottomNode).next
         }
 
         if bottomNode == leftNode
@@ -1858,9 +1579,9 @@ impl Tessellate
         }
 
         var rightNode = bottomNode
-        while rightNode.next and rightNode.point.y < nnNode(rightNode.next).point.y
+        while .node(rightNode).next and .point(.node(rightNode).point).y < .point(.node(.node(rightNode).next).point).y
         {
-            rightNode = nnNode(rightNode.next)
+            rightNode = .node(rightNode).next
         }
 
         basin.rightNode = rightNode
@@ -1869,32 +1590,32 @@ impl Tessellate
             return
         }
 
-        basin.width       = rightNode.point.x - leftNode.point.x
-        basin.leftHighest = leftNode.point.y > rightNode.point.y
+        basin.width       = .point(.node(rightNode).point).x - .point(.node(leftNode).point).x
+        basin.leftHighest = .point(.node(leftNode).point).y > .point(.node(rightNode).point).y
 
         .fillBasinReq(bottomNode, ref basin)
     }
 
-    mtd fillBasinReq(n: *Node, basin: *const Basin)
+    mtd fillBasinReq(n: NodeId, basin: *const Basin)
         where ends .triangles
     {
         var node = n
-        if isShallow(node, basin)
+        if .isShallow(node, basin)
         {
             return
         }
 
-        .fill(nnNode(node))
+        .fill(node)
 
-        if node.prev == basin.leftNode and node.next == basin.rightNode
+        if .node(node).prev == basin.leftNode and .node(node).next == basin.rightNode
         {
             return
         }
 
-        if node.prev == basin.leftNode
+        if .node(node).prev == basin.leftNode
         {
-            let next = nnNode(node.next)
-            let o    = orient2d(node.point, next.point, nnNode(next.next).point)
+            let next = .node(node).next
+            let o    = .orient2d(.node(node).point, .node(next).point, .node(.node(next).next).point)
             if o == .CW
             {
                 return
@@ -1902,10 +1623,10 @@ impl Tessellate
 
             node = next
         }
-        else if node.next == basin.rightNode
+        else if .node(node).next == basin.rightNode
         {
-            let prev = nnNode(node.prev)
-            let o    = orient2d(node.point, prev.point, nnNode(prev.prev).point)
+            let prev = .node(node).prev
+            let o    = .orient2d(.node(node).point, .node(prev).point, .node(.node(prev).prev).point)
             if o == .CCW
             {
                 return
@@ -1915,64 +1636,64 @@ impl Tessellate
         }
         else
         {
-            if nnNode(node.prev).point.y < nnNode(node.next).point.y
+            if .point(.node(.node(node).prev).point).y < .point(.node(.node(node).next).point).y
             {
-                node = nnNode(node.prev)
+                node = .node(node).prev
             }
             else
             {
-                node = nnNode(node.next)
+                node = .node(node).next
             }
         }
 
         .fillBasinReq(node, basin)
     }
 
-    func isShallow(node: *Node, basin: *const Basin)->bool
+    mtd isShallow(node: NodeId, basin: *const Basin)->bool
     {
         var height: f64
         if basin.leftHighest
         {
-            height = nnNode(basin.leftNode).point.y - node.point.y
+            height = .point(.node(basin.leftNode).point).y - .point(.node(node).point).y
         }
         else
         {
-            height = nnNode(basin.rightNode).point.y - node.point.y
+            height = .point(.node(basin.rightNode).point).y - .point(.node(node).point).y
         }
 
         return basin.width > height
     }
 
-    func basinAngle(node: *Node)->f64
+    mtd basinAngle(node: NodeId)->f64
     {
-        let nextNext = nnNode(nnNode(node.next).next)
-        let ax       = node.point.x - nextNext.point.x
-        let ay       = node.point.y - nextNext.point.y
+        let nextNext = .node(.node(node).next).next
+        let ax       = .point(.node(node).point).x - .point(.node(nextNext).point).x
+        let ay       = .point(.node(node).point).y - .point(.node(nextNext).point).y
         return Math.atan2(ay, ax)
     }
 
-    func largeHoleDontFill(node: *Node)->bool
+    mtd largeHoleDontFill(node: NodeId)->bool
     {
-        let nextNode = nnNode(node.next)
-        let prevNode = nnNode(node.prev)
-        if not angleExceeds90Degrees(node.point, nextNode.point, prevNode.point)
+        let nextNode = .node(node).next
+        let prevNode = .node(node).prev
+        if not .angleExceeds90Degrees(.node(node).point, .node(nextNode).point, .node(prevNode).point)
         {
             return false
         }
 
-        if angleIsNegative(node.point, nextNode.point, prevNode.point)
+        if .angleIsNegative(.node(node).point, .node(nextNode).point, .node(prevNode).point)
         {
             return true
         }
 
-        let next2Node = nextNode.next
-        if next2Node and not angleExceedsPlus90DegreesOrIsNegative(node.point, next2Node.point, prevNode.point)
+        let next2Node = .node(nextNode).next
+        if next2Node and not .angleExceedsPlus90DegreesOrIsNegative(.node(node).point, .node(next2Node).point, .node(prevNode).point)
         {
             return false
         }
 
-        let prev2Node = prevNode.prev
-        if prev2Node and not angleExceedsPlus90DegreesOrIsNegative(node.point, nextNode.point, prev2Node.point)
+        let prev2Node = .node(prevNode).prev
+        if prev2Node and not .angleExceedsPlus90DegreesOrIsNegative(.node(node).point, .node(nextNode).point, .node(prev2Node).point)
         {
             return false
         }
@@ -1980,55 +1701,53 @@ impl Tessellate
         return true
     }
 
-    func angleIsNegative(origin, pa, pb: *Point)->bool
+    mtd angleIsNegative(origin, pa, pb: PointId)->bool
     {
-        let angle = angle(origin, pa, pb)
+        let angle = .angle(origin, pa, pb)
         return angle < 0
     }
 
-    func angleExceeds90Degrees(origin, pa, pb: *Point)->bool
+    mtd angleExceeds90Degrees(origin, pa, pb: PointId)->bool
     {
-        let angle = angle(origin, pa, pb)
+        let angle = .angle(origin, pa, pb)
         return (angle > Math.ConstF64.PiBy2) or (angle < -Math.ConstF64.PiBy2)
     }
 
-    func angleExceedsPlus90DegreesOrIsNegative(origin, pa, pb: *Point)->bool
+    mtd angleExceedsPlus90DegreesOrIsNegative(origin, pa, pb: PointId)->bool
     {
-        let angle = angle(origin, pa, pb)
+        let angle = .angle(origin, pa, pb)
         return (angle > Math.ConstF64.PiBy2) or (angle < 0)
     }
 
-    func angle(origin, pa, pb: *Point)->f64
+    mtd angle(origin, pa, pb: PointId)->f64
     {
-        let px = origin.x
-        let py = origin.y
-        let ax = pa.x - px
-        let ay = pa.y - py
-        let bx = pb.x - px
-        let by = pb.y - py
+        let o = .point(origin).v
+        let a = .point(pa).v
+        let b = .point(pb).v
+
+        let px = o.x
+        let py = o.y
+        let ax = a.x - px
+        let ay = a.y - py
+        let bx = b.x - px
+        let by = b.y - py
         let x  = ax * by - ay * bx
         let y  = ax * bx + ay * by
         return Math.atan2(x, y)
     }
 
-    mtd fill(node: *Node)
-        where .freeTriangles keeps node
-        where node keeps me
-        where node.triangle.neighbors keeps me
+    mtd fill(node: NodeId)
         where ends .triangles
     {
-        let prev     = nnNode(node.prev)
-        let next     = nnNode(node.next)
-        let triangle = .newTriangle(prev.point, node.point, next.point)
+        let prev     = .node(node).prev
+        let next     = .node(node).next
+        let triangle = .newTriangle(.node(prev).point, .node(node).point, .node(next).point)
 
-        triangle.markNeighbor(prev.triangle)
-        triangle.markNeighbor(node.triangle)
+        .markNeighbors(triangle, .node(prev).triangle)
+        .markNeighbors(triangle, .node(node).triangle)
 
-        triangle.idx = .triangles.count
-        .triangles.add(triangle)
-
-        prev.next = node.next
-        next.prev = node.prev
+        .node(prev).next = .node(node).next
+        .node(next).prev = .node(node).prev
 
         if not .legalize(triangle)
         {
@@ -2036,34 +1755,18 @@ impl Tessellate
         }
     }
 
-    mtd newFrontTriangle(point: *Point, node: *Node)->*Node
-        where .freeNodes keeps node
-        where .freeNodes keeps point
-        where .freeTriangles keeps node
-        where .freeTriangles keeps point
-        where node.next keeps me
-        where node.next.prev keeps me
-        where node.triangle.neighbors keeps me
+    mtd newFrontTriangle(point: PointId, node: NodeId)->NodeId
         where ends .nodes
         where ends .triangles
     {
-        let oldNext  = nnNode(node.next)
-        let triangle = .newTriangle(point, node.point, oldNext.point)
+        let oldNext  = .node(node).next
+        let triangle = .newTriangle(point, .node(node).point, .node(oldNext).point)
 
-        triangle.markNeighbor(node.triangle)
+        .markNeighbors(triangle, .node(node).triangle)
 
-        triangle.idx = .triangles.count
-        .triangles.add(triangle)
-
-        let newNode = .newNode()
-        newNode.point = point
-        newNode.value = point.x
-        .nodes.add(newNode)
-
-        newNode.next = node.next
-        newNode.prev = node
-        oldNext.prev = newNode
-        node.next    = newNode
+        let newNode = .newNode(Node{point: point, triangle: 0, next: oldNext, prev: node, value: .point(point).x})
+        .node(oldNext).prev = newNode
+        .node(node).next    = newNode
 
         if not .legalize(triangle)
         {
@@ -2073,10 +1776,13 @@ impl Tessellate
         return newNode
     }
 
-    func orient2d(pa, pb, pc: *Point)->Orientation
+    mtd orient2d(pa, pb, pc: PointId)->Orientation
     {
-        let detleft  = (pa.x - pc.x) * (pb.y - pc.y)
-        let detright = (pa.y - pc.y) * (pb.x - pc.x)
+        let a        = .point(pa).v
+        let b        = .point(pb).v
+        let c        = .point(pc).v
+        let detleft  = (a.x - c.x) * (b.y - c.y)
+        let detright = (a.y - c.y) * (b.x - c.x)
         let val      = detleft - detright
         if Math.isZeroEpsilon(val)
         {
@@ -2091,15 +1797,20 @@ impl Tessellate
         return Orientation.CW
     }
 
-    func inScanArea(pa, pb, pc, pd: *Point)->bool
+    mtd inScanArea(pa, pb, pc, pd: PointId)->bool
     {
-        let oadb = (pa.x - pb.x) * (pd.y - pb.y) - (pd.x - pb.x) * (pa.y - pb.y)
+        let a = .point(pa).v
+        let b = .point(pb).v
+        let c = .point(pc).v
+        let d = .point(pd).v
+
+        let oadb = (a.x - b.x) * (d.y - b.y) - (d.x - b.x) * (a.y - b.y)
         if oadb >= -Math.ConstF64.Epsilon
         {
             return false
         }
 
-        let oadc = (pa.x - pc.x) * (pd.y - pc.y) - (pd.x - pc.x) * (pa.y - pc.y)
+        let oadc = (a.x - c.x) * (d.y - c.y) - (d.x - c.x) * (a.y - c.y)
         if oadc <= Math.ConstF64.Epsilon
         {
             return false
@@ -2108,12 +1819,17 @@ impl Tessellate
         return true
     }
 
-    func incircle(pa, pb, pc, pd: *Point)->bool
+    mtd incircle(pa, pb, pc, pd: PointId)->bool
     {
-        let adx = pa.x - pd.x
-        let ady = pa.y - pd.y
-        let bdx = pb.x - pd.x
-        let bdy = pb.y - pd.y
+        let a = .point(pa).v
+        let b = .point(pb).v
+        let c = .point(pc).v
+        let d = .point(pd).v
+
+        let adx = a.x - d.x
+        let ady = a.y - d.y
+        let bdx = b.x - d.x
+        let bdy = b.y - d.y
 
         let adxbdy = adx * bdy
         let bdxady = bdx * ady
@@ -2124,8 +1840,8 @@ impl Tessellate
             return false
         }
 
-        let cdx = pc.x - pd.x
-        let cdy = pc.y - pd.y
+        let cdx = c.x - d.x
+        let cdy = c.y - d.y
 
         let cdxady = cdx * ady
         let adxcdy = adx * cdy
@@ -2147,36 +1863,37 @@ impl Tessellate
         return det > 0
     }
 
-    mtd legalize(t: *Triangle)->bool
+    mtd legalize(t: TriangleId)->bool
     {
+        let mine = .triangle(t)
         for i in 3
         {
-            if t.delaunayEdge[i]
+            if mine.delaunayEdge[i]
             {
                 continue
             }
 
-            let ot = t.neighbors[i]
+            let ot = mine.neighbors[i]
             if ot
             {
-                let p  = t.points[i]
-                let op = ot.oppositePoint(t, p)
-                let oi = ot.index(op)
+                let other = .triangle(ot)
+                let p     = mine.points[i]
+                let op    = other.oppositePoint(mine, p)
+                let oi    = other.index(op)
 
-                if ot.constrainedEdge[oi] or ot.delaunayEdge[oi]
+                if other.constrainedEdge[oi] or other.delaunayEdge[oi]
                 {
-                    t.constrainedEdge[i] = ot.constrainedEdge[oi]
+                    mine.constrainedEdge[i] = other.constrainedEdge[oi]
                     continue
                 }
 
-                let inside = incircle(p, t.pointCCW(p), t.pointCW(p), op)
+                let inside = .incircle(p, mine.pointCCW(p), mine.pointCW(p), op)
                 if inside
                 {
-                    t.delaunayEdge[i]   = true
-                    ot.delaunayEdge[oi] = true
+                    mine.delaunayEdge[i]   = true
+                    other.delaunayEdge[oi] = true
 
-                    let safeOt = nnTriangle(ot)
-                    rotateTrianglePair(t, p, safeOt, op)
+                    .rotateTrianglePair(t, p, ot, op)
 
                     var notLegalized = not .legalize(t)
                     if notLegalized
@@ -2184,14 +1901,14 @@ impl Tessellate
                         .mapTriangleToNodes(t)
                     }
 
-                    notLegalized = not .legalize(safeOt)
+                    notLegalized = not .legalize(ot)
                     if notLegalized
                     {
-                        .mapTriangleToNodes(safeOt)
+                        .mapTriangleToNodes(ot)
                     }
 
-                    t.delaunayEdge[i]   = false
-                    ot.delaunayEdge[oi] = false
+                    mine.delaunayEdge[i]   = false
+                    other.delaunayEdge[oi] = false
                     return true
                 }
             }
@@ -2200,90 +1917,89 @@ impl Tessellate
         return false
     }
 
-    func rotateTrianglePair(t: *Triangle, p: *Point, ot: *Triangle, op: *Point)
-        where ot.neighbors keeps t
-        where ot.points keeps p
-        where t.neighbors keeps ot
-        where t.points keeps op
+    mtd rotateTrianglePair(t: TriangleId, p: PointId, ot: TriangleId, op: PointId)
     {
-        let n1 = t.neighborCCW(p)
-        let n2 = t.neighborCW(p)
-        let n3 = ot.neighborCCW(op)
-        let n4 = ot.neighborCW(op)
+        let first  = .triangle(t)
+        let second = .triangle(ot)
+        let n1     = first.neighborCCW(p)
+        let n2     = first.neighborCW(p)
+        let n3     = second.neighborCCW(op)
+        let n4     = second.neighborCW(op)
 
-        let ce1 = t.getConstrainedEdgeCCW(p)
-        let ce2 = t.getConstrainedEdgeCW(p)
-        let ce3 = ot.getConstrainedEdgeCCW(op)
-        let ce4 = ot.getConstrainedEdgeCW(op)
+        let ce1 = first.getConstrainedEdgeCCW(p)
+        let ce2 = first.getConstrainedEdgeCW(p)
+        let ce3 = second.getConstrainedEdgeCCW(op)
+        let ce4 = second.getConstrainedEdgeCW(op)
 
-        let de1 = t.getDelaunayEdgeCCW(p)
-        let de2 = t.getDelaunayEdgeCW(p)
-        let de3 = ot.getDelaunayEdgeCCW(op)
-        let de4 = ot.getDelaunayEdgeCW(op)
+        let de1 = first.getDelaunayEdgeCCW(p)
+        let de2 = first.getDelaunayEdgeCW(p)
+        let de3 = second.getDelaunayEdgeCCW(op)
+        let de4 = second.getDelaunayEdgeCW(op)
 
-        t.legalize(p, op)
-        ot.legalize(op, p)
+        first.legalize(p, op)
+        second.legalize(op, p)
 
-        ot.setDelaunayEdgeCCW(p, de1)
-        t.setDelaunayEdgeCW(p, de2)
-        t.setDelaunayEdgeCCW(op, de3)
-        ot.setDelaunayEdgeCW(op, de4)
+        second.setDelaunayEdgeCCW(p, de1)
+        first.setDelaunayEdgeCW(p, de2)
+        first.setDelaunayEdgeCCW(op, de3)
+        second.setDelaunayEdgeCW(op, de4)
 
-        ot.setConstrainedEdgeCCW(p, ce1)
-        t.setConstrainedEdgeCW(p, ce2)
-        t.setConstrainedEdgeCCW(op, ce3)
-        ot.setConstrainedEdgeCW(op, ce4)
+        second.setConstrainedEdgeCCW(p, ce1)
+        first.setConstrainedEdgeCW(p, ce2)
+        first.setConstrainedEdgeCCW(op, ce3)
+        second.setConstrainedEdgeCW(op, ce4)
 
-        t.clearNeighbors()
-        ot.clearNeighbors()
+        first.clearNeighbors()
+        second.clearNeighbors()
         if n1
         {
-            ot.markNeighbor(nnTriangle(n1))
+            .markNeighbors(ot, n1)
         }
 
         if n2
         {
-            t.markNeighbor(nnTriangle(n2))
+            .markNeighbors(t, n2)
         }
 
         if n3
         {
-            t.markNeighbor(nnTriangle(n3))
+            .markNeighbors(t, n3)
         }
 
         if n4
         {
-            ot.markNeighbor(nnTriangle(n4))
+            .markNeighbors(ot, n4)
         }
 
-        t.markNeighbor(ot)
+        .markNeighbors(t, ot)
     }
 
-    mtd mapTriangleToNodes(t: *Triangle)
+    mtd mapTriangleToNodes(t: TriangleId)
     {
         for i in 3
         {
-            if not t.neighbors[i]
+            if not .triangle(t).neighbors[i]
             {
-                let n = .front.locatePoint(t.pointCW(t.points[i]))
+                let n = .locatePoint(.triangle(t).pointCW(.triangle(t).points[i]))
                 if n
                 {
-                    n.triangle = t
+                    .node(n).triangle = t
                 }
             }
         }
     }
 
-    mtd locateNode(point: *Point)->*Node => .front.locateNode(point.x)
+    mtd locateNode(point: PointId)->NodeId => .locateNodeAt(.point(point).x)
 
     mtd finalizationPolygon()
+        where ends .triIndices
     {
-        let headNext = nnNode(nnNode(.front.head).next)
-        var t: maybe *Triangle = headNext.triangle
-        let p        = headNext.point
-        while t and not t.getConstrainedEdgeCW(p)
+        let headNext = .node(.front.head).next
+        var t        = .node(headNext).triangle
+        let p        = .node(headNext).point
+        while t and not .triangle(t).getConstrainedEdgeCW(p)
         {
-            t = t.neighborCCW(p)
+            t = .triangle(t).neighborCCW(p)
         }
 
         if t
@@ -2292,135 +2008,206 @@ impl Tessellate
         }
     }
 
-    mtd meshClean(triangle: *Triangle)
+    mtd meshClean(triangle: TriangleId)
+        where ends .triIndices
     {
-        var stack: Array!{maybe *Triangle}
+        var stack: Array!{TriangleId}
         stack.add(triangle)
 
         .triIndices.clear()
 
         while stack.count
         {
-            let t = stack.popBack()
-            if not t or t.interior
+            let id = stack.popBack()
+            if not id
+            {
+                continue
+            }
+
+            let t = .triangle(id)
+            if t.interior
             {
                 continue
             }
 
             t.interior = true
-            .triIndices.add(t.idx)
-
-            if not t.constrainedEdge[0]
+            .triIndices.add(id)
+            for constrained, i in t.constrainedEdge
             {
-                stack.add(t.neighbors[0])
-            }
-
-            if not t.constrainedEdge[1]
-            {
-                stack.add(t.neighbors[1])
-            }
-
-            if not t.constrainedEdge[2]
-            {
-                stack.add(t.neighbors[2])
+                if not constrained
+                {
+                    stack.add(t.neighbors[i])
+                }
             }
         }
 
         // Remove neighbors which are not part of the mesh
-        for i in .triIndices
+        for id in .triIndices
         {
-            let tri = .triangles[i]
             for e in 3
             {
-                let neighbor = tri.neighbors[e]
-                if neighbor and not neighbor.interior
+                let neighbor = .triangle(id).neighbors[e]
+                if neighbor and not .triangle(neighbor).interior
                 {
-                    tri.neighbors[e] = null
+                    .triangle(id).neighbors[e] = 0
                 }
             }
         }
     }
 
     mtd initTriangulation()
+        where ends .points
     {
-        var xmin, xmax = .points[0].x
-        var ymin, ymax = .points[0].y
-        for p in .points
+        var xmin, xmax = .point(.order[0]).x
+        var ymin, ymax = .point(.order[0]).y
+        for p in .order
         {
-            xmax = Math.max(xmax, p.x)
-            xmin = Math.min(xmin, p.x)
-            ymax = Math.max(ymax, p.y)
-            ymin = Math.min(ymin, p.y)
+            xmax = Math.max(xmax, .point(p).x)
+            xmin = Math.min(xmin, .point(p).x)
+            ymax = Math.max(ymax, .point(p).y)
+            ymin = Math.min(ymin, .point(p).y)
         }
 
         const KAlpha = 0.3_f32
         let dx = KAlpha * (xmax - xmin)
         let dy = KAlpha * (ymax - ymin)
-        .head   = .newPoint()
-        .head.x = xmin - dx
-        .head.y = ymin - dy
-        .tail   = .newPoint()
-        .tail.x = xmax + dx
-        .tail.y = ymin - dy
+        .head = .newPoint({xmin - dx, ymin - dy})
+        .tail = .newPoint({xmax + dx, ymin - dy})
 
-        func cmp(a, b: *Point)->s32
+        // From the lowest point to the highest one, and from the left to the right on the same height.
+        let points = .points.toSlice()
+        Slice.sort(.order.toSlice(), func|points|(a, b)
         {
-            if a.y < b.y
-            {
-                return -1
-            }
-
-            if a.y > b.y
-            {
-                return 1
-            }
-
-            if a.x < b.x
-            {
-                return -1
-            }
-
-            if a.x > b.x
-            {
-                return 1
-            }
-
-            return 0
-        }
-
-        Slice.sort(.points.toSlice(), ref cmp)
+            let p = points[a - 1].v
+            let q = points[b - 1].v
+            return p.y < q.y ? -1 : p.y > q.y ? 1 : p.x < q.x ? -1 : p.x > q.x ? 1 : 0
+        })
     }
 
     mtd createAdvancingFront()
+        where ends .nodes
         where ends .triangles
     {
-        let triangle = .newTriangle(.points[0], nnPoint(.head), nnPoint(.tail))
+        let triangle = .newTriangle(.order[0], .head, .tail)
+        let corners  = .triangle(triangle).points
+        let first    = cast(NodeId, .nodes.count) + 1
+        discard .newNode(Node{point: corners[1], triangle: triangle, next: first + 1, prev: 0, value: .point(corners[1]).x})
+        discard .newNode(Node{point: corners[0], triangle: triangle, next: first + 2, prev: first, value: .point(corners[0]).x})
+        discard .newNode(Node{point: corners[2], triangle: triangle, next: 0, prev: first + 1, value: .point(corners[2]).x})
+        .front = {head: first, searchNode: first}
+    }
 
-        triangle.idx = .triangles.count
-        .triangles.add(triangle)
+    // Makes two triangles neighbors on the edge that they share.
+    mtd markNeighbors(id, otherId: TriangleId)
+    {
+        let points = .triangle(id).points
+        let other  = .triangle(otherId)
+        for side in 3
+        {
+            let p1 = points[side == 0 ? 1 : 0]
+            let p2 = points[side == 2 ? 1 : 2]
+            if other.contains(p1, p2)
+            {
+                .triangle(id).neighbors[side] = otherId
+                other.markNeighbor(p1, p2, id)
+                return
+            }
+        }
+    }
 
-        .afHead   = .newNode()
-        .afMiddle = .newNode()
-        .afTail   = .newNode()
+    mtd locatePoint(point: PointId)->NodeId
+    {
+        let px    = .point(point).x
+        let start = .front.searchNode
+        var node  = start
+        let nx    = .point(.node(start).point).x
 
-        .front.head       = .afHead
-        .front.tail       = .afTail
-        .front.searchNode = nnNode(.afHead)
+        if px == nx
+        {
+            if point != .node(start).point
+            {
+                if point == .node(.node(start).prev).point
+                {
+                    node = .node(start).prev
+                }
+                else if point == .node(.node(start).next).point
+                {
+                    node = .node(start).next
+                }
+                else
+                {
+                    Swag.assert(false)
+                }
+            }
+        }
+        else if px < nx
+        {
+            node = .node(start).prev
+            while node
+            {
+                if point == .node(node).point
+                {
+                    break
+                }
 
-        .afHead.point    = triangle.points[1]
-        .afHead.triangle = triangle
-        .afHead.next     = .afMiddle
-        .afHead.value    = .afHead.point.x
+                node = .node(node).prev
+            }
+        }
+        else
+        {
+            node = .node(start).next
+            while node
+            {
+                if point == .node(node).point
+                {
+                    break
+                }
 
-        .afMiddle.point    = triangle.points[0]
-        .afMiddle.triangle = triangle
-        .afMiddle.next     = .afTail
-        .afMiddle.prev     = .afHead
-        .afMiddle.value    = .afMiddle.point.x
+                node = .node(node).next
+            }
+        }
 
-        .afTail.point    = triangle.points[2]
-        .afTail.triangle = triangle
-        .afTail.prev     = .afMiddle
-        .afTail.value    = .afTail.point.x
+        if node
+        {
+            .front.searchNode = node
+        }
+
+        return node
+    }
+
+    mtd locateNodeAt(x: f32)->NodeId
+    {
+        let start = .front.searchNode
+        var node  = start
+        if x < .node(start).value
+        {
+            node = .node(start).prev
+            while node
+            {
+                if x >= .node(node).value
+                {
+                    .front.searchNode = node
+                    return node
+                }
+
+                node = .node(node).prev
+            }
+        }
+        else
+        {
+            node = .node(start).next
+            while node
+            {
+                if x < .node(node).value
+                {
+                    .front.searchNode = .node(node).prev
+                    return .node(node).prev
+                }
+
+                node = .node(node).next
+            }
+        }
+
+        unreachable
     }
 }

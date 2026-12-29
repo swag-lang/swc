@@ -96,7 +96,7 @@ impl ObjectAssembler
 #[Swag.NoCopy]
 struct PictureIndex
 {
-    stream:   maybe *const Stream     // Null when no picture stream has a decoder.
+    stream:   u64     // Rank in the header, counted from one, or zero when no picture stream has a decoder.
     objects:  ObjectAssembler
     samples:  Array!{SampleEntry}
     isBroken: bool     // Pictures were lost since the last key picture.
@@ -128,7 +128,7 @@ struct Index
 {
     header:      Header
     pictures:    PictureIndex
-    sounds:      Array!{*SoundIndex}
+    sounds:      Array!{Own!{SoundIndex}}
     skipsSounds: bool
 }
 
@@ -191,22 +191,26 @@ impl SoundIndex
 
     // Finds the packets of the codec in the objects, which need not hold a whole number of them.
     private mtd findPackets(source: *ByteSource) fail
+        where ends .sound
+        where ends source.window
+        where source.window apart from me
     {
         let encoding = .sound.encoding
-        var stream   = try source.openLayout(ref .objects.layout, .ReadWrite | .Delete)
         let bits     = Audio.pcmSampleBits(encoding)
         if bits
         {
             let frameSize = .sound.channels * bits / 8
             for mark in .marks where mark.size >= frameSize
             {
-                let frames = mark.size / frameSize
-                .sound.add({mark.offset, frames * frameSize, frames}, cast(f64, mark.time) / cast(f64, ClockRate))
+                let frames  = mark.size / frameSize
+                let seconds = cast(f64, mark.time) / cast(f64, ClockRate)
+                .sound.add({mark.offset, frames * frameSize, frames}, seconds)
             }
 
             return
         }
 
+        var stream = try source.openLayout(ref .objects.layout, .ReadWrite | .Delete)
         if encoding == .AacLc
         {
             let format = try Audio.aacFormat(.sound.config.toSlice(), ref stream, [])
@@ -273,8 +277,9 @@ impl SoundIndex
 
     // Opens the track, which borrows this index from then on.
     mtd open(source: *ByteSource, origin: f64)->SoundFile fail
-        where ends .sound.anchors
-        where ends .sound.packets
+        where ends .sound
+        where ends source.window
+        where source.window apart from me
     {
         try .findPackets(source)
         if .sound.isEmpty()
@@ -282,24 +287,18 @@ impl SoundIndex
             fail InvalidFormatError{"ASF sound stream has no packet"}
         }
 
-        .sound.layout = ref .objects.layout
-        return try .sound.open(source.path(), origin)
+        return try .sound.open(source.path(), origin, ref .objects.layout)
     }
 }
 
 impl Index
 {
-    mtd opDrop()
-    {
-        for sound in .sounds
-        {
-            Memory.delete(sound)
-        }
-    }
-
     // Reads the headers, and chooses the streams to open.
     mtd readHeader(source: *ByteSource) fail
         where ends .sounds
+        where ends source.window
+        where ends .header.languages
+        where ends .header.streams
     {
         try .header.read(source)
         if .header.isProtected
@@ -309,6 +308,10 @@ impl Index
 
         .selectStreams()
     }
+
+    // Returns the stream of the pictures to show, or null when none has a decoder.
+    mtd const pictureStream()->maybe *const Stream
+        where result from .header.streams => .pictures.stream ? ref .header.streams[.pictures.stream - 1] : null
 
     // Describes the streams of pictures, of which `playing` is the one that plays.
     mtd const listPictures(playing: maybe *const Stream)->Array!{TrackInfo}
@@ -336,6 +339,11 @@ impl Index
 
     // Reads every packet of the file, whose header is known.
     mtd readPackets(source: *ByteSource) fail
+        where ends .pictures.objects.layout.extents
+        where ends source.window
+        where ends .pictures.objects.layout.marks
+        where ends .pictures.samples
+        where ends .sounds
     {
         const MaxPacketSize = 16 * 1024 * 1024_u64
         let size = .header.packetSize
@@ -365,7 +373,7 @@ impl Index
     // Chooses the largest pictures among the streams that offer the same ones at several bit rates.
     private mtd selectStreams()
     {
-        for ref stream in .header.streams
+        for ref stream, index in .header.streams
         {
             if stream.kind == .Picture
             {
@@ -373,17 +381,18 @@ impl Index
                                  not stream.isEncrypted and
                                  stream.width > 0 and
                                  stream.height > 0
-                let area = cast(s64, stream.width) * stream.height
-                if isPlayable and (not .pictures.stream or area > cast(s64, .pictures.stream.width) * .pictures.stream.height)
+                let area   = cast(s64, stream.width) * stream.height
+                let chosen = .pictureStream()
+                if isPlayable and (not chosen or area > cast(s64, chosen.width) * chosen.height)
                 {
-                    .pictures.stream = stream
+                    .pictures.stream = index + 1
                 }
             }
             else if stream.kind == .Sound and not .skipsSounds
             {
-                let sound = Memory.new!{SoundIndex}()
+                var sound: SoundIndex
                 sound.describe(stream)
-                .sounds.add(sound)
+                .sounds.add(Own!{SoundIndex}.create(#move sound))
             }
         }
     }
@@ -497,8 +506,9 @@ impl Index
 
     private mtd addPart(payload: Payload)
     {
-        var lost = 0_u32
-        if .pictures.stream and .pictures.stream.number == payload.stream
+        var lost    = 0_u32
+        let picture = .pictureStream()
+        if picture and picture.number == payload.stream
         {
             let pictures = ref .pictures
             let isWhole  = payload.size <= MaxPicture and pictures.objects.accept(payload, ref lost)
@@ -523,8 +533,9 @@ impl Index
             return
         }
 
-        for sound in .sounds where sound.number == payload.stream and sound.isPlayable
+        for ref track in .sounds where track.get().number == payload.stream and track.get().isPlayable
         {
+            let sound = track.getMutable()
             if sound.objects.accept(payload, ref lost)
             {
                 let first = sound.objects.current

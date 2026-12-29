@@ -6,12 +6,13 @@
 //! Role: This file owns TIFF LZW dictionary encoding and the sample predictors.
 //
 #global namespace Tiff
+#global #[Swag.StrictSafety]
 
 using Core
 
 struct LzwBitWriter
 {
-    result:      *Array!{u8}
+    result:      Array!{u8}
     pending:     u64
     pendingBits: u32
 }
@@ -20,6 +21,7 @@ impl LzwBitWriter
 {
     #[Swag.Inline]
     mtd write(code, width: u32)
+        where ends .result
     {
         let total = .pendingBits + width
         if total < 64
@@ -32,20 +34,13 @@ impl LzwBitWriter
         // Write a full big-endian word and carry the remaining low bits.
         let extra = total - 64
         let word  = (.pending << (width - extra)) | (code >> extra)
-        let count = .result.count
-        let end   = count + 8
-        if end > .result.capacity
-        {
-            .result.grow(end)
-        }
-
-        deref cast(*u64, (.result.storage() + count)) = Math.byteSwap(word)
-        .result.count = end
-        .pending      = code
-        .pendingBits  = extra
+        .result.addLittleEndian(Math.byteSwap(word))
+        .pending     = code
+        .pendingBits = extra
     }
 
     mtd finish()
+        where ends .result
     {
         let bytes = (.pendingBits + 7) >> 3
         if not bytes
@@ -53,34 +48,23 @@ impl LzwBitWriter
             return
         }
 
-        let word  = .pending << (bytes * 8 - .pendingBits)
-        let count = .result.count
-        let end   = count + bytes
-        if end > .result.capacity
-        {
-            .result.grow(end)
-        }
-
-        let dst = .result.storage() + count
+        let word = .pending << (bytes * 8 - .pendingBits)
         for i in bytes
         {
-            dst[i] = cast(u8, ((word >> ((bytes - i - 1) * 8)) & 255))
+            .result.add(cast(u8, ((word >> ((bytes - i - 1) * 8)) & 255)))
         }
-
-        .result.count = end
     }
 }
 
 // Encode one TIFF strip with MSB-first, early-transition LZW codes.
-private func packLzwStrip!{DIRECT_KEYS: bool}(result: *Array!{u8}, src: [*] const u8, count: u64)
+private func packLzwStrip!{DIRECT_KEYS: bool}(result: *Array!{u8}, src: [..] const u8)
 {
     var writer: LzwBitWriter
-    writer.result      = result
-    writer.pending     = 0
-    writer.pendingBits = 0
+    writer.result = #move deref result
+    defer deref result = #move writer.result
     writer.write(LZW_CLEAR_CODE, 9)
 
-    if not count
+    if not src.count
     {
         writer.write(LZW_EOI_CODE, 9)
         writer.finish()
@@ -90,8 +74,7 @@ private func packLzwStrip!{DIRECT_KEYS: bool}(result: *Array!{u8}, src: [*] cons
     // A 12-bit prefix plus the next byte and the 12-bit code fit in one slot.
     // The dictionary never holds more than 3838 entries at a time.
     const Capacity = 8192
-    var dictionary: [Capacity] u32
-    let slots = cast([*] u32, ref dictionary[0])
+    var slots: [Capacity] u32
 
     // A one-byte prefix and its next sample form a directly addressable key.
     const ShortKeys     = 1 << 16
@@ -102,16 +85,16 @@ private func packLzwStrip!{DIRECT_KEYS: bool}(result: *Array!{u8}, src: [*] cons
         shortWords.resize(ShortKeys)
     }
 
-    let pairs      = shortWords.storage()
+    let pairs      = shortWords.toSlice()
     var generation = 1_u32
 
     var width         = 9_u32
     var nextCode: u32 = LZW_FIRST_CODE
     var prefix        = cast(u32, src[0])
 
-    for i in count - 1
+    for byte in src[1 to]
     {
-        let value         = cast(u32, src[i + 1])
+        let value         = cast(u32, byte)
         let key           = (prefix << 8) | value
         let hasDirectSlot = DIRECT_KEYS and key < ShortKeys
         var slot: u32
@@ -164,13 +147,13 @@ private func packLzwStrip!{DIRECT_KEYS: bool}(result: *Array!{u8}, src: [*] cons
         else
         {
             writer.write(LZW_CLEAR_CODE, width)
-            Memory.clear(slots, Capacity * #sizeof(u32))
+            Slice.clear(slots)
             #static if DIRECT_KEYS
             {
                 generation += 1
                 if generation == MaxGeneration
                 {
-                    Memory.clear(pairs, ShortKeys * #sizeof(u32))
+                    Slice.clear(pairs)
                     generation = 1
                 }
             }
@@ -188,17 +171,17 @@ private func packLzwStrip!{DIRECT_KEYS: bool}(result: *Array!{u8}, src: [*] cons
 }
 
 // A sparse dictionary is cheaper when sampled bytes form few different pairs.
-private func hasVariedPairs(source: [*] const u8, count: u64)->bool
+private func hasVariedPairs(source: [..] const u8)->bool
 {
     const ProbeBytes  = 128
     const ProbeBlocks = 4_u64
     const TargetPairs = 64
-    let step = (count - ProbeBytes) / (ProbeBlocks - 1)
+    let step = (source.count - ProbeBytes) / (ProbeBlocks - 1)
     var buckets:  [4] u64
     var occupied: u32
     for block in ProbeBlocks
     {
-        let bytes = source + block * step
+        let bytes = source[block * step until block * step + ProbeBytes]
         for i in 1 until ProbeBytes
         {
             let pair = (cast(u32, bytes[i - 1]) << 8) | bytes[i]
@@ -220,31 +203,32 @@ private func hasVariedPairs(source: [*] const u8, count: u64)->bool
     return false
 }
 
-func packLzw(result: *Array!{u8}, src: [*] const u8, count: u64)
+func packLzw(result: *Array!{u8}, src: [..] const u8)
+    where ends result
 {
     // Leave small strips in the compact hash table and sample large inputs once.
-    if count >= 64 * 1024 and hasVariedPairs(src, count)
+    if src.count >= 64 * 1024 and hasVariedPairs(src)
     {
-        packLzwStrip!{true}(result, src, count)
+        packLzwStrip!{true}(result, src)
     }
     else
     {
-        packLzwStrip!{false}(result, src, count)
+        packLzwStrip!{false}(result, src)
     }
 }
 
-func applyHorizontalPredictor(data: [*] u8, rowBytes, rows, samples: u64)
+func applyHorizontalPredictor(data: [..] u8, rowBytes, samples: u64)
 {
-    for y in rows
+    for y in data.count / rowBytes
     {
-        let row    = data + y * rowBytes
+        let row    = data[y * rowBytes until (y + 1) * rowBytes]
         var offset = rowBytes
         while offset - samples >= 16
         {
             offset -= 16
-            let current  = Math.Simd.load(row + offset)
-            let previous = Math.Simd.load(row + offset - samples)
-            Math.Simd.store(row + offset, current - previous)
+            let current  = Slice.loadAt!{Math.Simd.U8x16}(row, offset)
+            let previous = Slice.loadAt!{Math.Simd.U8x16}(row, offset - samples)
+            Slice.storeAt(row, offset, current - previous)
         }
 
         while offset > samples
@@ -256,42 +240,41 @@ func applyHorizontalPredictor(data: [*] u8, rowBytes, rows, samples: u64)
 }
 
 // Differences 16-bit samples from the end of each row so that every operand is still original.
-func applyWordPredictor(data: [*] u8, rowBytes, rows, samples: u64)
+func applyWordPredictor(data: [..] u8, rowBytes, samples: u64)
 {
-    let count = rowBytes / 2
-    for y in rows
+    for y in data.count / rowBytes
     {
-        let row   = cast([*] u16, (data + y * rowBytes))
-        var index = count
+        let row   = data[y * rowBytes until (y + 1) * rowBytes]
+        var index = rowBytes / 2
         while index > samples
         {
-            index      -= 1
-            row[index] -= #wrap row[index - samples]
+            index -= 1
+            let difference = Slice.loadAt!{u16}(row, index * 2) - #wrap Slice.loadAt!{u16}(row, (index - samples) * 2)
+            Slice.storeAt(row, index * 2, difference)
         }
     }
 }
 
 // Groups the bytes of each row by significance, most significant first, then differences them.
-func applyFloatPredictor(data: [*] u8, rowBytes, rows, samples, sampleBytes: u64)
+func applyFloatPredictor(data: [..] u8, rowBytes, samples, sampleBytes: u64)
 {
     let count = rowBytes / sampleBytes
     var source: Array!{u8}
-    source.reserve(rowBytes)
-    let original = source.storage()
-    for y in rows
+    source.resize(rowBytes)
+    let original = source.toSlice()
+    for y in data.count / rowBytes
     {
-        let row = data + y * rowBytes
-        Memory.copy(original, row, rowBytes)
+        let row = data[y * rowBytes until (y + 1) * rowBytes]
+        Slice.copy(original, row)
         for plane in sampleBytes
         {
-            let planeRow = row + plane * count
-            let byteAt   = sampleBytes - 1 - plane
-            for i in count
+            let byteAt = sampleBytes - 1 - plane
+            for ref byte, i in row[plane * count until (plane + 1) * count]
             {
-                planeRow[i] = original[i * sampleBytes + byteAt]
+                deref byte = original[i * sampleBytes + byteAt]
             }
         }
     }
 
-    applyHorizontalPredictor(data, rowBytes, rows, samples)
+    applyHorizontalPredictor(data, rowBytes, samples)
 }

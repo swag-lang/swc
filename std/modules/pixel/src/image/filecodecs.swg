@@ -1,6 +1,9 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Errors
 
 private func findFileCodec!{T}(fileName: string, codecs: [..] const T)->maybe *const T
+    where result from codecs
 {
     var storage: String
     let extension = normalizedImageExtension(fileName, ref storage)
@@ -28,14 +31,62 @@ private func openImageFile(fileName: string, options: DecodeOptions)->File.Mappe
     return file
 }
 
+// The operations of one decoder. They can wait for a file or for workers, which a function pointer cannot say.
+private interface IFileDecoding
+{
+    mtd const matches(bytes: [..] const u8)->bool
+    mtd const decode(bytes: [..] const u8, options: DecodeOptions)->Image fail
+        where waits
+
+    // Returns a closed reader when the decoder only reads still images.
+    mtd const openAnimation(bytes: [..] const u8, options: DecodeOptions)->ImageReader fail
+        where waits
+}
+
+private struct FileDecoding!{T, Animated: bool} {}
+
+private impl IFileDecoding for FileDecoding
+{
+    mtd const impl matches(bytes: [..] const u8)->bool => matchesBuiltinSignature!{T}(bytes)
+
+    mtd const impl decode(bytes: [..] const u8, options: DecodeOptions)->Image fail
+        where waits => try Image.decodeWith!{T}(bytes, options)
+
+    mtd const impl openAnimation(bytes: [..] const u8, options: DecodeOptions)->ImageReader fail
+        where waits
+    {
+        #static if Animated
+        {
+            return try ImageReader.decodeAnimationWith!{T}(bytes, options)
+        }
+        else
+        {
+            return {}
+        }
+    }
+}
+
+private interface IFileEncoding
+{
+    mtd const encode(image: *const Image, options: maybe any)->ConcatBuffer fail
+        where waits
+}
+
+private struct FileEncoding!{T} {}
+
+private impl IFileEncoding for FileEncoding
+{
+    mtd const impl encode(image: *const Image, options: maybe any)->ConcatBuffer fail
+        where waits => try image.encodeWith!{T}(options)
+}
+
 // A concrete image decoder with its own filename extensions and checked decoding operations.
 public struct ImageFileDecoder
 {
     // Format metadata for selecting this decoder by its accepted filename extensions.
     public readonly format: ImageFormat = {"", ""}
-    signature:              maybe func([..] const u8)->bool
-    decodeFunc:             maybe func([..] const u8, DecodeOptions)->Image fail
-    openAnimationFunc:      maybe func([..] const u8, DecodeOptions)->ImageReader fail
+    #[Swag.View]
+    codec: maybe const IFileDecoding
 }
 
 public impl ImageFileDecoder
@@ -58,7 +109,7 @@ public impl ImageFileDecoder
         var selected: maybe *const ImageFileDecoder
         var count:    u64
         var extensionMatched = false
-        for ref codec in codecs where codec.signature and codec.signature(bytes)
+        for ref codec in codecs where codec.codec and codec.codec.matches(bytes)
         {
             selected         = codec
             count            += 1
@@ -85,19 +136,21 @@ public impl ImageFileDecoder
 
     // Decodes owned pixels from borrowed encoded bytes, enforcing the limits in `options`.
     mtd const decode(bytes: [..] const u8, options: DecodeOptions = {})->Image fail
+        where waits
     {
-        if not .decodeFunc
+        if not .codec
         {
             fail UnsupportedFormatError{}
         }
 
-        return try .decodeFunc(bytes, options)
+        return try .codec.decode(bytes, options)
     }
 
     // Loads the file using this decoder, regardless of its filename extension.
     //
     // Fails if the file cannot be read, exceeds the input limit, or fails to decode.
     mtd const load(fileName: string, options: DecodeOptions = {})->Image fail
+        where waits
     {
         var file   = try openImageFile(fileName, options)
         let region = try file.mapAll()
@@ -108,6 +161,7 @@ public impl ImageFileDecoder
     //
     // File access, input limits, and decode errors report `fail`.
     func load(fileName: string, codecs: [..] const ImageFileDecoder, options: DecodeOptions = {})->Image fail
+        where waits
     {
         var file   = try openImageFile(fileName, options)
         let region = try file.mapAll()
@@ -120,16 +174,18 @@ public impl ImageFileDecoder
     // Returns a closed reader if the selected codec only reads still images. Otherwise the returned
     // reader owns its encoded bytes. File access, input limits, and malformed data report `fail`.
     func openAnimation(fileName: string, codecs: [..] const ImageFileDecoder, options: DecodeOptions = {})->ImageReader fail
+        where result from nothing
+        where waits
     {
         var file   = try openImageFile(fileName, options)
         let region = try file.mapAll()
         let codec  = try find(fileName, region.bytes(), codecs)
-        if not codec.openAnimationFunc
+        if not codec.codec
         {
             return {}
         }
 
-        return try codec.openAnimationFunc(region.bytes(), options)
+        return try codec.codec.openAnimation(region.bytes(), options)
     }
 }
 
@@ -138,7 +194,8 @@ public struct ImageFileEncoder
 {
     // Format metadata for selecting this encoder by its accepted filename extensions.
     public readonly format: ImageFormat = {"", ""}
-    encodeFunc: maybe func(*const Image, maybe any)->ConcatBuffer fail
+    #[Swag.View]
+    codec: maybe const IFileEncoding
 }
 
 public impl ImageFileEncoder
@@ -155,37 +212,34 @@ public impl ImageFileEncoder
     // Converts premultiplied images to straight alpha. Invalid images and encoder errors report
     // `fail`. See [[Pixel.Image.encode]] for the interpretation of `options`.
     mtd const encode(image: *const Image, options: maybe any = null)->ConcatBuffer fail
+        where waits
     {
-        if not .encodeFunc
+        if not .codec
         {
             fail UnsupportedFormatError{}
         }
 
-        return try .encodeFunc(image, options)
+        return try .codec.encode(image, options)
     }
 }
 
-private func fileDecoder!{T}()->ImageFileDecoder =>
-{#run builtinDecoderFormat!{T}(),
- func(bytes: [..] const u8)->bool => matchesBuiltinSignature!{T}(bytes),
- func(bytes: [..] const u8, options: DecodeOptions)->Image fail => try Image.decodeWith!{T}(bytes, options),
- null}
+private func fileDecoder!{T, Animated: bool = false}()->ImageFileDecoder
+{
+    const Codec = FileDecoding!{T, Animated}{}
+    return {#run builtinDecoderFormat!{T}(), cast(const IFileDecoding, ref Codec)}
+}
 
-private func animationFileDecoder!{T}()->ImageFileDecoder =>
-{#run builtinDecoderFormat!{T}(),
- func(bytes: [..] const u8)->bool => matchesBuiltinSignature!{T}(bytes),
- func(bytes: [..] const u8, options: DecodeOptions)->Image fail => try Image.decodeWith!{T}(bytes, options),
- func(bytes: [..] const u8, options: DecodeOptions)->ImageReader fail => try ImageReader.decodeAnimationWith!{T}(bytes, options)}
-
-private func fileEncoder!{T}()->ImageFileEncoder =>
-{#run builtinEncoderFormat!{T}(),
- func(image: *const Image, options: maybe any)->ConcatBuffer fail => try image.encodeWith!{T}(options)}
+private func fileEncoder!{T}()->ImageFileEncoder
+{
+    const Codec = FileEncoding!{T}{}
+    return {#run builtinEncoderFormat!{T}(), cast(const IFileEncoding, ref Codec)}
+}
 
 // Selectable built-in image codecs, with one entry per supported format and operation.
 public namespace ImageCodecs
 {
     // Decodes PNG images, including animations.
-    func pngDecoder()->ImageFileDecoder => animationFileDecoder!{Png.Decoder}()
+    func pngDecoder()->ImageFileDecoder => fileDecoder!{Png.Decoder, true}()
 
     // Encodes still images as PNG.
     func pngEncoder()->ImageFileEncoder => fileEncoder!{Png.Encoder}()
@@ -197,13 +251,13 @@ public namespace ImageCodecs
     func jpgEncoder()->ImageFileEncoder => fileEncoder!{Jpg.Encoder}()
 
     // Decodes GIF images, including animations.
-    func gifDecoder()->ImageFileDecoder => animationFileDecoder!{Gif.SetDecoder}()
+    func gifDecoder()->ImageFileDecoder => fileDecoder!{Gif.SetDecoder, true}()
 
     // Encodes still images as GIF.
     func gifEncoder()->ImageFileEncoder => fileEncoder!{Gif.Encoder}()
 
     // Decodes WebP images, including animations.
-    func webpDecoder()->ImageFileDecoder => animationFileDecoder!{Webp.Decoder}()
+    func webpDecoder()->ImageFileDecoder => fileDecoder!{Webp.Decoder, true}()
 
     // Encodes still images as WebP.
     func webpEncoder()->ImageFileEncoder => fileEncoder!{Webp.Encoder}()

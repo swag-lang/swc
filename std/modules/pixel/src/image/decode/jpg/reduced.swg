@@ -3,6 +3,7 @@
 //! Role: Reduces complete DCT blocks directly to preview samples.
 
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors, Core.Math
 
@@ -12,7 +13,7 @@ private const ReducedWeightBits = 13_u32
 // cosine basis leaves frequency zero and the odd frequencies. Opposite cells
 // share the DC term and negate the odd basis, so four projections suffice.
 #[Swag.Inline]
-private func reducedPair(source: [*] s16, destination: [*] u8)
+private func reducedPair(coefficients: [..] const s16, destination: [..] u8)
 {
     using Math.Simd
     const Axis   = cast(S16x8, [0_s16, 928, 0, -326, 0, 218, 0, -185])
@@ -20,14 +21,15 @@ private func reducedPair(source: [*] s16, destination: [*] u8)
     const Cross3 = cast(S16x8, [0_s16, -295, 0, 104, 0, -69, 0, 59])
     const Cross5 = cast(S16x8, [0_s16, 197, 0, -69, 0, 46, 0, -39])
     const Cross7 = cast(S16x8, [0_s16, -167, 0, 59, 0, -39, 0, 33])
-    let dc = cast(s32, source[0]) << 10
-    let x  = cast(s32, source[8]) * 928 - cast(s32, source[24]) * 326 +
-             cast(s32, source[40]) * 218 - cast(s32, source[56]) * 185
-    let y  = sum(mulAddPairs(load(source), Axis))
-    let xy = sum(mulAddPairs(load(source + 8), Cross1) +
-                 mulAddPairs(load(source + 24), Cross3) +
-                 mulAddPairs(load(source + 40), Cross5) +
-                 mulAddPairs(load(source + 56), Cross7))
+    let source = coefficients[until 64]
+    let dc     = cast(s32, source[0]) << 10
+    let x      = cast(s32, source[8]) * 928 - cast(s32, source[24]) * 326 +
+                 cast(s32, source[40]) * 218 - cast(s32, source[56]) * 185
+    let y  = sum(mulAddPairs(Slice.loadAt!{S16x8}(source, 0), Axis))
+    let xy = sum(mulAddPairs(Slice.loadAt!{S16x8}(source, 8), Cross1) +
+                 mulAddPairs(Slice.loadAt!{S16x8}(source, 24), Cross3) +
+                 mulAddPairs(Slice.loadAt!{S16x8}(source, 40), Cross5) +
+                 mulAddPairs(Slice.loadAt!{S16x8}(source, 56), Cross7))
 
     destination[0] = clamp(descale(dc + x + y + xy, ReducedWeightBits) + 128)
     destination[1] = clamp(descale(dc - x + y - xy, ReducedWeightBits) + 128)
@@ -37,7 +39,7 @@ private func reducedPair(source: [*] s16, destination: [*] u8)
 
 // A block at one-eighth scale is just its average. At one-quarter scale DC-only
 // blocks still need only that average; the other blocks have four samples.
-internal func reducedBlock!{Factor: u32}(source: [*] s16, destination: [*] u8, hasAc: bool)
+internal func reducedBlock!{Factor: u32}(source: [..] const s16, destination: [..] u8, hasAc: bool)
 {
     #static if Factor == 8
     {
@@ -52,7 +54,7 @@ internal func reducedBlock!{Factor: u32}(source: [*] s16, destination: [*] u8, h
         else
         {
             let average = clamp(descale(cast(s32, source[0]), 3) + 128)
-            Math.Simd.storeLow4(destination, Math.Simd.splat(average))
+            Slice.storeAt(destination, 0, [average, average, average, average])
         }
     }
 }
@@ -67,7 +69,7 @@ private func joinLowFour(left, right: Math.Simd.U8x16)->Math.Simd.U8x16
 // Every lane comes from a compact decoded block in the same or following MCU.
 // Chroma indices repeat because two adjacent luma samples share each value.
 #[Swag.Inline]
-private func writeReduced422Group!{Factor: u32}(source: [*] u8, row: s32, destination: [*] u8)
+private func writeReduced422Group!{Factor: u32}(samples: [..] const u8, at, row: u64, destination: [..] u8)
 {
     using Math.Simd
     var y, cb, cr: U8x16
@@ -76,8 +78,8 @@ private func writeReduced422Group!{Factor: u32}(source: [*] u8, row: s32, destin
         const Luma = cast(U8x16, [0_u8, 1, 4, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
         const Blue = cast(U8x16, [8_u8, 8, 9, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
         const Red  = cast(U8x16, [12_u8, 12, 13, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
-        let left  = load(source + row * 2)
-        let right = load(source + row * 2 + 16)
+        let left  = Slice.loadAt!{U8x16}(samples, at + row * 2)
+        let right = Slice.loadAt!{U8x16}(samples, at + row * 2 + 16)
         y  = joinLowFour(shuffle(left, Luma), shuffle(right, Luma))
         cb = joinLowFour(shuffle(left, Blue), shuffle(right, Blue))
         cr = joinLowFour(shuffle(left, Red), shuffle(right, Red))
@@ -87,34 +89,31 @@ private func writeReduced422Group!{Factor: u32}(source: [*] u8, row: s32, destin
         const Luma = cast(U8x16, [0_u8, 1, 4, 5, 8, 9, 12, 13, 0, 0, 0, 0, 0, 0, 0, 0])
         const Blue = cast(U8x16, [2_u8, 2, 6, 6, 10, 10, 14, 14, 0, 0, 0, 0, 0, 0, 0, 0])
         const Red  = cast(U8x16, [3_u8, 3, 7, 7, 11, 11, 15, 15, 0, 0, 0, 0, 0, 0, 0, 0])
-        let lanes = load(source)
+        let lanes = Slice.loadAt!{U8x16}(samples, at)
         y  = shuffle(lanes, Luma)
         cb = shuffle(lanes, Blue)
         cr = shuffle(lanes, Red)
     }
 
-    storeColorSamples!{false}(destination, y, chromaBias8Samples(cb, cr))
+    storeColorSamples!{false}(destination, 0, y, chromaBias8Samples(cb, cr))
 }
 
-private func writeReduced422Row!{Factor: u32}(samples, output: [*] u8, row, width: s32)
+private func writeReduced422Row!{Factor: u32}(samples: [..] const u8, output: [..] u8, row, width: u64)
 {
     // Eight output pixels cover four blocks per MCU and at most four MCUs.
     const SourceBytesPerGroup = 128 / Factor
-    var source      = samples
-    var destination = output
-    for _ in width / 8
+    let groups = width / 8
+    for group in groups
     {
-        writeReduced422Group!{Factor}(source, row, destination)
-        source      += SourceBytesPerGroup
-        destination += 24
+        writeReduced422Group!{Factor}(samples, group * SourceBytesPerGroup, row, output[group * 24 until group * 24 + 24])
     }
 
-    let tail = width % 8
+    let tail = (width % 8) * 3
     if tail
     {
         var last: [24] u8
-        writeReduced422Group!{Factor}(source, row, last)
-        Memory.copy(destination, last, cast(u64, tail) * 3)
+        writeReduced422Group!{Factor}(samples, groups * SourceBytesPerGroup, row, last)
+        Slice.copy(output[groups * 24 until groups * 24 + tail], last[until tail])
     }
 }
 
@@ -154,22 +153,25 @@ impl Decoder
             blockBase += samplingH * samplingV
         }
 
-        var y = 0
+        let samples = .sampleBuf.toSlice()
+        var y       = 0
         for _ in .maxMcusPerCol
         {
-            try .decodeNextRow!{Factor}()
+            try .decodeNextRow!{Factor}(null)
             let rows = Math.min(image.height - y, mcuHeight)
             for row in rows
             {
-                var out = image.pixels.storage() + cast(u64, image.height - 1 - y) * cast(u64, image.rowStride)
+                let first  = cast(u64, image.height - 1 - y) * cast(u64, image.rowStride)
+                let output = image.pixels.toSlice()[first until first + cast(u64, image.rowStride)]
                 if packed422
                 {
-                    writeReduced422Row!{Factor}(.safeSampleBuf(), out, cast(s32, row), image.width)
+                    writeReduced422Row!{Factor}(samples, output, cast(u64, row), cast(u64, image.width))
                     y += 1
                     continue
                 }
 
-                var mcu   = .safeSampleBuf()
+                var mcu   = 0
+                var at    = 0_u64
                 let base0 = rowOffsets[row][0]
                 let base1 = rowOffsets[row][1]
                 let base2 = rowOffsets[row][2]
@@ -178,7 +180,8 @@ impl Decoder
                     let columns = Math.min(image.width - index * mcuWidth, mcuWidth)
                     for column in columns
                     {
-                        let sample = mcu[base0 + columnOffsets[column][0]]
+                        let out    = output[at until at + image.bytesPerPixel]
+                        let sample = samples[mcu + base0 + columnOffsets[column][0]]
                         if .compsInFrame == 1
                         {
                             out[0] = sample
@@ -190,21 +193,21 @@ impl Decoder
                         }
                         else if .scanType == RGBH1V1 or .scanType == RgbGeneric
                         {
-                            out[0] = mcu[base2 + columnOffsets[column][2]]
-                            out[1] = mcu[base1 + columnOffsets[column][1]]
+                            out[0] = samples[mcu + base2 + columnOffsets[column][2]]
+                            out[1] = samples[mcu + base1 + columnOffsets[column][1]]
                             out[2] = sample
                         }
                         else
                         {
-                            let cb   = cast(s32, mcu[base1 + columnOffsets[column][1]]) - 128
-                            let cr   = cast(s32, mcu[base2 + columnOffsets[column][2]]) - 128
+                            let cb   = cast(s32, samples[mcu + base1 + columnOffsets[column][1]]) - 128
+                            let cr   = cast(s32, samples[mcu + base2 + columnOffsets[column][2]]) - 128
                             let luma = cast(s32, sample)
                             out[0] = clamp(luma + descale(cb * (2 * FixCbToB), 16))
                             out[1] = clamp(luma + descale(cb * FixCbToG + cr * FixCrToG, 15))
                             out[2] = clamp(luma + descale(cr * (2 * FixCrToR), 16))
                         }
 
-                        out += image.bytesPerPixel
+                        at += image.bytesPerPixel
                     }
 
                     mcu += mcuBytes
@@ -227,6 +230,7 @@ impl Decoder
 // Pixel allocation follows `options.decodePixels`; image geometry and encoded-byte limits are
 // checked before decoding.
 public func decodePreview(bytes: [..] const u8, factor: u32, options: DecodeOptions = {})->Image fail
+    where waits
 {
     if factor != 4 and factor != 8
     {
@@ -248,6 +252,7 @@ public func decodePreview(bytes: [..] const u8, factor: u32, options: DecodeOpti
 // the caller retains its target image. Geometry and storage limits apply to the
 // reduced result. The input is validated through the end marker when decoding pixels.
 internal func decodeReduced(target: *Image, bytes: [..] const u8, factor: u32, options: DecodeOptions)->bool fail
+    where ends target
 {
     if factor != 4 and factor != 8
     {
@@ -302,6 +307,7 @@ internal func decodeReduced(target: *Image, bytes: [..] const u8, factor: u32, o
 internal impl IImagePreviewDecoder for Decoder
 {
     mtd impl decodePreview(target: *Image, buffer: [..] const u8, index: u32, sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+        where ends target
     {
         if index != 0
         {

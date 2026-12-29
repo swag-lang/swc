@@ -81,6 +81,6 @@ using Swag, Core, Core.Errors
         8188, 8190, 8192, 8194, 8193, 8189, 8192, 8188]
     let layout = Raw.CanonSliceLayout{8, 2, 1, 4, 4}
     var samples: [16] u16
-    Swag.require(expect Raw.decodeCanonLossless(Frame, ref layout, samples.buffer) == 14)
+    Swag.require(expect Raw.decodeCanonLossless(Frame, ref layout, samples) == 14)
     Swag.require(Memory.compare(samples.buffer, Expected.buffer, #sizeof(Expected)) == 0)
 }

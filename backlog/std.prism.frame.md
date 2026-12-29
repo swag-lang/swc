@@ -973,6 +973,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   selective high and low components.
 - Evidence: WorldCell addresses X and Z only. A shared origin cannot guarantee fine local detail
   for both remote cameras.
+- Evidence: A CPU coordinate replay places two cameras 1,000 km apart and repeats them at
+  sea level and one million meters of elevation. At 1 m in UHD, 252 point pairs per axis
+  are 2 mm apart. A shared grid origin collapses 236 horizontal pairs and 122 vertical
+  pairs, with maximum errors of 18.14 and 59.62 pixels. Separate XZ origins preserve all
+  horizontal pairs and bound horizontal error to 0.006 pixel. Subtracting a host vertical
+  origin before rounding also preserves all vertical pairs, with 0.00002 pixel error.
+  Release and DevMode report the same CPU projection results.
 - Done when: Specify which catalogs, instance tables and histories can be shared. Verify
   mirrored views, minimaps, editor picking and elevation against local references. Report memory
   per view, projected error and additional shader or upload time.

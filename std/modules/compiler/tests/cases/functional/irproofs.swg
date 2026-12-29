@@ -400,8 +400,17 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
         return t
         }
         """
-    let program = optimized(Walk, #curlocation)
+    var program = optimized(Walk, #curlocation)
     Swag.require(countOf(ref program.module, program.run, .Select) != 0, printFunction(ref program.module, program.run).toString())
+    let function = ref program.module.functions[program.run]
+    var graph: FlowGraph
+    graph.build(function)
+    let defs = graph.describeValues(function)
+    for inst in function.code where inst.op == .Select
+    {
+        Swag.require(not defs.isVariable[inst.imm])
+    }
+
     expectOutput(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5 + 1, 1)) }", Walk), "1844674407370955162")
     expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5, 1)) }", Walk), .Overflow, 6, 27)
     expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 5 + 3, 1)) }", Walk), .Overflow, 6, 23)

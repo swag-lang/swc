@@ -370,6 +370,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   of two newer requests. The replaced serial is unavailable, and a pick on the new frame
   uses the new placement. Taking a ready result after a scene change consumes an unavailable
   result, as does a pick completed after its scene was replaced.
+  A retained pick restores the renderer settings after recording, even when it submits
+  no work or when the submission fails. The readback remains asynchronous.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding

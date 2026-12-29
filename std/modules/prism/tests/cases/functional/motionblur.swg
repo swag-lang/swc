@@ -105,6 +105,52 @@ func shutterScene()->Scene
     Swag.require(stopped.pixelColor(WideWidth / 2 - 36, Height / 2).r == 0, "the trail clears when the card stops")
 }
 
+// Even after the reconstruction reaches its tap cap, a thin emitter covers
+// the whole shutter path instead of appearing as separated copies.
+#test
+{
+    const WideWidth = 3840_u32
+    let camera = OrbitCamera{distance: 4, sceneRadius: 4}
+    let pixel = 2 * camera.halfHeightAt(camera.distance) / cast(f32, Height)
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, emissive: {0.92, 0, 0}, visibleEmissionOnly: true})
+    scene.meshes.add(shutterQuad(Vector4{-0.68, -22, 0.68, 22} * pixel, 0, 0))
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+    var world: RenderWorld
+    world.extract(ref scene)
+    let moving = world.instanceOf(0)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, brdfTableSize: 8, brdfTableSamples: 4, cook: {enabled: false}})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.motionBlur = {enabled: true, shutterAngle: 180}
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: WideWidth, height: Height})
+    defer gpu.destroyTarget(target)
+
+    let clear = Vector4{0, 0, 0, 1}
+    world.setTransform(moving, Matrix4x4.createTranslation({-192 * pixel, 0, 0}))
+    expect renderer.render(ref world, camera, target, clear)
+    world.setTransform(moving, Matrix4x4.createIdentity())
+    expect renderer.render(ref world, camera, target, clear)
+    let blurred = expect Prism.readTarget(gpu, target)
+    var covered = 0_u32
+    for x in WideWidth / 2 - 40 until WideWidth / 2 - 6
+    {
+        var red = 0_u32
+        for y in 16_u32 until 48
+        {
+            red += blurred.pixelColor(x, y).r
+        }
+
+        covered += cast(u32, red >= 32)
+    }
+
+    Swag.require(covered >= 31, "the shutter leaves periodic holes in the emitter trail")
+}
+
 // A faster perpendicular card should not remove the other card's sweep from the crossing.
 #test
 {

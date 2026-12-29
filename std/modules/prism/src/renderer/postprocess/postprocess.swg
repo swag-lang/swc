@@ -379,17 +379,9 @@ impl PostProcess
         let sourceReady = (.directMeter or .frameSource.isValid()) and .sampler.isValid()
         let bloom       = sourceReady and .bloomPipeline.isValid() and settings.bloom.intensity > 0 and .levels.count > 1
         let metering    = sourceReady and .exposure.isValid() and auto.enabled
+        output.setGrade(auto)
         if metering
         {
-            output.constants.shadowRange = auto.shadowRange
-            let gain  = auto.colorGain
-            let power = auto.colorPower
-            let dark  = auto.shadowGain
-            let curve = auto.shadowPower
-            let film  = auto.filmCurve
-            output.constants.grade = [packPair(gain.x, power.x), packPair(gain.y, power.y), packPair(gain.z, power.z),
-                                      packPair(dark.x, curve.x), packPair(dark.y, curve.y), packPair(dark.z, curve.z),
-                                      packPair(film.x, film.y), packPair(film.z, auto.localContrast.z)]
             output.exposure = graph.importBuffer("exposure", .exposure)
             output.constants.exposure = .exposureEntry.index
         }
@@ -456,7 +448,6 @@ impl PostProcess
 
         if metering
         {
-            output.constants.post.w = auto.saturation - 1
             let histogram = graph.importBuffer("exposure histogram", .histogram)
             let pipeline = .directMeter ? .sceneHistogramPipeline : .histogramPipeline
             .exposurePass = {histogramPipeline: pipeline, resolvePipeline: .resolvePipeline, histogram: histogram, source: source}

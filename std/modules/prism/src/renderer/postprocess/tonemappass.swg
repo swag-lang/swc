@@ -72,6 +72,36 @@ struct ToneMapPass
     constants:     Shading.TonemapPush
 }
 
+impl ToneMapPass
+{
+    // Packs the grade even in views that use a fixed exposure.
+    mtd setGrade(look: AutoExposure)
+    {
+        let gain  = look.colorGain
+        let power = look.colorPower
+        let film  = look.filmCurve
+        .constants.grade[7] = packPair(film.z, look.localContrast.z)
+        .constants.toneAndGrain &= ~Shading.TonemapGradeBit
+        if gain == Vector3.One and power == Vector3.One and look.saturation == 1 and look.shadowRange <= 0 and film.x <= 0
+        {
+            return
+        }
+
+        let dark  = look.shadowGain
+        let curve = look.shadowPower
+        .constants.toneAndGrain |= Shading.TonemapGradeBit
+        .constants.shadowRange   = look.shadowRange
+        .constants.post.w        = look.saturation - 1
+        .constants.grade[0]      = packPair(gain.x, power.x)
+        .constants.grade[1]      = packPair(gain.y, power.y)
+        .constants.grade[2]      = packPair(gain.z, power.z)
+        .constants.grade[3]      = packPair(dark.x, curve.x)
+        .constants.grade[4]      = packPair(dark.y, curve.y)
+        .constants.grade[5]      = packPair(dark.z, curve.z)
+        .constants.grade[6]      = packPair(film.x, film.y)
+    }
+}
+
 impl IRenderPass for ToneMapPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)

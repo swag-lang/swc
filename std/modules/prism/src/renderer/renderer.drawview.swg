@@ -2324,6 +2324,10 @@ internal impl Renderer
             else
             {
                 me.post.resetExposure()
+                if not d.neutral
+                {
+                    outputPass.setGrade(me.settings.autoExposure)
+                }
             }
 
             outputPass.sceneColor = lit

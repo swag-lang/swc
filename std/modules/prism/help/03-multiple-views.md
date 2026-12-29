@@ -139,6 +139,10 @@ to deliver the final tick, even when both hand-off slots are occupied. Keep the 
 inputs stable while the producer waits. The reader receives them together with
 [[Prism.WorldHandoff.receiveFrame]].
 
+A replacement render mirror requests a whole snapshot before applying further changes.
+Keep the producer publishing while the reader switches mirrors. A waiting delivery resends
+the final state as a whole snapshot when the replacement mirror requests it.
+
 Detaching or closing a view cancels the wait. A standalone reader can use
 [[Prism.WorldHandoff.cancelDelivery]] to do the same, then
 [[Prism.WorldHandoff.resumeDelivery]] before accepting another delivery wait.

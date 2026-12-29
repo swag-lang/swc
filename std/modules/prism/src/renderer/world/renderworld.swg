@@ -384,7 +384,9 @@ struct RenderWorld
     castersQueued:     bool        // Whether a list waits for `recastShadows`.
     instancesRevision: u64 = 1     // Grows when an instance comes or goes.
 
-    lifetime:     u64     // Identity shared with hand-off mirrors until the contents are replaced.
+    lifetime:      u64    // Identity shared with hand-off mirrors until the contents are replaced.
+    handoffOrigin: u64    // Publication stream that last updated this mirror, or zero.
+    handoffNext:   u64    // Next packet that can extend the mirror's state.
 
     // Log of the instance slots placed, deformed, added or removed, numbered by serials that only
     // grow and kept in a ring of a power of two entries, at least four per slot. Readers keep a
@@ -1160,7 +1162,9 @@ internal impl RenderWorld
         .changeStart  = .changeEnd
         if newLifetime or not .lifetime
         {
-            .lifetime = .changeOrigin
+            .lifetime      = .changeOrigin
+            .handoffOrigin = 0
+            .handoffNext   = 0
         }
     }
 

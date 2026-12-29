@@ -57,6 +57,7 @@ struct View
 
         placement:   Placement   = .Anchored     // Where the sheet is presented; read when it opens.
         afterChoice: AfterChoice = .Stay         // What choosing a value does on a page of choices.
+        preferredWidth: f32                      // Anchored body width in logical pixels. Zero uses the theme width.
 
         readonly
         {
@@ -553,7 +554,8 @@ private impl View
             let local  = parent.surfaceToLocal(Math.Point{anchor.x, anchor.y})
             let shadow = metrics.menuPopup_ShadowSize
             let tab    = .anchorButton ? anchor.height + .anchorButton.menuAnchorGap(false) : 0
-            .bodyWidth = Math.min(Math.max(metrics.optionSheet_Width, anchor.width), bounds.width - 2 * margin)
+            let width  = .preferredWidth > 0 ? .preferredWidth : metrics.optionSheet_Width
+            .bodyWidth = Math.min(Math.max(width, anchor.width), bounds.width - 2 * margin)
 
             let roomAbove = local.y - bounds.y - margin - shadow - (.anchorButton ? .anchorButton.menuAnchorGap(true) : 0)
             let roomBelow = bounds.bottom() - local.y - tab - margin - shadow
@@ -1067,7 +1069,7 @@ private impl View
         switch row.kind
         {
         case .Heading: return metrics.optionSheet_HeadingHeight
-        case .Choice where not row.detail.isEmpty(): return Math.round(metrics.optionSheet_DetailRowHeight * .rowScale())
+        case .Choice, .Action where not row.detail.isEmpty(): return Math.round(metrics.optionSheet_DetailRowHeight * .rowScale())
         default:       return Math.round(metrics.optionSheet_RowHeight * .rowScale())
         }
     }

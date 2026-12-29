@@ -275,18 +275,18 @@ internal impl Renderer
 
     // Bounds the full-resolution ray work before dispatch. Large or near-plane-crossing volumes
     // keep the layered screen result.
-    mtd const glassRefractionRegion(world: *const RenderWorld, viewProjection: Matrix4x4, width, height: u32)
-        ->struct {region: TransmissionRegion, nearest: f32}
+    mtd const glassRefractionRegions(world: *const RenderWorld, viewProjection: Matrix4x4, width, height: u32)
+        ->struct {regions: [2] TransmissionRegion, nearest: f32}
     {
         if width > 65535 or height > 65535
         {
-            return {TransmissionRegion{}, 0}
+            return {regions: [TransmissionRegion{}, {}], nearest: 0}
         }
 
-        var low     = Vector2{1, 1}
-        var high    = Vector2{-1, -1}
+        var combined: TransmissionRegion
+        var draws:    [GlassRefractionPass.MaxBoundsCount] TransmissionRegion
+        var count:    u64
         var nearest = 1.0_f32
-        var found   = false
         for key in .transparentKeys
         {
             let item = .drawItems[key & DrawIndexMask]
@@ -299,30 +299,30 @@ internal impl Renderer
             let bounds = OccludedDrawBounds.of(gpu.drawBounds, world.transforms[item.instance], viewProjection)
             if gpu.drawBounds.isEmpty() or bounds.nearest <= 0
             {
-                return {TransmissionRegion{}, 0}
+                return {regions: [TransmissionRegion{}, {}], nearest: 0}
             }
 
-            low  = {Math.min(low.x, bounds.low.x), Math.min(low.y, bounds.low.y)}
-            high = {Math.max(high.x, bounds.high.x), Math.max(high.y, bounds.high.y)}
+            let region = TransmissionRegion.projected(bounds.low, bounds.high, width, height)
+            if region.isEmpty()
+            {
+                continue
+            }
+
+            combined = combined.united(region)
+            if count < draws.count
+            {
+                draws[count] = region
+            }
+
+            count += 1
             let state = .drawPipelines[key & DrawIndexMask]
 
             // Bind-pose bounds do not establish a minimum depth for a deformed surface.
             nearest = .pipelines.key(state.shading).has(ShaderKey.DeformedBit) ? 0 : Math.min(nearest, bounds.nearest)
-            found   = true
         }
 
-        if not found
-        {
-            return {TransmissionRegion{}, 0}
-        }
-
-        let region = TransmissionRegion.projected(low, high, width, height)
-        if region.isEmpty() or GlassRefractionPass.workPixels(region) >= GlassRefractionPass.PixelBudget
-        {
-            return {TransmissionRegion{}, 0}
-        }
-
-        return {region, nearest}
+        let bounds = count <= draws.count ? draws[until count] : []
+        return {GlassRefractionPass.chooseRegions(bounds, combined), nearest}
     }
 
     // Finds the transmissive draws and the sorted prefix entirely behind their world bounds.

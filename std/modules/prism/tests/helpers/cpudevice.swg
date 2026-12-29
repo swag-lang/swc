@@ -12,8 +12,9 @@ func testShaderChecks()->bool => Env.variable("PRISM_CPU_UNCHECKED").count == 0
 // one run to the next while developing. The variable PRISM_CPU_SERIAL keeps the device on the
 // calling thread, to compare a run with the threaded one, and the shader checks follow
 // [[testShaderChecks]]. The device has ray queries with `rayQuery` and mesh
-// pipelines with `meshShaders`.
-func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false, checkShaders: bool = true)->*CpuDevice fail
+// pipelines with `meshShaders`. A test of what the checks report passes `requireChecks`, which keeps
+// them whatever the pass asks.
+func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false, checkShaders: bool = true, requireChecks: bool = false)->*CpuDevice fail
 {
     var cache = Env.variable("PRISM_CPU_TEST_CACHE")
     if cache.isEmpty()
@@ -21,7 +22,7 @@ func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false, checkS
         cache = String.from(testShaderDirectory())
     }
 
-    let result = try Prism.openCpuDevice({cacheDirectory: cache.toString(), checkShaders: checkShaders and testShaderChecks(), rayQuery: rayQuery, meshShaders: meshShaders})
+    let result = try Prism.openCpuDevice({cacheDirectory: cache.toString(), checkShaders: requireChecks or (checkShaders and testShaderChecks()), rayQuery: rayQuery, meshShaders: meshShaders})
     result.useThreadPool(Env.variable("PRISM_CPU_SERIAL").count == 0)
     return result
 }

@@ -388,7 +388,7 @@ func requireCells(image: *const Pixel.Image, columns, rows: u32)
 // its pipeline, and when a grid exceeds the limit of the device.
 #test
 {
-    let device = expect openCpuTestDevice(meshShaders: true)
+    let device = expect openCpuTestDevice(meshShaders: true, requireChecks: true)
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     let target       = expect gpu.createTarget({width: 16, height: 16})

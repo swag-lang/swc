@@ -565,6 +565,7 @@ scene_ViewCaptions  Répliques minutées
 scene_ViewTrace  Chronologie des événements
 scene_PaneAdd  Ajouter un volet
 scene_PaneMenu  Menu du volet
+scene_DocumentThemeShort Document
 scene_WindowMenu  Menu de la fenêtre
 scene_PaneFollow  Suivre un volet
 scene_PaneOpen  Ouvrir dans un volet

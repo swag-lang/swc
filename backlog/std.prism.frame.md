@@ -138,7 +138,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   resize, observes a new target for the resized view and returns every lease before teardown.
   The borrowed view polls the graphics timeline without blocking and propagates device loss to
   its owner. An injected Vulkan error verifies this path, including a completed older submission
-  while the latest host submission is still pending.
+  while the latest host submission is still pending. On device loss the borrowed view
+  completes queued frame requests with the failure, resolves pending picks as unavailable
+  and retires later requests immediately. The native fixture checks both queued and later
+  requests. A functional worker test verifies that a blocking pick wakes before teardown.
 - Progress: A graph that fails during allocation or submission retires its own pooled resources
   and the current view's history images. It reports accepted tickets and keeps their upload
   records alive. On Lavapipe, a real accepted graphics prefix followed by an injected native

@@ -143,6 +143,7 @@ struct View
     picks:            Array!{PendingViewPick}
     frameSerial:      u64
     framePending:     bool
+    deviceFailed:     bool
     drawnMeshRegions: u32
     resolution:       ViewResolution          // Sizes of the completed frame.
     worldHandoffs:    u64                     // Hand-offs applied up to the completed frame.
@@ -325,6 +326,12 @@ impl View
     {
         Sync.scopedLock(ref .mutex)
         .serial += 1
+        if .deviceFailed
+        {
+            .frameSerial = .serial
+            return .serial
+        }
+
         .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime}
         let metering = .settings.autoExposure.enabled
         if .sceneMetering.enabled or not .sceneVolumes.isEmpty() or
@@ -584,7 +591,7 @@ impl View
         let frame   = expectedFrame ? expectedFrame : .frameSerial
         let request = PickRequest{.pickSerial, frame, x, y, .sceneRevision}
         var pick    = PendingViewPick{request: request, completion: completion}
-        if not .frameSerial or .scene or .startupFailed
+        if not .frameSerial or .scene or .startupFailed or .deviceFailed
         {
             pick.result = {frameRequest: .frameSerial}
             pick.ready  = true
@@ -911,6 +918,46 @@ impl View
 
 internal impl View
 {
+    // Retires queued requests when the owner observes that the borrowed device is lost.
+    mtd failBorrowedDevice(message: #move String)
+    {
+        Sync.scopedLock(ref .mutex)
+        if .deviceFailed
+        {
+            return
+        }
+
+        .deviceFailed     = true
+        .failure          = #move message
+        .requested        = false
+        .frameSerial      = .serial
+        .framePending     = false
+        .drawnMeshRegions = 0
+
+        let unavailable = ViewPick{frameRequest: .frameSerial}
+        for index in reversed(.picks.count)
+        {
+            let pick = ref .picks[index]
+            if pick.ready
+            {
+                continue
+            }
+
+            if let completion = pick.completion
+            {
+                .picks.removeAtOrdered(index)
+                completion.publish(unavailable)
+            }
+            else
+            {
+                pick.result = unavailable
+                pick.ready  = true
+            }
+        }
+
+        .ready.signal()
+    }
+
     // Reports whether the owner asked for a frame that the view's thread has not taken yet.
     mtd hasRequest()->bool
     {

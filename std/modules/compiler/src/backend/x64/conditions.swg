@@ -95,6 +95,12 @@ private impl Emitter
             }
             else if not imm and left.reg != NoReg
             {
+                // Only the sign flag matters for a comparison with zero, even when the sum overflowed.
+                if size == .zeroSize and inst.op == (swap ? .LeS : .LtS) and .hasZeroFlag(inst.a, left.reg)
+                {
+                    return FlagTest{swap ? .NoSign : .Sign, .Ignored}
+                }
+
                 let isEquality = inst.op == .Eq or inst.op == .Ne
                 if not isEquality or not .hasZeroFlag(inst.a, left.reg)
                 {

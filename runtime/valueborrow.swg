@@ -52,7 +52,7 @@ private struct ValueBorrowRegistry
 // A conservative address range covering every open borrow.
 //
 // It has a process-wide storage of its own, so the view generated guards read stays fixed: they
-// skip the call for a write outside it. The compiler mirrors this layout.
+// skip the registry lookup for a write outside it.
 private const ValueBorrowBlockShift = 6
 private const ValueBorrowBlockCells = 65536
 private const ValueBorrowBlockSpan  = 16
@@ -68,7 +68,6 @@ private struct ValueBorrowExtent
 
     // Counts, by hashed 64-byte block, the open borrows touching the block or the one after it.
     // A write of at most one block misses every borrow when its first block has a zero count.
-    // The compiler mirrors this layout and the hash.
     blocks: [ValueBorrowBlockCells] u64
 }
 
@@ -77,16 +76,28 @@ private const ValueBorrowExtentKey   = 6_u32
 
 private var g_ValueBorrowRegistryAddress: u64
 private var g_ValueBorrowExtentAddress:   u64
+private var g_ValueBorrowStorageLock:     u64
 
 // Returns the process storage of 'key', whose address 'cache' keeps for the next calls. Mapped
 // storage survives a JIT compiler instance and a native artifact unloading.
-#[Swag.NoInline]
+#[Swag.Inline]
 private func valueBorrowStorage(cache: *u64, key, size: u32)->*void
 {
     let known = Swag.atomicLoad(cache)
-    if known != 0
+    return known != 0 ? cast(*void, known) : valueBorrowOpen(cache, key, size)
+}
+
+#[Swag.NoInline]
+private func valueBorrowOpen(cache: *u64, key, size: u32)->*void
+{
+    // A hosted program can get a private mapping on each request. Publish only one, even when two
+    // threads first reach the guard together, or a write could miss the other thread's records.
+    valueBorrowLock(ref g_ValueBorrowStorageLock)
+    defer Swag.atomicStore(ref g_ValueBorrowStorageLock, 0)
+    let opened = Swag.atomicLoad(cache)
+    if opened != 0
     {
-        return cast(*void, known)
+        return cast(*void, opened)
     }
 
     let shared = __hostProcessStorage(key, size)
@@ -390,11 +401,6 @@ private func valueBorrowCandidates(start, size, published: u64)->u64
         return published
     }
 
-    if first == last
-    {
-        return published & (1_u64 << valueBorrowPageIndex(first))
-    }
-
     var mask: u64
     for page in first until last + 1
     {
@@ -404,14 +410,71 @@ private func valueBorrowCandidates(start, size, published: u64)->u64
     return published & mask
 }
 
-// Generated guards pass their module's cache of the extent address: they read the extent through
-// it and call here only while the cache is still empty or the write falls inside the extent.
+// A short write can only touch its own block and the next. The first carries both counts.
+#[Swag.Inline]
+private func valueBorrowBlockIsClear(extent: *ValueBorrowExtent, start: u64)->bool
+{
+    let cell = valueBorrowBlockCell(start >> ValueBorrowBlockShift)
+    return (Swag.atomicLoad(ref extent.wide) | Swag.atomicLoad(ref extent.blocks[cell])) == 0
+}
+
+// Keep just the short write test at the store. A cold mapping, a larger write or a possible
+// overlap still goes through the full guard, including the exact range comparison.
+#[Swag.Inline]
+func __valueBorrowStore(address: *void, size: u64, location: *const SourceCodeLocation)
+{
+    if size <= 1_u64 << ValueBorrowBlockShift
+    {
+        let known = Swag.atomicLoad(ref g_ValueBorrowExtentAddress)
+        if known != 0 and valueBorrowBlockIsClear(cast(*ValueBorrowExtent, known), cast(u64, address))
+        {
+            return
+        }
+    }
+
+    __valueBorrowWrite(address, size, location)
+}
+
+// A write outside the extent cannot touch any open borrow. A cold cache says nothing about
+// the other modules in the process, so the first write looks up their shared extent too.
 #[Swag.NoInline]
 func __valueBorrowWrite(address: *void, size: u64, location: *const SourceCodeLocation, cache: maybe *u64 = null)
 {
+    let start = cast(u64, address)
+    let known = Swag.atomicLoad(ref g_ValueBorrowExtentAddress)
+    if cache or size != 0 and (known == 0 or valueBorrowMayOverlap(cast(*ValueBorrowExtent, known), start, size))
+    {
+        valueBorrowCheck(start, size, location, cache)
+    }
+}
+
+#[Swag.Inline]
+private func valueBorrowMayOverlap(extent: *ValueBorrowExtent, start, size: u64)->bool
+{
+    // The upper end is exclusive unless the borrow reaches the last address.
+    let high = Swag.atomicLoad(ref extent.high)
+    if start >= high and high != ~0_u64
+    {
+        return false
+    }
+
+    let low = Swag.atomicLoad(ref extent.low)
+    if start < low and low - start >= size
+    {
+        return false
+    }
+
+    return size > 1_u64 << ValueBorrowBlockShift or not valueBorrowBlockIsClear(extent, start)
+}
+
+// Keep the registry lookup, its locks and the storage for a report off the common path.
+#[Swag.NoInline]
+private func valueBorrowCheck(start, size: u64, location: *const SourceCodeLocation, cache: maybe *u64)
+{
+    let extent = valueBorrowExtent()
     if cache and Swag.atomicLoad(cache) == 0
     {
-        Swag.atomicStore(cache, cast(u64, valueBorrowExtent()))
+        Swag.atomicStore(cache, cast(u64, extent))
     }
 
     if size == 0
@@ -420,12 +483,24 @@ func __valueBorrowWrite(address: *void, size: u64, location: *const SourceCodeLo
     }
 
     let registry = valueBorrowRegistry()
-    let start    = cast(u64, address)
     let wide     = ref registry.shards[ValueBorrowWideShard]
     var found: ValueBorrowConflict
-    if valueBorrowOverlaps(wide, start, size, ref found)
+    if Swag.atomicLoad(cast(*u64, ref wide.head)) != 0 and valueBorrowOverlaps(wide, start, size, ref found)
     {
         valueBorrowPanic(start, size, ref found, location)
+    }
+
+    // A write inside one page needs just its shard, including when the page was never published.
+    const PageSize = 1_u64 << ValueBorrowPageShift
+    if size <= PageSize - (start & (PageSize - 1))
+    {
+        let index = valueBorrowPageIndex(start >> ValueBorrowPageShift)
+        if valueBorrowOverlaps(ref registry.shards[index], start, size, ref found)
+        {
+            valueBorrowPanic(start, size, ref found, location)
+        }
+
+        return
     }
 
     var candidates = valueBorrowCandidates(start, size, Swag.atomicLoad(ref registry.published))

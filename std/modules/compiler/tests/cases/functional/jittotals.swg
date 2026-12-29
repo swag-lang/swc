@@ -22,6 +22,11 @@ private enum Shape
     Distance           // Absolute values
     Position           // First smallest element
     LastPosition       // Last smallest element
+    SignedSquare       // A signed 32-bit value squared in 64 bits
+    UnsignedSquare     // The same bits extended without a sign
+    NarrowSquares      // Both differences and pairs of squares fit
+    WideSquares        // A difference can be too large for a signed word
+    MixedProduct       // The two factors need different extensions
     FloatSum           // Rounds in the order of the elements
     RunningSum         // Each iteration stores the total
     OtherPosition      // The position follows another condition than the smallest element
@@ -31,9 +36,17 @@ private enum Shape
 // Writes `loop(from, into, count)`, which returns a total over the elements at `from`.
 private func buildShape(module: *IrModule, shape: Shape)
 {
-    let type  = shape == .WideSum ? IrType.I8 : shape == .FloatSum ? .F32 : .I32
+    var type = IrType.I32
+    switch shape
+    {
+    case .WideSum, .NarrowSquares: type = .I8
+    case .WideSquares:             type = .I16
+    case .FloatSum:                type = .F32
+    default:                       break
+    }
+
     let sum   = shape == .FloatSum ? IrType.F32 : .I64
-    let size  = type == .I8 ? 1 : 4
+    let size  = type == .I8 ? 1 : type == .I16 ? 2 : 4
     var b     = IrWriter.start(module, "loop", .I64, [.I64, .I64, .I64])
     let index = b.value(.I64)
     let total = b.value(sum)
@@ -66,6 +79,17 @@ private func buildShape(module: *IrModule, shape: Shape)
         let apart    = b.op(.Sub, .I32, value, b.integer(.I32, 3))
         let distance = b.op(.Select, .I32, b.op(.Sub, .I32, zero, apart), apart, b.op(.LtS, .I32, apart, zero))
         b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendS, .I64, distance)))
+
+    case .SignedSquare, .UnsignedSquare, .MixedProduct:
+        let a = b.op(shape == .UnsignedSquare ? .ExtendU : .ExtendS, .I64, value)
+        let c = shape == .MixedProduct ? b.op(.ExtendU, .I64, value) : a
+        b.copy(total, b.op(.Add, .I64, total, b.op(.Mul, .I64, a, c)))
+
+    case .NarrowSquares, .WideSquares:
+        let next  = b.op(.Add, .I64, offset, b.integer(.I64, size))
+        let other = b.op(.Load, type, b.op(.Add, .I64, 0, next))
+        let delta = b.op(.Sub, .I64, b.op(.ExtendU, .I64, value), b.op(.ExtendU, .I64, other))
+        b.copy(total, b.op(.Add, .I64, total, b.op(.Mul, .I64, delta, delta)))
 
     case .FloatSum:
         b.copy(total, b.op(.AddF, .F32, total, value))
@@ -101,16 +125,29 @@ private func buildShape(module: *IrModule, shape: Shape)
 
         var body: X64.Body
         body.build(ref module, 0)
-        let isKept = shape >= .FloatSum
+        let isKept = shape >= .MixedProduct
         Swag.require((body.vectorLoops.count == 0) == isKept, Format.toString("shape %", shape).toString())
 
+        if shape == .NarrowSquares or shape == .WideSquares
+        {
+            var paired: bool
+            for ref op in body.vectorOps
+            {
+                paired = paired or (op.shape == .Binary and op.code.opcode == X64.PairSumWords)
+            }
+
+            Swag.require(paired == (shape == .NarrowSquares))
+        }
+
         var values: [Count] s32
-        var bytes:  [Count] u8
+        var bytes:  [Count + 1] u8
+        var words:  [Count + 1] u16
         var into:   [Count] u64
         for i in Count
         {
             values[i] = cast(s32, (i * 37 + 11) % 23) - 9
-            bytes[i]  = cast(u8, 255 - i)
+            bytes[i]  = cast(u8, (255 + i * 31) & 255)
+            words[i]  = cast(u16, (65535 + i * 521) & 65535)
         }
 
         let program = expect JitProgram.compile(ref module)
@@ -139,6 +176,15 @@ private func buildShape(module: *IrModule, shape: Shape)
                 case .Distance:
                     wanted += Math.abs(value - 3)
 
+                case .SignedSquare, .UnsignedSquare, .MixedProduct:
+                    let signed   = cast(s64, value)
+                    let unsigned = cast(s64, cast #bit(u32, value))
+                    wanted += (shape == .UnsignedSquare ? unsigned : signed) * (shape == .SignedSquare ? signed : unsigned)
+
+                case .NarrowSquares, .WideSquares:
+                    let delta = shape == .NarrowSquares ? cast(s64, bytes[i]) - bytes[i + 1] : cast(s64, words[i]) - words[i + 1]
+                    wanted += delta * delta
+
                 case .FloatSum:
                     number += cast(f32, value)
 
@@ -161,7 +207,15 @@ private func buildShape(module: *IrModule, shape: Shape)
                 floats[i] = cast(f32, values[i])
             }
 
-            let from   = shape == .WideSum ? cast(*const void, ref bytes) : shape == .FloatSum ? cast(*const void, ref floats) : cast(*const void, ref values)
+            var from = cast(*const void, ref values)
+            switch shape
+            {
+            case .WideSum, .NarrowSquares: from = cast(*const void, ref bytes)
+            case .WideSquares:             from = cast(*const void, ref words)
+            case .FloatSum:                from = cast(*const void, ref floats)
+            default:                       break
+            }
+
             let result = cast(Loop, program.address(0))(from, ref into, count)
             Swag.require(result == (shape == .FloatSum ? cast(u64, cast #bit(u32, number)) : cast(u64, wanted)), Format.toString("shape % count %", shape, count).toString())
         }

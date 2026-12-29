@@ -197,6 +197,7 @@ struct Block
     isLoop:       bool     // A loop without another inside starts there
     isAligned:    bool     // That loop calls nothing, and its place counts
     isShort:      bool     // That loop has few instructions, and starts on a multiple of 32 or 64 bytes instead of 16
+    hasFewTurns:  bool     // At most one jump back, so no padding on entry
     loopEnd:      u32      // Block that ends that loop
 }
 
@@ -915,7 +916,7 @@ private impl Body
                 if target <= i and target >= latest
                 {
                     .blocks[target].isLoop    = true
-                    .blocks[target].isAligned = not .hasCall(target, cast(u32, i))
+                    .blocks[target].isAligned = not .blocks[target].hasFewTurns and not .hasCall(target, cast(u32, i))
                     .blocks[target].isShort   = .countWritten(target, cast(u32, i)) <= ShortLoop
                     .blocks[target].loopEnd   = cast(u32, i)
                     latest = target
@@ -2514,7 +2515,7 @@ private impl Body
         return false
     }
 
-    // Makes a comparison of `x & y` with zero test the bits itself.
+    // Tests a mask or a shift against zero by testing the bits it keeps.
     //
     // The instruction at `user` holds the comparison `index`, in the block that starts at `first`.
     mtd foldMask(index, user, first: u32)
@@ -2558,15 +2559,38 @@ private impl Body
         }
 
         let at = .values[compare.a].lastDef - 1
-        if mask.op != .And or
-           mask.form != .None or
+        if mask.form != .None or
            mask.type != compare.type or
-           mask.flags & .MemB or
+           mask.flags & (.MemA | .MemB) or
            at < first or
            at > user or
            user - at > MaxDistance
         {
             return
+        }
+
+        var bits = mask.imm
+        var isSign: bool
+        if mask.op != .And
+        {
+            if not (mask.flags & .ImmB) or (mask.op != .Shl and mask.op != .ShrS and mask.op != .ShrU)
+            {
+                return
+            }
+
+            // A signed shift also keeps the sign bit. The high half of a 64-bit mask must repeat bit 31.
+            let all   = zeroExtend(mask.type, Swag.U64.Max)
+            let count = cast(u32, mask.imm)
+            bits   = mask.op == .Shl ? all >> count : all & (all << count)
+            isSign = mask.op != .Shl and count + 1 == (8_u32 << sizeLog2(mask.type))
+            if mask.type == .I32
+            {
+                bits = cast #bit(u64, signExtend(.I32, bits))
+            }
+            else if not isSign and not fits32(cast #bit(s64, bits))
+            {
+                return
+            }
         }
 
         for i in at + 1 until user
@@ -2581,11 +2605,20 @@ private impl Body
         .values[compare.a].defs = 0
         compare.a               = mask.a
         compare.b               = mask.b
-        compare.imm             = mask.imm
+        compare.imm             = bits
         compare.form            = .Mask
         compare.flags           = (compare.flags & ~InstFlags.ImmB) | (mask.flags & .ImmB)
         deref mask              = Inst{op: .Nop, dst: NoValue}
-        if user != index and .followsShift(compare, user, first)
+        if isSign
+        {
+            // Testing the sign itself needs no immediate mask, even for bit 63.
+            let isNegative = compare.op == .Ne
+            compare.op    = isNegative ? .LtS : .LeS
+            compare.form  = .None
+            compare.flags = isNegative ? compare.flags & ~InstFlags.Swapped : compare.flags | .Swapped
+            compare.imm   = 0
+        }
+        else if user != index and .followsShift(compare, user, first)
         {
             .release(compare.a)
             compare.a     = NoValue

@@ -50,7 +50,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   2,445. A simulated predictor guesses 17.8 million branches wrong instead of 14.3, all the difference on the test
   `most >= least` before the second loop, which reads `least` from the stack. This was not seen with the counters of a
   processor. Moving the function by a few bytes changes the time by up to 5 percent.
-- Next: keep `least` in a register in `regex`, and measure the wrong guesses with the counters of a processor.
+- Evidence: on Linux x64, `least` now stays in a register. The extra push and pop replace two stack adjustments on
+  33.73 million calls, including those that do not use `least`. The two comparisons avoid 17.66 million reads. Times
+  remain close to the unchanged control, about 213 ms against 200 for Clang 19.1 at `-O3 -march=x86-64-v3`.
+- Next: measure the misses of both comparisons on a machine with branch counters. Check the cost of the register save
+  on the paths that skip both comparisons before changing the layout.
 - Evidence: clang wins the search by a copy of its loop body four times, which a length known at compile time allows.
   Most real searches do not know theirs, and the copies would make every program larger.
 - Evidence: the short sides of a loop, as in a decoder, all jump to the same end, where clang repeats it.
@@ -329,8 +333,9 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   that its other proofs need, so nothing was taken out of it. The other pass also folds tests that lead to no trap, and both stay.
 - Evidence: 12 of the 13 kernels that end in `release-safe` take 2 to 74 times their time. Without the guard of borrowed values
   (`Swag.SafetyWhat.ValueBorrow`) alone, they take about the times above, so most of the rest is this guard.
-- Evidence: what stays compares mostly values read from memory, or sums without a known bound. `i < n / 4` then `a[i * 4 + 3]`
-  is not proven either.
+- Evidence: what stays compares mostly values read from memory, or sums without a known bound. For complete groups,
+  `i < n / width` now proves `i * width + offset < n` for constant unsigned widths and offsets below the width.
+  On Linux this removes 38 index checks from `core` in `release-safe`, 36 in loops (5434 to 5396, 3469 to 3433 in loops).
 - Next: read which guards stay in the loops of `mpeg2`, `h265` and `zstd`. Then look at a loop on arrays whose sums can overflow:
   the vectors can compute all the turns and tell whether one overflowed, before the loop that was written finds the place.
 - Done when: these four loops have no guard inside, the errors keep their place, a report counts what stays in
@@ -703,15 +708,17 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: the first and the third function use no stack, and `bench/codegen-benchmark` shows the gain of the second one.
 - Related: std.compiler.012, std.compiler.074
 
-### std.compiler.080 — Vectorize the sums of wider products
+### std.compiler.080 — Lower the entry cost of short dot products
 
 - Tags: #optim #simd #compiler
-- Evidence: `s += d * d`, where `s` is a `u64` and `d` a `u32` extended to 64 bits, runs one element at a time. So does
-  the sum in a `u64` of products of `u16`. The sums of `u32` and of `value % 1000` in a `u64`, and the least of a list of
-  `s64`, use vectors of 32 bytes.
-- Next: multiply the even and the odd lanes to 64 bits, as the remainder already does.
-- Done when: the loops of `tests/native/optimizer/widened_sums.swg` use vectors, with the same sums for every
-  length, and short lists are not slower.
+- Evidence: a dot product of two slices of `u32` or `u16` into a `u64` tests the length twice, first
+  for zero and then for 32, before entering the scalar loop on a short input. The scalar body is unchanged,
+  but on lengths 6 to 13 the extra branch can cost about 4 percent. Starting the vector loop at 8 or 16
+  costs much more: the horizontal sum then costs more than the multiplications saved.
+- Next: use a known upper bound at an inlined call to omit the vector path when a full step cannot pay,
+  and compare the entry layout of the two loops when the length is unknown.
+- Done when: short lists cost no more than a scalar loop, with the same sums at every length in
+  `tests/native/optimizer/widened_sums.swg` and no loss on long lists.
 - Related: std.compiler.012
 
 ### std.compiler.081 — Divide the lanes of a vector together

@@ -112,6 +112,14 @@ def source_stages(compiler, source_root, suite, options, output_root=None):
             directories += ['errors/native/owning']
     else:
         directories = [suite, 'errors/' + suite] if suite in ('lexer', 'parser', 'sema') else [suite]
+    filters = tuple(option_values(options, ('--file-filter', '-ff')))
+    if filters and len(directories) > 1:
+        # A filter applies to the whole suite, while swc diagnoses an empty directory on its own.
+        def matches(directory):
+            return any(path.suffix in ('.swg', '.swgs') and all(part in str(path) for part in filters)
+                       for path in (source_root / 'tests' / directory).rglob('*'))
+
+        directories = [directory for directory in directories if matches(directory)] or directories[:1]
     stages = []
     for directory in directories:
         # The expected-error semantic corpus depends on deterministic cross-file analysis.

@@ -98,3 +98,82 @@ func removeInner(value: Small, target: *Small)->u8
         Swag.require(caught.raised and crossing.bytes[0] == 29 and crossing.bytes[95] == 29)
     }
 }
+
+// A short write can reach a borrow from the previous block. A larger one can start two blocks away.
+#test
+{
+    #[Swag.NoInline]
+    func clear(value: Small, target: [*] u8, size: u64)->u8
+    {
+        Swag.memset(target, 7, size)
+        return value.bytes[0]
+    }
+
+    var storage: [320] u8
+    let boundary = (cast(u64, ref storage[0]) + 128) & ~63_u64
+    let held     = cast(*Small, boundary)
+    for distance in [63_u64, 65]
+    {
+        let start  = cast([*] u8, boundary - distance)
+        let result = clear(deref held, start, distance)
+        Swag.require(result == 0 and start[distance - 1] == 7)
+        let caught = Swag.catchPanic(func|held, start, distance|() { discard clear(deref held, start, distance + 1) })
+        Swag.require(caught.raised and held.bytes[0] == 0)
+    }
+}
+
+// A fixed-size store can reach the first byte held in the next block.
+#test
+{
+    struct Block { bytes: [64] u8 }
+
+    #[Swag.NoInline]
+    func store(value: Small, target: *Block)->u8
+    {
+        deref target = {}
+        return value.bytes[0]
+    }
+
+    var storage: [320] u8
+    let boundary = (cast(u64, ref storage[0]) + 128) & ~63_u64
+    let held     = cast(*Small, boundary)
+    held.bytes[0] = 17
+    let before = cast(*Block, boundary - 64)
+    before.bytes[63] = 7
+    Swag.require(store(deref held, before) == 17 and before.bytes[63] == 0)
+    let crossing = cast(*Block, boundary - 63)
+    let caught   = Swag.catchPanic(func|held, crossing|() { discard store(deref held, crossing) })
+    Swag.require(caught.raised and held.bytes[0] == 17)
+}
+
+// Fixed byte intrinsics check the entire range, including the first byte after the short-write limit.
+#test
+{
+    #[Swag.NoInline]
+    func clear(value: Small, target: [*] u8)->u8
+    {
+        Swag.memset(target, 0, 66)
+        return value.bytes[0]
+    }
+
+    #[Swag.NoInline]
+    func copy(value: Small, target: [*] u8)->u8
+    {
+        var source: [64] u8
+        Swag.memcpy(target, ref source[0], 64)
+        return value.bytes[0]
+    }
+
+    var storage: [320] u8
+    let boundary = (cast(u64, ref storage[0]) + 128) & ~63_u64
+    let held     = cast(*Small, boundary)
+    held.bytes[0] = 17
+    let before = cast([*] u8, boundary - 66)
+    before[65] = 7
+    Swag.require(clear(deref held, before) == 17 and before[65] == 0)
+    before[65] = 9
+    Swag.require(copy(deref held, before + 2) == 17 and before[65] == 0)
+    let wide  = Swag.catchPanic(func|held, before|() { discard clear(deref held, before + 1) })
+    let short = Swag.catchPanic(func|held, before|() { discard copy(deref held, before + 3) })
+    Swag.require(wide.raised and short.raised and held.bytes[0] == 17)
+}

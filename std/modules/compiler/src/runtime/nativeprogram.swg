@@ -176,6 +176,18 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         result.linked = #move inputs.places
     }
 
+    if options.native.output == .Executable and
+       options.level != .None and
+       options.hosts.count == 0 and
+       options.exports.count == 0 and
+       options.libraries.count == 0 and
+       options.interfaceName.count == 0 and
+       inputs.archives.isEmpty() and
+       inputs.libraries.isEmpty()
+    {
+        dropFreeWrites(module, ref names, program.freeWrites)
+    }
+
     if not inputs.archives.isEmpty()
     {
         first = cast(u32, module.hosts.count)
@@ -374,6 +386,30 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     pieces.path  = path.toString()
     result.bytes = try buildNativeAgain(module, native, options.workers, ref result.debugFile, options.keptPath.count != 0 ? ref pieces : null)
     return result
+}
+
+// Only a standalone executable owns the whole process. Keep the checks in libraries and objects.
+private func dropFreeWrites(module: *IrModule, names: *ModuleNames, guards: [2] const u32)
+{
+    if guards[0] == NoValue and guards[1] == NoValue
+    {
+        return
+    }
+
+    for list, i in names.lists
+    {
+        var changed = false
+        for ref it in list.names where it.op == .Call and (it.index == guards[0] or it.index == guards[1])
+        {
+            deref it.inst = {op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: it.inst.position}
+            changed       = true
+        }
+
+        if changed
+        {
+            names.readAgain(module, cast(u32, i))
+        }
+    }
 }
 
 // Replaces what tells an interpreter by zero, as no interpreter runs the file.

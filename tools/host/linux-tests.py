@@ -241,6 +241,10 @@ def main():
     # generated workspace output and caches; never select a subset of source files.
     for name in ('runtime', 'tests', 'std', *(WORKSPACES[1:] if args.suite == 'all' else (args.suite,) if args.suite in WORKSPACES[1:] else ())):
         shutil.copytree(root / name, tree / name, ignore=shutil.ignore_patterns('.output', '.tmp'))
+    # The compiler tests include the shader measurements by their checkout-relative path.
+    if args.suite in ('all', 'std') and args.module in (None, 'compiler'):
+        measures = Path('docs/design/shaders/measures')
+        shutil.copytree(root / measures, tree / measures)
     (scratch / 'temp').mkdir()
     (scratch / 'logs').mkdir()
     environment = os.environ.copy()

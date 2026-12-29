@@ -218,8 +218,11 @@ private impl Vectorizer
             return Known{value: value}
         }
 
-        var from = sources.first == .latch ? sources.second : sources.first
-        for _ in 8
+        const MaxEntryBlocks = 8     // Bound the walk to the initialization of a loop variable.
+
+        var source = value
+        var from   = sources.first == .latch ? sources.second : sources.first
+        for _ in MaxEntryBlocks
         {
             if from == NoValue
             {
@@ -232,10 +235,20 @@ private impl Vectorizer
             {
                 i -= 1
                 let inst = ref .body().insts[i]
-                if inst.op != .Nop and inst.dst == value
+                if inst.op == .Nop or inst.dst != source
                 {
-                    return inst.op == .Const ? constant(inst.type, inst.imm) : Known{value: value}
+                    continue
                 }
+
+                // The counter and its total can start from the same zero. Follow the copy
+                // backwards, before the loop changes either of them.
+                if inst.op == .Copy and not (inst.flags & (.MemA | .Fused)) and .body().values[inst.a].type == info.type
+                {
+                    source = inst.a
+                    continue
+                }
+
+                return inst.op == .Const ? constant(inst.type, inst.imm) : Known{value: value}
             }
 
             if block.predecessors != 1 or block.from == from

@@ -152,6 +152,51 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     expectTrap(below, .Overflow, 3, 30)
 }
 
+// A complete group fits even at the last turn. The first element of the next one need not.
+#test
+{
+    requireStops("func run(a: [..] u8)->u8 { var t = 0_u8\n    for i in a.count / 4 { t ^= a[i * 4 + 3] }\n    return t }", 0)
+    requireStops("func run(a: [..] u8)->u8 { var t = 0_u8\n    for i in a.count / 3 { t ^= a[i * 3 + 2] }\n    return t }", 0)
+    requireStops("func run(a: [..] u8)->u8 { var t = 0_u8\n    for i in a.count / 4 { t ^= a[i * 4] }\n    return t }", 0)
+
+    // Neither a smaller divisor nor another slice gives the same bound.
+    requireStops("func run(a: [..] u8, i: u64)->u8 { if i < a.count / 3 { return a[i * 4 + 3] }\n    return 0 }", 2)
+    requireStops("func run(a, b: [..] u8, i: u64)->u8 { if i < b.count / 4 { return a[i * 4 + 3] }\n    return 0 }", 1)
+    let next = "func run(a: [..] u8)->u8\n{ var t = 0_u8\n for i in a.count / 4 { t ^= a[i * 4 + 4] }\n return t }\n#main { var a: [4] u8\n    Swag.print(run(a)) }"
+    requireStops(next, 1)
+    expectTrap(next, .Bounds, 3, 32)
+}
+
+// A complete row has a first element. Width zero must still stop at the division.
+#test
+{
+    const Rows = """
+        func run(data: [..] const u8, width: u64)->u8
+        {
+        var t = 0_u8
+        for i in data.count / width
+        {
+        let row = data[i * width until (i + 1) * width]
+        t ^= row[0]
+        }
+        return t
+        }
+        """
+    requireStops(Rows, 1)
+    expectTrap(Format.toString("%\n#main { Swag.print(run([1, 2, 3], 0)) }", Rows), .DivideByZero, 4, 21)
+    expectOutput(Format.toString("%\n#main { Swag.print(run([1, 2, 3, 4, 5], 2)) }", Rows), "2")
+
+    // A quotient for another width does not protect the product. A zero factor does not preserve strict order.
+    let other = "func run(n, w, i: u64)->u64\n{ if i < n / w { return i * n }\n    return 0 }\n#main { Swag.print(run(Swag.U64.Max, 1, 2)) }"
+    expectTrap(other, .Overflow, 2, 27)
+    let empty = "func run(data: [..] u8, w: u64)->u8\n{ let row = data[w * 3 until w * 5]\n    return row[0] }\n#main { var a: [4] u8\n    Swag.print(run(a, 0)) }"
+    expectTrap(empty, .Bounds, 3, 16)
+
+    // The upper end can wrap below the lower one, even though its factor is larger.
+    let wrapped = "func run(data: [..] u8, w: u64)->u64\n{ return data[w * #wrap 3 until w * #wrap 5].count }\n#main { var a: [4] u8\n    Swag.print(run(a, Swag.U64.Max / 5 + 1)) }"
+    expectTrap(wrapped, .Bounds, 2, 15)
+}
+
 // Two equal counts share their proof, and one that is at least as large does too.
 #test
 {
@@ -283,4 +328,43 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     expectTrap(Format.toString(signed, "0, 4"), .Bounds, 3, 32)
     let absent = "func run(p: maybe [*] u32, n: u64)->u32\n{ var t = 0_u32\n for i in n { t ^= p![i] }\n return t }\n#main { Swag.print(run(null, 0))\n    Swag.print(run(null, 1)) }"
     expectTrap(absent, .NullAddress, 3, 21)
+}
+
+// The two decrements fit on entry to the recursive case. Only the sum can overflow.
+#test
+{
+    const Walk = """
+        func run(n: s64)->s64
+        {
+        if n < 2 { return n }
+        return run(n - 1) + run(n - 2)
+        }
+        """
+    let program = optimized(Walk, #curlocation)
+    Swag.require(countOf(ref program.module, program.run, .Call) == 8)
+
+    const Large = """
+        func run(n: s64)->s64
+        {
+        if n < 2 { return Swag.S64.Max }
+        return run(n - 1) + run(n - 2)
+        }
+        #main { Swag.print(run(4)) }
+        """
+    expectTrap(Large, .Overflow, 4, 19)
+}
+
+// Numbering removes the second branch before the guard proof, then tail recursion changes the graph.
+#test
+{
+    const Walk = """
+        func run(n, x: u64)->u64
+        {
+        if n == 0 { return x }
+        if n == 0 { return x ^ 1 }
+        return run(n >> 1, x + 1)
+        }
+        """
+    requireStops(Walk, 1)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(3, Swag.U64.Max - 1)) }", Walk), .Overflow, 5, 22)
 }

@@ -231,3 +231,29 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
         Swag.require(checkModule(ref module))
     }
 }
+
+// A single integer across a call can use the push that aligns the stack on System V.
+#test
+{
+    var module: IrModule
+    var b = IrWriter.start(ref module, "work", .I64, [.I64])
+    b.ret(b.op(.Mul, .I64, 0, 0))
+    module.functions[0].isKept = true
+
+    b = IrWriter.start(ref module, "plus", .I64, [.I64, .I64, .I64, .I64])
+    let square = b.call(.Call, .I64, 0, [0])
+    b.ret(b.op(.Add, .I64, square, 1))
+    Swag.require(verifyModule(ref module).isValid())
+    Swag.require(checkModule(ref module))
+
+    for kind in [X64.AbiKind.SystemV, X64.AbiKind.Windows]
+    {
+        var body:      X64.Body
+        var allocator: X64.Allocator
+        let abi = X64.abiOf(kind)
+        body.build(ref module, 1)
+        allocator.run(ref module, 1, ref body, ref abi, ref abi)
+        Swag.require(allocator.spillCount == (kind == .SystemV ? 0 : 1))
+        Swag.require(Math.countOnes(allocator.used & abi.calleeSaved) == (kind == .SystemV ? 1 : 0))
+    }
+}

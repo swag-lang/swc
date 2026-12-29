@@ -1921,9 +1921,42 @@ private impl Vectorizer
                .setVector(inst.dst, .addOp(VectorOp{shape: .MulAdd, type: inst.type, code: code, a: a, b: b, c: addend}))
     }
 
+    mtd fitsSignedDword(index: u32)->bool
+    {
+        let op = ref .body().vectorOps[index]
+        return op.max <= greatestSigned(.I32) or
+               (op.isSigned and (op.shape == .Widen or (op.shape == .Load and op.from != .I64))) or
+               .differenceFits(index, .I32)
+    }
+
+    // Subtracting two values between zero and the signed maximum cannot reach the signed minimum.
+    mtd differenceFits(index: u32, type: IrType)->bool
+    {
+        let op = ref .body().vectorOps[index]
+        return op.shape == .Binary and
+               op.code.map == .Op0F and
+               op.code.opcode == vectorCodeOf(.Sub, op.type).opcode and
+               .body().vectorOps[op.a].max <= greatestSigned(type) and
+               .body().vectorOps[op.b].max <= greatestSigned(type)
+    }
+
     mtd addBinary(dst: u32, type: IrType, op: IrOp, a, b: u32)->bool
     {
-        let code = vectorCodeOf(op, type)
+        var code = vectorCodeOf(op, type)
+        if op == .Mul and type == .I64
+        {
+            // Both factors must fit the same interpretation of their low 32 bits.
+            let most = zeroExtend(.I32, Swag.U64.Max)
+            if .body().vectorOps[a].max <= most and .body().vectorOps[b].max <= most
+            {
+                code = wideProductCode(false)
+            }
+            else if .fitsSignedDword(a) and .fitsSignedDword(b)
+            {
+                code = wideProductCode(true)
+            }
+        }
+
         return code.opcode != 0 and .setVector(dst, .addOp(VectorOp{shape: .Binary, type: type, code: code, a: a, b: b}))
     }
 
@@ -2413,15 +2446,42 @@ private impl Vectorizer
         return false
     }
 
+    // Two short alternatives, such as the sizes of two string literals, may never reach the vector loop.
+    mtd mostTurns(count: Known)->u64
+    {
+        if count.kind == .Constant
+        {
+            return count.bits
+        }
+
+        if count.kind == .Value and count.value < .firstTemporary
+        {
+            let def = .body().onlyDef(count.value)
+            var a, b: u64
+            if def and def.op == .Select and def.form != .Count and
+               .body().constantOf(def.a, ref a) and .body().constantOf(def.b, ref b)
+            {
+                return Math.max(a, b)
+            }
+        }
+
+        return Swag.U64.Max
+    }
+
     mtd buildLoop(copies, clobbers: u32)->bool
     {
         let width = (VectorBytes >> .laneSize) * copies / .fields
+        var hasWideProduct: bool
         for i in .firstOp until cast(u32, .body().vectorOps.count)
         {
             let op = .body().vectorOps[i]
             if op.shape == .Index
             {
                 .body().vectorOps[op.b].imm = repeatLane(op.type, width)
+            }
+            else if op.shape == .Binary and op.type == .I64
+            {
+                hasWideProduct = hasWideProduct or isWideProduct(op.code)
             }
         }
 
@@ -2439,7 +2499,9 @@ private impl Vectorizer
         let limit = .limit == NoValue ? constant(.type, .limitImm) : .startOf(.limit)
         let low   = .isDown ? limit : start
         let high  = .isDown ? start : limit
-        if .isRanged
+
+        // The minimum count below already excludes an empty unsigned range starting at zero.
+        if .isRanged and (.isSigned or low.kind != .Constant or low.bits)
         {
             let isBelow = .isInclusive ? (.isSigned ? IrOp.LeS : .LeU) : (.isSigned ? IrOp.LtS : .LtU)
             if not .require(isBelow, .type, low, high)
@@ -2477,11 +2539,29 @@ private impl Vectorizer
             count = Known{value: kept}
         }
 
+        // A wide dot product needs several vectors to pay for testing the length and
+        // reducing the accumulators. Keep a single loop and let the scalar code finish.
+        const MinProductCount = 32_u32
+        let isDot = hasWideProduct and not .totals.isEmpty() and count.kind != .Constant
+
         // A last step works on one copy, or on half of the only one.
         let hasRest = copies == 2 ? .fields == 1 : copies == 1 and .canHalve()
-        let rest    = hasRest ? width / 2 : width
-        let few     = .searches.isEmpty() ? rest : rest * SearchSteps
+        let rest    = hasRest and not isDot ? width / 2 : width
+        let minimum = isDot ? Math.max(rest, MinProductCount) : rest
+        let few     = .searches.isEmpty() ? minimum : Math.max(minimum, rest * SearchSteps)
         let least   = constant(.I64, few - (.needsScalar ? 0 : 1))
+        let turns   = .mostTurns(count)
+        if turns <= least.bits
+        {
+            // With at most one jump back, fetching padding on entry costs what alignment might save.
+            if turns > 0 and turns <= 2 and .isRanged
+            {
+                .body().blocks[.block].hasFewTurns = true
+            }
+
+            return false
+        }
+
         if not .require(.LtU, .I64, least, count)
         {
             return false

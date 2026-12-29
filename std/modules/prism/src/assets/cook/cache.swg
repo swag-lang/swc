@@ -962,13 +962,62 @@ impl Cache
         .counters.damaged += 1
     }
 
-    // Returns the manifest of the result of `cooker` whose source key is `sourceKey`.
+    // Returns the representative manifest stored under the source key of a result.
     //
     // `found` is false when no tier holds a valid one.
     mtd readManifest(cooker: Cooker, sourceKey: Key)->struct {found: bool, manifest: Manifest}
+        => .readManifestFile(cooker, sourceKey, resultName(cooker.name, sourceKey, ManifestExtension))
+
+    internal func graphManifestName(asset: string, recipe: *const Recipe, sourceKey: Key)->String
+    {
+        var provenance = KeyBuilder.create(recipe.cooker)
+        provenance.add("graph asset", asset)
+        provenance.addKey("recipe source", sourceKey)
+        for ref input in recipe.inputs
+        {
+            provenance.add("input path", input.path.toSlice())
+            provenance.addNumber("input offset", input.offset)
+            provenance.addNumber("input size", input.size)
+        }
+
+        for name in recipe.dependencies
+        {
+            provenance.add("declared asset", name.toSlice())
+        }
+
+        return resultName(recipe.cooker.name, provenance.finish(), ManifestExtension)
+    }
+
+    // Older caches have one manifest per source key. Reuse it only for the reader
+    // it describes. A foreign manifest also makes a bare-key cache hit ambiguous.
+    internal mtd readGraphManifest(asset: string, recipe: *const Recipe, sourceKey: Key, name: string)->struct {found, foreign: bool, manifest: Manifest}
     {
         var result: #returntype
-        let name  = resultName(cooker.name, sourceKey, ManifestExtension)
+        let exact = .readManifestFile(recipe.cooker, sourceKey, name)
+        if exact.found and exact.manifest.matchesRecipe(asset, recipe)
+        {
+            result.found = true
+            result.manifest = #move exact.manifest
+            return result
+        }
+
+        let legacy = .readManifest(recipe.cooker, sourceKey)
+        if legacy.found and legacy.manifest.matchesRecipe(asset, recipe)
+        {
+            result.found = true
+            result.manifest = #move legacy.manifest
+        }
+        else
+        {
+            result.foreign = exact.found or legacy.found
+        }
+
+        return result
+    }
+
+    private mtd readManifestFile(cooker: Cooker, sourceKey: Key, name: string)->struct {found: bool, manifest: Manifest}
+    {
+        var result: #returntype
         let found = .find(name, 0, 0)
         if found.tier == Lookup.NoTier
         {
@@ -1677,14 +1726,33 @@ internal impl Cache
         return committed == .Committed
     }
 
-    mtd publishGraph(cooker: Cooker, key: Key, writer: *Streaming.Pack.Writer, manifest: Manifest, memory: Shared!{MemoryCharge})
+    // Keep an older reader's only manifest available. New readers always get a
+    // file qualified by their provenance, including when a compatible mirror exists.
+    mtd legacyGraphManifestName(asset: string, recipe: *const Recipe, sourceKey: Key)->String
+    {
+        let name = resultName(recipe.cooker.name, sourceKey, ManifestExtension)
+        let old  = .readManifestFile(recipe.cooker, sourceKey, name)
+        return old.found and not old.manifest.matchesRecipe(asset, recipe) ? String{} : name
+    }
+
+    mtd writeGraphManifest(manifest: Manifest, name: string, legacyName: string)
+    {
+        let bytes = manifest.encode()
+        discard .put(name, bytes.toSlice())
+        if legacyName.count
+        {
+            discard .put(legacyName, bytes.toSlice())
+        }
+    }
+
+    mtd publishGraph(cooker: Cooker, key: Key, writer: *Streaming.Pack.Writer, manifest: Manifest, manifestName, legacyName: string, memory: Shared!{MemoryCharge})
     {
         for tier in .tiers where tier.shared and tier.access != .Read
         {
             // Shared jobs need an owned pack to survive the graph worker.
             var pack = writer.finish()
             deref writer = {}
-            .publishGraphBytes(cooker, key, #move pack, manifest, memory)
+            .publishGraphBytes(cooker, key, #move pack, manifest, manifestName, legacyName, memory)
             return
         }
 
@@ -1702,10 +1770,10 @@ internal impl Cache
         }
 
         deref writer = {}
-        .writeManifest(manifest)
+        .writeGraphManifest(manifest, manifestName, legacyName)
     }
 
-    private mtd publishGraphBytes(cooker: Cooker, key: Key, pack: #move Array!{u8}, manifest: Manifest, memory: Shared!{MemoryCharge})
+    private mtd publishGraphBytes(cooker: Cooker, key: Key, pack: #move Array!{u8}, manifest: Manifest, manifestName, legacyName: string, memory: Shared!{MemoryCharge})
     {
         var metadata = manifest.encode()
         let bytes = addWorkingBytes(pack.capacity, metadata.capacity, 1)
@@ -1713,22 +1781,32 @@ internal impl Cache
         {
             charge.shrink(bytes)
             .putOwned(fileName(cooker, key), #move pack, memory)
-            .putOwned(resultName(manifest.cooker, manifest.sourceKey, ManifestExtension), #move metadata, memory)
+            .putOwned(manifestName, #move metadata, memory, legacyName)
         }
         else
         {
             .publish(cooker, key, pack.toSlice())
-            .writeManifest(manifest)
+            .writeGraphManifest(manifest, manifestName, legacyName)
         }
     }
 
-    private mtd putOwned(name: string, bytes: #move Array!{u8}, memory: Shared!{MemoryCharge})
+    private mtd putOwned(name: string, bytes: #move Array!{u8}, memory: Shared!{MemoryCharge}, legacyName: string = "")
     {
         discard .putLocal(name, bytes.toSlice())
+        if legacyName.count
+        {
+            discard .putLocal(legacyName, bytes.toSlice())
+        }
+
         for tier in .tiers where tier.shared and tier.access != .Read
         {
             let upload = Shared!{SharedPackPayload}.create({bytes: #move bytes, memory})
             .putShared(name, upload, false)
+            if legacyName.count
+            {
+                .putShared(legacyName, upload, false)
+            }
+
             return
         }
     }

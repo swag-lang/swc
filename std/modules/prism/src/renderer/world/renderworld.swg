@@ -686,8 +686,12 @@ impl RenderWorld
 
     private mtd const collectEffectiveTransforms(edits: [..] const InstanceTransformEdit, ordered: bool, winners: *Array!{u64})
     {
+        // Keep the duplicate search proportional to the rows of a sparse column.
+        const SparseSlotRatio = 2048_u64
+        let sparse = not ordered and edits.count <= .slotCount() / SparseSlotRatio
         var seen: BitArray
-        if not ordered
+        var seenSparse: HashSet!{u32}
+        if not ordered and not sparse
         {
             seen.resize(.slotCount())
         }
@@ -695,15 +699,29 @@ impl RenderWorld
         for offset in edits.count
         {
             let index = edits.count - 1 - offset
-            let edit  = ref edits[index]
-            let slot  = edit.instance.slot
-            if not .contains(edit.instance) or (not ordered and seen[slot])
+            let edit = ref edits[index]
+            let slot = edit.instance.slot
+            if not .contains(edit.instance)
             {
                 continue
             }
 
-            if not ordered
+            if sparse
             {
+                let prior = seenSparse.count
+                discard seenSparse.add(slot)
+                if seenSparse.count == prior
+                {
+                    continue
+                }
+            }
+            else if not ordered
+            {
+                if seen[slot]
+                {
+                    continue
+                }
+
                 seen[slot] = true
             }
 

@@ -41,6 +41,7 @@ struct FrameConstants
     previousWind:             WindSample
     wetnessSources:           U32x4     // Table, count and clamped sampler of the projected wetness fields.
     imagePublications:        U32x4     // Previous and current material image revisions, low word first.
+    virtualTextureFeedback:  u32       // Storage of this view's virtual texture page requests, zero for none.
 }
 
 // The push constants of a forward draw. The constants of the variants come after them.

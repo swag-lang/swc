@@ -41,6 +41,7 @@ private func surfaceFiles(virtualBaseColor = false)->string
     var material = String.from(#include("../shaders/material.swg"))
     if virtualBaseColor
     {
+        result += swagFile("virtualtexturefeedback.swg", #include("../streaming/shaders/virtualtexturefeedback.swg"))
         result += swagFile("virtualtexture.swg", #include("../streaming/shaders/virtualtexture.swg"))
         material.replace("const HasVirtualBaseColor = false", "const HasVirtualBaseColor = true")
     }
@@ -184,6 +185,11 @@ func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, i
         }
 
         options |= Shading.SurfaceOptions.Lights
+    }
+
+    if key.virtualBaseColor and hasStores and (pass == .Opaque or pass == .VisibilityResolve)
+    {
+        options |= Shading.SurfaceOptions.VirtualTextureFeedback
     }
 
     let sunOnly = pass == .Opaque and key.has(ShaderKey.OpaqueSunOnlyBit)

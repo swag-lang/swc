@@ -49,8 +49,19 @@ impl Renderer
         defer #fail Memory.delete(mount)
         mount.source.open(index, path, .packFiles)
         try mount.atlas.open(.device, ref mount.source, capacity, budget)
+        let count = mount.atlas.feedbackPageCount()
+        let first = .nextVirtualTexturePage
+        if first > Swag.U32.Max - count
+        {
+            fail BadParameterError{"the renderer has used all its virtual texture feedback page IDs"}
+        }
+
+        try mount.atlas.setFeedbackPageBase(first)
         .unbindVirtualBaseColor(material)
         discard .virtualTextureMounts.add(material, mount)
+        .virtualTextureRanges.add({first, count, material})
+        .nextVirtualTexturePage += count
+        .virtualTextureEpoch += 1
         .materialTable[material].virtualBaseColor = mount.atlas.binding().sources.z
         .markVirtualBaseColorChanged(material)
     }
@@ -64,6 +75,13 @@ impl Renderer
             .markVirtualBaseColorChanged(material)
             .dropVirtualTexture(found.value)
             .virtualTextureMounts.remove(material)
+            for range, index in .virtualTextureRanges where range.material == material
+            {
+                .virtualTextureRanges.removeAt(index)
+                break
+            }
+
+            .virtualTextureEpoch += 1
         }
     }
 
@@ -117,6 +135,9 @@ impl Renderer
         }
 
         .virtualTextureMounts.clear()
+        .virtualTextureRanges.clear()
+        .nextVirtualTexturePage = 1
+        .virtualTextureEpoch += 1
         for ref ticket in .virtualTextureUsers
         {
             deref ticket = {}

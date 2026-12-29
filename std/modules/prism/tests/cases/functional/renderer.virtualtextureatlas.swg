@@ -177,6 +177,15 @@ func exerciseVirtualMaterial(gpu: IDevice)
     let coarse = renderVirtualColor(gpu, ref renderer, ref world, camera, target)
     Swag.require(coarse[0] > 24 and coarse[1] > 24 and coarse[2] <= 2,
                  Format.toString("virtual tail RGB %/%/%", coarse[0], coarse[1], coarse[2]))
+    if gpu.features().fragmentStores
+    {
+        let demand = expect renderer.takeVirtualBaseColorFeedback()
+        Swag.require(demand.requests.count == 1 and demand.cameraOverflow == 0)
+        let request = demand.requests[0]
+        Swag.require(request.material == 0 and request.page.mip == 0 and request.page.x == 0 and request.page.y == 0)
+        Swag.require(request.samples > 0 and not request.offscreen)
+    }
+
     Swag.require(expect renderer.requestVirtualBaseColorPage(0, {0, 0, 0}))
     let fine = renderVirtualColor(gpu, ref renderer, ref world, camera, target)
     Swag.require(fine[0] >= 250 and fine[1] <= 2 and fine[2] <= 2,

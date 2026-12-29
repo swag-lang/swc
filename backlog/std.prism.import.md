@@ -414,11 +414,12 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.034 — Resolve source dependencies through the game host
 
 - Tags: #feature #test #api #3d #streaming
-- Next: Define relative resolution, logical origin, revision, size, range reads and cancellation
-  for a mounted project. Start with a glTF document in memory, external buffers and textures,
-  then MTL, USD layers and GoZ maps.
-- Evidence: Scene.decode takes a base directory for sidecars. Deferred requests can outlive
-  initial parsing.
+- Progress: `Scene.decodeMounted` reads glTF buffers and images through a host mount at a
+  caller-selected revision. It resolves relative URIs within the mount root and checks the byte
+  limit before each read. Fixtures compare disk, memory and archive results, isolate equal
+  sidecar names in two roots, and exercise revision changes and cancellation.
+- Next: Carry mount ownership and revision into deferred reads. Extend host resolution to MTL,
+  USD layers and GoZ maps, and record optional dependencies even when they are absent.
 - Done when: Disk, archive and memory mounts yield equivalent scenes. Identical relative names
   in two roots stay distinct. Track missing optional resources so adding one invalidates
   affected results. Reject obsolete reads after remount.

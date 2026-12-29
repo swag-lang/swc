@@ -72,6 +72,63 @@ struct PrimitiveFile
 
 impl PrimitiveFile
 {
+    // Writes the static triangle streams of `primitive` to a new file and returns
+    // the descriptor for streaming them. The material and its variants stay with
+    // the caller. Generate any required tangents before writing.
+    //
+    // The caller keeps `path` available until the last reader closes, then removes
+    // it. Fails for incomplete streams, skinning, morphs, invalid indices or an
+    // existing destination. The file is temporary storage for this build.
+    func saveStatic(path: string, primitive: *const Primitive)->PrimitiveFile fail
+    {
+        let count = primitive.positions.count
+        if not count or count > Swag.U32.Max or not primitive.indices.count or
+           primitive.indices.count % 3 or primitive.texCoordSets.count > 29 or
+           primitive.targets.count or primitive.influences.count or not primitive.deferred.isEmpty() or
+           (primitive.normals.count and primitive.normals.count != count) or
+           (primitive.tangents.count and primitive.tangents.count != count) or
+           (primitive.colors.count and primitive.colors.count != count)
+        {
+            fail Errors.BadParameterError{"invalid static triangle streams"}
+        }
+
+        for ref set in primitive.texCoordSets where set.count and set.count != count
+        {
+            fail Errors.BadParameterError{"invalid static texture coordinates"}
+        }
+
+        for index in primitive.indices where index >= count
+        {
+            fail Errors.BadParameterError{"static triangle index exceeds its vertex range"}
+        }
+
+        var bytes: Array!{u8}
+        let part = try appendHlodPart(primitive, 0, ref bytes)
+        var result = PrimitiveFile{bounds: part.bounds, vertexCount: count, indexCount: part.indices,
+                                   hlod: true, hlodFlags: part.flags, hlodSets: part.sets, hlodDigest: part.digest}
+        result.ranges.add({path: String.from(path), size: bytes.count})
+        try File.writeAllBytesAtomic(path, bytes.toSlice(), replace: false)
+        return #move result
+    }
+
+    // Returns whether the deferred primitive stores texture coordinate set
+    // `set`, without reading its geometry. An empty descriptor has no sets.
+    mtd const hasTexCoords(set: u32)->bool
+    {
+        if .isEmpty()
+        {
+            return false
+        }
+
+        if .hlod
+        {
+            return set < .hlodSets and (.hlodFlags & (8_u32 << set)) != 0
+        }
+
+        return set < 4 and .recipe.primitive.attributes.texCoord(set) != Gltf.Missing and
+               (.recipe.texCoordSets & (1_u32 << set)) != 0
+    }
+
     // Returns whether the primitive is not deferred.
     mtd const isEmpty()->bool => .ranges.isEmpty()
 

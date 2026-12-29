@@ -120,6 +120,72 @@ internal func checkImportCancellation(format: string) fail
     }
 }
 
+// Serves the resources of a host-mounted project during scene import.
+//
+// Resource names are relative to the mount root and use slash separators.
+// A revision identifies one snapshot of the mount. A source must check the
+// requested revision before serving bytes and report the current revision when
+// the mount changes. All calls are synchronous on the importing thread.
+public interface ISceneImportSource
+{
+    // Returns the revision currently visible through this mount.
+    mtd revision()->u64
+
+    // Returns the size of one resource in the requested revision.
+    mtd size(name: string, revision: u64)->u64 fail
+
+    // Fills the entire destination for the named range. Returns false for a
+    // short read. The destination is borrowed only for this call.
+    mtd read(name: string, revision, offset: u64, destination: [..] u8)->bool fail
+}
+
+// The project changed while the importer was reading its requested revision.
+public struct ImportSourceChangedError
+{
+    public using base: Swag.BaseError
+}
+
+internal struct SceneImportMount
+{
+    source:    ISceneImportSource
+    revision:  u64
+    directory: string
+}
+
+internal impl SceneImportMount
+{
+    mtd const checkRevision() fail
+    {
+        if .source.revision() != .revision
+        {
+            fail ImportSourceChangedError{"the scene import source changed revision"}
+        }
+    }
+
+    mtd const read(name: string, limit: u64)->Array!{u8} fail
+    {
+        try .checkRevision()
+        let size = try .source.size(name, .revision)
+        try checkImportCancellation("mounted scene")
+        try .checkRevision()
+        if size > limit
+        {
+            fail OverflowError{"the resource exceeds the remaining scene import budget"}
+        }
+
+        var bytes: #returntype
+        bytes.resizeUninitialized(size)
+        if not try .source.read(name, .revision, 0, bytes.toSlice())
+        {
+            try .checkRevision()
+            fail InvalidFormatError{"the scene source returned an incomplete resource"}
+        }
+
+        try .checkRevision()
+        return bytes
+    }
+}
+
 // Reads one 3D scene file format into a [[Prism.Scene]].
 //
 // Register an implementation with [[Prism.Scene.registerImporter]]. [[Prism.Scene.load]] then
@@ -352,6 +418,41 @@ public impl Scene
 
         let bytes = try File.readAllBytes(fileName, options.maxInputBytes)
         return try decode(bytes.toSlice(), fileName, directory, located)
+    }
+
+    // Imports a glTF document held in memory and resolves its sidecars through `source`.
+    //
+    // Pass the document's name relative to the project root and the revision from
+    // which its bytes were obtained. Sidecar bytes are read during import. The
+    // source may go away when the call returns.
+    func decodeMounted(bytes: [..] const u8, name: string, source: ISceneImportSource, revision: u64, options: ImportOptions = {})->Scene fail
+    {
+        var document: String
+        if not Path.resolveContained(ref document, name) or document.isEmpty()
+        {
+            fail BadParameterError{"a mounted scene needs a document name inside its project"}
+        }
+
+        let importer = try selectImporter(document.toString(), bytes)
+        if importer.type != #typeof(Gltf.Importer)
+        {
+            fail UnsupportedFormatError{"mounted scene import currently supports glTF"}
+        }
+
+        let directory = Path.directoryName(document.toString()) orelse ""
+        let mount = SceneImportMount{source: source, revision: revision, directory: directory}
+        try checkImportCancellation("glTF")
+        try mount.checkRevision()
+        var eager = options
+        eager.documentPath = ""
+        eager.deferMeshBuffers = false
+        eager.deferImageFiles = false
+        eager.deferExternalAboveBytes = 0
+
+        var scene = try Gltf.decodeMemory(bytes, null, eager, ref mount)
+        try checkImportCancellation("glTF")
+        try mount.checkRevision()
+        return #move scene
     }
 
     // Imports a 3D scene file held in memory.

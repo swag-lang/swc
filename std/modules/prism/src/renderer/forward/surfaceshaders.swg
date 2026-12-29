@@ -11,6 +11,7 @@ using Core
 #assert(Shading.FirstShaderTexture == cast(u32, TextureSlot.ShaderColor0))
 #assert(cast(u32, Shading.SurfaceMap.ShaderColor1) == cast(u32, TextureSlot.ShaderColor1))
 #assert(cast(u32, Shading.SurfaceMap.ShaderData0) == cast(u32, TextureSlot.ShaderData0))
+#assert(cast(u32, Shading.SurfaceMap.ShaderData1) == cast(u32, TextureSlot.ShaderData1))
 #assert(Shading.MaterialTextureCount == TextureSlotCount)
 #assert(cast(u64, Shading.SurfacePass.VisibilityResolve) == cast(u64, ShadingPass.VisibilityResolve))
 #assert(cast(u32, Shading.SurfaceAlpha.Blend) == cast(u32, AlphaMode.Blend))

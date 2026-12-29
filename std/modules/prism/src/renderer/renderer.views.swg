@@ -770,7 +770,7 @@ private impl Renderer
             let material   = input.material
             let slot       = cast(u32, input.slot)
             .materials[material].viewTextures   |= 1_u64 << slot
-            .materialTable[material].emissive.w = cast(f32, .materials[material].viewTextures)
+            .materialTable[material].emissive.w = cast #bit (f32, cast(u32, .materials[material].viewTextures))
             .materialTable[material].maps[slot] = [descriptor.value.index, .clampEntry.index]
             .markMaterial(material)
         }

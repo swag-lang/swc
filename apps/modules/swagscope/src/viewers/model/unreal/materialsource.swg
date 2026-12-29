@@ -222,7 +222,7 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
         let parentPath = package.importPath(parent)
         if isContentReference(parentPath)
         {
-            let loaded = catch Package.load(try projectAsset(mounts, parentPath))
+            let loaded = catch loadMountedAsset(mounts, parentPath)
             {
                 var surface: SurfaceSource
                 if not landscape and interchangeSurface(parentPath, parameters, settings, ref surface)
@@ -565,7 +565,7 @@ private func readLandscapeSignal(mounts: *ProjectMounts, package: *const Package
         let path = package.importPath(try package.objectReference(object, "MaterialFunction"))
         if isContentReference(path) and not Utf8.startsWith(path, "/Engine/")
         {
-            let function = try Package.load(try projectAsset(mounts, path))
+            let function = try loadMountedAsset(mounts, path)
             let output = input.count >= 8 ? Math.readLittleEndian!{u32}(input, 4) : 0_u32
             let outputId = try landscapeFunctionOutputId(package, object, output)
             let scopeCall = LandscapeCall{package: package, object: object, parent: call}

@@ -762,12 +762,12 @@ impl Cache
         => .lookup(cooker, key, null)
 
     internal mtd lookup(cooker: Cooker, key: Key, profile: maybe *StreamingPhases, coalesceTouch = false, copyShared = true,
-                        allowEncodedShared = false, cancelled: maybe *const Swag.AtomicFlag = null)->Lookup
+                        allowEncodedShared = false, cancelled: maybe *const Swag.AtomicFlag = null, localCacheOnly = false)->Lookup
         where ends profile.entries
     {
         var result = Lookup{key: key}
         let name   = fileName(cooker, key)
-        let found  = .find(name, cooker.producer(), key.value64(), profile, coalesceTouch, copyShared, allowEncodedShared, cancelled)
+        let found  = .find(name, cooker.producer(), key.value64(), profile, coalesceTouch, copyShared, allowEncodedShared, cancelled, localCacheOnly)
         if cancelled?.isRaised() orelse false
         {
             return result
@@ -1542,13 +1542,14 @@ internal impl Cache
     // and `key` (zero for another kind of file). Copies a file found in a shared tier to the first
     // writable local one when the options ask for it.
     mtd find(name: string, producer, key: u64, profile: maybe *StreamingPhases = null, coalesceTouch = false, copyShared = true,
-             allowEncodedShared = false, cancelled: maybe *const Swag.AtomicFlag = null)->struct {tier: u32, path: String, data: Array!{u8}}
+             allowEncodedShared = false, cancelled: maybe *const Swag.AtomicFlag = null,
+             localCacheOnly = false)->struct {tier: u32, path: String, data: Array!{u8}}
         where ends profile.entries
     {
         var result: #returntype
         result.tier = Lookup.NoTier
-        let copyTo = copyShared ? .copyTarget() : null
-        for tier, index in .tiers where tier.access != .Write
+        let copyTo = copyShared and not localCacheOnly ? .copyTarget() : null
+        for tier, index in .tiers where tier.access != .Write and (not localCacheOnly or not tier.shared)
         {
             if cancelled?.isRaised() orelse false
             {

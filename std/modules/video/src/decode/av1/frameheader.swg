@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: AV1 frame headers.
 //! Role: Holds the choices of one frame and what later frames take over from it.
 //
@@ -190,6 +191,7 @@ struct ReferenceSlot
     valid:     bool
     orderHint: u32
     frameId:   u32
+    #[Swag.View]
     header:    maybe *const FrameHeader
     picture:   u8
 }

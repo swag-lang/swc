@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: AV1 symbol tables.
 //! Role: Prepares the adaptive tables of one frame for the next ones.
 //
@@ -11,11 +12,20 @@ struct SymbolTables
     coefficients: CoefficientSymbols
 }
 
-private func resetCounters(tables: [*] u16, count, size: u32)
+// The last entry of a table counts the symbols it decoded, which sets how fast it adapts.
+// `T` is one table or an array of them, of any depth.
+private func resetCounters!{T}(tables: *T)
 {
-    for index in count
+    #static if #typeof((deref tables)[0]) == u16
     {
-        tables[index * size + size - 1] = 0
+        (deref tables)[#sizeof(T) / #sizeof(u16) - 1] = 0
+    }
+    else
+    {
+        for index in #sizeof(T) / #sizeof((deref tables)[0])
+        {
+            resetCounters(ref (deref tables)[index])
+        }
     }
 }
 
@@ -23,17 +33,17 @@ impl MotionSymbols
 {
     mtd resetCounters()
     {
-        Av1.resetCounters(ref .joint[0], 1, 4)
+        Av1.resetCounters(ref .joint)
         for ref component in .components
         {
-            Av1.resetCounters(ref component.sign[0], 1, 2)
-            Av1.resetCounters(ref component.classes[0], 1, 11)
-            Av1.resetCounters(ref component.class0[0], 1, 2)
-            Av1.resetCounters(ref component.bits[0, 0], 10, 2)
-            Av1.resetCounters(ref component.class0Fraction[0, 0], 2, 4)
-            Av1.resetCounters(ref component.fraction[0], 1, 4)
-            Av1.resetCounters(ref component.class0High[0], 1, 2)
-            Av1.resetCounters(ref component.high[0], 1, 2)
+            Av1.resetCounters(ref component.sign)
+            Av1.resetCounters(ref component.classes)
+            Av1.resetCounters(ref component.class0)
+            Av1.resetCounters(ref component.bits)
+            Av1.resetCounters(ref component.class0Fraction)
+            Av1.resetCounters(ref component.fraction)
+            Av1.resetCounters(ref component.class0High)
+            Av1.resetCounters(ref component.high)
         }
     }
 }
@@ -44,67 +54,67 @@ impl SymbolTables
     mtd resetCounters()
     {
         let modes = ref .modes
-        Av1.resetCounters(ref modes.intraFrameMode[0, 0, 0], 25, 13)
-        Av1.resetCounters(ref modes.lumaMode[0, 0], 4, 13)
-        Av1.resetCounters(ref modes.chromaMode[0, 0], 13, 13)
-        Av1.resetCounters(ref modes.chromaModeWithLuma[0, 0], 13, 14)
-        Av1.resetCounters(ref modes.angleDelta[0, 0], 8, 7)
-        Av1.resetCounters(ref modes.intraCopy[0], 1, 2)
-        Av1.resetCounters(ref modes.partition8[0, 0], 4, 4)
-        Av1.resetCounters(ref modes.partition16[0, 0], 4, 10)
-        Av1.resetCounters(ref modes.partition32[0, 0], 4, 10)
-        Av1.resetCounters(ref modes.partition64[0, 0], 4, 10)
-        Av1.resetCounters(ref modes.partition128[0, 0], 4, 8)
-        Av1.resetCounters(ref modes.transform8[0, 0], 3, 2)
-        Av1.resetCounters(ref modes.transform16[0, 0], 3, 3)
-        Av1.resetCounters(ref modes.transform32[0, 0], 3, 3)
-        Av1.resetCounters(ref modes.transform64[0, 0], 3, 3)
-        Av1.resetCounters(ref modes.transformSplit[0, 0], 21, 2)
-        Av1.resetCounters(ref modes.filterIntraMode[0], 1, 5)
-        Av1.resetCounters(ref modes.filterIntra[0, 0], 22, 2)
-        Av1.resetCounters(ref modes.segment[0, 0], 3, 8)
-        Av1.resetCounters(ref modes.segmentPredicted[0, 0], 3, 2)
-        Av1.resetCounters(ref modes.newMotion[0, 0], 6, 2)
-        Av1.resetCounters(ref modes.globalMotion[0, 0], 2, 2)
-        Av1.resetCounters(ref modes.referenceMotion[0, 0], 6, 2)
-        Av1.resetCounters(ref modes.motionIndex[0, 0], 3, 2)
-        Av1.resetCounters(ref modes.isInter[0, 0], 4, 2)
-        Av1.resetCounters(ref modes.compound[0, 0], 5, 2)
-        Av1.resetCounters(ref modes.skipMode[0, 0], 3, 2)
-        Av1.resetCounters(ref modes.skip[0, 0], 3, 2)
-        Av1.resetCounters(ref modes.compoundForward[0, 0, 0], 9, 2)
-        Av1.resetCounters(ref modes.compoundBackward[0, 0, 0], 6, 2)
-        Av1.resetCounters(ref modes.singleReference[0, 0, 0], 18, 2)
-        Av1.resetCounters(ref modes.compoundReferenceKind[0, 0], 5, 2)
-        Av1.resetCounters(ref modes.oneSidedReference[0, 0, 0], 9, 2)
-        Av1.resetCounters(ref modes.compoundMode[0, 0], 8, 8)
-        Av1.resetCounters(ref modes.interpolation[0, 0], 16, 3)
-        Av1.resetCounters(ref modes.motionKind[0, 0], 22, 3)
-        Av1.resetCounters(ref modes.overlapped[0, 0], 22, 2)
-        Av1.resetCounters(ref modes.compoundIndex[0, 0], 6, 2)
-        Av1.resetCounters(ref modes.compoundGroup[0, 0], 6, 2)
-        Av1.resetCounters(ref modes.compoundKind[0, 0], 22, 2)
-        Av1.resetCounters(ref modes.interIntra[0, 0], 3, 2)
-        Av1.resetCounters(ref modes.interIntraMode[0, 0], 3, 4)
-        Av1.resetCounters(ref modes.wedgeIndex[0, 0], 22, 16)
-        Av1.resetCounters(ref modes.wedgeInterIntra[0, 0], 22, 2)
-        Av1.resetCounters(ref modes.paletteLuma[0, 0, 0], 21, 2)
-        Av1.resetCounters(ref modes.paletteChroma[0, 0], 2, 2)
-        Av1.resetCounters(ref modes.paletteLumaSize[0, 0], 7, 7)
-        Av1.resetCounters(ref modes.paletteChromaSize[0, 0], 7, 7)
-        Av1.resetCounters(ref modes.deltaQuantizer[0], 1, 4)
-        Av1.resetCounters(ref modes.deltaFilter[0], 1, 4)
-        Av1.resetCounters(ref modes.deltaFilters[0, 0], 4, 4)
-        Av1.resetCounters(ref modes.intraTransformKind7[0, 0, 0], 26, 7)
-        Av1.resetCounters(ref modes.intraTransformKind5[0, 0, 0], 39, 5)
-        Av1.resetCounters(ref modes.interTransformKind16[0, 0], 2, 16)
-        Av1.resetCounters(ref modes.interTransformKind12[0], 1, 12)
-        Av1.resetCounters(ref modes.interTransformKind2[0, 0], 4, 2)
-        Av1.resetCounters(ref modes.lumaScaleSigns[0], 1, 8)
-        Av1.resetCounters(ref modes.lumaScale[0, 0], 6, 16)
-        Av1.resetCounters(ref modes.wiener[0], 1, 2)
-        Av1.resetCounters(ref modes.selfGuided[0], 1, 2)
-        Av1.resetCounters(ref modes.restoration[0], 1, 3)
+        Av1.resetCounters(ref modes.intraFrameMode)
+        Av1.resetCounters(ref modes.lumaMode)
+        Av1.resetCounters(ref modes.chromaMode)
+        Av1.resetCounters(ref modes.chromaModeWithLuma)
+        Av1.resetCounters(ref modes.angleDelta)
+        Av1.resetCounters(ref modes.intraCopy)
+        Av1.resetCounters(ref modes.partition8)
+        Av1.resetCounters(ref modes.partition16)
+        Av1.resetCounters(ref modes.partition32)
+        Av1.resetCounters(ref modes.partition64)
+        Av1.resetCounters(ref modes.partition128)
+        Av1.resetCounters(ref modes.transform8)
+        Av1.resetCounters(ref modes.transform16)
+        Av1.resetCounters(ref modes.transform32)
+        Av1.resetCounters(ref modes.transform64)
+        Av1.resetCounters(ref modes.transformSplit)
+        Av1.resetCounters(ref modes.filterIntraMode)
+        Av1.resetCounters(ref modes.filterIntra)
+        Av1.resetCounters(ref modes.segment)
+        Av1.resetCounters(ref modes.segmentPredicted)
+        Av1.resetCounters(ref modes.newMotion)
+        Av1.resetCounters(ref modes.globalMotion)
+        Av1.resetCounters(ref modes.referenceMotion)
+        Av1.resetCounters(ref modes.motionIndex)
+        Av1.resetCounters(ref modes.isInter)
+        Av1.resetCounters(ref modes.compound)
+        Av1.resetCounters(ref modes.skipMode)
+        Av1.resetCounters(ref modes.skip)
+        Av1.resetCounters(ref modes.compoundForward)
+        Av1.resetCounters(ref modes.compoundBackward)
+        Av1.resetCounters(ref modes.singleReference)
+        Av1.resetCounters(ref modes.compoundReferenceKind)
+        Av1.resetCounters(ref modes.oneSidedReference)
+        Av1.resetCounters(ref modes.compoundMode)
+        Av1.resetCounters(ref modes.interpolation)
+        Av1.resetCounters(ref modes.motionKind)
+        Av1.resetCounters(ref modes.overlapped)
+        Av1.resetCounters(ref modes.compoundIndex)
+        Av1.resetCounters(ref modes.compoundGroup)
+        Av1.resetCounters(ref modes.compoundKind)
+        Av1.resetCounters(ref modes.interIntra)
+        Av1.resetCounters(ref modes.interIntraMode)
+        Av1.resetCounters(ref modes.wedgeIndex)
+        Av1.resetCounters(ref modes.wedgeInterIntra)
+        Av1.resetCounters(ref modes.paletteLuma)
+        Av1.resetCounters(ref modes.paletteChroma)
+        Av1.resetCounters(ref modes.paletteLumaSize)
+        Av1.resetCounters(ref modes.paletteChromaSize)
+        Av1.resetCounters(ref modes.deltaQuantizer)
+        Av1.resetCounters(ref modes.deltaFilter)
+        Av1.resetCounters(ref modes.deltaFilters)
+        Av1.resetCounters(ref modes.intraTransformKind7)
+        Av1.resetCounters(ref modes.intraTransformKind5)
+        Av1.resetCounters(ref modes.interTransformKind16)
+        Av1.resetCounters(ref modes.interTransformKind12)
+        Av1.resetCounters(ref modes.interTransformKind2)
+        Av1.resetCounters(ref modes.lumaScaleSigns)
+        Av1.resetCounters(ref modes.lumaScale)
+        Av1.resetCounters(ref modes.wiener)
+        Av1.resetCounters(ref modes.selfGuided)
+        Av1.resetCounters(ref modes.restoration)
         for kind in 2_u32
         {
             for size in 7_u32
@@ -120,19 +130,19 @@ impl SymbolTables
         modes.copyMotion.resetCounters()
 
         let coefficients = ref .coefficients
-        Av1.resetCounters(ref coefficients.zeroBlock[0, 0, 0], 65, 2)
-        Av1.resetCounters(ref coefficients.end16[0, 0, 0], 4, 5)
-        Av1.resetCounters(ref coefficients.end32[0, 0, 0], 4, 6)
-        Av1.resetCounters(ref coefficients.end64[0, 0, 0], 4, 7)
-        Av1.resetCounters(ref coefficients.end128[0, 0, 0], 4, 8)
-        Av1.resetCounters(ref coefficients.end256[0, 0, 0], 4, 9)
-        Av1.resetCounters(ref coefficients.end512[0, 0], 2, 10)
-        Av1.resetCounters(ref coefficients.end1024[0, 0], 2, 11)
-        Av1.resetCounters(ref coefficients.endExtra[0, 0, 0, 0], 90, 2)
-        Av1.resetCounters(ref coefficients.dcSign[0, 0, 0], 6, 2)
-        Av1.resetCounters(ref coefficients.baseEnd[0, 0, 0, 0], 40, 3)
-        Av1.resetCounters(ref coefficients.base[0, 0, 0, 0], 420, 4)
-        Av1.resetCounters(ref coefficients.range[0, 0, 0, 0], 168, 4)
+        Av1.resetCounters(ref coefficients.zeroBlock)
+        Av1.resetCounters(ref coefficients.end16)
+        Av1.resetCounters(ref coefficients.end32)
+        Av1.resetCounters(ref coefficients.end64)
+        Av1.resetCounters(ref coefficients.end128)
+        Av1.resetCounters(ref coefficients.end256)
+        Av1.resetCounters(ref coefficients.end512)
+        Av1.resetCounters(ref coefficients.end1024)
+        Av1.resetCounters(ref coefficients.endExtra)
+        Av1.resetCounters(ref coefficients.dcSign)
+        Av1.resetCounters(ref coefficients.baseEnd)
+        Av1.resetCounters(ref coefficients.base)
+        Av1.resetCounters(ref coefficients.range)
     }
 }
 

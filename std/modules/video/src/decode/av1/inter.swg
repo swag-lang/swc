@@ -333,13 +333,13 @@ private func buildWindow!{T}(window: [*] T, reference: *const ReferencePlane, co
     {
         let source = samples + cast(u64, clamp(row + cast(s32, index), 0, reference.lastRow)) * reference.stride
         let output = window + index * WindowStride
-        fillSamples!{T}(output, source[0], min(before, inside))
+        fillSamples!{T}(Swag.makeSlice(output, min(before, inside)), source[0])
         if inside > before
         {
             Memory.copy(output + before, source + (column + cast(s32, before)), (inside - before) * #sizeof(T))
         }
 
-        fillSamples!{T}(output + inside, source[reference.lastColumn], width - inside)
+        fillSamples!{T}(Swag.makeSlice(output + inside, width - inside), source[reference.lastColumn])
     }
 }
 

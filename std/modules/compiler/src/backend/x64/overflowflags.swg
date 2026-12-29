@@ -435,7 +435,7 @@ private impl OverflowFlags
 
             let a = Factor{product.a}
             let b = isShift ? Factor{NoValue, 1_u64 << cast(u32, product.imm)} : .second(product)
-            if not .isKept(a) or not .isKept(b) or not .isWholeOf(whole, a, b)
+            if not .isWholeOf(whole, a, b, .indexOf(product), jump)
             {
                 continue
             }
@@ -458,8 +458,21 @@ private impl OverflowFlags
         return false
     }
 
+    // A rotated loop may define a factor separately on entry and on its back edge.
+    // The high half and both sign corrections must read the same value as the low half.
+    mtd readsFactor(factor: Factor, use: *const Inst, low, jump: u32)->bool
+    {
+        if factor.value == NoValue or .body().values[factor.value].defs == 1
+        {
+            return true
+        }
+
+        let at = .indexOf(use)
+        return at < jump and .isSame(factor.value, low, at)
+    }
+
     // Tells whether `name` is the high half of the product of two signed numbers.
-    mtd isWholeOf(name: u32, a, b: Factor)->bool
+    mtd isWholeOf(name: u32, a, b: Factor, low, jump: u32)->bool
     {
         var whole = name
         var taken = NoValue
@@ -475,7 +488,7 @@ private impl OverflowFlags
 
             for side in 2_u32 where left[side]
             {
-                if .isTakenWhen(step.b, side == 0 ? a : b, side == 0 ? b : a)
+                if .isTakenWhen(step, side == 0 ? a : b, side == 0 ? b : a, low, jump)
                 {
                     // A square can subtract the same correction twice.
                     // Both uses then disappear with the two subtractions.
@@ -490,15 +503,21 @@ private impl OverflowFlags
         }
 
         let high = .plainDef(whole, .MulHigh)
-        return high != null and not left[0] and not left[1] and .isPair(high, a, b)
+        return high != null and
+               not left[0] and
+               not left[1] and
+               .isPair(high, a, b) and
+               .readsFactor(a, high, low, jump) and
+               .readsFactor(b, high, low, jump)
     }
 
     // Tells whether a name is `other` when `number` is negative, and zero when it is not.
-    mtd isTakenWhen(name: u32, number, other: Factor)->bool
+    mtd isTakenWhen(step: *const Inst, number, other: Factor, low, jump: u32)->bool
     {
+        let name = step.b
         if number.value == NoValue
         {
-            return areSame(.factorOf(name), other)
+            return areSame(.factorOf(name), other) and .readsFactor(other, step, low, jump)
         }
 
         let both = .plainDef(name, .And)
@@ -516,7 +535,9 @@ private impl OverflowFlags
                sign.flags == .ImmB and
                sign.imm == 63 and
                sign.a == number.value and
-               areSame(kept, other)
+               areSame(kept, other) and
+               .readsFactor(number, sign, low, jump) and
+               .readsFactor(other, both, low, jump)
             {
                 .addInner(mask)
                 return true
@@ -600,7 +621,6 @@ private impl OverflowFlags
     func isPositive(factor: Factor)->bool   => factor.value == NoValue and cast #bit(s64, factor.imm) >= 0
     func areSame(left, right: Factor)->bool => left.value == right.value and (left.value != NoValue or left.imm == right.imm)
     mtd indexOf(inst: *const Inst)->u32     => .body().values[inst.dst].lastDef - 1
-    mtd isKept(factor: Factor)->bool        => factor.value == NoValue or .body().values[factor.value].defs == 1
     mtd second(inst: *const Inst)->Factor   => inst.flags & .ImmB ? Factor{NoValue, inst.imm} : .factorOf(inst.b)
 
     mtd factorOf(value: u32)->Factor

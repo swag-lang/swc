@@ -44,6 +44,7 @@ interface IPictureParser
     // it returns `UnitRole.Picture`. `sample` is the index the next picture will get.
     mtd readUnit(unit: *const CodedUnit, sample: u32, current, next: *PictureHeader)->UnitRole fail
         where ends me
+        where me apart from unit
 
     // Adds the closed captions that a unit holds to `captions`.
     mtd readCaptions(unit: *const CodedUnit, captions: *Subtitle.CaptionData)
@@ -51,9 +52,11 @@ interface IPictureParser
 
     // Records that the picture described last enters the index.
     mtd acceptPicture()
+        where ends me
 
     // Forgets the pictures read so far: the next one does not continue them.
     mtd restart()
+        where ends me
 
     // Returns the cadence the stream declares, or an invalid rate.
     mtd const frameRate()->FrameRate
@@ -63,6 +66,7 @@ interface IPictureParser
 
     // Configures the decoder with the indexed pictures.
     mtd openStream(stream: *PictureStream, frames: #move Array!{SampleEntry}) fail
+        where waits
 }
 
 // Added to the order of a delayed picture until the next one gives it a place, past any other order.

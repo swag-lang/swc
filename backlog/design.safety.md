@@ -132,6 +132,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Before, a view and its own picture given to a function that grows the picture, then gives the view to another one, read freed storage.
 - Open: this refuses right calls of windows whose fields lead to objects of a type that is not known, 92 in `swagvault` and 429 in `gui` with
   every source strict, and none in the strict sources.
+- Open: right code is refused when an object has a handle or an interface and also storage of its own that a function changes: what the handle or
+  the interface has behind it can show this storage (`tests/strict/open/memory.borrowed_interface.swg`). With every source strict, `gui` has 1,030
+  errors that say that a field still shows ended storage, mostly fields such as `.cursor.native`, `.wnd.itf`, `.wnd.id` and `.renderer`. A rule
+  that a handle or an interface of an object never shows what the object owns, proven at each store and assumed at the entry of a function, is a
+  decision of the language.
 - Decided: a part of a larger object is not released, nor given to an owner, also through an interface (`memory.released_part.swg`). An object that a
   `maybe IText` marked `Swag.Owns` receives new from `Memory.new` is still refused, as before: this right program needs a trusted block.
 - Evidence: a typed object made from the bytes of an owner ends with these bytes (`memory.made_of_bytes.swg`). No right place of `std` and `apps` is

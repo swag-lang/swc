@@ -23,7 +23,8 @@ struct DrawTable
     records:  Array!{Shading.DrawConstants}     // Staging of `buffer`, as last uploaded, kept between frames.
     revision: u64                               // Transform revision mirrored by the table.
     cursor:   ChangeCursor                      // Change log of the world the table mirrors, read up to here.
-    changes:  Array!{u32}                       // Slots the world changed since `cursor`.
+    changes:     Array!{u32}                    // Slots the world changed since `cursor`.
+    changeMasks: Array!{u64}                     // Retained slots already seen when compacting `changes`.
     dirty:    DirtyRecords                      // Records of `records` to write to `buffer`.
     ranges:   Array!{DrawTableRange}            // Changed records reported by each update job.
 
@@ -546,11 +547,44 @@ impl DrawTable
         return job.tree.tryRefit(records, ref dirty)
     }
 
+    // Both CPU mirrors read the current world, so revisiting a retained slot gives the same
+    // record. Compact only the local copy of a large log, keeping the order of its first visits.
+    private mtd compactChanges(kept: u64)
+    {
+        let words = (kept + 63) / 64
+        // A short or sparse log takes less work to read than to clear and fill the bitmap.
+        if .changes.count < Math.max(512, words * 8)
+        {
+            return
+        }
+
+        .changeMasks.resize(words)
+        Slice.fill(.changeMasks.toSlice(), 0_u64)
+        var unique: u64
+        for slot in .changes where slot < kept
+        {
+            let word = ref .changeMasks[slot >> 6]
+            let mask = 1_u64 << (slot & 63)
+            if deref word & mask
+            {
+                continue
+            }
+
+            deref word |= mask
+            .changes[unique] = slot
+            unique += 1
+        }
+
+        .changes.truncate(unique)
+    }
+
     // Updates the records of the slots in `changes`, and of the slots past the previous count.
     private mtd refreshChanged(world: *const RenderWorld)
     {
         let count    = world.slotCount()
         let uploaded = Math.min(.records.count, count)
+        let culled   = Math.min(.cullRecords.count, count)
+        .compactChanges(Math.max(uploaded, culled))
         .records.resizeUninitialized(count)
         for slot in .changes where slot < uploaded
         {
@@ -589,7 +623,6 @@ impl DrawTable
             .countSlot(.cullRecords[slot], -1)
         }
 
-        let culled = Math.min(.cullRecords.count, count)
         .cullRecords.resizeUninitialized(count)
         for slot in .changes where slot < culled
         {

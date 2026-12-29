@@ -50,6 +50,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   submits on the executor, and the second submits when its caller retries after the first joins.
   Guarded Core operations check job ownership and build before adding edges, changing
   job policies or waiting on a job.
+  An empty batch uses one completion job, which preserves predecessor ordering and lets
+  dependent cleanup jobs run after cancellation without touching renderer state.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired

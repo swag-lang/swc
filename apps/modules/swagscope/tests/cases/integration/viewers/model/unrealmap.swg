@@ -1,6 +1,45 @@
 #global private
 
-using Core
+using Core, Core.Math, Core.Errors
+
+private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: *f32) fail
+{
+    let fields = Tokenize.split(Latin1.trim(text), ' '_u8)
+    if fields.count != 8
+    {
+        fail BadParameterError{"An Unreal capture pose needs eye XYZ, target XYZ, vertical FOV and aspect."}
+    }
+
+    var numbers: [8] f32
+    for field, index in fields
+    {
+        let parsed = try StrConv.parseF32Invariant(field)
+        if parsed.eat != field.count or not Math.isFinite(parsed.value)
+        {
+            fail BadParameterError{"The Unreal capture pose contains an invalid number."}
+        }
+
+        numbers[index] = parsed.value
+    }
+
+    let eye    = Vector3{numbers[0], numbers[1], numbers[2]}
+    let target = Vector3{numbers[3], numbers[4], numbers[5]}
+    let back   = eye - target
+    let range  = back.length()
+    if not Math.isFinite(range) or range <= 0 or numbers[6] <= 0 or numbers[6] >= 180 or
+       numbers[7] < 0.25 or numbers[7] > 4
+    {
+        fail BadParameterError{"The Unreal capture pose has an invalid direction, field of view or aspect."}
+    }
+
+    let direction = back / range
+    camera.target      = target
+    camera.distance    = range
+    camera.yaw         = Angle.fromRadians(Math.atan2(direction.x, direction.z))
+    camera.pitch       = Angle.fromRadians(Math.asin(Math.clamp(direction.y, -1, 1)))
+    camera.verticalFov = Angle.fromDegrees(numbers[6])
+    deref aspect       = numbers[7]
+}
 
 // The project and its dependencies stay outside the test workspace.
 #[Swag.TestTag("integration.unreal")]
@@ -69,7 +108,6 @@ using Core
         view.setHud({visible: false})
         let summary = Prism.SceneSummary.of(scene)
         var camera  = summary.authored
-        camera.nearClip = Viewers.Model.Unreal.previewNearClip(camera.distance)
         var width = 320_u32
         var aspect = 16_f32 / 9
 
@@ -87,8 +125,17 @@ using Core
                             " vertical FOV ", camera.verticalFov.toDegrees(), " aspect ", aspect)
         }
 
+        let pose = Env.variable("SWAGSCOPE_TEST_UNREAL_POSE")
+        if not pose.isEmpty()
+        {
+            expect applyCapturePose(pose, ref camera, ref aspect)
+        }
+
+        camera.nearClip = Viewers.Model.Unreal.previewNearClip(camera.distance)
+        Console.println("Capture eye ", camera.position(), " target ", camera.target,
+                        " vertical FOV ", camera.verticalFov.toDegrees(), " aspect ", aspect)
         var settings: Prism.RenderSettings
-        settings.setQuality(.Low)
+        settings.setQuality(capture.isEmpty() ? .Low : .High)
         if not capture.isEmpty()
         {
             settings.resolution.dynamic = false

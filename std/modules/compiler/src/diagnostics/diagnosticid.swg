@@ -629,6 +629,7 @@ enum DiagnosticId: u16
     StrictErrUnsaidEffect
     StrictErrWrongResult
     StrictErrSharedArgument
+    StrictErrSharedCapture
     StrictErrStoredCapture
     StrictErrUnmarkedPointer
     StrictErrUpOutsideChildren
@@ -1433,6 +1434,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrWrongResult,                        "strict_err_wrong_result",                           .Error,   "the result cannot show '{value}', which the signature does not say; [help] add 'where result from {value}', or 'where result keeps {value}' when the result is new"},
     {.StrictErrWrongResult,                        "strict_err_wrong_result",                           .Error,   "the new object shows the one that '{what}' returns, and no clause can say what this one shows; [help] let the new object own it"},
     {.StrictErrWrongResult,                        "strict_err_wrong_result",                           .Error,   "'{sym}' needs a clause that says which parameter its result shows; [help] add 'where result from <parameter>'"},
+    {.StrictErrSharedCapture,                      "strict_err_shared_capture",                         .Error,   "this closure ends what '{value}' shows, and needs '{sym}' to lead to nothing of it, as long as it stays; [help] capture another object, or say 'apart from' in the signature of this function"},
     {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "'{value}' needs an argument '{sym}' that leads to nothing it ends; [help] give another object, or say 'apart from' in the signature of this function"},
     {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "this argument can show what '{value}' ends, as far as the signature says; [help] add 'where {tok}' when the callers can prove it, or copy the argument before the call"},
     {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "this argument cannot show what '{value}' ends; [help] copy the argument before the call"},

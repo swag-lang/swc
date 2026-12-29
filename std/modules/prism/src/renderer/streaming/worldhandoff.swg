@@ -277,6 +277,12 @@ internal impl WorldChanges
             target.targetFirst.add(.targetFirst.toSlice())
         }
 
+        // Reusable ranges belong to the producer's allocator. A later delta can claim them.
+        if not target.spareDeformation.isEmpty()
+        {
+            target.spareDeformation = {}
+        }
+
         if target.deformation.count < .deformElements
         {
             target.deformation.resize(.deformElements)

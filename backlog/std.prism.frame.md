@@ -244,8 +244,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 
 - Tags: #optim #validate #robustness #concurrency #gpu #rendering #3d
 - Next: Repeat caller-priority at a natural boundary on distinct physical graphics and compute
-  queues under real pass work. Check overflow and cancellation with a live prefix before
-  enabling an early path in the renderer.
+  queues under real pass work. Replay the overflow and cancellation cases on native queues before
+  enabling early submission in the renderer.
+- Evidence: A recording-device control keeps the accepted queue prefix pending during tail
+  reservation overflow or explicit host cancellation. Only the prefix submits. A retry uses
+  a fresh record buffer without waiting and leaves the prefix data intact. The original buffer
+  becomes reusable after the prefix completes.
 - Evidence: The [queue-boundary replay](../bench/render-benchmark/host/README.md#submitting-at-a-queue-boundary)
   matches 3,840 Vulkan frames with Compute and Graphics aliased to one native queue. With a
   20 ms tail and two existing submissions, concurrent early submission started the GPU before
@@ -470,8 +474,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: Pose writes carry a separate change-log stamp. Moving 10,000 placements with 100
   joints and eight weights copies no pose rows across either relay, down from about 46 MiB per
   packet. Editing one pose carries its 302 records and preserves the other palettes.
-- Next: Alternate small and large rigs across slots and measure unused ranges and high-water
-  memory. Reclaim ranges with safe reuse and verify bounds and motion across both frame slots.
+- Progress: A CPU palette displaced by slot growth can serve another slot of the exact size.
+  Three paired Release replays alternating 48- and 96-joint rigs reduced the logical source
+  and mirror palettes from 72.75 to 54.50 MiB at 8,192 replacements. The source's reserved
+  capacity stayed at 73 MiB. Combined allocation and relay p95 fell from 407 to 366 ms.
+  Both relay snapshots preserve the existing weights until they receive the replacement.
+- Next: Measure other rig-size distributions and reclaim unused backing capacity.
 - Related: std.prism.frame.023, std.prism.frame.029
 
 ### std.prism.frame.029 — Bound sparse world storage and replication across game views

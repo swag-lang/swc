@@ -306,6 +306,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   with the join. The immediate case added 0.16 ms of CPU submission time in the median
   and changed from one submission to two, with similar GPU start. Use the existing join
   in production while testing when a split pays off.
+- Evidence: The [replay report](../tools/std/prism/profile/README.md#replay-a-delayed-screen-pass)
+  drains pending profiler results before capture stops. A three-worker lavapipe run retained
+  15 calibrated frames per delay. In the delayed group, the first list was ready after a
+  median of 25.6 µs and GPU work started after 21.02 ms, always after the tail completed.
+  The submitting thread recorded the delayed overlay on five of 15 frames.
 - Done when: Quantify idle time removed, extra submissions, CPU overhead and full GPU span.
   Preserve draw order, query pairing and resource lifetimes on one and multiple queues.
   Inject an error after the prefix and retire its resources without publishing incomplete
@@ -368,7 +373,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   and draw variant. With 16,385 placements and eight independent recording-device views,
   two paired Release runs reduced host p50 from 15.0–15.9 ms to 7.8–8.8 ms. With alternating
   winding it fell from 24.6–25.7 ms to 11.8–12.7 ms. The same 1 MiB transient heap served each batch.
-  Overlapping view preparation is still open.
+- Evidence: The [host preparation trace](../bench/render-benchmark/host/README.md#view-preparation-trace)
+  records camera setup, culling, view entry and submission on one clock, using each view's
+  submission serial. In the 8,192-body recording replay with three workers, the second view
+  finished culling before the first submitted on 23 or 24 of 24 two-view ticks in each mode.
+  Median cull-to-entry time for the second view ranged from 0.58 to 0.80 ms. The interval
+  includes the serialized handoff to the second view's shared renderer work.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe

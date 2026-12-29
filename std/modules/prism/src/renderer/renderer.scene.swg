@@ -14,12 +14,24 @@ private struct SceneBindings
     textureBytes:   u64
 }
 
+// Authored geometry awaiting publication. The GPU buffers are complete. Only
+// accepted eager cooks keep a CPU snapshot, charged to their workspace budget.
+private struct SceneGeometry
+{
+    primitives:  Array!{GpuPrimitive}
+    meshFirst:   Array!{u32}
+    meshBoxes:   Array!{Bounds}
+    eagerMeshes: Array!{StreamedMesh}
+    texelScales: Array!{[4] f32}
+    bytes:       u64
+}
+
 impl Renderer
 {
     // Copies the geometry, images, samplers and materials of `scene` to the GPU, replacing the
     // previous scene, and compiles the pipelines its materials need. Each view starts its
-    // temporal effects with the new scene. Authored textures and samplers are acquired
-    // before releasing the previous scene.
+    // temporal effects with the new scene. Authored geometry, textures and samplers
+    // are acquired before releasing the previous scene.
     //
     // Missing normals are computed from the faces, and missing tangents from the faces and the
     // first texture coordinates. Only the images that materials use are copied, each with its
@@ -72,10 +84,16 @@ impl Renderer
 
         let uses = imageUsage(scene)
         let features = .device.features()
+        var animated = findAnimatedMaterials(scene)
+        var geometry = try .prepareSceneGeometry(scene, animated.toSlice(), uses.toSlice())
+        defer #fail .releasePreparedSceneGeometry(ref geometry)
         var bindings = try .prepareSceneBindings(scene, uses.toSlice(), features)
 
         .releaseScene()
         defer #fail .releaseScene()
+        .primitives     = #move geometry.primitives
+        .meshFirst      = #move geometry.meshFirst
+        .eagerMeshBytes = geometry.bytes
         .brdfRetryAt    = 0
         .studioRetryAt  = 0
         .solarRetryAt   = 0
@@ -88,7 +106,7 @@ impl Renderer
         .uploadedTextureBytes = bindings.textureBytes
 
         // Images the importer left in their files stream in over the following frames.
-        try .startStreaming(scene, uses.toSlice())
+        try .startStreaming(scene, uses.toSlice(), texelScales: geometry.texelScales.toSlice())
         .bakedIrradianceTable.describe(me, scene)
         try .bakedLightVolume.upload(me, ref scene.bakedLightVolume)
         .uploadedTextureBytes += .bakedLightVolume.bytes
@@ -121,7 +139,7 @@ impl Renderer
         }
 
         .addMaterial(scene, {})
-        .animatedMaterials = findAnimatedMaterials(scene)
+        .animatedMaterials = #move animated
         .materialRevision  = 0
         for ref material in .animatedMaterials
         {
@@ -134,40 +152,25 @@ impl Renderer
 
         .defaultMaterial = cast(u32, scene.materials.count)
 
-        var meshBoxes: Array!{Bounds}
-        meshBoxes.reserve(scene.meshes.count)
-        for mesh in scene.meshes
+        const LayoutBits = ShaderKey.PrimitiveMask | ShaderKey.FlatNormalBit | ShaderKey.LevelFadeBit
+        for ref primitive in .primitives
         {
-            var box: Bounds
-            .meshFirst.add(cast(u32, .primitives.count))
-            for primitive in mesh.primitives
-            {
-                // Listed before its buffers exist, so that a failure releases the ones created. A
-                // deferred primitive is not drawn until its geometry arrives.
-                let material = primitive.material < .defaultMaterial ? primitive.material : .defaultMaterial
-                let bounds   = primitive.bounds()
-                box.add(bounds)
-                .primitives.add(GpuPrimitive{material: material, center: bounds.center()})
-                .primitives.backPtr().pipelines = Unresolved
-                if primitive.deferred.isEmpty()
-                {
-                    var streams = GeometryStreams.build(primitive)
-                    let index = cast(u32, .primitives.count - 1)
-                    try .writeGeometry(index, streams.view(primitive.indices.toSlice()))
-                    .queueEagerMesh(mesh, primitive, index, ref streams)
-                }
-                else
-                {
-                    .setDeferredStreams(.primitives.backPtr(), ref primitive.deferred)
-                }
-
-                try .deformation.addPrimitive(.device, primitive)
-            }
-
-            meshBoxes.add(box)
+            primitive.key = .materials[primitive.material].key | (primitive.key & LayoutBits)
         }
 
-        .meshFirst.add(cast(u32, .primitives.count))
+        if geometry.eagerMeshes.count
+        {
+            .ensureMeshStreaming().meshes = #move geometry.eagerMeshes
+        }
+
+        for mesh in scene.meshes
+        {
+            for primitive in mesh.primitives
+            {
+                try .deformation.addPrimitive(.device, primitive)
+            }
+        }
+
         try .marks.append(.device, scene, 0, 0, .defaultMaterial)
         try .deformation.addSkins(.device, scene)
 
@@ -202,7 +205,7 @@ impl Renderer
                 let settings = index == viewSettings.count ? .settings : viewSettings[index]
                 if settings.globalIllumination.enabled
                 {
-                    .probeSceneBounds = scene.placedBounds(meshBoxes.toSlice())
+                    .probeSceneBounds = scene.placedBounds(geometry.meshBoxes.toSlice())
                     break
                 }
             }
@@ -490,7 +493,7 @@ impl Renderer
                 .primitives.backPtr().pipelines = Unresolved
                 if not primitive.deferred.isEmpty()
                 {
-                    .setDeferredStreams(.primitives.backPtr(), ref primitive.deferred)
+                    setDeferredStreams(.primitives.backPtr(), ref primitive.deferred, .materials[material].key)
                 }
 
                 .deformation.primitives.add({})
@@ -521,7 +524,7 @@ impl Renderer
         let bounds = part.bounds()
         let gpu = ref .primitives[primitive]
         deref gpu = {material: material, center: bounds.center()}
-        .setDeferredStreams(gpu, ref part.deferred)
+        setDeferredStreams(gpu, ref part.deferred, .materials[material].key)
         var file = Shared!{PrimitiveFile}.create(#move part.deferred)
         let data = unwrap file.getMutable()
         deref entry = {primitive: primitive, file: data, terrainFile: #move file, profileName: #move entry.profileName,
@@ -551,15 +554,20 @@ impl Renderer
     internal mtd publishGeometry(index: u32, geometry: GeometryView, buffers: GeometryBuffers, bounds: maybe *const WorldBox = null)
     {
         let gpu = ref .primitives[index]
+        .attachGeometry(gpu, geometry, buffers, ref .materials[gpu.material], bounds)
+    }
+
+    private mtd attachGeometry(gpu: *GpuPrimitive, geometry: GeometryView, buffers: GeometryBuffers, material: *const GpuMaterial, bounds: maybe *const WorldBox = null)
+    {
         gpu.vertices = buffers.vertices
         gpu.extras   = buffers.extras
         gpu.indices  = buffers.indices
-        .setStreams(gpu, geometry)
+        setStreamLayout(gpu, material.key, geometry.extraSets, geometry.hasColors, geometry.flatNormals, withLevels: gpu.levelCount != 0)
         gpu.indexCount = cast(u32, geometry.indices.count)
         if .device is VulkanDevice
         {
             gpu.drawBounds = bounds ? deref bounds : geometry.drawBounds()
-            if not .materials[gpu.material].transparent and (ShaderKey{gpu.key}).alphaMode() == .Opaque
+            if not material.transparent and (ShaderKey{gpu.key}).alphaMode() == .Opaque
             {
                 gpu.occluder = OccluderSurface.of(geometry)
             }
@@ -619,21 +627,21 @@ impl Renderer
     }
 
     // Initializes the layout that early pages must match, even with no classic buffers.
-    private mtd setDeferredStreams(gpu: *GpuPrimitive, file: *const PrimitiveFile)
+    private func setDeferredStreams(gpu: *GpuPrimitive, file: *const PrimitiveFile, materialKey: u64)
     {
         let layout = file.streamLayout()
-        .setStreamLayout(gpu, layout.extraSets, layout.hasColors, layout.flatNormals, withLevels: true)
+        setStreamLayout(gpu, materialKey, layout.extraSets, layout.hasColors, layout.flatNormals, withLevels: true)
     }
 
     // Derives the shader key and the second stream's stride from the decoded vertex streams.
     internal mtd setStreams(gpu: *GpuPrimitive, geometry: GeometryView)
     {
-        .setStreamLayout(gpu, geometry.extraSets, geometry.hasColors, geometry.flatNormals, withLevels: gpu.levelCount != 0)
+        setStreamLayout(gpu, .materials[gpu.material].key, geometry.extraSets, geometry.hasColors, geometry.flatNormals, withLevels: gpu.levelCount != 0)
     }
 
-    private mtd setStreamLayout(gpu: *GpuPrimitive, extraSets: u32, hasColors, flatNormals, withLevels: bool)
+    private func setStreamLayout(gpu: *GpuPrimitive, materialKey: u64, extraSets: u32, hasColors, flatNormals, withLevels: bool)
     {
-        gpu.key = .materials[gpu.material].key | (cast(u64, extraSets) << ShaderKey.TexCoordShift)
+        gpu.key = materialKey | (cast(u64, extraSets) << ShaderKey.TexCoordShift)
         if hasColors
         {
             gpu.key |= ShaderKey.VertexColorBit
@@ -729,13 +737,7 @@ internal impl Renderer
             .packFiles = null
         }
 
-        for ref primitive in .primitives
-        {
-            primitive.visibility.release(.device)
-            .device.destroyBuffer(primitive.vertices)
-            .device.destroyBuffer(primitive.extras)
-            .device.destroyBuffer(primitive.indices)
-        }
+        releaseScenePrimitives(.device, .primitives.toSlice())
 
         for ref level in .meshLevels
         {
@@ -954,6 +956,111 @@ private impl Renderer
     // frame may still be drawn.
     internal mtd drawTable()->*DrawTable => ref .drawTables[.drawTableSlot]
 
+    // Builds and writes one primitive at a time while the active scene owns
+    // its original GPU resources. Material classification needs no new image bindings.
+    mtd prepareSceneGeometry(scene: *const Scene, animated: [..] const AnimatedMaterial, uses: [..] const ImageUsage)->SceneGeometry fail
+    {
+        var materials: Array!{GpuMaterial}
+        materials.reserve(scene.materials.count + 1)
+        for material in scene.materials
+        {
+            materials.add(.gpuMaterial(null, material))
+        }
+
+        let defaultMaterial = cast(u32, materials.count)
+        materials.add(.gpuMaterial(null, {}))
+        for ref item in animated
+        {
+            materials[item.index] = .gpuMaterial(null, item.reach)
+        }
+
+        // Image demand and eager cooks use the same per-primitive UV densities.
+        var shareScales = .imageStreaming != null
+        if not shareScales
+        {
+            for file, index in scene.imageFiles where not file.path.isEmpty() and (uses[index].color or uses[index].data)
+            {
+                shareScales = true
+                break
+            }
+        }
+
+        var result: #returntype
+        defer #fail .releasePreparedSceneGeometry(ref result)
+        result.meshBoxes.reserve(scene.meshes.count)
+        result.meshFirst.reserve(scene.meshes.count + 1)
+        for mesh in scene.meshes
+        {
+            var box: Bounds
+            result.meshFirst.add(cast(u32, result.primitives.count))
+            for primitive in mesh.primitives
+            {
+                let index    = cast(u32, result.primitives.count)
+                let material = primitive.material < defaultMaterial ? primitive.material : defaultMaterial
+                let bounds   = primitive.bounds()
+                box.add(bounds)
+                result.primitives.add({material: material, center: bounds.center()})
+                let gpu = result.primitives.backPtr()
+                if shareScales
+                {
+                    result.texelScales.add(coordinateScales(primitive))
+                }
+
+                if not primitive.deferred.isEmpty()
+                {
+                    setDeferredStreams(gpu, ref primitive.deferred, materials[material].key)
+                    continue
+                }
+
+                var streams = GeometryStreams.build(primitive)
+                let view    = streams.view(primitive.indices.toSlice())
+                let buffers = try .createGeometry(view)
+                .attachGeometry(gpu, view, buffers, ref materials[material])
+                result.bytes += buffers.bytes
+
+                let scales = shareScales ? ref result.texelScales[index] : null
+                var eager  = .prepareEagerMesh(mesh, primitive, gpu, index, materials.toSlice(), ref streams, scales)
+                if eager.eagerIndices
+                {
+                    result.eagerMeshes.add(#move eager)
+                }
+            }
+
+            result.meshBoxes.add(box)
+        }
+
+        result.meshFirst.add(cast(u32, result.primitives.count))
+        return result
+    }
+
+    mtd releasePreparedSceneGeometry(geometry: *SceneGeometry)
+    {
+        for ref mesh in geometry.eagerMeshes
+        {
+            Memory.delete(mesh.eager)
+        }
+
+        if geometry.primitives.count
+        {
+            releaseScenePrimitives(.device, geometry.primitives.toSlice())
+            .finishRejectedSceneUploads()
+        }
+    }
+
+    // Retires implicit Vulkan uploads even if the caller continues to use the
+    // active scene without submitting another frame.
+    mtd finishRejectedSceneUploads()
+    {
+        if .device is VulkanDevice
+        {
+            catch
+            {
+                let ticket = try .device.submit({lists: []})
+                try .device.wait(ticket)
+            }
+        }
+    }
+
     // Acquires new authored images and sampling state without changing the active scene.
     mtd prepareSceneBindings(scene: *const Scene, uses: [..] const ImageUsage, features: DeviceFeatures)->SceneBindings fail
     {
@@ -971,16 +1078,7 @@ private impl Renderer
             }
 
             releaseSceneSamplers(.device, result.samplers.toSlice(), result.samplerEntries.toSlice())
-            if .device is VulkanDevice
-            {
-                // Implicit image uploads must retire even when the caller
-                // keeps the old scene without submitting another frame.
-                catch
-                {
-                    let ticket = try .device.submit({lists: []})
-                    try .device.wait(ticket)
-                }
-            }
+            .finishRejectedSceneUploads()
         }
 
         try acquireSceneSamplers(.device, scene.samplers.toSlice(), ref result.samplers, ref result.samplerEntries)
@@ -1133,6 +1231,17 @@ private impl Renderer
         result.frontFaceShadow = material.frontFaceShadow
         result.castsNoShadow   = castsNoShadow(ref material)
         return result
+    }
+}
+
+private func releaseScenePrimitives(device: IDevice, primitives: [..] GpuPrimitive)
+{
+    for ref primitive in primitives
+    {
+        primitive.visibility.release(device)
+        device.destroyBuffer(primitive.vertices)
+        device.destroyBuffer(primitive.extras)
+        device.destroyBuffer(primitive.indices)
     }
 }
 

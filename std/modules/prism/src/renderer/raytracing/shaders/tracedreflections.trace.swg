@@ -14,7 +14,9 @@ struct ReflectionTracePush
     probeVolume: u32     // Zero for none.
     cache:       u32     // The radiance cache of the probes, `NoCache` for none.
     misses:      u32
-    reserved:    [3] u32
+    proxyEdits:        u32    // Whether the view has observed a new proxy publication.
+    previousProxyLow:  u32
+    previousProxyHigh: u32
 }
 
 const NoCache = 0xFFFFFFFF_u32
@@ -102,9 +104,17 @@ private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)
         }
     }
 
+    var reactive = false
+    if push.proxyEdits != 0
+    {
+        let publication = push.scene.proxyPublication(hit)
+        reactive = publication.y > push.previousProxyHigh or
+                   (publication.y == push.previousProxyHigh and publication.x > push.previousProxyLow)
+    }
+
     let sent = Swag.min(light * pane, ReflectionHalfMax)
     Swag.Shader.store(rays, cell, [s.position.x, s.position.y, s.position.z, 1])
-    Swag.Shader.store(radiance, cell, [sent.x, sent.y, sent.z, 1])
+    Swag.Shader.store(radiance, cell, [sent.x, sent.y, sent.z, reactive ? 0.0_f32 : 1.0_f32])
 
     // The reflected hits improve the cache that the bounces of the probes and of the reflections read.
     return isShaded ? {true, radianceCacheCell(s.position), light} : {}

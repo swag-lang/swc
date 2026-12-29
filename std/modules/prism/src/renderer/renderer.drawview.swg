@@ -1572,7 +1572,9 @@ internal impl Renderer
                                                                 me.globalIllumination.probeVolumeIndex(),
                                                                 cache,
                                                                 d.width,
-                                                                d.height)
+                                                                d.height,
+                                                                me.temporal.proxyPublication,
+                                                                me.rayScene.revision)
                 }
 
                 recorders.add(ref me.tracedReflections.clearMisses)
@@ -2460,10 +2462,11 @@ internal impl Renderer
         let marks       = d.virtualSlot
         let keepsTemporal = d.cameraFrame.usesGBuffer()
         let tracing     = d.emissive or d.reflects or d.traces
+        let proxyPublication = d.reflects ? .rayScene.revision : 0
         if not job.current().isValid()
         {
             try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks)
-            .finishView(world, tracing, keepsTemporal, poseUpload)
+            .finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication)
             return
         }
 
@@ -2472,10 +2475,10 @@ internal impl Renderer
         let pieces   = try .beginViewExecution(recorders.toSlice(), profiler, workers)
         let jobs     = FrameJobs{graph: job.graph(), parent: job, executor: executor ? executor : .deviceThread}
         let renderer = me
-        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, poseUpload, submission|(_) fail
+        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, poseUpload, proxyPublication, submission|(_) fail
         {
             try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission)
-            renderer.finishView(world, tracing, keepsTemporal, poseUpload)
+            renderer.finishView(world, tracing, keepsTemporal, poseUpload, proxyPublication)
         })
         let renderGraph = ref .graph
         for index in pieces

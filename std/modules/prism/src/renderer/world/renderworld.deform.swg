@@ -225,6 +225,12 @@ internal impl RenderWorld
     }
 }
 
+internal struct DeformSkinGroup
+{
+    first, end: u32
+    queuedAt:   u64
+}
+
 private impl RenderWorld
 {
     // Records the box of the position offsets of every morph target of `mesh`.
@@ -240,7 +246,7 @@ private impl RenderWorld
         }
     }
 
-    // Builds the joint-to-node index once, as the bindings and placement nodes are extracted.
+    // A joint names a single node or a group of nodes that all read the same skin.
     mtd indexDeformations(scene: *const Scene)
     {
         if .deformedNodes.isEmpty()
@@ -248,11 +254,8 @@ private impl RenderWorld
             return
         }
 
-        if scene.skins.count
-        {
-            .deformJointStarts.resize(scene.nodes.count + 1)
-        }
-
+        var skinUses, skinned: Array!{u32}
+        skinUses.resize(scene.skins.count)
         for node in .deformedNodes
         {
             .deformQueuedAt[node] = 0
@@ -262,15 +265,54 @@ private impl RenderWorld
                 .morphedNodes.add(node)
             }
 
-            for joint in deformationJoints(scene, node) where joint < scene.nodes.count
+            if deformationJoints(scene, node).count
+            {
+                skinUses[scene.nodes[node].skin] += 1
+                skinned.add(node)
+            }
+        }
+        if skinned.isEmpty()
+        {
+            return
+        }
+
+        let nodes = scene.nodes.count
+        var total = 0_u32
+        for ref uses in skinUses
+        {
+            let count = deref uses
+            deref uses = 0
+            // Direct node indices and shared groups occupy disjoint ranges.
+            let group = nodes + .deformSkinGroups.count
+            if count > 1 and group <= Swag.U32.Max
+            {
+                deref uses = cast(u32, group)
+                .deformSkinGroups.add({first: total, end: total})
+                total += count
+            }
+        }
+        .deformSkinNodes.resize(total)
+
+        .deformJointStarts.resize(nodes + 1)
+        for node in skinned
+        {
+            let skin = scene.nodes[node].skin
+            let group = skinUses[skin]
+            if group
+            {
+                let shared = ref .deformSkinGroups[group - nodes]
+                .deformSkinNodes[shared.end] = node
+                shared.end += 1
+                if shared.end - shared.first != 1
+                {
+                    continue
+                }
+            }
+
+            for joint in scene.skins[skin].joints where joint < nodes
             {
                 .deformJointStarts[joint + 1] += 1
             }
-        }
-
-        if .deformJointStarts.isEmpty()
-        {
-            return
         }
 
         for index in 1 until .deformJointStarts.count
@@ -278,14 +320,21 @@ private impl RenderWorld
             .deformJointStarts[index] += .deformJointStarts[index - 1]
         }
 
-        let edges = .deformJointStarts[scene.nodes.count]
-        .deformJointUsers.resize(edges)
+        .deformJointUsers.resize(.deformJointStarts[nodes])
         var next = .deformJointStarts
-        for node in .deformedNodes
+        for node in skinned
         {
-            for joint in deformationJoints(scene, node) where joint < scene.nodes.count
+            let skin = scene.nodes[node].skin
+            let group = skinUses[skin]
+            if group and .deformSkinNodes[.deformSkinGroups[group - nodes].first] != node
             {
-                .deformJointUsers[next[joint]] = node
+                continue
+            }
+
+            let user = group ? group : node
+            for joint in scene.skins[skin].joints where joint < nodes
+            {
+                .deformJointUsers[next[joint]] = user
                 next[joint] += 1
             }
         }
@@ -332,13 +381,41 @@ private impl RenderWorld
         }
         else
         {
+            let nodes = .nodeWorlds.count
+            let shared = not .deformSkinGroups.isEmpty()
             for joint in .deformJoints
             {
                 let first = .deformJointStarts[joint]
                 let last  = .deformJointStarts[joint + 1]
-                for node in .deformJointUsers[first until last]
+                let users = .deformJointUsers[first until last]
+                if not shared
                 {
-                    .queueDeformation(node)
+                    for node in users
+                    {
+                        .queueDeformation(node)
+                    }
+                    continue
+                }
+
+                for index in users
+                {
+                    if index < nodes
+                    {
+                        .queueDeformation(index)
+                        continue
+                    }
+
+                    let group = ref .deformSkinGroups[index - nodes]
+                    if group.queuedAt == .refreshes
+                    {
+                        continue
+                    }
+
+                    group.queuedAt = .refreshes
+                    for node in .deformSkinNodes[group.first until group.end]
+                    {
+                        .queueDeformation(node)
+                    }
                 }
             }
 

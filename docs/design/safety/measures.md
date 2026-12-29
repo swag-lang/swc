@@ -629,3 +629,6 @@ after: `core` 3,957.9 / 3,958.0, the compiler 12,246.8 / 12,246.7, `gui` 18,612.
 
 **Moving a lock or an atomic through a pointer or a capture needs trust.** Millions of instructions of `sema`, before / after: `core` 3,966.9 /
 3,966.8, `gui` 18,641 / 18,642.
+
+**Enumerations read from a number need trust, and a cancellable wait ends no loan.** Two rules of the typed code and of a table of the runtime,
+with no walk added: not measured.

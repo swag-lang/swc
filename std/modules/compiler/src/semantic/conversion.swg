@@ -1169,6 +1169,11 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
         }
     }
 
+    if context.bits and body.builder.isStrict and forgesValue(body.program, value, target)
+    {
+        markRaw(body, .Forged, node)
+    }
+
     if decided.step == .Set or decided.step == .Cast
     {
         return convertSpecial(body, value, target, decided, node)
@@ -1763,6 +1768,18 @@ private func convertConstantInteger(body: *Body, value: Operand, target: TypeId,
 
 // Returns whether the values of a kind are addresses, which any 64 bits can stand for.
 func isAddressKind(kind: TypeKind)->bool => kind == .Pointer or kind == .BlockPointer
+
+// Returns whether `cast #bit` can make a value that its target type does not have.
+private func forgesValue(program: *Program, value: Operand, target: TypeId)->bool
+{
+    let plain = program.types.plainOf(target)
+    // Flags and open enumerations can have any number.
+    return value.type != target and
+           program.types.kindOf(plain) == .Enum and
+           not program.types.enumOf(plain).isFlags and
+           not program.types.enumOf(plain).isOpen and
+           (not value.isKnown() or not isMember(program, plain, value.bits))
+}
 
 private func isMember(program: *Program, type: TypeId, bits: u64)->bool
 {

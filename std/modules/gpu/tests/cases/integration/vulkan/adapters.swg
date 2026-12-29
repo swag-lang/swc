@@ -210,6 +210,48 @@ func readAdvertisedFeature(device: *Gpu.VulkanDevice, advertised: *const HashTab
     Swag.require(reason == .NoAdapterId)
 }
 
+// The same adapter options expose the hardware prerequisite before opening a device.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var options = Gpu.VulkanDeviceOptions{requireHardwareCompute: true, requiredQueues: .DedicatedCompute, compileShaders: false}
+    let defaults = expect Gpu.VulkanDevice.adapters(requiredQueues: options.requiredQueues)
+    let strict   = expect Gpu.VulkanDevice.adapters(options)
+    Swag.require(strict.count == defaults.count and strict.count != 0)
+    for ref candidate, index in strict
+    {
+        let prior = ref defaults[index]
+        Swag.require(candidate.id == prior.id and candidate.name == prior.name and candidate.kind == prior.kind)
+        let hardware = candidate.kind == .VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU or
+                       candidate.kind == .VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
+        let requirement = hardware ? prior.headlessRequirement.toString() : "an integrated or discrete GPU"
+        Swag.require(candidate.headlessRequirement == requirement)
+        if candidate.id.isNull() or (hardware and requirement.count)
+        {
+            continue
+        }
+
+        options.adapterId = candidate.id
+        catch
+        {
+            let device = try Gpu.VulkanDevice.open(options)
+            defer Gpu.VulkanDevice.close(device)
+            Swag.require(hardware and device.hasHardwareCompute() and device.adapterId() == candidate.id)
+        } as error
+        {
+            Swag.require(not hardware)
+            if error is Gpu.VulkanStartupError as startup
+            {
+                Swag.require(startup.reason == .NoHardwareDevice)
+            }
+            else
+            {
+                Swag.require(false)
+            }
+        }
+    }
+}
+
 // The automatic choice ranks the compatible adapters that match the existing name filter.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

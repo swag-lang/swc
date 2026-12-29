@@ -219,9 +219,14 @@ public impl VulkanDevice
     // An empty `presentationRequirement` on a checked adapter means it meets the startup checks.
     func adaptersForWindow(window: HWND, requiredQueues: VulkanQueueRequirements = .None,
                           requiredCoreFeatures: VulkanCoreRequirements = .None)->Array!{VulkanAdapter} fail
+        => try adaptersForWindow(window, options: {requiredQueues: requiredQueues, requiredCoreFeatures: requiredCoreFeatures})
+
+    // Checks every adapter against the window, hardware, queue and core requirements in `options`.
+    // Use the same options with [[Gpu.VulkanDevice.openForWindow]].
+    func adaptersForWindow(window: HWND, options: VulkanDeviceOptions)->Array!{VulkanAdapter} fail
     {
         try validateVulkanWindow(window)
-        return try inspectAdapters(requiredQueues, requiredCoreFeatures, cast(maybe *const void, window))
+        return try inspectAdapters(options, cast(maybe *const void, window))
     }
 
     // Opens the shared device for a Win32 composition window.

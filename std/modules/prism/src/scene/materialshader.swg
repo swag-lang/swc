@@ -5,6 +5,9 @@ using Core
 // A material evaluated by the built-in shader alone.
 const NoMaterialShader = Swag.U32.Max
 
+// Number of scalar parameters available to each custom material shader.
+const MaterialShaderParameterCount = 8_u32
+
 /*
 A Swag shader supplied by an importer or an application and owned by a [[Prism.Scene]].
 
@@ -13,7 +16,8 @@ It defines `func shadeMaterial(input: *const MaterialShaderInput, surface: *Mate
 in the shader namespace supplied by Prism. Its inputs are `worldPosition` (scene units),
 `geometricNormal` (unit world vector), `cameraPosition` (world-space eye in scene units),
 `texCoords` (four mesh UV sets), `vertexColor` (linear RGBA) and
-`parameters` (the four values of [[Prism.Material.materialShaderParameters]]).
+`parameters` and `extraParameters` (the values of [[Prism.Material.materialShaderParameters]]
+and [[Prism.Material.extraShaderParameters]]).
 Materials can share the source with different parameters. Animation channels can drive each
 parameter through [[Prism.AnimationPath.MaterialShaderParameter]].
 `objectOrigin` is the world position of the draw's local origin. `objectAxisX`,

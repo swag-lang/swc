@@ -41,6 +41,7 @@ impl Shading.MaterialConstants
             result.reflectionStrength = .reflectionSphereMap ? -reflection : reflection
             result.baseColor        = vectorOf(.baseColor)
             result.shaderParameters = vectorOf(.materialShaderParameters)
+            result.extraShaderParameters = vectorOf(.extraShaderParameters)
             result.emissive   = [.emissive.x * .emissiveStrength, .emissive.y * .emissiveStrength, .emissive.z * .emissiveStrength, 0]
             result.surface    = [.metallic, .roughness, .normalScale, .occlusionStrength]
             result.dielectric = [.ior, .specular.factor, .alphaCutoff, .transmission]

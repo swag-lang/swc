@@ -782,10 +782,10 @@ private func writeMaterialUniforms(uniforms: [..] const MaterialCollectionParame
     locations.resize(uniforms.count)
     Slice.fill(locations.toSlice(), -1)
 
-    var lanes: [4] f32
+    var lanes: [Prism.MaterialShaderParameterCount] f32
     var next = 0_u32
     // Collection values can change through Sequencer. Admit them before constants that can
-    // always live in the source, preserving the four-component Prism material shader ABI.
+    // always live in the source.
     for collections in [true, false]
     {
         for uniform, index in uniforms where collections == not uniform.key.isEmpty()
@@ -823,14 +823,21 @@ private func writeMaterialUniforms(uniforms: [..] const MaterialCollectionParame
         {
             switch uniform.components
             {
-            case 1: code = Format.toString("splat4(input.parameters[%])", first)
-            case 2: code = Format.toString("[input.parameters[%], input.parameters[%], 0, 0]", first, first + 1)
-            case 3: code = Format.toString("withAlpha(input.parameters.%, 0)", "xyzw"[first until first + 3])
-            default: code = "input.parameters"
+            case 1: code = Format.toString("splat4(%)", shaderParameter(first))
+            case 2: code = Format.toString("[%, %, 0, 0]", shaderParameter(first), shaderParameter(first + 1))
+            case 3: code = Format.toString("[%, %, %, 0]", shaderParameter(first), shaderParameter(first + 1), shaderParameter(first + 2))
+            default: code = Format.toString("[%, %, %, %]", shaderParameter(first), shaderParameter(first + 1),
+                                            shaderParameter(first + 2), shaderParameter(first + 3))
             }
         }
         result.source += Format.toString("    let materialParameter%: F32x4 = %\n", index, code)
     }
 
     result.parameters = {lanes[0], lanes[1], lanes[2], lanes[3]}
+    result.extraParameters = {lanes[4], lanes[5], lanes[6], lanes[7]}
+}
+
+private func shaderParameter(index: s32)->String
+{
+    return index < 4 ? Format.toString("input.parameters[%]", index) : Format.toString("input.extraParameters[%]", index - 4)
 }

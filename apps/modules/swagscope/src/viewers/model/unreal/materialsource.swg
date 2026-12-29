@@ -96,6 +96,7 @@ struct MaterialShaderSource
     textures:     Array!{MaterialShaderTexture}
     outputs:      u32
     parameters:   Vector4
+    extraParameters: Vector4
     collections:  Array!{MaterialCollectionBinding}
     collectionDefaults: bool
 }

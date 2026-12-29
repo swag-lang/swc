@@ -76,9 +76,14 @@ public impl VulkanDevice
     // An empty `presentationRequirement` on a checked adapter means it meets the startup checks.
     func adaptersForWindow(drawable: Env.XcbDrawable, requiredQueues: VulkanQueueRequirements = .None,
                           requiredCoreFeatures: VulkanCoreRequirements = .None)->Array!{VulkanAdapter} fail
+        => try adaptersForWindow(drawable, options: {requiredQueues: requiredQueues, requiredCoreFeatures: requiredCoreFeatures})
+
+    // Checks every adapter against the window, hardware, queue and core requirements in `options`.
+    // Use the same options with [[Gpu.VulkanDevice.openForWindow]].
+    func adaptersForWindow(drawable: Env.XcbDrawable, options: VulkanDeviceOptions)->Array!{VulkanAdapter} fail
     {
         try validateVulkanWindow(drawable)
-        return try inspectAdapters(requiredQueues, requiredCoreFeatures, ref drawable)
+        return try inspectAdapters(options, ref drawable)
     }
 
     // Opens a Vulkan device for an XCB window. The device does not keep the drawable.

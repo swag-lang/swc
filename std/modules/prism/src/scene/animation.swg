@@ -93,7 +93,7 @@ enum AnimationPath
     YShift           // [[Prism.Camera.yShift]].
 
     EnvironmentIntensity   // [[Prism.Scene.environmentIntensity]].
-    MaterialShaderParameter   // One component of [[Prism.Material.materialShaderParameters]].
+    MaterialShaderParameter   // One of the eight custom shader parameters of a material.
 }
 
 impl AnimationPath
@@ -180,7 +180,7 @@ struct AnimationChannel
         path:    AnimationPath     // Property of the object.
         sampler: u32               // Index in the samplers of the animation.
         slot:    TextureSlot       // Texture slot whose transform changes; read by the texture transform paths only.
-    parameterIndex: u8         // X, Y, Z or W as 0 through 3 for MaterialShaderParameter.
+    parameterIndex: u8         // Index from zero through seven for MaterialShaderParameter.
     }
 }
 

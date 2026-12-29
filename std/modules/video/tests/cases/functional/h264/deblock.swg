@@ -14,7 +14,7 @@ func referenceFilterLumaHorizontal(pix: [*] u8, strengths: *const H264.EdgeStren
             continue
         }
 
-        H264.filterLuma(pix + lane, DeblockTestStride, 1, bs, indexA, alpha, beta)
+        H264.filterLuma((pix + lane - 4 * DeblockTestStride)[0 until 7 * DeblockTestStride + 1], DeblockTestStride, 1, bs, indexA, alpha, beta)
     }
 }
 
@@ -28,7 +28,7 @@ func referenceFilterChromaHorizontal(pix: [*] u8, strengths: *const H264.EdgeStr
             continue
         }
 
-        H264.filterChroma(pix + lane, DeblockTestStride, 1, bs, indexA, alpha, beta)
+        H264.filterChroma((pix + lane - 2 * DeblockTestStride)[0 until 3 * DeblockTestStride + 1], DeblockTestStride, 1, bs, indexA, alpha, beta)
     }
 }
 
@@ -48,11 +48,11 @@ func assertDeblockHorizontalCase(seed: u64, indexA: s32, strengths: *const H264.
     referenceFilterLumaHorizontal(expected.buffer + 4 * DeblockTestStride, strengths, indexA, alpha, beta)
     if strengths.bs[0] == 4 or strengths.bs[1] == 4 or strengths.bs[2] == 4 or strengths.bs[3] == 4
     {
-        H264.filterLumaStrongHorizontal(actual.buffer + 4 * DeblockTestStride, DeblockTestStride, strengths, indexA, alpha, beta)
+        H264.filterLumaStrongHorizontal(actual, DeblockTestStride, strengths, indexA, alpha, beta)
     }
     else
     {
-        H264.filterLumaWeakHorizontal(actual.buffer + 4 * DeblockTestStride, DeblockTestStride, strengths, indexA, alpha, beta)
+        H264.filterLumaWeakHorizontal(actual, DeblockTestStride, strengths, indexA, alpha, beta)
     }
 
     Swag.require(Slice.equals(expected, actual))
@@ -60,11 +60,11 @@ func assertDeblockHorizontalCase(seed: u64, indexA: s32, strengths: *const H264.
     referenceFilterChromaHorizontal(expected.buffer + 4 * DeblockTestStride, strengths, indexA, alpha, beta)
     if strengths.bs[0] == 4 or strengths.bs[1] == 4 or strengths.bs[2] == 4 or strengths.bs[3] == 4
     {
-        H264.filterChromaStrongHorizontal(actual.buffer + 4 * DeblockTestStride, DeblockTestStride, strengths, indexA, alpha, beta)
+        H264.filterChromaStrongHorizontal(actual[2 * DeblockTestStride until], DeblockTestStride, strengths, indexA, alpha, beta)
     }
     else
     {
-        H264.filterChromaWeakHorizontal(actual.buffer + 4 * DeblockTestStride, DeblockTestStride, strengths, indexA, alpha, beta)
+        H264.filterChromaWeakHorizontal(actual[2 * DeblockTestStride until], DeblockTestStride, strengths, indexA, alpha, beta)
     }
 
     Swag.require(Slice.equals(expected, actual))
@@ -124,14 +124,14 @@ func assertDeblockVerticalCase(seed: u64, indexA: s32, strengths: *const H264.Ed
         {
             if bs != 0
             {
-                H264.filterLuma(reference, 1, Stride, bs, indexA, alpha, beta)
+                H264.filterLuma((reference - 4)[0 until 8], 1, Stride, bs, indexA, alpha, beta)
             }
 
             reference += Stride
         }
     }
 
-    H264.filterLumaVertical(actual.buffer + 8, Stride, strengths, indexA, alpha, beta)
+    H264.filterLumaVertical(actual[4 until], Stride, strengths, indexA, alpha, beta)
     Swag.require(Slice.equals(expected, actual))
 
     // Chroma: four strengths, two lines each, on the same samples.
@@ -143,7 +143,7 @@ func assertDeblockVerticalCase(seed: u64, indexA: s32, strengths: *const H264.Ed
         {
             if bs != 0
             {
-                H264.filterChroma(reference, 1, Stride, bs, indexA, alpha, beta)
+                H264.filterChroma((reference - 2)[0 until 4], 1, Stride, bs, indexA, alpha, beta)
             }
 
             reference += Stride
@@ -152,11 +152,11 @@ func assertDeblockVerticalCase(seed: u64, indexA: s32, strengths: *const H264.Ed
 
     if strengths.bs[0] < 4 and strengths.bs[1] < 4 and strengths.bs[2] < 4 and strengths.bs[3] < 4
     {
-        H264.filterChromaWeakVertical(actual.buffer + 8, Stride, strengths, indexA, alpha, beta)
+        H264.filterChromaWeakVertical(actual[6 until], Stride, strengths, indexA, alpha, beta)
     }
     else
     {
-        H264.filterChromaStrongVertical(actual.buffer + 8, Stride, strengths, indexA, alpha, beta)
+        H264.filterChromaStrongVertical(actual[6 until], Stride, strengths, indexA, alpha, beta)
     }
 
     Swag.require(Slice.equals(expected, actual))
@@ -218,11 +218,11 @@ private func referenceIntra420Edges(frame: *H264.Frame, plane, verticalMask, hor
             {
                 if plane == 0
                 {
-                    H264.filterLuma(pix + lane * line, step, line, bs, indexA, alpha, beta)
+                    H264.filterLuma((pix + lane * line - 4 * step)[0 until 7 * step + 1], step, line, bs, indexA, alpha, beta)
                 }
                 else
                 {
-                    H264.filterChroma(pix + lane * line, step, line, bs, indexA, alpha, beta)
+                    H264.filterChroma((pix + lane * line - 2 * step)[0 until 3 * step + 1], step, line, bs, indexA, alpha, beta)
                 }
             }
         }

@@ -514,6 +514,48 @@ impl Frame
         return .chromaAt!{T}(plane - 1, x, y)
     }
 
+    // The padded rows of one plane of the size of luma, luma being plane zero, from the first sample
+    // of row `firstRow`: what motion compensation reads of a reference.
+    #[Swag.Inline]
+    mtd const lumaRows!{T}(plane: u32)->[..] const T
+    {
+        let target = plane == 0 ? unwrap .lumaTarget : plane == 1 ? unwrap .cbTarget : unwrap .crTarget
+        return .paddedRows!{T}(target, .planeStride(plane), .mbWidth * 16, .lumaEndRow)
+    }
+
+    // The same rows of a subsampled colour plane; `plane` selects Cb or Cr.
+    #[Swag.Inline]
+    mtd const chromaRows!{T}(plane: u32)->[..] const T
+    {
+        let target = plane == 0 ? unwrap .cbTarget : unwrap .crTarget
+        return .paddedRows!{T}(target, .strideChroma, .mbWidth * 8, .chromaEndRow)
+    }
+
+    #[Swag.Inline]
+    private mtd const paddedRows!{T}(target: [*] u8, stride: u64, width, endRow: s32)->[..] const T
+    {
+        let first = cast([*] const T, target) + cast(u64, (.firstRow + FramePadding)) * stride
+        return first[0 until cast(u64, (endRow - .firstRow - 1)) * stride + cast(u64, (width + FramePadding * 2))]
+    }
+
+    // The samples the deblocking of an edge of one plane works on, luma being plane zero. The first
+    // sample past the edge is at `x`, `y`, the filter reads up to `reach` samples before it, and
+    // the edge is `lines` lines long, up to sixteen. The kernels load sixteen samples a row.
+    #[Swag.Inline]
+    mtd planeEdge!{T, Vertical: bool}(plane: u32, x, y: s32, reach, lines: u64)->[..] T
+    {
+        let stride = .planeStride(plane)
+        let edge   = .planeAt!{T}(plane, x, y)
+        #static if Vertical
+        {
+            return (edge - reach)[0 until (lines - 1) * stride + 16]
+        }
+        else
+        {
+            return (edge - reach * stride)[0 until (2 * reach - 1) * stride + 16]
+        }
+    }
+
     // Returns the row pitch of one colour plane, luma being plane zero.
     #[Swag.Inline]
     mtd const planeStride(plane: u32)->u64 => plane == 0 ? .strideLuma : .strideChroma
@@ -898,4 +940,23 @@ private func extendPlaneBottom(base: [*] u8, stride: u64, height: s32)
     {
         Memory.copy(bottom + (index + 1) * stride, bottom, stride)
     }
+}
+
+// The kernels of the decoder take slices. These make them from the address of a block of a plane or
+// of scratch.
+
+// The samples that a `width` by `height` block reaches, from its first one.
+#[Swag.Inline]
+func planeBlock!{T}(samples: [*] T, stride: u64, width, height: s32)->[..] T => samples[0 until blockSpan(stride, cast(u64, width), cast(u64, height))]
+
+// The `area` in which the intra prediction of a `width` by `height` block works: the block
+// with the row above it and the column left of it.
+#[Swag.Inline]
+func intraArea!{T}(dst: [*] T, stride, width, height: u64)->[..] T => (dst - stride - 1)[0 until blockSpan(stride, width + 1, height + 1)]
+
+// The 4x4 prediction of a plane given by address, for a picture of another format.
+#[Swag.Inline]
+func intraPredict4x4(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool)
+{
+    intraPredict4x4(mode, intraArea(dst, stride, 4, 4), stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
 }

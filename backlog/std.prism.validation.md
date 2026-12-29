@@ -690,6 +690,18 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   distribution and color transforms with the same multiplier and grading on both sides.
   The engine LUT is required for the authored grading comparison.
   Compare the remaining normal, gloss and opacity differences with the saved Unreal reference.
+- Evidence: the [UE5.4 Tormented Shrine](https://github.com/2x-Helix/Tormented-Shrine/tree/775e1a1e08ab0580709b7204abba237058c27327)
+  supplies `Content/FirstPerson/Maps/FirstPersonMap.umap`, four editor bookmarks and author
+  screenshots. Scope imports 115 external actors, 464 instances, 1,545,882 triangles and 37
+  images after following redirects and active material attributes. The unresolved mesh,
+  material and normal texture belong to `/Engine`. Wetness, moss, vegetation animation, water
+  and the night sky still need visual qualification. Confirm camera alignment before High.
+- Evidence: the [UE5.3 FreePalestine city](https://github.com/HakanAkkurt/FreePalestine/tree/f15f7064ccb5177912c1ef1a957540cf7744ea6e)
+  supplies `Content/ThirdPerson/Maps/ThirdPersonMap.umap` and eight Unreal screenshots. The
+  8,348 checked-in project files were verified against that revision. Scope reads 5,917
+  external actors and 7,205 nodes. With 423 unresolved meshes and 66 unresolved materials, use
+  this fixture to exercise World Partition and unavailable packs until all scene dependencies
+  are available for a visual comparison.
 - Next: use the import report and a 640-pixel Low capture to verify visible placements and
   texture assignments. Once the scene content matches, capture High at the same camera to
   compare light, shadows and material detail. Compare Sponza at fixed exposure. Inspect Castle's

@@ -419,6 +419,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Tags: #feature #conformance #rendering #3d
 - Evidence: PBR inputs, inherited parameters, static switches and some functions translate.
   Unsupported signals can leave a representative input, with a generic approximation message.
+  When `bUseMaterialAttributes` is active, regular materials trace connected bundle outputs
+  through their attribute nodes, static switches and project material functions. Tormented Shrine
+  loads 37 images after this change, up from 19. The legacy individual pins still apply when the
+  bundle is disabled. Attribute projection still reports approximation.
   Constant texture blends cover a subset of shared UV mappings. Independent roughness and metallic
   transforms cannot both survive the packing path. Vertex-painted layers, material-layer stacks,
   world-aligned or animated sampling, World Position Offset and custom shading need broader
@@ -639,8 +643,11 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.040 — Resolve Unreal redirects and object identities across mounts
 
 - Tags: #feature #conformance #3d
-- Next: Follow a moved mesh through an ObjectRedirector, a CoreRedirect and a soft object subpath.
-  Repeat with a plugin of the same short name, a redirect loop and a missing target.
+- Evidence: Tormented Shrine uses standalone ObjectRedirector packages for a moved stone pillar,
+  floor material and water instance. The mounted reader follows these hard redirects, shares
+  resolved meshes and materials with direct references, and bounds cycles.
+- Next: Follow CoreRedirect rules and soft object subpaths. Repeat with a plugin of the same
+  short name and a missing target.
 - Done when: Package, export, outer chain and subobject resolve consistently on Linux and Windows.
   Cycles, stale asset registry entries and mount escapes give a bounded diagnostic with the
   requesting object.

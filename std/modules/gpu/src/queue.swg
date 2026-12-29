@@ -84,6 +84,16 @@ impl ListTiming
     mtd const ticks()->u64 => .end > .begin ? .end - .begin : 0
 }
 
+// Caller-supplied serials that a backend can include in submission diagnostics.
+struct SubmitTraceContext
+{
+    public
+    {
+        requestSerial: u64     // Host frame request, or zero when unspecified.
+        renderSerial:  u64     // Render submission containing this GPU work, or zero when unspecified.
+    }
+}
+
 // Describes one submission to [[Gpu.IDevice.submit]].
 //
 // Slices are borrowed during the call. The lists run in order, after the work of every ticket of
@@ -98,5 +108,6 @@ struct SubmitDesc
         lists:   [..] const (*const CommandList)         // Lists to run, in order.
         waits:   [..] const SubmitTicket = []            // Work of other queues that must complete first.
         timings: [..] ListTiming         = []            // Translation time of each list, filled by the device when not empty.
+        trace:   SubmitTraceContext                      // Optional diagnostics copied at submission.
     }
 }

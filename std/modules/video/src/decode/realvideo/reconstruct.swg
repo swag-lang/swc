@@ -4,6 +4,7 @@
 // @NOTICE: THIRDPARTY.md#ffmpeg-realvideo-decoder
 #global namespace RealVideo
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core, Core.Math
 
@@ -28,51 +29,65 @@ private func transformColumns(rows: *[4] Simd.U32x4, scale, rounding: s32, shift
 
 func inverseTransform(block: *[16] s32, dc: bool)
 {
-    let rows = cast(*[4] Simd.U32x4, block)
-    transformColumns(rows, 1, 0, 0)
-    Simd.transpose4x4(rows)
+    var rows: [4] Simd.U32x4
+    for row in 4_u64
+    {
+        rows[row] = Slice.loadAt!{Simd.U32x4}(deref block, row * 4)
+    }
+
+    transformColumns(ref rows, 1, 0, 0)
+    Simd.transpose4x4(ref rows)
     if dc
     {
-        transformColumns(rows, 3, 0, 11)
+        transformColumns(ref rows, 3, 0, 11)
     }
     else
     {
-        transformColumns(rows, 1, 512, 10)
+        transformColumns(ref rows, 1, 512, 10)
     }
 
-    Simd.transpose4x4(rows)
+    Simd.transpose4x4(ref rows)
+    for row in 4_u64
+    {
+        Slice.storeAt(deref block, row * 4, rows[row])
+    }
 }
 
 #[Swag.Inline]
-private func addResidualRow(row: [*] u8, changes: Simd.S32x4)
+private func addResidualRow(pixels: [..] u8, at: u64, changes: Simd.S32x4)
 {
-    let bytes      = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u32, row)[0]))
+    let bytes      = cast #bit(Simd.U8x16, Simd.splat(Slice.loadAt!{u32}(pixels, at)))
     let prediction = cast #bit(Simd.S32x4, Simd.widenLow(Simd.widenLow(bytes)))
     let samples    = Simd.packSigned(changes + prediction, changes + prediction)
-    Simd.storeLow4(row, Simd.packUnsigned(samples, samples))
+    Slice.storeAt(pixels, at, cast #bit(Simd.U32x4, Simd.packUnsigned(samples, samples))[0])
 }
 
-func addResidual(dst: [*] u8, stride: s32, block: *[16] s32)
+// `at` is where the block starts in `pixels`.
+func addResidual(pixels: [..] u8, at: u64, stride: s32, block: *[16] s32)
 {
     inverseTransform(block, false)
-    for y in 4_s32
+    for y in 4_u64
     {
-        addResidualRow(dst + y * stride, Simd.load(ref (deref block)[y * 4]))
+        addResidualRow(pixels, at + y * cast(u64, stride), Slice.loadAt!{Simd.S32x4}(deref block, y * 4))
     }
 }
 
 // A pure DC coefficient sees the factor 13 in both transform passes.
-func addDcResidual(dst: [*] u8, stride, coefficient: s32)
+func addDcResidual(pixels: [..] u8, at: u64, stride, coefficient: s32)
 {
     let residual = Simd.splat((13 * 13 * coefficient + 512) >> 10)
-    for y in 4_s32
+    for y in 4_u64
     {
-        addResidualRow(dst + y * stride, residual)
+        addResidualRow(pixels, at + y * cast(u64, stride), residual)
     }
 }
 
-func predictLarge(dst: [*] u8, stride, size, mode: s32, top, left: bool)
+// `at` is where the block starts in `pixels`, which also holds the row above it and the column left of it.
+func predictLarge(pixels: [..] u8, at: u64, stride, size, mode: s32, top, left: bool)
 {
+    let origin = cast(s64, at)
+    let above  = origin - stride
+    let before = origin - 1
     var actual = mode
     if not top and not left
     {
@@ -103,12 +118,12 @@ func predictLarge(dst: [*] u8, stride, size, mode: s32, top, left: bool)
         {
             if top
             {
-                sum += cast(s32, (dst - stride)[i])
+                sum += cast(s32, pixels[cast(u64, above + i)])
             }
 
             if left
             {
-                sum += cast(s32, (dst - 1)[i * stride])
+                sum += cast(s32, pixels[cast(u64, before + i * stride)])
             }
         }
 
@@ -120,13 +135,13 @@ func predictLarge(dst: [*] u8, stride, size, mode: s32, top, left: bool)
     {
         for k in 1_s32 until 9
         {
-            h += k * (cast(s32, (dst - stride)[7 + k]) - cast(s32, (dst - stride)[7 - k]))
-            v += k * (cast(s32, (dst - 1)[(7 + k) * stride]) - cast(s32, (dst - 1)[(7 - k) * stride]))
+            h += k * (cast(s32, pixels[cast(u64, above + 7 + k)]) - cast(s32, pixels[cast(u64, above + 7 - k)]))
+            v += k * (cast(s32, pixels[cast(u64, before + (7 + k) * stride)]) - cast(s32, pixels[cast(u64, before + (7 - k) * stride)]))
         }
 
         h = (h + (h >> 2)) >> 4
         v = (v + (v >> 2)) >> 4
-        a = 16 * (cast(s32, (dst - 1)[15 * stride]) + cast(s32, (dst - stride)[15]) + 1) - 7 * (v + h)
+        a = 16 * (cast(s32, pixels[cast(u64, before + 15 * stride)]) + cast(s32, pixels[cast(u64, above + 15)]) + 1) - 7 * (v + h)
     }
 
     for y in size
@@ -136,17 +151,17 @@ func predictLarge(dst: [*] u8, stride, size, mode: s32, top, left: bool)
             var value = dc
             switch actual
             {
-            case 1: value = cast(s32, (dst - stride)[x])
-            case 2: value = cast(s32, (dst - 1)[y * stride])
+            case 1: value = cast(s32, pixels[cast(u64, above + cast(s64, x))])
+            case 2: value = cast(s32, pixels[cast(u64, before + cast(s64, y * stride))])
             case 3: value = (a + y * v + x * h) >> 5
             }
 
-            dst[y * stride + x] = clipped(value)
+            pixels[at + cast(u64, y * stride + x)] = clipped(value)
         }
     }
 }
 
-func predictSmall(dst: [*] u8, stride, mode: s32, top, left, down, right: bool)
+func predictSmall(pixels: [..] u8, at: u64, stride, mode: s32, top, left, down, right: bool)
 {
     var actual = mode
     if not top and not left
@@ -165,7 +180,7 @@ func predictSmall(dst: [*] u8, stride, mode: s32, top, left, down, right: bool)
     if actual != 4 and actual != 6 and actual != 7
     {
         const Modes: [9] u32 = [2, 0, 1, 4, 3, 5, 7, 8, 6]
-        H264.intraPredict4x4(Modes[actual], dst, cast(u64, stride), left, top, left and top, right and top)
+        H264.intraPredict4x4(Modes[actual], pixels[at - cast(u64, stride) - 1 to], cast(u64, stride), left, top, left and top, right and top)
         return
     }
 
@@ -173,8 +188,8 @@ func predictSmall(dst: [*] u8, stride, mode: s32, top, left, down, right: bool)
     var l: [8] s32
     for i in 8_s32
     {
-        t[i] = cast(s32, (dst - stride)[i < 4 or right ? i : 3])
-        l[i] = cast(s32, (dst - 1)[(i < 4 or down ? i : 3) * stride])
+        t[i] = cast(s32, pixels[cast(u64, cast(s64, at) - stride + (i < 4 or right ? i : 3))])
+        l[i] = cast(s32, pixels[cast(u64, cast(s64, at) - 1 + (i < 4 or down ? i : 3) * stride)])
     }
 
     for y in 4_s32
@@ -220,7 +235,7 @@ func predictSmall(dst: [*] u8, stride, mode: s32, top, left, down, right: bool)
                 }
             }
 
-            dst[y * stride + x] = clipped(value)
+            pixels[at + cast(u64, y * stride + x)] = clipped(value)
         }
     }
 }
@@ -243,9 +258,9 @@ private func filterMotion(a, b, c, d, e, f: s32, filter: MotionFilter)->u8
 }
 
 #[Swag.Inline]
-private func motionTaps(source: [*] const u8)->Simd.S16x8
+private func motionTaps(source: [..] const u8, at: u64)->Simd.S16x8
 {
-    let bytes = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, source)[0]))
+    let bytes = cast #bit(Simd.U8x16, Simd.splat(Slice.loadAt!{u64}(source, at)))
     return cast #bit(Simd.S16x8, Simd.widenLow(bytes))
 }
 
@@ -260,18 +275,19 @@ private func filterMotionRow(a, b, c, d, e, f: Simd.S16x8, filter: MotionFilter)
 }
 
 #[Swag.Inline]
-private func rowSample(row: [*] const u8, x, width: s32)->s32
+private func rowSample(row: [..] const u8, x, width: s32)->s32
 {
     return cast(s32, row[Math.clamp(x, 0, width - 1)])
 }
 
-private func horizontalMotion(into: [*] u8, source: [*] const u8, x, size, width, fraction: s32)
+// `source` is a row of the reference from its first visible sample.
+private func horizontalMotion(into: [..] u8, source: [..] const u8, x, size, width, fraction: s32)
 {
     if not fraction
     {
         if x >= 0 and x + size <= width
         {
-            Memory.copy(into, source + x, cast(u64, size))
+            Slice.copy(into[0 until cast(u64, size)], source[cast(u64, x) until cast(u64, x + size)])
             return
         }
 
@@ -286,9 +302,9 @@ private func horizontalMotion(into: [*] u8, source: [*] const u8, x, size, width
     let filter = MotionFilters[fraction]
     if size == 8 and x >= 2 and x + size + 3 <= width
     {
-        let first = source + x - 2
-        let row   = filterMotionRow(motionTaps(first), motionTaps(first + 1), motionTaps(first + 2), motionTaps(first + 3), motionTaps(first + 4), motionTaps(first + 5), filter)
-        Simd.storeLow8(into, row)
+        let first = cast(u64, x - 2)
+        let row   = filterMotionRow(motionTaps(source, first), motionTaps(source, first + 1), motionTaps(source, first + 2), motionTaps(source, first + 3), motionTaps(source, first + 4), motionTaps(source, first + 5), filter)
+        Slice.storeAt(into, 0, cast #bit(Simd.U64x2, row)[0])
         return
     }
 
@@ -299,7 +315,7 @@ private func horizontalMotion(into: [*] u8, source: [*] const u8, x, size, width
     }
 }
 
-private func interpolateMotion(into: [*] u8, stride: s32, plane: *const Plane, x, y, size, fx, fy: s32, chroma: bool)
+private func interpolateMotion(into: [..] u8, stride: s32, plane: *const Plane, x, y, size, fx, fy: s32, chroma: bool)
 {
     const Bias = [0, 16, 32, 16, 32, 28, 32, 28, 0, 32, 16, 32, 32, 28, 32, 28]
     let a     = chroma ? (8 - fx) * (8 - fy) : 1
@@ -318,24 +334,24 @@ private func interpolateMotion(into: [*] u8, stride: s32, plane: *const Plane, x
         let weightC  = Simd.splat(cast(s16, c))
         let weightD  = Simd.splat(cast(s16, d))
         let rounding = Simd.splat(cast(s16, bias))
-        let first    = plane.referenceRow(y) + x
-        var topLeft  = motionTaps(first)
-        var topRight = motionTaps(first + 1)
+        let first    = plane.referenceRow(y)
+        var topLeft  = motionTaps(first, cast(u64, x))
+        var topRight = motionTaps(first, cast(u64, x + 1))
         for row in size
         {
-            let bottom      = plane.referenceRow(y + row + 1) + x
-            let bottomLeft  = motionTaps(bottom)
-            let bottomRight = motionTaps(bottom + 1)
-            let destination = into + row * stride
+            let bottom      = plane.referenceRow(y + row + 1)
+            let bottomLeft  = motionTaps(bottom, cast(u64, x))
+            let bottomRight = motionTaps(bottom, cast(u64, x + 1))
+            let destination = cast(u64, row * stride)
             let value       = (topLeft * weightA + topRight * weightB + bottomLeft * weightC + bottomRight * weightD + rounding) >> shift
             let output      = Simd.packUnsigned(value, value)
             if chroma
             {
-                Simd.storeLow4(destination, output)
+                Slice.storeAt(into, destination, cast #bit(Simd.U32x4, output)[0])
             }
             else
             {
-                Simd.storeLow8(destination, output)
+                Slice.storeAt(into, destination, cast #bit(Simd.U64x2, output)[0])
             }
 
             topLeft  = bottomLeft
@@ -349,7 +365,7 @@ private func interpolateMotion(into: [*] u8, stride: s32, plane: *const Plane, x
     {
         let top    = plane.referenceRow(y + row)
         let bottom = plane.referenceRow(y + row + 1)
-        let dst    = into + row * stride
+        let dst    = into[cast(u64, row * stride) to]
         for column in size
         {
             let left  = Math.clamp(x + column, 0, plane.width - 1)
@@ -362,27 +378,27 @@ private func interpolateMotion(into: [*] u8, stride: s32, plane: *const Plane, x
 }
 
 // Mixes the two already reconstructed B predictions with the stream's rounding.
-func blendMotion!{Size: s32}(destination: [*] u8, source: [*] const u8, stride: s32, average: bool, pastWeight, futureWeight: u16)
+func blendMotion!{Size: s32}(destination: [..] u8, source: [..] const u8, stride: s32, average: bool, pastWeight, futureWeight: u16)
 {
     #[Swag.Inline]
-    func blendRows!{Average: bool}(dst: [*] u8, src: [*] const u8, stride: s32, pastWeight, futureWeight: u16)
+    func blendRows!{Average: bool}(dst: [..] u8, src: [..] const u8, stride: s32, pastWeight, futureWeight: u16)
     {
         let past   = Simd.splat(pastWeight)
         let future = Simd.splat(futureWeight)
         for row in Size
         {
-            let output = dst + row * stride
-            let input  = src + row * Size
+            let output = cast(u64, row * stride)
+            let input  = cast(u64, row * Size)
             var a, b: Simd.U8x16
             #static if Size == 4
             {
-                a = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u32, output)[0]))
-                b = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u32, input)[0]))
+                a = cast #bit(Simd.U8x16, Simd.splat(Slice.loadAt!{u32}(dst, output)))
+                b = cast #bit(Simd.U8x16, Simd.splat(Slice.loadAt!{u32}(src, input)))
             }
             else
             {
-                a = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, output)[0]))
-                b = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, input)[0]))
+                a = cast #bit(Simd.U8x16, Simd.splat(Slice.loadAt!{u64}(dst, output)))
+                b = cast #bit(Simd.U8x16, Simd.splat(Slice.loadAt!{u64}(src, input)))
             }
 
             var result: Simd.U8x16
@@ -401,11 +417,11 @@ func blendMotion!{Size: s32}(destination: [*] u8, source: [*] const u8, stride: 
 
             #static if Size == 4
             {
-                Simd.storeLow4(output, result)
+                Slice.storeAt(dst, output, cast #bit(Simd.U32x4, result)[0])
             }
             else
             {
-                Simd.storeLow8(output, result)
+                Slice.storeAt(dst, output, cast #bit(Simd.U64x2, result)[0])
             }
         }
     }
@@ -421,7 +437,7 @@ func blendMotion!{Size: s32}(destination: [*] u8, source: [*] const u8, stride: 
 }
 
 // Reconstructs one 4x4 chroma or 8x8 luma motion partition.
-func predictMotion(into: [*] u8, stride: s32, plane: *const Plane, x, y, size: s32, motion: Motion, chroma: bool)
+func predictMotion(into: [..] u8, stride: s32, plane: *const Plane, x, y, size: s32, motion: Motion, chroma: bool)
 {
     let dx = chroma ? motion.x / 2 : motion.x
     let dy = chroma ? motion.y / 2 : motion.y
@@ -447,7 +463,7 @@ func predictMotion(into: [*] u8, stride: s32, plane: *const Plane, x, y, size: s
     {
         for row in size
         {
-            horizontalMotion(into + row * stride, plane.referenceRow(sy + row), sx, size, plane.width, fx)
+            horizontalMotion(into[cast(u64, row * stride) to], plane.referenceRow(sy + row), sx, size, plane.width, fx)
         }
 
         return
@@ -458,19 +474,19 @@ func predictMotion(into: [*] u8, stride: s32, plane: *const Plane, x, y, size: s
     var horizontal: [13, 8] u8
     for row in size + 5
     {
-        horizontalMotion(ref horizontal[row, 0], plane.referenceRow(sy + row - 2), sx, size, plane.width, fx)
+        horizontalMotion(horizontal[row][0 to], plane.referenceRow(sy + row - 2), sx, size, plane.width, fx)
     }
 
     let filter = MotionFilters[fy]
     for row in size
     {
-        let values = filterMotionRow(motionTaps(ref horizontal[row, 0]),
-                                     motionTaps(ref horizontal[row + 1, 0]),
-                                     motionTaps(ref horizontal[row + 2, 0]),
-                                     motionTaps(ref horizontal[row + 3, 0]),
-                                     motionTaps(ref horizontal[row + 4, 0]),
-                                     motionTaps(ref horizontal[row + 5, 0]),
+        let values = filterMotionRow(motionTaps(horizontal[row], 0),
+                                     motionTaps(horizontal[row + 1], 0),
+                                     motionTaps(horizontal[row + 2], 0),
+                                     motionTaps(horizontal[row + 3], 0),
+                                     motionTaps(horizontal[row + 4], 0),
+                                     motionTaps(horizontal[row + 5], 0),
                                      filter)
-        Simd.storeLow8(into + row * stride, values)
+        Slice.storeAt(into, cast(u64, row * stride), cast #bit(Simd.U64x2, values)[0])
     }
 }

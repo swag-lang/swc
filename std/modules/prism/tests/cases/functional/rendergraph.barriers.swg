@@ -714,6 +714,58 @@ impl IRenderPass for TextureDrawPass
     Swag.require(graph.tickets.isEmpty() and device.batches.count == beforeInvalid and device.waited == 0)
 }
 
+// A complete overwrite prunes the earlier writer but still acquires the host's queue release.
+#test
+{
+    for replaces in [false, true]
+    {
+        var device = RecordingDevice{holdQueues: true}
+        let gpu: IDevice = ref device
+        let desc = BufferDesc{size: 16, usage: .Storage}
+        let host = expect gpu.createBuffer(desc, [])
+        defer gpu.destroyBuffer(host)
+        var graph: RenderGraph
+        defer graph.release(gpu)
+        defer device.completeAll()
+
+        var release = Barrier.ofBuffer(host, .AnyRead, .AnyRead)
+        release.fromQueue = .Transfer
+        release.toQueue   = .Graphics
+        var upload: CommandList
+        upload.barrier(release)
+        let ready = expect gpu.submit({queue: .Transfer, lists: [ref upload]})
+        Swag.require(not gpu.isComplete(ready))
+
+        graph.begin()
+        let output = graph.importBuffer("host output", host, ready: ready)
+        let intermediate = graph.createBuffer("earlier writer input", desc)
+        let prepare = graph.addPass("prepare the earlier writer", .Compute)
+        graph.write(prepare, intermediate)
+        let earlier = graph.addPass("write the earlier output", .Compute)
+        graph.read(earlier, intermediate)
+        graph.write(earlier, output)
+        let latest = graph.addPass("write the latest output", .Compute)
+        graph.use(latest, output, .StorageWrite, replaces: replaces)
+
+        var recorder: BarrierPass
+        let recorders: [3] IRenderPass = [ref recorder, ref recorder, ref recorder]
+        expect graph.execute(gpu, recorders)
+        let keepEarlier = not replaces
+        Swag.require(graph.passes[0].live == keepEarlier and graph.passes[1].live == keepEarlier and graph.passes[2].live)
+        Swag.require(graph.buffer(intermediate).isValid() == keepEarlier)
+        Swag.require(device.batches.count == (replaces ? 2 : 3) and device.waited == 0)
+        if not replaces
+        {
+            Swag.require(device.batches[1].waits.isEmpty())
+        }
+
+        Swag.require(device.batches.back().waits.toSlice() == [ready])
+        let acquire = graph.barriersBefore(replaces ? latest : earlier)[0]
+        Swag.require(acquire.buffer.id == host.id and acquire.fromQueue == .Transfer and acquire.toQueue == .Graphics)
+        Swag.require(acquire.before == .AnyRead and acquire.after == .AnyRead)
+    }
+}
+
 // A device intermediary can expose the polling service without exposing the separate
 // ownership check.
 struct PollingDeviceProxy

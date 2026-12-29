@@ -202,14 +202,14 @@ func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->V
 
     let lists: [4] *const CommandList = [ref commands[0], ref commands[1], ref commands[2], ref commands[3]]
     var log: VulkanFlightLog
-    log.record(1, 7, lists, "submit")
+    log.record(1, 7, lists, "submit", {requestSerial: 71, renderSerial: 19})
     let entry = ref log.entries[0]
     Swag.check(entry.passes.count <= 2048, "the pass name budget was exceeded")
     Swag.check(entry.commands == 10, "truncating labels undercounted submitted commands")
     Swag.check(entry.passes.toString() == firstLabel.toString())
     var report: String
     log.appendTo(ref report)
-    Swag.check(report.contains("queue 1 value 7 lists 4 commands 10 passes "))
+    Swag.check(report.contains("queue 1 value 7 lists 4 commands 10 frame request 71 render submission 19 passes "))
     Swag.check(report.contains(" ...\n"), "the report must mark the omitted labels")
 
     for _ in VulkanFlightLog.Capacity
@@ -221,6 +221,7 @@ func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->V
     log.appendTo(ref report)
     Swag.check(report.contains("queue 1 value 8 lists 0 commands 0 passes readback\n"))
     Swag.check(not report.contains(" ...\n"), "reusing a record must clear its truncation marker")
+    Swag.check(not report.contains("frame request 71"), "reusing a record must clear its request serial")
 }
 
 #test

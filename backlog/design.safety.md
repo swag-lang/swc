@@ -1001,6 +1001,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   is then no longer apart for the reads that follow. A private function that takes the allocator as a parameter does not get around it. (b) A strict
   `ZLib` says `where .decoder.stream.stream keeps buffer`, on fields that another module cannot name, and there the drop of the `ZLib` is taken to end
   the input (`truetype/woff` in a closure, `pixel` `tiff/blocks` in sequence). `Inflate` alone, and a wrapper of one module, are accepted.
+- Cause (a), found on 2026-12-29: for a struct that another strict module declares, `readFact` of `strict/memory/self.swg` answers `Itself` for each view
+  field, since the stores of that module are not read. A view of bytes that such a field keeps can then show what the struct owns, and its end ends the
+  view of the caller. Two modules show it: a struct with a view of bytes, a method that says `where .view keeps buffer`, and a second field whose `opDrop`
+  ends a block of bytes. In one module, the program is accepted. To do: the facts of a strict module have to reach its importers, or be computed from the
+  bodies that store into those fields. Setting the field to `null` before the return does not remove the need for the clause.
+- Cause (b), smallest form: a closure with `for index in count`, and in its body `Memory.withAllocator(allocator) { packed[index].add(1_u8) }`, where
+  `allocator` is captured by value and `packed` by reference. The read of `allocator` at the next turn is refused as a view that `add` ended. Accepted: the
+  same loop in a function that has the two as parameters, a copy `let own = allocator` before the loop, and `withAllocator` around the whole loop. A
+  `parallel for` has no place before its loop for the last two.
 - Waiting files of `pixel`: `sccimage.swg`, `metafile/{wmf,plus,decoder}`, `text/typeface`,
   `encode/png/animation`, `encode/jpg/{progressive,sequentialsegments}`  meet refusals that the owner of the checker has. `image/decode/tiff/tiff.swg` waits
   for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The tessellator, the painter and the CPU and GPU devices belong to other sessions.
@@ -1020,7 +1029,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   locks and atomics cannot go to two tasks, although one such object can.
 - Defect, first of all: the body of a generic is not judged when its type argument has a field of a generic type. `func touch!{F}(value: *F) { cast([*] u8, value)[900] = 1; }`
   is accepted for `struct Owner { bytes: Array!{u8} }`, and refused when this field is a number. Strict generics prove nothing for such types until it is fixed.
-- Waiting files of `video`: of the picture codecs, only `h264/transform.swg` and `h264/intra.swg` are converted; the other H.264 pixel kernels still take pointers, and `h264/samples.swg` waits until the inter and high-depth kernels it dispatches to take slices. The readers of ASF, AVI, FLV, MPEG-PS and MXF need to say who owns a layout that a source kept in the same decoder reads
+- Waiting files of `video`: of the picture codecs, only H.264 has strict pixel kernels. Their callers make the slices from plane pointers: `frame.swg`, `recon.swg` and `deblock.schedule.swg` are not converted. The readers of ASF, AVI, FLV, MPEG-PS and MXF need to say who owns a layout that a source kept in the same decoder reads
   through. `progressive`, `timedindex` and `framelanes` only have generics that the defect above leaves unjudged. `screen` is not started.
 - `pixel/src/poly/poly2tri.swg` is ready and not marked: once it is strict, `image/filter/applykernel.gpu.swg` and `image/stats/histogram.gpu.swg` are refused
   with `strict_err_ended_view` on the device that they close, although dropping a local `Image` is all that their callee needs to do to meet it.
@@ -1033,6 +1042,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   JPEG XR (1.1 to 1.4, to measure again), FITS (1.3), EXR RLE and PIZ (1.2 to 1.3), TIFF with short words (1.1 to 1.36), and several encoders (1.1 to 1.3).
 - `video/src/decode/reorderedstream.swg` lost its strict mark: its generic methods were never judged (C51). Judged, they give 22 errors, and their clauses
   reach the interfaces `IPictureDecoder` and `IPictureTrack`, so every picture decoder and demultiplexer of `video` has to take them.
+- VC-1 (`decode/vc1/frame.swg`), right code refused: a struct literal with `[..] u8` views of `Array!{u8}` fields of `me`, whose other field is an
+  `Array!{Vector}`, gives "the bytes of 'Vector' leave the function"; a function that returns each view, `where result from plane`, passes.
+- VP9 `decoder.swg` and `tile.swg` wait: the presented picture is a view of a sibling field of the decoder, and tile tasks write one frame by columns.
 - Tried on 2026-12-29, in `core`, and left unmarked. A file that `sema` accepts can still be refused in the instances of its generics: run the tests of
   the module. `system/commandarguments.parse.swg` takes trusted blocks around its reads through an address, then `parse!{T}` is refused in its instances,
   where the arguments and the names are said to show what a write through `st` ends, also with `where st apart from arguments`.

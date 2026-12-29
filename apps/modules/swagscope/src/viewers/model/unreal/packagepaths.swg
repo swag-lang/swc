@@ -237,6 +237,37 @@ func projectAsset(mounts: *ProjectMounts, asset: string, extension = "uasset")->
     fail UnsupportedFormatError{Errors.mkString(Format.toString("Unreal content mount /% is unavailable for %.", mount, asset))}
 }
 
+func loadMountedAsset(mounts: *ProjectMounts, asset: string)->Package fail
+{
+    return try loadAssetFile(mounts, try projectAsset(mounts, asset))
+}
+
+func loadAssetFile(mounts: *ProjectMounts, file: string)->Package fail
+{
+    var package = try Package.load(file)
+    var visited: Array!{String}
+    for _ in 16
+    {
+        let target = try package.assetRedirect()
+        if target.isEmpty()
+        {
+            return #move package
+        }
+
+        try checkCancellation()
+        visited.add(package.path)
+        let next = try projectAsset(mounts, target)
+        for previous in visited where previous == next
+        {
+            fail InvalidFormatError{Errors.mkString(Format.toString("Cyclic Unreal asset redirect to %.", target))}
+        }
+
+        package = try Package.load(next)
+    }
+
+    fail UnsupportedFormatError{"The Unreal asset redirect chain exceeds the supported depth."}
+}
+
 private func isMountCharacter(char: u8)->bool
 {
     return (char >= 'a'_u8 and char <= 'z'_u8) or (char >= 'A'_u8 and char <= 'Z'_u8) or

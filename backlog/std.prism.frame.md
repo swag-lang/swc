@@ -50,6 +50,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   submits on the executor, and the second submits when its caller retries after the first joins.
   Guarded Core operations check job ownership and build before adding edges, changing
   job policies or waiting on a job.
+  An empty batch uses one completion job, which preserves predecessor ordering and lets
+  dependent cleanup jobs run after cancellation without touching renderer state.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired
@@ -173,6 +175,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   pass replaces two outputs and reads only one previous version, only that producer chain
   remains live. The recording-device check covers both declaration orders and confirms that
   the other chain's transient input stays unbound.
+  A complete overwrite also prunes a host-backed buffer's earlier writer and its input while
+  preserving the host transfer ticket and the graphics acquire on the replacement. The partial
+  write control keeps the earlier chain and lets its independent preparation submit first.
 - Evidence: A 1920 × 1080 motion-vector debug frame with bloom kept its output but dropped three
   passes and 14.5 MiB of summed transient allocations with exposure off. With exposure on, it
   dropped three passes and 10.7 MiB while retaining global meter updates. Earlier passes still
@@ -795,6 +800,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: CPU frustum extraction normalizes in wider precision when a finite camera
   matrix would overflow or underflow the intermediate single-precision plane. The
   accepted host projection stays unchanged and the narrow lens rejects off-axis boxes.
+- Progress: An invalid host camera identifies its one-based view position in batch preflight.
+  The fixture rejects a malformed pose, lens or clip range before submitting any work and
+  retries both views after correcting the camera.
+- Progress: View preparation keeps the view-projection product checked by camera validation.
+  Validation passes the already computed determinant to the finite inverse check.
 - Next: Measure motion vectors during output resize with shifted lenses, and exercise
   cluster LOD and world overlays under a rolled host camera.
 - Done when: Compare projected corners and interior points against the authored matrices

@@ -410,6 +410,30 @@ private func valueBorrowCandidates(start, size, published: u64)->u64
     return published & mask
 }
 
+// A short write can only touch its own block and the next. The first carries both counts.
+#[Swag.Inline]
+private func valueBorrowBlockIsClear(extent: *ValueBorrowExtent, start: u64)->bool
+{
+    let cell = valueBorrowBlockCell(start >> ValueBorrowBlockShift)
+    return (Swag.atomicLoad(ref extent.wide) | Swag.atomicLoad(ref extent.blocks[cell])) == 0
+}
+
+// Keep just the short write test at the store. A cold mapping, a larger write or a possible
+// overlap still goes through the full guard, including the exact range comparison.
+#[Swag.Inline]
+func __valueBorrowStore(address: *void, size: u64, location: *const SourceCodeLocation)
+{
+    let known = Swag.atomicLoad(ref g_ValueBorrowExtentAddress)
+    if known != 0 and
+       size <= 1_u64 << ValueBorrowBlockShift and
+       valueBorrowBlockIsClear(cast(*ValueBorrowExtent, known), cast(u64, address))
+    {
+        return
+    }
+
+    __valueBorrowWrite(address, size, location)
+}
+
 // A write outside the extent cannot touch any open borrow. A cold cache says nothing about
 // the other modules in the process, so the first write looks up their shared extent too.
 #[Swag.NoInline]
@@ -439,17 +463,7 @@ private func valueBorrowMayOverlap(extent: *ValueBorrowExtent, start, size: u64)
         return false
     }
 
-    // The borrow marked the previous block too, so a short write only needs its first block.
-    if size <= 1_u64 << ValueBorrowBlockShift and Swag.atomicLoad(ref extent.wide) == 0
-    {
-        let cell = valueBorrowBlockCell(start >> ValueBorrowBlockShift)
-        if Swag.atomicLoad(ref extent.blocks[cell]) == 0
-        {
-            return false
-        }
-    }
-
-    return true
+    return size > 1_u64 << ValueBorrowBlockShift or not valueBorrowBlockIsClear(extent, start)
 }
 
 // Keep the registry lookup, its locks and the storage for a report off the common path.

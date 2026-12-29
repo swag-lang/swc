@@ -121,7 +121,7 @@ private func isBorrowCheck(name: string)->bool
     switch name
     {
     case "Swag.__openBorrow", "Swag.__guardWrite", "Swag.__guardRange": return true
-    case "Swag.__valueBorrowEnter", "Swag.__valueBorrowWrite": return true
+    case "Swag.__valueBorrowEnter", "Swag.__valueBorrowStore", "Swag.__valueBorrowWrite": return true
     default: return false
     }
 }

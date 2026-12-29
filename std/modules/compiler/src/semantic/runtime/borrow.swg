@@ -81,7 +81,7 @@ const BorrowText = """
     func __guardWrite(address: *void, size: u64, location: *const SourceCodeLocation)
     {
     if __isInterpreted != 0 { __guardHeld(cast(u64, address), size, location) }
-    else { __valueBorrowWrite(address, size, location) }
+    else { __valueBorrowStore(address, size, location) }
     }
 
     func __guardRange(address: *void, size: u64, location: *const SourceCodeLocation)

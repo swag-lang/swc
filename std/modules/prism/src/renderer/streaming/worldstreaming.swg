@@ -486,6 +486,8 @@ impl WorldStreaming
         .cellSize = cellSize
         let world = unwrap .world
         world.setWindOrigin(cast(f64, origin.x) * cellSize, cast(f64, origin.z) * cellSize)
+        let batch = .cells.count > 1 and world.instanceCount() >= StreamGridParallelMin
+        var moves: Array!{StreamPlacementMove}
         var changed = false
         for ref id, cell in .cells
         {
@@ -501,11 +503,18 @@ impl WorldStreaming
                 continue
             }
 
-            let offset = cell.offset(origin, cellSize)
-            changed = world.moveStreamPlacements(cell.placements.toSlice(), cell.instances.toSlice(), offset) or changed
+            let move = StreamPlacementMove{placements: cell.placements.toSlice(), handles: cell.instances.toSlice(), offset: cell.offset(origin, cellSize)}
+            if batch
+            {
+                moves.add(move)
+            }
+            else
+            {
+                changed = world.moveStreamPlacements(move.placements, move.handles, move.offset) or changed
+            }
         }
 
-        return changed
+        return batch ? world.moveStreamGrid(moves.toSlice()) : changed
     }
 
     // Prefetches placements relative to the lower X and Z boundaries of a grid cell.

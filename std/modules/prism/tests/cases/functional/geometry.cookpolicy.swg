@@ -35,3 +35,49 @@ using Core
                    driverFma, keys[0].toString(), keys[1].toString(),
                    EagerMeshCook.key(streams.view(mesh.indices.toSlice()), head).toString())
 }
+
+// Static cutout meshes have the same topology and coverage requirements when
+// the importer keeps their geometry in the source file or decodes it up front.
+#test
+{
+    const Min = cast(u32, MeshPageCook.MinTriangles)
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    for triangles in [Min - 1, Min, Min + 1]
+    {
+        var files = documentFiles()
+        let path = writeWavesDocument(ref files, 32, 0.02, triangles, primitives: 3)
+        for deferred in [false, true]
+        {
+            var scene = expect Scene.load(path, {deferMeshBuffers: deferred})
+            scene.materials.add(Material{alphaMode: .Opaque})
+            scene.materials.add(Material{alphaMode: .Mask})
+            scene.materials.add(Material{alphaMode: .Blend})
+            for ref primitive, index in scene.meshes[0].primitives
+            {
+                primitive.material = cast(u32, index)
+                Swag.require(primitive.deferred.isEmpty() != deferred)
+            }
+
+            var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false,
+                                                       cook: {directory: directory, onDemand: false}})
+            expect renderer.upload(ref scene)
+            for material in 3
+            {
+                var paged = false
+                if let streaming = renderer.meshStreaming
+                {
+                    let stream = streaming.byPrimitive[material]
+                    if stream != MeshStreaming.NotStreamed
+                    {
+                        paged = streaming.meshes[stream].cook.paged
+                    }
+                }
+
+                Swag.require(paged == (triangles >= Min and material != 2), "decoded and file-range meshes must agree on cluster admission")
+            }
+        }
+    }
+}

@@ -662,7 +662,7 @@ private impl ThreadChecker
         }
 
         let value = .valueOf(inst)
-        if value != NoValue
+        if value != NoValue and (.wordOf(value) != "waits" or not .isThreadEntry(inst.dst))
         {
             .report(.StrictErrMissingClause, inst.position, {"sym", nameOfCallee(.function!.program, value)}, {"tok", .wordOf(value)})
         }
@@ -1348,6 +1348,41 @@ private impl ThreadChecker
         return .wordOf(index) == "" ? NoValue : index
     }
 
+    // Returns whether a function value is only read as the function that starts a new thread. The system calls it there with no
+    // lock held, so that it can wait, which the type of the parameter does not say.
+    mtd const isThreadEntry(value: IrValue)->bool
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let code     = cast #unconst(*IrFunction, function.code)
+        var reads, starts: u32
+        for ref inst in code.code
+        {
+            var item = deref inst
+            visitReads(code, ref item)
+            {
+                if deref operand == value
+                {
+                    reads += 1
+                }
+            }
+
+            // A foreign function is reached through a host of the module.
+            if (inst.op == .Call or inst.op == .CallHost) and inst.imm > EntryParameter and code.arguments[inst.b + EntryParameter] == value
+            {
+                let callee = inst.op == .Call ? program.owners[inst.a] : function.signatures.ofHost(inst.a)
+                if callee == NoValue or not startsThread(program, callee)
+                {
+                    continue
+                }
+
+                starts += 1
+            }
+        }
+
+        return starts != 0 and starts == reads
+    }
+
     // Returns the clause that a function has and that no type of function can say, or an empty text.
     mtd const wordOf(function: u32)->string
     {
@@ -1675,4 +1710,30 @@ private func lendsToGroup(effects: *const ThreadEffects, function: u32)->bool
     }
 
     return false
+}
+
+// Position of the function that a thread runs, in the parameters of `pthread_create` and of `CreateThread`.
+private const EntryParameter = 2
+
+// Returns whether a function starts a thread of the system: `pthread_create` or `CreateThread` of the system, or the one of the
+// module `win32`, which only reports its failure.
+private func startsThread(program: *const Program, function: u32)->bool
+{
+    let info = ref program.functions[function]
+    if info.symbol == 0 or info.paramCount <= EntryParameter
+    {
+        return false
+    }
+
+    let name = program.names.get(program.symbols[info.symbol].name)
+    if info.kind == .Foreign
+    {
+        return name == "pthread_create" or name == "CreateThread"
+    }
+
+    let module = program.units[info.unit].module
+    return name == "CreateThread" and
+           module != NoModule and
+           program.modules[module].space != RootSymbol and
+           program.names.get(program.symbols[program.modules[module].space].name) == "Win32"
 }

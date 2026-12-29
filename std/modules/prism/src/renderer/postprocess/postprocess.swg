@@ -48,7 +48,7 @@ struct PostProcess
     bloomOffset:       u32     // First texel of the final result.
     splitBloom:        bool    // The half-size bloom level is in its own storage buffer.
     quarterBloom:      bool    // The first downsample is the finest level that the device can run.
-    bloomSpread:       f32     // Weight moved from the finest level to the extra coarsest one.
+    bloomSpread:       f32     // Weight shifted from fine to coarse, negative for the reverse.
     histogram:         BufferHandle     // Stripes of counts and weighted offsets, cleared by the resolve.
     histogramEntry:    Descriptor
     exposure:          BufferHandle     // EV100, exposure scale and the global log-luminance average.
@@ -209,7 +209,7 @@ impl PostProcess
             .bloomPipeline = try requestCompute(device, adoption, BloomShaders, cast(u32, #sizeof(Shading.BloomPush)))
         }
 
-        if .bloomSpread > 0 and not .spreadPipeline.isValid()
+        if .bloomSpread != 0 and not .spreadPipeline.isValid()
         {
             .spreadPipeline = try requestCompute(device, adoption, BloomSpreadShaders, cast(u32, #sizeof(Shading.BloomPush)))
             if not .spreadPipeline.isValid()
@@ -345,10 +345,23 @@ impl PostProcess
         let halfFits     = finalTexels <= indexedLimit and bloomDispatchFits(sourceWidth, sourceHeight, limits)
         let bloomFits    = halfFits or bloomDispatchFits(sourceWidth / 2, sourceHeight / 2, limits)
         let wanted       = bloom.intensity > 0 and bloomFits ? bloom.levels : 1
-        let extend       = halfFits and allowSpread and height > ReferenceHeight and wanted > 1 and wanted < 32
+        let adaptSpread  = halfFits and allowSpread and wanted > 1
+        let extend       = adaptSpread and height > ReferenceHeight and wanted < 32
         let coarseLimit  = halfFits ? Swag.U32.Max : cast(u32, indexedLimit)
         bloomLevels(width, height, wanted + cast(u32, extend), ref .levels, coarseLimit)
-        .bloomSpread  = extend and .levels.count > wanted ? Math.min(Math.log2(cast(f32, height) / ReferenceHeight), 1.0_f32) : 0
+        .bloomSpread = 0
+        if adaptSpread and .levels.count > 1
+        {
+            // One mip step covers a factor of two in angular spread. Below the
+            // reference size, transfer weight from the existing coarsest level.
+            // Fade the adjustment when that level can scarcely resolve a halo.
+            let shift      = Math.log2(cast(f32, height) / ReferenceHeight)
+            let coarseSpan = cast(f32, Math.min(width, height)) / cast(f32, 1_u64 << .levels.count)
+            let minimum    = -Math.clamp((coarseSpan - 4) * 0.25, 0.0_f32, 1.0_f32)
+            let maximum    = .levels.count > wanted ? 1.0_f32 : 0.0_f32
+            .bloomSpread   = Math.clamp(shift, minimum, maximum)
+        }
+
         .bloomOffset  = 0
         .chainTexels  = 0
         .splitBloom   = false
@@ -605,8 +618,9 @@ impl IRenderPass for BloomPass
         }
 
         // The coarsest level enters the first upsample. The finest enters the last one.
-        let final = .destination.isValid() ? graph.bufferDescriptor(.destination).index + 1 : 1
-        var active = .pipeline
+        let final        = .destination.isValid() ? graph.bufferDescriptor(.destination).index + 1 : 1
+        let coarseWeight = .spread < 0 ? 1 + .spread : .spread
+        var active       = .pipeline
         for index in reversed(last - .firstLevel)
         {
             let level       = index + .firstLevel
@@ -614,8 +628,8 @@ impl IRenderPass for BloomPass
             let written     = .levels[level]
             let destination = index == 0 ? .bloomOffset : written.offset
             constants.sizes   = [cast(s32, coarser.width), cast(s32, coarser.height), cast(s32, written.width), cast(s32, written.height)]
-            let weightCoarser = level + 1 == last and .spread > 0
-            let weightCurrent = index == 0 and .spread > 0
+            let weightCoarser = level + 1 == last and .spread != 0
+            let weightCurrent = index == 0 and .spread != 0
             let pipeline      = weightCoarser or weightCurrent ? .spreadPipeline : .pipeline
             if active != pipeline
             {
@@ -623,7 +637,7 @@ impl IRenderPass for BloomPass
                 active = pipeline
             }
 
-            constants.tables[2] = cast #bit (u32, weightCoarser ? .spread : 1.0_f32)
+            constants.tables[2] = cast #bit (u32, weightCoarser ? coarseWeight : 1.0_f32)
             constants.offsets   = [coarser.offset, destination, written.offset, cast #bit (u32, weightCurrent ? 1 - .spread : 1.0_f32)]
             constants.tables[3] = index == 0 ? final : 1
             step(commands, chain, constants, written, index != 0)

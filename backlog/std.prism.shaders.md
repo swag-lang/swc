@@ -689,7 +689,8 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   permit it. An already prepared general shader for the requested traversal can draw while the
   specialized shader compiles. In the cold Uplink Gold pass reproducer, the specialization took
   8.6 seconds for the trace dispatch, down from 127.0 seconds. The deterministic stage fixture
-  checks identical reflected ray positions and radiance with both traversals.
+  checks identical reflected ray positions and allows one half-float step of radiance rounding
+  with both traversals.
 - Progress: Scenes with constant materials can use these passes with studio lighting. A live
   panorama keeps the probe-to-camera visibility test. On the instrumented cold Periscope Silver
   Turn, probe trace took 20.1 seconds and deferred light took 3.7 seconds. A separate High replay

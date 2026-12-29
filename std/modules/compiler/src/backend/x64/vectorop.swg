@@ -11,6 +11,15 @@ struct VectorCode
     opcode: u16
 }
 
+// A 64-bit lane receives the product of the low 32 bits of each operand.
+func wideProductCode(isSigned: bool)->VectorCode => isSigned ? VectorCode{.P66, .Op0F38, 0x28} : VectorCode{.P66, .Op0F, 0xF4}
+
+func isWideProduct(code: VectorCode)->bool
+{
+    return (code.map == .Op0F38 and code.opcode == wideProductCode(true).opcode) or
+           (code.map == .Op0F and code.opcode == wideProductCode(false).opcode)
+}
+
 // Tells how to round every lane to a whole number. A byte with the mode comes last.
 func roundCodeOf(type: IrType)->VectorCode => VectorCode{.P66, .Op0F3A, type == .F64 ? 0x09 : 0x08}
 
@@ -258,7 +267,7 @@ func isCommutative(code: VectorCode, type: IrType)->bool
         }
     }
 
-    return code.opcode == PairSumWords and code.map == .Op0F
+    return (code.opcode == PairSumWords and code.map == .Op0F) or (type == .I64 and isWideProduct(code))
 }
 
 // Opcode of a fused operation on vectors, `dst = a * dst + b`. The scalar one is next.

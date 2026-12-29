@@ -292,3 +292,52 @@ private func isVectorized(module: *const IrModule)->bool
         }
     }
 }
+
+// A copy choosing between two short strings cannot reach the vector loop. One long alternative is enough to keep it.
+#test
+{
+    for other in [2_s64, 3, 64]
+    {
+        var module: IrModule
+        var b       = IrWriter.start(ref module, "copy", .Void, [.I64, .I64, .I64, .I64])
+        let zero    = b.integer(.I64, 0)
+        let one     = b.integer(.I64, 1)
+        let size    = b.op(.Select, .I64, one, b.integer(.I64, other), b.op(.Eq, .I64, 3, zero))
+        let index   = b.value(.I64)
+        b.copy(index, zero)
+        let loop = b.addBlock()
+        let done = b.addBlock()
+        b.jump(loop)
+        b.begin(loop)
+        b.store(.I8, b.op(.Add, .I64, 0, index), b.op(.Load, .I8, b.op(.Add, .I64, 1, index)))
+        b.copy(index, b.op(.Add, .I64, index, one))
+        b.branch(b.op(.LtU, .I64, index, size), loop, done)
+        b.begin(done)
+        b.emit({op: .Return, dst: NoValue})
+        Swag.require(verifyModule(ref module).isValid())
+        var body: X64.Body
+        body.build(ref module, 0)
+        Swag.require((body.vectorLoops.count != 0) == (other == 64))
+        for block in body.blocks where block.isLoop
+        {
+            Swag.require(block.isAligned == (other > 2))
+        }
+
+        let program = expect JitProgram.compile(ref module)
+        for choice in [0_u64, 1]
+        {
+            var out, input: [65] u8
+            for ref byte, i in input
+            {
+                deref byte = cast(u8, i + 1)
+            }
+
+            cast(Loop, program.address(0))(ref out, ref input, ref input, choice)
+            let count = choice == 0 ? 1_u64 : cast(u64, other)
+            for byte, i in out
+            {
+                Swag.require(byte == (i < count ? input[i] : 0))
+            }
+        }
+    }
+}

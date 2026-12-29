@@ -255,7 +255,7 @@ impl KeptMarks
 
     // Returns how far the element that a value shows can be from the first one of its array, plus one, or zero when
     // nothing tells it.
-    mtd const roomOf(value: IrValue)->u32
+    mtd const roomOf(value: IrValue, needsBounds = false)->u32
     {
         var low, high = 0_u64
         high = .elements.count
@@ -272,6 +272,8 @@ impl KeptMarks
             }
         }
 
-        return low < .elements.count and .elements[low].value == value ? .elements[low].room : 0
+        return low < .elements.count and
+               .elements[low].value == value and
+               (not needsBounds or .elements[low].bounded) ? .elements[low].room : 0
     }
 }

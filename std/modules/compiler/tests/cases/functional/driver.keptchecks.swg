@@ -40,3 +40,22 @@ const Source = """
     work.require("sema -f a.swg --show-checks",
                  "error[cmd_err_invalid_cmd_arg]: command 'sema' does not accept argument '--show-checks'\nhelp: run 'help sema' for options that apply to this command\n")
 }
+
+// A library must check a caller's storage even after the write guard is inlined.
+#test
+{
+    var work: DriverWorkspace
+    work.add("writes.swg", """
+        #[Swag.Safety(.ValueBorrow, true)]
+        public func fill(values: [..] u64)
+        {
+        for i in values.count { values[i] = i }
+        }
+        """)
+    for level in ["0", "2"]
+    {
+        let command = Format.toString("build -f writes.swg -ak shared-library -bc release -O % --show-checks -od out --export-api-dir api", level)
+        let text    = work.run(command)
+        Swag.require(contains(text, "\n  Borrowed value: 1, 1 in loops\n"), text.toString())
+    }
+}

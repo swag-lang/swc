@@ -379,7 +379,7 @@ private impl Emitter
             case .MulHigh:
 
                 // The products of the even lanes, then of the odd ones.
-                let multiply = op.isSigned ? VectorCode{.P66, .Op0F38, 0x28} : VectorCode{.P66, .Op0F, 0xF4}
+                let multiply = wideProductCode(op.isSigned)
                 let factor   = regOperand(ops[op.b].register(c))
                 asm.vex(not .isHalfStep, multiply.prefix, multiply.map, cast(u8, multiply.opcode), op.temp, a, factor)
                 asm.vex(not .isHalfStep, .P66, .Op0F, 0x73, 2, dst, regOperand(a))

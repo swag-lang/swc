@@ -2015,20 +2015,31 @@ private impl ValueNumbering
                 return NoValue
             }
 
-            if left.isKnown != right.isKnown and
-               traitsOf(inst.op) & .Compares and
-               .facts[left.isKnown ? b : a].op == .Sub
+            if left.isKnown != right.isKnown and traitsOf(inst.op) & .Compares
             {
-                let previous = inst.a
-                let order    = .simplifyOrder(inst, left.isKnown ? b : a, left.isKnown ? left.bits : right.bits, left.isKnown)
-                if order != NoValue
+                let number = left.isKnown ? b : a
+                let bits   = left.isKnown ? left.bits : right.bits
+                if .facts[number].op == .Select
                 {
-                    return order
+                    let answer = .compareSelection(inst, number, bits, left.isKnown)
+                    if answer != NoValue
+                    {
+                        return answer
+                    }
                 }
-
-                if inst.a != previous
+                else if .facts[number].op == .Sub
                 {
-                    continue
+                    let previous = inst.a
+                    let order    = .simplifyOrder(inst, number, bits, left.isKnown)
+                    if order != NoValue
+                    {
+                        return order
+                    }
+
+                    if inst.a != previous
+                    {
+                        continue
+                    }
                 }
             }
 
@@ -2057,6 +2068,33 @@ private impl ValueNumbering
         }
 
         return NoValue
+    }
+
+    // A loop starting at zero needs no entry test when both possible limits are positive.
+    mtd compareSelection(inst: *const IrInst, number: u32, bits: u64, isLeft: bool)->u32
+    {
+        let choice = .facts[number]
+        let a      = .constantOf(choice.a)
+        let b      = .constantOf(choice.b)
+        if not a.isKnown or not b.isKnown
+        {
+            return NoValue
+        }
+
+        let yes = foldBinary(inst.op, inst.type, isLeft ? bits : a.bits, isLeft ? a.bits : bits)
+        let no  = foldBinary(inst.op, inst.type, isLeft ? bits : b.bits, isLeft ? b.bits : bits)
+        if not yes.isKnown or not no.isKnown
+        {
+            return NoValue
+        }
+
+        if yes.bits == no.bits
+        {
+            return .numberOfConstant(.I8, yes.bits)
+        }
+
+        let condition = cast(u32, choice.imm)
+        return yes.bits == 1 and .facts[condition].isBool ? condition : NoValue
     }
 
     // Compares two values in place of their order, `(y < x) - (x < y)`, and a constant.

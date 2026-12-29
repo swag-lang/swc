@@ -157,3 +157,62 @@ impl BitWriter
         Swag.require(turns == (shape == .Turn ? 1 : 0))
     }
 }
+
+// Comparing a shift with zero only tests the bits that remain. In 64 bits not every mask fits the instruction.
+#test
+{
+    for type in [IrType.I8, IrType.I16, IrType.I32, IrType.I64]
+    {
+        for op in [IrOp.Shl, IrOp.ShrU, IrOp.ShrS]
+        {
+            for count in [1_u64, 4, 7, 15, 29, 31, 32, 33, 63] where count < widthOf(type) * 8
+            {
+                var b: IrBuilder
+                discard b.begin("shift", .I64, [.I64, .I64, .I64, .I64])
+                let x       = type == .I64 ? 0_u32 : b.emit(.Truncate, type, type, 0)
+                let shifted = b.binary(op, type, x, b.constant(type, count))
+                let test    = b.compare(op == .ShrS ? .Ne : .Eq, type, shifted, b.constant(type, 0))
+                b.ret(.I64, b.emit(.ExtendU, .I64, .I64, test))
+                Swag.require(verifyModule(ref b.module).isValid())
+                var body: X64.Body
+                body.build(ref b.module, 0)
+                var shifts = 0
+                for ref inst in body.insts where inst.op == op
+                {
+                    shifts += 1
+                }
+
+                let fits = type != .I64 or (op == .Shl ? count > 32 : count < 32 or count == 63)
+                let name = Format.toString("% % %", op, type, count)
+                Swag.require((shifts == 0) == fits, name.toString())
+                Swag.require(checkModule(ref b.module), name.toString())
+            }
+        }
+    }
+}
+
+// A sum can cross the sign bit. Its machine sign flag belongs to the full width of the addition only.
+#test
+{
+    for type in [IrType.I8, IrType.I16, IrType.I32, IrType.I64]
+    {
+        for isNegative in [false, true]
+        {
+            var b: IrBuilder
+            discard b.begin("sign", .I64, [.I64, .I64, .I64, .I64])
+            let x      = type == .I64 ? 0_u32 : b.emit(.Truncate, type, type, 0)
+            let sum    = b.binary(.Add, type, x, b.constant(type, 1))
+            let sign   = b.binary(.ShrU, type, sum, b.constant(type, widthOf(type) * 8 - 1))
+            let test   = b.compare(isNegative ? .Ne : .Eq, type, sign, b.constant(type, 0))
+            b.ret(.I64, b.emit(.Select, .I64, .I64, 1, 2, test))
+            Swag.require(verifyModule(ref b.module).isValid())
+            let signBit = 1_u64 << (widthOf(type) * 8 - 1)
+            for v in VariantCount
+            {
+                let code = compileVariant(ref b.module, v)
+                Swag.require(code.call(0, signBit - 1, 21, 48, 0) == (isNegative ? 21 : 48))
+                Swag.require(code.call(0, signBit - 2, 21, 48, 0) == (isNegative ? 48 : 21))
+            }
+        }
+    }
+}

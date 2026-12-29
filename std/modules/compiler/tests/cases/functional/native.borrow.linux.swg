@@ -1,0 +1,245 @@
+#global if #os == Swag.TargetOs.Linux
+#global private
+
+using Core
+
+const Writes = """
+
+    var data: [64] u8
+    #[Swag.NoInline]
+    func fill(value: u8)
+    {
+        for i in data.count { data[i] = value }
+        Swag.memset(ref data[32], 0, 32)
+    }
+    #main
+    {
+        fill(7)
+        Swag.print(data[0], data[32])
+    }
+
+    """
+
+func requireCall(module: *const IrModule, name: string, expected: bool)
+{
+    for ref code in module.functions where code.name == name
+    {
+        for inst in code.code where inst.op == .Call
+        {
+            Swag.require(expected)
+            return
+        }
+
+        Swag.require(not expected)
+        return
+    }
+
+    Swag.require(false, name)
+}
+
+// A write to a global can only conflict with a value that some call holds. An object file does not see all its callers.
+#test
+{
+    for alone in [true, false]
+    {
+        let parsed  = ParsedSources.from([Writes])
+        var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
+        Swag.require(lowered.errorCount == 0)
+        var options: ProgramOptions
+        if not alone
+        {
+            options.native.output = .Object
+            options.exports       = [FunctionExport{"fill"}]
+        }
+
+        let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), options)
+        requireCall(ref lowered.module, "fill", not alone)
+        if alone
+        {
+            let directory = ElfDirectory.create()
+            let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+            Swag.require(process.exitCode() == 0 and process.standardOutput() == "70")
+        }
+    }
+}
+
+func requireConflict(source: string)
+{
+    let parsed  = ParsedSources.from([source])
+    let program = expect compileProgram(parsed.sources.toSlice(), {lowering: {safety: {borrows: true}}})
+    Swag.require(program.errorCount == 0)
+    let directory = ElfDirectory.create()
+    let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+    Swag.require(process.exitCode() != 0)
+    let message = process.standardError()
+    Swag.require(Utf8.contains(cast([..] const u8, message), "conflicts with the 16 bytes borrowed"), message)
+}
+
+// The write is in a different function from the one that holds the value.
+#test
+{
+    const Source = """
+
+        struct Item { first, second: u64 }
+        var item = Item{11, 12}
+        #[Swag.NoInline]
+        func change() { item.first = 19 }
+        #[Swag.NoInline]
+        func read(value: Item)->u64
+        {
+            change()
+            return value.first
+        }
+        #main { Swag.print(read(item)) }
+
+        """
+    requireConflict(Source)
+}
+
+// The second argument can only change the first when its address also left the caller.
+#test
+{
+    const Source   = """
+
+        struct Item { first, second: u64 }
+        #[Swag.NoInline]
+        func read(value: Item, target: *Item)->u64
+        {
+            target.first = 19
+            return value.first
+        }
+
+        """
+    const Apart    = """
+
+        #main
+        {
+            var item  = Item{11, 12}
+            var other = Item{21, 22}
+            Swag.print(read(item, ref other), other.first)
+        }
+
+        """
+    const Together = """
+
+        #main
+        {
+            var item = Item{11, 12}
+            let address = cast(u64, ref item)
+            Swag.print(read(item, cast(*Item, address)))
+        }
+
+        """
+    for separate in [true, false]
+    {
+        let parsed  = ParsedSources.from([Source, separate ? Apart : Together])
+        var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
+        Swag.require(lowered.errorCount == 0)
+        let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
+        requireCall(ref lowered.module, "read", not separate)
+        let directory = ElfDirectory.create()
+        let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+        if separate
+        {
+            Swag.require(process.exitCode() == 0 and process.standardOutput() == "1119")
+        }
+        else
+        {
+            Swag.require(process.exitCode() != 0)
+            let message = process.standardError()
+            Swag.require(Utf8.contains(cast([..] const u8, message), "conflicts with the 16 bytes borrowed"), message)
+        }
+    }
+}
+
+// An element of a constant array and a write into a variable stay apart only within their bounds.
+#test
+{
+    const Source = """
+
+        struct Item { first, second: u64 }
+        const data: [2] Item = [{11, 12}, {21, 22}]
+        var output: [2] u64
+        #[Swag.NoInline]
+        func read(value: Item, index: u64)->u64
+        {
+            output[index] = value.first
+            return value.second
+        }
+        #main
+        {
+            for i in 2_u64 { Swag.print(read(data[i], i), output[i]) }
+        }
+
+        """
+    let parsed = ParsedSources.from([Source])
+    for checked in [true, false]
+    {
+        var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true, bounds: checked}})
+        Swag.require(lowered.errorCount == 0)
+        let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
+        requireCall(ref lowered.module, "read", not checked)
+        let directory = ElfDirectory.create()
+        let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+        Swag.require(process.exitCode() == 0 and process.standardOutput() == "12112221")
+    }
+}
+
+// Taking away the const qualifier does not make an overlapping write safe.
+#test
+{
+    const Source = """
+
+        struct Item { first, second: u64 }
+        const data: [2] Item = [{11, 12}, {21, 22}]
+        #[Swag.NoInline]
+        func read(value: Item, index: u64)->u64
+        {
+            let target = cast #unconst (*Item, ref data[index])
+            target.first = 19
+            return value.first
+        }
+        #main
+        {
+            for i in 2_u64 { Swag.print(read(data[i], i)) }
+        }
+
+        """
+    requireConflict(Source)
+}
+
+// Each intrinsic checks its range once. An ordinary write after them still checks its own address.
+#test
+{
+    const Source = """
+
+        #[Swag.NoInline]
+        func update(first, second: *u64)
+        {
+            Swag.memcpy(first, second, 8)
+            Swag.memset(second, 0, 8)
+            deref first = 5
+        }
+
+        #main
+        {
+            var a, b: u64
+            update(ref a, ref b)
+        }
+
+        """
+    let parsed  = ParsedSources.from([Source])
+    var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
+    Swag.require(lowered.errorCount == 0)
+    discard expect finishProgram(ref lowered, parsed.sources.toSlice(), {native: {output: .Object}, exports: [FunctionExport{"update"}]})
+    var calls: u32
+    for ref code in lowered.module.functions where code.name == "update"
+    {
+        for inst in code.code where inst.op == .Call
+        {
+            calls += 1
+        }
+    }
+
+    Swag.require(calls == 3)
+}

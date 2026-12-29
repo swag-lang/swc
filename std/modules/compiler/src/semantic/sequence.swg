@@ -459,7 +459,8 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
     // A device finds the member that holds an array from what comes before the index: no offset can wait for the access.
     let isApart = body.program.machine.isDevice and base.bits != 0
     let start   = isApart ? builder.compute(.Add, .I64, base.first, builder.constant(.I64, base.bits)) : base.first
-    let result  = Operand.place(element, builder.markElement(builder.compute(.Add, .I64, start, distance), room, size), isApart ? 0 : base.bits, flags)
+    let address = builder.markElement(builder.compute(.Add, .I64, start, distance), room, size, body.has(.BoundCheck))
+    let result  = Operand.place(element, address, isApart ? 0 : base.bits, flags)
     body.lastElement = {result.first, number, 0, room, size}
     return result
 }

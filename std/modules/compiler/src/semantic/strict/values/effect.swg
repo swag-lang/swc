@@ -918,7 +918,7 @@ private func endsDropped(function: *const StrictFunction, target: u32)->bool
 func isBorrowGuard(name: string)->bool
 {
     for guard in ["Swag.__holdValue", "Swag.__leaveHeld", "Swag.__guardHeld", "Swag.__guardFree", "Swag.__guardRelease",
-                  "Swag.__openBorrow", "Swag.__closeBorrow", "Swag.__BorrowRecord.opDrop", "Swag.__guardWrite", "Swag.__guardRange", "Swag.__valueBorrowWrite"] where name == guard
+                  "Swag.__openBorrow", "Swag.__closeBorrow", "Swag.__BorrowRecord.opDrop", "Swag.__guardWrite", "Swag.__guardRange", "Swag.__valueBorrowStore", "Swag.__valueBorrowWrite"] where name == guard
     {
         return true
     }

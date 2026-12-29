@@ -163,7 +163,7 @@ impl Allocator
         .holdParameters(function, body)
         .mergeCopies(body)
         .scan(body, abi)
-        .retrySpilled(body, abi)
+        .retrySpilled(function, body, abi)
         .saveAroundCalls(body, abi)
         .splitAtLoops(body, abi)
         .recomputeSpilled(body)
@@ -1432,7 +1432,7 @@ private impl Allocator
 
     // Gives a register to the spilled values that one can hold after all. The scan spills a value as soon
     // as another one needs its register, without looking for another register.
-    mtd retrySpilled(body: *const Body, abi: *const Abi)
+    mtd retrySpilled(function: *const IrFunction, body: *const Body, abi: *const Abi)
     {
         const MaxChecks = 20000
 
@@ -1455,10 +1455,21 @@ private impl Allocator
             let value     = retry.value
             let interval  = ref .intervals[value]
             let forbidden = .forbiddenOf(interval) | abi.reserved
+
+            // On System V a push can take the place of the only spill slot and align the stack for a call.
+            // Saving the register then also spares the two instructions that adjust the stack pointer.
+            let aligns = .spilled.count == 1 and
+                         abi.kind == .SystemV and
+                         interval.cost > 1 and
+                         (forbidden & abi.callerSaved) == abi.callerSaved and
+                         function.slots.isEmpty() and
+                         body.vectorLoops.isEmpty() and
+                         (Math.countOnes(.used & abi.calleeSaved) & 1) == 0
+
             let order: [..] const Reg = isInXmm(body.values[value].type) ? abi.floatOrder : abi.intOrder
             for reg in order where not (forbidden & (1_u32 << reg))
             {
-                if not .isUsable(reg, interval, abi)
+                if not aligns and not .isUsable(reg, interval, abi)
                 {
                     continue
                 }

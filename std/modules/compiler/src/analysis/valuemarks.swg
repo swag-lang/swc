@@ -103,8 +103,9 @@ struct ContextMark
 // Tells that a value is the address of an element of an array whose length is known.
 struct ElementMark
 {
-    value: IrValue     // The address of the array, plus some elements
-    room:  u32         // Bytes from the first element to the last one, plus one
+    value:   IrValue     // The address of the array, plus some elements
+    room:    u32         // Bytes from the first element to the last one, plus one
+    bounded: bool        // The program tests the index before computing the address
 }
 
 // Tells that a value has just taken the bytes of another one, and that its type has put them right.

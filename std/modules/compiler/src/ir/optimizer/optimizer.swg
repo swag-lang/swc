@@ -602,6 +602,15 @@ internal impl Optimizer
         if function.code.count <= MaxUnfoldedSize
         {
             .plan!.kept.keep(function, index)
+
+            // Do not charge each level for checks already proved by the entry condition.
+            if GuardProver.hasStop(function)
+            {
+                // Numbering can leave unreachable blocks. The recursion pass can change them again.
+                discard .cfg.run(function)
+                .removeGuards(module, function)
+                .graph.forgetValues()
+            }
         }
 
         if .recursion.run(function, index)

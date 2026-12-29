@@ -16,6 +16,7 @@ struct ObjectExport
     classIndex: s32
     outer:      s32
     nameIndex:  u32
+    number:     u32
     flags:      u32
     size:       u64
     offset:     u64
@@ -302,7 +303,8 @@ impl Package
             let classIndex = try reader.number!{s32}()
             try reader.skip(8)     // Super and template indices.
             let outer = try reader.number!{s32}()
-            let name  = try result.readName(ref reader)
+            let name  = try result.readNameIndex(ref reader)
+            let number = try reader.number!{u32}()
             let flags = try reader.number!{u32}()
             let size  = try reader.number!{u64}()
             let start = try reader.number!{u64}()
@@ -329,7 +331,7 @@ impl Package
                 try reader.skip(16)     // Script serialization start and end.
             }
 
-            result.exports.add({classIndex: classIndex, outer: outer, nameIndex: name,
+            result.exports.add({classIndex: classIndex, outer: outer, nameIndex: name, number: number,
                                 flags: flags, size: size, offset: start})
         }
 

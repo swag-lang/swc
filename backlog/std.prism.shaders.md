@@ -513,6 +513,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 ### std.prism.shaders.099 — Schedule pipeline builds against host deadlines and memory
 
 - Tags: #optim #concurrency #gpu #api #startup #streaming
+- Progress: A shader previously reserved the entire 4 GiB default cook budget, so two
+  independent stages compiled serially in the same store. Shader recipes now estimate
+  their own workspace. Device prerequisites can still use the full remaining budget
+  when it is below the estimate. Two probe stages took a median 562 ms before and 347 ms
+  after over six paired runs, with identical SPIR-V digests and 277 MiB peak reservations.
 - Next: Share admission limits with simulation and streaming through the host scheduler. Compare
   current essential, prepared and exact priorities with per-view deadlines and aging. Exercise
   pause, resume, zone replacement, camera cuts and shutdown during a driver call.

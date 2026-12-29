@@ -159,6 +159,20 @@ with a sample, the median and the nearest-rank p95. A measured zero contributes 
 percentiles. Passes with no measurement in the capture have no row. The Python capture
 report includes the same data in the `gpu` object of `summary.json`.
 
+## Summarize host presentation latency
+
+Use a per-view capture to report the median, p95 and p99 in microseconds between CPU submission
+and the host's call to `View.setPresentedFrame`.
+
+```sh
+python3 tools/std/prism/profile/profile.py presentation-summary <timeline-path>
+```
+
+The report matches notifications to timed requests by `frame_request`. It counts notifications
+whose frame timing is unavailable and timed requests with no recorded notification. Negative
+intervals outside trace rounding are counted separately. The presenter can notify Prism before
+scanout. Older captures without notification events return no latency distribution.
+
 ## Replay a delayed screen pass
 
 The replay alternates an immediate screen overlay and one that takes 20 ms to record.

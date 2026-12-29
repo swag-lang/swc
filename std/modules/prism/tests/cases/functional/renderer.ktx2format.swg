@@ -6,6 +6,85 @@ const Width    = 17_u32
 const Height   = 9_u32
 const MipCount = 5_u32
 
+// The reduced level has its own mask and different alpha on each row.
+private func authoredTexelKtx2()->Array!{u8}
+{
+    const Identifier: [12] u8 = [0xAB, 'K', 'T', 'X', ' ', '2', '0', 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]
+    const Descriptor          = 80 + 2 * 24
+    const DescriptorSize      = 92_u32
+    const Tail                = Descriptor + DescriptorSize
+    let header: [17] u32 = [43, 1, 4, 4, 0, 0, 1, 2, 0, Descriptor, DescriptorSize, 0, 0, 0, 0, 0, 0]
+    var file:   #returntype
+    file.add(Identifier)
+    for word in header
+    {
+        appendLittle(ref file, word, 4)
+    }
+
+    for word in [Tail + 16, 64, 64, Tail, 16, 16]
+    {
+        appendLittle(ref file, word, 8)
+    }
+
+    let descriptor: [7] u32 = [DescriptorSize, 0, ((DescriptorSize - 4) << 16) | 2, 0x00020101, 0, 4, 0]
+    for word in descriptor
+    {
+        appendLittle(ref file, word, 4)
+    }
+
+    for channel, index in [0_u32, 1, 2, 0x1F]
+    {
+        appendLittle(ref file, (cast(u32, index) * 8) | (7 << 16) | (channel << 24), 4)
+        appendLittle(ref file, 0, 8)
+        appendLittle(ref file, 255, 4)
+    }
+
+    for alpha in [12_u8, 201, 188, 16]
+    {
+        file.add([24_u8, 172, 37, alpha])
+    }
+
+    for _ in 16
+    {
+        file.add([24_u8, 172, 37, 81])
+    }
+
+    return file
+}
+
+// Eager import uploads the authored mask instead of generating it from level zero.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var files        = documentFiles()
+    let input        = authoredTexelKtx2()
+    discard files.write("leaves.ktx2", input.toSlice())
+    let document = files.write("leaves.gltf", #raw """
+        {"asset":{"version":"2.0"},"images":[{"uri":"leaves.ktx2"}],
+         "textures":[{"source":0}],"materials":[{"alphaMode":"MASK","normalTexture":{"index":0},
+         "pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}]}
+        """)
+    let scene    = expect Scene.load(document.toString())
+    var renderer = expect Renderer.create(gpu, {preparePipelines: false, cook: {enabled: false}, brdfTableSize: 8, brdfTableSamples: 4})
+    expect renderer.upload(ref scene)
+    expect gpu.wait(expect gpu.submit({lists: []}))
+
+    let mips = expect Pixel.Ktx2Levels.parse(input.toSlice())
+    for texture in [renderer.colorTextures[0], renderer.dataTextures[0]]
+    {
+        for level in mips.levelCount
+        {
+            let range = mips.range(level)
+            var actual: Array!{u8}
+            expect gpu.readTextureBytes({texture, level}, ref actual)
+            Swag.require(actual.toSlice() == input.toSlice()[range.offset until range.offset + range.size])
+        }
+    }
+}
+
 // Builds a block-compressed KTX2 chain with odd extents and authored row orientation.
 func blockKtx2(redOnly, topDown: bool)->Array!{u8}
 {

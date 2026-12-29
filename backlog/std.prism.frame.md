@@ -48,6 +48,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   A shared-executor fixture queues two independent host graphs ahead of the renderer's first
   child job. The second graph's busy rejection preserves its earlier report. The first graph
   submits on the executor, and the second submits when its caller retries after the first joins.
+  A stopped device executor also rejects entry before recording and preserves previous
+  tickets. The host can build the graph before starting the executor. A retry built in
+  that order draws on the same thread as its pinned host predecessor.
   Guarded Core operations check job ownership and build before adding edges, changing
   job policies or waiting on a job.
   An empty batch uses one completion job, which preserves predecessor ordering and lets
@@ -138,6 +141,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   buffer or texture also fails before recording. The same renderer can draw the next valid frame.
   A pass handle from another declaration fails before recording even when the new pass reuses
   its index. The regression retries the frame with a pass from the current declaration.
+  Buffer and texture references also expire with their overlay declaration. A two-view batch
+  rejects a reference whose index was reused in the second view, keeps the first view's ticket,
+  and submits the second view after the caller imports its inputs again.
 - Done when: Reject undeclared writes, reads before production and dependency cycles with
   pass and resource names. Preserve external side effects through pruning, isolate bindings
   and produce the same composed pixels as explicit sequential passes. Document which graph
@@ -528,6 +534,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   newer serial. The exchange counts an older offer published late and records the highest
   superseded serial. The native presenter takes the third of three completed offers and
   accounts for both earlier offers separately from requests replaced before rendering.
+- Progress: An image taken from an owned or borrowed view carries the simulation tick of the
+  world packet it rendered, including a known tick zero. The completed status reports that
+  request's tick as well. A view can draw the same tick again, and a world-only hand-off clears
+  the tick. The native replay checks that a held frame keeps its tick across publication.
 - Evidence: The [view retirement replay](../bench/render-benchmark/host/README.md#reconciling-view-requests-at-presentation)
   reconciles all 3,750 sampled request serials across steady and burst inputs at 30, 60 and
   120 Hz. Each burst run replaces 50 pending requests and skips 50 completed copies. At

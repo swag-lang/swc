@@ -1838,19 +1838,24 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
 
     requested[2] = Time.monotonicTicks()
     published.reserveReadback()
-    published.current.request.serial      = 3
-    published.current.request.requestedAt = requested[2]
+    published.current.request.serial         = 3
+    published.current.request.requestedAt    = requested[2]
+    published.current.request.simulationTick = {value: 23, known: true}
     published.startReadback(ref view, gpu, target)
     published.publishReady(ref view, gpu, ref profiler)
     Swag.require(view.status().completedFrame == 1 and view.takeFrame().width == 0)
 
     device.queueDone[0] = device.targetCopies[2].ticket.value
     published.publishReady(ref view, gpu, ref profiler)
-    let newest = view.takeFrame(ref serial)
+    var tick: SimulationTick
+    let newest = view.takeFrame(ref serial, simulationTick: ref tick)
     Swag.require(serial == 3 and newest.pixels[0] == cast(u8, device.targetCopies[2].ticket.value))
+    Swag.require(tick.known and tick.value == 23)
+    Swag.require(view.takeFrame(simulationTick: ref tick).width == 0 and not tick.known)
     Swag.require(published.recent[published.latest].request.serial == 3)
     let coalesced = view.status()
     let newestTiming = coalesced.completedTiming
+    Swag.require(coalesced.completedSimulationTick.known and coalesced.completedSimulationTick.value == 23)
     Swag.require(coalesced.replacedRequests == 0 and coalesced.skippedReadbacks == 1 and coalesced.lastSkippedReadbackFrame == 2)
     Swag.require(newestTiming.requestedAt == requested[2] and newestTiming.publishedAt >= firstTiming.publishedAt)
     Swag.require(published.reserved == 0 and device.waited == 0)

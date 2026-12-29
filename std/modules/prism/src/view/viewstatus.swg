@@ -37,6 +37,7 @@ struct ViewStatus
         resolution:       ViewResolution     // Sizes of the completed frame, zero before a frame.
         completedTiming:  ViewCompletionTiming    // Host timestamps for the same completed request.
         completedOriginRevision: u64         // Coordinate origin of that request's world, or zero when unspecified.
+        completedSimulationTick: SimulationTick // Tick published with that request's world, when supplied.
         deviceLost:       bool               // Whether this view has observed terminal device loss.
         deviceLossFrame:  u64                // Request serial that reported the loss, or zero when no frame reported it.
         deviceLossObservedAt: u64            // Host monotonic ticks when the view recorded the first loss, or zero before loss.

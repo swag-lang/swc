@@ -218,8 +218,13 @@ impl Matrix4x4
         deref me = me.inverted()
     }
 
-    // Returns the inverse matrix; its determinant must be nonzero.
-    mtd const inverted()->Matrix4x4
+    // Returns the inverse matrix. Its determinant must be nonzero.
+    mtd const inverted()->Matrix4x4 => .invertedWithDeterminant(.determinant())
+
+    // Returns the inverse using this matrix's already computed determinant.
+    //
+    // `det` must be the nonzero result of [[Core.Math.Matrix4x4.determinant]] for this matrix.
+    mtd const invertedWithDeterminant(det: f32)->Matrix4x4
     {
         let a00 = .m[0, 0]
         let a01 = .m[0, 1]
@@ -256,7 +261,6 @@ impl Matrix4x4
         result.m[3, 2] = -determinant3x3(a00, a01, a02, a10, a11, a12, a30, a31, a32)
         result.m[3, 3] = determinant3x3(a00, a01, a02, a10, a11, a12, a20, a21, a22)
 
-        let det = .determinant()
         Swag.assert(det != 0)
         for row in 4
         {

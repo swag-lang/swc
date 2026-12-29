@@ -28,6 +28,32 @@ const Look = """
     requireError(try ColorLut.parse("LUT_3D_SIZE 66"))
 }
 
+// Strip coordinates and display-referred samples match the same .cube table.
+#test
+{
+    var strip = Pixel.Image.create(4, 2, .RGBA8)
+    let samples = [0_u8, 0, 0, 255, 0, 0, 255, 255, 255, 0, 0, 255, 255, 0, 255, 255,
+                   0, 255, 0, 255, 0, 255, 255, 255, 255, 255, 0, 255, 255, 255, 255, 255]
+    Slice.copy(strip.pixels.toSlice(), samples)
+    let fromStrip = expect ColorLut.fromStrip(ref strip)
+    let cube = expect ColorLut.parse(Look)
+    Swag.require(fromStrip.size == cube.size)
+    for texel, index in fromStrip.texels
+    {
+        for channel in 4
+        {
+            Swag.require(texel[channel] == cube.texels[index][channel])
+        }
+    }
+
+    strip.pixels[16] = 128
+    let encoded = expect ColorLut.fromStrip(ref strip)
+    Swag.require(encoded.texels[0][0] == Gpu.CpuTexel.floatToHalf(128_f32 / 255))
+
+    let invalid = Pixel.Image.create(3, 2, .RGBA8)
+    requireError(try ColorLut.fromStrip(ref invalid))
+}
+
 // Verifies the display-space domain, texel centers, channel order and partial intensity.
 #test
 {

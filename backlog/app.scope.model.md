@@ -774,6 +774,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   with indirect intensity 4. Its unbound post-process volume stores manual exposure with a
   10.5 EV bias and requests the engine texture `/Engine/MapTemplates/lut/LUT_Afternoon`.
   The published project does not include that engine asset.
+  Scope loads the selected unbound grading texture through the ordinary content mounts and
+  converts a horizontal LUT strip to Prism’s display-referred color cube. The import report
+  names the LUT when its package or layout is unavailable. Bounded color grading requires
+  a separate comparison along a camera path.
 - Next: Capture one indirect interior and a backlit forest with direct light, sky, dynamic GI,
   contact and virtual shadows, reflections, atmosphere, volumetric fog and color grading isolated.
   Map project defaults, per-actor flags, volume overrides and lighting channels to Prism controls.

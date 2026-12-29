@@ -680,3 +680,8 @@ longer stops the exchange from being read. `sema`, before / after: `core` 4,001.
 **What the functions of an imported source store is known to their callers.** The fields of an imported struct that show nothing of their object are no longer
 taken as showing it, so that more functions rely on a field and are judged again when one stores such a view. No walk is added. `sema`, release,
 millions of instructions: `core` 4,001.0 to 4,001.2, `pixel` 19,715 to 19,756, `gui` 38,025 to 38,065, `swagvault` 10,600 to 10,599.
+
+**`value keeps value` gives an object no view of itself.** For an object, or the elements of a slice, that owns no block, a call with this clause
+only moves the views that the object has, as a callee that gives it a view of its own fields is refused. It accepts the sorts' contract on elements
+that have a view and a number. `sema`, release, millions of instructions: `core` 3,979.8 to 3,979.8, `compiler` 12,310.7 to 12,310.9,
+`gui` 18,750.9 to 18,753.1, `swagvault` 10,682.0 to 10,683.5.

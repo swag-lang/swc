@@ -72,6 +72,13 @@ private impl Vectorizer
         if not isFused
         {
             condition = .factOf(inst.c, at)
+            if condition.kind == .Vector and not condition.isMask and .body().vectorOps[condition.index].type == .I8
+            {
+                // A byte used directly as a condition, such as a low bit, selects where it is nonzero.
+                let zero = .constantOp(.I8, 0)
+                condition.index  = .compareOp(.Ne, .I8, condition.index, zero, ref condition.isInverse)
+                condition.isMask = true
+            }
         }
         else if hasPlain and (.factOf(compare.a, position).kind == .Partial or .factOf(compare.b, position).kind == .Partial)
         {

@@ -695,7 +695,7 @@ private impl Renderer
         .viewState.setFixedFrame(.fixedFrameSeconds, request.timing)
         swap(ref .screenSpace.pipelines, ref state.screenSpace.pipelines)
         swap(ref .graph.history, ref .viewState.histories)
-        swap(ref .graph.balance.tuning, ref .viewState.recordingTuning)
+        swap(ref .graph.balance.history, ref .viewState.recordingHistory)
         .activeView  = request.view
         .settings    = request.settings
         .enteredView = {state: state, request: request}
@@ -746,7 +746,7 @@ private impl Renderer
         .frameEnvironment = null
         .enteredView      = {}
         swap(ref .graph.history, ref .viewState.histories)
-        swap(ref .graph.balance.tuning, ref .viewState.recordingTuning)
+        swap(ref .graph.balance.history, ref .viewState.recordingHistory)
         swap(ref .viewState, state)
         swap(ref .screenSpace.pipelines, ref state.screenSpace.pipelines)
     }

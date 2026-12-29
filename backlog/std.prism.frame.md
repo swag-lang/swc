@@ -206,8 +206,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: An interval below the clock resolution no longer initializes a pass cost to zero
   or pulls a learned estimate toward zero. The first two measured intervals still seed the
   cost from the faster one.
-- Next: Measure allocations and prediction error on a live editor view family that alternates
-  its main view and minimap.
+- Progress: Each logical view keeps its own learned command density, timing and part counts.
+  A view starts with its own samples and expires them on its own graph executions. The main
+  view and minimap still use the same graph compilation workspace.
+- Evidence: Eight paired Release recording-device replays alternated groups of main and minimap
+  frames over 8,192 placements. Median error for the minimap forward pass fell from 582% to
+  zero for command counts and from 611% to 21% for recorded CPU time. The 280 sampled compiles
+  requested 6.9 KiB across five growth requests in each run, before and after the change.
+- Next: Measure absolute compile cost and retained cost storage on a live editor view family
+  that alternates its main view and minimap.
 - Done when: Publish elapsed compilation cost, allocations and lookup work. Preserve key
   identity and expiration through removal and reinsertion. Check prediction error when
   alternating a minimap and a main view. Keep the simpler path where indexing costs more.
@@ -254,8 +261,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Evidence: Two 12-observation epochs span 400 ms at 60 Hz with one eligible observation
   per frame. A change of load or view can span only part of that comparison.
 - Progress: GraphTuner keeps separate reference and probe samples for each effective
-  host worker allowance. Returning to an allowance resumes its measurement, and the
-  pass cost estimates stay shared. A regression changes allowances partway through an
+  host worker allowance. Returning to an allowance resumes its measurement using the same
+  view's pass cost estimates. A regression changes allowances partway through an
   epoch and preserves both the timing samples and the bounded command ordering.
   Each logical view keeps its own reference and probe epochs, including when a minimap
   runs at a different cadence. A host batch leaves the standalone renderer's samples intact.

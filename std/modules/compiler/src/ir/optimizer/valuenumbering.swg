@@ -801,6 +801,7 @@ private impl ValueNumbering
         .keepUnread(.numberOf(inst.b))
         .emit(deref inst)
         .defineUnknown(inst.dst)
+        .facts[.current[inst.dst]].isBool = true
     }
 
     mtd loadPart(address: u32, type: IrType, offset: u64)->u32

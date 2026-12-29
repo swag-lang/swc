@@ -441,7 +441,11 @@ impl MemoryChecker
     private mtd advance(target, address, number: IrValue)
     {
         let step = .stepOf(address, number)
-        if .constants[number] == AnyOffset and step == 0 and not .isIndex(address, number)
+
+        // A stride of a whole value of the region leads to another value of the block, as in a slice of arrays, even when it also is one
+        // of an array inside that value. The values of the block are then not told apart.
+        let size = .types.sizeOf(.graph.regions[.graph.find(.regionOf[address])].type)
+        if .constants[number] == AnyOffset and step == 0 and (not .isIndex(address, number) or size != 0 and .scales[number] >= size)
         {
             .indexed.add(address)
         }

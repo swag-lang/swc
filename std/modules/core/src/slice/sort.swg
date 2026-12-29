@@ -34,6 +34,17 @@ private func precedes!{T, Order: SortOrder}(x, y: T, compare: func||(T, T)->s32)
 // The length of a range the quick sort leaves for the final insertion pass.
 private const InsertionRun = 16_u64
 
+// Exchanges two values of the slice. It only moves their bytes, as the insertion sort does: `swap` would say that it drops values, which
+// the strict checker refuses between two elements of a struct that holds an array of strings.
+#[Swag.Inline]
+private func exchange!{T, Index}(values: [..] T, first, second: Index)
+    where values keeps values
+{
+    var value = #relocate values[first]
+    values[first]  = #relocate values[second]
+    values[second] = #relocate value
+}
+
 // Sorts in place with an insertion sort, assuming the values before `first` are already ordered:
 // quadratic, but the cheapest choice for a short range or a nearly sorted one. Without `Guarded`,
 // a value no greater than any after it lies before each value to insert, so the shift loop stops
@@ -86,7 +97,7 @@ private func siftDown!{T, Order: SortOrder}(values: [..] T, start: u64, compare:
             return
         }
 
-        swap(ref values[root], ref values[child])
+        exchange(values, root, child)
         root = child
     }
 }
@@ -102,7 +113,7 @@ private func heapSort!{T, Order: SortOrder}(values: [..] T, compare: func||(T, T
 
     for end in reversed(values.count) where end > 0
     {
-        swap(ref values[0], ref values[end])
+        exchange(values, 0, end)
         siftDown!{T, Order}(values[until end], 0, compare)
     }
 }
@@ -138,21 +149,21 @@ private func quickSort!{T, Order: SortOrder}(values: [..] T, depth: u64, compare
         let mid = begin + (end - begin) / 2
         if precedes!{T, Order}(values[mid], values[begin], compare)
         {
-            swap(ref values[mid], ref values[begin])
+            exchange(values, mid, begin)
         }
 
         if precedes!{T, Order}(values[end], values[begin], compare)
         {
-            swap(ref values[end], ref values[begin])
+            exchange(values, end, begin)
         }
 
         if precedes!{T, Order}(values[end], values[mid], compare)
         {
-            swap(ref values[end], ref values[mid])
+            exchange(values, end, mid)
         }
 
         let pivot = end - 1
-        swap(ref values[mid], ref values[pivot])
+        exchange(values, mid, pivot)
 
         // The pivot stops the upward scan, and the lower extreme stops the downward scan.
         // Both scans also stop on equal values so duplicates split across the two partitions.
@@ -177,12 +188,12 @@ private func quickSort!{T, Order: SortOrder}(values: [..] T, depth: u64, compare
                 break
             }
 
-            swap(ref values[low], ref values[high])
+            exchange(values, low, high)
         }
 
         if low != pivot
         {
-            swap(ref values[pivot], ref values[low])
+            exchange(values, pivot, low)
         }
 
         // Recursing only into the smaller partition bounds the stack even if every pivot is poor.

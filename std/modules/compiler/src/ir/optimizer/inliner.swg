@@ -534,8 +534,11 @@ private impl Inliner
             count += 1
             for at in block.first until block.first + block.count where function.code[at].op == .Call
             {
-                let target = function.code[at].a
-                let code   = .codeOf(module, index, target, calls, links, copies)
+                // Keep the search for the first differing byte until an inline wrapper reaches
+                // its caller. The caller may only test the result against zero.
+                let isDeferred  = function.isInlined and function.returnType == .I32 and function.code[at].detail == DifferenceCall
+                let target      = function.code[at].a
+                let code        = isDeferred ? null : .codeOf(module, index, target, calls, links, copies)
                 if not code
                 {
                     .chosen.add(code)
@@ -697,6 +700,52 @@ private impl Inliner
         }
     }
 
+    // Tells whether a caller only tests the result against zero. All its tests must read
+    // the same constant, even if a loop gives the result several definitions.
+    mtd testsZero(function: *IrFunction, value: u32)->bool
+    {
+        var zero = NoValue
+        for ref inst in function.code
+        {
+            visitReads(function, inst)
+            {
+                if deref operand == value
+                {
+                    if inst.op != .Eq and inst.op != .Ne
+                    {
+                        return false
+                    }
+
+                    let other = inst.a == value ? inst.b : inst.a
+                    if other == value or (zero != NoValue and zero != other)
+                    {
+                        return false
+                    }
+
+                    zero = other
+                }
+            }
+        }
+
+        if zero == NoValue or zero < function.paramCount
+        {
+            return false
+        }
+
+        var found = false
+        for ref inst in function.code where inst.dst == zero and writesValue(inst)
+        {
+            if inst.op != .Const or inst.imm
+            {
+                return false
+            }
+
+            found = true
+        }
+
+        return found
+    }
+
     // Ends the block that starts at `first` where `call` is, then adds the blocks of `callee`. What
     // comes next belongs to the block after them.
     mtd insertCallee(function: *IrFunction, callee: *IrFunction, call: IrInst, first: u32)
@@ -733,6 +782,16 @@ private impl Inliner
             for at in block.first until block.first + block.count
             {
                 var inst   = callee.code[at]
+                // Only the difference between zero and nonzero survives the return. When the
+                // bytes differ, the caller needs no second scan to find which one differed.
+                if inst.op == .Call and inst.detail == DifferenceCall and inst.type == .I32 and
+                   inst.dst != NoValue and call.dst != NoValue and at + 2 == block.first + block.count and
+                   callee.code[at + 1].op == .Return and callee.code[at + 1].a == inst.dst and
+                   .testsZero(function, call.dst)
+                {
+                    inst = {op: .Const, type: .I32, dst: inst.dst, imm: 1}
+                }
+
                 let traits = traitsOf(inst.op)
                 if inst.op == .Const and inst.dst == shared
                 {

@@ -2673,6 +2673,11 @@ private impl Emitter
                 asm.aluImm(.Cmp, wide, divisor, -1)
                 let divide = asm.skipIf(.NotEqual)
                 asm.unary(3, wide, regOperand(Rax))
+                if inst.form == .CheckedDiv
+                {
+                    .stopIf(.Overflow, .Trap, cast(u8, IrTrap.Overflow), cast(u32, inst.imm))
+                }
+
                 asm.movImm(Rdx, 0)
                 done = asm.skip()
                 asm.bind(divide)

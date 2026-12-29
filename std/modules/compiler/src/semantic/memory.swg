@@ -420,6 +420,11 @@ func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
     builder.branch(builder.compute(.MemEqual, .I8, first, second, count), after, differ)
     builder.begin(differ)
     let order = callMemory(body, "compare", [Operand.value(source, first), Operand.value(source, second), size], node)
+    if not builder.isDead
+    {
+        builder.target.code.backPtr().detail = DifferenceCall
+    }
+
     builder.copyTo(result, body.scalar(order))
     builder.begin(after)
     return Operand.value(Native.S32, result)

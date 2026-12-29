@@ -1236,3 +1236,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   diagnostic tells the writer to do.
 - Done when: `tests/strict` holds an accepted case and a refused one, or the diagnostic states the rule.
 - Related: design.safety.001
+
+### design.safety.030 — `swap` of two elements of a struct that holds an array of strings is refused
+
+- Tags: #safety #memory #false-refusal
+- Problem: `swap(ref values[i], ref values[j])` of a slice is refused (`strict_err_shared_argument`, then "add 'where ends
+  values.names'") when the element is a struct with a field such as `names: [2] String`. A `String` alone, a field of one `String` and a
+  bare `[5] String` are accepted, and so is the same exchange written with three `#relocate`.
+- Evidence: in a strict source, a function `where values keeps values` with `values: [..] S`, `struct S { names: [2] Core.String }` and
+  `swap(ref values[i], ref values[j])`. The compilers of 2026-12-29 all refused it. The sorts of `core` no longer call `swap` for this
+  reason (`slice/sort.swg`).
+- Next: the `drops T` of `swap` counts the end of what `T` owns, although a swap ends no value: see also the note on `TransferHandle` in
+  design.safety.027.
+- Done when: the call above is accepted.
+- Related: design.safety.027, design.safety.026

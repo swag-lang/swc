@@ -504,15 +504,6 @@ impl GlobalIllumination
                             {compute: rayQuery ? HardwareGlass : SoftwareGlass, name: "probetrace.glass.factors.comp"}
         }
 
-        // A scene without glass, sheets nor emitters.
-        const DiffuseSoftware = #run traceShader("traceProbes", Plain)
-        const DiffuseHardware = #run traceShader("traceProbes", Plain | .TopOnly)
-        const DiffuseLights   = #run traceShader("lightProbeHits", Plain | .TopOnly)
-        if lights
-        {
-            return {compute: diffuse ? DiffuseLights : (factors ? FactorLights : Lights), name: "probelight.comp"}
-        }
-
         if emitterFactors
         {
             const MeshFactors = Factors | .FactorMeshEmitters
@@ -521,6 +512,15 @@ impl GlobalIllumination
             const MeshLights   = #run traceShader("lightProbeHits", MeshFactors | .TopOnly)
             return lights ? {compute: MeshLights, name: "probelight.emitters.factors.comp"} :
                             {compute: rayQuery ? MeshHardware : MeshSoftware, name: "probetrace.emitters.factors.comp"}
+        }
+
+        // A scene without glass, sheets nor emitters.
+        const DiffuseSoftware = #run traceShader("traceProbes", Plain)
+        const DiffuseHardware = #run traceShader("traceProbes", Plain | .TopOnly)
+        const DiffuseLights   = #run traceShader("lightProbeHits", Plain | .TopOnly)
+        if lights
+        {
+            return {compute: diffuse ? DiffuseLights : (factors ? FactorLights : Lights), name: "probelight.comp"}
         }
 
         if factors

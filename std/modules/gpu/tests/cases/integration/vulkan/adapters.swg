@@ -49,9 +49,18 @@ using Core
     Swag.require(properties.properties.deviceType == adapter.kind)
     Swag.require(adapter.limits.maxImageDimension2D == properties.properties.limits.maxImageDimension2D)
     Swag.require(adapter.limits.maxComputeWorkGroupCount == properties.properties.limits.maxComputeWorkGroupCount)
-    var physicalFeatures: VkPhysicalDeviceFeatures
-    device.vki.vkGetPhysicalDeviceFeatures(device.physical, ref physicalFeatures)
-    Swag.require(Memory.compare(ref adapter.coreFeatures, ref physicalFeatures, #sizeof(VkPhysicalDeviceFeatures)) == 0)
+    var physical13: VkPhysicalDeviceVulkan13Features
+    var physical12 = VkPhysicalDeviceVulkan12Features{pNext: ref physical13}
+    var physicalFeatures = VkPhysicalDeviceFeatures2{pNext: ref physical12}
+    device.vki.vkGetPhysicalDeviceFeatures2(device.physical, ref physicalFeatures)
+    Swag.require(Memory.compare(ref adapter.coreFeatures, ref physicalFeatures.features, #sizeof(VkPhysicalDeviceFeatures)) == 0)
+    Swag.require(not adapter.vulkan12Features.pNext and not adapter.vulkan13Features.pNext)
+    Swag.require(adapter.vulkan12Features.timelineSemaphore == physical12.timelineSemaphore)
+    Swag.require(adapter.vulkan12Features.drawIndirectCount == physical12.drawIndirectCount)
+    Swag.require(adapter.vulkan12Features.bufferDeviceAddress == physical12.bufferDeviceAddress)
+    Swag.require(adapter.vulkan13Features.dynamicRendering == physical13.dynamicRendering)
+    Swag.require(adapter.vulkan13Features.synchronization2 == physical13.synchronization2)
+    Swag.require(adapter.vulkan13Features.maintenance4 == physical13.maintenance4)
 
     var familyCount: u32
     device.vki.vkGetPhysicalDeviceQueueFamilyProperties(device.physical, ref familyCount, null)
@@ -73,6 +82,8 @@ using Core
     let enabled  = device.features()
     Swag.require(enabled.shaderInt64 == (adapter.coreFeatures.shaderInt64 != 0))
     Swag.require(enabled.indirectFirstInstance == (adapter.coreFeatures.drawIndirectFirstInstance != 0))
+    Swag.require(enabled.indirectCount == (adapter.vulkan12Features.drawIndirectCount != 0 and
+                                          adapter.coreFeatures.multiDrawIndirect != 0 and enabled.indirectFirstInstance))
     Swag.require(enabled.maxSamplerAnisotropy == (adapter.coreFeatures.samplerAnisotropy ? adapter.limits.maxSamplerAnisotropy : 1))
     Swag.require(enabled.asyncCompute == (graphics != compute))
     Swag.require(enabled.transferQueue == (graphics != transfer))

@@ -44,7 +44,8 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 - Tags: #feature #design #gpu #api
 - Progress: `VulkanDevice.adapters` inspects headless adapters before opening a device. Each
   entry reports its Vulkan UUID, API version, classification, first missing prerequisite,
-  available queue families in driver order, physical limits and raw Vulkan 1.0 feature support.
+  available queue families in driver order, physical limits and raw Vulkan 1.0, 1.2 and 1.3
+  feature support. Discovery reads the same versioned feature records as startup admission.
   The fixture compares the physical flags to a direct query and checks the corresponding
   enabled integer, indirect-draw and sampler capabilities on the logical device.
   `VulkanDevice.queueFamily` reports the active family for each submission kind,

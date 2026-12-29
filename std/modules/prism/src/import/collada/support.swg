@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Collada
 
 using Core

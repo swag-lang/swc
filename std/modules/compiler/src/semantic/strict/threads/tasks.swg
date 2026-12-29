@@ -1327,7 +1327,14 @@ private func describe(program: *const Program, effects: *const ThreadEffects, se
     }
 
     sent.isWrite = canWrite(program, capture.type)
-    if TypeTable.isAddress(program.types.kindOf(capture.type))
+    if program.types.kindOf(capture.type) == .Slice
+    {
+        // What its elements have is used by their operations, and nothing assigns over it.
+        let element = program.types.get(capture.type).element
+        sent.isShared = effects.isShareable(program, element)
+        sent.hasOwner = effects.hasOwner(program, element)
+    }
+    else if TypeTable.isAddress(program.types.kindOf(capture.type))
     {
         let element = program.types.get(capture.type).element
         sent.isShared = effects.isShareable(program, element)

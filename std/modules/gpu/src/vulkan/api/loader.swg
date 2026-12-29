@@ -19,8 +19,9 @@ struct ResultError
 {
     public
     {
-        using base: Swag.BaseError     // Error state.
-        result:     VkResult           // The negative result code the command returned.
+        using base:  Swag.BaseError     // Error state.
+        result:      VkResult           // The negative result code the command returned.
+        memoryHeaps: u32                // Bits of the heaps that refused this allocation, indexed as [[Gpu.DeviceMemory.heaps]]. Zero denotes an unavailable heap mask.
     }
 }
 

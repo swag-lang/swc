@@ -166,8 +166,7 @@ impl VulkanMemory
             refusedHeaps |= heap
         }
 
-        try check(.VK_ERROR_OUT_OF_DEVICE_MEMORY, "vkAllocateMemory")
-        return {}
+        fail ResultError{"vkAllocateMemory could not allocate on a compatible heap", result: .VK_ERROR_OUT_OF_DEVICE_MEMORY, memoryHeaps: refusedHeaps}
     }
 
     private mtd allocateForType(requirements: VkMemoryRequirements, kind: MemoryKind, linear: bool, typeIndex: u32)->VulkanAllocation fail

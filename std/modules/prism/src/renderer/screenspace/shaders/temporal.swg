@@ -672,7 +672,11 @@ private func rectifyHistory!{Signal: TemporalSignal}(push: *const TemporalPush, 
         let clamped   = clamp(value, Swag.min(around.low, around.mean - spread), Swag.max(around.high, around.mean + spread))
         let isOutside = Swag.vecAny(Swag.abs(clamped - value) > 0.02)
         let isKept    = isOutside and state.y < 0.5 and speed < 0.5
-        return {isKept ? value : clamped, 1, 0, isOutside ? 1.0_f32 : 0.0_f32}
+
+        // Some phases of a reduced grid find only a few compatible samples on a thin contact. That small footprint can
+        // blend into a depth-validated history, but should not snap it to the bounds of those samples.
+        let support = push.scale > 1 ? smoothstep(0.15, 0.65, around.confidence) : 1.0_f32
+        return {isKept ? value : mix(value, clamped, support), 1, 0, isOutside ? 1.0_f32 : 0.0_f32}
     }
 
     // The deviation of a neighborhood whose light comes from one or two texels, as where most rays of a dim crevice miss, measures

@@ -702,6 +702,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   seconds before culling these bounds. Two High replays with nine loading frames went from 77
   exit dispatches to zero. A native Vulkan fixture checks the same tinted readback and keeps
   tracing an exit when the material uses IOR 1.5.
+- Progress: Unmapped thin glass and clear shells can use factor-only probe trace, deferred light,
+  gather and traced reflection shaders. The probe fixture compares light and visibility through
+  tinted panes and absorbing shells and checks that adding a map restores the general variant.
+  Dye Dense Travel and Canopy Single Turn reached nine loading frames and produced their four
+  High replay images without Vulkan validation errors on Lavapipe 26.1.6.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

@@ -176,6 +176,27 @@ submissions, compared with 1,645 at full rate. Secondary stale samples rise from
 23. Three Lavapipe runs also admit 358 secondary submissions each. The main view
 submits 348 to 353 times with cadence, with oldest sample age of five ticks in each run.
 
+## Reconciling view requests at presentation
+
+```sh
+python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-view-retirement --scenario view-retirement
+```
+
+This recording-device replay drives a 60 Hz simulation and wakes the presenter at 30,
+60 or 120 Hz. After 120 warm-up ticks it checks another 600 simulation ticks per case.
+The steady control issues one request per simulation tick. The burst case replaces a
+pending request and delays a copy completion once every 12 ticks. The view then sees
+two completed copies in the same poll. The presenter takes the latest CPU image on each
+wake and otherwise keeps displaying the last one.
+
+The replay accounts for every request serial through `View.status` and `View.takeFrame`.
+It checks that each serial is presented once, replaced before drawing, skipped in a batch
+of completed copies, or published and replaced before the presenter takes it. Delay is
+measured from the request to presentation in simulated
+1/120-second steps. The recording device controls copy completion explicitly, and the
+replay exercises CPU publication and presentation without running a renderer or a window.
+
 ## Final minimap frame after simulation stops
 
 The native Vulkan replay fills both available world packets before the final producer call.

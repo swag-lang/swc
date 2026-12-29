@@ -1159,7 +1159,7 @@ func checkPacklessDetail(cacheBudget: u64)
     const HeapBytes = 512 * 1024 * 1024_u64
     device.memory = {heapCount: 2, measured: true}
     device.memory.heaps[0] = {size: HeapBytes, budget: HeapBytes, usage: HeapBytes, deviceLocal: true}
-    device.memory.heaps[1] = {size: HeapBytes, budget: HeapBytes, deviceLocal: true}
+    device.memory.heaps[1] = {size: HeapBytes, budget: HeapBytes, usage: HeapBytes / 2, deviceLocal: true}
     var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
     renderer.setMeshUploadBudget(large.byteCount())
     expect renderer.upload(ref scene)
@@ -1178,7 +1178,7 @@ func checkPacklessDetail(cacheBudget: u64)
     Swag.require(streaming.loader.state(first) == .Ready and streaming.loader.stats().stagingBytes > stagingBudget)
 
     device.refusedBufferSize  = large.streams()[0].count
-    device.bufferVulkanDenial = true
+    device.bufferVulkanDenialHeaps = 1
     let fitting = ref streaming.meshes[1]
     let second  = streaming.loader.request({source: ref source, resource: "small", size: encoded.count})
     streaming.active.add(1)
@@ -1202,9 +1202,21 @@ func checkPacklessDetail(cacheBudget: u64)
 
     Swag.require(not blocked.whole and streaming.loader.stats().stagingBytes == 0)
 
-    device.refusedBufferSize = 0
-    device.memory.heaps[0].usage = 0
+    // An increase on the other heap must leave the refused mesh waiting.
+    let before = device.memory.localUsage()
+    device.memory.heaps[1].usage = HeapBytes / 4
     renderer.followDeviceMemory(settle: false)
+    renderer.retryBlockedMeshUploads(streaming)
+    Swag.require(blocked.uploadRetry and not blocked.request.isValid())
+
+    // Return room to the compatible heap while restoring the previous aggregate usage.
+    device.refusedBufferSize = 0
+    device.memory.heaps[0].usage = HeapBytes * 3 / 4
+    device.memory.heaps[1].usage = HeapBytes * 3 / 4
+    Swag.require(device.memory.localUsage() == before)
+    renderer.followDeviceMemory(settle: false)
+    renderer.retryBlockedMeshUploads(streaming)
+    Swag.require(blocked.request.isValid())
     Threading.waitUntil("the formerly refused base recovers", func|renderer = ref renderer, blocked|()->bool
     {
         discard expect renderer.serviceStreaming()

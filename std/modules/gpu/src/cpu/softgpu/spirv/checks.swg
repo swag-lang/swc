@@ -414,23 +414,32 @@ impl Machine
             return true
         }
 
+        // The kind is chosen once for the group: each case walks the lanes itself.
         let b = rec[3]
-        for lane in count
+        switch ins
         {
-            let mem   = groupPtr(.groupMem[lane])
-            let unset = groupPtr(.groupUnset[lane])
-            switch ins
+        case Ins.Copy1:
+            for lane in count
             {
-            case Ins.Copy1:
+                let unset = groupPtr(.groupUnset[lane])
                 unset[d] = unset[a]
+            }
 
-            case Ins.Copy, Ins.Not, Ins.FNeg:
+        case Ins.Copy, Ins.Not, Ins.FNeg:
+            for lane in count
+            {
+                let unset = groupPtr(.groupUnset[lane])
                 for i in b
                 {
                     unset[d + i] = unset[a + i]
                 }
+            }
 
-            case Ins.Select:
+        case Ins.Select:
+            for lane in count
+            {
+                let mem   = groupPtr(.groupMem[lane])
+                let unset = groupPtr(.groupUnset[lane])
                 let x    = rec[3]
                 let y    = rec[4]
                 let step = rec[6]
@@ -446,14 +455,22 @@ impl Machine
                         unset[d + i] = same ? 0 : NoValue
                     }
                 }
+            }
 
-            case Ins.VecScalar:
+        case Ins.VecScalar:
+            for lane in count
+            {
+                let unset = groupPtr(.groupUnset[lane])
                 for i in rec[4]
                 {
                     unset[d + i] = spread(unset[a + i] | unset[b])
                 }
+            }
 
-            case Ins.MatVec:
+        case Ins.MatVec:
+            for lane in count
+            {
+                let unset = groupPtr(.groupUnset[lane])
                 let cols = rec[4]
                 let rows = rec[5]
                 for r in rows
@@ -466,25 +483,37 @@ impl Machine
 
                     unset[d + r] = spread(mask)
                 }
+            }
 
-            case Ins.Dot:
+        case Ins.Dot:
+            for lane in count
+            {
+                let unset = groupPtr(.groupUnset[lane])
                 unset[d] = spread(anyUnset(unset, a, rec[4]) | anyUnset(unset, b, rec[4]))
+            }
 
-            case Ins.IAdd, Ins.ISub, Ins.FAdd to Ins.FDiv, Ins.IEq to Ins.FUnordered:
+        case Ins.IAdd, Ins.ISub, Ins.FAdd to Ins.FDiv, Ins.IEq to Ins.FUnordered:
+            for lane in count
+            {
+                let unset = groupPtr(.groupUnset[lane])
                 for i in rec[4]
                 {
                     unset[d + i] = spread(unset[a + i] | unset[b + i])
                 }
+            }
 
-            case Ins.SNeg, Ins.LNot to Ins.SignBit:
+        case Ins.SNeg, Ins.LNot to Ins.SignBit:
+            for lane in count
+            {
+                let unset = groupPtr(.groupUnset[lane])
                 for i in b
                 {
                     unset[d + i] = spread(unset[a + i])
                 }
-
-            default:
-                return false
             }
+
+        default:
+            return false
         }
 
         return true

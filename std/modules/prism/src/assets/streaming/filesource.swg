@@ -361,7 +361,7 @@ private impl FileLane
                 let read  = entry.read
                 #static if #os == Swag.TargetOs.Linux
                 {
-                    if i >= mergedUntil and batch.isEmpty()
+                    if i >= mergedUntil and batch.isEmpty() and read.size < BatchBytes
                     {
                         mergedUntil = i + .readAdjacent(pending.toSlice()[i to])
                     }

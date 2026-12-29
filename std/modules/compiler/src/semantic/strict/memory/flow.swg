@@ -1146,6 +1146,28 @@ impl MemoryChecker
     // ------------------------------------------------------------------------------------------------
     // Reports
 
+    // Returns whether the function that makes this closure can prove that no call of the closure ends what a region has.
+    private mtd isLeftToCreator(region: u32)->bool
+    {
+        var result: bool
+        for ref event in .events
+        {
+            if not Slice.contains(.endedBy(event), region)
+            {
+                continue
+            }
+
+            if not .leaveViewToCreator(event, region)
+            {
+                return false
+            }
+
+            result = true
+        }
+
+        return result
+    }
+
     private mtd reportEnded(at, region: u32, name: NameId, position: u32)
     {
         // The event that comes just before it in the source is the one to name.
@@ -1166,6 +1188,11 @@ impl MemoryChecker
         }
 
         found = found != NoValue ? found : near
+        if .isLeftToCreator(region)
+        {
+            return
+        }
+
         let place = .placeOfRead(at, position)
         let what  = found != NoValue ? String.from(.eventName(ref .events[found])) : String.from("this")
         if found != NoValue and

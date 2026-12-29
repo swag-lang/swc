@@ -1029,13 +1029,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `plan.swg` and `tagbin/plan.swg` keep views of their own fields and return views of guarded tables that live as long as the program.
 - Read again on 2026-12-29 for the two limits above. A closure now takes what a call ends in a variable that it captured by reference as
   apart from a view that it captured by value, which its function proves.
-- Still waiting: a closure that captures the allocator of its caller for `Memory.withAllocator` stores an interface, whose object has no type, into the
-  context: what it captured is then no longer apart for the reads that follow. A private function that takes the allocator as a parameter does not get
-  around it.
-- Its smallest form: a closure with `for index in count`, and in its body `Memory.withAllocator(allocator) { packed[index].add(1_u8) }`, where
-  `allocator` is captured by value and `packed` by reference. The read of `allocator` at the next turn is refused as a view that `add` ended. Accepted: the
-  same loop in a function that has the two as parameters, a copy `let own = allocator` before the loop, and `withAllocator` around the whole loop. A
-  `parallel for` has no place before its loop for the last two.
+- A closure that captures the allocator of its caller for `Memory.withAllocator` can fill a captured list: the function that
+  makes the closure proves the two apart. It cannot prove it for an allocator that it read from the context, which it must
+  take as a parameter instead (`compress/deflate/parallel.swg`). A call of a method of the captured interface itself after
+  the list changed is still refused.
 - Waiting files of `pixel`: `sccimage.swg` and `metafile/{wmf,plus,decoder}` meet refusals that the owner of the checker has.
   `image/decode/tiff/tiff.swg` waits for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The painter, the
   GPU devices and `device/cpu/rendercpu.swg` are not converted.

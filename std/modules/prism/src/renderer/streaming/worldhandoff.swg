@@ -277,9 +277,21 @@ internal impl WorldChanges
             target.targetFirst.add(.targetFirst.toSlice())
         }
 
+        // Reusable ranges belong to the producer's allocator. A later delta can claim them.
+        if not target.spareDeformation.isEmpty()
+        {
+            target.spareDeformation = {}
+        }
+
         if target.deformation.count < .deformElements
         {
             target.deformation.resize(.deformElements)
+        }
+
+        // A delta can append many slots. Size the columns once before placing their records.
+        if .slotCount > target.slotCount()
+        {
+            target.resizeSlots(.slotCount)
         }
 
         for record in .records
@@ -428,10 +440,7 @@ internal impl RenderWorld
     mtd applySlot(record: SlotRecord, deformation: [..] const Vector4)
     {
         let slot = record.slot
-        if slot >= .meshes.count
-        {
-            .resizeSlots(slot + 1)
-        }
+        Swag.assert(slot < .meshes.count)
 
         .transforms[slot]     = record.transform
         .normalMatrices[slot] = record.normalMatrix

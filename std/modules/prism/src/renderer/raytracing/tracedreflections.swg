@@ -56,6 +56,8 @@ struct TracedReflections
     prepared:        bool
     materials:       TraceMaterials     // Of the scene that the last prepared frame traces.
     traces:          TraceVariants
+    virtualTraces:   TraceVariants   // Adds virtual base-color lookup and offscreen feedback.
+    virtualBaseColor: bool
     clearPipeline:   PipelineHandle
     screenPipeline:  PipelineHandle
     resolvePipeline: PipelineHandle
@@ -78,7 +80,11 @@ impl TracedReflections
     const ComposeShaders = ShaderSources{compute: #run reflectionShader("composeReflections", "compose.swg", #include("shaders/tracedreflections.compose.swg")), name: "tracedreflections.compose.comp"}
 
     // The trace, through the software hierarchy, then through the acceleration structure.
-    private const TraceSwag: [2] string = [#run traceShader(.None), #run traceShader(.TopOnly)]
+    private const TraceSwag: [4] string = [#run traceShader(.None), #run traceShader(.TopOnly),
+                                         #run traceShader(.VirtualBaseColor), #run traceShader(.TopOnly | .VirtualBaseColor)]
+    private const TraceNames: [4] string = ["tracedreflections.trace.comp", "tracedreflections.hardware.comp",
+                                           "tracedreflections.virtual.comp", "tracedreflections.virtual.hardware.comp"]
+    #assert(#sizeof(Shading.ReflectionTracePush) <= 128)
 
     // The reflections of the glass, on a device without ray queries, then with them.
     private const GlassSwag: [2] string = [#run glassShader(.None), #run glassShader(.Top)]
@@ -93,15 +99,22 @@ impl TracedReflections
     }
 
     // Returns the trace for the materials of a scene.
-    func traceStage(hardware: bool, materials: TraceMaterials)->TraceStage
+    func traceStage(hardware: bool, materials: TraceMaterials, virtualBaseColor = false)->TraceStage
     {
-        return TraceStage.of(traceShaders(hardware), hardware ? .TopOnly : .None, .Panes | .Shells, materials)
+        var mode = hardware ? Shading.TraceMode.TopOnly : Shading.TraceMode.None
+        if virtualBaseColor
+        {
+            mode |= .VirtualBaseColor
+        }
+
+        return TraceStage.of(traceShaders(hardware, virtualBaseColor), mode, .Panes | .Shells, materials)
     }
 
     // Returns the stage of the trace, for any material.
-    func traceShaders(hardware: bool)->ShaderSources
+    func traceShaders(hardware: bool, virtualBaseColor = false)->ShaderSources
     {
-        return {compute: TraceSwag[hardware ? 1 : 0], name: hardware ? "tracedreflections.hardware.comp" : "tracedreflections.trace.comp"}
+        let index = cast(u32, hardware) | cast(u32, virtualBaseColor) << 1
+        return {compute: TraceSwag[index], name: TraceNames[index]}
     }
 
     private func glassDesc(device: IDevice)->ComputePipelineDesc
@@ -126,8 +139,9 @@ impl TracedReflections
     // Returns the text of the trace.
     private func traceShader(mode: Shading.TraceMode)->string
     {
+        let virtualFiles = (mode & .VirtualBaseColor) != .None ? Streaming.SwagVirtualTextureSampling : ""
         let files = [SwagCommon, SwagScreenSpace, SwagProbes, SwagRadianceCache, SwagReflections, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights,
-                     swagFile("tracedlighting.swg", #include("shaders/tracedlighting.swg")), swagFile("trace.swg", #include("shaders/tracedreflections.trace.swg"))]
+                     virtualFiles, swagFile("tracedlighting.swg", #include("shaders/tracedlighting.swg")), swagFile("trace.swg", #include("shaders/tracedreflections.trace.swg"))]
         return kept(swagStage("traceReflections", files, [cast(u64, mode | .Panes | .Shells)]))
     }
 
@@ -166,17 +180,20 @@ impl TracedReflections
     // background ([[adoptPipelines]]).
     mtd const traceFor(hardware: bool)->PipelineHandle
     {
-        let pipeline = .traces.find(.materials, hardware)
-        return hardware and not pipeline.isValid() ? .traces.find(.materials, false) : pipeline
+        let variants = .virtualBaseColor ? ref .virtualTraces : ref .traces
+        let pipeline = variants.find(.materials, hardware)
+        return hardware and not pipeline.isValid() ? variants.find(.materials, false) : pipeline
     }
 
-    mtd adoptPipelines(device: *VulkanDevice, hardware: bool, materials: TraceMaterials)->bool
+    mtd adoptPipelines(device: *VulkanDevice, hardware: bool, materials: TraceMaterials, virtualBaseColor = false)->bool
     {
         .materials = materials
-        let trace = .traces.slot(materials, hardware)
+        .virtualBaseColor = virtualBaseColor
+        let variants = virtualBaseColor ? ref .virtualTraces : ref .traces
+        let trace = variants.slot(materials, hardware)
         if not trace.isValid()
         {
-            let stage = traceStage(hardware, materials)
+            let stage = traceStage(hardware, materials, virtualBaseColor)
             deref trace = device.adoptCompute(traceDesc(ref stage))
         }
 
@@ -220,7 +237,7 @@ impl TracedReflections
     // Compiles the pipelines and creates the parameter buffer, once, then writes the parameters
     // of a frame of `width` by `height` pixels. With `adopted`, [[adoptPipelines]] supplies the
     // pipelines, and a trace still compiling keeps its stand-in.
-    mtd prepare(device: IDevice, settings: TracedReflectionSettings, screen: ScreenSpaceSettings, width, height: u32, hardware, adopted: bool, materials = TraceMaterials.Panes) fail
+    mtd prepare(device: IDevice, settings: TracedReflectionSettings, screen: ScreenSpaceSettings, width, height: u32, hardware, adopted: bool, materials = TraceMaterials.Panes, virtualBaseColor = false) fail
     {
         let size = reflectionSignalSize(settings.resolution, width, height)
         if cast(u64, size.width) * size.height > Swag.U32.Max or
@@ -232,10 +249,12 @@ impl TracedReflections
         // A scene drawn before its top level exists starts with the software trace. That trace must
         // not pass for the hardware one afterward: on an Arc GPU, it costs close to ten times as much.
         .materials = materials
-        let trace = .traces.slot(materials, hardware)
+        .virtualBaseColor = virtualBaseColor
+        let variants = virtualBaseColor ? ref .virtualTraces : ref .traces
+        let trace = variants.slot(materials, hardware)
         if not trace.isValid() and not (adopted and .traceFor(hardware).isValid())
         {
-            let stage = traceStage(hardware, materials)
+            let stage = traceStage(hardware, materials, virtualBaseColor)
             deref trace = try device.createComputePipeline(traceDesc(ref stage))
         }
 
@@ -288,6 +307,7 @@ impl TracedReflections
     mtd release(device: IDevice)
     {
         .traces.release(device)
+        .virtualTraces.release(device)
 
         if .clearPipeline.isValid()
         {
@@ -325,7 +345,8 @@ impl TracedReflections
     }
 
     // Declares the screen trace, scene traversal and reconstruction into the view graph.
-    mtd declare(graph: *RenderGraph, screen: *ScreenSpaceLighting, settings: ScreenSpaceSettings, hzb, lit: GraphResource, scene: Shading.TraceScene, top: GraphResource, probes: ProbeResources, probeVolume: u32, cache: GraphResource, width, height: u32, previousProxy, currentProxy: u64, viewTextures: [..] const GraphResource = [])->GraphResource
+    mtd declare(graph: *RenderGraph, screen: *ScreenSpaceLighting, settings: ScreenSpaceSettings, hzb, lit: GraphResource, scene: Shading.TraceScene, top: GraphResource, probes: ProbeResources, probeVolume: u32, cache: GraphResource, width, height: u32, previousProxy, currentProxy: u64, viewTextures: [..] const GraphResource = [],
+                feedback = GraphResource{}, feedbackIndex = 0_u32, imagePublications: Shading.U32x4 = [0, 0, 0, 0])->GraphResource
         where ends .dispatches
         where ends graph
     {
@@ -389,10 +410,16 @@ impl TracedReflections
         let previous  = proxyPublicationWords(previousProxy)
         let constants = Shading.ReflectionTracePush{scene: scene, view: view, parameters: parameters, probeVolume: probeVolume,
                                                      proxyEdits: cast(u32, currentProxy > previousProxy),
-                                                     previousProxyLow: previous.x, previousProxyHigh: previous.y}
+                                                     previousProxyLow: previous.x, previousProxyHigh: previous.y,
+                                                     virtualTextureFeedback: feedbackIndex, imagePublications: imagePublications}
         .trace = TracedReflectionTrace{pipeline: .traceFor(top.isValid()), constants: constants,
                                         gbuffer: gbuffer, misses: misses, rays: rays, radiance: radiance, cache: cache}
         let traced = graph.addPass("traced reflection trace", .Compute)
+        if feedback.isValid()
+        {
+            graph.use(traced, feedback, .StorageWrite)
+        }
+
         readViewTextures(graph, traced, viewTextures)
         graph.read(traced, gbuffer)
         graph.use(traced, gbuffer, .DepthRead)

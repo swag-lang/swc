@@ -18,7 +18,7 @@ struct SliceDecoder
     reader:         BitReader
     picture:        *const PictureHeader
     weights:        *const Weights
-    scan:           [*] const u8
+    scan:           [..] const u8
     frame:          *Frame
     references:     [2, 2] maybe *const Frame     // By direction, then by the parity of the lines read.
     covered:        [*] u8     // One byte a macroblock, set once it is decoded.
@@ -372,7 +372,8 @@ impl SliceDecoder
             line += down * 8 * step
         }
 
-        let target = .frame.planes[component].storage() + line * lineStride + cast(u64, .mbX) * mbSize + across * 8
+        let start  = line * lineStride + cast(u64, .mbX) * mbSize + across * 8
+        let target = .frame.planes[component].toSlice()[start until .frame.planes[component].count]
         if isIntra
         {
             try .readBlock!{true}(component)

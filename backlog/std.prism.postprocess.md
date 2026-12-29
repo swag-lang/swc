@@ -469,11 +469,9 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.026 — Reject stale translucent and emissive history without erasing fine detail
 
 - Tags: #investigate #validate #gpu #image #rendering #3d
-- Next: Run the fixed-opacity animated display at reduced render scales to test the temporal
-  upscaler. Compare separate composition confidence and translucent motion on moving glass,
-  particles, animated displays, water and specular flashes.
-  Move the opaque background independently and include moving layers whose masks have similar
-  strength before and after the move.
+- Next: Compare separate composition confidence and translucent motion on moving glass,
+  particles, animated displays, water and specular flashes. Move the opaque backdrop independently
+  and replay layers with similar mask strengths before and after the move.
 - Evidence: A relative fall in a weak mask now discounts stale history only where neighboring
   history samples also covered the pixel. On a backlit grille with an 18%-opaque moving pane,
   the mean linear luminance loss in its wake on the first frame falls from 4.61 to 1.78 percentage
@@ -505,6 +503,18 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   78.68 ms. Frame median and p95 went from 110.41 to 110.15 ms and 151.58 to 149.15 ms. On the
   steady display, the TAA median went from 47.33 to 54.69 ms and frame median from 97.48 to
   107.96 ms. Native mask storage is four bytes per texel.
+- Evidence: The temporal upscaler compares jitter-centered tint with a neighborhood from its
+  resolved history on a stationary backdrop. The full current footprint has to support a color
+  reversal before it discounts accumulated color. In the 896 × 504 replay at 75% render scale,
+  mean RGB error after the palette change falls from 86.97 to 71.61 display codes on frame one
+  and from 57.27 to 25.91 on frame eight. The steady control differs by less than 0.03 codes on
+  average across the full frame for the sampled jitter phases. The rejection uses four gated
+  history samples and the existing images.
+- Cost: Three paired Vulkan runs on lavapipe at 896 × 504 and 75% render scale measured 96
+  warmed frames per variant. On the switching display, median upscale time went from
+  72.53 to 83.02 ms and p95 from 95.66 to 107.29 ms. Full-frame median and p95 went from
+  112.40 to 131.40 ms and from 147.13 to 190.28 ms. On the steady display, frame median
+  went from 114.36 to 121.27 ms.
 - Done when: Bound residual after disappearance and contrast loss while present for both paths. Test
   skipped views, camera cuts and animated materials with a stationary mesh. Report the cost and
   storage of additional inputs.
@@ -527,9 +537,20 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.028 — Select a spatial reconstruction fallback at equal cost
 
 - Tags: #optim #validate #gpu #image #rendering #3d
-- Next: Compare the bounded sixteen-texel Lanczos-2 spatial path with bilinear and edge-adaptive
-  reconstruction on diagonal fences, UI rendered into the scene, HDR edges and alpha cutouts.
-  Include native TAA followed by spatial upscale and history-free first frames.
+- Evidence: Spatial upscaling interpolates along a diagonal when the two sides continue in
+  the neighboring texels. Elsewhere it keeps the bounded Lanczos-2 reconstruction. A fixture
+  checks both diagonal directions, premultiplied edge coverage and an isolated bright texel.
+- Evidence: In a 12-frame Vulkan pan at 832 by 468, with 50% internal scale, mean RGB error
+  over the three panels falls from 3.69 to 3.14 display levels against a linear-resampled 3×
+  replay. The shallow blue diagonals improve from 4.37 to 3.41. At 67% scale the same panel
+  region goes from 2.50 to 2.30, and a narrow-stroke variant at 50% goes from 3.60 to 3.07.
+  An eight-frame pan at 831 by 467 and 57% scale goes from 3.04 to 2.76 in the panel region.
+- Cost: Three paired Lavapipe runs with 48 warmed frames each measure a spatial pass median
+  of 10.89 to 10.14 ms and a GPU frame median of 36.77 to 33.01 ms. A confirmed diagonal uses
+  eight texel reads. A rejected candidate can read four support texels before the sixteen-tap
+  filter. No additional pass or image is needed.
+- Next: Compare with bilinear on scene UI, HDR edges and alpha cutouts, and measure dense fine
+  detail on hardware. Include native TAA followed by spatial upscale and history-free first frames.
 - Done when: Publish time, ringing, edge spread, coverage and texture contrast for even and odd
   targets. Choose a fallback per device capability and verify a clean transition when temporal
   history becomes available.

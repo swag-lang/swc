@@ -814,14 +814,32 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   unpinned layer after its graphics and compute users retire. The atlas uploads both normal
   planes before it publishes their mapping. Only pipelines for bound materials compile
   virtual sampling. Masked virtual maps use hardware coverage in software visibility frames.
+  Materials using the same stable pack version and layer capacity share its atlas, page table
+  and resident pages. Each binding keeps a separate shader feedback ID range. Compatible
+  distinct base-color packs can also share their physical fine layers with `shareFinePages`.
+  Each pack keeps its own pinned tail and page table. A shared-cache pack places all its
+  block-aligned tail pages in one layer and uploads them together. An eviction clears its
+  former owner's mapping and invalidates the dependent materials. Replacement accounts for
+  the prior readers of every atlas using that cache.
 - Evidence: The 8K R8 fixture uses 208,896 bytes for its nine-layer software GPU atlas and
   page table. It loads and replaces a fine page within that allocation. Raster fixtures
   compare the coarse, fine and authored colors. A held Graphics and Compute replay checks
-  that an attempted replacement changes neither the mapping nor the wait counter.
-- Next: Wire automatic demand in std.prism.streaming.163. Share atlas storage across textures
-  of the same format and sample virtual maps in traced material paths. Compare fixed-cache
-  bytes, sampling cost and visible misses to ordinary textures in std.prism.validation.036.
-  Keep small maps on the direct whole-mip path.
+  that an attempted replacement changes neither the mapping nor the wait counter. In the 32-binding
+  fixture, sharing one RGBA8 pack uses 995,840 recorded device bytes instead of 31,866,880,
+  or 995,704 Vulkan bytes instead of 31,862,528 on llvmpipe. An unbind keeps the allocation
+  live for the other materials, and a replaced file uses a new atlas. Repeated demands for
+  a shared one-layer cache publish only one replacement. Two distinct 1,024 × 512 RGBA8 packs
+  use 1,494,016 device bytes with dedicated atlases, 1,411,072 with one shared fine layer
+  and separate tail layers, and 388,096 with packed tails on the software device. Vulkan
+  on llvmpipe used 387,832 RGBA8 bytes versus 1,493,752 dedicated bytes, and 97,528 BC7
+  bytes versus 374,008 dedicated bytes. After an eviction the first pack samples its own
+  tail and the second samples its new fine data.
+  A gated Vulkan replay confirms that a pending reader of one atlas samples its old page
+  while a different atlas queues its replacement. All packed tail levels and fractional
+  blends match the dedicated atlas, and repair of a damaged tail page preserves the other
+  levels.
+- Next: Compare fixed-cache bytes, sampling cost and visible misses to ordinary textures in
+  std.prism.validation.036. Keep small maps on the direct whole-mip path.
 - Done when: a scene whose textures exceed GPU memory several times renders without visible
   blur at the camera, within a fixed texture memory budget.
 - Related: std.prism.streaming.001, std.prism.streaming.018, std.prism.streaming.019,
@@ -1233,9 +1251,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 - Tags: #feature #optim #memory #gpu #rendering #image #3d #streaming
 - Progress: Opaque forward shading and visibility resolve report missing virtual base-color
-  pages through a per-view, three-slot GPU feedback ring. Masked casters in cascades and
-  virtual shadow maps use the offscreen partition. The two partitions each hold at most 1,024
-  IDs. CPU readback coalesces repeats and discards captures from previous camera or pack
+  pages through a per-view, three-slot GPU feedback ring. Masked shadow casters and traced
+  reflection hits use the offscreen partition. Each partition holds at most 1,024 IDs. CPU
+  readback coalesces repeats and discards captures from previous camera or pack
   generations. Opt-in draws and explicit service calls issue worker reads in camera priority
   order, with up to 32 live requests (two offscreen) and four GPU publications per admission.
   Views in a batch share the budget. A changed view or pack invalidates its reads. The atlas
@@ -1251,8 +1269,11 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the second view's manual feedback available. A gated Vulkan reader keeps the old page while
   the replacement queues, and the next reader sees the new page. A separate GPU fixture
   holds a second timeline and confirms the upload waits for it even on a single-queue adapter.
-- Next: Add mirrors and indirect hits to the offscreen partition, prefetch adjacent pages
-  under the same budget and track residency costs across the frames that share the atlas.
+  A slab visible only in a native traced reflection emits 234 samples for one offscreen page;
+  publishing the page refines the reflection on its next draw.
+- Next: Extend demand to other indirect hits, including coverage of virtual cutouts and traced
+  glass. Prefetch adjacent pages under the same budget and track residency costs across the
+  frames that share the atlas.
   Partition requests by producing view and generation before merging. Saturate
   feedback with one mirror and measure the main camera's coarsest visible misses.
   Test late feedback after atlas slot reuse and page eviction during a trilinear
@@ -1307,12 +1328,14 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   per 16 KiB pair was 35.4 ns before accounting and 35.9 ns after,
   over 160 batches of 2,048 pairs per path. The Vulkan test retains the prior buffer
   across a slot replacement and reconciles the readback and the retirement counters.
-- Next: Give each request generation a trace ID through read, decode, staging, destination
-  reservation, submission, fence, publication, last use and destruction. Join logical mesh
-  and image ownership to Vulkan block, heap, offset and size. Replay a shared source with
-  two consumers, a cancelled upgrade and a replacement still referenced by an older frame.
-- Evidence: Renderer.memoryReport reports logical residency. Device allocation counters also
-  include unused ranges, upload buffers and deferred releases. Their peaks can occur apart.
+- Next: Carry the load ID from decode through staging, destination reservation, submission,
+  fence, publication, last use and destruction. Join logical mesh and image ownership to
+  Vulkan block, heap, offset and size. Replay a cancelled upgrade and a replacement still
+  referenced by an older frame.
+- Evidence: File-read and decode spans share a load ID across coalesced requests.
+  Vulkan heap statistics distinguish queued, submitted and reusable stream staging.
+  Renderer.memoryReport reports logical residency. Device allocation counters also include
+  unused ranges, upload buffers and deferred releases. Their peaks can occur apart.
 - Done when: At every sampled instant reconcile unique committed blocks with live ranges,
   pending and retiring ranges, padding and free space. Count shared and aliased ranges once.
   Attribute the difference from driver telemetry and show peak contributors at the same
@@ -1432,12 +1455,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.174 — Decide when to merge reads or bypass the file cache
 
 - Tags: #optim #validate #linux #windows #archive #3d #streaming
-- Next: Replay the same pack offsets with threaded FileSource, available io_uring modes
-  and Windows batched reads. Compare adjacent-range merging at 4 KiB, 64 KiB, 256 KiB
-  and 1 MiB with aligned and unaligned requests. Separate cold storage, warm OS cache
-  and warm packs after GPU eviction. Cancel a subset while the merged read is pending.
-- Evidence: FileSource can fall back to blocking workers. A warm direct read can reissue
-  device I/O for a range already cached by the OS.
+- Next: Replay identical pack offsets on local SSD and slower storage with threaded
+  FileSource, available io_uring modes and Windows batched reads. Use aligned and
+  unaligned 4 KiB, 64 KiB, 256 KiB and 1 MiB ranges. Separate cold storage, warm OS
+  cache and warm packs after GPU eviction. Check priority and cancellation on each backend.
+- Evidence: Threaded Linux combines adjacent cached ranges within the existing publication
+  limit. A warm tmpfs replay reduced read and seek calls from 110,800 to 4,400 with the
+  same bytes delivered. Page-cache bypass still needs a physical storage comparison.
 - Done when: Record actual backend, physical and useful bytes, CPU per MiB, faults,
   queue depth, p99 latency and first drawable time. Choose defaults from measured
   crossovers on local SSD and slower storage. Preserve byte identity, priority and
@@ -1477,7 +1501,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the active tails. Compare whole tails and virtual parents at equal physical commitment.
 - Evidence: At one layer, before device alignment, each such tail takes 21,872 bytes
   in BC7 or 87,380 in RGBA8. Ten thousand cost about 208.6 or 833.3 MiB. The planner
-  accounts for tails before allocating finer levels.
+  accounts for tails before allocating finer levels. A refused base keeps its ready delivery
+  and remains pending for idle service. When the base working set exceeds the budget, that
+  image retries after four plans.
 - Progress: Image streaming counters expose the active tail bytes, the minimum
   including whole images and the deficit against the current image budget. The
   planner reserves the floor first and skips finer candidates when there is no

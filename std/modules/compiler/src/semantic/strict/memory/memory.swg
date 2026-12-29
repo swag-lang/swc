@@ -585,6 +585,7 @@ impl MemoryChecker
             .judgeArguments()
             .judgeCircles()
             .judgeCodes()
+            .judgeCreations()
             .judgeUps()
             .judgeDrops()
             .judgePrototype()
@@ -1348,5 +1349,6 @@ private func textOfRaw(kind: RawKind)->string
     case .Bare:    return "what this function does with an address without a type"
     case .Forged:  return "that this number is a value of its enum"
     case .Overwrite: return "that no task uses the lock or the atomic that this writes over"
+    case .CopyLock:  return "that no task holds the lock that this copies"
     }
 }

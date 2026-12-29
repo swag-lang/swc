@@ -144,6 +144,8 @@ struct Renderer
     imagePlaceholders:                   [4] ImageReplacement         // Shared neutral textures of file-backed images.
     packSources:                         Array!{*Streaming.Pack.Source}
     virtualTextureMounts:                HashTable!{u32, *VirtualTextureMount} // Virtual base-color overrides by material index.
+    virtualTextureAssets:                Array!{*VirtualTextureMount}        // Unique owners of shared atlas allocations.
+    virtualTextureCaches:                Streaming.VirtualTextureCaches      // Fine pages shared by compatible packs.
     virtualTextureUsers:                 [3] SubmitTicket                    // Most recent atlas users, ordered on each queue.
     virtualTextureRanges:                Array!{VirtualTexturePageRange}     // Active shader page ID ranges, sorted by first page ID.
     virtualTextureLoader:                maybe *Streaming.Loader              // Reads fine virtual pages on a worker.

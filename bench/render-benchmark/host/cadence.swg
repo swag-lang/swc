@@ -13,6 +13,8 @@ const Phases: [FeedCount] u32 = [0, 0, 1, 2, 3, 0]
 struct Feed
 {
     view:        RenderView
+    previous:    TargetHandle     // The presenter keeps the last completed output here.
+    pending:     ViewSubmission
     period:      u32
     phase:       u32
     maximumAge:  u32
@@ -51,7 +53,7 @@ func admit(feeds: [..] const Feed, tick: u32, fullRate: bool)->[FeedCount] bool
         for index in 1 until FeedCount where visible(index, tick) and not selected[index]
         {
             let feed = ref feeds[index]
-            if tick < feed.nextRefresh
+            if tick < feed.nextRefresh or feed.pending.serial
             {
                 continue
             }
@@ -75,20 +77,29 @@ func admit(feeds: [..] const Feed, tick: u32, fullRate: bool)->[FeedCount] bool
     return selected
 }
 
-func replayCadence(fullRate: bool)->[FeedCount] FeedCounts fail
+func replayCadence(gpu: IDevice, recording: maybe *RecordingDevice, fullRate: bool)->[FeedCount] FeedCounts fail
 {
-    var device:  RecordingDevice
-    let gpu:     IDevice         = ref device
-    var renderer                 = try Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var renderer = try Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     var world:   RenderWorld
     let periods: [FeedCount] u32 = [1, 4, 4, 4, 4, 12]
     var feeds:   [FeedCount] Feed
+    var reports: [FeedCount] ViewSubmission
     defer
     {
-        device.completeAll()
+        recording?.completeAll()
+        for report in reports
+        {
+            discard catch report.waitForUses(gpu)
+        }
+
         for ref feed in feeds where feed.view.target.isValid()
         {
+            discard catch feed.pending.waitForUses(gpu)
             gpu.destroyTarget(feed.view.target)
+            if feed.previous.isValid()
+            {
+                gpu.destroyTarget(feed.previous)
+            }
         }
     }
 
@@ -102,27 +113,76 @@ func replayCadence(fullRate: bool)->[FeedCount] FeedCounts fail
                             camera: {distance: 4, halfHeight: 2, sceneRadius: 2},
                             target: try gpu.createTarget({width: 16, height: 16}),
                             settings: {neutralLighting: true, samples: 1}}
+        feed.previous = try gpu.createTarget({width: 16, height: 16})
     }
 
-    device.holdQueues = true
-    var result:  #returntype
-    var graph:   TaskGraph
-    var reports: [FeedCount] ViewSubmission
-    var indices: [FeedCount] u64
-    var count:   u32
-    var serial:  u64
-    for tick in ReplayTicks
+    if recording
     {
-        // The simulated presenter samples completed output one host tick after submission.
-        device.completeAll()
-        for slot in count
+        recording.holdQueues = true
+    }
+    else
+    {
+        // Warm the graphics pipelines outside the presentation timing.
+        var warmup: [FeedCount] RenderView
+        for feed, index in feeds
         {
-            Swag.require(try reports[slot].pollReady(gpu))
-            feeds[indices[slot]].sampledAt = tick - 1
+            warmup[index] = feed.view
         }
 
-        if tick == ResumeTick
+        try renderer.renderViews(ref world, warmup, reports)
+        for report in reports
         {
+            try report.waitForUses(gpu)
+        }
+    }
+
+    var result:  #returntype
+    var graph:   TaskGraph
+    var indices: [FeedCount] u64
+    var resumed   = false
+    var serial:  u64
+    let start     = Time.monotonicTicks()
+    let frequency = Time.monotonicFrequency()
+    for tick in ReplayTicks
+    {
+        if recording
+        {
+            recording.completeAll()
+            recording.batches.clear()
+            recording.submissions.clear()
+        }
+        else
+        {
+            let due = start + cast(u64, tick) * frequency / 60
+            let now = Time.monotonicTicks()
+            if now < due
+            {
+                Threading.Thread.sleep(Time.Duration.fromSeconds(cast(f64, due - now) / frequency))
+            }
+        }
+
+        // Promote the ticket's exact output and keep the last completed image while another draws.
+        for ref feed, index in feeds where feed.pending.serial and try feed.pending.pollReady(gpu)
+        {
+            swap(ref feed.view.target, ref feed.previous)
+            if visible(index, tick)
+            {
+                let stamp = feed.pending.simulationTick
+                Swag.require(stamp.known and stamp.value < tick)
+                feed.sampledAt = cast(u32, stamp.value)
+            }
+
+            feed.pending = {}
+        }
+
+        if tick == PauseStart
+        {
+            feeds[PausedFeed].sampledAt = NoSample
+        }
+
+        if tick >= ResumeTick and not resumed and not feeds[PausedFeed].pending.serial
+        {
+            resumed = true
             let feed = ref feeds[PausedFeed]
             try renderer.resetView(feed.view.view)
             feed.view.camera.yaw      = Angle.fromDegrees(90)
@@ -132,10 +192,8 @@ func replayCadence(fullRate: bool)->[FeedCount] FeedCounts fail
             feed.nextRefresh          = tick
         }
 
-        device.batches.clear()
-        device.submissions.clear()
         graph.reset()
-        count = 0
+        var count    = 0_u32
         var views:   [FeedCount] RenderView
         var timings: [FeedCount] RenderViewTiming
         let selected = admit(feeds, tick, fullRate)
@@ -154,7 +212,7 @@ func replayCadence(fullRate: bool)->[FeedCount] FeedCounts fail
             }
 
             let offset = (tick + feed.period - feed.phase) % feed.period
-            if not selected[index]
+            if not selected[index] or feed.pending.serial
             {
                 stats.missed += offset == 0 ? 1 : 0
                 continue
@@ -162,25 +220,30 @@ func replayCadence(fullRate: bool)->[FeedCount] FeedCounts fail
 
             let sinceDraw = feed.drawnAt == NoSample ? 0 : tick - feed.drawnAt
             let seconds   = cast(f32, sinceDraw) / 60
-            timings[count]      = {seconds, seconds}
-            views[count]        = feed.view
-            views[count].timing = ref timings[count]
-            indices[count]      = index
-            count               += 1
-            feed.drawnAt        = tick
-            feed.nextRefresh    = tick + feed.period - offset
-            stats.draws         += 1
+            timings[count]              = {seconds, seconds}
+            views[count]                = feed.view
+            views[count].timing         = ref timings[count]
+            views[count].simulationTick = {tick, true}
+            indices[count]              = index
+            count                       += 1
+            feed.drawnAt                = tick
+            feed.nextRefresh            = tick + feed.period - offset
+            stats.draws                 += 1
         }
 
-        discard try renderer.scheduleViews(ref graph, ref world, views[until count], reports[until count])
-        try graph.run()
-        for report in reports[until count]
+        if count
         {
-            Swag.require(report.status == .Submitted and report.serial > serial)
-            serial = report.serial
+            discard try renderer.scheduleViews(ref graph, ref world, views[until count], reports[until count])
+            try graph.run()
+            for report, index in reports[until count]
+            {
+                Swag.require(report.status == .Submitted and report.serial > serial)
+                feeds[indices[index]].pending = report
+                serial = report.serial
+            }
         }
 
-        if tick == ResumeTick or tick == ResumeTick + 1
+        if recording and (tick == ResumeTick or tick == ResumeTick + 1)
         {
             let cutFeed = ref feeds[PausedFeed]
             let sample  = tick == ResumeTick ? NoSample : ResumeTick
@@ -188,30 +251,60 @@ func replayCadence(fullRate: bool)->[FeedCount] FeedCounts fail
         }
     }
 
+    Swag.require(resumed)
     return result
 }
 
-#test
+func reportCadence(full, cadence: [FeedCount] FeedCounts, recording: bool)
 {
-    let full    = expect replayCadence(true)
-    let cadence = expect replayCadence(false)
     let labels: [FeedCount] string = ["Main", "Monitor 1", "Monitor 2", "Monitor 3", "Monitor 4", "Map"]
-    Swag.require(full[0].draws == ReplayTicks and
-                 cadence[0].draws == ReplayTicks and
-                 cadence[0].missed == 0 and
-                 cadence[0].oldest == 1)
-    Swag.require(full[PausedFeed].draws == ReplayTicks - (ResumeTick - PauseStart))
-    Swag.require(cadence[PausedFeed].unavailable == Phases[PausedFeed] + 2)
-    Swag.require(cadence[1].missed > 0 and cadence[1].stale > 0)
+    Swag.require(full[0].unavailable < ReplayTicks and cadence[0].unavailable < ReplayTicks)
+    if recording
+    {
+        Swag.require(full[0].draws == ReplayTicks and
+                     cadence[0].draws == ReplayTicks and
+                     cadence[0].missed == 0 and
+                     cadence[0].oldest == 1)
+        Swag.require(full[PausedFeed].draws == ReplayTicks - (ResumeTick - PauseStart))
+        Swag.require(cadence[PausedFeed].unavailable == Phases[PausedFeed] + 2)
+        Swag.require(cadence[1].missed > 0 and cadence[1].stale > 0)
+    }
+
     Console.printf("| Mode | Feed | Draws | Missed refreshes | Unavailable ticks | Stale ticks | Oldest sample (ticks) |\n")
     Console.printf("| --- | --- | ---: | ---: | ---: | ---: | ---: |\n")
     for index in FeedCount
     {
-        Swag.require(full[index].stale == 0)
-        Swag.require(index == 0 or cadence[index].draws < full[index].draws)
+        if recording
+        {
+            Swag.require(full[index].stale == 0)
+            Swag.require(index == 0 or cadence[index].draws < full[index].draws)
+        }
+
         let direct = full[index]
         let budget = cadence[index]
         Console.printf("| Full rate | % | % | % | % | % | % |\n", labels[index], direct.draws, direct.missed, direct.unavailable, direct.stale, direct.oldest)
         Console.printf("| Cadence | % | % | % | % | % | % |\n", labels[index], budget.draws, budget.missed, budget.unavailable, budget.stale, budget.oldest)
+    }
+}
+
+#test
+{
+    if Env.variable("PRISM_HOST_NATIVE_CADENCE") == "1"
+    {
+        let device = expect openVulkanDevice({validation: true, shaderFallbacks: false})
+        defer VulkanDevice.close(device)
+        let gpu: IDevice = device
+        let full         = expect replayCadence(gpu, null, true)
+        let cadence      = expect replayCadence(gpu, null, false)
+        reportCadence(full, cadence, false)
+        Swag.require(not device.stats().validationMessages and not device.stats().stateMismatches)
+    }
+    else
+    {
+        var device: RecordingDevice
+        let gpu:    IDevice = ref device
+        let full            = expect replayCadence(gpu, ref device, true)
+        let cadence         = expect replayCadence(gpu, ref device, false)
+        reportCadence(full, cadence, true)
     }
 }

@@ -58,7 +58,15 @@ impl Renderer
 internal impl Renderer
 {
     mtd const canStreamVirtualBaseColor()->bool
-        => not .virtualTextureMounts.isEmpty() and .device.features().fragmentStores and not Swag.jit()
+    {
+        if .virtualTextureMounts.isEmpty() or Swag.jit()
+        {
+            return false
+        }
+
+        let features = .device.features()
+        return features.fragmentStores or features.compute
+    }
 
     mtd admitVirtualBaseColorPages(views: [..] const RenderView, frames: [..] const CameraFrame) fail
     {
@@ -133,7 +141,7 @@ internal impl Renderer
     mtd publishVirtualTextureLoads(loader: *Streaming.Loader, result: *VirtualBaseColorStreaming) fail
     {
         .virtualTextureLoads.sort(ref compareVirtualTextureLoads)
-        var materials: Array!{u32}
+        var written: Array!{*VirtualTextureMount}
         var index = 0_u64
         while index < .virtualTextureLoads.count
         {
@@ -153,7 +161,7 @@ internal impl Renderer
                     if not mount.atlas.isResident(request.page)
                     {
                         var published = 0_u32
-                        for material in materials where material == request.material
+                        for prior in written where mount.atlas.sharesFinePages(ref prior.atlas)
                         {
                             published += 1
                         }
@@ -166,7 +174,7 @@ internal impl Renderer
                             continue
                         }
 
-                        materials.add(request.material)
+                        written.add(mount)
                         result.published += 1
                     }
 
@@ -207,7 +215,7 @@ internal impl Renderer
                 continue
             }
 
-            let id = mount.atlas.feedbackId(demand.page)
+            let id = mount.first + mount.atlas.feedbackOffset(demand.page)
             if mount.failed.count and mount.failed[id - mount.first]
             {
                 continue
@@ -265,15 +273,12 @@ internal impl Renderer
     private mtd publishVirtualTexturePage(mount: *VirtualTextureMount, demand: VirtualBaseColorDemand, bytes: [..] const u8)->bool fail
     {
         let before = mount.atlas.revision()
+        var eviction: Streaming.VirtualTextureEviction
         defer
         {
-            if mount.atlas.revision() != before
-            {
-                .markVirtualBaseColorChanged(demand.material)
-            }
+            .markVirtualTexturePageUpdate(mount, before, eviction)
         }
-
-        return try mount.atlas.publishPage(demand.page, bytes)
+        return try mount.atlas.publishPage(demand.page, bytes, ref eviction)
     }
 
     private mtd markVirtualTextureReadFailed(mount: *VirtualTextureMount, id: u32)

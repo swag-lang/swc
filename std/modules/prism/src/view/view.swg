@@ -14,6 +14,7 @@ internal struct FrameRequest
     picking:       bool
     waterTime:     f64
     sceneRevision: u64     // Scene selected when the rendering thread takes the request.
+    requestedAt:   u64     // Monotonic tick when the owner handed over this request.
 }
 
 // Software Vulkan performs both the shader JIT and rendering on the host. For an
@@ -142,6 +143,7 @@ struct View
     pickSerial:       u64
     picks:            Array!{PendingViewPick}
     frameSerial:      u64
+    completedTiming:  ViewCompletionTiming
     framePending:     bool
     deviceFailed:     bool
     drawnMeshRegions: u32
@@ -330,11 +332,13 @@ impl View
         .serial += 1
         if .deviceFailed
         {
-            .frameSerial = .serial
+            .frameSerial     = .serial
+            .completedTiming = {}
             return .serial
         }
 
-        .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime}
+        .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime,
+                   requestedAt: Time.monotonicTicks()}
         let metering = .settings.autoExposure.enabled
         if .sceneMetering.enabled or not .sceneVolumes.isEmpty() or
            (metering and (camera.metering.overrideRange or camera.metering.compensation != 0))
@@ -626,25 +630,75 @@ impl View
         return .pickSerial
     }
 
+    // The pick array is ordered by request serial. Call with the view mutex held.
+    private mtd const pickLowerBound(serial: u64)->u64
+    {
+        var first = 0_u64
+        var end   = .picks.count
+        while first < end
+        {
+            let middle = first + (end - first) / 2
+            if .picks[middle].request.serial < serial
+            {
+                first = middle + 1
+            }
+            else
+            {
+                end = middle
+            }
+        }
+
+        return first
+    }
+
+    // Copies pending requests in publication order, with the view mutex held.
+    internal mtd const collectPendingPicks(after, through: u64, requests: [..] PickRequest)->u64
+    {
+        if after >= through
+        {
+            return 0
+        }
+
+        let first = after ? .pickLowerBound(after + 1) : 0
+        var count = 0_u64
+        for pending in .picks.toSlice()[first until .picks.count]
+        {
+            if pending.request.serial > through or count == requests.count
+            {
+                break
+            }
+
+            if not pending.ready
+            {
+                requests[count] = pending.request
+                count += 1
+            }
+        }
+
+        return count
+    }
+
     // Delivers the result to the blocking caller for this serial, or keeps it for polling.
     internal mtd publishPick(serial: u64, result: ViewPick)
     {
         Sync.scopedLock(ref .mutex)
-        for ref pick, index in .picks where pick.request.serial == serial
+        let index = .pickLowerBound(serial)
+        if index == .picks.count or .picks[index].request.serial != serial
         {
-            let resolved = pick.request.sceneRevision == .sceneRevision ? result : ViewPick{frameRequest: .frameSerial}
-            if let completion = pick.completion
-            {
-                .picks.removeAtOrdered(index)
-                completion.publish(resolved)
-            }
-            else
-            {
-                pick.result = resolved
-                pick.ready  = true
-            }
-
             return
+        }
+
+        let pick = ref .picks[index]
+        let resolved = pick.request.sceneRevision == .sceneRevision ? result : ViewPick{frameRequest: .frameSerial}
+        if let completion = pick.completion
+        {
+            .picks.removeAtOrdered(index)
+            completion.publish(resolved)
+        }
+        else
+        {
+            pick.result = resolved
+            pick.ready  = true
         }
     }
 
@@ -714,7 +768,7 @@ impl View
         return #move .picking
     }
 
-    // Returns a copy of the measures of the last frame whose GPU results came back.
+    // Returns a copy of the latest published frame timings.
     //
     // Callable from the thread that owns the view while frames render, for a user interface or a
     // benchmark. Besides the renderer's jobs, the view's thread marks `extract` and `upload` when
@@ -738,7 +792,7 @@ impl View
         Sync.scopedLock(ref .mutex)
         return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
                 failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
-                resolution: .resolution}
+                resolution: .resolution, completedTiming: .completedTiming}
     }
 
     // Reads resource preparation counters without clearing [[Prism.View.takeActivity]].
@@ -934,6 +988,7 @@ internal impl View
         .failure          = #move message
         .requested        = false
         .frameSerial      = .serial
+        .completedTiming  = {}
         .framePending     = false
         .drawnMeshRegions = 0
 
@@ -1066,7 +1121,7 @@ internal impl View
         var cookGeneration = 0_u64
         var worlds:        ViewWorlds
         var output:        ViewOutput
-        var pickRequests:  Array!{PickRequest}
+        var pickRequests:  [8] PickRequest
         var pickCopy:      ViewPickCopy
         var target:        TargetHandle
         var width, height: u32
@@ -1229,6 +1284,7 @@ internal impl View
             var pipelineStatistics = false
             var mirrored           = false
             var newOverlays        = false
+            var pickThrough, pickCount: u64
             scope
             {
                 Sync.scopedLock(ref view.mutex)
@@ -1244,7 +1300,6 @@ internal impl View
                     request.settings = softwareInteractiveSettings(request.settings)
                 }
 
-                pickRequests.clear()
                 if pickCopy.pending()
                 {
                     if newScene
@@ -1254,10 +1309,8 @@ internal impl View
                 }
                 else
                 {
-                    for pending in view.picks where not pending.ready
-                    {
-                        pickRequests.add(pending.request)
-                    }
+                    pickThrough = view.pickSerial
+                    pickCount   = view.collectPendingPicks(0, pickThrough, pickRequests)
                 }
 
                 requested = view.requested
@@ -1345,7 +1398,7 @@ internal impl View
             // it, first.
             let profiler  = renderer.profiler()
             let measuring = profiler.isEnabled() != profiling or profiler.isPipelineStatisticsEnabled() != pipelineStatistics
-            if pickRequests.count or
+            if pickCount or
                newScene or
                relight or
                changeColorLut or
@@ -1356,8 +1409,11 @@ internal impl View
                 output.presenting.wait()
             }
 
-            for pick in pickRequests
+            var pickIndex = 0_u64
+            while pickIndex < pickCount
             {
+                let pick = pickRequests[pickIndex]
+                pickIndex += 1
                 let published = ref output.published
                 var result    = ViewPick{frameRequest: published.recent[published.latest].request.serial}
                 var canRead = true
@@ -1376,6 +1432,14 @@ internal impl View
                 {
                     published.notifier.watch(TargetReadback.Slots, pickCopy.readback.ticket)
                     break
+                }
+
+                // Finish the original batch even when its first requests are unavailable.
+                if pickIndex == pickCount and pick.serial < pickThrough
+                {
+                    Sync.scopedLock(ref view.mutex)
+                    pickCount = view.collectPendingPicks(pick.serial, pickThrough, pickRequests)
+                    pickIndex = 0
                 }
             }
 
@@ -1556,7 +1620,8 @@ internal impl View
                             background: request.background,
                             waterBodies: scene.waterSurfaces.toSlice(),
                             waterTime: request.waterTime,
-                            overlays: drawn.toSlice()}
+                            overlays: drawn.toSlice(),
+                            frameRequest: request.serial}
                         try paneDevice.render(ref renderer, device, world, panes.toSlice(), paneWireframes.toSlice(), draw, width, height, panePivot)
                     }
                     else

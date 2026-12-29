@@ -1256,8 +1256,8 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.019 — Stabilize water reflection and refraction across the waterline
 
 - Tags: #feature #gpu #rendering #3d
-- Next: move a thin post out of frame in grazing, submerge and resurface in waterline
-  and waterline-split, then add a bridge behind the camera and foreground glass.
+- Next: submerge and resurface in waterline and waterline-split, then add a bridge behind the
+  camera and foreground glass. Replay leaving the view at grazing incidence on moving waves.
   Compare hierarchical depth tracing and reprojection using surface velocity with
   disocclusion rejection. Use a planar reflection for a calm lake and a traced
   reference for steep waves. Check the near-plane crossing mask with MSAA off and on.
@@ -1270,6 +1270,15 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   optics probe compares distinct markings on the two paths at 1× and 4× MSAA.
   At 960 by 540 on lavapipe, 64 moving frames per variant measured median water
   surface time of 21.08 to 20.87 ms and median frame time of 34.42 to 33.83 ms.
+- Evidence: The reflection fades over a pixel-space margin based on the viewport's short side
+  and surface roughness. In fifteen 832 by 468 views of painted posts leaving a flat pool's
+  capture, mean RGB error in the reflected posts falls from 31.89 to 12.72 display levels
+  against the center crop of a wider render with the same lens and camera. Six captures with
+  reflection distance zero match byte for byte.
+- Cost: Six paired single-worker Lavapipe runs, placed on alternating cores and timed over
+  108 warmed frames per version, give water surface median 66.29 to 66.67 ms and p95 109.45
+  to 113.57 ms. Individual medians range from 53.20 to 94.78 ms across the pairs. The march and
+  refinement keep their existing sample bounds.
 - Done when: bound temporal radiance error, reflected feature drift and invalid history
   at screen exits, depth edges and lens crossings against the reference. Verify continuous
   extinction of submerged foreground objects and record cost with reflections disabled.
@@ -1572,17 +1581,26 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.043 — Filter specular roughness consistently across normal encodings
 
 - Tags: #test #investigate #gpu #rendering #image #3d
-- Next: Compare alternating opposite slopes with mean Z = 0.9 in RGB, source BC5, cooked BC5
-  plus BC4 Z and supplied KTX2 mips. In material.swg isolate tilted and filteredRoughness from
-  geometric derivatives. Repeat at several normal scales and compare an alternating roughness
-  pair against supersampled GGX.
+- Next: Measure supplied KTX2 mips and signed normal encodings, where the DDS cook cannot supply
+  filtered Z. Repeat at several normal scales and compare an alternating roughness pair against
+  supersampled GGX.
 - Evidence: At unit scale, roughness 0.1 and zero geometric variation, mean length 0.9 gives
   about 0.566 filtered roughness. Reconstructing Z from zero mean XY gives length 1 and
   roughness 0.1. The source encoding determines which information survives. Traced hits now
   use the raster slope-variance kernel on the same filtered normal. The CPU shader fixture
   reads roughness 0.566 for RGB and an independent Z plane, 0.401 at half normal scale, and
   0.1 for XY alone or the original unit normals. The fixture isolates channel data before
-  quantization. Measure the errors of the actual BC and KTX2 encodings next.
+  quantization.
+- Evidence: The DDS cook completes XY normals before any downsample, then stores filtered Z in
+  the existing BC4 plane. It keeps an uploadable level zero XY block range verbatim and encodes
+  only the companion there. In a 12-frame grazing pan over metal tiles at 768 by 432, the BC5
+  replay matches the equivalent RGB source replay pixel for pixel. Mean full-frame RGB error
+  against the 3× linear-resampled replay falls from 48.80 to 14.19 display levels. On a constant
+  tilted normal, mean absolute change is 0.15 levels, with a maximum of three.
+- Cost: Paired software Vulkan captures measured 83.71 to 83.84 ms median GPU time over 144
+  warmed frames per build, with the same 294,984 resident texture bytes. A separate pinned-core
+  DDS decode and cook in memory, at 1536 by 1536, goes from 18.07 to 33.27 ms median over 48
+  cooks per build. The normal recipe version advances so the cached plane is regenerated.
 - Done when: Measure angular error, highlight width, integrated energy and motion residual at
   each mip. Select a variance representation that limits shimmer without widening a constant
   normal. Check base, coat, visibility and traced receivers.

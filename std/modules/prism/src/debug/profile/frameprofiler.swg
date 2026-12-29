@@ -424,8 +424,10 @@ internal impl FrameProfiler
     // Ends the open frame and publishes every frame whose GPU results are ready.
     //
     // `tickets` identify this frame's submitted work. `submissionSerial` and `simulationTick`
-    // associate the delayed timings with the view submission and its inputs.
-    mtd endFrame(device: IDevice, tickets: [..] const SubmitTicket, submissionSerial = 0_u64, simulationTick: SimulationTick = {})
+    // associate the delayed timings with the view submission and its inputs. `frameRequest`
+    // identifies the request of an owning or borrowing [[Prism.View]].
+    mtd endFrame(device: IDevice, tickets: [..] const SubmitTicket, submissionSerial = 0_u64,
+                 simulationTick: SimulationTick = {}, frameRequest = 0_u64)
     {
         if not .enabled
         {
@@ -449,6 +451,7 @@ internal impl FrameProfiler
         stats.frameIndex       = .frames
         stats.submissionSerial = submissionSerial
         stats.simulationTick   = simulationTick
+        stats.frameRequest     = frameRequest
         Swag.init(ref stats.tickets, 1)
         for ticket in tickets where ticket.isValid()
         {
@@ -490,12 +493,13 @@ internal impl FrameProfiler
         .slot = Swag.U32.Max
         .passNames.clear()
         .passQueues.clear()
+
+        // Publish completed GPU frames before advancing the latest sample with CPU timings.
+        .collect(device)
         if not timed
         {
             .publish(stats)
         }
-
-        .collect(device)
     }
 
     // Forgets the jobs and passes of a frame that failed before it ended; they count in no frame.

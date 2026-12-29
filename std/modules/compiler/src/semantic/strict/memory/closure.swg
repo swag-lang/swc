@@ -281,6 +281,207 @@ impl MemoryChecker
         return result
     }
 
+    // Returns where the only variable that this closure captured by value, and whose view a value is, is among the captures, or `AnyOffset`.
+    private mtd capturedValue(value: IrValue)->u64
+    {
+        if .captures == NoValue or not .isAddress(value) or .regionOf[value] == NoValue
+        {
+            return AnyOffset
+        }
+
+        let region = .graph.find(.regionOf[value])
+        var result = AnyOffset
+        var at     = .graph.regions[.graph.find(.captures)].firstWord
+        while at != NoValue
+        {
+            let word = ref .graph.words[at]
+            at = word.next
+            if word.use != .View or .graph.find(word.target) != region
+            {
+                continue
+            }
+
+            let capture = .captureRange(.index, word.offset).first
+            if result != AnyOffset and result != capture or .captureAtStart(.index, capture).isAddress
+            {
+                return AnyOffset
+            }
+
+            result = capture
+        }
+
+        return result
+    }
+
+    // Returns the captured variable that starts at an offset among what a closure captured.
+    private mtd const captureAtStart(function: u32, offset: u64)->ClosureCapture
+    {
+        let program = unwrap .program
+        let info    = ref program.functions[function]
+        for i in info.firstCapture until info.firstCapture + info.captureCount
+        {
+            if program.closureCaptures[i].offset == offset
+            {
+                return program.closureCaptures[i]
+            }
+        }
+
+        unreachable
+    }
+
+    // A closure has no clause `apart from`: its function can store a view of a captured value into another one before the closure runs. When an
+    // argument of a call is a captured value, and only a view that the closure does not read could lead from it to what the call ends through
+    // another one, the closure says that the two are apart, and the function that makes it proves this. Returns whether it is said.
+    //
+    // The closure must not give a view of anything of others to an object that outlives it: its function does not see this.
+    private mtd leaveToCreator(event: *const MemoryEvent, args: [..] const IrValue, shown: IrValue)->bool
+    {
+        // A closure in a circle of calls tells nothing to the function that makes it.
+        let info = unwrap .info
+        if not info.isClosure or
+           not .isInferred() or
+           event.kind != .Ends or
+           event.param == NoValue or
+           event.given != NoValue or
+           event.closure != NoValue or
+           event.isGlobal or
+           event.hasLost or
+           .joinsPlaces(NoValue, 0)
+        {
+            return false
+        }
+
+        let program = unwrap .program
+        let called  = ref program.functions[event.callee]
+        var at      = returnsInMemory(program, called.returnType) ? 1_u64 : 0
+        for i in event.param
+        {
+            at += TypeTable.isPair(program.types.storageKind(program.types.plainOf(program.params[called.firstParam + i].type))) ? 2_u64 : 1
+        }
+
+        if at >= args.count
+        {
+            return false
+        }
+
+        let ended = .capturedValue(args[at])
+        let other = .capturedValue(shown)
+        if ended == AnyOffset or other == AnyOffset or ended == other
+        {
+            return false
+        }
+
+        // The function that makes the closure reads what it ends from these facts.
+        var isSaid: bool
+        for ref fact in .facts where fact.kind == .Ends and fact.place.root == .Param and fact.place.index == info.paramCount and fact.place.count != 0
+        {
+            isSaid = isSaid or .captureRange(.index, fact.place.steps[0].first).first == ended
+        }
+
+        if not isSaid
+        {
+            return false
+        }
+
+        var place  = StrictPlace{root: .Param, index: info.paramCount, count: 1}
+        var source = place
+        place.steps[0]  = {ended, 8}
+        source.steps[0] = {other, 8}
+        .addFound(StrictFact{kind: .Apart, place: place, source: source})
+        return true
+    }
+
+    // Proves what each closure that the function makes says of the values that it captures. The graph has all the stores of the function, those
+    // that come after the closure is made too.
+    private mtd judgeCreations()
+    {
+        if .graph.codes.isEmpty()
+        {
+            return
+        }
+
+        let code = unwrap .code
+        for ref inst, i in code.code where inst.op == .Store and
+                                           inst.type == .I64 and
+                                           .given[inst.b] != NoValue and
+                                           .isAddress(inst.a) and
+                                           not .isTrusted[i]
+        {
+            let function = .given[inst.b]
+            let info     = ref .program!.functions[function]
+            if not info.isClosure
+            {
+                continue
+            }
+
+            let closure = MemoryPlace{region: .regionOf[inst.a], first: .placeAt(inst.a, inst.imm, 8).first}
+            for ref fact in .signatures!.of(function).found where fact.kind == .Apart and
+                                                                  fact.place.root == .Param and
+                                                                  fact.place.index == info.paramCount
+            {
+                .judgeCreation(cast(u32, i), function, closure, fact.place.steps[0].first, fact.source.steps[0].first)
+            }
+        }
+    }
+
+    // Refuses a closure that captures a value that can lead to what it ends through another one, or that stays after its function: its caller
+    // can then give one of them a view of the other.
+    private mtd judgeCreation(at, function: u32, closure: MemoryPlace, ended, other: u64)
+    {
+        let program = unwrap .program
+        let info    = ref program.functions[function]
+        var params: Array!{MemoryPlace}
+        params.resize(info.paramCount)
+        params.add({region: closure.region, first: shifted(closure.first, 8)})
+
+        let count = .events.count
+        for ref fact in .signatures!.of(function).found where fact.kind == .Ends and
+                                                              fact.place.root == .Param and
+                                                              fact.place.index == info.paramCount and
+                                                              fact.place.count != 0 and
+                                                              .captureRange(function, fact.place.steps[0].first).first == ended
+        {
+            .addEnd(at, function, ref fact.place, params.toSlice(), false)
+        }
+
+        let capture = .captureAtStart(function, other)
+        let first   = shifted(params[info.paramCount].first, other)
+        let width   = program.types.sizeOf(capture.type)
+        var views: Array!{RegionWord}
+        var word    = .graph.regions[.graph.find(closure.region)].firstWord
+        while word != NoValue
+        {
+            let item = ref .graph.words[word]
+            word = item.next
+            if item.use != .None and first != AnyOffset and item.offset >= first and item.offset < first + width
+            {
+                views.add(deref item)
+            }
+        }
+
+        var isShared = views.isEmpty() or
+                       .staying.contains(function) or
+                       not .isKeptIn(.graph.find(closure.region))
+        for e in count until .events.count
+        {
+            let event = .events[e]
+            for ref view in views where not isShared
+            {
+                .startEnded(ref event)
+                let size = .types.sizeOf(.graph.regions[.graph.find(view.target)].type)
+                let shown = size != 0 ? size : WholeSize
+                isShared = .leadsToEnded(ref event, .graph.find(view.target), view.shift, shown) or
+                           .canLeadToEnded(ref event, view.shift, shown, .All, NoValue)
+            }
+        }
+
+        .events.resize(count)
+        if isShared
+        {
+            .report(.StrictErrSharedCapture, at, {"value", String.from(program.names.get(.captureAtStart(function, ended).name))}, {"sym", String.from(program.names.get(capture.name))})
+        }
+    }
+
     // Refuses the closures that leave the function when their type does not say what they end or keep. The ones of its own variables are
     // judged at the calls that can run them.
     private mtd judgeCodes()

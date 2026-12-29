@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: AV1 block reconstruction.
 //! Role: Predicts a block, reads its residual and adds it, transform by transform.
 //
@@ -329,7 +330,7 @@ impl Tile
                     var x: u32
                     while x < max(width, 4_u32)
                     {
-                        let candidate = state.grid.at((block.column & ~shiftX) + cast(u32, x != 0), (block.row & ~shiftY) + cast(u32, y != 0))
+                        let candidate = state.grid.readAt((block.column & ~shiftX) + cast(u32, x != 0), (block.row & ~shiftY) + cast(u32, y != 0))
                         .predictRegion!{T}({plane, column + x, row + y, width, height}, candidate, null)
                         x += width
                     }
@@ -368,7 +369,7 @@ impl Tile
         {
             for column in block.column & ~(block.columns == 1 ? sequence.shiftX : 0) until block.column + 1
             {
-                if not .state.grid.at(column, row).usesReferences()
+                if not .state.grid.readAt(column, row).usesReferences()
                 {
                     return false
                 }
@@ -538,7 +539,7 @@ impl Tile
             var column = block.column
             while count < limit and column < block.column + block.knownColumns
             {
-                let source = state.grid.at(column | 1, block.row - 1)
+                let source = state.grid.readAt(column | 1, block.row - 1)
                 let step   = clamp(source.columns(), 2_u32, 16_u32)
                 if source.usesReferences()
                 {
@@ -559,7 +560,7 @@ impl Tile
             var row   = block.row
             while count < limit and row < block.row + block.knownRows
             {
-                let source = state.grid.at(block.column - 1, row | 1)
+                let source = state.grid.readAt(block.column - 1, row | 1)
                 let step   = clamp(source.rows(), 2_u32, 16_u32)
                 if source.usesReferences()
                 {

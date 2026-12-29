@@ -983,27 +983,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 
-### design.safety.009 — A closure forgets what the signature says of the parameters it captures
-
-- Tags: #safety #language
-- Problem: a function says `where packets apart from raster`, and the call `lane(part, raster)` inside the closure of a task is refused with
-  `strict_err_shared_argument`: the checker reads no `apart from` clause in the body of a closure. The same call outside the closure passes.
-- Evidence: `encodeFitsBatch` in `std/modules/pixel/src/image/encode/fits/fitswriter.swg` has a trusted block for this call.
-- Next: give the body of a closure what the clauses of its function say of the captured parameters.
-- Done when: that trusted block is removed, with a right program and a wrong one in `tests/strict/threads`.
-- Related: design.safety.004, design.safety.005
-
-### design.safety.011 — A function can move a synchronized object that it lent to a task
-
-- Tags: #safety #threads #soundness
-- Problem: a function that lends to a task a local variable made of atomics or locks can move that variable while the task runs, and is accepted. Moving reads
-  the object with no synchronization and writes what it leaves behind. A move through a pointer or of a captured variable needs trust, as an assignment does.
-- Evidence: `group.spawn(func|ref one|() { bump(ref one) })` followed, before `join`, by `var other = #move one` gives no diagnostic.
-- Next: in the threads checker, make a move of a lent variable a write that meets the loan, also when the loan is shared. Assigning over it is refused today
-  wherever the storage is.
-- Done when: that program is refused, and a move of a variable that no task has is accepted.
-- Related: design.safety.005
-
 ### design.safety.013 — `never recurses` is not checked through an interface
 
 - Tags: #safety #values #soundness
@@ -1023,3 +1002,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: give them the same default, which is a constant of the module data and not a number.
 - Done when: a variable, a field and an array element of such an enum hold its first member.
 - Related: design.safety.007
+
+### design.safety.019 — Two right programs that the threads checker refuses
+
+- Tags: #safety #threads #false-refusal
+- Problem: Two forms that lose nothing are refused, and each has a way around.
+- Evidence: (1) `return cell` of a local that holds a `Swag.Mutex` is a copy, so that it needs trust: `return #move cell` says the same without it. No
+  source of the workspaces has the first form. (2) A group cannot receive on loan a field of its own variable, also when the data is declared before the
+  group in one struct, where the end of the group comes first. A rule by positions was wrong for arrays, whose elements end in the order of their
+  declaration, so that a narrower rule has to follow the types: the two places part at fields of a struct, never at elements, the field of the data
+  comes first, and no struct on the way has an `opDrop` of its own.
+- Next: nothing until a source needs one of the two.
+- Done when: the form that a source needs is accepted, and the same with an array, an `opDrop` or a group declared first is refused.
+- Related: design.safety.005

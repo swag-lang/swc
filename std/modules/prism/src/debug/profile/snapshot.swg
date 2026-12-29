@@ -138,6 +138,7 @@ struct StreamingSpan
     transfer:   bool
     proxyBatch: Gpu.ProxyBuildSample
     phases:     Array!{StreamingPhase}
+    loadId:     u64     // Identity of a physical load, when traced.
 }
 
 // A worker holds only the recording it started in. An old operation cannot publish into a later capture.
@@ -148,6 +149,7 @@ struct ProfileWork
     start:    u64
     name:     string = ""
     pipeline: bool
+    loadId:     u64     // Identity of a physical load, when traced.
 }
 
 impl ProfileWork
@@ -170,6 +172,7 @@ impl ProfileWork
             if spans.count < limit
             {
                 var span = StreamingSpan{.name, Env.Process.currentThreadId(), .start, end, String.from(asset), bytes, assetType, transfer, proxyBatch}
+                span.loadId = .loadId
                 for phase in phases where phase.interval.end > phase.interval.start
                 {
                     span.phases.add(phase)

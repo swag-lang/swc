@@ -110,15 +110,19 @@ python3 bench/render-benchmark/host/run.py \
 ```
 
 The recording device makes submitted work available at the next simulated display tick.
-Sample age is the number of ticks since that output was drawn. A missed refresh means an
+Add `--native-cadence` to run a headless Vulkan device at 60 Hz and poll its submission
+tickets. Each feed has two targets. It keeps the last completed output while the next draw
+uses the other target. A feed with work still in flight cannot start another draw.
+Sample age is the number of ticks since the host tick carried by the completed submission. A missed refresh means an
 active feed was due at its configured cadence and had no submission that tick. A stale tick
 has a displayed sample older than the feed's maximum age. An unavailable tick has no valid
 sample. The counters exclude time when a feed is invisible.
 
 One monitor is suspended for 120 ticks. On resumption the host resets the view's history,
 cuts its camera to another location and waits for the first new output before sampling it.
-The host passes the elapsed time since the last draw to each scheduled view. The replay
-measures cadence and output age on a recording device with a fixed completion delay.
+The host passes the elapsed time since the last draw to each scheduled view. The native run
+warms its pipelines before timing. It uses a headless presentation clock and counts readiness
+from tickets. It excludes window composition and scanout.
 
 ## Final minimap frame after simulation stops
 
@@ -363,6 +367,37 @@ With concurrent recording and the 20 ms delay, the caller recorded the tail on a
 missed graphics windows and all 253 missed queue windows. Ordering the prefix first used
 the existing queue boundary and increased the median first-to-last GPU span from 0.41 to
 20.50 ms because the GPU waited for the tail. Prism uses the joined path in production.
+
+## Sizing CPU graph record ranges
+
+The replay measures direct record reservation, writing and flushing separately from full
+render-graph setup, recording and submission. It uses a recording device with fixed list
+cuts and no rendering workload. Each sample checks the first and last record of every
+writer, the number of reserved slots and the bytes flushed. Reported range bytes are
+the retained capacity of the CPU range table.
+
+```sh
+taskset -c 2,3 python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-graph-record-layout \
+  --scenario record-layout --workers 2 --rounds 8
+```
+
+The low-level replay takes 512 samples per shape after 16 warmups. The graph replay
+takes 96 per shape and also warms up for 16 frames. An EPYC 7763 run used two logical
+CPUs and one pool worker alongside the caller. Alternate runs interleaved the baseline
+and trial executables on the same CPUs. The recording device kept the work and flush
+ranges equal in each pair.
+
+A trial with a separate index and compact range array below one writer per eight lists
+used 65,632 bytes of CPU metadata for 16,384 lists with four writers, down from 393,216.
+The median of run p95 for low-level setup fell from 9.74 to 1.49 µs and the flush fell
+from 23.03 to 0.05 µs. Full-graph setup and submission medians rose in the 4,096-list
+control, and recording p95 at 512 dense writers rose from 243.06 to 288.09 µs. An
+earlier one-in-two cutoff also slowed the 256-writer low-level case. A separate trial
+that skipped the array only for graphs with zero writers reduced their initialization
+and flush to below 0.1 µs in isolation. Its dense graph recording p95 rose from 236.88
+to 265.11 µs. These trials favor the existing contiguous range array for the mixed
+workload.
 
 ## Release replay on Linux
 

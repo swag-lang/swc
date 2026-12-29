@@ -263,11 +263,11 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     }
 
     Swag.require(livePasses(ref renderer, "shadow") != 0)
-    GlobalIllumination.prepareTracePipeline(device, ref renderer.rayScene, renderer.rayStructures.isBuilt())
+    let rayQueries = renderer.probeRayQueries and renderer.rayStructures.isBuilt()
+    let probeName = GlobalIllumination.prepareTracePipeline(device, ref renderer.rayScene, rayQueries)
     device.waitForShaderCooks()
-    let probe = Gpu.Diagnostics.findBuiltCompute(device, "probetrace.comp")
+    let pending = Gpu.Diagnostics.findBuiltCompute(device, probeName)
 
-    let pending = probe
     renderer.settings.shadows.traced.enabled     = true
     renderer.settings.globalIllumination.enabled = true
     scope

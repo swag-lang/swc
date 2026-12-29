@@ -2910,7 +2910,7 @@ impl MemoryChecker
         .climbResult(store.source, store.first, store.size, places.toSlice(), #move said, store.base)
         for ref root in .climbed where root.flags & .Param or root.flags == .Global and root.index != 0
         {
-            .reportShownResult(store.at, .shownText(root))
+            .reportShownResult(store.at, .shownText(root), store.behind != .Nothing)
             return
         }
     }
@@ -3306,7 +3306,7 @@ impl MemoryChecker
                         break
                     }
 
-                    if need != .None and .canLeadToEnded(ref event, .shiftOf[args[at]], size, need, i)
+                    if need != .None and .canLeadToEnded(ref event, .shiftOf[args[at]], size, need, i) and not .leaveToCreator(ref event, args, args[at])
                     {
                         .canAssume = true
                         let name = .program.names.get(.program.params[info.firstParam + i].name)

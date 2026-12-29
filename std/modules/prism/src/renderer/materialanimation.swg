@@ -134,6 +134,7 @@ impl Renderer
             next.emissive.w        = record.emissive.w
             next.imagePublication = record.imagePublication
             next.virtualBaseColor = record.virtualBaseColor
+            next.virtualFeedbackBase = record.virtualFeedbackBase
             for slot in next.maps.count
             {
                 next.mappings[slot * 2 + 1].w = record.mappings[slot * 2 + 1].w

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: AVIF still image with a single native AV1 palette key frame.
 //! Role: Adapts the fixed SDR palette encoder to Pixel's image encoder registry.
 #global namespace Avif
@@ -59,7 +60,7 @@ internal impl IImageEncoder for Encoder
                 fail UnsupportedFormatError{"AVIF encoder options must be Avif.EncodeOptions"}
             }
 
-            let settings = cast(*const EncodeOptions, options.buffer)
+            let settings = assume cast(EncodeOptions, options)
             compact   = settings.compact
             grayDepth = settings.grayBitDepth
         }

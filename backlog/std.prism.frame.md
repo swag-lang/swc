@@ -244,8 +244,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 
 - Tags: #optim #validate #robustness #concurrency #gpu #rendering #3d
 - Next: Repeat caller-priority at a natural boundary on distinct physical graphics and compute
-  queues under real pass work. Check overflow and cancellation with a live prefix before
-  enabling an early path in the renderer.
+  queues under real pass work. Replay the overflow and cancellation cases on native queues before
+  enabling early submission in the renderer.
+- Evidence: A recording-device control keeps the accepted queue prefix pending during tail
+  reservation overflow or explicit host cancellation. Only the prefix submits. A retry uses
+  a fresh record buffer without waiting and leaves the prefix data intact. The original buffer
+  becomes reusable after the prefix completes.
 - Evidence: The [queue-boundary replay](../bench/render-benchmark/host/README.md#submitting-at-a-queue-boundary)
   matches 3,840 Vulkan frames with Compute and Graphics aliased to one native queue. With a
   20 ms tail and two existing submissions, concurrent early submission started the GPU before
@@ -290,6 +294,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   With 512 concurrent lists writing 32 records each, recording p95 rose from 1.26 to
   1.75 ms and the median rose from 284 to 333 microseconds. The payloads and flushes matched.
   Keep the existing layout for now.
+- Evidence: The [record-layout replay](../bench/render-benchmark/host/README.md#sizing-cpu-graph-record-ranges)
+  measures CPU metadata, payloads, flushes and frame timings. For four writers across 16,384
+  lists, a compact range array with a list index used 65,632 bytes instead of 393,216 and
+  reduced isolated setup p95 from 9.74 to 1.49 microseconds. Across 512 concurrent writers the
+  full-graph recording p95 rose from 243.06 to 288.09 microseconds. Skipping ranges only when
+  there were no writers also raised the recording tail of the dense control.
 - Next: Measure recording CPU cost and peak descriptors under delayed retirement on coherent and
   noncoherent devices.
 - Done when: Validate capacity before recording or provide a bounded overflow path. Report
@@ -357,6 +367,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   each batch's maximum cull-to-entry interval was 4.09 to 4.25 ms across the three modes,
   with 0.16 to 0.18 ms from the preceding submission to the next entry. The 1 MiB peak
   transient heap held across the sweep.
+- Evidence: A single culling range can run inside its parent job. Five paired 32,768-slot
+  Release replays preserved the same ordered draws and cut a one-worker, one-view case
+  from three jobs to one (culling p95 315 to 231 microseconds). With eight views and a
+  three-worker allowance, applying it across views raised culling p95 from 671 to 959
+  microseconds. Four paired full-render runs restricted to a single view traded p95
+  across the two viewport layouts (2.44 to 2.91 ms and 2.84 to 2.55 ms) at equal draws
+  and transient heap size. Keep the existing scheduling path.
 - Done when: Show preparation overlap and lower elapsed batch time at bounded peak bytes.
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe
@@ -390,6 +407,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   result, as does a pick completed after its scene was replaced.
   A retained pick restores the renderer settings after recording, even when it submits
   no work or when the submission fails. The readback remains asynchronous.
+- Progress: The owned worker stages at most eight picks at a time and drains unavailable
+  requests within the original request limit before continuing. Publishing a result looks
+  up its serial in the ordered queue. With 8,192 pending picks, five CPU replay rounds
+  reduced initial staging p95 from 44.93 to 0.06 microseconds and scratch space from
+  256 KiB to 256 bytes. A native replay completes a retained pick after twelve unavailable
+  requests without a new frame request.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding
@@ -451,8 +474,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: Pose writes carry a separate change-log stamp. Moving 10,000 placements with 100
   joints and eight weights copies no pose rows across either relay, down from about 46 MiB per
   packet. Editing one pose carries its 302 records and preserves the other palettes.
-- Next: Alternate small and large rigs across slots and measure unused ranges and high-water
-  memory. Reclaim ranges with safe reuse and verify bounds and motion across both frame slots.
+- Progress: A CPU palette displaced by slot growth can serve another slot of the exact size.
+  Three paired Release replays alternating 48- and 96-joint rigs reduced the logical source
+  and mirror palettes from 72.75 to 54.50 MiB at 8,192 replacements. The source's reserved
+  capacity stayed at 73 MiB. Combined allocation and relay p95 fell from 407 to 366 ms.
+  Both relay snapshots preserve the existing weights until they receive the replacement.
+- Next: Measure other rig-size distributions and reclaim unused backing capacity.
 - Related: std.prism.frame.023, std.prism.frame.029
 
 ### std.prism.frame.029 — Bound sparse world storage and replication across game views
@@ -470,6 +497,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Cold snapshots for four views took 2.73 ms versus 43.97 ms in the median. Four one-slot
   updates took 140 ns versus 90 ns. The Vulkan motion test reads the same moving cube and
   still-floor colors with dense slots and with the cube at a sparse high slot.
+- Progress: A CPU world mirror grows its columns once for each received delta. Three paired
+  Release runs adding 8,192 slots to four warm 131,072-slot mirrors reduced apply p95 from
+  6.47 to 1.30 ms. At one million existing slots in a single warm mirror p95 fell from
+  1.76 to 0.45 ms. The resulting slots, generations, transforms and ordered journals matched.
 - Done when: Report allocated versus live slots, per-stage copied bytes, simultaneous CPU and
   GPU peaks, p50/p95/p99 and input latency for 1, 2 and 4 views. Include cold transfer,
   sustained edits, stalls and recovery on physical GPUs. Compare IDs, histories and draws with
@@ -635,6 +666,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   threshold. Perspective and orthographic lenses both use the larger scale. The Vulkan
   resize test preserves jittered rendering and reconstructs picks within 0.25 pixel at both
   output sizes with finite and infinite perspective.
+- Progress: CPU frustum extraction normalizes in wider precision when a finite camera
+  matrix would overflow or underflow the intermediate single-precision plane. The
+  accepted host projection stays unchanged and the narrow lens rejects off-axis boxes.
 - Next: Measure motion vectors during output resize with shifted lenses, and exercise
   cluster LOD and world overlays under a rolled host camera.
 - Done when: Compare projected corners and interior points against the authored matrices
@@ -669,8 +703,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   from 1,680 to 361. The main view makes all 360 submissions and its sample age stays at
   one tick after the first output. Across secondary feeds, six refreshes miss their intended
   tick and nine visible samples exceed their maximum age.
-- Next: Replay actual GPU completion and measure main-view residency, retained memory and
-  probe recovery around pause and resume.
+- Progress: The native cadence replay polls Vulkan tickets and uses their accepted simulation
+  ticks for sample age. Three 60 Hz Lavapipe runs drew 361 secondary views, down from
+  1,512 to 1,625 at full rate. The budgeted main view submitted 357 to 360 times and was
+  at most two ticks old. Secondary feeds exceeded their age limits on 29 to 42 samples.
+  The recording-device control kept its exact original counts.
+- Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.
 - Done when: Report missed deadlines, sampled image age, main-view residency and LOD changes,

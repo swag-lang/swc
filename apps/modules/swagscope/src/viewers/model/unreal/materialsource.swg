@@ -58,12 +58,14 @@ struct SurfaceSource
     doubleSided: bool
     unlit:       bool
     approximate: bool
+    unavailableParent: String
 }
 
 private struct Parameter
 {
     name:  String
     value: SurfaceValue
+    normalSample: bool
 }
 
 private struct MaterialParameters
@@ -213,10 +215,13 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
                 var surface: SurfaceSource
                 if not landscape and interchangeSurface(parentPath, parameters, settings, ref surface)
                 {
+                    surface.unavailableParent = parentPath
                     return #move surface
                 }
 
-                return fallbackSurface(parameters)
+                surface = fallbackSurface(parameters)
+                surface.unavailableParent = parentPath
+                return #move surface
             }
             for item in loaded.exports where isSurfaceClass(loaded.className(item))
             {
@@ -294,7 +299,8 @@ private func readLandscapeLayers(mounts: *ProjectMounts, package: *const Package
         let name = package.name(property.nameIndex)
         if name == "BaseColor" or name == "MaterialAttributes"
         {
-            let blend = try landscapeBlendInputs(package, property.data, 0)
+            var steps: u32
+            let blend = try landscapeBlendInputs(package, property.data, parameters, 0, ref steps)
             if blend.count
             {
                 links = blend
@@ -355,9 +361,11 @@ private func readLandscapeLayers(mounts: *ProjectMounts, package: *const Package
     }
 }
 
-private func landscapeBlendInputs(package: *const Package, input: [..] const u8, depth: u32)->[..] const u8 fail
+// A material can post-process the painted color before sending it to the surface.
+private func landscapeBlendInputs(package: *const Package, input: [..] const u8, parameters: *const MaterialParameters,
+                                  depth: u32, steps: *u32)->[..] const u8 fail
 {
-    if depth >= 16
+    if depth >= 32 or deref steps >= 256
     {
         return []
     }
@@ -368,23 +376,144 @@ private func landscapeBlendInputs(package: *const Package, input: [..] const u8,
         return []
     }
 
+    deref steps += 1
     let object = package.exports[index - 1]
-    switch package.className(object)
+    let kind = package.className(object)
+    switch kind
     {
     case "MaterialExpressionLandscapeLayerBlend":
         return try landscapeExpressionProperty(package, object, "Layers")
+
+    case "MaterialExpressionMakeMaterialAttributes":
+        let source = try landscapeExpressionProperty(package, object, "BaseColor")
+        return try landscapeBlendInputs(package, source, parameters, depth + 1, steps)
+
     case "MaterialExpressionBreakMaterialAttributes":
         let source = try landscapeExpressionProperty(package, object, "MaterialAttributes")
-        return try landscapeBlendInputs(package, source, depth + 1)
-    default: return []
+        return try landscapeBlendInputs(package, source, parameters, depth + 1, steps)
+
+    case "MaterialExpressionReroute", "MaterialExpressionNamedRerouteDeclaration", "MaterialExpressionNamedRerouteUsage":
+        let source = try landscapeRerouteInput(package, object, kind)
+        return try landscapeBlendInputs(package, source, parameters, depth + 1, steps)
+
+    case "MaterialExpressionStaticSwitchParameter":
+        let source = try landscapeSwitchInput(package, object, parameters)
+        return try landscapeBlendInputs(package, source, parameters, depth + 1, steps)
+
+    case "MaterialExpressionMultiply", "MaterialExpressionAdd", "MaterialExpressionLinearInterpolate", "MaterialExpressionBlendMaterialAttributes":
+        for arm in ["A", "B"]
+        {
+            let source = try landscapeExpressionProperty(package, object, arm)
+            let blend = try landscapeBlendInputs(package, source, parameters, depth + 1, steps)
+            if blend.count
+            {
+                return blend
+            }
+        }
+
+    default: break
     }
+
+    return []
+}
+
+private func landscapeRerouteInput(package: *const Package, object: ObjectExport, kind: string)->[..] const u8 fail
+{
+    if kind == "MaterialExpressionNamedRerouteUsage"
+    {
+        let declaration = try package.objectReference(object, "Declaration")
+        if declaration <= 0 or cast(u64, declaration) > package.exports.count
+        {
+            return []
+        }
+
+        return try landscapeExpressionProperty(package, package.exports[cast(u64, declaration - 1)], "Input")
+    }
+
+    return try landscapeExpressionProperty(package, object, "Input")
+}
+
+private func landscapeSwitchInput(package: *const Package, object: ObjectExport,
+                                  parameters: *const MaterialParameters)->[..] const u8 fail
+{
+    var reader = try package.objectData(object)
+    try package.beginObjectProperties(ref reader)
+    var property: Property
+    var name: String
+    var enabled = false
+    var yes, no: [..] const u8 = []
+    while try package.readProperty(ref reader, ref property)
+    {
+        switch package.name(property.nameIndex)
+        {
+        case "DefaultValue": enabled = property.truth
+        case "ParameterName":
+            var value = Archive{bytes: property.data}
+            name = String.toLower(try package.readNumberedName(ref value), .Unicode)
+
+        case "A": yes = property.data
+        case "B": no  = property.data
+        default: break
+        }
+    }
+
+    if let override = findParameter(parameters.switches.toSlice(), name)
+    {
+        enabled = override.value.factor.x != 0
+    }
+
+    return enabled ? yes : no
+}
+
+private struct LandscapeCall
+{
+    package: *const Package
+    object:  ObjectExport
+    parent:  maybe *const LandscapeCall
+}
+
+private func landscapeCallInput(call: *const LandscapeCall, id: [..] const u8)->[..] const u8 fail
+{
+    let inputs = try landscapeExpressionProperty(call.package, call.object, "FunctionInputs")
+    if id.count != 16 or not inputs.count
+    {
+        return []
+    }
+
+    var reader = Archive{bytes: inputs}
+    let count = try call.package.beginStructArray(ref reader, 64)
+    for _ in count
+    {
+        var property: Property
+        var match = false
+        var source: [..] const u8 = []
+        while try call.package.readProperty(ref reader, ref property)
+        {
+            switch call.package.name(property.nameIndex)
+            {
+            case "ExpressionInputId":
+                match = property.data.count == 16 and Slice.equals(id, property.data)
+
+            case "Input": source = property.data
+            default: break
+            }
+        }
+
+        if match
+        {
+            return source
+        }
+    }
+
+    return []
 }
 
 private func readLandscapeSignal(mounts: *ProjectMounts, package: *const Package, input: [..] const u8, field: string,
-                                 slot: SurfaceInput, parameters: *MaterialParameters, depth: u32, steps: *u32)->SurfaceValue fail
+                                 slot: SurfaceInput, parameters: *MaterialParameters, depth: u32, steps: *u32,
+                                 call: maybe *const LandscapeCall = null)->SurfaceValue fail
 {
     let index = landscapeExpression(package, input)
-    if not index or depth >= 16 or deref steps >= 256
+    if not index or depth >= 32 or deref steps >= 256
     {
         return {}
     }
@@ -396,11 +525,49 @@ private func readLandscapeSignal(mounts: *ProjectMounts, package: *const Package
     {
     case "MaterialExpressionMakeMaterialAttributes":
         let source = try landscapeExpressionProperty(package, object, field)
-        return try readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps)
+        return try readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
 
     case "MaterialExpressionBreakMaterialAttributes":
         let source = try landscapeExpressionProperty(package, object, "MaterialAttributes")
-        return try readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps)
+        return try readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
+
+    case "MaterialExpressionReroute", "MaterialExpressionNamedRerouteDeclaration", "MaterialExpressionNamedRerouteUsage":
+        let source = try landscapeRerouteInput(package, object, kind)
+        return try readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
+
+    case "MaterialExpressionStaticSwitchParameter":
+        let source = try landscapeSwitchInput(package, object, parameters)
+        return try readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
+
+    case "MaterialExpressionFunctionInput":
+        if call
+        {
+            let source = try landscapeCallInput(call, try landscapeExpressionProperty(package, object, "Id"))
+            return try readLandscapeSignal(mounts, call.package, source, field, slot, parameters, depth + 1, steps, call.parent)
+        }
+
+    case "MaterialExpressionTextureObject", "MaterialExpressionTextureObjectParameter":
+        var reader = try package.objectData(object)
+        try package.beginObjectProperties(ref reader)
+        var property: Property
+        var name, texture: String
+        while try package.readProperty(ref reader, ref property)
+        {
+            var value = Archive{bytes: property.data}
+            switch package.name(property.nameIndex)
+            {
+            case "Texture": texture = package.importPath(try value.number!{s32}())
+            case "ParameterName": name = String.toLower(try package.readNumberedName(ref value), .Unicode)
+            default: break
+            }
+        }
+
+        if let override = findParameter(parameters.samples.toSlice(), name)
+        {
+            return override.value
+        }
+
+        return {texture: texture, present: isContentReference(texture)}
 
     case "MaterialExpressionMaterialFunctionCall":
         let path = package.importPath(try package.objectReference(object, "MaterialFunction"))
@@ -409,7 +576,9 @@ private func readLandscapeSignal(mounts: *ProjectMounts, package: *const Package
             let function = try Package.load(try projectAsset(mounts, path))
             let output = input.count >= 8 ? Math.readLittleEndian!{u32}(input, 4) : 0_u32
             let outputId = try landscapeFunctionOutputId(package, object, output)
+            let scopeCall = LandscapeCall{package: package, object: object, parent: call}
             var unnamed: [..] const u8 = []
+            var selected: [..] const u8 = []
             var count = 0_u32
             for item in function.exports where function.className(item) == "MaterialExpressionFunctionOutput"
             {
@@ -418,15 +587,43 @@ private func readLandscapeSignal(mounts: *ProjectMounts, package: *const Package
                 let source = try landscapeExpressionProperty(ref function, item, "A")
                 if outputId.count == 16 and id.count == 16 and Memory.compare(outputId.buffer, id.buffer, 16) == 0
                 {
-                    return try readLandscapeSignal(mounts, ref function, source, field, slot, parameters, depth + 1, steps)
+                    selected = source
+                    break
                 }
 
                 unnamed = source
             }
 
-            if not output and count == 1
+            if not selected.count and not output and count == 1
             {
-                return try readLandscapeSignal(mounts, ref function, unnamed, field, slot, parameters, depth + 1, steps)
+                selected = unnamed
+            }
+
+            if selected.count
+            {
+                let signal = try readLandscapeSignal(mounts, ref function, selected, field, slot, parameters, depth + 1, steps, ref scopeCall)
+                if signal.present
+                {
+                    return signal
+                }
+
+                // Preserve the material's declared input if the function performs a
+                // projection or a combination we cannot reduce to a sampled layer.
+                let wanted = field == "BaseColor" ? "Color" : field
+                for item in function.exports where function.className(item) == "MaterialExpressionFunctionInput"
+                {
+                    var name = Archive{bytes: try landscapeExpressionProperty(ref function, item, "InputName")}
+                    if name.bytes.count >= 8 and (try function.readNumberedName(ref name)) == wanted
+                    {
+                        let source = try landscapeCallInput(ref scopeCall, try landscapeExpressionProperty(ref function, item, "Id"))
+                        var fallback = try readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
+                        if fallback.present
+                        {
+                            fallback.approximate = true
+                            return #move fallback
+                        }
+                    }
+                }
             }
         }
 
@@ -442,13 +639,14 @@ private func readLandscapeSignal(mounts: *ProjectMounts, package: *const Package
     {
         try checkCancellation()
     }
-    if (not signal.present or signal.texture.isEmpty()) and kind == "MaterialExpressionLinearInterpolate"
+    if (not signal.present or signal.texture.isEmpty()) and
+       (kind == "MaterialExpressionLinearInterpolate" or kind == "MaterialExpressionBlendMaterialAttributes")
     {
         // Keep the first authored textured branch when a procedural blend is unavailable.
         for arm in ["A", "B"]
         {
             let source = try landscapeExpressionProperty(package, object, arm)
-            let branch = catch readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps)
+            let branch = catch readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps, call)
             {
                 try checkCancellation()
                 continue
@@ -534,6 +732,7 @@ private func addDefaultSamples(package: *const Package, parameters: *MaterialPar
     for object in package.exports where Utf8.startsWith(package.className(object), "MaterialExpressionTextureSample")
     {
         var entry: Parameter
+        var coordinates: [..] const u8 = []
         var reader = try package.objectData(object)
         try package.beginObjectProperties(ref reader)
         var property = Property{}
@@ -544,13 +743,27 @@ private func addDefaultSamples(package: *const Package, parameters: *MaterialPar
             {
             case "Texture":       entry.value.texture = package.importPath(try value.number!{s32}())
             case "ParameterName": entry.name = String.toLower(try package.readNumberedName(ref value), .Unicode)
-            default:              break
+            case "Coordinates":   coordinates = property.data
+            case "SamplerType":
+                if property.data.count >= 8
+                {
+                    let sampler = try package.readNumberedName(ref value)
+                    entry.normalSample = sampler == "SAMPLERTYPE_Normal" or sampler == "SAMPLERTYPE_VirtualNormal"
+                }
+
+            default: break
             }
         }
 
         if not entry.value.texture.isEmpty() and (entry.name.isEmpty() or not findParameter(parameters.samples.toSlice(), entry.name))
         {
             entry.value.present = true
+            if coordinates.count >= 4 and Math.readLittleEndian!{s32}(coordinates, 0) != 0
+            {
+                var steps: u32
+                entry.value.approximate = not (try readTextureCoordinates(package, coordinates, parameters, ref entry.value, 0, ref steps))
+            }
+
             parameters.samples.add(#move entry)
         }
     }
@@ -1835,7 +2048,9 @@ private func fallbackSurface(parameters: *const MaterialParameters)->SurfaceSour
         var best = 0_u32
         for ref parameter in parameters.samples
         {
-            let weight = samplePriority(cast(u32, slot), normalized(parameter.name), parameter.value.texture)
+            let weight = parameter.normalSample ?
+                         (slot == cast(u32, SurfaceInput.Normal) ? 90_u32 : 0_u32) :
+                         samplePriority(cast(u32, slot), normalized(parameter.name), parameter.value.texture)
             if weight > best
             {
                 best = weight
@@ -1914,7 +2129,10 @@ private func samplePriority(slot: u32, name, path: string)->u32
            name == "basecolor" or
            name == "basecolortexture" or
            name == "albedo" or
-           name == "diffuse"
+           name == "diffuse" or
+           name == "diffusecolor" or
+           name == "diffusetexture" or
+           name == "diffusecolortexture"
         {
             return 100
         }
@@ -1928,6 +2146,8 @@ private func samplePriority(slot: u32, name, path: string)->u32
            (Utf8.endsWith(texture, "_bc") or
             Utf8.endsWith(texture, "_b") or
             Utf8.endsWith(texture, "_d") or
+            Utf8.endsWith(texture, "_diff") or
+            Utf8.endsWith(texture, "_diffuse") or
             Utf8.endsWith(texture, "_albedo"))
         {
             return 30

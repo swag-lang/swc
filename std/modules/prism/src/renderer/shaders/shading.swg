@@ -122,6 +122,13 @@ func shadeSurface!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Opt
     return shadeRead!{Key, Options}(input, normal, ref reader, push, frame, at)
 }
 
+// Lifts dark materials and keeps enough shading toward the camera to read the shapes.
+private func neutralMaterialColor(color: F32x4, normal, toCamera: F32x3)->F32x4
+{
+    let facing = Swag.abs(Swag.vecDot(normalize(normal), normalize(toCamera)))
+    return withAlpha(mix(color.xyz, splat3(1), 0.18) * mix(0.72_f32, 1.0, facing), color.w)
+}
+
 // Returns the light of a surface of normal `normal`, before the exposure, and its opacity, from what reads its material.
 func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Options}, normal: F32x3, reader: *MaterialReader, push: *const ForwardPush, frame: *const FrameConstants, at: F32x4)->F32x4
 {
@@ -131,22 +138,13 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     let toCamera  = frame.towardCamera(input.place)
     reader.applyParallax(normal, input.tangent, toCamera)
     let baseColor = reader.baseColor!{SurfaceOptions{Options}.has(SurfaceOptions.VirtualTextureFeedback)}(frame.virtualTextureFeedback)
-    if frame.exposure.y > 0
+    #static if not HasMaterialShader
     {
-        // Lift the dark materials, and keep enough shading toward the camera to read the shapes.
-        let facing = Swag.abs(Swag.vecDot(normalize(normal), normalize(toCamera)))
-        var color = baseColor
-        #static if HasMaterialShader
+        if frame.exposure.y > 0
         {
-            let shape = surfaceFrame(normal, input.tangent, reader.isFront)
-            let core  = reader.core(ref shape, baseColor.xyz, input.place, frame.wetnessSources)
-            color = withAlpha(core.baseColor, baseColor.w)
+            let color = reader.hasTerrain() ? withAlpha(reader.terrainSurface(normalize(normal), input.place).color, 1) : baseColor
+            return neutralMaterialColor(color, normal, toCamera)
         }
-        else
-        {
-            color = reader.hasTerrain() ? withAlpha(reader.terrainSurface(normalize(normal), input.place).color, 1) : baseColor
-        }
-        return withAlpha(mix(color.xyz, splat3(1), 0.18) * mix(0.72_f32, 1.0, facing), color.w)
     }
 
     if key.has(SurfaceKey.Unlit) or (key.alphaMode() == .Blend and baseColor.w <= 0)
@@ -154,10 +152,18 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
         return baseColor
     }
 
+    let shape = surfaceFrame(normal, input.tangent, reader.isFront)
+    let core  = reader.core(ref shape, baseColor.xyz, input.place, frame.wetnessSources)
+    #static if HasMaterialShader
+    {
+        if frame.exposure.y > 0
+        {
+            return neutralMaterialColor(withAlpha(core.baseColor, baseColor.w), normal, toCamera)
+        }
+    }
+
     let sky     = Sky{ref frame.environment, options.has(SurfaceOptions.PunctualOnly)}
-    let shape   = surfaceFrame(normal, input.tangent, reader.isFront)
     let draw    = drawRecordAt(push.drawTable, input.instance)
-    let core    = reader.core(ref shape, baseColor.xyz, input.place, frame.wetnessSources)
     var surface = LitSurface.seen(key, core, shape.normal, input.place, normalize(toCamera), sky)
     #static if SurfaceKey{Key}.has(SurfaceKey.Specular)
     {

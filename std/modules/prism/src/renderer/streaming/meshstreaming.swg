@@ -2847,24 +2847,6 @@ internal impl Renderer
         return .meshStreaming
     }
 
-    // Camera and shadow cuts can draw opaque and masked materials. If a
-    // selectable variant needs transparency, keep classic geometry for the
-    // entire material family so a switch does not depend on cluster residency.
-    mtd const canPageMaterials(primitive: *const Primitive, material, variantMaterialCount: u32)->bool
-    {
-        if .materials[material].transparent
-        {
-            return false
-        }
-
-        for variant in primitive.variants where variant.material < variantMaterialCount and .materials[variant.material].transparent
-        {
-            return false
-        }
-
-        return true
-    }
-
     // Starts streaming the primitives the importer left in their files: called by `upload` once
     // every primitive is listed, so that each streamed one has its index. When the scene is
     // traced, each takes the proxy level whose error stays below `proxyError` world units where
@@ -2929,7 +2911,7 @@ internal impl Renderer
                                      .device.features().storageBuffers and
                                      not mesh.isSkinned() and
                                      not mesh.targetCount() and
-                                     .canPageMaterials(primitive, .primitives[index].material, variantMaterialCount)
+                                     canPageMaterials(primitive, .materials.toSlice(), .primitives[index].material, variantMaterialCount)
                     var deferred: PrimitiveFile
                     if ownedMeshes.count
                     {

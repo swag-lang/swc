@@ -415,6 +415,7 @@ struct RenderWorld
     lifetime:      u64    // Identity shared with hand-off mirrors until the contents are replaced.
     handoffOrigin: u64    // Publication stream that last updated this mirror, or zero.
     handoffNext:   u64    // Next packet that can extend the mirror's state.
+    originRevision: u64  // Coordinate-origin revision carried by a world hand-off.
 
     // Log of the instance slots placed, deformed, added or removed, numbered by serials that only
     // grow and kept in a ring of a power of two entries, at least four per slot. Readers keep a
@@ -891,6 +892,7 @@ impl RenderWorld
         .depthRevision += 1
         .transforms.clear()
         .placementRevision = 0
+        .originRevision = 0
         .normalMatrices.clear()
         .boxes.clear()
         .meshes.clear()

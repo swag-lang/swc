@@ -154,8 +154,6 @@ const MemoryText = #raw """
     var at = 0_u64
     if count >= 32
     {
-    let last = count - 32
-
     // Most unequal prefixes can stop at the first vector.
     let first = Swag.vecMask(read!{Wide}(left, 0) == read!{Wide}(right, 0))
     if first != 0xFFFF_FFFF
@@ -167,13 +165,16 @@ const MemoryText = #raw """
     at = 32
 
     // Compare pairs but preserve the byte order when locating a difference.
-    while count - at >= 64
+    if count > 96
     {
-    let low  = Swag.vecMask(read!{Wide}(left, at) == read!{Wide}(right, at))
-    let high = Swag.vecMask(read!{Wide}(left, at + 32) == read!{Wide}(right, at + 32))
-    if (low & high) != 0xFFFF_FFFF
+    let end = count - 96
+    while at < end
     {
-    let both = cast(u64, low) | (cast(u64, high) << 32)
+    let low  = read!{Wide}(left, at) == read!{Wide}(right, at)
+    let high = read!{Wide}(left, at + 32) == read!{Wide}(right, at + 32)
+    if Swag.vecMask(low & high) != 0xFFFF_FFFF
+    {
+    let both = cast(u64, Swag.vecMask(low)) | (cast(u64, Swag.vecMask(high)) << 32)
     at += cast(u64, Swag.trailingZeros(~both))
     return cast(s32, left[at]) - cast(s32, right[at])
     }
@@ -181,17 +182,31 @@ const MemoryText = #raw """
     at += 64
     }
 
-    if at == count { return 0 }
-    if at < last
-    {
-    let mask = Swag.vecMask(read!{Wide}(left, at) == read!{Wide}(right, at))
-    if mask != 0xFFFF_FFFF
-    {
-    at += cast(u64, Swag.trailingZeros(~mask))
+    // Earlier pairs established any overlap as equal. Compare the last three vectors together.
+    let low  = read!{Wide}(left, end) == read!{Wide}(right, end)
+    let mid  = read!{Wide}(left, end + 32) == read!{Wide}(right, end + 32)
+    let high = read!{Wide}(left, end + 64) == read!{Wide}(right, end + 64)
+    if Swag.vecMask(low & mid & high) == 0xFFFF_FFFF { return 0 }
+    let both = cast(u64, Swag.vecMask(low)) | (cast(u64, Swag.vecMask(mid)) << 32)
+    at = both != 0xFFFF_FFFF_FFFF_FFFF ?
+         end + cast(u64, Swag.trailingZeros(~both)) :
+         end + 64 + cast(u64, Swag.trailingZeros(~Swag.vecMask(high)))
     return cast(s32, left[at]) - cast(s32, right[at])
     }
+
+    if count > 64
+    {
+    let end  = count - 64
+    let low  = read!{Wide}(left, end) == read!{Wide}(right, end)
+    let high = read!{Wide}(left, end + 32) == read!{Wide}(right, end + 32)
+    if Swag.vecMask(low & high) == 0xFFFF_FFFF { return 0 }
+    let both = cast(u64, Swag.vecMask(low)) | (cast(u64, Swag.vecMask(high)) << 32)
+    at = end + cast(u64, Swag.trailingZeros(~both))
+    return cast(s32, left[at]) - cast(s32, right[at])
     }
 
+    if count == 32 { return 0 }
+    let last = count - 32
     // The overlap with an earlier vector is already known equal.
     let tail = Swag.vecMask(read!{Wide}(left, last) == read!{Wide}(right, last))
     if tail == 0xFFFF_FFFF { return 0 }

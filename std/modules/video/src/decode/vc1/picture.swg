@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: VC-1 (SMPTE ST 421) decoder component.
 //! Supported: The picture and field headers of every profile, picture type and coding mode.
 //! Not supported: This file does not decode macroblocks.
@@ -130,6 +131,13 @@ impl PictureHeader
 
     // Reads the header of a picture of the simple or main profile, tables 16, 17, 19 and 21.
     mtd readMain(bits: *Mpeg2.BitReader, sequence: *const Sequence, tables: *const CodeTables) fail
+        where ends .skipPlane.flags
+        where ends .predictionPlane.flags
+        where ends .overlapPlane.flags
+        where ends .forwardPlane.flags
+        where ends .fieldPlane.flags
+        where ends .fourPlane.flags
+        where ends .directPlane.flags
     {
         try .readMainKind(bits, sequence)
         if .isIntra()
@@ -212,6 +220,13 @@ impl PictureHeader
     // Reads the header of a picture of the advanced profile, tables 18, 20, 22, 23 and 82 to 85, up to
     // the header of the first field.
     mtd readAdvanced(bits: *Mpeg2.BitReader, sequence: *const Sequence, tables: *const CodeTables) fail
+        where ends .skipPlane.flags
+        where ends .predictionPlane.flags
+        where ends .overlapPlane.flags
+        where ends .forwardPlane.flags
+        where ends .fieldPlane.flags
+        where ends .fourPlane.flags
+        where ends .directPlane.flags
     {
         .readAdvancedKind(bits, sequence)
         if sequence.countsFrames and not .isSkipped
@@ -300,6 +315,13 @@ impl PictureHeader
 
     // Reads the header of one field, tables 87 to 89.
     mtd readField(bits: *Mpeg2.BitReader, sequence: *const Sequence, tables: *const CodeTables, isSecond: bool) fail
+        where ends .skipPlane.flags
+        where ends .predictionPlane.flags
+        where ends .overlapPlane.flags
+        where ends .forwardPlane.flags
+        where ends .fieldPlane.flags
+        where ends .fourPlane.flags
+        where ends .directPlane.flags
     {
         .isSecond = isSecond
         .isBottom = isSecond == .topFirst

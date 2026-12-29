@@ -227,6 +227,66 @@ private func checkWaterPlanarRefraction(gpu: IDevice)
     }
 }
 
+// The wider target keeps the post away from the border at the same projection
+// scale. The reflected red signal should agree in their common part of the view.
+func checkWaterReflectionEdge(gpu: IDevice)
+{
+    const Width  = 256_u32
+    const Height = 144_u32
+    const Pad    = 80_u32
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                brdfTableSize: 8, brdfTableSamples: 4})
+    let target = expect gpu.createTarget({width: Width, height: Height, format: .Rgba16Float})
+    defer gpu.destroyTarget(target)
+    let wider = expect gpu.createTarget({width: Width + 2 * Pad, height: Height, format: .Rgba16Float})
+    defer gpu.destroyTarget(wider)
+
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {0.92, 0.21, 0.06, 1}, unlit: true})
+    var post = primitiveOf(0)
+    addQuad(ref post, {6.86, 0, -8}, {0.50, 0, 0}, {0, 3.2, 0})
+    var parts: Array!{Primitive}
+    parts.add(#move post)
+    placeMesh(ref scene, #move parts)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let camera = OrbitCamera{target: {-0.42, 0, -6}, distance: 12, pitch: Angle.fromDegrees(13),
+                             sceneRadius: 38, nearClip: 0.12, verticalFov: Angle.fromDegrees(37)}
+    var settings = cpuRenderSettings()
+    settings.environmentIntensity = 0
+    settings.exposure = {0.88}
+    var water: [1] WaterSurface = [{halfSize: {28, 20}, center: {0, -7.5}, waveHeight: 0,
+                                    roughness: 0.042, foam: 0, rippleStrength: 0}]
+    var views: [1] RenderView = [{view: renderer.createView(), camera: camera, settings: settings,
+                                  waterBodies: water, background: {0.10, 0.18, 0.25, 1}}]
+    var signal: [2] f32
+    for view, i in [target, wider]
+    {
+        views[0].target = view
+        let offset = i == 0 ? 0_u32 : Pad
+        for reach in [0_f32, 32_f32]
+        {
+            water[0].reflectionDistance = reach
+            expect renderer.renderViews(ref world, views)
+            let readback = expect gpu.readTargetTexels(view)
+            let sign     = reach == 0 ? -1.0_f32 : 1.0_f32
+            for y in 72 until 108
+            {
+                for x in 220 until Width
+                {
+                    let pixel = Gpu.readTexel(readback.format, readback.bytes.storage(), cast(u64, y) * readback.width + offset + x)
+                    signal[i] += sign * Shading.decodeSrgb(pixel[0])
+                }
+            }
+        }
+    }
+
+    Swag.check(signal[1] > 4 and signal[0] > signal[1] * 0.65,
+               Format.toString("Red reflection near the border % versus the wider view %", signal[0], signal[1]))
+}
+
 // A flat surface and a uniform receiver give independent Beer–Lambert references.
 func checkWaterOpticalPaths(gpu: IDevice)
 {

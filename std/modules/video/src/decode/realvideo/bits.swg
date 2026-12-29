@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // @LICENCE: LGPL-2.1-or-later
 // @ORIGIN: FFmpeg n7.1, libavcodec/rv34.c and rv40.c
 // @MODIFIED: 2026-11-15, bounded reader with compact RV40 decoding-tree indices.
@@ -10,8 +11,8 @@ using Core, Core.Errors
 // A bounded MSB-first reader. A malformed code poisons the reader until its caller rejects it.
 struct Bits
 {
-    data:     maybe [*] const u8
-    length:   u64
+    #[Swag.View]
+    data: [..] const u8 = []
     position: u64
     broken:   bool
 }
@@ -70,7 +71,7 @@ private func buildCodePrefixes()->PrefixLookup
 
 impl Bits
 {
-    func open(data: [..] const u8)->Bits => Bits{data.buffer, data.count}
+    func open(data: [..] const u8)->Bits => Bits{data: data}
 
     #[Swag.Inline]
     mtd read(count: u32)->u32
@@ -80,7 +81,7 @@ impl Bits
             return 0
         }
 
-        if count > 32 or count > .length * 8 - .position
+        if count > 32 or count > .data.count * 8 - .position
         {
             .broken = true
             return 0
@@ -93,24 +94,23 @@ impl Bits
 
         let byteIndex = .position >> 3
         let skip      = cast(u32, .position & 7)
-        let first     = unwrap .data + byteIndex
         .position += count
         if skip + count <= 8
         {
-            return (cast(u32, first[0]) >> (8 - skip - count)) & ((1_u32 << count) - 1)
+            return (cast(u32, .data[byteIndex]) >> (8 - skip - count)) & ((1_u32 << count) - 1)
         }
 
         let needed = (skip + count + 7) >> 3
         var value: u64
-        if .length - byteIndex >= 8
+        if .data.count - byteIndex >= 8
         {
-            value = Math.bigEndianToNative(cast([*] const u64, first)[0]) >> (64 - skip - count)
+            value = Math.readBigEndian!{u64}(.data, byteIndex) >> (64 - skip - count)
         }
         else
         {
             for index in needed
             {
-                value = (value << 8) | first[index]
+                value = (value << 8) | .data[byteIndex + index]
             }
 
             value >>= needed * 8 - skip - count
@@ -130,10 +130,9 @@ impl Bits
         var remaining = 24_u32
 
         // Two bytes cover an eight-bit prefix regardless of its alignment.
-        if .length - (.position >> 3) >= 2
+        if .data.count - (.position >> 3) >= 2
         {
-            let bytes    = unwrap .data + (.position >> 3)
-            let word     = Math.bigEndianToNative(cast([*] const u16, bytes)[0])
+            let word     = Math.readBigEndian!{u16}(.data, .position >> 3)
             let prefix   = (cast(u32, word) >> (8 - cast(u32, .position & 7))) & 255
             let entry    = CodePrefixes.entries[cast(u32, CodePrefixes.roots[root]) * PrefixCount + prefix]
             let consumed = entry >> 16

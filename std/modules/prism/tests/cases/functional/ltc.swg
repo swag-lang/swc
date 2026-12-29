@@ -75,9 +75,8 @@ func ggxOverRect(v: Vector3, alpha: f32, center: Vector3, extent: Vector2)->f32
     return cast(f32, total * 4 * extent.x * extent.y / (Samples * Samples))
 }
 
-// Returns the share of the GGX lobe that the parallelogram of center `center` and half axes `a` and `b` covers, seen from the origin of
-// normal +Z toward `view`, by the functions of the shaders.
-func lobeOver(view, center, a, b: Vector3, roughness: f32)->f32
+// Reads the cosine fit for a GGX lobe around +Z, through the same lookup as the shader.
+func cosineFit(view: Vector3, roughness: f32)->Shading.F32x4
 {
     let table = LtcTable.entries()
     let place = Shading.cosinePlace([LtcTable.Size, LtcTable.Size], view.z, roughness)
@@ -89,7 +88,13 @@ func lobeOver(view, center, a, b: Vector3, roughness: f32)->f32
 
     let low   = Shading.mix(at(table, place.texel), at(table, place.texel + cast(Shading.S32x2, [1, 0])), place.share.x)
     let high  = Shading.mix(at(table, place.texel + cast(Shading.S32x2, [0, 1])), at(table, place.texel + 1), place.share.x)
-    let frame = Shading.CosineFrame.ggx(Shading.mix(low, high, place.share.y), [0, 0, 1], laneOf(view))
+    return Shading.mix(low, high, place.share.y)
+}
+
+// Returns the share of the GGX lobe that the parallelogram covers.
+func lobeOver(view, center, a, b: Vector3, roughness: f32)->f32
+{
+    let frame = Shading.CosineFrame.ggx(cosineFit(view, roughness), [0, 0, 1], laneOf(view))
     return frame.parallelogram(laneOf(center), laneOf(a), laneOf(b))
 }
 
@@ -124,6 +129,71 @@ func laneOf(v: Vector3)->Shading.F32x3 => [v.x, v.y, v.z]
         let ltc       = share * ggxAlbedo(v, alpha)
         let reference = ggxOverRect(v, alpha, c.center, c.extent)
         Swag.require(Math.abs(ltc - reference) < 0.1 * reference, "the LTC table strays from the GGX lobe")
+    }
+}
+
+// Integrates the brushed BRDF over a front-facing rectangle in the tangent frame.
+func brushedOverRect(view, center, tangent: Vector3, half: Vector2, along, across: f32)->f32
+{
+    const Samples = 64
+    let bitangent = Vector3{0, 0, 1}.cross(tangent)
+    let v: Shading.F32x3 = [view.dot(tangent), view.dot(bitangent), view.z]
+    var total: f64
+    for y in Samples
+    {
+        for x in Samples
+        {
+            let at = center + Vector3{((cast(f32, x) + 0.5) * (2.0_f32 / Samples) - 1) * half.x,
+                                      ((cast(f32, y) + 0.5) * (2.0_f32 / Samples) - 1) * half.y, 0}
+            let distance = at.length()
+            let toward   = at / distance
+            let l: Shading.F32x3 = [toward.dot(tangent), toward.dot(bitangent), toward.z]
+            let h = Shading.normalize(l + v)
+            let d = Shading.distributionBrushed(h, along, across)
+            let g = Shading.visibilityBrushed(l, v, l.z, v.z, along, across)
+            total += d * g * l.z * l.z / (distance * distance)
+        }
+    }
+
+    return cast(f32, total * 4 * half.x * half.y / (Samples * Samples))
+}
+
+// Rotating the brush rotates the reflected panel profile. Check the center and both axes of
+// the highlight against the integral, with straight and oblique views.
+#test
+{
+    const Across = 0.31_f32 * 0.31
+    const Along  = Across + (1 - Across) * (0.83_f32 * 0.83)
+    let mean     = Math.sqrt(Along * Across)
+    let half     = Vector2{0.33, 0.23}
+    let a: Shading.F32x3 = [half.x, 0, 0]
+    let b: Shading.F32x3 = [0, half.y, 0]
+    let views: [2] Vector3 = [{0, 0, 1}, {0.52, 0.27, 0.81}]
+    let turns: [2] Vector3 = [{1, 0, 0}, {0, 1, 0}]
+    let offsets: [5] Vector3 = [{0, 0, 0}, {0.64, 0, 0}, {-0.64, 0, 0}, {0, 0.64, 0}, {0, -0.64, 0}]
+    for ray in views
+    {
+        let view   = ray.normalized()
+        let mirror = Vector3{-view.x / view.z, -view.y / view.z, 1}
+        let weight = ggxAlbedo(view, mean)
+        let entry  = cosineFit(view, Math.sqrt(mean))
+        let round  = Shading.CosineFrame.ggx(entry, [0, 0, 1], laneOf(view))
+        var baseline, corrected: f32
+        for direction in turns
+        {
+            let brush = Shading.CosineFrame.brushedGgx(entry, [0, 0, 1], laneOf(view), laneOf(direction), [Across / mean, Along / mean])
+            let change = brush.turned(laneOf(mirror)) - round.turned(laneOf(mirror))
+            Swag.require(Swag.vecDot(change, change) < 1e-8, "stretching displaced the mirror ray")
+            for offset in offsets
+            {
+                let center = mirror + offset
+                let target = brushedOverRect(view, center, direction, half, Along, Across)
+                baseline  += Math.abs(round.parallelogram(laneOf(center), a, b) * weight - target)
+                corrected += Math.abs(brush.parallelogram(laneOf(center), a, b) * weight - target)
+            }
+        }
+
+        Swag.require(corrected < baseline * 0.65, "the oriented frame did not improve the brushed highlight profile")
     }
 }
 

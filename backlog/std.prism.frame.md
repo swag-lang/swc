@@ -52,14 +52,18 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   recording drops the unsubmitted virtual shadow-page capture and keeps already issued
   tickets. A view returns its state in the successful submission job, so late cancellation
   preserves its history and skips the next view. Batch completion restores incomplete views.
+  Scheduling rejects missing or foreign predecessor jobs before adding nodes to the host graph.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired
   recording-device runs with two views, the median of run p50s was 209 to 225 microseconds
   for one instance and 1,636 to 1,625 microseconds for 8,192 instances.
-- Next: profile simulation p99, runnable delay and render tail time under simultaneous
-  animation, physics and independent work in a representative game replay. Compare
-  worker allowances and priorities with standalone execution.
+- Progress: the [host scheduling replay](../bench/render-benchmark/host/README.md) runs
+  partitioned animation and physics with independent route jobs and two view cadences.
+  It compares synchronous rendering with hosted worker allowances and background
+  priority. Each sampled tick checks simulation totals and recorded indexed instances.
+- Next: measure simulation p99, runnable delay and render tail in a captured game replay
+  with those same comparisons.
 - Done when: one worker, a saturated pool and cancellation during nested recording
   complete without a circular wait, with device affinity and failures preserved. The
   game replay reports its scheduling and frame costs with the shared runtime.
@@ -153,8 +157,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Cross with thin shadows and a change to an unrelated setting. Record every rejection
   of preparesEarly and each wait at handover. Version the draw tables, material bindings
   and read-only settings actually needed during preparation. Keep the serialized fallback.
-- Evidence: preparesEarly checks both streaming objects, thinShadows and a byte comparison
-  of RenderSettings. Late publication may change the inputs of a job still recording.
+- Evidence: an idle catalog can overlap preparation. Active demand or pending service blocks it
+  at the frame boundary. A byte comparison of RenderSettings and thinShadows also gate entry.
+  Late publication may change the inputs of a job still recording.
+- Measurement: on a recording-device replay with 16,385 placements, a ready visible cell
+  kept early preparation at 0 of 96 frames per run. An idle catalog admitted all 96.
+  A prototype admitted all 96 frames in a tone-mapper edit replay with streaming disabled.
+  Median p95 handover across six runs rose from 3.33 to 3.96 ms, so the prototype was discarded.
 - Done when: Show a shorter p95 handover at fixed memory allowance. Match serial output
   with a late page eviction, pipeline replacement, pose update and filtered caster resize.
   Delay a reader and prove the prior version stays valid. Report extra bytes in flight.
@@ -245,6 +254,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   host worker allowance. Returning to an allowance resumes its measurement, and the
   pass cost estimates stay shared. A regression changes allowances partway through an
   epoch and preserves both the timing samples and the bounded command ordering.
+  Each logical view keeps its own reference and probe epochs, including when a minimap
+  runs at a different cadence. A host batch leaves the standalone renderer's samples intact.
 - Evidence: On a four-CPU Release recording-device replay with competing work and the
   allowance changing every five frames, the 16,384-item p99 fell from 21.67–32.65 ms to
   13.80–20.36 ms across three 320-frame paired runs. Submissions fell by 8–14 percent.
@@ -361,7 +372,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding
   readbacks and release leases during shutdown.
-- Related: std.prism.geometry.035, std.prism.frame.007
+- Related: std.prism.geometry.035, std.prism.frame.007, std.prism.088
 
 ### std.prism.frame.018 — Exercise Prism inside a minimal game loop
 
@@ -425,8 +436,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   leaves the journal, revisions and motion state intact and publishes no packet. Ten effective
   changes among a thousand slots, each repeated once, carry ten records, including mirrored
   and singular placements.
-- Next: Compare 1%, 10% and 100% real changes with a column batch that validates generations,
-  resolves duplicate edits and commits one revision after disjoint jobs finish.
+- Evidence: `RenderWorld.setTransforms` validates generations and applies the last live edit
+  per slot. Workers publish one journal range and one placement and depth revision after
+  disjoint updates finish. Tests cover stale handles, no-op duplicates, mirrored and singular
+  placements, teleports and journal wrap.
+- Evidence: In a four-CPU Release replay of 32,768 slots with two competing jobs, the dense
+  column changed p50 from 3.93 to 2.06 ms and p99 from 8.99 to 5.32 ms. With only 1% of a
+  full column changing, p50 was 0.23 to 0.31 ms and p99 was 0.59 to 0.91 ms. The replay
+  included 1%, 10% and 100% changes with and without duplicates, 384 timed frames per case.
+- Next: Compare dirty-only entity columns and full columns in a host replay. Measure the
+  density crossover and tail under live simulation scheduling.
 - Done when: No-op batches leave bounds, revisions, motion classification and shadow work
   unchanged. Check mirrored and singular transforms, removal races and teleport semantics.
   Report journal writes, atomics, throughput and p99 with simulation active.

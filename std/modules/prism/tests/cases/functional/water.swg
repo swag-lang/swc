@@ -43,6 +43,58 @@ const WaterHeight = 48_u32
     Swag.require(WaterPipelines.gridSlot(ref water) == 1)
 }
 
+// A symmetric crest has zero slope at its peak and equal and opposite slopes on its flanks.
+#test
+{
+    const Probe = #run testStage("waterSlopes", """
+        struct SlopePush
+        {
+            output:  u32
+            surface: Sampled
+            sampler: SamplerSlot
+        }
+
+        #[Swag.Shader.Compute(3, 3)]
+        func waterSlopes(push: SlopePush)
+        {
+            let at = Swag.Shader.globalInvocationId().xy
+            let uv = 0.5 + (cast(F32x2, at) - 1) * 0.125
+            writableAt!{F32x2}(push.output)[at.x + 3 * at.y] =
+                shallowWaterSlope(push.surface, push.sampler, uv, [0.125, 0.125], [0.25, 0.125])
+        }
+        """, [], [WaterPipelines.BlendFile, WaterPipelines.SurfaceFile])
+
+    struct SlopePush
+    {
+        output, surface, sampler: u32
+    }
+
+    var heights: [64] f32
+    for ref height, index in heights
+    {
+        let x = cast(f32, index % 8) - 3.5
+        let z = cast(f32, index / 8) - 3.5
+        deref height = 1 - 0.08 * x * x - 0.04 * z * z
+    }
+
+    var trial: StageTrial
+    trial.addEmpty(9 * #sizeof(Shading.F32x2))
+    trial.addTexture(8, 8, .R32Float, heights)
+    trial.run!{SlopePush}({compute: Probe, name: "test.waterSlopes"}, {}, func(push, tables)
+    {
+        deref push = {tables[0], tables[1], tables[2]}
+    })
+
+    let slope = cast([*] const Shading.F32x2, trial.results[0].toSlice().buffer)
+    for index in 9
+    {
+        let x = cast(f32, index % 3) - 1
+        let z = cast(f32, index / 3) - 1
+        Swag.require(Math.abs(slope[index].x + 0.32 * x) < 1e-5 and
+                     Math.abs(slope[index].y + 0.08 * z) < 1e-5, "a shallow-water slope was not centered on its height")
+    }
+}
+
 func waterTestBeach()->Scene
 {
     var floor = primitiveOf(0)

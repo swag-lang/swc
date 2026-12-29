@@ -30,6 +30,8 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Tags: #performance #streaming #memory #3d
 - Evidence: uncached whole-image and KTX2 decodes reserve process-wide workspace before
   allocating pixels. Their charge is based on input bytes and texel counts.
+- Progress: Whole-image extent probes borrow the staged encoded bytes and release their
+  temporary image index before reserving decode workspace.
 - Next: Measure peak allocations for high-bit-depth, animated and BasisLZ inputs, separating
   decoder tables, conversion scratch and delivered output. Compare the observed peak with
   the reservation on each codec.
@@ -43,12 +45,15 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   complete compressed file before building geometry, and Maya retains sparse source data before
   emitting corner-expanded buffers. A local 2.1-million-triangle GoZ reached roughly 580 MiB
   peak RSS in the Release import probe.
+- Progress: glTF checks cancellation before each primitive. A task cancelled during the first
+  Draco decode of a 4,096-primitive mesh returns before starting the second. A new import
+  builds the complete mesh.
 - Next: measure parsing, tessellation, partitioning and depth/texture preparation separately.
-  Extend budget and cancellation checks to expensive loops that precede output checks.
+  Extend budget and cancellation checks to expensive inner loops within a primitive or codec.
   Evaluate deferred buffers or an incremental cook where the source provides stable ranges.
   Include parser, archive expansion, geometry snapshots, simplification and pack writes in the
-  process peak. Measure cancellation latency within one mesh containing thousands of primitives
-  and time until reservations return without another frame.
+  process peak. Measure cancellation latency within large decode steps and the time until
+  reservations return without another frame.
 - Done when: a reproducible density series measures time and peak RSS for raw and compressed
   inputs, shared placements and image sidecars. Over-budget imports and cancellations leave
   no partial scene. Repeat the dense-scene checks in Scope on a supported renderer.
@@ -384,22 +389,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ## Import scale, project dependencies and asset delivery
 
-### std.prism.import.031 — Decide GLB range loading before reading the entire root
-
-- Tags: #optim #test #memory #3d #streaming
-- Progress: `Scene.load` considers the size of the GLB root before reading its payload.
-  A root above `deferExternalAboveBytes` enables the range loader and both deferral options.
-  The threshold alone loads a 1 MiB fixture within a 4 KiB input budget and produces the same
-  geometry range and identity as explicit deferral. At the threshold the fixture loads eagerly
-  and the same 4 KiB budget rejects it.
-- Next: Decide range loading when the root fits the threshold but its external buffers and
-  images put the total above it. Measure read traffic and preserve the diagnostics for all
-  inputs read eagerly.
-- Done when: The threshold alone selects partial reads when eligible. Track actual bytes and
-  verify identical diagnostics, bounds and final content for path, memory and mixed external
-  dependencies. Charge all required eager data.
-- Related: std.assets.016
-
 ### std.prism.import.032 — Expose triangulation fallbacks that can change a surface
 
 - Tags: #test #conformance #robustness #3d
@@ -452,11 +441,11 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.038 — Keep source revisions consistent through publication
 
 - Tags: #test #robustness #concurrency #3d #streaming
-- Next: Pause after SourceIndex lookup and before CookContext.read. Replace one sidecar, change
-  a range during decode and repeat with equal sizes and preserved modification times. Use
-  verifySources and a clean build as controls.
-- Evidence: Source metadata lookup, digest calculation and consumption occur at different
-  points.
+- Progress: Graph cooks discard an attempt when a source read cannot be verified against its
+  key, even when a cooker catches the error and prepares a fallback. Same-length replacements
+  and truncated ranges leave neither a pack nor a manifest. A reopened cache cooks the new revision.
+- Next: Exercise concurrent source edits with preserved modification times, and check mesh and
+  texture publication with verified sources and independent clean builds.
 - Done when: A published key always corresponds to the consumed revision. Retry or abandon stale
   work without exposing partial results. Confirm recovery after restart and concurrent edits on
   another worker.

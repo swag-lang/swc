@@ -92,6 +92,7 @@ struct Region
     isMade:     bool     // A call of the function gave it, and it can show what the function puts there
     isTold:     bool     // A callee gives or keeps the bytes of the numbers that it has
     isCarved:   bool     // Trusted code made it from what it is inside, which has no such type
+    isChoice:   bool     // It is what a value shows that can show each of the places it is inside
 }
 
 // Holds one of the types of the objects that a region stands for, or `Invalid` for an object that no address with a type shows.
@@ -1129,6 +1130,7 @@ impl RegionGraph
             kept.isLoose   = kept.isLoose or item.isLoose
             kept.isCarved  = kept.isCarved or item.isCarved
             kept.isTold    = kept.isTold or item.isTold
+            kept.isChoice  = kept.isChoice or item.isChoice
             kept.isMade    = kept.isMade or item.isMade
             kept.isShowing = kept.isShowing and item.isShowing
             let isOwner = kept.isOwner != item.isOwner

@@ -66,7 +66,7 @@ func ofChoice(numbers, others: [..] const u64, isFirst: bool)->[..] const u8
 func ofChoiceUnsaid(numbers, others: [..] const u64, isFirst: bool)->[..] const u8
     where result from others
 {
-    return bytesPlain(isFirst ? numbers : others)     // swc-expected-error {{strict_err_wrong_result}}
+    return bytesPlain(isFirst ? numbers : others)     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
 func twice(numbers: [..] const u64)->[..] const u8

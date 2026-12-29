@@ -256,6 +256,14 @@ impl GraphTuner
     }
 }
 
+// Keeps the recording probes for one logical view, with independent samples by worker allowance.
+struct GraphTuning
+{
+    tuner:        GraphTuner           // Parts per worker when the whole pool is available.
+    workerTuners: Array!{GraphTuner}    // Separate cost comparisons for smaller host allowances.
+    tunedWorkers: u32                  // Effective allowance, zero for the whole pool.
+}
+
 // Splits the passes of a [[RenderGraph]] into parts of balanced cost, from the costs measured in
 // the frames before.
 //
@@ -279,9 +287,7 @@ struct GraphBalance
     keys:         Array!{u64}             // Key of each declared pass of the frame.
     frame:        u64
     nextExpiry:   u64 = Swag.U64.Max      // Earliest frame when a retained cost could expire.
-    tuner:        GraphTuner     // Parts per worker when the whole pool is available.
-    workerTuners: Array!{GraphTuner}    // Separate cost comparisons for smaller host allowances.
-    tunedWorkers: u32                 // Effective allowance, zero for the whole pool.
+    using tuning: GraphTuning     // Probes of the active view. Learned pass costs remain shared.
     minPartTicks: u64            // Fewest predicted ticks a part takes; zero for 250 microseconds.
 }
 

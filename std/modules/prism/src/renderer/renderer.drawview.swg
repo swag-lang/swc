@@ -1423,7 +1423,8 @@ internal impl Renderer
                     let inputs    = ReflectionInputs{headlight: headlight ? me.settings.headlight : 0,
                                                      probeIntensity: probed ? me.settings.globalIllumination.intensity : -1,
                                                      reach: d.reflects ? me.settings.tracedReflections.distance : 0}
-                    me.screenSpace.updateReflectionAge(d.world, ref d.frame.environment, sun, inputs)
+                    let environment = me.baker.record(unwrap me.frameEnvironment)
+                    me.screenSpace.updateReflectionAge(d.world, ref environment, sun, inputs)
                 }
 
                 me.screenSpace.probes = d.probes.irradiance.isValid() ? ScreenProbes{me.globalIllumination.probeVolumeIndex(), me.globalIllumination.probeDataIndex(), d.probes, me.globalIllumination.volume.frame, me.globalIllumination.gatherFrame, me.globalIllumination.lightingAge()} : ScreenProbes{}
@@ -1463,7 +1464,8 @@ internal impl Renderer
                 {
                     // On placement edits also compare the reflected target, not just the pane.
                     // The cells of a grid of another size cover other pixels.
-                    let hasPrevious = me.temporal.valid and
+                    // A lighting edit takes effect in the current glass trace.
+                    let hasPrevious = me.temporal.valid and me.screenSpace.reflectionAge != 0 and
                                       me.glassHistoryFrame + 1 == me.temporal.frameIndex and
                                       me.glassHistoryGrid == glassReflections.grid[1]
                     let history = glassReflections.resolveHistory(graph,

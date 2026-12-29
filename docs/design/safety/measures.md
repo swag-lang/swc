@@ -606,3 +606,6 @@ callgrind, whole command in millions of instructions, before / after: `core` 3,9
 **No assignment over a lock or an atomic (design.safety.010, C49).** Same command and unit, before / after: `core` 3,954.5 / 3,955.7, the compiler
 12,238.7 / 12,239.1, `gui` 18,493 / 18,496, `swagvault` 10,540 / 10,541. One block of `Core` is trusted, in `Shared.create`; nothing else in std and the
 applications is refused.
+
+**A view that shows one of two storages, and a variable that is filled again (C44).** Same command and unit, before / after: `core` 3,954.5 / 3,955.5,
+the compiler 12,240.1 / 12,240.5, `gui` 18,492.9 / 18,492.8, `swagvault` 10,539.9 / 10,542.1.

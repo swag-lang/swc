@@ -5,14 +5,15 @@ using Core, Core.Math, Swag
 // What the owner of a view last asked to see.
 internal struct FrameRequest
 {
-    camera:     OrbitCamera
-    width:      u32
-    height:     u32
-    background: Vector4
-    settings:   RenderSettings
-    serial:     u64
-    picking:    bool
-    waterTime:  f64
+    camera:        OrbitCamera
+    width:         u32
+    height:        u32
+    background:    Vector4
+    settings:      RenderSettings
+    serial:        u64
+    picking:       bool
+    waterTime:     f64
+    sceneRevision: u64     // Scene selected when the rendering thread takes the request.
 }
 
 // Software Vulkan performs both the shader JIT and rendering on the host. For an
@@ -30,9 +31,10 @@ internal func softwareInteractiveSettings(settings: RenderSettings)->RenderSetti
 
 internal struct PickRequest
 {
-    serial: u64
-    frame:  u64
-    x, y:   u32
+    serial:        u64
+    frame:         u64
+    x, y:          u32
+    sceneRevision: u64
 }
 
 #[Swag.NoCopy]
@@ -109,6 +111,7 @@ struct View
 
     startupFailed:    bool                // Terminal failure before the view could process requests.
     scene:            maybe *Scene        // Scene waiting to be uploaded, owned.
+    sceneRevision:    u64                 // Changes when the owner replaces the scene.
     variant:          u32 = NoVariant     // Material variant of the following frames.
     wanted:           FrameRequest
     sceneVolumes:     Array!{MeteringVolume}
@@ -263,6 +266,8 @@ impl View
     }
 
     // Hands `scene` to the view's thread, which uploads it before the next frame.
+    //
+    // Expires the view's picking snapshots and pending picks for the previous scene.
     mtd setScene(scene: #move Scene)
         where ends any Scene
     {
@@ -279,6 +284,8 @@ impl View
         .sceneMetering = owned.metering
         .sceneFog      = owned.fog
         .scene         = owned
+        .sceneRevision += 1
+        .picking       = {}
         .variant       = NoVariant
         .wake.signal()
     }
@@ -574,8 +581,9 @@ impl View
     {
         Sync.scopedLock(ref .mutex)
         .pickSerial += 1
-        let frame = expectedFrame ? expectedFrame : .frameSerial
-        var pick  = PendingViewPick{request: {.pickSerial, frame, x, y}, completion: completion}
+        let frame   = expectedFrame ? expectedFrame : .frameSerial
+        let request = PickRequest{.pickSerial, frame, x, y, .sceneRevision}
+        var pick    = PendingViewPick{request: request, completion: completion}
         if not .frameSerial or .scene or .startupFailed
         {
             pick.result = {frameRequest: .frameSerial}
@@ -615,14 +623,15 @@ impl View
         Sync.scopedLock(ref .mutex)
         for ref pick, index in .picks where pick.request.serial == serial
         {
+            let resolved = pick.request.sceneRevision == .sceneRevision ? result : ViewPick{frameRequest: .frameSerial}
             if let completion = pick.completion
             {
                 .picks.removeAtOrdered(index)
-                completion.publish(result)
+                completion.publish(resolved)
             }
             else
             {
-                pick.result = result
+                pick.result = resolved
                 pick.ready  = true
             }
 
@@ -1173,11 +1182,12 @@ internal impl View
             scope
             {
                 Sync.scopedLock(ref view.mutex)
-                newScene       = view.scene
-                view.scene     = null
-                variant        = view.variant
-                uploadSettings = view.settings
-                request        = view.wanted
+                newScene              = view.scene
+                view.scene            = null
+                variant               = view.variant
+                uploadSettings        = view.settings
+                request               = view.wanted
+                request.sceneRevision = view.sceneRevision
                 if softwareInteractive
                 {
                     uploadSettings   = softwareInteractiveSettings(uploadSettings)
@@ -1306,13 +1316,9 @@ internal impl View
                     canRead = false
                 }
 
-                if not newScene and canRead
+                if let rendered = published.findPickFrame(pick) where not newScene and canRead
                 {
-                    for ref rendered in published.recent where rendered.request.serial == pick.frame
-                    {
-                        result = pickRenderedFrame(ref renderer, ref worlds, not scene.animations.isEmpty(), rendered, pick, ref pickCopy.readback)
-                        break
-                    }
+                    result = pickRenderedFrame(ref renderer, ref worlds, not scene.animations.isEmpty(), rendered, pick, ref pickCopy.readback)
                 }
 
                 pickCopy.offer(view, pick.serial, result)

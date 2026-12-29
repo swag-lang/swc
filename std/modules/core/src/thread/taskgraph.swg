@@ -216,6 +216,15 @@ impl TaskGraph
         return {node}
     }
 
+    // Reports whether `node` belongs to this graph's current build.
+    //
+    // A job handle expires when its graph is reset. A handle from a destroyed graph cannot be read.
+    mtd const contains(node: TaskNode)->bool
+    {
+        let target = node.node
+        return target != null and target.graph == me
+    }
+
     // Makes `after` start only once `before` has completed.
     //
     // `after` must not have started: it is a job added before the graph started, or one spawned
@@ -447,6 +456,7 @@ impl TaskGraph
         for index in .used
         {
             let node = .nodeAt(index)
+            node.graph        = null
             node.parent       = null
             node.body         = null
             node.executor     = null

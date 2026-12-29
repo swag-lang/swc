@@ -284,3 +284,28 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     Swag.require(state.temporal.valid and state.temporal.frameIndex == frame + 1)
     Swag.require(reports[1].status == .Submitted)
 }
+
+// A rejected dependency leaves the host and foreign graphs ready to build and run.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var world:  RenderWorld
+
+    var foreign: TaskGraph
+    let outside = foreign.add(func(_) {})
+    var graph:   TaskGraph
+    var ran     = false
+    let inside  = graph.add(func|ref ran|(_) { ran = true })
+
+    requireError(try renderer.scheduleViews(ref graph, ref world, [], predecessors: [inside, outside]),
+                 Errors.BadParameterError)
+    requireError(try renderer.scheduleViews(ref graph, ref world, [], predecessors: [TaskNode{}]),
+                 Errors.BadParameterError)
+    Swag.require(graph.count() == 1 and foreign.count() == 1)
+
+    discard expect renderer.scheduleViews(ref graph, ref world, [], predecessors: [inside])
+    expect graph.run()
+    Swag.require(ran)
+}

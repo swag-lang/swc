@@ -650,7 +650,7 @@ impl MemoryChecker
         }
 
         let region = .graph.find(.regionOf[address])
-        let first  = .elementAt(address, offset, size).first
+        let first = .elementAt(address, offset, size).first
         if .isShared(region, first, size)
         {
             return
@@ -694,9 +694,8 @@ impl MemoryChecker
         let item = ref .graph.regions[region]
         return first == 0 and
                item.flags == .Local and
-               item.type != Native.Invalid and
                .graph.isOne(region) and
-               size >= .program!.types.sizeOf(item.type)
+               .code!.slots[item.root].size <= size
     }
 
     // ------------------------------------------------------------------------------------------------

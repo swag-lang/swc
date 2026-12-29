@@ -206,19 +206,26 @@ impl LitSurface
             return .iris.x <= 0 or distance > 0
         }
 
-        // The brushed lobe is integrated as the round one of the same area.
-        let radiance  = light.luminance() * fade
-        var roughness = .core.roughness
-        var lobe      = .lobe
+        let radiance = light.luminance() * fade
+        var lobe     = .lobe
+        var frame: CosineFrame
         if .key.has(SurfaceKey.Anisotropy)
         {
-            let across = Swag.max(.alpha, DirectMinAlpha)
-            roughness = Swag.sqrt(Swag.sqrt(.alongFibers(across) * across))
-            lobe      = .sky.lobe(.nv, roughness)
+            let across      = Swag.max(.alpha, DirectMinAlpha)
+            let along       = .alongFibers(across)
+            let mean        = Swag.sqrt(along * across)
+            let roughness   = Swag.sqrt(mean)
+            let entry       = lights.cosineEntry(.nv, roughness)
+            let scale: F32x2 = [across / mean, along / mean]
+            frame = CosineFrame.brushedGgx(entry, .core.normal, .view, .layers.tangent, scale)
+            lobe  = .sky.lobe(.nv, roughness)
+        }
+        else
+        {
+            frame = CosineFrame.ggx(lights.cosineEntry(.nv, .core.roughness), .core.normal, .view)
         }
 
         let whole = lobe.x + lobe.y
-        let frame = CosineFrame.ggx(lights.cosineEntry(.nv, roughness), .core.normal, .view)
         deref result = {toLight,
                         toward,
                         centered,

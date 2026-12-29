@@ -524,6 +524,7 @@ scene_SwitchOpen relâcher pour ouvrir
 scene_Files         % fichiers
 scene_Videos        % vidéos
 scene_Layout        Disposition
+scene_Panes         Volets
 scene_Single        Seule
 scene_SideBySide    Côte à côte
 scene_Columns3      3 colonnes

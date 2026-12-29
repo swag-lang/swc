@@ -35,6 +35,8 @@ struct TestAssets
     cooks:   HashTable!{String, u32}
     absent:  bool     // Whether the material cooker is unavailable, as a compiler a shipped program lacks.
     replacement: string = ""    // Test replacement before the cooker reads the source.
+    fallbackAfterReadFailure: bool
+    inputSize: u64 = Swag.U64.Max
 }
 
 impl TestAssets
@@ -84,7 +86,7 @@ impl Cook.IAssetProvider for TestAssets
             fail Errors.InvalidFormatError{"no such asset"}
         }
 
-        recipe.addInput(found.value.file)
+        recipe.addInput(found.value.file, size: .inputSize)
         for dependency in found.value.declared
         {
             recipe.addDependency(deref dependency)
@@ -115,7 +117,18 @@ impl Cook.ICooker for TestCooker
             writeCookText(context.recipe().inputs[0].path.toString(), assets.replacement)
         }
 
-        let content        = try context.read(0)
+        var content: Array!{u8}
+        if .assets?.fallbackAfterReadFailure orelse false
+        {
+            var fallback: Array!{u8}
+            fallback.add("fallback")
+            content = catch context.read(0) orelse #move fallback
+        }
+        else
+        {
+            content = try context.read(0)
+        }
+
         var result: String = cast(string, content.toSlice())
         switch .kind
         {
@@ -450,5 +463,62 @@ func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string, options: C
     for ref name, index in affected
     {
         Swag.require(deref name == manifests[index].asset)
+    }
+}
+
+// A cooker can catch a read failure to produce a fallback. Once the context has observed a
+// different revision from the recipe's key, it must discard the whole attempt, including a
+// fallback pack. A new graph can cook the current contents after reopening the cache.
+#[Swag.TestTag("cook.reject-stale-fallback")]
+#test
+{
+    for verifySources in [false, true]
+    {
+        for replacement in ["replaced", "cut"]
+        {
+            let directory = CookDirectory.create("cookgraphstalereread")
+            let cachePath = directory.file("cache")
+            let tiers: [1] Cook.Tier = [{path: cachePath}]
+            let options = Cook.CacheOptions{tiers: tiers, racyWindow: 0, verifySources: verifySources, localFreeSpaceReserve: 0}
+            let input = directory.file("source.txt")
+            writeCookText(input, "original")
+            var assets: TestAssets
+            assets.setup()
+            assets.inputSize = 8
+            assets.add("texture", .Texture, input)
+            let texture: Cook.ICooker = ref assets.cookers[0]
+            let cooker = texture.identity()
+            var recipe = Cook.Recipe.create(cooker)
+            recipe.addInput(input, size: assets.inputSize)
+            var original: Cook.Key
+            scope
+            {
+                var cache: Cook.Cache
+                cache.open(options)
+                original = expect cache.keyOf(recipe)
+                assets.replacement = replacement
+                assets.fallbackAfterReadFailure = true
+                let changed = cookAsset(ref cache, ref assets, "texture", {concurrent: false})
+                Swag.check(changed.result.state == .Failed and changed.result.path.isEmpty())
+                Swag.check(Utf8.contains(changed.result.error, "could not be verified against its key"))
+                Swag.check(Utf8.contains(changed.result.error, "source.txt"))
+                Swag.check(not cache.lookup(cooker, original).isHit())
+                Swag.check(not cache.readManifest(cooker, original).found)
+                expect cache.flush()
+            }
+
+            assets.replacement = ""
+            if replacement.count < assets.inputSize
+            {
+                writeCookText(input, "replaced")
+            }
+
+            var reopened: Cook.Cache
+            reopened.open(options)
+            let recovered = cookAsset(ref reopened, ref assets, "texture", {concurrent: false})
+            Swag.require(recovered.result.state == .Done and recovered.result.cooked and recovered.result.key != original)
+            Swag.require(recovered.result.key == expect reopened.keyOf(recipe))
+            Swag.check(not reopened.lookup(cooker, original).isHit())
+        }
     }
 }

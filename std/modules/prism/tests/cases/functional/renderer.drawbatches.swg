@@ -11,7 +11,7 @@ using Core, Core.Math
     let gpu: IDevice = ref device
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     var scene = screenCube()
-    scene.meshes.add(scene.meshes[0])
+    scene.meshes.addBorrowed(ref scene.meshes[0])
     expect renderer.upload(ref scene)
 
     var world: RenderWorld

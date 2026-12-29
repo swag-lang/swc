@@ -100,14 +100,22 @@ struct Parser
 
 impl Parser
 {
-    mtd run()->Scene fail
+    mtd run(glbBytes: u64 = 0)->Scene fail
     {
+        if glbBytes
+        {
+            try .chooseAutomaticDeferral(glbBytes)
+            if not .options.deferMeshBuffers and not .options.deferImageFiles
+            {
+                try .readEagerGlb(glbBytes)
+            }
+        }
+
         var result: #returntype
         try .checkExtensions(ref result)
-        if try .exceedsExternalThreshold()
+        if not glbBytes
         {
-            .options.deferMeshBuffers = true
-            .options.deferImageFiles  = true
+            try .chooseAutomaticDeferral(.loadedBytes)
         }
 
         try .loadBuffers()
@@ -145,9 +153,43 @@ impl Parser
         return result
     }
 
+    // An eager GLB pays for the whole root, including the chunks its importer skips.
+    private mtd readEagerGlb(rootBytes: u64) fail
+    {
+        if rootBytes > .options.maxInputBytes
+        {
+            fail Errors.OverflowError{"file size exceeds the byte limit"}
+        }
+
+        if .binary.size
+        {
+            let read = unwrap .glbRead
+            var binary: Array!{u8}
+            binary.resize(.binary.size)
+            if not try read(.binary.offset, binary.toSlice())
+            {
+                fail invalidError("GLB binary chunk is truncated")
+            }
+
+            .binaryChunk = .keep(#move binary)
+        }
+
+        .loadedBytes = rootBytes
+        .glbRead     = null
+    }
+
+    private mtd chooseAutomaticDeferral(rootBytes: u64) fail
+    {
+        if try .exceedsExternalThreshold(rootBytes)
+        {
+            .options.deferMeshBuffers = true
+            .options.deferImageFiles  = true
+        }
+    }
+
     // Checks the external inputs before loading any buffers. The import itself still handles
     // invalid URIs and missing files, so the estimate does not change their diagnostics.
-    private mtd exceedsExternalThreshold()->bool fail
+    private mtd exceedsExternalThreshold(rootBytes: u64)->bool fail
     {
         let threshold = .options.deferExternalAboveBytes
         if not threshold or
@@ -157,7 +199,7 @@ impl Parser
             return false
         }
 
-        if .loadedBytes > threshold
+        if rootBytes > threshold
         {
             return true
         }
@@ -189,7 +231,7 @@ impl Parser
         }
 
         var seen: HashSet!{String}
-        var remaining = threshold - .loadedBytes
+        var remaining = threshold - rootBytes
         for buffer in .document.buffers
         {
             if try exceeds(me, ref seen, ref remaining, buffer.uri)
@@ -1527,6 +1569,7 @@ impl Parser
 
             for primitive, primitiveIndex in mesh.primitives
             {
+                try checkImportCancellation("glTF")
                 let user = Format.toString("mesh % primitive %", meshIndex, primitiveIndex)
                 if primitive.mode > TriangleFanMode
                 {

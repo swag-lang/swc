@@ -105,6 +105,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   successful check per queue during compilation when several imports name the same ticket.
   Each resource still receives its acquire, and a different producer or a later compilation
   validates the ticket again.
+- Evidence: Native preflight checks a local transfer ticket and rejects a foreign one with the
+  same queue kind and timeline value. The rejected graph issues zero submissions. The original
+  host upload remains readable when the caller retries with the local ticket. A recording-device
+  case also rejects a first consumer on the compute queue when the host producer released the
+  buffer to graphics.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global

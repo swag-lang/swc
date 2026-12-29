@@ -268,8 +268,8 @@ impl Parser
     // `result.deferred` the ranges it reads and how they become its arrays, counts its vertices
     // and indices against the limits, and returns true. Returns false, changing nothing, for a
     // primitive the importer must read now: deformed, with a sparse accessor, a buffer that is
-    // not a file, positions without their box, or a compressed strip. Anything malformed is also
-    // left to the reading path, which reports it.
+    // not a file, positions without their box, or a compressed strip. Anything malformed that
+    // the document alone shows is also left to the reading path, which reports it.
     mtd deferPrimitive(primitive: PrimitiveEntry, user: string, texCoordSets: u32, result: *Primitive)->bool fail
         where ends result.deferred.ranges
     {
@@ -300,14 +300,20 @@ impl Parser
             return false
         }
 
+        // Streaming decodes what reading would: accessors the reading path refuses are left to it.
+        let compressed = ref primitive.extensions.KHR_draco_mesh_compression
+        let draco      = compressed.bufferView != Missing ? DecoderRegistry.primitiveSelection("KHR_draco_mesh_compression") : DecoderSelection{}
+        let isDraco    = draco.type != null
+        if not .agreesWithReading(primitive, texCoordSets, isDraco)
+        {
+            return false
+        }
+
         var deferral: Deferral
         let recipe = ref deferral.recipe
         recipe.primitive.mode = primitive.mode
 
         // A Draco primitive reads its compressed view; its attributes come from the decoder.
-        let compressed = ref primitive.extensions.KHR_draco_mesh_compression
-        let draco      = compressed.bufferView != Missing ? DecoderRegistry.primitiveSelection("KHR_draco_mesh_compression") : DecoderSelection{}
-        let isDraco    = draco.type != null
         if isDraco
         {
             // Only the decoded bytes tell how many triangles a compressed strip has.
@@ -372,6 +378,91 @@ impl Parser
         recipe.user            = user
         result.deferred.recipe = #move deferral.recipe
         return true
+    }
+
+    // Reports whether the types, the counts and the extents of the accessors of `primitive` are
+    // those the reading path accepts. Only its values are left to check.
+    private mtd const agreesWithReading(primitive: PrimitiveEntry, texCoordSets: u32, isDraco: bool)->bool
+    {
+        let attributes  = ref primitive.attributes
+        let decoded     = ref primitive.extensions.KHR_draco_mesh_compression.attributes
+        let vertexCount = .document.accessors[attributes.position].count
+
+        func agrees(parser: *const Parser, index: u32, components: u32, allowed: Encoding, count: u64, fromDraco: bool)->bool
+        {
+            if index == Missing
+            {
+                return true
+            }
+
+            if index >= parser.document.accessors.count
+            {
+                return false
+            }
+
+            let accessor = ref parser.document.accessors[index]
+            let shape    = AccessorData{bytes: "", components: componentCount(accessor.kind), componentType: accessor.componentType, normalized: accessor.normalized}
+            let size     = cast(u64, shape.components * componentSize(shape.componentType))
+            if not size or accessor.count != count or not shape.isShaped(components, allowed)
+            {
+                return false
+            }
+
+            if fromDraco
+            {
+                return true
+            }
+
+            if accessor.bufferView >= parser.document.bufferViews.count
+            {
+                return false
+            }
+
+            // Each element takes at least one byte, so checking the count first keeps the end in range.
+            let view   = ref parser.document.bufferViews[accessor.bufferView]
+            let stride = view.byteStride ? view.byteStride : size
+            return stride >= size and
+                   accessor.byteOffset <= view.byteLength and
+                   count <= view.byteLength and
+                   (not count or accessor.byteOffset + stride * (count - 1) + size <= view.byteLength)
+        }
+
+        if not agrees(me, attributes.position, 3, .attributeEncodings(.Position), vertexCount, isDraco and decoded.position != Missing) or
+           not agrees(me, attributes.normal, 3, .attributeEncodings(.Normal), vertexCount, isDraco and decoded.normal != Missing) or
+           not agrees(me, attributes.tangent, 4, .attributeEncodings(.Tangent), vertexCount, isDraco and decoded.tangent != Missing)
+        {
+            return false
+        }
+
+        for set in MaxTexCoordSets where set == 0 or (texCoordSets & (1 << set)) != 0
+        {
+            if not agrees(me, attributes.texCoord(set), 2, .attributeEncodings(.TexCoord), vertexCount, isDraco and decoded.texCoord(set) != Missing)
+            {
+                return false
+            }
+        }
+
+        let colors    = .attributeEncodings(.Color)
+        let fromDraco = isDraco and decoded.color0 != Missing
+        if not agrees(me, attributes.color0, 3, colors, vertexCount, fromDraco) and
+           not agrees(me, attributes.color0, 4, colors, vertexCount, fromDraco)
+        {
+            return false
+        }
+
+        // A Draco primitive gives its own indices.
+        if isDraco or primitive.indices == Missing
+        {
+            return true
+        }
+
+        if primitive.indices >= .document.accessors.count
+        {
+            return false
+        }
+
+        let count = .document.accessors[primitive.indices].count
+        return agrees(me, primitive.indices, 1, .Uint8 | .Uint16 | .Uint32 | .Unorm8 | .Unorm16, count, false)
     }
 
     // Records accessor `index` in the recipe and returns its index there: `Missing` for none,

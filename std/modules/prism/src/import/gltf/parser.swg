@@ -86,6 +86,16 @@ func copyLimitError(limit: u64)->Errors.OverflowError
     return limitError("glTF images, morph targets and keyframes exceed the limit of % bytes", limit)
 }
 
+// The vertex attributes of a primitive.
+enum VertexAttribute
+{
+    Position
+    Normal
+    Tangent
+    TexCoord
+    Color
+}
+
 // Converts a decoded glTF document into a scene, validating every reference on the way.
 struct Parser
 {
@@ -1982,6 +1992,20 @@ impl Parser
         return result
     }
 
+    // Returns the encodings `attribute` accepts, widened under `KHR_mesh_quantization`.
+    mtd const attributeEncodings(attribute: VertexAttribute)->Encoding
+    {
+        let integers = .quantized ? Encoding.Normalized | Encoding.Integer : Encoding.None
+        let signed   = .quantized ? Encoding.Snorm8 | Encoding.Snorm16 : Encoding.None
+        switch attribute
+        {
+        case .Position:         return .Float | integers
+        case .Normal, .Tangent: return .Float | signed
+        case .TexCoord:         return Encoding.Float | Encoding.Unorm8 | Encoding.Unorm16 | integers
+        case .Color:            return Encoding.Float | Encoding.Unorm8 | Encoding.Unorm16
+        }
+    }
+
     // Reads the vertex arrays and the indices of `primitive` into `result`, decompressing it
     // first when it is compressed. `texCoordSets` has bit `n` set when a material reads
     // coordinate set `n`.
@@ -1990,13 +2014,12 @@ impl Parser
         let attributes = ref primitive.attributes
 
         // Quantized attributes, under KHR_mesh_quantization, are decoded to floats.
-        let quantizedIntegers = .quantized ? Encoding.Normalized | Encoding.Integer : Encoding.None
-        let quantizedSigned   = .quantized ? Encoding.Snorm8 | Encoding.Snorm16 : Encoding.None
+        let positionEncodings = .attributeEncodings(.Position)
 
         // The declared vertices are checked against the limit before anything is built for them,
         // decompressed arrays included.
         let declared = try .accessorShape(attributes.position, user)
-        if declared.isShaped(3, .Float | quantizedIntegers)
+        if declared.isShaped(3, positionEncodings)
         {
             try .countVertices(declared.count)
         }
@@ -2005,7 +2028,7 @@ impl Parser
 
         // Vertex attributes.
         let positions = try .accessor(attributes.position, user)
-        if not positions.isShaped(3, .Float | quantizedIntegers)
+        if not positions.isShaped(3, positionEncodings)
         {
             fail invalidError("glTF accessor % holds POSITION values that are not float VEC3", attributes.position)
         }
@@ -2016,13 +2039,13 @@ impl Parser
         // Returns the elements of the attribute `accessor`, checked against the vertex count.
         if attributes.normal != Missing
         {
-            let normals = try .vertexAccessor(attributes.normal, "NORMAL", "float VEC3", 3, .Float | quantizedSigned, vertexCount, user)
+            let normals = try .vertexAccessor(attributes.normal, "NORMAL", "float VEC3", 3, .attributeEncodings(.Normal), vertexCount, user)
             normals.appendVectors(ref result.normals)
         }
 
         if attributes.tangent != Missing
         {
-            let tangents = try .vertexAccessor(attributes.tangent, "TANGENT", "float VEC4", 4, .Float | quantizedSigned, vertexCount, user)
+            let tangents = try .vertexAccessor(attributes.tangent, "TANGENT", "float VEC4", 4, .attributeEncodings(.Tangent), vertexCount, user)
 
             // Only the sign of W matters: a negative W gives -1, any other 1.
             tangents.appendVectors(ref result.tangents)
@@ -2033,7 +2056,7 @@ impl Parser
         }
 
         // Set 0 is always read when present; other sets only when a material reads them.
-        let texCoordEncodings = Encoding.Float | Encoding.Unorm8 | Encoding.Unorm16 | quantizedIntegers
+        let texCoordEncodings = .attributeEncodings(.TexCoord)
         for set in MaxTexCoordSets
         {
             let accessor = attributes.texCoord(set)
@@ -2050,7 +2073,7 @@ impl Parser
 
         if attributes.color0 != Missing
         {
-            let colorEncodings = Encoding.Float | Encoding.Unorm8 | Encoding.Unorm16
+            let colorEncodings = .attributeEncodings(.Color)
             let shape          = try .accessorShape(attributes.color0, user)
             if (shape.isShaped(3, colorEncodings) or shape.isShaped(4, colorEncodings)) and shape.count != vertexCount
             {

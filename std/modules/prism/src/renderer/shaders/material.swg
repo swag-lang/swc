@@ -496,7 +496,7 @@ impl MaterialReader
                 let at = .coordinates(.BaseColor)
                 let steps = .isResolved() or .parallaxGradients ? .steps(.BaseColor) : {Swag.Shader.dFdx(at), Swag.Shader.dFdy(at)}
                 let pageMap = VirtualTextureBinding.fromTable(.material.virtualBaseColor)
-                return color * pageMap.sampleGradients!{Feedback}(at, steps.dx, steps.dy, .bias, feedback, partition)
+                return color * pageMap.sampleGradients!{Feedback}(at, steps.dx, steps.dy, .bias, feedback, partition, .material.virtualFeedbackBase)
             }
         }
 

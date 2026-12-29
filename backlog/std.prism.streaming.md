@@ -1310,12 +1310,14 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   per 16 KiB pair was 35.4 ns before accounting and 35.9 ns after,
   over 160 batches of 2,048 pairs per path. The Vulkan test retains the prior buffer
   across a slot replacement and reconciles the readback and the retirement counters.
-- Next: Give each request generation a trace ID through read, decode, staging, destination
-  reservation, submission, fence, publication, last use and destruction. Join logical mesh
-  and image ownership to Vulkan block, heap, offset and size. Replay a shared source with
-  two consumers, a cancelled upgrade and a replacement still referenced by an older frame.
-- Evidence: Renderer.memoryReport reports logical residency. Device allocation counters also
-  include unused ranges, upload buffers and deferred releases. Their peaks can occur apart.
+- Next: Carry the load ID from decode through staging, destination reservation, submission,
+  fence, publication, last use and destruction. Join logical mesh and image ownership to
+  Vulkan block, heap, offset and size. Replay a cancelled upgrade and a replacement still
+  referenced by an older frame.
+- Evidence: File-read and decode spans share a load ID across coalesced requests.
+  Vulkan heap statistics distinguish queued, submitted and reusable stream staging.
+  Renderer.memoryReport reports logical residency. Device allocation counters also include
+  unused ranges, upload buffers and deferred releases. Their peaks can occur apart.
 - Done when: At every sampled instant reconcile unique committed blocks with live ranges,
   pending and retiring ranges, padding and free space. Count shared and aliased ranges once.
   Attribute the difference from driver telemetry and show peak contributors at the same

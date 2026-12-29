@@ -572,3 +572,78 @@ impl Streaming.ISource for DelayedFileSource
         Swag.require(removed.reads[0].failed)
     }
 }
+
+// Two holders of a load have one read and decode, but subsequent loads of the
+// same range, including on another loader, need their own identity in the trace.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let path = patternFile(13, 64)
+    defer catch File.delete(path)
+    var profile: ProfileSnapshot
+    profile.durationMs = 600_000
+    profile.collecting.store(Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks()))
+    let copy = func(context: *Streaming.DecodeContext) { context.output.add(context.input) }
+    for _ in 2
+    {
+        var files  = Streaming.FileSource.create({backend: .Threads, threads: 1})
+        var loader = Streaming.Loader.create({})
+        loader.profileCapture = ref profile
+        let request = Streaming.RequestDesc{source: ref files, resource: path, size: 64, key: 1,
+                                             profileAsset: "Shared source", decode: copy}
+        let first = loader.request(request)
+        let other = loader.request(request)
+        loader.waitFor(first)
+        loader.waitFor(other)
+        Swag.require(loader.stats().coalesced == 1 and loader.data(first) == loader.data(other))
+        loader.release(first)
+        loader.release(other)
+
+        let repeated = loader.request(request)
+        loader.waitFor(repeated)
+        Swag.require(holdsPattern(loader.data(repeated), seed: 13, offset: 0))
+        loader.release(repeated)
+    }
+
+    var reads, decodes: Array!{u64}
+    var trace: FrameTrace
+    for ref span in profile.streaming where span.asset == "Shared source"
+    {
+        switch span.name
+        {
+        case "Read streamed asset": reads.add(span.loadId)
+        case "Decode streamed asset": decodes.add(span.loadId)
+        default: break
+        }
+
+        trace.addStreamingSpan(span)
+    }
+
+    Swag.require(reads.count == 4 and decodes.count == 4)
+    for read, index in reads
+    {
+        Swag.require(read != 0)
+        var matching = 0_u32
+        for decode in decodes where decode == read
+        {
+            matching += 1
+        }
+
+        Swag.require(matching == 1)
+        for previous in index
+        {
+            Swag.require(reads[previous] != read)
+        }
+    }
+
+    let json = trace.toJson()
+    for read in reads
+    {
+        let id = Format.toString("\"load_id\":\"%\"", read)
+        Swag.require(json.contains(id.toString()))
+    }
+}

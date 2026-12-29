@@ -637,3 +637,6 @@ after: `core` 3,957.9 / 3,958.0, the compiler 12,246.8 / 12,246.7, `gui` 18,612.
 with no walk added: not measured.
 
 **No condition on an `opEquals` that the compiler calls.** One test by condition of a function, with no walk: not measured.
+
+**The help for what a new object shows.** Only `result keeps` is proposed. Same command and unit as above, before / after: `core` 3,971.9 / 3,971.9,
+the compiler 12,250.0 / 12,249.9, `gui` 18,629.4 / 18,627.7, `swagvault` 10,557.8 / 10,558.0.

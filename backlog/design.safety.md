@@ -965,7 +965,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   generic. It is the case of `deque`, `list`, `orderedmap`, `priorityqueue`, `sharedlist`, `staticarray`, `memory/children`, `rand/rng` and `slice/treat`,
   which the tests of `core` show.
 - Left to read, function by function: the calls of the system in `system/environment.window.{win32,linux}.swg`; the capacity arithmetic of
-  `serialization/tagbin/fast.{writer,reader}.swg`. `serialization/read/sequence.swg` needs `beginSequence` to say `NeedsTrust`, on its interface too.
+  `serialization/tagbin/fast.{writer,reader}.swg`. `serialization/read/sequence.swg` still waits: its `beginSequence` need trust, but `replaceArray` is said to let a view of its local `values` escape, in a trusted block too.
   The generic `parse` of `system/command{arguments,line}.parse.swg` writes through addresses, and needs clauses that reach its callers.
 - Read on 2026-12-29 after the step of the bootstrap that has `strict/exchange.swg`: what holds `slice/sort.swg`, and `priorityqueue.swg` with it, is a
   false refusal of the checker of the memory that older builds give too. With `struct F { v: [..] const u32, id: u32 }`, `func inner(value: *F) where value
@@ -998,7 +998,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Tried on 2026-12-29 with every source of `core/src/{serialization,compress}` marked: 555 errors in 33 files, and none became strict. Two limits of the
   memory checker block most codecs. A `parallel for` closure forgets that the local array that it fills is apart from the slice that it reads
   (`compress/{snappy/codec,snappy/frame,zstd/encoder,lz4/frame,deflate/parallel}`), also with `where result apart from` on the callee. In `serialization`, the readers and writers take an address and a type:
-  `IDecoder.beginSequence` and `IEncoder.beginSequence` have to say `NeedsTrust`, `replaceArray` needs a form that takes its values away from a local, and
+  the `beginSequence` of the backends and the writes of `IEncoder` say `NeedsTrust` since, `replaceArray` needs a form that takes its values away from a local, and
   `plan.swg` and `tagbin/plan.swg` keep views of their own fields and return views of guarded tables that live as long as the program.
 - Read again on 2026-12-29 for the two limits above. A closure now takes what a call ends in a variable that it captured by reference as
   apart from a view that it captured by value, which its function proves.

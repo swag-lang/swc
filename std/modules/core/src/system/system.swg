@@ -4,8 +4,7 @@
 
 // Runs `stmt` with `cxt` as the current execution context, then restores the previous one.
 //
-// `cxt` also holds the errors raised in `stmt`, so handle them there: one that leaves the
-// statement does not reach the caller.
+// An error that leaves the statement goes to the caller, which finds the previous context current.
 #[Swag.Macro]
 func pushContext(cxt: Swag.Context, stmt: #code)
 {

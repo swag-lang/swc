@@ -1250,16 +1250,3 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   design.safety.027.
 - Done when: the call above is accepted.
 - Related: design.safety.027, design.safety.026
-
-### design.safety.031 — A pointer to the context of the thread is taken to last forever
-
-- Tags: #bug #safety #memory #soundness #compiler
-- Problem: the memory checker gives the result of `Swag.getContext()` no region. A strict source can keep it, or the address of
-  a field of it, after `System.pushContext(cxt) { ... }`, or store it in a global inside this statement, while `cxt` is a value
-  that ends. A function called inside the statement can do the same, since it receives the context in no parameter.
-- Evidence: in a strict source, `var kept: maybe *const Swag.Context`, then in a scope of its own `var cxt = deref Swag.getContext()`
-  and `System.pushContext(cxt) { kept = Swag.getContext() }`, then a read of `kept.user0` after the scope: accepted on c3a5fadef.
-- Next: give the result the region of a variable of the function, which holds nothing, and the region of what `setContext`
-  received where one of these calls reaches.
-- Done when: `tests/strict` refuses these programs and accepts the ones that restore the previous context.
-- Related: design.safety.004

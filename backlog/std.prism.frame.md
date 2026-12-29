@@ -964,6 +964,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   preserve the one-tick main age, or five ticks with gaps. Three synchronization-validated
   llvmpipe runs reduce the map's oldest sample from 152 to 14 ticks. A fourth with host gaps
   reduces it to 16 ticks, with five ticks on the main view under both policies.
+- Evidence: A 24-tick pause in secondary admissions keeps all 24 main draws on the
+  recording device and 23 or 24 in two Vulkan software runs. When one slot returns,
+  earliest expiry produces a fresh map sample in five ticks on the recording device
+  and in five or six on Vulkan. Declaration order has no fresh map sample in the
+  96 remaining ticks in those runs. All four preceding recording-device replay tables
+  match with the pause option off.
 - Next: Measure main-view residency, retained memory and probe recovery around pause and resume.
 - Evidence: View histories, occlusion and exposure persist by handle. Streaming aggregates
   camera demand and caller-bound textures exclude static shadow atlas retention.

@@ -294,6 +294,12 @@ have 85 stale ticks, up from 12, and the map falls from 140 to 18. The main view
 with the same one-tick maximum age. With skipped host wakes the map's oldest sample falls
 from 152 to 16 ticks, and the main view reaches five ticks under both policies.
 
+Add `--cadence-budget-pause` to suspend paced secondary submissions for ticks 240 through
+263. The main view continues to receive every host wake. The second table counts draws in
+that window and measures ticks from budget restoration to the first observed sample from a
+new draw. A dash means no fresh sample was observed before the replay ended. The full-rate
+control continues issuing secondary draws during the same window.
+
 ## Reconciling view requests at presentation
 
 ```sh

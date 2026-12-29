@@ -816,10 +816,13 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   of imported Swag shaders, including windows and lamp glass. Three map material approximations
   remain.
   [Sequence reader](../apps/modules/swagscope/src/viewers/model/unreal/sequence.swg)
-- Next: Match the atmospheric scattering, clouds and recaptured indirect lighting, then exercise section
-  blends, mixed and cubic interpolation, a nested time range, spawnables, visibility, playback
-  settings, legacy bindings and a streamed level with external actors. Include an absent object
-  binding and a runtime event.
+- Evidence: float tracks can also preserve unweighted cubic Hermite keys. The reader converts
+  tangents from value per Unreal tick to value per second. A tested curve reaches its analytic
+  midpoint and holds its final value through the playback end.
+- Next: Match atmospheric scattering, clouds and recaptured indirect lighting. Exercise section
+  blends, mixed interpolation, weighted tangents, cubic transforms, a nested time range,
+  spawnables, visibility, playback settings, legacy bindings and a streamed level with external
+  actors. Include an absent object binding and a runtime event.
 - Done when: At fixed times, the same actors, lights, material values and layer selections appear
   in Scope and native Prism. Unsupported runtime events are reported without running arbitrary
   scripts.

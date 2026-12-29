@@ -62,3 +62,120 @@ using Core, Core.Math
     Swag.require(after.r or after.g or after.b)
     Swag.require(device.stats().validationMessages == 0)
 }
+
+// Compare the cutout the importer decodes up front with the same mesh cooked
+// from file ranges. Exercise its visible cut, shadows and picking around a
+// switch to a solid material and back to the cutout.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Size = 96_u32
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let target = expect gpu.createTarget({width: Size, height: Size})
+    defer gpu.destroyTarget(target)
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    var files = documentFiles()
+    let path   = writeMaskedWavesDocument(ref files, 144, 0.02, filtered: false)
+    var eager  = expect Scene.load(path)
+    var ranges = expect Scene.load(path, {deferMeshBuffers: true})
+    for scene in [ref eager, ref ranges]
+    {
+        var solid = scene.materials[0]
+        solid.alphaMode = .Opaque
+        scene.materials.add(#move solid)
+        scene.variants.add("Solid")
+        scene.meshes[0].primitives[0].variants.add({variant: 0, material: 1})
+    }
+
+    var world: RenderWorld
+    world.extract(ref eager)
+    discard world.addLight({kind: .Directional, intensity: 2},
+                           Matrix4x4.createLookAt({0, 0, 0}, {0.4, -1, 0.2}, {0, 1, 0}).inverted())
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+
+    var reference: Pixel.Image
+    var expected: [5] bool
+    for deferred in [false, true]
+    {
+        let scene = deferred ? ref ranges : ref eager
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, brdfTableSize: 8, brdfTableSamples: 4,
+                                                   cook: {directory: directory, racyWindow: 0, textures: false}})
+        renderer.settings.toneMapper       = .Clamp
+        renderer.settings.solarSky.enabled = false
+        renderer.settings.shadows.enabled  = true
+        renderer.settings.samples          = 1
+        renderer.settings.environmentIntensity = 0
+        renderer.settings.gpuCulling       = false
+        expect renderer.upload(scene)
+        Swag.require(renderer.meshStreamingStats().primitives == 1, "the cutout must be eligible from either importer path")
+        renderer.setMeshLevelError(1)
+        renderer.setMeshShadowLevelError(1)
+        renderer.setMeshLevelFade(0)
+        drawClustersUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+
+        let stats = renderer.meshStreamingStats()
+        Swag.require(stats.shadowTriangles > 0)
+        let image = expect Prism.readTarget(gpu, target)
+        if not deferred
+        {
+            var covered = 0_u32
+            for y in Size
+            {
+                for x in Size
+                {
+                    let color = image.pixelColor(x, y)
+                    covered += color.r or color.g or color.b ? 1 : 0
+                }
+            }
+
+            Swag.require(covered > Size * Size / 4 and covered < 3 * Size * Size / 4)
+            reference = image
+        }
+        else
+        {
+            let different = countDifferent(reference, image, 1)
+            Console.printf("decoded and deferred cutout clusters: % pixels differ by more than one code value\n", different)
+            Swag.require(different <= Size * Size / 100)
+        }
+
+        var hits = 0_u32
+        for x, index in [32_u32, 40, 48, 56, 64]
+        {
+            let hit = expect renderer.pickPixel(ref world, camera, Size, Size, x, Size / 2)
+            if hit.isValid()
+            {
+                hits += 1
+                Swag.require(hit.instance == world.instanceOf(0))
+            }
+
+            if not deferred
+            {
+                expected[index] = hit.isValid()
+            }
+            else
+            {
+                Swag.require(hit.isValid() == expected[index])
+            }
+        }
+
+        Swag.require(hits > 0 and hits < expected.count, "picking samples must include both the cutout and its holes")
+
+        expect renderer.setVariant(scene, 0)
+        drawClustersUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+        for x in [32_u32, 40, 48, 56, 64]
+        {
+            let hit = expect renderer.pickPixel(ref world, camera, Size, Size, x, Size / 2)
+            Swag.require(hit.isValid() and hit.instance == world.instanceOf(0))
+        }
+
+        expect renderer.setVariant(scene, NoVariant)
+        drawClustersUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+        let restored = expect Prism.readTarget(gpu, target)
+        Swag.require(countDifferent(image, restored, 1) <= Size * Size / 100, "restoring the cutout must restore its shading and coverage")
+    }
+
+    Swag.require(device.stats().validationMessages == 0)
+}

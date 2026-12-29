@@ -1439,6 +1439,63 @@ func glassPanelScene(roughness: f32)->Prism.Scene
                  "the glass exit traces a volume beyond the pixel budget")
 }
 
+// Two small closed volumes share the ray budget while keeping their own screen coordinates.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not Prism.TracedReflections.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect refractionRenderer(gpu, 1, 0.6)
+    renderer.settings.headlight                        = 0
+    renderer.settings.samples                          = 1
+    renderer.settings.resolution                       = {maxPixels: 0, maxScale: 1}
+    renderer.settings.tracedReflections.enabled        = true
+    renderer.settings.tracedReflections.frontLayer     = false
+    renderer.settings.screenSpace.enabled              = true
+    renderer.settings.screenSpace.occlusion.enabled    = false
+    renderer.settings.screenSpace.diffuse.enabled      = false
+    renderer.settings.screenSpace.reflections.enabled  = false
+    renderer.settings.screenSpace.antiAliasing.enabled = false
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{metallic: 0, roughness: 0.015, transmission: 1,
+                                       volume: {thickness: 0.64, attenuationDistance: 1, attenuationColor: {0.6, 0.9, 1}}})
+    var sphere = primitiveOf(0)
+    addSphere(ref sphere, 0.32, 24)
+    var primitives: Array!{Prism.Primitive}
+    primitives.add(#move sphere)
+    placeMesh(ref scene, #move primitives)
+    scene.nodes[0].translation = {-1.2, 0, 0}
+    let left = expect drawnFromFront(gpu, ref renderer, ref scene, 640, 360)
+    scene.nodes[0].translation = {1.2, 0, 0}
+    let right = expect drawnFromFront(gpu, ref renderer, ref scene, 640, 360)
+    scene.nodes.add(Prism.Node{mesh: 0, translation: {-1.2, 0, 0}})
+    scene.roots.add(1)
+    let pair = expect drawnFromFront(gpu, ref renderer, ref scene, 640, 360)
+    Swag.require(livePasses(ref renderer, "glass refraction") == 1,
+                 "a gap between glass volumes uses their shared ray budget")
+    for y in 175 to 184
+    {
+        for x in 140 to 153
+        {
+            let singleLeft  = left.pixelColor(x, y)
+            let singleRight = right.pixelColor(639 - x, y)
+            Swag.require(singleLeft.g > 100 and singleRight.g > 100)
+            Swag.require(pair.pixelColor(x, y) == singleLeft and pair.pixelColor(639 - x, y) == singleRight,
+                         "each glass uses the exit color at its own screen coordinates")
+        }
+    }
+
+    Swag.require(device.stats().stateMismatches == 0)
+}
+
 // Builds a wall one unit behind the origin, unlit and white, or black with a white square in
 // the middle of the view, and a small slab of the roughest glass, `slab`, near the top left
 // corner of the view.

@@ -9,6 +9,9 @@ measures motion against settled images on the same path and compares two version
 Build the Release driver using [Build and run](README.md#build-and-run). Keep a copy of the
 reference driver outside the checkout **before** editing the renderer, then build the candidate
 in a separate output directory. Use the same compiler, device, power settings and scene files.
+Build each driver from its own source directory. The compiler searches the current directory
+and its parents before `SWAG_PATH`. Check the standard library path with `swc info` when using
+an exported source tree.
 Run the commands below from the repository root with Python 3.10+, Pillow and NumPy.
 The examples use Windows executable names. Each output directory must be new.
 
@@ -35,10 +38,20 @@ path and does not need a driver. A GLB from a separate corpus can have the same 
 different fingerprint. A partial selection can be replayed with `--scene`; record its coverage
 alongside the results.
 
+If the sibling corpus is missing, recover the exact Sponza input from Git history into a new
+scratch directory. Both Sponza views use this GLB. The preflight checks it against the archive.
+
+```sh
+samples=$(mktemp -d)
+git show 4bc5bb1c72:bin/std/modules/prism/tests/fixtures/glb/mcguire/crytek-sponza.glb > "$samples/crytek-sponza.glb"
+python bench/render-benchmark/motion.py --preflight --local "$samples" --scene Sponza345 --scene Sponza285 --baseline bench/render-benchmark/reports/gi-motion.csv
+```
+
 For each GI change, replay its affected paths before and after the edit, including Turn or
-Travel when the change affects moving views. For a focused check add `--scene salon-cove --motion Travel`.
-Repeat `--scene` for several views. Run the entire selection again before accepting a fix. To save a new baseline, omit
-`--reference`. Later, pass `--baseline ../gi-fixtures/metrics.csv` instead of a reference
+Travel when the change affects moving views. For a focused check add
+`--scene salon-cove --motion Travel`. Repeat `--scene` for several views. Run the entire
+selection again before accepting a fix. To save a new baseline, omit `--reference`.
+Later, pass `--baseline ../gi-fixtures/metrics.csv` instead of a reference
 executable. The runner checks SHA-256 for each requested GLB. The following example compares
 against the archived run on Intel Arc graphics, whose timing is machine specific.
 

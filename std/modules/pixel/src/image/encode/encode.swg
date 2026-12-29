@@ -37,6 +37,7 @@ public interface IImageEncoder
 // also need the codec's methods, which can call back into the registry.
 #[Swag.Compiler]
 internal func builtinEncoderFormat!{T}()->ImageFormat
+    where drops T
 {
     var codec: T
     return codec.IImageEncoder.format()
@@ -191,10 +192,9 @@ public impl Image
             fail InvalidFormatError{"invalid image"}
         }
 
-        let encoder = Memory.new!{T}()
-        defer Memory.delete(encoder)
-        let itf: IImageEncoder = encoder
-        return try .encodeUsing(itf, options)
+        // Made from its type, as a registered codec: the caller of an interface cannot say that it drops a 'T'.
+        let type: typeinfo = T
+        return try .encodeDataWith(cast(*const TypeInfoStruct, type), options)
     }
 
     private mtd const encodeDataWith(encoderType: *const TypeInfoStruct, options: maybe any)->ConcatBuffer fail

@@ -659,8 +659,17 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   `foggySky` fixture passed in 69 seconds with the Mesa cache disabled on the same Lavapipe,
   with a sampled peak resident set of 1.03 GiB for the test process. The repeat with a populated
   Mesa cache passed in 4.2 seconds.
+- Evidence: the `uplink-gold` Turn replay at `89c612401e`, High at 960 × 540 and render scale 0.5,
+  timed out at 900 seconds without producing an image on Lavapipe 25.0.7 with a cold Mesa
+  cache. Resident memory was about 6 GiB. The active view thread was in LLVM 19.1.7 live-interval
+  analysis under Lavapipe's JIT. A retry of the same view at the same revision on Lavapipe
+  26.1.6 ended with SIGSEGV before the first image. The shader remains unidentified.
+- Evidence: on Lavapipe 26.1.6, the default High Turn of `salon-cove` also ended with SIGSEGV.
+  The High Turn of `Sponza345` with the archived GLB timed out after 720 seconds without an
+  image. During both replays the view was observed compiling code in LLVM's MCJIT.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
-  variants. Measure cold compilation time and peak memory independently from frame execution.
+  variants. Isolate the first pending pass in the Uplink Gold replay. Measure cold compilation
+  time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change
   preserves the pixels and its cold and warm cost on the supported adapters.
 - Related: std.prism.shaders.103, std.prism.postprocess.018

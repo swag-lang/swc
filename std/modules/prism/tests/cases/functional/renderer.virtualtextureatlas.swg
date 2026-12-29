@@ -1,0 +1,235 @@
+#global private
+
+using Core, Core.Math
+
+struct VirtualTextureTestPush
+{
+    binding: Shading.VirtualTextureBinding
+    output:  u32
+}
+
+const SampleVirtualTextureStage = #run testStage("sampleVirtualTexture", """
+    struct VirtualTextureTestPush
+    {
+        binding: VirtualTextureBinding
+        output:  u32
+    }
+
+    #[Swag.Shader.Compute(8)]
+    func sampleVirtualTexture(push: VirtualTextureTestPush)
+    {
+        let i = Swag.Shader.globalInvocationId().x
+        let x = i & 1 ? 0.75_f32 : 0.25
+        let mip = cast(f32, i / 2) * 0.5
+        let binding = VirtualTextureBinding.fromTable(push.binding.sources.z)
+        writableAt!{F32x4}(push.output)[i] = binding.sample([x, 0.5], mip)
+    }
+    """, files: [swagFile("virtualtexture.swg", #include("../../../src/renderer/streaming/shaders/virtualtexture.swg"))])
+
+func sampleAtlas(gpu: IDevice, pipeline: PipelineHandle, atlas: *Streaming.VirtualTextureAtlas)->Array!{f32}
+{
+    let output = expect gpu.createBuffer({size: 8 * 16, usage: .Storage | .CopySource}, [])
+    defer gpu.destroyBuffer(output)
+    let id = expect gpu.createBufferDescriptor(output, 0, 0)
+    defer gpu.destroyDescriptor(id)
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(output, .AnyRead, .ShaderWrite))
+    commands.setPipeline(pipeline)
+    commands.setPushConstants(VirtualTextureTestPush{atlas.binding(), id.index})
+    commands.dispatch(1)
+    commands.barrier(Barrier.ofBuffer(output, .ShaderWrite, .AnyRead))
+    let lists: [1] *const CommandList = [ref commands]
+    atlas.noteUse(expect gpu.submit({lists: lists}))
+    return readFloats(gpu, output, 0, 32)
+}
+
+func exerciseTextureAtlas(gpu: IDevice, normal: bool = false)
+{
+    let pipeline = expect gpu.createComputePipeline({shaders: {compute: SampleVirtualTextureStage, name: "test.sampleVirtualTexture"},
+                                                     pushConstantBytes: #sizeof(VirtualTextureTestPush)})
+    defer gpu.destroyPipeline(pipeline)
+    // The left and right sample sites will carry different fine-level signals.
+    var image = Pixel.Image.create(256, 8, .RGBA8)
+    for y in 8
+    {
+        for x in 256
+        {
+            let at = (y * 256 + x) * 4
+            let code = cast(u8, ((x / 8) & 1) != 0 ? 240 : 16)
+            image.pixels[at] = code
+            image.pixels[at + 1] = 128
+            image.pixels[at + 2] = cast(u8, 255 - code)
+            image.pixels[at + 3] = 255
+        }
+    }
+
+    // Only the left half carries a distinct finest-level signal at u = 0.25.
+    // The sample lies at the boundary between the two middle texels of a mip-one texel pair.
+    for y in 8
+    {
+        for x in [63_u64, 64, 191, 192]
+        {
+            let code = cast(u8, x < 128 ? 255 : 0)
+            image.pixels[(y * 256 + x) * 4] = code
+            image.pixels[(y * 256 + x) * 4 + 2] = cast(u8, 255 - code)
+        }
+    }
+
+    var files = documentFiles()
+    let path = files.write("renderable-virtual-texture.swagpack", [])
+    let options = normal ? Cook.VirtualTexture.Options{format: .Bc5, usage: .Normal} : Cook.VirtualTexture.Options{}
+    expect Cook.VirtualTexture.cook(path.toString(), ref image, options)
+    var file = Streaming.FileSource.create({threads: 1})
+    var source: Streaming.Pack.Source
+    source.open(expect Streaming.Pack.Index.load(path.toString()), path.toString(), ref file)
+    var atlas: Streaming.VirtualTextureAtlas
+    requireError(try atlas.open(gpu, ref source, 9, budget: 1))
+    expect atlas.open(gpu, ref source, 9, budget: 4 * 1024 * 1024)
+    Swag.require(atlas.allocatedBytes() <= 4 * 1024 * 1024)
+
+    let before = sampleAtlas(gpu, pipeline, ref atlas)
+    Swag.require(Math.abs(before[0] - before[16]) < 0.01 and Math.abs(before[4] - before[20]) < 0.01)
+    Swag.require(expect atlas.makeResident({0, 0, 0}))
+    let left = sampleAtlas(gpu, pipeline, ref atlas)
+    Swag.require(left[0] > before[0] + 0.12 and Math.abs(left[4] - before[4]) < 0.01)
+    Swag.require(Math.abs(left[16] - before[16]) < 0.01)
+    Swag.require(Math.abs(left[8] - (left[0] + left[16]) * 0.5) < 0.016)
+    if normal
+    {
+        Swag.require(left[2] + 0.12 < before[2])
+    }
+
+    Swag.require(expect atlas.makeResident({0, 1, 0}))
+    let right = sampleAtlas(gpu, pipeline, ref atlas)
+    Swag.require(Math.abs(right[0] - before[0]) < 0.01 and right[4] + 0.12 < before[4])
+    if normal
+    {
+        Swag.require(right[6] > before[6] + 0.12)
+    }
+}
+
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    exerciseTextureAtlas(device)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    exerciseTextureAtlas(device)
+    if device.features().bcTextures
+    {
+        exerciseTextureAtlas(device, normal: true)
+    }
+}
+
+func renderVirtualColor(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->[3] u8
+{
+    expect renderer.render(world, camera, target, {0, 0, 0, 1})
+    let image = expect Prism.readTarget(gpu, target)
+    let at = (32_u64 * 64 + 32) * 4
+    return [image.pixels[at], image.pixels[at + 1], image.pixels[at + 2]]
+}
+
+func exerciseVirtualMaterial(gpu: IDevice)
+{
+    var scene = texturedSquare({})
+    scene.textures[0].image = NoImage
+    for ref uv in scene.meshes[0].primitives[0].texCoordSets[0]
+    {
+        deref uv = {64.5 / 256, 0.5}
+    }
+
+    var source = Pixel.Image.create(256, 8, .RGBA8)
+    for y in 8
+    {
+        for x in 256
+        {
+            let at = (y * 256 + x) * 4
+            source.pixels[at] = x == 64 ? 255 : 0
+            source.pixels[at + 1] = x == 64 ? 0 : 255
+            source.pixels[at + 2] = 0
+            source.pixels[at + 3] = 255
+        }
+    }
+
+    var files = documentFiles()
+    let path = files.write("virtual-base-color.swagpack", [])
+    expect Cook.VirtualTexture.cook(path.toString(), ref source, {usage: .Color})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.toneMapper = .Clamp
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    let baseline = renderVirtualColor(gpu, ref renderer, ref world, camera, target)
+    Swag.require(baseline[0] >= 250 and baseline[1] >= 250 and baseline[2] >= 250,
+                 Format.toString("authored RGB %/%/%", baseline[0], baseline[1], baseline[2]))
+    expect renderer.bindVirtualBaseColor(0, path.toString(), capacity: 9, budget: 4 * 1024 * 1024)
+    let coarse = renderVirtualColor(gpu, ref renderer, ref world, camera, target)
+    Swag.require(coarse[0] > 24 and coarse[1] > 24 and coarse[2] <= 2,
+                 Format.toString("virtual tail RGB %/%/%", coarse[0], coarse[1], coarse[2]))
+    Swag.require(expect renderer.requestVirtualBaseColorPage(0, {0, 0, 0}))
+    let fine = renderVirtualColor(gpu, ref renderer, ref world, camera, target)
+    Swag.require(fine[0] >= 250 and fine[1] <= 2 and fine[2] <= 2,
+                 Format.toString("virtual fine RGB %/%/%", fine[0], fine[1], fine[2]))
+    renderer.unbindVirtualBaseColor(0)
+    let unbound = renderVirtualColor(gpu, ref renderer, ref world, camera, target)
+    Swag.require(unbound[0] >= 250 and unbound[1] >= 250 and unbound[2] >= 250)
+}
+
+// Draw an ordinary scene material with an opt-in virtual pack and verify the coarse and fine reads.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    exerciseVirtualMaterial(device)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    exerciseVirtualMaterial(device)
+}
+
+// A second queue may still read a layer after the first queue completes.
+#test
+{
+    var device: RecordingDevice
+    device.holdQueues = true
+    let gpu: IDevice = ref device
+    var image = Pixel.Image.create(256, 8, .RGBA8)
+    Memory.clear(image.pixels.storage(), image.byteCount)
+    var files = documentFiles()
+    let path = files.write("virtual-held-layer.swagpack", [])
+    expect Cook.VirtualTexture.cook(path.toString(), ref image)
+    var file = Streaming.FileSource.create({threads: 1})
+    var source: Streaming.Pack.Source
+    source.open(expect Streaming.Pack.Index.load(path.toString()), path.toString(), ref file)
+    var atlas: Streaming.VirtualTextureAtlas
+    expect atlas.open(gpu, ref source, 9, budget: 4 * 1024 * 1024)
+    Swag.require(expect atlas.makeResident({0, 0, 0}))
+    let revision = atlas.revision()
+    let graphics = expect gpu.submit({queue: .Graphics, lists: []})
+    let compute = expect gpu.submit({queue: .Compute, lists: []})
+    atlas.noteUse(graphics)
+    atlas.noteUse(compute)
+    Swag.require(not (expect atlas.makeResident({0, 1, 0})))
+    Swag.require(atlas.revision() == revision and device.waited == 0)
+    expect gpu.wait(graphics)
+    Swag.require(not (expect atlas.makeResident({0, 1, 0})))
+    Swag.require(atlas.revision() == revision and device.waited == 1)
+    expect gpu.wait(compute)
+    Swag.require(expect atlas.makeResident({0, 1, 0}))
+    Swag.require(atlas.revision() == revision + 2 and device.waited == 2)
+}

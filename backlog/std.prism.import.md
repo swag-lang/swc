@@ -374,14 +374,13 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.029 — Align cluster admission and verify dense scene reloads
 
 - Tags: #conformance #streaming #geometry #stress #3d
-- Evidence: decoded mesh admission excludes masked materials and material variants. The
-  file-range path does not use those exclusions. Scope reloads during a large parsed scene's
-  lookup, cook, publication and level upload still need an end-to-end pass.
-- Next: compare identical decoded and deferred masked meshes and material variants. Verify
-  texture alpha, shading and shadows before using a common admission rule. Cancel and reopen
-  large native scenes during the successive stages in Scope.
-  Exercise 1,535, 1,536 and 1,537 triangles through immediate, deferred and recooked paths.
-  Compare picking IDs, page choice, coverage per sample and shadows after a variant switch.
+- Progress: decoded and file-backed static primitives share the 1,536-triangle threshold and
+  check the base material and its alternatives. Opaque and masked variants can use clusters.
+  A blended or transmissive alternative keeps classic geometry available throughout the switch.
+  The lavapipe replay compares settled cutout draws with shadows, picks through the holes, and
+  switches to the opaque variant and back.
+- Next: compare per-sample coverage and page choices after recooking. Cancel and reopen
+  large native scenes during lookup, cook, publication and level upload in Scope.
 - Done when: eligible inputs preserve matching surfaces and use cluster packs whether decoded
   or deferred. Reloads reclaim the abandoned cook workspace and fall back or restore the
   correct cached levels under a bounded GPU and CPU budget.

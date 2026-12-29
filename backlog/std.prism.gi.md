@@ -3147,6 +3147,19 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Evidence: in the global illumination fixtures, the indirect light of the white box is 0.91 of
   Cycles after 15 frames and 0.92 after 120. The overcast sky fixture reaches 0.95 to 0.96, the
   sunlit one 0.94 to 0.95 and the colored box 0.98 to 1.
+- Evidence: on Lavapipe at 256 × 144 with one probe cascade, the lit side of `thin-divider`
+  reaches 0.655, 0.668 and 0.669 of Mitsuba's indirect energy after 16, 64 and 120 frames.
+  The archived Prism revision `c1935dbe4e` reached 0.667 after 64 frames with the same rig.
+  At 120 frames, fixing the probe spacing at 0.75 m or 0.5 m changes the ratio to 0.989 or
+  1.021. The isolated side stays dark in both cases. Check automatic probe placement and
+  coverage before increasing the warm-up or the bounce depth.
+- Evidence: a candidate that prevents the only cascade from refining past the scene's
+  coverage recovers an indirect ratio of 0.998 at 64 frames and reduces FLIP from 0.109 to
+  0.050. A darker interior corner lowers SSIM from 0.945 to 0.932 and PSNR from 25.85 to
+  22.94 dB. Inspect the corner before adopting this placement change.
+- Evidence: on a reduced `salon-cove` Turn (256 × 144, one cascade, 16,384 rays per frame),
+  the same candidate increases the moving-to-settled luminance error from 3.02 to 3.22
+  levels and the difference between stationary frames from 0.36 to 0.52 levels.
 - Next: measure the white box with a longer path depth and a finer surface cache separately, to
   tell a lost bounce from coarse cached light.
 - Next: Sweep proxy error and probe spacing separately at fixed exposure. Record irradiance

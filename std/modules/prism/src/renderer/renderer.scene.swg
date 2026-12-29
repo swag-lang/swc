@@ -239,7 +239,7 @@ impl Renderer
             try .queueStreamedBaseMaterials(scene)
         }
 
-        .startMeshStreaming(scene, proxyBound)
+        .startMeshStreaming(scene, proxyBound, variantMaterialCount: .defaultMaterial)
         if traced
         {
             var deferred = false
@@ -660,6 +660,7 @@ internal impl Renderer
     // Releases the GPU copy of the uploaded scene, which no frame in flight may read.
     mtd releaseScene()
     {
+        .releaseVirtualTextures()
         if .device is VulkanDevice as vulkan
         {
             vulkan.drainStreamTransfers()

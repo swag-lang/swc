@@ -257,3 +257,52 @@ impl ChainWriter
         }
     }
 }
+
+// A bit may advance by two only if it can pass through the intermediate
+// position. A changing mask or an observed intermediate result prevents it.
+#test
+{
+    for type in [IrType.I32, IrType.I64]
+    {
+        for op in [IrOp.Shl, IrOp.ShrU]
+        {
+            for shape in 5
+            {
+                var module: IrModule
+                var b     = IrWriter.start(ref module, "spread", .I64, [.I64, .I64, .I64, .I64])
+                var value = type == .I32 ? b.op(.Truncate, .I32, 0) : 0_u32
+                let mask  = b.value(type)
+                b.copy(mask, type == .I32 ? b.op(.Truncate, .I32, 1) : 1_u32)
+                let step   = b.integer(type, shape == 3 ? 16 : shape == 4 ? 1 : 7)
+                var middle = NoValue
+                for i in 5
+                {
+                    if i == 2 and shape == 1
+                    {
+                        b.copy(mask, type == .I32 ? b.op(.Truncate, .I32, 2) : 2_u32)
+                    }
+
+                    let shifted = b.op(op, type, value, step)
+                    value = b.op(.Or, type, value, b.op(.And, type, mask, shifted))
+                    if i == 1
+                    {
+                        middle = value
+                    }
+                }
+
+                if shape == 2
+                {
+                    value = b.op(.Xor, type, value, middle)
+                }
+
+                b.ret(type == .I32 ? b.op(.ExtendU, .I64, value) : value)
+                let plain   = module
+                var chains: ChainShortener
+                let changed = chains.run(ref module.functions[0])
+                Swag.require(changed == (shape == 0 or shape == 4 or shape == 3 and type == .I64))
+                Swag.require(verifyModule(ref module).isValid())
+                Swag.require(checkModule(ref module, ref plain))
+            }
+        }
+    }
+}

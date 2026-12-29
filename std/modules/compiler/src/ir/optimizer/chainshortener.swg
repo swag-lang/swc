@@ -91,12 +91,133 @@ impl ChainShortener
             }
         }
 
-        return isChanged
+        return .spread(function) or isChanged
     }
 }
 
 private impl ChainShortener
 {
+    // Each step extends a bit set by one position through a mask:
+    // x |= (x << n) & m. After the first step, extending by two through
+    // m & (m << n) gives the same set as two more single steps.
+    mtd spread(f: *IrFunction)->bool
+    {
+        var ready, changed: bool
+        for block in f.blocks where block.count >= 16
+        {
+            for at in block.first + 14 until block.first + block.count - 1
+            {
+                if f.code[at].op != .Or or
+                   f.code[at - 1].op != .And or
+                   (f.code[at - 2].op != .Shl and f.code[at - 2].op != .ShrU)
+                {
+                    continue
+                }
+
+                if not ready
+                {
+                    .describe(f)
+                    ready = true
+                }
+
+                changed = .spreadFive(f, block.first, at) or changed
+            }
+        }
+
+        return changed
+    }
+
+    mtd spreadFive(f: *IrFunction, first, last: u32)->bool
+    {
+        let code  = f.code.storage()
+        let shift = code[last - 2]
+        let mask  = code[last - 1].a
+        let type  = shift.type
+        let count = .homes[shift.b]
+        if (type != .I32 and type != .I64) or
+           count >= Several or
+           code[count].op != .Const or
+           code[count].type != type or
+           not code[count].imm or
+           code[count].imm >= sizeOf(type) * 4
+        {
+            return false
+        }
+
+        var steps: [5] u32
+        var at = last
+        for i in 5
+        {
+            if at >= Several or at < first + 2 or at > last
+            {
+                return false
+            }
+
+            let a = code[at - 2]
+            let b = code[at - 1]
+            let c = code[at]
+            if a.op != shift.op or
+               a.type != type or
+               a.b != shift.b or
+               b.op != .And or
+               b.type != type or
+               b.a != mask or
+               b.b != a.dst or
+               c.op != .Or or
+               c.type != type or
+               c.a != a.a or
+               c.b != b.dst or
+               .homes[a.dst] != at - 2 or
+               .homes[b.dst] != at - 1 or
+               .homes[c.dst] != at or
+               .uses[a.dst] != 1 or
+               .uses[b.dst] != 1 or
+               (i & 1 and .uses[c.dst] != 2)
+            {
+                return false
+            }
+
+            steps[4 - i] = at
+            if i != 4
+            {
+                let previous = .homes[a.a]
+                if previous >= at - 2
+                {
+                    return false
+                }
+
+                at = previous
+            }
+        }
+
+        for i in steps[0] - 1 until last
+        {
+            if writesValue(ref f.code[i]) and code[i].dst == mask
+            {
+                return false
+            }
+        }
+
+        // Reuse the second step for the double mask and the shift count.
+        // Steps three and five now cover two positions each. Step four dies.
+        let second = steps[1]
+        let stride = code[second].dst
+        let both   = code[second - 1].dst
+        f.code[second - 2].a = mask
+        f.code[second]       = IrInst{.Const, type, stride, NoValue, NoValue, code[second].position, imm: code[count].imm * 2}
+        for i in [2, 4]
+        {
+            let end   = steps[i]
+            let input = code[steps[i - 2]].dst
+            f.code[end - 2].a = input
+            f.code[end - 2].b = stride
+            f.code[end - 1].a = both
+            f.code[end].a     = input
+        }
+
+        return true
+    }
+
     // Tells whether block `index` is a whole loop, with a chain that is worth a look.
     func isShortLoop(function: *const IrFunction, index: u32)->bool
     {

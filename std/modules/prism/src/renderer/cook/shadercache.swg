@@ -211,6 +211,12 @@ impl ShaderCache
     // compiler the keys may name.
     mtd find(source: ShaderTextSource)->CookedShader
     {
+        var sharedText: String
+        return .findWithGeometryAlias(source, ref sharedText)
+    }
+
+    private mtd findWithGeometryAlias(source: ShaderTextSource, sharedText: *String)->CookedShader
+    {
         if .toolchains.isEmpty()
         {
             .count(ref .counters.missing)
@@ -220,20 +226,25 @@ impl ShaderCache
         var result: #returntype
         var text    = String.from(source.text)
         text.replace("\r\n", "\n")
-        for toolchain in .toolchains
+        deref sharedText = sharedVirtualGeometry(text, source.stage)
+
+        // Reuse a local ordinary stage first. Older packs can still hold the virtual key.
+        if not sharedText.isEmpty()
         {
-            // The complete shader recipe is in the stage text, so its pack can be read by
-            // content key regardless of the diagnostic name used to cook it.
-            let recipe = shaderRecipe(text, source.stage, toolchain.toString())
-            let key    = recipe.sourceKey([], [])
-            let found  = .store.lookup(ShaderCooker, key, null, localCacheOnly: source.localCacheOnly)
-            if found.isHit()
+            result = .findPack(sharedText.toString(), source.stage, localCacheOnly: true)
+        }
+
+        if result.origin == .Missing
+        {
+            result = .findPack(text, source.stage, source.localCacheOnly)
+        }
+
+        if result.origin == .Missing and not sharedText.isEmpty() and not source.localCacheOnly
+        {
+            let shared = .findPack(sharedText.toString(), source.stage, localCacheOnly: false)
+            if shared.origin == .Found
             {
-                result = .readStagePack(found.path, key, .Found)
-                if result.origin == .Found
-                {
-                    break
-                }
+                result = #move shared
             }
         }
 
@@ -246,12 +257,35 @@ impl ShaderCache
         return result
     }
 
+    private mtd findPack(text: string, stage: ShaderTextStage, localCacheOnly: bool)->CookedShader
+    {
+        var result: #returntype
+        for toolchain in .toolchains
+        {
+            // The complete stage text forms the recipe regardless of its diagnostic name.
+            let recipe = shaderRecipe(text, stage, toolchain.toString())
+            let key    = recipe.sourceKey([], [])
+            let found  = .store.lookup(ShaderCooker, key, null, localCacheOnly: localCacheOnly)
+            if found.isHit()
+            {
+                result = .readStagePack(found.path, key, .Found)
+                if result.origin == .Found
+                {
+                    break
+                }
+            }
+        }
+
+        return result
+    }
+
     // Returns the SPIR-V of `source`: found in a tier, else compiled with the compiler of the
     // cache and published to its writable tiers; missing, with the reason, when no tier holds it
     // and the cache does not compile, or when the source is invalid.
     mtd cook(source: ShaderTextSource)->CookedShader
     {
-        var result = .find(source)
+        var sharedText: String
+        var result = .findWithGeometryAlias(source, ref sharedText)
         if result.origin != .Missing
         {
             return result
@@ -263,7 +297,13 @@ impl ShaderCache
             return result
         }
 
-        return .cookMissing(source)
+        var selected = source
+        if not sharedText.isEmpty()
+        {
+            selected.text = sharedText.toString()
+        }
+
+        return .cookMissing(selected)
     }
 
     // Returns the SPIR-V of `source`, as [[Prism.ShaderCache.cook]] does.

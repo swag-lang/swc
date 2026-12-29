@@ -436,19 +436,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   affected results. Reject obsolete reads after remount.
 - Related: std.prism.import.033, std.prism.import.037
 
-### std.prism.import.035 — Include decoder compatibility in derived geometry keys
-
-- Tags: #test #robustness #3d #streaming
-- Next: Register Draco decoder A and then B for the same byte ranges. Give them different
-  observable output under identical layouts. Exercise replacement between import and delayed
-  decode and across cache restarts.
-- Evidence: The glTF recipe identity records Draco presence. A registered decoder can replace
-  the built-in implementation.
-- Done when: Name the implementation and compatibility version in cook diagnostics. Incompatible
-  outputs never share a hit. Unversioned extensions use an explicit safe policy. Verify local
-  and shared tiers against a clean decode.
-- Related: std.prism.import.034, std.assets.001
-
 ### std.prism.import.036 — Scale reverse dependency queries for shared project assets
 
 - Tags: #optim #test #memory #3d #streaming
@@ -499,7 +486,7 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Done when: Report the changed key component and byte differences per product. Require
   identical artifacts within a declared compatibility class or isolate incompatible outputs.
   Measure unnecessary rebuilds and verify two publishers converge after a worker stops.
-- Related: std.prism.import.035, std.prism.import.038, std.assets.015
+- Related: std.prism.import.038, std.assets.015
 
 ### std.prism.import.040 — Bound pack construction and measure incremental patch cost
 

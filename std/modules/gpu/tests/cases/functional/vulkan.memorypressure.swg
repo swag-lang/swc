@@ -185,3 +185,45 @@ func pressureMemory(dispatch: *const DeviceTable)->VulkanMemory
     let measured = device.accountHeapUsage(topology)
     Swag.require(measured.heaps[0].usage == 100 and measured.heaps[1].usage == 200)
 }
+
+
+// A search that cannot use a fragmented block must leave that block eligible
+// for a less aligned request and for larger requests after adjacent frees merge.
+#test
+{
+    var dispatch: DeviceTable
+    dispatch.usePressureMock()
+    var memory = pressureMemory(ref dispatch)
+    const Chunk = 16 * 1024_u64
+    memory.budget = 16 * 4 * Chunk
+    g_MemoryCalls = 0
+    g_PrimaryLimit = Swag.U64.Max
+    let small = VkMemoryRequirements{size: Chunk, alignment: 256, memoryTypeBits: 1}
+    var initial: Array!{VulkanAllocation}
+    for _ in 4
+    {
+        initial.add(expect memory.allocate(small, .Device, true))
+    }
+
+    memory.free(initial[1])
+    memory.free(initial[3])
+    let aligned = expect memory.allocate({size: Chunk, alignment: 2 * Chunk, memoryTypeBits: 1}, .Device, true)
+    Swag.require(aligned.block != initial[0].block)
+    let reused = expect memory.allocate(small, .Device, true)
+    Swag.require(reused.block == initial[0].block and reused.offset == Chunk)
+    memory.free(reused)
+
+    let large = VkMemoryRequirements{size: Chunk + Chunk / 4, alignment: 256, memoryTypeBits: 1}
+    let spilled = expect memory.allocate(large, .Device, true)
+    Swag.require(spilled.block == aligned.block)
+    memory.free(initial[2])
+    let merged = expect memory.allocate(large, .Device, true)
+    Swag.require(merged.block == initial[0].block and merged.offset == Chunk)
+    Swag.require(g_MemoryCalls == 2)
+
+    memory.free(merged)
+    memory.free(aligned)
+    memory.free(spilled)
+    memory.free(initial[0])
+    Swag.require(memory.allocatedBytes == 0 and memory.usedBytes == 0)
+}

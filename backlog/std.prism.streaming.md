@@ -1325,6 +1325,16 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.171 — Measure Vulkan fragmentation under Prism allocation churn
 
 - Tags: #optim #validate #memory #gpu #3d #streaming
+- Progress: A failed first-fit search records the largest free range in that block.
+  Larger requests can skip the block until a free range grows. The bound is independent
+  of alignment, and coalescing widens it before the next allocation.
+- Validation: In a simulated two-block replay with 8,192 holes of 4 KiB in the first
+  block, each allocation/free pair reuses a range in the appropriate block. Across
+  80 warmed batches of 2,048 pairs per size, median cost per pair for 16 KiB fell from
+  8.14 µs to 35 ns, and for 1 MiB from 8.15 µs to 35 ns. The respective p95 fell
+  from 9.53 to 0.076 µs and 9.97 to 0.079 µs. The 4 KiB control stayed near 3.1 µs
+  and peak commitment stayed at 128 MiB. A smaller-cap test verifies that alignment
+  changes and coalescing both make a formerly skipped block eligible again.
 - Next: Replay mesh, texture, staging and readback allocations from a recorded fly-through.
   Interleave long-lived small allocations with requests just below, at and above 32 MiB
   for a 64 MiB block. Repeat under a smaller explicit cap and noncoherent alignment.

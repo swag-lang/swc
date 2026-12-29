@@ -41,6 +41,7 @@ struct VulkanMemoryBlock
     linear:    bool
     mapped:    maybe [*] u8
     free:      Array!{VulkanFreeRange}
+    freeLimit: u64      // Upper bound on the size of any free range, tightened after a failed search.
 }
 
 // Sub-allocates device memory for buffers and images.
@@ -229,6 +230,7 @@ impl VulkanMemory
             .typeIndex = typeIndex
             .linear    = linear
             .mapped    = fresh.mapped
+            .freeLimit = size
             .free.clear()
             .free.add(VulkanFreeRange{0, size})
         }
@@ -322,7 +324,10 @@ impl VulkanMemory
         {
             block.free[index - 1].size += block.free[index].size
             block.free.removeAtOrdered(index)
+            index -= 1
         }
+
+        block.freeLimit = Math.max(block.freeLimit, block.free[index].size)
 
         // An empty block goes back to the driver, so memory follows the working set.
         if block.free.count == 1 and block.free[0].size == block.size
@@ -429,11 +434,18 @@ private impl VulkanMemory
     // them into `result`; returns false when no range does.
     mtd take(block: *VulkanMemoryBlock, blockIndex: u32, size, alignment: u64, result: *VulkanAllocation)->bool
     {
+        if size > block.freeLimit
+        {
+            return false
+        }
+
+        var largest: u64
         for ref range, index in block.free
         {
             let start = (range.offset + alignment - 1) & ~(alignment - 1)
             if start + size > range.offset + range.size
             {
+                largest = Math.max(largest, range.size)
                 continue
             }
 
@@ -467,6 +479,8 @@ private impl VulkanMemory
             return true
         }
 
+        // Keep the unaligned size. A later request can have a smaller alignment.
+        block.freeLimit = largest
         return false
     }
 

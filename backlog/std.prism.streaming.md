@@ -986,12 +986,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   staging budget. Hits and cancellations release the retained read. If a pack is
   replaced while the lookup awaits delivery, its already verified bytes can cook
   under the original mount's key. A new mount hashes the replacement under its own key.
-- Measured: A cold raw mesh range of 30,768 bytes went from two source reads to one and
-  from 61,536 to 30,768 bytes read, with a peak loader staging charge of 96,304 bytes
-  in both runs. A cold 1,048,630-byte BMP read that many bytes both for its source key
-  and again for the texture cook.
-- Next: Reuse verified reads for ordinary files and for packed meshes with multiple or
-  encoded ranges. Preserve source generation checks and the bounded fallback.
+- Progress: A CPU texture cook can also use its local file range from a cold hash request.
+  The loader reserves room before retaining bytes and falls back to the block hash under
+  pressure. A worker checks the source stamp again before using the retained bytes.
+  Replacement while the cook is queued triggers a fresh file read and prevents publishing
+  the replacement under the old key. The cook releases the snapshot once it owns the pixels
+  and any authored blocks.
+- Measured: A cold raw mesh range went from two source reads to one and from 61,536 to
+  30,768 bytes read, with a 96,304-byte peak loader staging charge in both runs. A cold
+  512 × 512 BMP went from 2,097,260 to 1,048,630 source bytes read. Its cooked pack was
+  byte-identical across both paths, with a 1,398,124-byte peak staging charge in both runs.
+- Next: Extend reuse to ordinary mesh file ranges, multi-range or encoded packed meshes
+  and the Vulkan encoder lookup. Preserve source generation checks and the bounded fallback.
 - Done when: a cold miss reuses verified ranges within the
   staging budget, and each pack still names the bytes cooked.
 - Related: std.prism.streaming.047, std.assets.001

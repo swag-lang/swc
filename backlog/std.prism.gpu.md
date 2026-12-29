@@ -70,6 +70,10 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   test alternates baked winding and dynamic winding and checks the pipeline handle and draw
   flag. A separate fixture enables dynamic bias while retaining baked winding and checks the
   bias in the recorded shadow pass.
+- Progress: Target readback uses the portable submission polling service when the device offers
+  it. The CPU implementation validates ticket ownership through the same service as its wait.
+  A readback fixture accepts the ticket on its issuer and reports a typed error on a foreign
+  device without consuming the slot.
 - Next: Wrap the same IDevice in a forwarding implementation including its optional services.
   Compare pipeline state, streaming, preparation, screen space, visibility, particles and traced
   scenes. Inventory the remaining concrete casts and move the backend operations behind focused

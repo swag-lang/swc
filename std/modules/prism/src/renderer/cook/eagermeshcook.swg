@@ -15,10 +15,15 @@ struct EagerMeshCook
 
 impl EagerMeshCook
 {
-    func key(geometry: GeometryView, head: StreamedGeometry)->Cook.Key
+    func key(geometry: GeometryView, head: StreamedGeometry, rawPages = false)->Cook.Key
     {
         var builder = Cook.KeyBuilder.create(MeshCook.cooker())
         builder.addNumber("decoded hierarchy", MeshPageCook.LayoutVersion)
+        if rawPages
+        {
+            builder.addNumber("raw mesh pages", 1)
+        }
+
         builder.addNumber("simplifier", MeshSimplifier.CookVersion)
         let build = buildIdentity()
         builder.add("build", build.toSlice())
@@ -39,7 +44,7 @@ impl EagerMeshCook
         }
 
         let geometry = .streams.view(.primitive.indices.toSlice())
-        let dag = MeshPageCook.build(ref .primitive, .head, geometry, context)
+        let dag = MeshPageCook.build(ref .primitive, .head, geometry, context, uploadReady: cook.rawPages)
         var checked: CookedMesh
         if not cookMeshHierarchy(ref checked, dag, .head, geometry, context, baseOnly: true) or context.isCancelled()
         {
@@ -101,7 +106,7 @@ impl Renderer
         let scales = texelScales ? deref texelScales : coordinateScales(primitive)
         let head = geometryHead(view, gpu.center, scales)
         let eagerBytes = view.byteCount()
-        let key = EagerMeshCook.key(view, head)
+        let key = EagerMeshCook.key(view, head, .cooking.rawMeshPages)
         var input: maybe *EagerMeshCook
         var limited = false
         if .cooking.onDemand and not cache.hasLocalCook(MeshCook.cooker(), key)
@@ -126,7 +131,7 @@ impl Renderer
         let name = sceneMesh.name.isEmpty() ? Format.toString("Primitive %", index) : sceneMesh.name
         return {profileName: name, primitive: index, eager: input,
                 eagerIndices: cast(u32, primitive.indices.count), eagerBytes, eagerBudgetLimited: limited,
-                cook: {key: key, paged: true}, whole: true}
+                cook: {key: key, paged: true, rawPages: .cooking.rawMeshPages}, whole: true}
     }
 }
 

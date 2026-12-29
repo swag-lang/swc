@@ -9,7 +9,7 @@ struct CookedClusterHead
     version:  u32
     groups:   u32
     clusters: u32
-    reserved: u32
+    flags:    u32
 }
 
 // A group of the cluster hierarchy: the clusters it merged and simplified, its children, and the
@@ -45,6 +45,7 @@ struct CookedClusterDag
     clusters: Array!{CookedCluster}
     parts:    Array!{Array!{u8}}
     grid:     ClusterGrid     // The grid every page quantizes to; not written to the pack.
+    uploadReady: bool         // Pages use 16-bit indices and are stored raw.
 }
 
 // A cluster while the hierarchy is built: its triangles over the vertices of the primitive.
@@ -78,6 +79,7 @@ namespace MeshPageCook
     const NoGroup          = Swag.U32.Max
     const SharedPosition   = NoGroup - 1     // Owner of a position several groups of a pass hold: it is locked.
     const LayoutVersion    = 9_u32           // Pages can keep the lengths of shading frame vectors.
+    const UploadReadyPages = 1_u32           // All cluster resources use raw chunks and 16-bit indices.
 
     // Clusters a group merges: enough to reduce across inner boundaries, few enough to stay local.
     const GroupClusters    = 8_u64
@@ -130,25 +132,41 @@ namespace MeshPageCook
         let partSlice = parts.toSlice()
 
         var clusters: Array!{Streaming.Pack.ResourceInput}
-        clusters.reserve(dag.clusters.count)
+        if not dag.uploadReady
+        {
+            clusters.reserve(dag.clusters.count)
+        }
+
         for index in dag.groups.count
         {
             let group = dag.groups.count - 1 - index
             let first = dag.groups[group].firstChild
             for child in first until first + dag.groups[group].childCount
             {
-                clusters.add({kind: cast(u32, CookedSection.MeshClusters), name: clusterName(child), parts: partSlice[child until child + 1]})
+                let name = clusterName(child)
+                let page = partSlice[child until child + 1]
+                if dag.uploadReady
+                {
+                    writer.addRaw(cast(u32, CookedSection.MeshClusters), name, page, [], prefixParts: 1)
+                }
+                else
+                {
+                    clusters.add({kind: cast(u32, CookedSection.MeshClusters), name: name, parts: page})
+                }
             }
         }
 
-        writer.addBatch(clusters.toSlice())
+        if not clusters.isEmpty()
+        {
+            writer.addBatch(clusters.toSlice())
+        }
     }
 
     // Returns the descriptor of `dag`.
     func descriptorOf(dag: CookedClusterDag)->Array!{u8}
     {
         var result: #returntype
-        let head = CookedClusterHead{LayoutVersion, cast(u32, dag.groups.count), cast(u32, dag.clusters.count), 0}
+        let head = CookedClusterHead{LayoutVersion, cast(u32, dag.groups.count), cast(u32, dag.clusters.count), dag.uploadReady ? UploadReadyPages : 0}
         result.add(Swag.makeSlice(cast([*] const u8, ref head), #sizeof(CookedClusterHead)))
         result.add(Swag.makeSlice(cast([*] const u8, dag.groups.storage()), dag.groups.count * #sizeof(CookedClusterGroup)))
         result.add(Swag.makeSlice(cast([*] const u8, dag.clusters.storage()), dag.clusters.count * #sizeof(CookedCluster)))
@@ -156,7 +174,7 @@ namespace MeshPageCook
     }
 
     // Builds the hierarchy of `primitive`, whose streams are `geometry`.
-    func build(primitive: *const Primitive, head: StreamedGeometry, geometry: GeometryView, context: maybe *const Streaming.DecodeContext = null)->CookedClusterDag
+    func build(primitive: *const Primitive, head: StreamedGeometry, geometry: GeometryView, context: maybe *const Streaming.DecodeContext = null, uploadReady = false)->CookedClusterDag
     {
         if context and context.isCancelled()
         {
@@ -285,11 +303,11 @@ namespace MeshPageCook
         root.error = Swag.F32.Max
         groups.add(root)
         members.add(frontier)
-        return publish(clusterSlice, groups.toSlice(), members.toSlice(), head, source)
+        return publish(clusterSlice, groups.toSlice(), members.toSlice(), head, source, uploadReady)
     }
 
     // Orders the clusters by group, as children of consecutive ranges, and encodes them.
-    private func publish(clusters: [..] const ClusterBuild, groups: [..] const CookedClusterGroup, members: [..] const Array!{u32}, head: StreamedGeometry, source: *const GeometryView)->CookedClusterDag
+    private func publish(clusters: [..] const ClusterBuild, groups: [..] const CookedClusterGroup, members: [..] const Array!{u32}, head: StreamedGeometry, source: *const GeometryView, uploadReady: bool)->CookedClusterDag
     {
         // Every page quantizes to the grid of the primitive, finer than its finest simplification.
         var finest = 0_f32
@@ -305,7 +323,8 @@ namespace MeshPageCook
         let step = grid.positionStep()
         var result: #returntype
         var order:  Array!{u32}
-        result.grid = grid
+        result.grid        = grid
+        result.uploadReady = uploadReady
         for group, number in groups
         {
             var record = deref group
@@ -323,12 +342,12 @@ namespace MeshPageCook
         let header  = ref head
         let built   = clusters.buffer
         let lattice = ref grid
-        parallel for |built, output, sorted, header, source, lattice| index in order.count
+        parallel for |built, output, sorted, header, source, lattice, uploadReady| index in order.count
         {
             let cluster = ref built[(deref sorted)[index]]
             let part    = ref output.parts[index]
             let indices = cluster.indices.toSlice()
-            let bounds  = encodeCluster(part, deref header, deref source, indices, deref lattice)
+            let bounds  = encodeCluster(part, deref header, deref source, indices, deref lattice, uploadReady)
             let cone    = normalCone(deref source, indices, deref lattice)
             output.clusters[index] = {bounds: bounds, cone: cone, source: cluster.source, indexCount: cast(u32, cluster.indices.count), bytes: cast(u32, part.count)}
         }
@@ -1144,7 +1163,7 @@ namespace MeshPageCook
     // Encodes the cluster drawn by `indices` over `source` as a page on `grid`, with only the
     // vertices it uses, and returns its box, grown by a step of the grid so that it holds the
     // quantized positions.
-    private func encodeCluster(output: *Array!{u8}, head: StreamedGeometry, source: GeometryView, indices: [..] const u32, grid: ClusterGrid)->Bounds
+    private func encodeCluster(output: *Array!{u8}, head: StreamedGeometry, source: GeometryView, indices: [..] const u32, grid: ClusterGrid, uploadReady: bool)->Bounds
     {
         var result: #returntype
 
@@ -1177,7 +1196,7 @@ namespace MeshPageCook
 
         var view = source
         view.indices = remapped[0 until indices.count]
-        ClusterPage.encode(output, head, view, vertexOf[0 until count], grid)
+        ClusterPage.encode(output, head, view, vertexOf[0 until count], grid, forceWideIndices: uploadReady)
         let step = grid.positionStep()
         result.min -= Vector3{step, step, step}
         result.max += Vector3{step, step, step}

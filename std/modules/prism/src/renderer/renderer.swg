@@ -321,7 +321,7 @@ impl Renderer
         }
 
         let cooking = CookChoices{options.cook.enabled and options.cook.textures and not thumbnail, options.cook.meshes and not thumbnail,
-                                  options.cook.onDemand, options.cook.vulkanBc7 and not thumbnail}
+                                  options.cook.onDemand, options.cook.vulkanBc7 and not thumbnail, options.cook.rawMeshPages}
         var result = Renderer{device: device,
                               baker: try EnvironmentBaker.create(device, bakerOptions(device, options, cookCache), allowApproximation: not thumbnail),
                               lightingFallbacks: not thumbnail,

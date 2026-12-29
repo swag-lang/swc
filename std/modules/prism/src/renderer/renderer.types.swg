@@ -121,6 +121,10 @@ struct CookOptions
         // Existing CPU packs take priority. Unavailable or failed Vulkan work uses the CPU encoder.
         vulkanBc7: bool
 
+        // Stores cluster pages with 16-bit indices in uncompressed chunks.
+        // Changes the recipe of paged meshes so both storage layouts can coexist.
+        rawMeshPages: bool
+
         localFreeSpaceReserve: u64 = Cook.DefaultLocalFreeSpaceReserve     // Minimum free bytes to leave on the local cache volume. Zero reserves no space.
     }
 }
@@ -201,10 +205,11 @@ struct RendererOptions
 // What the renderer keeps of [[Prism.CookOptions]] once its cache is open.
 internal struct CookChoices
 {
-    textures:  bool
-    meshes:    bool
-    onDemand:  bool
-    vulkanBc7: bool
+    textures:     bool
+    meshes:       bool
+    onDemand:     bool
+    vulkanBc7:    bool
+    rawMeshPages: bool
 }
 
 // The stages of a forward permutation, empty for the opaque materials of the transparent pass, which nothing draws.

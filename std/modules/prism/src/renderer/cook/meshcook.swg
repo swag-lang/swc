@@ -22,6 +22,7 @@ struct MeshCook
 {
     enabled: bool         // Whether the primitive is cooked into a pack.
     paged:   bool         // Whether the pack holds a cluster hierarchy, streamed by cluster, rather than levels.
+    rawPages: bool        // Whether its cluster pages are stored ready for upload.
     key:     Cook.Key     // Key of the pack, once the lookup computed it.
 }
 
@@ -82,7 +83,7 @@ impl MeshCook
 
     // Returns the recipe of the cook of the primitive stored as `file`: the content of its ranges
     // and how they are decoded, not where they lie.
-    func recipe(file: *const PrimitiveFile, paged: bool)->Cook.Recipe
+    func recipe(file: *const PrimitiveFile, paged: bool, rawPages = false)->Cook.Recipe
     {
         var result = Cook.Recipe.create(cooker())
         for range in file.ranges
@@ -102,6 +103,10 @@ impl MeshCook
         {
             result.addNumber("regions", 7)
             result.addNumber("layout", MeshPageCook.LayoutVersion)
+            if rawPages
+            {
+                result.addNumber("raw mesh pages", 1)
+            }
         }
 
         if file.streamLayout().extraSets >= 2
@@ -565,7 +570,7 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
     var primitive = try file.decode(ranges.toSlice())
     let publish = cacheable and
                   digests.count == ranges.count and
-                  MeshCook.recipe(file, cook.paged).sourceKey(digests.toSlice(), []) == cook.key
+                  MeshCook.recipe(file, cook.paged, cook.rawPages).sourceKey(digests.toSlice(), []) == cook.key
     ranges.clear()
     context.releaseSourceRanges()
     if context.isCancelled()
@@ -606,7 +611,7 @@ private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *Prim
     primitive.texCoordSets.free()
     primitive.colors.free()
     let view    = streams.view(primitive.indices.toSlice())
-    let dag     = MeshPageCook.build(primitive, head, view, context)
+    let dag     = MeshPageCook.build(primitive, head, view, context, uploadReady: publish and cook.rawPages)
     if context.isCancelled()
     {
         return false

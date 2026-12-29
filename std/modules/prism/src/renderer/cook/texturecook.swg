@@ -1722,7 +1722,7 @@ internal impl ImageStreaming
                     return {}
                 }
 
-                let mapped: *ImageUpload = upload
+                let mapped: *MappedUpload = upload
                 image.mapped[first] = mapped
                 if not source.localCook
                 {

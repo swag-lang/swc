@@ -26,6 +26,7 @@ struct MeshCluster
     captureSerial:  u32     // Capture that counted this page's resources.
     captureIndex:   u32     // Position in the capture's entries.
     uploadReady:    bool    // The resource stores the final 16-bit-index page in one raw chunk.
+    mapped:         maybe *MappedUpload
     request:        Streaming.Request
     place:          ClusterPagePlace     // Where its geometry lies in the page pool, while resident.
 }
@@ -673,20 +674,25 @@ private func encloses(outer, inner: Bounds)->bool
 
 // Requests the resource of `cluster` from `pack` at `priority`. Requests of one cluster, by the
 // cut of a view or by a level of detail ([[ClusterLevel]]), share their load while it lives.
-func requestMeshCluster(loader: *Streaming.Loader, pack: *Streaming.Pack.Source, cluster: *const MeshCluster, priority: f32, asset: string)->Streaming.Request
+func requestMeshCluster(loader: *Streaming.Loader, pack: *Streaming.Pack.Source, cluster: *const MeshCluster, priority: f32, asset: string, mapped: maybe *MappedUpload = null)->Streaming.Request
 {
     let index = pack.packIndex()
     let start = index.chunk(index.resourceChunks(cluster.resource).first)
-
     let identity: [2] u64 = [index.key, start.fileOffset]
     let key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref identity), #sizeof(identity)), 0xA29B_0418_5EAE_9815)
-    return loader.request({source: pack,
-                           resource: index.resourceName(cluster.resource),
-                           offset: 0,
-                           size: cluster.bytes,
-                           priority: priority,
-                           key: key,
-                           profileAsset: asset, profileType: .Mesh})
+    let desc = Streaming.RequestDesc{source: pack, resource: index.resourceName(cluster.resource),
+                                     size: cluster.bytes, priority: priority, key: key,
+                                     profileAsset: asset, profileType: .Mesh, verifyBorrowedChunks: true}
+    if mapped
+    {
+        let upload: *MappedUpload = mapped
+        return loader.requestIntoOrJoin(desc, upload.bytes[until cluster.bytes], func|upload|()
+        {
+            discard upload.released.raise()
+        })
+    }
+
+    return loader.request(desc)
 }
 
 private impl Renderer
@@ -1170,6 +1176,7 @@ private impl Renderer
         {
             streaming.loader.release(cluster.request)
             cluster.request = {}
+            cluster.mapped = null
         }
 
         if cluster.uploadSequence
@@ -1222,10 +1229,21 @@ private impl Renderer
                 return
             }
 
+            var mapped: maybe *MappedUpload
+            if cluster.uploadReady and (streaming.pageUploads.device?.capturesTransfers() orelse false)
+            {
+                mapped = catch streaming.pageUploads.acquire(cluster.bytes) orelse null
+            }
+
             cluster.requested = cluster.readPriority()
-            cluster.request = requestMeshCluster(ref streaming.loader, unwrap mesh.pack, cluster, cluster.requested, mesh.profileName)
+            cluster.request = requestMeshCluster(ref streaming.loader, unwrap mesh.pack, cluster, cluster.requested, mesh.profileName, mapped)
             if cluster.request.isValid()
             {
+                if let upload = mapped where not upload.released.isRaised()
+                {
+                    cluster.mapped = upload
+                }
+
                 streaming.trackCluster(load, cluster)
             }
 
@@ -1333,11 +1351,15 @@ private impl Renderer
                 return
             }
 
-            cluster.place = try .clusterPages.place(.device, data, room, ref streaming.loader, cluster.request)
+            cluster.place = try .clusterPages.place(.device, data, room, ref streaming.loader, cluster.request, cluster.mapped)
             if cluster.place.chunk != ClusterPagePool.NoChunk
             {
                 cluster.uploadSequence   = device.transferSequence()
                 streaming.reservedBytes += cluster.place.bytes
+                if cluster.mapped
+                {
+                    streaming.mappedPageUploadBytes += cluster.place.bytes
+                }
             }
 
             return
@@ -1381,5 +1403,6 @@ private impl Renderer
         .clusterTables.markPageResidency(streaming, meshIndex)
         streaming.loader.release(cluster.request)
         cluster.request = {}
+        cluster.mapped = null
     }
 }

@@ -464,3 +464,91 @@ func referenceFrame(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.Orbit
     Swag.require(lit * 4 > paged.width * paged.height)
     Swag.require(largest <= 1)
 }
+
+// Releasing a mesh read while its GPU copy is queued keeps the mapping and its staging charge.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let shape = clusterPageShape(16)
+    let streams = GeometryStreams.build(ref shape)
+    let dag = MeshPageCook.build(ref shape, geometryHead(ref shape, streams), streams.view(shape.indices.toSlice()), uploadReady: true)
+    let bytes = dag.parts[0].toSlice()
+    let capacity = Memory.align(bytes.count, 4096)
+    discard expect ClusterPage.check(bytes)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var shared: Streaming.StagingBudget
+    shared.limit = capacity
+    var pool = MappedUploadPool{device: device, budget: capacity, shared: ref shared}
+    let upload = unwrap expect pool.acquire(bytes.count)
+    Swag.require(pool.chargedBytes == capacity and shared.used == capacity)
+
+    var source: FakeSource
+    source.add("raw page", cast(string, bytes))
+    var loader = Streaming.Loader.create({manual: true})
+    let request = loader.requestInto({source: ref source, resource: "raw page", size: bytes.count},
+                                     upload.bytes[until bytes.count], func|upload|()
+    {
+        discard upload.released.raise()
+    })
+
+    var delivered: Array!{Streaming.Request}
+    loader.pump(ref delivered)
+    source.flush()
+    loader.pump(ref delivered)
+    Swag.require(loader.state(request) == .Ready)
+
+    var pages: ClusterPagePool
+    var gate = Sync.Event.create()
+    var worker: Swag.Work
+    Gpu.Diagnostics.submitTransferWork(device, ref worker, func|ref gate|() { gate.wait() })
+    defer
+    {
+        gate.signal()
+        worker.wait()
+        device.setTransferCapture(false)
+        device.drainStreamTransfers()
+    }
+
+    device.setTransferCapture(true)
+    let placed = expect pages.place(gpu, loader.data(request), Swag.U64.Max, ref loader, request, upload)
+    Swag.require(placed.chunk != ClusterPagePool.NoChunk)
+    defer pages.release(gpu, placed)
+    let sequence = device.transferSequence()
+    device.setTransferCapture(false)
+    device.sealStreamBatch()
+    loader.release(request)
+    Swag.require(not device.streamDone(sequence) and not upload.released.isRaised())
+    Swag.require((expect pool.acquire(bytes.count)) == null and shared.used == capacity)
+
+    gate.signal()
+    worker.wait()
+    Threading.waitUntil("the queued cluster copy returns its mapped upload range", func|device, sequence, upload|()->bool
+    {
+        expect device.checkStreamTransfers()
+        device.collectStreamTransfers()
+        return device.streamDone(sequence) and upload.released.isRaised()
+    })
+    pool.reclaimCharges()
+    Swag.require(not shared.used and not pool.chargedBytes)
+    Swag.require((expect pool.acquire(bytes.count)) == upload)
+    discard upload.released.raise()
+    pool.reclaimCharges()
+
+    let readback = expect gpu.createBuffer({size: bytes.count, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+    let chunk = pages.chunks[placed.chunk].words
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(chunk, .AnyRead, .CopySource))
+    commands.copyBuffer(chunk, cast(u64, placed.words.first) * 4, readback, 0, bytes.count)
+    expect gpu.wait(expect gpu.submit({lists: [ref commands]}))
+    expect gpu.invalidateBuffer(readback, 0, bytes.count)
+    Swag.require((expect gpu.mapBuffer(readback)) == bytes)
+    Swag.require(not device.stats().validationMessages)
+}

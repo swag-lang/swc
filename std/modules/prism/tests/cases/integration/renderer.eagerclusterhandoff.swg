@@ -118,6 +118,7 @@ using Core, Core.Math
 
         let stats = renderer.meshStreamingStats()
         Swag.require(stats.shadowTriangles > 0)
+        Swag.require((stats.mappedPageUploadBytes > 0) == deferred)
         let mesh = ref (unwrap renderer.meshStreaming).meshes[0]
         Swag.require(not mesh.clusters.isEmpty())
         for ref cluster in mesh.clusters.clusters

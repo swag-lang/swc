@@ -887,29 +887,15 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.076 — Reuse cluster topology as new mesh headers arrive
 
 - Tags: #optim #gpu #3d #streaming
-- Evidence: installing a hierarchy advances the cluster revision.
-  The next GPU cut rebuilds the catalog's topology and index bounds
-  for every previously prepared hierarchy before the new one can draw.
-  Staggered cold headers repeat this work on successive frames.
-- Progress: The streamed header worker prepares immutable GPU cut index bounds for each
-  new hierarchy. Rebuilding the table reuses these words. A hierarchy loaded before GPU
-  cutting is enabled prepares them once on first use.
-- Validation: In 128 paired CPU samples with RecordingDevice, incremental arrivals take
-  a catalog from 48 to 64 hierarchies of 128 groups each. The table rebuild median falls
-  from 26.87 to 0.97 ms and p95 from 43.53 to 1.17 ms. The prepared bounds retain 1 MiB
-  at 64 hierarchies. Prepared and uncached paths write identical topology bytes.
-- Progress: A previously empty header can publish its hierarchy into the unused end of
-  each buffer when the catalog size stays fixed. Existing hierarchies keep their offsets.
-  The upload writes only the new topology, residency and the changed header ranges.
-  Insufficient reserve rebuilds the catalog. A failed write forces a complete retry.
-- Validation: In 128 paired CPU samples with RecordingDevice, 16 arrivals grow a catalog
-  from 64 to 80 hierarchies of 128 groups. The median is 19 µs instead of 805 µs and the
-  median upload is 36,388 bytes instead of 2,638,112. Initial reserve is 582,288 bytes in
-  this replay. Native Vulkan cuts for old and out-of-order new headers match a full rebuild.
-- Next: Keep unchanged ranges when either buffer must grow or the catalog size changes.
+- Next: Preserve unchanged ranges when the mesh catalog grows or its header layout
+  moves. Measure staggered world imports across catalog-size changes.
+- Evidence: Header workers prepare index bounds once. In a fixed-size catalog,
+  filling an empty header writes the new topology and residency only. When the
+  buffers must grow on Vulkan, it copies the existing prefixes on the GPU and
+  keeps their offsets. Catalog-size changes still repack the shared tables.
 - Done when: an added hierarchy does not rebuild unchanged topology
   and the GPU's addressing and cut results match a full rebuild.
-- Related: std.prism.geometry.006, std.prism.geometry.075
+- Related: std.prism.geometry.006
 
 ### std.prism.geometry.081 — Keep cluster bounds conservative at large world coordinates
 

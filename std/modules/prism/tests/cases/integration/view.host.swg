@@ -284,5 +284,13 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
     })
 
     Swag.require(hit.available and hit.hit and hit.frameRequest == shown)
-    Swag.require(view.status().completedFrame == shown)
+    Swag.require(view.status().completedFrame == shown and not view.status().replacedUnreadFrames)
+
+    let next = view.request(camera, 32, 24, {0, 0, 0, 1})
+    Threading.waitUntil("the owned view replaces the unread image", func|view, next|()->bool
+                        => view.status().completedFrame == next)
+    let status = view.status()
+    Swag.require(status.failure.isEmpty() and status.replacedUnreadFrames == 1 and status.lastReplacedUnreadFrame == shown)
+    var taken: u64
+    Swag.require(view.takeFrame(ref taken).width == 32 and taken == next)
 }

@@ -464,7 +464,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   replaced serial. The borrowed-view fixture checks the count while the owner holds all frame
   slots and after a rendered request fails. An owned view also reports rendered frame copies
   skipped when a newer copy completes in the same poll. Scene changes expire old copies
-  separately from this count.
+  separately from this count. A separate count identifies published CPU images replaced before
+  the host takes them. The owned Vulkan fixture holds one published image through another frame
+  request and confirms that the host takes the newer serial.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from

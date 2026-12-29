@@ -1879,6 +1879,43 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
                  afterDiscard.completedTiming.publishedAt == newestTiming.publishedAt)
 }
 
+// The host can distinguish unread published images from requests and readbacks dropped earlier.
+#test
+{
+    var view: View
+    view.ready.init()
+    var output: ViewOutput
+    let publisher = ref output.published
+    let frame = ref publisher.current
+    frame.request.serial = 1
+    frame.frame = Pixel.Image.create(1, 1, .RGBA8)
+    publisher.publish(ref view, frame)
+    Swag.require(not view.status().replacedUnreadFrames and not view.status().lastReplacedUnreadFrame)
+
+    frame.request.serial = 2
+    frame.frame = Pixel.Image.create(1, 1, .RGBA8)
+    publisher.publish(ref view, frame)
+    let replaced = view.status()
+    Swag.require(replaced.completedFrame == 2 and replaced.replacedUnreadFrames == 1 and replaced.lastReplacedUnreadFrame == 1)
+    Swag.require(not replaced.replacedRequests and not replaced.skippedReadbacks)
+    var taken: u64
+    Swag.require(view.takeFrame(ref taken).width == 1 and taken == 2)
+
+    frame.request.serial = 3
+    frame.frame = Pixel.Image.create(1, 1, .RGBA8)
+    publisher.publish(ref view, frame)
+    Swag.require(view.status().replacedUnreadFrames == 1)
+    publisher.publish(ref view, frame)
+    Swag.require(view.status().replacedUnreadFrames == 1)
+
+    frame.request.serial = 4
+    frame.failure = "the newer frame failed"
+    publisher.publish(ref view, frame)
+    let failed = view.status()
+    Swag.require(failed.completedFrame == 4 and failed.replacedUnreadFrames == 2 and failed.lastReplacedUnreadFrame == 3)
+    Swag.require(view.takeFrame(ref taken).pixels.isEmpty() and taken == 0)
+}
+
 // The host can count pending replacements separately from started requests and terminal failures.
 #test
 {

@@ -247,12 +247,9 @@ func clusterChains(branches, depth: u32)->MeshClusterDag
     return dag
 }
 
-// Headers arriving out of order keep the addresses of established hierarchies.
-// Compare the native cuts through the appended and fully rebuilt catalogs.
-#[Swag.TestTag("integration.renderer.vulkan.clusterappend")]
-#test
+// Compare native cuts through catalogs built incrementally and rebuilt from scratch.
+func checkAppendedClusterHeaders(meshes: u64, grows: bool)
 {
-    const Meshes = 14_u64
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
@@ -265,7 +262,7 @@ func clusterChains(branches, depth: u32)->MeshClusterDag
 
     dag.prepareCutIndexBounds()
     var streaming: MeshStreaming
-    streaming.meshes.resize(Meshes)
+    streaming.meshes.resize(meshes)
     var dags: Array!{*const MeshClusterDag}
     for ref mesh, number in streaming.meshes
     {
@@ -289,14 +286,16 @@ func clusterChains(branches, depth: u32)->MeshClusterDag
 
     expect appended.upload(gpu)
     let buffer = appended.tables.buffer
-    let old    = appended.meshes[2]
+    let residency = appended.residency.buffer
+    let old = appended.meshes[2]
     appended.revision = 1
     streaming.meshes[3].clusters = dag
     streaming.meshes[1].clusters = dag
     streaming.newClusterHeaders.add([3_u32, 1])
     streaming.clusterRevision = 3
     Swag.require(expect appended.appendHeaders(gpu, ref streaming))
-    Swag.require(appended.tables.buffer == buffer and appended.meshes[2].groups == old.groups)
+    Swag.require((appended.tables.buffer != buffer) == grows and (appended.residency.buffer != residency) == grows)
+    Swag.require(appended.meshes[2].groups == old.groups and appended.meshes[2].residency == old.residency)
 
     expect rebuilt.build(gpu, dags.toSlice())
     for source, number in dags
@@ -337,6 +336,14 @@ func clusterChains(branches, depth: u32)->MeshClusterDag
     }
 
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+// Exercise both preallocated headroom and replacement of both buffers on growth.
+#[Swag.TestTag("integration.renderer.vulkan.clusterappend")]
+#test
+{
+    checkAppendedClusterHeaders(14, false)
+    checkAppendedClusterHeaders(6, true)
 }
 
 // Replay partial residency from both directions. The missing original pages

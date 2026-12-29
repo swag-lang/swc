@@ -162,3 +162,41 @@ func countChecked(module: *const IrModule)->u32
 
     Swag.require(checked > tests / 2, Format.toString("% of %", checked, tests).toString())
 }
+
+#[Swag.CallingConvention(.C)]
+alias CheckedProduct = func(*const s32, *const s32)->s64
+
+// A folded load can give the signed product its low word. Another use still needs the full sign extension.
+#test
+{
+    for shared in [false, true]
+    {
+        var module: IrModule
+        var b        = IrWriter.start(ref module, "multiply", .I64, [.I64, .I64])
+        let overflow = b.addBlock()
+        let done     = b.addBlock()
+        let x        = b.op(.ExtendS, .I64, b.op(.Load, .I32, 0))
+        let y        = b.op(.ExtendS, .I64, b.op(.Load, .I32, 1))
+        let wide     = b.op(.Mul, .I64, x, y)
+        let low      = b.op(.Truncate, .I32, wide)
+        let back     = b.op(.ExtendS, .I64, low)
+        b.branch(b.op(.Ne, .I64, wide, back), overflow, done)
+        b.begin(overflow)
+        b.ret(shared ? x : b.integer(.I64, Swag.S64.Max))
+        b.begin(done)
+        b.ret(b.op(.ExtendS, .I64, low))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countChecked(ref module) == (shared ? 0 : 1))
+        let program = expect JitProgram.compile(ref module)
+        let run     = cast(CheckedProduct, program.address(0))
+        for xValue in [Swag.S32.Min, -46341, -1, 0, 1, 46340, Swag.S32.Max]
+        {
+            for yValue in [Swag.S32.Min, -46341, -1, 0, 1, 46340, Swag.S32.Max]
+            {
+                let value = cast(s64, xValue) * yValue
+                let fits  = value >= Swag.S32.Min and value <= Swag.S32.Max
+                Swag.require(run(ref xValue, ref yValue) == (fits ? value : shared ? cast(s64, xValue) : Swag.S64.Max))
+            }
+        }
+    }
+}

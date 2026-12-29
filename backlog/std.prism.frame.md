@@ -458,6 +458,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   held 0, 2 or 3 of four pool workers and matched 36,000 sampled ticks across five modes.
   Every view submission serial arrived once, and simulation and indexed draw totals matched.
   It reports CPU p50/p95/p99 after 120 warm-up ticks and 600 measured ticks per mode.
+- Progress: `ViewStatus` counts requests replaced before rendering and reports the latest
+  replaced serial. The borrowed-view fixture checks the count while the owner holds all frame
+  slots and after a rendered request fails. An owned view also reports rendered frame copies
+  skipped when a newer copy completes in the same poll. Scene changes expire old copies
+  separately from this count.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from
@@ -642,6 +647,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   p50 rose from 46.17 to 48.92 ms and p95 rose from 54.55 to 60.64 ms. At 100k across 100
   cells, p50 rose from 4.88 to 5.58 ms and p95 fell from 8.98 to 8.06 ms. Keep the initialized
   scratch.
+- Progress: The CPU placement writer passes its already computed determinant to matrix
+  inversion. Four paired Release grid replays preserved transforms, inverse transposes,
+  bounds and ordered journal entries. At one million placements across 100 cells, median
+  movement fell from 50.94 to 46.37 ms and p95 fell from 64.96 to 60.90 ms. At 100k in one
+  cell p95 fell from 9.45 to 5.91 ms, and at 100k across 100 cells p95 rose from 7.83 to
+  8.59 ms. The 10k median stayed near 1.16 ms.
 - Done when: Compare against an identical camera path without rebasing. Report p50/p95/p99 and
   worst shift, bytes, shader indirections and preparation work. Preserve handles, in-flight
   readers and resident pages. Confirm a static caster remains static after shifting.

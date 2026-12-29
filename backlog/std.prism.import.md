@@ -576,14 +576,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ## Importer defects
 
-### std.prism.import.060 — Skin USD curves, points, patches and solids
-
-- Tags: #feature #conformance #3d #animation
-- Next: Apply skeleton influences and the geometry bind transform to every point-based prim, which
-  the importer today reports and leaves in its rest pose.
-- Done when: A skinned groom and point cloud follow their character at two poses.
-- Related: std.prism.import.005, std.prism.194
-
 ### std.prism.import.066 — Aim FBX cameras and lights at their targets
 
 - Tags: #bug #validate #conformance #3d
@@ -602,3 +594,13 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Done when: A file with many namesakes and many partial references loads in time proportional to
   its size.
 - Related: std.prism.import.003
+
+### std.prism.import.076 — Apply or report USD blend shapes on curves, points and patches
+
+- Tags: #bug #validate #conformance #3d #animation
+- Next: Bind `skel:blendShapes` on a `Points` and a `BasisCurves` prim, then carry the offsets to
+  the generated triangles or list them in `ignoredExtensions`.
+- Done when: A blend-shaped groom and point cloud match the source at two weights, or are reported.
+- Evidence: Only `readMesh` calls `readBlendShapes`; the other gprim readers never read the shapes
+  and nothing lists them. Read in the code, not reproduced.
+- Related: std.prism.import.005

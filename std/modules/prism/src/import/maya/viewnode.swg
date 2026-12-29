@@ -97,6 +97,7 @@ impl ViewNode
 
     // Names what an ambient, dome or punctual light asks for and the scene cannot hold.
     mtd const publishNotes(scene: *Scene)
+        where ends scene.ignoredExtensions
     {
         if .kind == .Ambient
         {

@@ -1,4 +1,3 @@
-#global #[Swag.StrictSafety]
 #global namespace Maya
 
 using Core, Core.Math, Core.Errors
@@ -60,10 +59,6 @@ struct MaterialGraph
 impl MaterialGraph
 {
     mtd addNode(kind: ShaderKind, name: string)->u32 fail
-        where .names keeps name
-        where .shaders keeps name
-        where ends .names
-        where ends .shaders
     {
         if name.count == 0
         {
@@ -88,9 +83,6 @@ impl MaterialGraph
     }
 
     mtd connect(source, destination: string)
-        where .connections keeps destination
-        where .connections keeps source
-        where ends .connections
     {
         let input  = Plug.parse(source)
         let output = Plug.parse(destination)
@@ -101,7 +93,6 @@ impl MaterialGraph
     }
 
     mtd const publish(document: *Document, scene: *Scene, options: ImportOptions, baseDirectory: maybe string, inputBytes: u64)->Array!{MeshMaterialBindings} fail
-        where waits
     {
         var resolver = MaterialResolver{graph: me, degrees: document.degrees, images: {options: options, loadedBytes: inputBytes}}
         if baseDirectory

@@ -676,6 +676,17 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             markRaw(body, .Counted, site.node, index)
             break
         }
+
+        let name = program.names.get(program.symbols[info.symbol].name)
+        if name != "compare" and not given.isEmpty()
+        {
+            let fill   = name == "clear" ? Operand.constant(Native.U8, 0) : name == "set" ? values[1] : Operand.nothing()
+            let source = given.count > 1 ? given[1] : Operand.nothing()
+            if not writesValues(body, given[0], source, fill)
+            {
+                markRaw(body, .Memory, site.node, index)
+            }
+        }
     }
 
     // The table of an interface tells which function its object has.

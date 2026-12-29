@@ -51,6 +51,26 @@ func transparencyChange(color, opaque: F32x4)->f32
     return Swag.max(Swag.max(delta.x, delta.y), Swag.max(delta.z, Swag.abs(color.w - opaque.w)))
 }
 
+// Signed composition in the same compressed color space as the scalar mask.
+func transparentTint(color, opaque: F32x3)->F32x3 => (color - opaque) / ((1 + color) * (1 + opaque))
+
+// A signed color change retains the palette that produced a stable scalar mask.
+// Normalize both changes before comparing them so that the jitter of a steady
+// tinted edge, which usually changes only the strength of the tint, can settle.
+func transparencyTintRejection(current, previous: F32x3, coverage: f32)->f32
+{
+    let strength = Swag.vecReduceMax(Swag.abs(current))
+    let old      = Swag.vecReduceMax(Swag.abs(previous))
+    if coverage <= 0.12 or Swag.min(strength, old) <= 0.025
+    {
+        return 0
+    }
+
+    let delta = Swag.vecReduceMax(Swag.abs(current - previous))
+    let hue   = Swag.vecReduceMax(Swag.abs(current / strength - previous / old))
+    return smoothstep(0.028, 0.115, delta) * smoothstep(0.20, 0.70, hue) * smoothstep(0.12, 0.28, coverage)
+}
+
 // A weak mask can disappear almost completely even when its absolute change is
 // small. Release that stale tint while keeping the history of steady coverage.
 func transparencyHistoryRejection!{Channel: u32, Symmetric: bool}(current, previous, motion: f32,

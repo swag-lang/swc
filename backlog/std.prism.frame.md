@@ -149,7 +149,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Partial and load-preserving writes keep their earlier producers. Transient lifetimes follow the
   live accesses even when an older version is dead. The liveness fixture covers a diagnostic
   after a replacement and a read belonging to a discarded pass. A later diagnostic keeps the
-  replacement as its producer. An earlier live reader keeps the earlier producer.
+  replacement as its producer. An earlier live reader keeps the earlier producer. When one
+  pass replaces two outputs and reads only one previous version, only that producer chain
+  remains live. The recording-device check covers both declaration orders and confirms that
+  the other chain's transient input stays unbound.
 - Evidence: A 1920 × 1080 motion-vector debug frame with bloom kept its output but dropped three
   passes and 14.5 MiB of summed transient allocations with exposure off. With exposure on, it
   dropped three passes and 10.7 MiB while retaining global meter updates. Earlier passes still

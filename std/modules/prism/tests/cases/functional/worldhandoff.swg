@@ -842,11 +842,54 @@ func checkDuplicateTransforms(slotCount: u32)
     Swag.require(not relayed.containsLight(light) and relayed.containsLight(reused))
     Swag.require(relayed.lights.records[reused.slot].range == 16)
 
-    // After the light journal wraps, both hops recover with a light table, then return to deltas.
+    // A dense edit burst carries each slot once, and both ordered journal entries per slot.
+    const DenseLights = 256_u32
+    var order: [DenseLights] u32
+    for ref slot, index in order
+    {
+        deref slot = 1 + cast(u32, index) * 17 % DenseLights
+        let edited = LightHandle{deref slot, source.lights.generations[deref slot]}
+        source.setLight(edited, Light{range: cast(f32, 32 + index)})
+        source.setLightTransform(edited, moved)
+    }
+
+    let dense = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    let direct = ref handoff.packets[dense]
+    Swag.require(not direct.fullLights and direct.lightSlots.toSlice() == order[0 until DenseLights])
+    Swag.require(direct.lightLog.count == 2 * DenseLights)
+    for slot, index in order
+    {
+        Swag.require(direct.lightLog[index * 2] == slot and direct.lightLog[index * 2 + 1] == slot)
+    }
+
+    Swag.require(handoff.receive(ref mirror) == 1)
+    let denseRelay = relay.writer
+    Swag.require(relay.publish(ref mirror))
+    let forwardedDense = ref relay.packets[denseRelay]
+    Swag.require(not forwardedDense.fullLights and forwardedDense.lightSlots.toSlice() == order[0 until DenseLights])
+    Swag.require(forwardedDense.lightLog.count == 2 * DenseLights and relay.receive(ref relayed) == 1)
+    for slot, index in order
+    {
+        Swag.require(relayed.lights.records[slot].range == cast(f32, 32 + index))
+    }
+
+    // Hold both packets while the writer wraps the journal. A rejected publication does not
+    // advance the cursor. The reader can still apply the queued edits before the full table.
+    for x in [3_f32, 4]
+    {
+        source.setLightTransform(reused, Matrix4x4.createTranslation({x, 0, 0}))
+        Swag.require(handoff.publish(ref source))
+    }
+
     for index in WorldLights.MaxLightChanges + 1
     {
         source.setLightTransform(reused, Matrix4x4.createTranslation({cast(f32, index), 0, 0}))
     }
+
+    Swag.require(not handoff.publish(ref source) and handoff.receive(ref mirror) == 2)
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref relayed) == 1)
+    requireVector(relayed.lightPosition(reused), {4, 0, 0})
 
     let recovery = handoff.writer
     Swag.require(handoff.publish(ref source))
@@ -1560,13 +1603,25 @@ func changeWorld(thread: *const Threading.Thread)
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 0 and frame.simulationTick() == 2)
     Swag.require(frame.originRevision() == 11)
 
+    // A relay that only transfers worlds still forwards a changed origin on its own.
+    var relay: WorldHandoff
+    var relayed: RenderWorld
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref relayed) == 1 and relayed.originRevision == 11)
+    Swag.require(handoff.publishFrame(ref source, views, 3, originRevision: 12))
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and frame.originRevision() == 12)
+    let nextRelay = relay.writer
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(not relay.packets[nextRelay].full and relay.packets[nextRelay].records.isEmpty())
+    Swag.require(relay.receive(ref relayed) == 1 and relayed.originRevision == 12)
+    requireMirror(ref relayed, ref source)
+
     // World-only callers keep their original idle behavior. A later world-only
     // change clears the old frame instead of pairing its camera with new placements.
     Swag.require(handoff.publish(ref source) and handoff.receiveFrame(ref mirror, ref frame) == 0)
     source.setTransform(reused, Matrix4x4.createTranslation({1, 0, 0}))
     Swag.require(handoff.publish(ref source))
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1 and not frame.hasFrame() and frame.views().count == 0)
-    Swag.require(frame.originRevision() == 0)
+    Swag.require(frame.originRevision() == 0 and mirror.originRevision == 0)
     requireMirror(ref mirror, ref source)
 
     Swag.require(handoff.publishFrame(ref source, [], 0))

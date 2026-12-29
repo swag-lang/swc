@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: VP9 backward adaptation.
 //! Role: Counts the symbols of a frame and moves its probabilities toward the observed distribution.
 //
@@ -18,12 +20,12 @@ const MotionClassTree:   [10, 2] s8 = [[-1, 1], [-2, 2], [3, 4], [-3, -4], [5, 6
 const FractionTree:      [3, 2] s8  = [[-1, 1], [-2, 2], [-3, -4]]
 
 #[Swag.Inline]
-func readTree(reader: *RangeReader, tree: [*] const s8, probabilities: [*] const u8)->u32 fail
+func readTree(reader: *RangeReader, tree: [..] const ([2] s8), probabilities: [..] const u8)->u32 fail
 {
     var node = 0_u32
     for
     {
-        let entry = tree[2 * node + cast(u32, try reader.read(probabilities[node]))]
+        let entry = tree[node][cast(u32, try reader.read(probabilities[node]))]
         if entry < 0
         {
             return cast(u32, -entry - 1)
@@ -72,11 +74,14 @@ impl SymbolCounts
 {
     mtd add(other: *const SymbolCounts)
     {
-        let into = cast([*] u32, me)
-        let from = cast([*] const u32, other)
-        for index in #sizeof(SymbolCounts) / #sizeof(u32)
+        #[Swag.Trusted("SymbolCounts only holds 'u32' counters, so both are blocks of that many")]
         {
-            into[index] += from[index]
+            let into = cast([*] u32, me)
+            let from = cast([*] const u32, other)
+            for index in #sizeof(SymbolCounts) / #sizeof(u32)
+            {
+                into[index] += from[index]
+            }
         }
     }
 }
@@ -108,20 +113,20 @@ private func adaptSymbol(before: u8, first, second: u32)->u8
     return total ? blendProbability(before, observedProbability(first, total), Factors[min(total, 20_u32)]) : before
 }
 
-private func adaptDecisions(before: [..] const u8, counts: [*] const u32, after: [*] u8)
+private func adaptDecisions(before: [..] const u8, counts: [..] const ([2] u32), after: [..] u8)
 {
     for probability, index in before
     {
-        after[index] = adaptSymbol(probability, counts[2 * index], counts[2 * index + 1])
+        after[index] = adaptSymbol(probability, counts[index][0], counts[index][1])
     }
 }
 
-private func adaptTree(tree: [*] const s8, node: u32, before: [*] const u8, counts: [*] const u32, after: [*] u8)->u32
+private func adaptTree(tree: [..] const ([2] s8), node: u32, before: [..] const u8, counts: [..] const u32, after: [..] u8)->u32
 {
     var branch: [2] u32
     for side in 2_u32
     {
-        let entry = tree[2 * node + side]
+        let entry = tree[node][side]
         branch[side] = entry < 0 ? counts[cast(u32, -entry - 1)] : adaptTree(tree, cast(u32, entry), before, counts, after)
     }
 
@@ -129,13 +134,12 @@ private func adaptTree(tree: [*] const s8, node: u32, before: [*] const u8, coun
     return branch[0] + branch[1]
 }
 
-// Adapts `rows` consecutive contexts of `symbols` alternatives each.
-private func adaptTrees(tree: [*] const s8, rows, symbols: u32, before: [*] const u8, counts: [*] const u32, after: [*] u8)
+// Adapts consecutive contexts, one row of each table per context.
+private func adaptTrees!{Nodes: u32, Symbols: u32}(tree: [..] const ([2] s8), before: [..] const ([Nodes] u8), counts: [..] const ([Symbols] u32), after: [..] [Nodes] u8)
 {
-    for row in rows
+    for row in before.count
     {
-        let first = row * (symbols - 1)
-        discard adaptTree(tree, 0, before + first, counts + row * symbols, after + first)
+        discard adaptTree(tree, 0, before[row], counts[row], after[row])
     }
 }
 
@@ -143,46 +147,55 @@ private func adaptTrees(tree: [*] const s8, rows, symbols: u32, before: [*] cons
 // compressed header made to `after` only served the frame itself.
 func adaptCoefficients(after: *ProbabilityContext, before: *const ProbabilityContext, counts: *const SymbolCounts, maxFactor: u32)
 {
-    const Contexts = 4 * 2 * 2 * 6 * 6
-    let output = cast([*] u8, ref after.coefficients)
-    let input  = cast([*] const u8, ref before.coefficients)
-    let tokens = cast([*] const u32, ref counts.coefficients)
-    for context in Contexts
+    for size in 4_u32
     {
-        let count = tokens + context * 5
-        if count[4] + count[0] + count[1] + count[2] == 0
+        for plane in 2_u32
         {
-            // The three unused contexts of band zero stay zero, and the others keep their value.
-            for node in 3_u32
+            for reference in 2_u32
             {
-                output[context * 3 + node] = input[context * 3 + node]
+                for band in 6_u32
+                {
+                    for context in 6_u32
+                    {
+                        let count = counts.coefficients[size, plane, reference, band, context]
+                        let input = before.coefficients[size, plane, reference, band, context]
+                        if count[4] + count[0] + count[1] + count[2] == 0
+                        {
+                            // The three unused contexts of band zero stay zero, and the others keep their value.
+                            after.coefficients[size, plane, reference, band, context] = input
+                            continue
+                        }
+
+                        // The first node decides whether the block has more coefficients, so its first branch counts the
+                        // stops as the format's own statistics do.
+                        after.coefficients[size, plane, reference, band, context, 0] = adaptCoefficient(input[0], count[3], count[4] - count[3], maxFactor)
+                        after.coefficients[size, plane, reference, band, context, 1] = adaptCoefficient(input[1], count[0], count[1] + count[2], maxFactor)
+                        after.coefficients[size, plane, reference, band, context, 2] = adaptCoefficient(input[2], count[1], count[2], maxFactor)
+                    }
+                }
             }
-
-            continue
         }
-
-        // The first node decides whether the block has more coefficients, so its first branch counts the
-        // stops as the format's own statistics do.
-        output[context * 3]     = adaptCoefficient(input[context * 3], count[3], count[4] - count[3], maxFactor)
-        output[context * 3 + 1] = adaptCoefficient(input[context * 3 + 1], count[0], count[1] + count[2], maxFactor)
-        output[context * 3 + 2] = adaptCoefficient(input[context * 3 + 2], count[1], count[2], maxFactor)
     }
 }
 
 func adaptModes(after: *ProbabilityContext, before: *const ProbabilityContext, counts: *const SymbolCounts, layout: *const FrameLayout, transformMode: u32)
 {
-    adaptDecisions(Swag.makeSlice(ref before.intraInter[0], before.intraInter.count), ref counts.intraInter[0, 0], ref after.intraInter[0])
-    adaptDecisions(Swag.makeSlice(ref before.compound[0], before.compound.count), ref counts.compound[0, 0], ref after.compound[0])
-    adaptDecisions(Swag.makeSlice(ref before.compoundReference[0], before.compoundReference.count), ref counts.compoundReference[0, 0], ref after.compoundReference[0])
-    adaptDecisions(Swag.makeSlice(ref before.singleReference[0, 0], 10), ref counts.singleReference[0, 0, 0], ref after.singleReference[0, 0])
-    adaptDecisions(Swag.makeSlice(ref before.skip[0], before.skip.count), ref counts.skip[0, 0], ref after.skip[0])
-    adaptTrees(InterModeTree.buffer, 7, 4, ref before.interMode[0, 0], ref counts.interMode[0, 0], ref after.interMode[0, 0])
-    adaptTrees(IntraModeTree.buffer, 4, 10, ref before.lumaMode[0, 0], ref counts.lumaMode[0, 0], ref after.lumaMode[0, 0])
-    adaptTrees(IntraModeTree.buffer, 10, 10, ref before.chromaMode[0, 0], ref counts.chromaMode[0, 0], ref after.chromaMode[0, 0])
-    adaptTrees(PartitionTree.buffer, 16, 4, ref before.partition[0, 0], ref counts.partition[0, 0], ref after.partition[0, 0])
+    adaptDecisions(before.intraInter, counts.intraInter, after.intraInter)
+    adaptDecisions(before.compound, counts.compound, after.compound)
+    adaptDecisions(before.compoundReference, counts.compoundReference, after.compoundReference)
+    for context in 5_u32
+    {
+        adaptDecisions(before.singleReference[context], counts.singleReference[context], after.singleReference[context])
+    }
+
+    adaptDecisions(before.skip, counts.skip, after.skip)
+    adaptTrees(InterModeTree, before.interMode, counts.interMode, after.interMode)
+    adaptTrees(IntraModeTree, before.lumaMode, counts.lumaMode, after.lumaMode)
+    adaptTrees(IntraModeTree, before.chromaMode, counts.chromaMode, after.chromaMode)
+    adaptTrees(PartitionTree, before.partition, counts.partition, after.partition)
     if layout.interpolation == .Switchable
     {
-        adaptTrees(InterpolationTree.buffer, 4, 3, ref before.interpolation[0, 0], ref counts.interpolation[0, 0], ref after.interpolation[0, 0])
+        adaptTrees(InterpolationTree, before.interpolation, counts.interpolation, after.interpolation)
     }
 
     if transformMode == TransformSelect
@@ -210,7 +223,7 @@ func adaptModes(after: *ProbabilityContext, before: *const ProbabilityContext, c
 
 func adaptMotion(after: *ProbabilityContext, before: *const ProbabilityContext, counts: *const SymbolCounts, highPrecision: bool)
 {
-    discard adaptTree(MotionJointTree.buffer, 0, ref before.motionJoint[0], ref counts.motionJoint[0], ref after.motionJoint[0])
+    discard adaptTree(MotionJointTree, 0, before.motionJoint, counts.motionJoint, after.motionJoint)
     for index in 2_u32
     {
         let output = ref after.motionComponents[index]
@@ -218,10 +231,10 @@ func adaptMotion(after: *ProbabilityContext, before: *const ProbabilityContext, 
         let count  = ref counts.motionComponents[index]
         output.sign   = adaptSymbol(input.sign, count.sign[0], count.sign[1])
         output.class0 = adaptSymbol(input.class0, count.class0[0], count.class0[1])
-        discard adaptTree(MotionClassTree.buffer, 0, ref input.classes[0], ref count.classes[0], ref output.classes[0])
-        adaptDecisions(Swag.makeSlice(ref input.bits[0], input.bits.count), ref count.bits[0, 0], ref output.bits[0])
-        adaptTrees(FractionTree.buffer, 2, 4, ref input.class0Fraction[0, 0], ref count.class0Fraction[0, 0], ref output.class0Fraction[0, 0])
-        discard adaptTree(FractionTree.buffer, 0, ref input.fraction[0], ref count.fraction[0], ref output.fraction[0])
+        discard adaptTree(MotionClassTree, 0, input.classes, count.classes, output.classes)
+        adaptDecisions(input.bits, count.bits, output.bits)
+        adaptTrees(FractionTree, input.class0Fraction, count.class0Fraction, output.class0Fraction)
+        discard adaptTree(FractionTree, 0, input.fraction, count.fraction, output.fraction)
         if highPrecision
         {
             output.class0High = adaptSymbol(input.class0High, count.class0High[0], count.class0High[1])

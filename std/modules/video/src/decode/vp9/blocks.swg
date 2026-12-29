@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: VP9 block geometry and per-block coding choices.
 //! Role: Records what each block coded, for the contexts, motion candidates and loop filter that read it back.
 //
@@ -148,24 +150,20 @@ impl BlockGrid
     #[Swag.Inline]
     mtd at(column, row: u32)->*BlockInfo
     {
-        return ref .infos.storage()[.owners.storage()[row * .columns + column]]
+        return ref .infos[.owners[row * .columns + column]]
     }
 
     // Claims the visible cells of a block and returns its record.
     mtd place(column, row, columns, rows: u32)->*BlockInfo
     {
         let first = row * .columns + column
-        var line  = .owners.storage() + first
+        var line  = cast(u64, first)
         for _ in rows
         {
-            for index in columns
-            {
-                line[index] = first
-            }
-
+            Slice.fill(.owners[line until line + columns], first)
             line += .columns
         }
 
-        return ref .infos.storage()[first]
+        return ref .infos[first]
     }
 }

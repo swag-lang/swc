@@ -2,6 +2,17 @@
 
 using Core
 
+func sameExtensionFeatures(first, second: Gpu.VulkanExtensionFeatures)->bool
+{
+    return first.depthClipControl == second.depthClipControl and
+           first.taskShader == second.taskShader and
+           first.meshShader == second.meshShader and
+           first.accelerationStructure == second.accelerationStructure and
+           first.descriptorBindingAccelerationStructureUpdateAfterBind == second.descriptorBindingAccelerationStructureUpdateAfterBind and
+           first.rayQuery == second.rayQuery and
+           first.swapchainMaintenance1 == second.swapchainMaintenance1
+}
+
 // The generic device opener and both owned view startup paths keep the host's adapter choice.
 #[Swag.TestTag("integration.renderer.vulkan.startup")]
 #test
@@ -38,6 +49,25 @@ using Core
         {
             Swag.require(borrowedProfile.enabledExtensions[index] == name)
         }
+
+        let features = vulkan.enabledExtensionFeatures()
+        Swag.require(features.depthClipControl and sameExtensionFeatures(borrowedProfile.extensionFeatures, features))
+        var camera:  Prism.OrbitCamera
+        var catalog: Commands.Catalog
+        let provider = Prism.ViewCommands{view: borrowed, camera: ref camera,
+                                          cameraChanged: func()->Prism.CameraChange => Prism.CameraChange{}}
+        expect provider.register(ref catalog, "borrowed", "Borrowed view")
+        var read = false
+        expect catalog.run("borrowed", Prism.ViewCommands.DeviceProfile.name, [], func|ref read, features, selected|(value) fail
+        {
+            if value is Prism.ViewDeviceProfile as profile
+            {
+                read = profile.opened and
+                       profile.adapterId == selected and
+                       sameExtensionFeatures(profile.extensionFeatures, features)
+            }
+        })
+        Swag.require(read)
     }
 
     scope
@@ -49,6 +79,7 @@ using Core
         Swag.require(profile.queueFamilies == borrowedProfile.queueFamilies)
         Swag.require(profile.features.pipelineStatistics == borrowedProfile.features.pipelineStatistics)
         Swag.require(profile.features.timestamps == borrowedProfile.features.timestamps)
+        Swag.require(sameExtensionFeatures(profile.extensionFeatures, borrowedProfile.extensionFeatures))
         Swag.require(profile.enabledExtensions.count == borrowedProfile.enabledExtensions.count)
         for ref name, index in profile.enabledExtensions
         {
@@ -81,8 +112,16 @@ using Core
 
     Swag.require(Utf8.contains(message, "Vulkan found no adapter with UUID"))
     Swag.require(view.frameFailure() == message)
+    let status = view.status()
+    Swag.require(status.startupFailed and
+                 status.startupFailure.known and
+                 status.startupFailure.reason == .NoAdapterId)
+    Swag.require(status.failure == message and
+                 not status.startupFailure.availableVersion and
+                 status.startupFailure.requirement.isEmpty())
     let unavailable = view.deviceProfile()
     Swag.require(not unavailable.opened and unavailable.adapterId.isNull() and unavailable.enabledExtensions.isEmpty())
+    Swag.require(sameExtensionFeatures(unavailable.extensionFeatures, {}))
 }
 
 // Device creation and both owned startup paths use the backend's automatic selection.

@@ -66,6 +66,19 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     return address
 }
 
+struct LossPollingProxy
+{
+    using base: DeviceProxy
+    polling:    Gpu.ISubmissionTicketPolling
+}
+
+impl IDevice for LossPollingProxy {}
+
+impl Gpu.ISubmissionTicketPolling for LossPollingProxy
+{
+    mtd impl pollSubmissionTicket(ticket: SubmitTicket)->bool fail => try .polling.pollSubmissionTicket(ticket)
+}
+
 // A borrowed view and its readback report loss on the host's graphics timeline. A replacement
 // device rejects their old submission.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -77,8 +90,14 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     let view = expect View.openBorrowed(device)
     defer View.close(view)
     defer g_ViewPollResult = .VK_SUCCESS
+    Swag.require(view.deviceLossReportPath().isEmpty())
 
-    let gpu: IDevice = device
+    let gpu:       IDevice = device
+    var proxy              = LossPollingProxy{base: {device: gpu}, polling: expect cast(Gpu.ISubmissionTicketPolling, gpu)}
+    var basic              = DeviceProxy{device: gpu}
+    let forwarded: IDevice = ref proxy
+    let fallback:  IDevice = ref basic
+    Swag.require(forwarded is Gpu.ISubmissionTicketPolling and not (fallback is Gpu.ISubmissionTicketPolling))
     let target = expect gpu.createTarget({width: 4, height: 4})
     defer gpu.destroyTarget(target)
     let readback = expect gpu.createBuffer({size: 4 * 4 * 4, usage: .CopyDest, memory: .Readback}, [])
@@ -97,8 +116,13 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     g_ViewCompleted = completed.value
     Swag.require(not (expect view.drawBorrowedRequest()))
     Swag.require(device.graphicsCompleted() == completed.value and pending.value > completed.value)
-    let report = ViewSubmission{status: .Submitted, tickets: [pending, {}, {}], serial: 1}
-    Swag.require(not (expect report.pollReady(gpu)))
+    let report     = ViewSubmission{status: .Submitted, tickets: [pending, {}, {}], serial: 1}
+    let readyFrame = ViewSubmission{status: .Submitted, tickets: [completed, {}, {}], serial: 1}
+    for backend in [gpu, forwarded, fallback]
+    {
+        Swag.require(expect readyFrame.pollReady(backend))
+        Swag.require(not (expect report.pollReady(backend)))
+    }
 
     // A previous frame can still be displayed while the next frame and a pick are queued.
     view.serial      = 1
@@ -121,7 +145,9 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
         Swag.require(false, "the borrowed view did not report device loss while polling")
     }
 
-    let status = view.status()
+    let status  = view.status()
+    let archive = view.deviceLossReportPath()
+    Swag.require(not archive.isEmpty() and archive == device.deviceLossReportPath())
     Swag.check(status.completedFrame == frame and status.deviceLost and not status.failure.isEmpty())
     Swag.check(not status.deviceLossFrame and status.deviceLossObservedAt >= beforeLoss and
                status.deviceLossObservedAt <= Time.monotonicTicks())
@@ -136,31 +162,29 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
 
     // A later poll can see a pending driver response, even after another observer saw the loss.
     g_ViewPollResult = .VK_TIMEOUT
-    var pollError: Swag.Error
-    discard catch report.pollReady(gpu) into pollError
-    if pollError.value() is ResultError as native
+    for backend in [gpu, forwarded]
     {
-        Swag.require(native.result == .VK_ERROR_DEVICE_LOST)
-    }
-    else
-    {
-        Swag.require(false, "the submission report did not report device loss while polling")
+        var pollError: Swag.Error
+        discard catch report.pollReady(backend) into pollError
+        let cause = pollError.value()
+        Swag.require(cause and Gpu.isDeviceLoss(cause), "polling hid the terminal device loss")
     }
 
-    var waitError: Swag.Error
-    catch report.waitForUses(gpu) into waitError
-    if waitError.value() is ResultError as native
+    Swag.require(not (expect report.pollReady(fallback)))
+    for backend in [gpu, forwarded, fallback]
     {
-        Swag.require(native.result == .VK_ERROR_DEVICE_LOST)
-    }
-    else
-    {
-        Swag.require(false, "the submission report did not report device loss while waiting for readback")
+        Swag.require(expect readyFrame.pollReady(backend))
+        expect readyFrame.waitForUses(backend)
+        var waitError: Swag.Error
+        catch report.waitForUses(backend) into waitError
+        let cause = waitError.value()
+        Swag.require(cause and Gpu.isDeviceLoss(cause), "waiting hid the terminal device loss")
     }
 
     let replacement = openTestDevice()
     defer closeTestDevice(replacement)
     let next: IDevice = replacement
+    Swag.check(replacement.deviceLossReportPath().isEmpty() and view.deviceLossReportPath() == archive)
     requireError(try report.pollReady(next), Errors.BadParameterError)
     requireError(try report.waitForUses(next), Errors.BadParameterError)
     expect next.wait(expect next.submit({lists: lists}))
@@ -225,7 +249,8 @@ func failSecondViewSubmit(queue: VkQueue, count: u32, infos: maybe [*] const VkS
     let terminal = view.status()
     Swag.require(terminal.requestedFrame == failed and terminal.completedFrame == failed and terminal.deviceLost)
     Swag.require(terminal.failure.contains("vkQueueSubmit2") and terminal.failure.contains("VK_ERROR_DEVICE_LOST"))
-    let report = expect File.readAllText(Path.combine(testShaderDirectory(), "vulkan-device-lost.txt"))
+    let archive     = view.deviceLossReportPath()
+    let report      = expect File.readAllText(archive)
     let correlation = Format.toString("frame request %", failed)
     Swag.require(Utf8.contains(report, correlation.toString()), "the GPU report did not identify the failed view request")
     Swag.require(terminal.completedTiming.requestedAt >= posted and
@@ -238,6 +263,7 @@ func failSecondViewSubmit(queue: VkQueue, count: u32, infos: maybe [*] const VkS
     Swag.require(latest.completedFrame == retired and not view.hasRequest())
     Swag.require(latest.failure == terminal.failure and not latest.completedTiming.publishedAt)
     Swag.require(latest.deviceLossFrame == failed and latest.deviceLossObservedAt == terminal.deviceLossObservedAt)
+    Swag.require(view.deviceLossReportPath() == archive)
 }
 
 struct OwnedDeviceLossOverlay {}

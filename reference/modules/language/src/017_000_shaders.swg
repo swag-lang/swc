@@ -79,7 +79,9 @@ loading external code or using a different descriptor layout.
 After specialization, 'code.resources' lists the descriptors reached by the stage. For a direct
 index, 'descriptorOffset' is the byte offset of the index in the push constants. Read the actual
 index before ordering accesses. Two parameters can name the same buffer. When 'hasResourceInfo'
-is false, some descriptors may be unknown and the list cannot justify skipping a barrier.
+is false, the indices may depend on shader data. 'hasResourceTableInfo' still identifies every
+table when true. For each indirect index, order accesses to every resource the shader can
+select from its table.
 */
 #test
 {

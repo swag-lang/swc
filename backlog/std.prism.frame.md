@@ -53,6 +53,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   that order draws on the same thread as its pinned host predecessor.
   Guarded Core operations check job ownership and build before adding edges, changing
   job policies or waiting on a job.
+  Repeated host predecessors share an edge when they link the same batch again. The batch
+  still waits for each distinct producer and its children. The host fixture rejects a stale
+  handle even when valid handles repeat around it.
+- Evidence: Eight paired Release rounds measured 179,200 scheduled batches per version.
+  With 512 predecessor entries from four producers, median build p95 fell from 8.04 to
+  5.01 µs and run p95 fell from 4.00 to 0.14 µs per batch. Successor capacity across 16
+  batches fell from 8,192 to 64 pointers. With four distinct predecessors, build p95 rose
+  from 65 to 73 ns and run p95 stayed at 86 ns. The one-predecessor build stayed near 42 ns.
+  At 512 distinct predecessors, run p50 was 3.81 to 3.83 µs and run p95 was 9.47 to 11.36 µs.
   An empty batch uses one completion job, which preserves predecessor ordering and lets
   dependent cleanup jobs run after cancellation without touching renderer state.
   A nonempty batch cancelled by the host while waiting for a predecessor clears its reports
@@ -71,8 +80,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   workers kept the same indexed instance and simulation totals. An allowance of two
   reduced whole-tick p99 from 7.63 to 4.60 ms and simulation p99 from 4.70 to
   2.10 ms compared with synchronous rendering on the shared runtime.
-- Next: measure simulation p99, runnable delay and render tail in a captured game replay
-  with those same comparisons.
+- Evidence: The same replay captures partition readiness, submission, command recording and
+  ticket observation on headless Vulkan. Two Release rounds on Lavapipe with validation
+  enabled matched 1,440 ticks. The standalone and shared automatic p99s were 2.58 and
+  4.51 ms for simulation, 1.06 and 1.28 ms for animation dispatch, and 23.68 and 26.40 ms
+  for the CPU render tail. These are medians of run p99s on four logical CPUs.
+- Next: repeat the captured game replay on a physical GPU with fixed and changing worker
+  allowances under occupied host workers.
 - Done when: one worker, a saturated pool and cancellation during nested recording
   complete without a circular wait, with device affinity and failures preserved. The
   game replay reports its scheduling and frame costs with the shared runtime.
@@ -253,6 +267,22 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   237.2 to 227.5 ns. Controls with 64 live passes went from 3.28 to 3.42 µs, and 128 split
   passes went from 19.03 to 18.84 µs. Deferring the first entry until a second pass needed it
   raised p95 in the 128-pass control from 19.23 to 24.80 µs.
+- Progress: Graph submission allocates and writes per-pass tickets for waits on its own
+  producers. External waits carry their issued tickets. Wait reduction runs at the passes
+  that have wait entries. A fixture alternates graphics-only and cross-queue execution on one
+  graph. A host transfer still splits the independent prefix from its consumer and creates no
+  per-pass ticket storage.
+- Evidence: Eight paired Release rounds on one pinned CPU matched batch boundaries, list ranges
+  and waits across 614,400 runs of the submission planner per version, timed in blocks of 32. Without
+  waits, the graphics-only p95 fell from 421 to 192 ns at 64 passes and from 2.41 to 0.80 µs
+  at 256. At 64 passes on independent queues it fell from 510 to 331 ns. At 256 passes mixing
+  internal and external waits, the p50 fell from 4.25 to 4.18 µs and the median paired p95
+  rose 5.6%.
+- Evidence: Eight paired Release rounds matched the same queue, list and wait sequences in
+  737,280 planner runs per version. At 256 graphics passes with one external wait p95 fell
+  from 1.93 to 0.87 µs. With an external wait every 16 passes it fell from 2.82 to 2.25 µs.
+  The sparse wait-free control stayed near 313 ns. The flag set during barrier compilation
+  kept the graph at 2,056 bytes on Linux x64.
 - Done when: Publish hit rates, invalidation causes, bytes retained and p95 CPU cost for a
   stable camera, dynamic scale, camera cut, shader reload, reordered views and changed graph
   outputs. Compare against fresh compilation for hazards, live producers and pixels. Bound
@@ -463,6 +493,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   finished culling before the first submitted on 23 or 24 of 24 two-view ticks in each mode.
   Median cull-to-entry time for the second view ranged from 0.58 to 0.80 ms. The interval
   includes the serialized handoff to the second view's shared renderer work.
+- Evidence: The same stage trace on headless Vulkan captured 240 two-view ticks. The map finished
+  culling by main submission in every tick. With the automatic host allowance, map cull-to-entry
+  took 2.26 ms at p50 and 6.65 ms at p99. Main submission to map entry took 20.6 µs at p50 and
+  25.7 µs at p99. The figures are medians of two Lavapipe rounds and measure CPU stages.
 - Evidence: The [view-family replay](../bench/render-benchmark/host/README.md#view-families)
   covers one, two, four and eight views at fixed total and fixed per-view pixel counts.
   Four Release rounds with three workers kept identical indexed work across independent
@@ -558,6 +592,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   divided by requests processed.
   At eight requests, steady cancel-and-replace p95 stayed near 0.07 microseconds while the
   combined collect, publish and take p95 rose from 0.048 to 0.063 microseconds in the scattered case.
+- Progress: The pick indexes reclaim deleted hash slots at their existing capacity when
+  deleted slots account for at least half the occupied slots. In a Release replay of
+  65,536 turnovers with eight pending picks and four completed replies, both indexes
+  stayed at 32 slots instead of growing to 131,072. The tests verify retained reply
+  identity, request order and borrowed inputs surviving the compaction.
+  Across four paired Release rounds, steady cancel-and-replace p95 per request went from
+  0.060 to 0.085 microseconds at eight pending requests and from 0.089 to 0.104 at 8,192.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding
@@ -608,6 +649,18 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   presenter wakes deliver an image. The maximum simulated request delay grows from one to
   three half-ticks. At 60 and 120 Hz the burst runs present 550 distinct images, with no
   unread image replacements. The recording device drives the copy timeline without waits.
+- Evidence: The stalled view replay checks another 1,950 requests at 30, 60 and 120 Hz.
+  It matches 600 captured replacement events to the originating requests, including two
+  replacements in one status interval. All 150 chains end in a matching presentation
+  notification. The newest request takes one simulated half-tick to present and the first
+  request in its chain takes seven. At 30 Hz, 50 wakes keep the previous image.
+- Progress: Each captured replacement carries the time of the replaced request when the
+  request began within the capture. The presentation summary follows the chain to the final
+  notification and reports the interval from the first request. A start outside the capture
+  remains unavailable in the report.
+  A native borrowed-view capture checks five replacement events. The complete presented
+  chain measured 26.56 ms from its first request, one presented chain started before capture,
+  and one rendered chain had no presentation. The report agrees for JSON and gzip.
 - Done when: Correlate inputs through presentation and explain each dropped serial, wait
   and resource owner. Compare 30/60/120 Hz with 0/50/90% competing worker load, single and
   multiple queue families and integrated and discrete GPUs. Separate cold starts from

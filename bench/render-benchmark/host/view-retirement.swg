@@ -5,6 +5,8 @@ using Core
 const WarmupSteps = 240_u32
 const SampleSteps = 1200_u32
 const BurstPeriod = 24_u32
+const StallFirst  = 8_u32
+const StallResume = 14_u32
 const Width       = 16_u32
 const Height      = 16_u32
 
@@ -17,20 +19,30 @@ enum FrameFate
     Presented
 }
 
+enum RetirementInput
+{
+    Steady
+    Bursts
+    Stalls
+}
+
 struct ReplayFrame
 {
     step:        u32
     requestedAt: u64
     fate:        FrameFate
+    chainStart:  u64
 }
 
 struct RetirementReplay
 {
-    frames:       Array!{ReplayFrame}
-    counts:       [5] u32
-    lastTaken:    u64
-    heldWakes:    u32
-    longestDelay: u32
+    frames:            Array!{ReplayFrame}
+    counts:            [5] u32
+    lastTaken:         u64
+    heldWakes:         u32
+    longestDelay:      u32
+    presentedChains:   u32
+    longestChainDelay: u32
 }
 
 impl RetirementReplay
@@ -63,6 +75,28 @@ impl RetirementReplay
         }
     }
 
+    mtd observeReplacements(status, previous: ViewStatus, snapshot: *const ProfileSnapshot)
+    {
+        Swag.require(snapshot.replacements.count == status.replacedRequests)
+        for index in previous.replacedRequests until status.replacedRequests
+        {
+            let event = ref snapshot.replacements[index]
+            Swag.require(event.replacement == event.request + 1 and event.replacement < .frames.count)
+            .retire(event.request, .ReplacedRequest)
+            let replaced = ref .frames[event.request]
+            let newer    = ref .frames[event.replacement]
+            Swag.require(event.requested == Gpu.monotonicTicksToNanoseconds(replaced.requestedAt))
+            Swag.require(event.time == Gpu.monotonicTicksToNanoseconds(newer.requestedAt))
+            Swag.require(newer.fate == .Pending and not newer.chainStart)
+            newer.chainStart = replaced.chainStart ? replaced.chainStart : event.request
+        }
+
+        if status.replacedRequests
+        {
+            Swag.require(snapshot.replacements.back().request == status.lastReplacedFrame)
+        }
+    }
+
     mtd present(view: *View, status: ViewStatus, step: u32)
     {
         var serial: u64
@@ -86,15 +120,35 @@ impl RetirementReplay
         if step >= WarmupSteps
         {
             .longestDelay = Math.max(.longestDelay, step - requested.step)
+            if requested.chainStart
+            {
+                let first = ref .frames[requested.chainStart]
+                Swag.require(first.fate == .ReplacedRequest and first.step % BurstPeriod == StallFirst)
+                Swag.require(requested.step % BurstPeriod == StallResume and step % BurstPeriod == StallResume + 1)
+                .presentedChains += 1
+                .longestChainDelay = Math.max(.longestChainDelay, step - first.step)
+            }
         }
 
         .lastTaken = serial
+        let recorded = view.snapshot.presentations.count
         view.setPresentedFrame(serial)
+        if view.snapshot.isRecording()
+        {
+            Swag.require(view.snapshot.presentations.count == recorded + 1)
+            let notification = view.snapshot.presentations.back()
+            let presented = view.status()
+            Swag.require(notification.request == serial and presented.presentedFrame == serial)
+            Swag.require(notification.time == Gpu.monotonicTicksToNanoseconds(presented.presentedAt))
+            Swag.require(presented.presentedAt >= status.completedTiming.publishedAt)
+        }
     }
 }
 
-func replayRetirement(hz: u32, bursts: bool) fail
+func replayRetirement(hz: u32, input: RetirementInput) fail
 {
+    let bursts = input == .Bursts
+    let stalls = input == .Stalls
     var recording: RecordingDevice
     recording.holdQueues = true
     let device: IDevice = ref recording
@@ -111,6 +165,12 @@ func replayRetirement(hz: u32, bursts: bool) fail
     var replay:   RetirementReplay
     replay.frames.add({}) // Serial zero never names a request.
     var previous = view.status()
+    if stalls
+    {
+        view.snapshot.startNs = snapshotNow()
+        view.snapshot.durationMs = 60_000
+        view.snapshot.collecting.store(view.snapshot.startNs)
+    }
 
     // Each half-tick drives a 60 Hz simulation and the selected presentation cadence.
     // Copy completion is controlled by the recording device so each serial can be checked.
@@ -119,18 +179,21 @@ func replayRetirement(hz: u32, bursts: bool) fail
         let phase = step % BurstPeriod
         if step % 2 == 0
         {
-            if bursts and phase == 12
+            if (bursts and phase == 12) or (stalls and phase == StallResume)
             {
                 replay.request(ref view, step)
             }
 
             replay.request(ref view, step)
             publisher.publishReady(ref view, device, ref profiler)
-            Swag.require(view.requested and publisher.hasReadbackRoom())
-            view.requested = false
-            publisher.reserveReadback()
-            publisher.current.request = view.wanted
-            publisher.startReadback(ref view, device, target)
+            if not stalls or phase < StallFirst or phase >= StallResume
+            {
+                Swag.require(view.requested and publisher.hasReadbackRoom())
+                view.requested = false
+                publisher.reserveReadback()
+                publisher.current.request = view.wanted
+                publisher.startReadback(ref view, device, target)
+            }
         }
         else if not bursts or phase != 15
         {
@@ -141,7 +204,14 @@ func replayRetirement(hz: u32, bursts: bool) fail
 
         let status = view.status()
         Swag.require(status.failure.isEmpty() and not status.deviceLost)
-        replay.observeLoss(status.replacedRequests, previous.replacedRequests, status.lastReplacedFrame, .ReplacedRequest)
+        if stalls
+        {
+            replay.observeReplacements(status, previous, ref view.snapshot)
+        }
+        else
+        {
+            replay.observeLoss(status.replacedRequests, previous.replacedRequests, status.lastReplacedFrame, .ReplacedRequest)
+        }
         replay.observeLoss(status.skippedReadbacks, previous.skippedReadbacks, status.lastSkippedReadbackFrame, .SkippedReadback)
         replay.observeLoss(status.replacedUnreadFrames, previous.replacedUnreadFrames, status.lastReplacedUnreadFrame, .ReplacedUnread)
         previous = status
@@ -158,7 +228,15 @@ func replayRetirement(hz: u32, bursts: bool) fail
         if frame.fate == .ReplacedRequest or frame.fate == .SkippedReadback
         {
             let phase = frame.fate == .ReplacedRequest ? 12 : 14
-            Swag.require(bursts and frame.step % BurstPeriod == phase)
+            if stalls
+            {
+                let stalledPhase = frame.step % BurstPeriod
+                Swag.require(frame.fate == .ReplacedRequest and stalledPhase >= StallFirst and stalledPhase <= StallResume)
+            }
+            else
+            {
+                Swag.require(bursts and frame.step % BurstPeriod == phase)
+            }
         }
     }
 
@@ -168,6 +246,21 @@ func replayRetirement(hz: u32, bursts: bool) fail
     let skipped   = replay.counts[cast(u32, FrameFate.SkippedReadback)]
     let unread    = replay.counts[cast(u32, FrameFate.ReplacedUnread)]
     let presented = replay.counts[cast(u32, FrameFate.Presented)]
+    if stalls
+    {
+        let periods  = SampleSteps / BurstPeriod
+        let requests = samples + periods
+        let wanted   = SampleSteps * hz / 120
+        Swag.require(replaced == 4 * periods and skipped == 0)
+        Swag.require(unread == (hz == 30 ? 4 * periods : 0))
+        Swag.require(presented == requests - replaced - unread and presented + replay.heldWakes == wanted)
+        Swag.require(replay.presentedChains == periods and replay.longestDelay == 1 and replay.longestChainDelay == 7)
+        Swag.require(not view.snapshot.skippedPresentations and not view.snapshot.skippedReplacements)
+        Console.printf("| % | % | % | % | % | % | % | % | % |\n", hz, requests, replaced, unread, presented,
+                       replay.heldWakes, replay.presentedChains, replay.longestDelay, replay.longestChainDelay)
+        return
+    }
+
     Swag.require(replaced == delayed and skipped == delayed)
     Swag.require(unread == (hz == 30 ? samples / 2 - delayed : 0))
     Swag.require(presented == samples - skipped - unread and presented + replay.heldWakes == SampleSteps * hz / 120)
@@ -178,11 +271,23 @@ func replayRetirement(hz: u32, bursts: bool) fail
 
 #test
 {
+    if Env.variable("PRISM_HOST_RETIREMENT_STALLS") == "1"
+    {
+        Console.printf("| Hz | Requests | Replaced requests | Unread images replaced | Presented | Wakes without a new image | Presented replacement chains | Max request delay (half-ticks) | Max chain delay (half-ticks) |\n")
+        Console.printf("| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+        for hz in [30_u32, 60, 120]
+        {
+            expect replayRetirement(hz, .Stalls)
+        }
+
+        return
+    }
+
     Console.printf("| Hz | Inputs | Requests | Replaced requests | Skipped copies | Unread images replaced | Presented | Wakes without a new image | Max delay (half-ticks) |\n")
     Console.printf("| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
     for hz in [30_u32, 60, 120]
     {
-        expect replayRetirement(hz, false)
-        expect replayRetirement(hz, true)
+        expect replayRetirement(hz, .Steady)
+        expect replayRetirement(hz, .Bursts)
     }
 }

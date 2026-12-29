@@ -42,8 +42,10 @@ struct JobFailure
     {
         let node = graph.add(func|ref done, i|(_) { done[i] = true })
         graph.precede(node, join)
+        graph.precede(node, join)
     }
 
+    Swag.require((unwrap join.node).pending.load() == Width + 1)
     expect graph.run()
     Swag.require(seen == Width)
 }

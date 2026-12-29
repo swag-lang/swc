@@ -258,7 +258,8 @@ impl IRenderOverlay for ShaderAccessOverlay
             var code   = deref Swag.Shader.of(fillScaled!{3})
             let push   = PlacesPush{target: .descriptor.index, width: 1, height: 1}
             let binding = OverlayShaderBinding.forBuffer(buffer, .descriptor)
-            code.hasResourceInfo = code.hasResourceInfo and .metadata
+            code.hasResourceInfo      = code.hasResourceInfo and .metadata
+            code.hasResourceTableInfo = code.hasResourceTableInfo and .metadata
             try graph.validateShaderAccess(compute, ref code, ref push, [binding])
         }
 
@@ -318,6 +319,80 @@ impl IOverlayRecorder for ShaderAccessOverlay
     overlay.metadata = true
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
     Swag.require(device.batches.count > batches and overlay.recordings == 3)
+}
+
+struct IndirectOverlayPush
+{
+    selector: u32
+}
+
+#[Swag.Shader.Compute]
+func storeOverlaySelection(push: IndirectOverlayPush)
+{
+    let selected = Swag.Shader.readBuffer!{u32}(0, 2, push.selector)[0]
+    Swag.Shader.buffer!{u32}(0, 2, selected)[0] = 7
+}
+
+// A storage scope needs to cover every possible write, even to a candidate this frame will skip.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var handles: [3] BufferHandle
+    var descriptors: [3] Descriptor
+    for i in handles.count
+    {
+        handles[i]     = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+        descriptors[i] = expect gpu.createBufferDescriptor(handles[i], 0, 16)
+    }
+
+    defer for i in handles.count
+    {
+        gpu.destroyDescriptor(descriptors[i])
+        gpu.destroyBuffer(handles[i])
+    }
+
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    var recorders: Array!{OverlayRecorder}
+    var recorder: ShaderAccessOverlay
+    let code = Swag.Shader.of(storeOverlaySelection)
+    let push = IndirectOverlayPush{descriptors[0].index}
+    Swag.require(not code.hasResourceInfo and code.hasResourceTableInfo and code.resources.count == 2)
+
+    for writesSecond in [false, true]
+    {
+        graph.begin()
+        recorders.clear()
+        var output, screen: OverlayLatePasses
+        var overlay = OverlayGraph{graph: ref graph, recorders: ref recorders, output: ref output, screen: ref screen}
+        let selector = overlay.importBuffer("selector", handles[0])
+        let first    = overlay.importBuffer("first target", handles[1])
+        let second   = overlay.importBuffer("second target", handles[2])
+        let pass     = overlay.addCompute("select a target", ref recorder)
+        overlay.use(pass, selector, .StorageRead)
+        overlay.use(pass, first, .StorageWrite)
+        let usage = writesSecond ? OverlayBufferUsage.StorageWrite : OverlayBufferUsage.StorageRead
+        overlay.use(pass, second, usage)
+
+        let direct     = OverlayShaderBinding.forBuffer(selector, descriptors[0])
+        let candidates = [OverlayShaderBinding.forBuffer(first, descriptors[1]), OverlayShaderBinding.forBuffer(second, descriptors[2])]
+        if not writesSecond
+        {
+            let absent = Format.toString("render overlay pass 'select a target' shader '%' needs an indirect scope for binding 2", code.name)
+            requireError(try overlay.validateShaderAccess(pass, code, ref push, [direct]), Errors.BadParameterError, message: absent)
+            let access = Format.toString("render overlay pass 'select a target' shader '%' indirect write of descriptor % in binding 2 has no matching graph access",
+                                         code.name, descriptors[2].index)
+            requireError(try overlay.validateShaderAccess(pass, code, ref push, [direct], candidates), Errors.BadParameterError, message: access)
+        }
+        else
+        {
+            let access = Format.toString("render overlay pass 'select a target' shader '%' read of descriptor % in binding 2 at push offset 0 has no matching graph access",
+                                         code.name, descriptors[0].index)
+            requireError(try overlay.validateShaderAccess(pass, code, ref push, [], candidates), Errors.BadParameterError, message: access)
+            expect overlay.validateShaderAccess(pass, code, ref push, [direct], candidates)
+        }
+    }
 }
 
 struct OverlayBatchInputs

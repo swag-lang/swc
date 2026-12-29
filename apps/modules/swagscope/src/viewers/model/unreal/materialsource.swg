@@ -66,17 +66,27 @@ struct MaterialShaderTexture
     slot:  Prism.TextureSlot
 }
 
+struct MaterialInputLinks
+{
+    pin: [SurfaceInputCount] [..] const u8 = [[], [], [], [], [], [], [], [], []]
+    approximate: u32
+}
+
 struct MaterialShaderSource
 {
-    source:      String
-    blockedNode: String
-    textures:    Array!{MaterialShaderTexture}
+    source:       String
+    blockedNode:  String
+    blockedInput: string = ""
+    textures:     Array!{MaterialShaderTexture}
+    outputs:      u32
+    parameters:   Vector4
+    collectionDefaults: bool
 }
 
 struct SurfaceSource
 {
     values:      [SurfaceInputCount] SurfaceValue
-    baseColorShader: MaterialShaderSource
+    shader: MaterialShaderSource
     phong:       PhongInputs
     alphaMode:   Prism.AlphaMode
     cutoff:      f32 = 0.33333
@@ -120,6 +130,7 @@ private struct SurfaceSettings
     cutoff:      f32 = 0.33333
     doubleSided: bool
     unlit:       bool
+    tangentNormal: bool = true
 }
 
 func isSurfaceClass(name: string)->bool
@@ -277,21 +288,27 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
     }
 
     var result: SurfaceSource
+    var inputs: MaterialInputLinks
     var attributes: [..] const u8 = []
-    try readMaterialInputs(mounts, package, ref reader, parameters, settings, ref result, ref attributes)
+    try readMaterialInputs(package, ref reader, parameters, settings, ref result, ref attributes, ref inputs)
 
     // Newer editor packages store material inputs in a related export.
     for editor in package.exports where package.className(editor) == "MaterialEditorOnlyData"
     {
         var properties = try package.objectData(editor)
         try package.beginObjectProperties(ref properties)
-        try readMaterialInputs(mounts, package, ref properties, parameters, settings, ref result, ref attributes)
+        try readMaterialInputs(package, ref properties, parameters, settings, ref result, ref attributes, ref inputs)
         break
     }
 
     if settings.useMaterialAttributes
     {
         result = try readMaterialAttributes(mounts, package, attributes, parameters)
+    }
+    else
+    {
+        result.shader = try translateMaterial(mounts, package, ref inputs, parameters, settings.tangentNormal, settings.unlit)
+        result.approximate = result.approximate or (inputs.approximate & ~result.shader.outputs) != 0
     }
 
     // Disconnected graph inputs use Unreal's defaults. Look for useful texture
@@ -939,8 +956,9 @@ private func readOverrides(package: *const Package, reader: *Archive, settings: 
     }
 }
 
-private func readMaterialInputs(mounts: *ProjectMounts, package: *const Package, reader: *Archive, parameters: *MaterialParameters,
-                                settings: *SurfaceSettings, result: *SurfaceSource, attributes: *[..] const u8) fail
+private func readMaterialInputs(package: *const Package, reader: *Archive, parameters: *MaterialParameters,
+                                settings: *SurfaceSettings, result: *SurfaceSource, attributes: *[..] const u8,
+                                links: *MaterialInputLinks) fail
 {
     var property = Property{}
     while try package.readProperty(reader, ref property)
@@ -977,6 +995,9 @@ private func readMaterialInputs(mounts: *ProjectMounts, package: *const Package,
                 settings.unlit = (try package.readNumberedName(ref value)) == "MSM_Unlit"
             }
 
+        case "bTangentSpaceNormal", "TangentSpaceNormal":
+            settings.tangentNormal = property.truth
+
         case "bUseMaterialAttributes":
             settings.useMaterialAttributes = property.truth
 
@@ -987,30 +1008,27 @@ private func readMaterialInputs(mounts: *ProjectMounts, package: *const Package,
             let slot = surfaceInput(name)
             if slot != .Unknown and not settings.useMaterialAttributes
             {
+                let index = cast(u32, slot)
+                let bit = 1_u32 << index
+                links.pin[index] = property.data
+                links.approximate &= ~bit
                 if not settings.unlit and slot == .BaseColor
                 {
-                    catch
-                    {
-                        result.baseColorShader = try translateBaseColor(mounts, package, property.data, parameters)
-                    }
-                    {
-                        try checkCancellation()
-                        result.baseColorShader = {}
-                    }
                     result.phong = catch readPhongInputs(package, property.data, parameters) orelse PhongInputs{}
                 }
 
-                let parsed = catch readMaterialInput(package, property.data, parameters, slot) { result.approximate = true
-                    continue }
+                let parsed = catch readMaterialInput(package, property.data, parameters, slot)
+                {
+                    links.approximate |= bit
+                    continue
+                }
                 if parsed.present
                 {
-                    result.values[cast(u32, slot)] = parsed
+                    result.values[index] = parsed
                 }
-
-                if slot != .BaseColor or result.baseColorShader.source.isEmpty()
+                if parsed.approximate or (not parsed.present and property.data.count >= 4 and Math.readLittleEndian!{s32}(property.data, 0) != 0)
                 {
-                    result.approximate = result.approximate or parsed.approximate or
-                                         (not parsed.present and property.data.count >= 4 and Math.readLittleEndian!{s32}(property.data, 0) != 0)
+                    links.approximate |= bit
                 }
             }
             else if (name == "FrontMaterial" or
@@ -1698,7 +1716,7 @@ private func readOperand(package: *const Package, bytes: [..] const u8, defaultV
     return try readSignal(package, bytes, parameters, depth, steps)
 }
 
-private func readTextureObject(package: *const Package, object: ObjectExport, parameters: *const MaterialParameters)->SurfaceValue fail
+func readTextureObject(package: *const Package, object: ObjectExport, parameters: *const MaterialParameters)->SurfaceValue fail
 {
     var reader = try package.objectData(object)
     try package.beginObjectProperties(ref reader)
@@ -1721,6 +1739,67 @@ private func readTextureObject(package: *const Package, object: ObjectExport, pa
     }
 
     return {texture: texture, present: isContentReference(texture)}
+}
+
+// Viewers import a saved material without playing any level sequence that might
+// animate its parameter collection. Resolve the saved defaults from that asset.
+func readMaterialCollectionDefault(mounts: *ProjectMounts, package: *const Package, object: ObjectExport)->struct {value: Vector4, components: u32} fail
+{
+    let path = package.importPath(try package.objectReference(object, "Collection"))
+    if not isContentReference(path)
+    {
+        return {Vector4{}, 0}
+    }
+    var parameter = Archive{bytes: try landscapeExpressionProperty(package, object, "ParameterName")}
+    if parameter.bytes.count != 8
+    {
+        return {Vector4{}, 0}
+    }
+    let name = try package.readNumberedName(ref parameter)
+    let collection = try loadMountedAsset(mounts, path)
+    for item in collection.exports where collection.className(item) == "MaterialParameterCollection"
+    {
+        for field in ["ScalarParameters", "VectorParameters"]
+        {
+            var reader = Archive{bytes: try landscapeExpressionProperty(ref collection, item, field)}
+            if not reader.bytes.count
+            {
+                continue
+            }
+            for _ in (try collection.beginStructArray(ref reader, 1024))
+            {
+                var property: Property
+                var match = false
+                var value: [..] const u8 = []
+                while try collection.readProperty(ref reader, ref property)
+                {
+                    switch collection.name(property.nameIndex)
+                    {
+                    case "ParameterName":
+                        var candidate = Archive{bytes: property.data}
+                        match = (try collection.readNumberedName(ref candidate)) == name
+                    case "DefaultValue": value = property.data
+                    default: break
+                    }
+                }
+                if match
+                {
+                    var data = Archive{bytes: value}
+                    if field == "ScalarParameters" and value.count == 4
+                    {
+                        let scalar = try finiteFloat(ref data)
+                        return {{scalar, scalar, scalar, scalar}, 1}
+                    }
+                    if field == "VectorParameters" and value.count == 16
+                    {
+                        return {{try finiteFloat(ref data), try finiteFloat(ref data), try finiteFloat(ref data), try finiteFloat(ref data)}, 4}
+                    }
+                }
+            }
+        }
+        break
+    }
+    return {Vector4{}, 0}
 }
 
 // Recover the default UV0, red-channel height function as a derived normal map. Custom UV,

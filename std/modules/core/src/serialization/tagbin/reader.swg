@@ -840,7 +840,8 @@ impl TagBin
         return code
     }
 
-    #[Swag.NoDoc]
+    #[Swag.NoDoc,
+      Swag.NeedsTrust("nothing says that the address shows a value of the type that the description states")]
     mtd beginSequence(typeElem: maybe typeinfo, data: maybe *u8, countElem: *u64)->bool fail
     {
         let frame = try .currentValue()

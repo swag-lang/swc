@@ -142,6 +142,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   functions that give a painter an object that shows its list, and then a function that ends the list and calls through the interface
   (`tests/strict/memory/memory.interface_after_end.swg`). With every source strict it removes 51 of 10,908 errors of `gui`. Not done. Next: what a
   store into an interface has to prove, which no clause says today.
+  Proposed on 2026-12-29, not decided. A proof at the store into the interface field is not enough: the object behind it can receive a view
+  later, in a function that does not know that the two are linked. The fact has to be about the types that can be behind it: a mark on the
+  interface, such as `#[Swag.SelfContained]`, under which the view fields of a type that implements it never receive data of a caller.
+  They take what the object owns, a variable of the program or a constant, or the object of another marked interface, and only the source
+  of the type writes them, as for a view of its own field. It is checked at each store of this source, so `Viewer` of
+  `memory.interface_after_end.swg` is refused at `viewer.seen = ...`, and an entry of a function assumes that such an interface shows
+  nothing of what its holder owns. An interface without the mark keeps today's refusal. For `pixel` it asks the mark on `Gpu.IDevice` and on
+  `IShaderStore`, which `CpuDevice.shaderCache` shows; `VulkanDevice.loader` can come from a caller and needs an answer (own it, or a trusted
+  store). It removes the 12 refusals of `.device` in `rendergpu{,.interface,.video}.swg` and 8 trusted blocks; not checked on a prototype.
 - Open: writing the missing clauses of `gui` does not lower its count of errors. With every source strict it has 10,910 errors, 3,349 of them
   missing clauses. Inserting the clauses that the compiler proposes, in rounds until no new place is found, gives 15,499 errors after twelve
   rounds and 7,914 clauses: `drops` and `ends` clauses reach the lists of the whole application (`Application.timersToDelete`,
@@ -965,17 +974,23 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   generic. It is the case of `deque`, `list`, `orderedmap`, `priorityqueue`, `sharedlist`, `staticarray`, `memory/children`, `rand/rng` and `slice/treat`,
   which the tests of `core` show.
 - Left to read, function by function: the calls of the system in `system/environment.window.{win32,linux}.swg`; the capacity arithmetic of
-  `serialization/tagbin/fast.{writer,reader}.swg`. `serialization/read/sequence.swg` needs `beginSequence` to say `NeedsTrust`, on its interface too.
+  `serialization/tagbin/fast.{writer,reader}.swg`. `serialization/read/sequence.swg` still waits: its `beginSequence` need trust, but `replaceArray` is said to let a view of its local `values` escape, in a trusted block too.
   The generic `parse` of `system/command{arguments,line}.parse.swg` writes through addresses, and needs clauses that reach its callers.
 - Read on 2026-12-29 after the step of the bootstrap that has `strict/exchange.swg`: what holds `slice/sort.swg`, and `priorityqueue.swg` with it, is a
   false refusal of the checker of the memory that older builds give too. With `struct F { v: [..] const u32, id: u32 }`, `func inner(value: *F) where value
   keeps value`, then `func rec(value: *F) { inner(value) }` gives `strict_err_escaping_view`. Without `id` it is accepted, as with a `string` or a pointer in
   place of the slice. The sorts say `where values keeps values`, so that a strict instance on such elements (`TagBinPlanField`, whose `Swag.TypeValue` has a
-  slice) is refused in every module that imports `core`. Fix this first. Then apply the recipe to `sort.swg`: `where values keeps values`, `drops T` and
+  slice) is refused in every module that imports `core`. The checker accepts it since `tests/strict/memory/memory.self_keeps.swg`. Next: apply the recipe to `sort.swg`: `where values keeps values`, `drops T` and
   `never locks` on every function (`precedes` and `isSorted` only `never locks`), and `insertionSort` lifts a value out only under
-  `#static if isRecordValue(#typeof(T))`, and exchanges with `swap` otherwise. Two more things to do then: `CaptionService` of `video` is larger than the
-  512 bytes that `exchange.swg` follows, so that its `swap` is not seen as an exchange (`MaxExchanged`), and `sema` of `std` and `apps` must be run, since
-  only the importers of `core` show these refusals. A script shows them only when it starts with `#global #[Swag.StrictSafety]`. `slice/treat.swg` has views
+  `#static if isRecordValue(#typeof(T))`, and exchanges with `swap` otherwise. `sema` of `std` and `apps` must then be run, since only the importers of
+  `core` show these refusals, and the tests of `core`. A script shows them only when it starts with `#global #[Swag.StrictSafety]`. `exchange.swg` now
+  follows objects of 4096 bytes and hooks 16 deep, for the `CaptionService` of `video`.
+- Tried on 2026-12-29 after `memory.self_keeps.swg`: the recipe still cannot be applied. That rule leaves out the object itself only when it owns no
+  block. With `struct Thing { text: String, view: maybe string }`, which `tests/cases/functional/clauses.swg` of `core` sorts,
+  `func inner(values: [..] Thing) where values keeps values {}` called by `func rec(values: [..] Thing) { inner(values) }` is still refused, and so are
+  `heapSort`, `quickSort`, `sortIn` and `sort` marked strict. `priorityqueue.swg` marked alone gives three `strict_err_ended_view` on the same element
+  (`add`, `swap`). A tried rule, which left the object out when `factOf` says `Elsewhere` for the field, accepted the sorts but made `clauses` report
+  `me keeps .buffer` on `StaticArray.insertAt` and `insertBorrowedAt`. `slice/treat.swg` has views
   of its closures said to escape in `transform`, `reduce` and `fold`.
 - Decided: a source of `core` that the compiler imports can only use a new rule of the checker after a step or a release has it, since the compiler of the
   last step judges it too.
@@ -998,7 +1013,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Tried on 2026-12-29 with every source of `core/src/{serialization,compress}` marked: 555 errors in 33 files, and none became strict. Two limits of the
   memory checker block most codecs. A `parallel for` closure forgets that the local array that it fills is apart from the slice that it reads
   (`compress/{snappy/codec,snappy/frame,zstd/encoder,lz4/frame,deflate/parallel}`), also with `where result apart from` on the callee. In `serialization`, the readers and writers take an address and a type:
-  `IDecoder.beginSequence` and `IEncoder.beginSequence` have to say `NeedsTrust`, `replaceArray` needs a form that takes its values away from a local, and
+  the `beginSequence` of the backends and the writes of `IEncoder` say `NeedsTrust` since, `replaceArray` needs a form that takes its values away from a local, and
   `plan.swg` and `tagbin/plan.swg` keep views of their own fields and return views of guarded tables that live as long as the program.
 - Read again on 2026-12-29 for the two limits above. A closure now takes what a call ends in a variable that it captured by reference as
   apart from a view that it captured by value, which its function proves.
@@ -1058,6 +1073,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   storage of its own object, for the owner to choose. The trusted blocks of `rendergpu` stay. (2) `owned[i] = fill()` and `views[i] = owned[i].toSlice()`
   in one loop are refused because nothing says that a turn assigns an element that no earlier view shows. Two loops say it, as `jp2/sampled.swg` does
   now (`memory.owned_then_views.swg`). (3) Two `Swag.Rects` of one value, in fields or in an array, are the question C50 of design.safety.005.
+- Measured on 2026-12-29, each file marked alone: most of the files that wait have at most 40 errors. The `help` lines that add a clause, applied until nothing changes,
+  finish nothing alone (`swagvault/src/driverinstall.swg` passes on Linux only): the clauses reach an interface or a function type that cannot say them, or end on an
+  `unmarked_pointer`, an `ended_view` or a foreign call. `swagvault`: several windows wait for `.mcpOperation.status`, said to still show what `opSet` ended,
+  in one shared function, which is the first one to read.
+- Read on 2026-12-29: the refusal shared by the windows of `swagvault`, `.mcpOperation.status` "still shows storage that ... ended", is not one field nor a
+  limit of the checker alone. Any view field of `MainWindow` may show what a call ends in the window while its sources and `gui` are not strict: typed as a
+  `String`, the same refusal moves to `.wnd`. It stays with the clauses `where waits` and `where ends` that these windows miss, so they follow `gui`.
+  `driverinstall.swg` only lacks two `where waits` on Linux, and is refused on Windows by that shared refusal.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 - `gpu` (2026-12-29) waits on: provider registration of a function that says `waits` (`parallel{fill,extreme}`), a waiting `requireFreeDescriptors` interface (`vulkan/descriptortables`), a view field beside an owner (`cpu/textures`, `pipelinestore`, `ShaderSources` from a linked pair), raw texel and interpreter memory (`texel`, `cpu/softgpu`), and Vulkan structure fills.

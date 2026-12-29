@@ -691,9 +691,10 @@ namespace Swag
         constantLayout:       u64 = 0
         specializationLayout: u64 = 0
 
-        // When false, a descriptor may be reached outside this list. Order resources conservatively.
-        resources:       [..] const Swag.Shader.Resource = []
-        hasResourceInfo: bool = false
+        // The descriptor tables reached by this shader, with their access flags.
+        resources:            [..] const Swag.Shader.Resource = []
+        hasResourceInfo:      bool = false     // Every access identifies its descriptor in the push constants.
+        hasResourceTableInfo: bool = false     // Every access has a table in resources, including indirect indices.
 
         // Graphics interfaces expressed as user locations. Built-in values are omitted.
         inputs:         [..] const Swag.Shader.Varying = []

@@ -47,6 +47,15 @@ The portable contract is described in `../../help/01-device-contract.md`.
   data have size limits and a truncation flag. Unexpected diagnostics are printed and counted in
   `stats().validationMessages`, which the integration tests check.
 
+### Adapter features
+
+`VulkanDevice.adapters()` reports device extensions and the physical feature bits for depth
+clip control, mesh and task shaders, acceleration structures, ray queries and swapchain
+maintenance. Compare those bits with `VulkanDevice.enabledExtensionFeatures()` for the
+opened device. For example, an adapter can advertise ray queries while a device opened with
+`rayQueries: false` leaves the feature disabled. The enabled extension names are available
+through `VulkanDevice.enabledDeviceExtensions()`.
+
 ## Shaders
 
 - Prism shaders are written in Swag. The text of a stage names its function and the bits of its generic
@@ -266,10 +275,11 @@ The portable contract is described in `../../help/01-device-contract.md`.
 
 The first observed loss of a device during submission, timeline polling, waits or shutdown
 saves `vulkan-device-lost-<pid>-<issuer>-<tick>.txt` under the device cache directory.
-`vulkan-device-lost.txt` holds the most recently saved report for existing tools. Each report
-includes the reporting call, device and driver identity, the submitted and last confirmed
-timeline values for each queue and the streaming timeline, and up to 128 recent
-timeline submissions with graph pass names. A failed submit is identified as an attempt.
+`VulkanDevice.deviceLossReportPath()` returns an owned path to the device's archive after it
+has been saved. `vulkan-device-lost.txt` holds the most recently saved report for existing
+tools. Each report includes the reporting call, device and driver identity, the submitted and last
+confirmed timeline values for each queue and the streaming timeline, and up to 128 recent timeline
+submissions with graph pass names. A failed submit is identified as an attempt.
 The report also includes the validation layer version, message and waiver counts, and the recent
 diagnostics retained by the messenger. Each diagnostic keeps its identifier, text, objects and
 labels, along with its waiver and truncation markers. A diagnostic's host tick and callback

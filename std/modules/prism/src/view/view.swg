@@ -125,6 +125,7 @@ struct View
     mutex:             Swag.Mutex                     // Guards every field below.
 
     startupFailed:    bool                // Terminal failure before the view could process requests.
+    startupFailure:   ViewStartupFailure
     negotiatedDevice: ViewDeviceProfile
     scene:            maybe *Scene        // Scene waiting to be uploaded, owned.
     sceneRevision:    u64                 // Changes when the owner replaces the scene.
@@ -242,8 +243,8 @@ impl View
     // startup. Use `preferredCoreFeatures` to rank compatible adapters during automatic selection.
     // The ranking follows [[Gpu.VulkanDeviceOptions.preferredCoreFeatures]].
     //
-    // The returned view accepts scenes and frame requests immediately. Poll
-    // [[Prism.View.frameFailure]] for problems opening the renderer or rendering the frame.
+    // The returned view accepts scenes and frame requests immediately. Poll [[Prism.View.status]]
+    // for startup details or [[Prism.View.frameFailure]] for the latest error message.
     // Fails if the view's thread cannot start. Release the returned view with [[Prism.View.close]].
     func start(shaderFallbacks: bool = true, adapterId: Guid128 = {}, preferredCoreFeatures: Gpu.VulkanCoreRequirements = .None)->*View fail
     {
@@ -368,13 +369,13 @@ impl View
     #[Swag.Discardable]
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4, picking: bool, waterTime: f64 = 0)->u64
     {
-        var replaced, replacement, replacementTicks: u64
+        var replaced, replacement, replacedRequestedAt, replacementTicks: u64
         // Write the trace after releasing the request lock.
         defer
         {
             if replaced
             {
-                .snapshot.recordReplacement(replaced, replacement, replacementTicks)
+                .snapshot.recordReplacement(replaced, replacement, replacementTicks, replacedRequestedAt)
             }
         }
 
@@ -396,9 +397,10 @@ impl View
             .lastReplacedFrame = .wanted.serial
             if .snapshot.isRecording()
             {
-                replaced         = .wanted.serial
-                replacement      = .serial
-                replacementTicks = requestedAt
+                replaced            = .wanted.serial
+                replacement         = .serial
+                replacedRequestedAt = .wanted.requestedAt
+                replacementTicks    = requestedAt
             }
         }
 
@@ -963,6 +965,22 @@ impl View
         return .negotiatedDevice
     }
 
+    // Returns an owned path to the saved loss archive of the view's Vulkan device.
+    //
+    // Available for an owned or borrowed view. Returns an empty string until a device is
+    // associated with the view and [[Gpu.VulkanDevice.deviceLossReportPath]] has a saved path.
+    // This call can wait for an in-progress loss report to be saved.
+    mtd deviceLossReportPath()->String
+    {
+        Sync.scopedLock(ref .shaderMutex)
+        if let device = .shaderDevice
+        {
+            return device.deviceLossReportPath()
+        }
+
+        return {}
+    }
+
     // Returns the worker's request serials and failure state in one snapshot.
     //
     // A completed request can be waiting for presentation in the host.
@@ -971,7 +989,7 @@ impl View
         Sync.scopedLock(ref .mutex)
         let queue = .borrowed ? .borrowed.exchange.queueStatus() : ViewTargetQueueStatus{}
         return {requestedFrame: .serial, pendingFrame: .requested ? .wanted.serial : 0,
-                completedFrame: .frameSerial, startupFailed: .startupFailed,
+                completedFrame: .frameSerial, startupFailed: .startupFailed, startupFailure: .startupFailure,
                 failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
                 resolution: .resolution, completedTiming: .completedTiming, completedOriginRevision: .completedOriginRevision,
                 completedSimulationTick: .completedSimulationTick,
@@ -1251,11 +1269,14 @@ internal impl View
         return .requested
     }
 
-    mtd failStartup(message: #move String)
+    mtd failStartup(message: #move String, error: any)
     {
+        var details = ViewStartupFailure.capture(error)
+
         Sync.scopedLock(ref .mutex)
-        .failure       = #move message
-        .startupFailed = true
+        .failure        = #move message
+        .startupFailure = #move details
+        .startupFailed  = true
         .ready.signal()
     }
 
@@ -1288,7 +1309,7 @@ internal impl View
                                                func|activity|() { reportViewActivity(activity, .Shaders) },
                                                ref view.snapshot) as error
         {
-            view.failStartup(Format.toString("cannot open a graphics device: %", Errors.message(error)))
+            view.failStartup(Format.toString("cannot open a graphics device: %", Errors.message(error)), error)
             return
         }
 
@@ -1309,7 +1330,7 @@ internal impl View
         let rendererStart = snapshotNow()
         var renderer      = catch Renderer.create(device, {deferMaterialPipelines: view.fallbacks}) as error
         {
-            view.failStartup(Format.toString("cannot prepare the 3D renderer: %", Errors.message(error)))
+            view.failStartup(Format.toString("cannot prepare the 3D renderer: %", Errors.message(error)), error)
             return
         }
 

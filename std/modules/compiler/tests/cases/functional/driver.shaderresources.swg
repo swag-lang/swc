@@ -34,6 +34,15 @@ using Core
              }
 
              #[Swag.Shader.Compute]
+             func trace(push: Push)
+             {
+                 var ray: Swag.Shader.RayQuery
+                 Swag.Shader.startRay(ref ray, cast(u64, push.source), .None, 1, [0, 0, 0], 0, [0, 0, 1], 10)
+                 let hit = Swag.Shader.nextCandidate(ref ray)
+                 Swag.Shader.buffer!{u32}(0, 2, push.target + push.extra)[0] = hit ? 1_u32 : 0
+             }
+
+             #[Swag.Shader.Compute]
              func paint(push: Push)
              {
                  let image = Swag.Shader.image2D(0, 3, push.target, .Rgba16F)
@@ -60,7 +69,7 @@ using Core
              #main
              {
                  let known = Swag.shaderOf(copy)
-                 Swag.require(known.hasResourceInfo and known.resources.count == 3)
+                 Swag.require(known.hasResourceInfo and known.hasResourceTableInfo and known.resources.count == 3)
                  var seen = 0_u32
                  for resource in known.resources
                  {
@@ -84,8 +93,11 @@ using Core
 
                  Swag.require(seen == 7)
                  let dynamic = Swag.shaderOf(scatter)
-                 Swag.require(not dynamic.hasResourceInfo)
+                 Swag.require(not dynamic.hasResourceInfo and dynamic.hasResourceTableInfo)
                  Swag.require(dynamic.resources.count == 1 and dynamic.resources[0].descriptorOffset == Swag.U32.Max)
+                 let query = Swag.Shader.of(trace)
+                 Swag.require(not query.hasResourceInfo and not query.hasResourceTableInfo)
+                 Swag.require(query.resources.count == 1 and query.resources[0].descriptorOffset == Swag.U32.Max)
 
                  let image = Swag.shaderOf(paint)
                  Swag.require(image.hasResourceInfo and image.resources.count == 1)

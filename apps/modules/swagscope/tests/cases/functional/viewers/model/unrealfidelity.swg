@@ -511,19 +511,20 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     Swag.require(not direct.values[emissive].present)
 }
 
-// A linked Unreal graph becomes a Swag shader asset. Vertex colors and UVs drive the blend.
-#test
+private func linkedMaterialGraph(custom: bool)->Package
 {
     var package = Package{version: 1012}
     for name in ["None", "Material", "MaterialExpressionLinearInterpolate", "MaterialExpressionVertexColor",
                  "MaterialExpressionConstant3Vector", "BaseColor", "A", "B", "Alpha",
                  "R", "StructProperty", "FloatProperty", "MaterialExpressionDotProduct",
-                 "MaterialExpressionTextureCoordinate"]
+                 "MaterialExpressionTextureCoordinate", "MaterialExpressionCustom", "Code", "Inputs",
+                 "OutputType", "InputName", "Input", "VC", "UV", "StrProperty", "NameProperty",
+                 "ArrayProperty", "CMOT_Float1"]
     {
         package.names.add(String.from(name))
     }
 
-    for nameIndex in [1_u32, 2, 3, 4, 12, 13]
+    for nameIndex in [1_u32, 2, 3, 4, custom ? 14 : 12, 13]
     {
         package.imports.add(ObjectImport{nameIndex: nameIndex})
     }
@@ -543,8 +544,41 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
         case 3, 4:
             graphProperty(ref package.data, index == 3 ? 9 : 7, 11, [0_u8, 0, 128, 63])
         case 5:
-            graphProperty(ref package.data, 6, 10, [3_u8, 0, 0, 0, 1, 0, 0, 0])
-            graphProperty(ref package.data, 7, 10, [7_u8, 0, 0, 0, 0, 0, 0, 0])
+            if custom
+            {
+                const Body = """
+                    uint3 bytes = (uint3)round(saturate(float3(VC,.25,.5))*255.);
+                    uint id = (bytes.r << 16) | (bytes.g << 8) | bytes.b;
+                    if (!(id == 0u || ((id & 255u) == 128u && bytes.r > 128u && 4294967294u != 4294967295u)))
+                        return 0.;
+                    if (bytes.r < 128u) { return 1.; }
+                    float2 scaled = UV.xy * float2(1.,.5);
+                    scaled.x += fwidth(UV.x);
+                    float edge = smoothstep(.5,1.5,scaled.x);
+                    return VC * lerp(.25,1.25,edge);
+                    """
+                var code: Array!{u8}
+                code.addLittleEndian(cast(u32, Body.count + 1))
+                code.add(cast([..] const u8, Body))
+                code.add(0)
+                graphProperty(ref package.data, 15, 22, code.toSlice())
+                graphProperty(ref package.data, 17, 23, [25_u8, 0, 0, 0, 0, 0, 0, 0])
+
+                var inputs: Array!{u8}
+                inputs.addLittleEndian(2_u32)
+                graphProperty(ref inputs, 18, 23, [20_u8, 0, 0, 0, 0, 0, 0, 0])
+                graphProperty(ref inputs, 19, 10, [3_u8, 0, 0, 0, 1, 0, 0, 0])
+                inputs.addLittleEndian(0_u64)
+                graphProperty(ref inputs, 18, 23, [21_u8, 0, 0, 0, 0, 0, 0, 0])
+                graphProperty(ref inputs, 19, 10, [7_u8, 0, 0, 0, 0, 0, 0, 0])
+                inputs.addLittleEndian(0_u64)
+                graphProperty(ref package.data, 16, 24, inputs.toSlice())
+            }
+            else
+            {
+                graphProperty(ref package.data, 6, 10, [3_u8, 0, 0, 0, 1, 0, 0, 0])
+                graphProperty(ref package.data, 7, 10, [7_u8, 0, 0, 0, 0, 0, 0, 0])
+            }
         default: break
         }
 
@@ -554,6 +588,12 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
         package.exports.add({classIndex: classIndex, nameIndex: 1, offset: start, size: package.data.count - start})
     }
 
+    return #move package
+}
+
+private func verifyImportedBlend(custom: bool)
+{
+    let package = linkedMaterialGraph(custom)
     var scene: Prism.Scene
     var library: MaterialLibrary
     var mounts: ProjectMounts
@@ -593,6 +633,13 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     let left  = image.pixelColor(19, 32)
     let right = image.pixelColor(44, 32)
     Swag.require(left.r > left.b and right.b > right.r)
+}
+
+// Both the regular graph and its equivalent HLSL fragment become cooked Swag shaders.
+#test
+{
+    verifyImportedBlend(false)
+    verifyImportedBlend(true)
 }
 
 // The Interchange function input stores the pin name as well as the expression.

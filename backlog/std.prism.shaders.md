@@ -596,8 +596,12 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   and atomics require a graph write. A test reproduces an omitted compute pass under a read-only
   declaration and checks rejection and retry. The Vulkan texture handoff exercises the same check
   on a fragment stage with a caller-owned sampled texture.
-- Next: Add explicit conservative scopes for indirect descriptor accesses. Extend the check to
-  raster material extensions and specify layout, capability, fallback and invalidation requirements.
+- Progress: An overlay can supply all candidates for a compiler-described indirect descriptor.
+  Each candidate needs an access covering the operations of its table. Direct push-constant
+  bindings are checked in the same shader. Resource tables omitted by the compiler still fail
+  validation. Native Vulkan covers a transfer-fed sampled image, missing scope and successful retry.
+- Next: Extend the check to raster material extensions and specify layout, capability, fallback
+  and invalidation requirements.
 - Evidence: Custom passes can introduce resource dependencies that the built-in shader set never
   exercises.
 - Done when: An undeclared write is diagnosed before recording. Unknown indirect access requires
@@ -783,6 +787,21 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   Transparency Mask and Transparency Intersection replays also saved four High images each.
   Native stage fixtures compare the masked unlit trace with the general shader on both
   traversals and verify selection falls back after a material becomes lit.
+- Evidence: On Lavapipe 25.0.7 at `0c76c9ed2c`, Medium `foggySky` submits its first frame
+  in 5.9 seconds and waits 73.0 seconds on readback with an empty Mesa cache. A separate process
+  with the populated Mesa cache completes both views in 4.6 seconds. With the cache disabled,
+  serial pass replay spends 43.7–43.9 seconds in the first ordered alpha capture and 2 ms in the
+  second. The timed baseline peaks at 1.07 GiB RSS. A trial sharing the two visibility sampling
+  sites in the fragment preserves both image checksums and takes 42.4 seconds in the cold capture.
+- Progress: Scenes with constant materials and mesh emitters use specialized probe trace, deferred
+  light, gather and cell refresh shaders. The native fixtures compare ray, atlas and cell bytes
+  with the general shaders on both traversals. On Lavapipe 26.1.6, the 960 × 540 High Turn of
+  Salon Cove has 24 emissive triangles. The general replay saved its first image at 1,345.5
+  seconds and reached the 1,400-second limit before completing. With an empty Mesa cache the
+  specialized replay read back its first frame at 257.5 seconds, saved its first image at 295.2
+  seconds and completed all 35 captures after nine loading frames, with no Vulkan validation
+  errors. At three common poses the mean absolute RGB difference is 0.56–0.64 levels out of 255.
+  The full image metrics stay within the thresholds against the `b1dff56996` Lavapipe replay.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

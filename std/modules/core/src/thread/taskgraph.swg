@@ -275,7 +275,8 @@ impl TaskGraph
         }
 
         first.lock.lock()
-        if not first.completed
+        // A repeated link to the last successor shares its pending dependency.
+        if not first.completed and (first.successors.isEmpty() or first.successors.back() != second)
         {
             first.successors.add(second)
             second.pending.add(1)

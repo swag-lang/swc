@@ -439,6 +439,18 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   masks and the instance’s texture overrides. The standalone Quinn Low capture cooks and draws
   the generated shader on Vulkan and settles all 12 visible streamed images. Eye-adaptation
   and diffraction in its emissive graph are still outside the exported surface shader.
+  SakuraDays uses HLSL Custom nodes for the plaster, timber, siding, roofs and awnings.
+  The importer translates straight-line numeric expressions, constructors, swizzles and texture
+  sampling to Swag, keeping the projected UV gradients and the linear pigment atlas. This
+  lowers the number of approximate materials on the saved street from 85 to 49.
+  The extended material shader also evaluates supported roughness, metallic, occlusion,
+  emissive and normal outputs. The cel-shaded materials use the mapped pixel normal and
+  its gradients. Procedural paving reads its authored local UV adjustments. Material
+  parameter collections supply saved defaults to the daytime view. OrchardWash now evaluates
+  its original integer palette, paired leaf strokes and conditional return in a native shader.
+  The editor map creates 38 shader assets. Of its 37 remaining material approximation
+  reports, 35 record the use of saved collection values. The level sequence still needs
+  to drive these values over time.
   Constant texture blends cover a subset of shared UV mappings. Independent roughness and metallic
   transforms cannot both survive the packing path. Vertex-painted layers, material-layer stacks,
   world-aligned or animated sampling, World Position Offset and custom shading need broader

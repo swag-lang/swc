@@ -144,6 +144,67 @@ using Core, Core.Math
     Swag.require(result.frameRequest == 1 and result.width == 11)
 }
 
+private struct TakingPick
+{
+    view:   *View
+    serial: u64
+    ready:  Sync.Event
+    start:  Sync.Event
+    taken:  bool
+    result: ViewPick
+}
+
+private func takeReadyPick(thread: *const Threading.Thread)
+{
+    let pick = expect cast(*TakingPick, thread.userParam)
+    pick.ready.signal()
+    pick.start.wait()
+    pick.taken = pick.view.takePick(pick.serial, ref pick.result)
+}
+
+// A completed async request has one consumer, even when two host threads race to remove it.
+#test
+{
+    var view: View
+    view.frameSerial = 1
+    view.wake.init()
+    let untouched = view.requestPick(4, 5, 1)
+    view.publishPick(untouched, {frameRequest: 1, width: 23, available: true})
+
+    for _ in 32
+    {
+        let serial = view.requestPick(2, 3, 1)
+        view.publishPick(serial, {frameRequest: 1, width: 41, available: true})
+        var pick = TakingPick{view: ref view, serial: serial, result: {frameRequest: 9, width: 19}}
+        pick.ready.init()
+        pick.start.init()
+        var caller: Threading.Thread
+        expect caller.init(ref takeReadyPick, ref pick)
+        expect caller.start()
+        let ready = expect pick.ready.waitFor(5_s)
+        pick.start.signal()
+        let cancelled = view.cancelPick(serial)
+        Swag.require(expect caller.waitFor(5_s))
+        Swag.require(ready and pick.taken != cancelled)
+        if pick.taken
+        {
+            Swag.check(pick.result.frameRequest == 1 and pick.result.width == 41 and pick.result.available)
+        }
+        else
+        {
+            Swag.check(pick.result.frameRequest == 9 and pick.result.width == 19 and not pick.result.available)
+        }
+
+        // A late duplicate reply cannot revive a serial after either consumer wins.
+        view.publishPick(serial, {frameRequest: 1, width: 51, available: true})
+        Swag.check(not view.takePick(serial, ref pick.result) and not view.cancelPick(serial))
+    }
+
+    var result: ViewPick
+    Swag.check(view.takePick(untouched, ref result) and result.frameRequest == 1 and result.width == 23)
+    Swag.check(view.pickSlots.isEmpty() and view.pickResults.isEmpty())
+}
+
 // Repeated pick retirement reuses queue and reply slots with requests still outstanding.
 #test
 {

@@ -32,6 +32,15 @@ impl MeshBuilder
 {
     mtd build(baseDirectory: maybe string, inputBytes: u64)->Scene fail
     {
+        var scene: Scene
+        var loadedBytes = inputBytes
+        try .addTo(ref scene, baseDirectory, ref loadedBytes)
+        return scene
+    }
+
+    // Adds the mesh of the document to `scene` as one root node.
+    mtd addTo(scene: *Scene, baseDirectory: maybe string, loadedBytes: *u64) fail
+    {
         try .readVertices()
         for face in .document.faces.count / FaceBytes
         {
@@ -49,10 +58,9 @@ impl MeshBuilder
         }
 
         try .finishNormals()
-        var scene: Scene
-        .document.noteSculptData(ref scene)
-        try .issue.report(ref scene, .options, "GoZ", .document.name)
-        let material = loadMaterial(.document, ref scene, baseDirectory, inputBytes, .options)
+        .document.noteSculptData(scene)
+        try .issue.report(scene, .options, "GoZ", .document.name)
+        let material = loadMaterial(.document, scene, baseDirectory, loadedBytes, .options)
         if material.readsTangentFrame() or material.parallaxDepthUv > 0
         {
             discard .primitive.generateTangents()
@@ -65,11 +73,10 @@ impl MeshBuilder
         try checkImportCancellation("GoZ")
 
         var mesh = Mesh{name: .document.name}
-        try .addParts(ref mesh, ref scene, material)
-        scene.nodes.add(Node{name: .document.name, mesh: 0})
+        try .addParts(ref mesh, scene, material)
+        scene.roots.add(cast(u32, scene.nodes.count))
+        scene.nodes.add(Node{name: .document.name, mesh: cast(u32, scene.meshes.count)})
         scene.meshes.add(#move mesh)
-        scene.roots.add(0)
-        return scene
     }
 
     private mtd readVertices() fail
@@ -284,7 +291,7 @@ impl MeshBuilder
             surface.name = groupName(surface.name, .triangleGroups[0])
         }
 
-        .primitive.material = 0
+        .primitive.material = cast(u32, scene.materials.count)
         scene.materials.add(#move surface)
         mesh.primitives.add(#move .primitive)
     }

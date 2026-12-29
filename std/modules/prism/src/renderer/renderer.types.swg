@@ -279,6 +279,7 @@ internal impl ViewPassStorage
 internal struct ViewPassState
 {
     simulationTick:       SimulationTick
+    frameRequest:         u64
     pickingPass:          PickingPass
     marksPass:            MarksPass
     palettePass:          JointPalettePass

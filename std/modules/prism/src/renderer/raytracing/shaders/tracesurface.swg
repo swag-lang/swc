@@ -339,13 +339,13 @@ impl TraceScene
             let table = .frame().materialTable
             if slot == .BaseColor and table
             {
-                let binding = bufferAt!{MaterialConstants}(table)[index].virtualBaseColor
-                if binding
+                let record = ref bufferAt!{MaterialConstants}(table)[index]
+                if record.virtualBaseColor
                 {
-                    let pageMap = VirtualTextureBinding.fromTable(binding)
+                    let pageMap = VirtualTextureBinding.fromTable(record.virtualBaseColor)
                     let place = .mapPlace(at, index, flags, map)
                     let size = cast(F32x2, pageMap.image.xy)
-                    return pageMap.sample!{true}(place.uv, place.mip(size), feedback, partition: 1)
+                    return pageMap.sample!{true}(place.uv, place.mip(size), feedback, partition: 1, pageBase: record.virtualFeedbackBase)
                 }
             }
         }

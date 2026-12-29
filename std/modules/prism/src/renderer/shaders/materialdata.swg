@@ -54,4 +54,5 @@ struct MaterialConstants
     iris:                F32x4          // Inverse radius, axial center and limbus in radii, caustic weight.
     imagePublication:    U32x2          // Last change of an image binding, low word first.
     virtualBaseColor:    u32            // Page-table buffer of the virtual base-color map, zero for none.
+    virtualFeedbackBase: u32            // First feedback ID of this material, even when it shares its table.
 }

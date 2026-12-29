@@ -1,5 +1,6 @@
 //! Role: Finds the ICC profile of a decoded image, and converts inks to sRGB.
 
+#global #[Swag.StrictSafety]
 #global namespace Icc
 
 using Swag, Core, Core.Errors
@@ -175,6 +176,8 @@ public impl Image
     // then. The decoders of CMYK pictures apply the ink profile themselves and keep it as `ICC.CMYK`.
     mtd convertIccToSrgb() fail
         where ends .metadata
+        where waits
+        where lends me
     {
         let encodedProfile = try profileBytes(.metadata.toSlice())
         let profile        = try Transform.parse(encodedProfile.toSlice())

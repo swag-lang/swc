@@ -969,6 +969,7 @@ internal impl Renderer
         with pass.view
         {
             .inverseProjection = water[0].constants.inverseViewProjection
+            .viewProjection    = water[0].constants.viewProjection
             .sun               = [-sun.direction.x, -sun.direction.y, -sun.direction.z, strength]
             .screen            = [1 / cast(f32, d.width), 1 / cast(f32, d.height), 0, 0]
             .count             = cast(u32, bodies.count)

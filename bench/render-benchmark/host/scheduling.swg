@@ -83,7 +83,7 @@ func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, view
                 finished = max(finished, stats.startNs + cast(u64, job.endMs * 1000000))
             }
 
-            if not job.readyNs
+            if not job.parent or not job.readyNs
             {
                 continue
             }

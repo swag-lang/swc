@@ -509,6 +509,13 @@ window samples the scene texture directly. Headless callers can request CPU read
   reports median, p95 and p99 job durations and runnable-to-start intervals separately.
   It keeps the original job names, identifies wait jobs and leaves dispatch distributions
   empty when no readiness times were recorded.
+- Progress: A host graph with runnable timing enabled records when each view's submission
+  job starts on a pinned executor or on the caller. The dispatch mark has zero duration
+  and precedes any in-place recording. Its ready-to-start interval measures queue delay.
+  The existing `submit` scope measures flushing and submitting commands. The recording
+  fixture checks both dispatch paths and the default without runnable timing. The Vulkan
+  host fixture matches six pinned dispatch marks to their submission serials and checks
+  their thread and order relative to the submit scopes.
 - Progress: `FrameStats.timedPassMs` returns no sample for a pass without a GPU measurement,
   including untimed transfer passes. A measured zero has its own value. Frame traces flag
   whether GPU timing is present separately from whether the clocks were calibrated.

@@ -442,7 +442,7 @@ internal impl BorrowedView
         }
 
         let published = ref .output.published
-        var result    = ViewPick{frameRequest: published.recent[published.latest].request.serial}
+        var result: ViewPick
         if let rendered = published.findPickFrame(pick) where not changingScene
         {
             result = pickRenderedFrame(ref .renderer, ref .worlds, not .scene.animations.isEmpty(), rendered, pick, readback: ref .pickCopy.readback)

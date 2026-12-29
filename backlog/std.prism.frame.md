@@ -582,6 +582,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   of two newer requests. The replaced serial is unavailable, and a pick on the new frame
   uses the new placement. Taking a ready result after a scene change consumes an unavailable
   result, as does a pick completed after its scene was replaced.
+  Deferred results keep the requested frame serial when the frame is unavailable. CPU cases
+  cover a scene replacement between completion and collection, a late reply, and cancellation
+  of a blocked caller. Vulkan checks a replaced borrowed frame and twelve unavailable owned
+  picks, then completes the retained pick in each mode.
   A retained pick restores the renderer settings after recording, even when it submits
   no work or when the submission fails. The readback remains asynchronous.
 - Progress: The owned worker stages at most eight picks at a time and drains unavailable

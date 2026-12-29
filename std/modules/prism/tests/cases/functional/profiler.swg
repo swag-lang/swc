@@ -516,6 +516,65 @@ impl ITimestampCalibration for CalibratedDevice
     }
 }
 
+// Submission dispatch is sampled before any inline recording and contributes no CPU work.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.timestamps = false
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    let views: [1] RenderView = [{view: renderer.createView(), target: target,
+                                 settings: {neutralLighting: true, samples: 1}}]
+    var world: RenderWorld
+    var reports: [1] ViewSubmission
+    var graph: Threading.TaskGraph
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+    let caller = Env.Process.currentThreadId()
+    var trace: FrameTrace
+    for mode in 3
+    {
+        graph.reset()
+        graph.setRunnableTiming(mode != 0)
+        let owner = mode == 2 ? ref executor : null
+        discard expect renderer.scheduleViews(ref graph, ref world, views, reports, executor: owner)
+        expect graph.run()
+        let stats = unwrap renderer.frameStats(views[0].view)
+        Swag.require(stats.submissionSerial == reports[0].serial and stats.droppedJobs == 0)
+        var dispatch, submit: JobTiming
+        var count: u32
+        for job in stats.jobs where not job.parent
+        {
+            switch job.name
+            {
+            case "submit caller dispatch", "submit executor dispatch":
+                dispatch = job
+                count += 1
+            case "submit": submit = job
+            }
+        }
+
+        Swag.require(submit.name == "submit" and not submit.readyNs)
+        Swag.require(count == (mode ? 1 : 0))
+        if count
+        {
+            let startNs = stats.startNs + cast(u64, dispatch.startMs * 1_000_000 + 0.5)
+            Swag.require(dispatch.readyNs != 0 and dispatch.readyNs <= startNs)
+            Swag.require(dispatch.cpuMs == 0 and dispatch.endMs == dispatch.startMs and dispatch.startMs <= submit.startMs)
+            Swag.require(dispatch.thread == submit.thread and not dispatch.waits)
+            Swag.require(dispatch.name == (mode == 2 ? "submit executor dispatch" : "submit caller dispatch"))
+            Swag.require(Swag.jit() or (dispatch.thread == caller) == (mode == 1))
+        }
+        trace.add(stats)
+    }
+
+    let json = trace.toJson()
+    Swag.require(json.contains("submit caller dispatch") and json.contains("submit executor dispatch") and json.contains("\"ready_us\":"))
+}
+
 // A trace of several frames is a JSON document with one event per frame, job and pass, and names
 // escaped.
 #test

@@ -24,6 +24,7 @@ struct WaterCausticBody
 struct WaterCausticView
 {
     inverseProjection: Columns4x4
+    viewProjection:    Columns4x4
     sun:               F32x4     // Unit direction to the sun and normalized strength.
     screen:            F32x4     // Reciprocal viewport in XY.
     bodies:            u32
@@ -185,7 +186,85 @@ private impl WaterCausticBody
 
 private impl WaterCausticView
 {
-    mtd const lightReceivers(at: F32x2, depth: f32)->f32
+    // Test four points along the visible refracted path against the opaque
+    // depth used to find the receiver. Require a blocker to be near the path
+    // in world space so that unrelated foreground does not block the beam.
+    mtd const pathVisibility!{Multisampled: bool}(push: WaterCausticPush, at: F32x2, depth: f32, receiverHomogeneous: F32x4, source: F32x3, receiverSlope: F32x2)->f32
+    {
+        let clip = transform(.viewProjection, withAlpha(source, 1))
+        if clip.w <= 0
+        {
+            return 1
+        }
+
+        let inverseW = 1 / clip.w
+        let entry    = clip.xyz * inverseW * 0.5 + 0.5
+        let extent   = cast(F32x2, push.extent)
+        let span     = entry.xy * extent - at
+        if Swag.vecDot(span, span) < 9
+        {
+            return 1
+        }
+
+        let origin         = receiverHomogeneous.xyz / receiverHomogeneous.w
+        let ray            = source - origin
+        let lengthSquared  = Swag.vecDot(ray, ray)
+        let radiusSquared  = clamp(0.012 * lengthSquared, 0.0025_f32, 0.04_f32)
+        let planeTolerance = Swag.max(Swag.abs(receiverSlope.x) + Swag.abs(receiverSlope.y), 2e-6)
+        let entryHomogeneous = withAlpha(source, 1) * inverseW
+        var visible = 1.0_f32
+        for i in 1 to 4
+        {
+            let step     = cast(f32, i) * 0.2
+            let sampleAt = at + span * step
+            if Swag.vecAny(sampleAt < 0) or Swag.vecAny(sampleAt >= extent)
+            {
+                continue
+            }
+
+            let texel = cast(S32x2, sampleAt)
+            // Interior blocker tests need a single sample even with MSAA.
+            let opaque = waterSceneDepth!{Multisampled}(push.depth, 1, texel)
+            if opaque >= 1
+            {
+                continue
+            }
+
+            // A planar receiver projects to an affine depth plane. Skip it
+            // before reconstructing world positions for nonplanar samples.
+            let pixel = cast(F32x2, texel) + 0.5
+            let plane = depth + Swag.vecDot(receiverSlope, pixel - at)
+            if Swag.abs(opaque - plane) <= planeTolerance
+            {
+                continue
+            }
+
+            let rayDepth = mix(depth, entry.z, step)
+            let hit      = mix(receiverHomogeneous, entryHomogeneous, step) + .inverseProjection[2] * (2 * (opaque - rayDepth))
+            if hit.w <= 0 or hit.y <= (origin.y + 0.035) * hit.w or hit.y >= source.y * hit.w
+            {
+                continue
+            }
+
+            let fromOrigin = hit.xyz / hit.w - origin
+            let along      = Swag.vecDot(fromOrigin, ray) / lengthSquared
+            if along <= 0.08 or along >= 0.94
+            {
+                continue
+            }
+
+            let gap = fromOrigin - ray * along
+            visible = Swag.min(visible, smoothstep(0.20 * radiusSquared, radiusSquared, Swag.vecDot(gap, gap)))
+            if visible <= 0
+            {
+                break
+            }
+        }
+
+        return visible
+    }
+
+    mtd const lightReceivers!{Multisampled: bool}(push: WaterCausticPush, at: F32x2, depth: f32)->f32
     {
         let q         = transform(.inverseProjection, [at * .screen.xy * 2 - 1, (depth < 1 ? depth : 0.99999) * 2 - 1, 1])
         let receiver  = q.xyz / q.w
@@ -193,6 +272,8 @@ private impl WaterCausticView
         let dy        = Swag.Shader.dFdy(receiver.xz)
         let footprint = Swag.max(Swag.vecLength(dx), Swag.vecLength(dy))
         let incoming  = .sun.y * .sun.w * (1 - smoothstep(0.26, 1.24, footprint))
+        // Half-resolution invocations span two opaque-depth pixels.
+        let receiverSlope = cast(F32x2, [Swag.Shader.dFdx(depth), Swag.Shader.dFdy(depth)]) * 0.5
         if depth >= 1 or incoming <= 0.004
         {
             return 0
@@ -220,6 +301,11 @@ private impl WaterCausticView
         {
             let lights = SceneLights{descriptor: .lightData}
             visible = lights.directionalPointVisibility(.lightSlot, selected.source)
+        }
+
+        if Swag.abs(selected.focus * visible) >= 0.0025
+        {
+            visible *= .pathVisibility!{Multisampled}(push, at, depth, q, selected.source, receiverSlope)
         }
 
         return selected.focus * visible
@@ -329,5 +415,5 @@ func projectWaterCaustics!{Multisampled: bool}(push: WaterCausticPush)->F32x2
     let at    = Swag.min(p, cast(S32x2, push.extent) - 1)
     let depth = waterSceneDepth!{Multisampled}(push.depth, push.samples, at)
     let view  = push.view.items()
-    return [view.lightReceivers(cast(F32x2, at) + 0.5, depth), 1 - depth]
+    return [view.lightReceivers!{Multisampled}(push, cast(F32x2, at) + 0.5, depth), 1 - depth]
 }

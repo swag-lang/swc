@@ -51,6 +51,10 @@ struct CpuDeviceOptions
         // sizes the streaming budgets of a renderer. Resources take the memory of the process
         // whatever this says.
         heapSize: u64 = 4 * 1024 * 1024 * 1024_u64
+
+        // Compiler identities Prism may reuse in addition to the active shader compiler.
+        // With compilation disabled, a nonempty list selects the only eligible identities.
+        compatibleShaderToolchains: [..] const string = []
     }
 }
 

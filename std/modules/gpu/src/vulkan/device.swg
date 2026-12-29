@@ -135,6 +135,10 @@ struct VulkanDeviceOptions
         // first adapter in driver order wins. An exact [[Gpu.VulkanDeviceOptions.adapterId]]
         // selects that adapter regardless of preferences.
         preferredCoreFeatures: VulkanCoreRequirements
+
+        // Compiler identities Prism may reuse in addition to the active shader compiler.
+        // With compilation disabled, a nonempty list selects the only eligible identities.
+        compatibleShaderToolchains: [..] const string = []
     }
 }
 

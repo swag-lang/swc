@@ -9,6 +9,35 @@ enum Answer: u8 { No, Yes }
 #[Swag.EnumFlags]
 enum Marks: u8 { Left, Right }
 
+enum Name: maybe string { Active = "active", Idle = "idle" }
+enum Opened: maybe string { Ready = "ready", Absent = null }
+enum Pair: [2] s32 { High = [7, 8], Low = [1, 2] }
+enum Yes: bool { Sure = true }
+
+struct Named
+{
+    name:  Name
+    names: [3] Name
+    pair:  Pair
+    yes:   Yes
+}
+
+var g_Name:  Name
+var g_Named: Named
+
+#test
+{
+    var name:   Name
+    var opened: Opened
+    var pair:   Pair
+    var named:  Named
+    Swag.require(g_Name == .Active and g_Named.name == .Active and g_Named.names[2] == .Active)
+    Swag.require(name == .Active and named.names[1] == .Active)
+    Swag.require(cast(maybe string, opened) == null)
+    Swag.require(cast([2] s32, pair)[0] == 7 and cast([2] s32, g_Named.pair)[1] == 8 and cast([2] s32, named.pair)[1] == 8)
+    Swag.require(cast(bool, named.yes) and cast(bool, g_Named.yes))
+}
+
 struct Pixel
 {
     color:  Color

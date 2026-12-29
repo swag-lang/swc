@@ -137,3 +137,94 @@ func trianglePositions()->Array!{u8}
     Swag.require(file.vertexCount == 3 and file.ranges.count == 1 and file.ranges[0].size == #sizeof(vertices))
     Swag.require(file.identity(0) == explicit.meshes[0].primitives[0].deferred.identity(0))
 }
+
+
+// A GLB whose root fits the cutoff can still use range reads because of external geometry
+// and images. Equality with the combined input size keeps the budget for eager loading.
+#[Swag.TestTag("gltf.glb-sidecar-threshold")]
+#test
+{
+    var files = documentFiles()
+    var binary: Array!{u8}
+    binary.resize(1024 * 1024)
+    let positions = trianglePositions()
+    Memory.copy(unwrap binary.buffer, positions.storage(), positions.count)
+
+    var normals: Array!{u8}
+    normals.resize(64 * 1024)
+    for vertex in 3
+    {
+        normals[vertex * 12 + 10] = 0x80
+        normals[vertex * 12 + 11] = 0x3F
+    }
+
+    let image = expect Pixel.Image.create(1, 1, .RGBA8, [220_u8, 120, 40, 255]).encodeToBytes("albedo.png")
+    discard files.write("normals.bin", normals.toSlice())
+    discard files.write("albedo.png", image.toSlice())
+    let json = Format.toString(#raw """
+        {"asset":{"version":"2.0"},"buffers":[{"byteLength":%},{"uri":"normals.bin","byteLength":%}],
+        "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":1,"byteLength":36}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
+        {"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"}],
+        "images":[{"uri":"albedo.png"}],"textures":[{"source":0}],
+        "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"material":0}]}],"nodes":[{"mesh":0}]}
+        """, binary.count, normals.count)
+    let glb = binaryGlb(json, binary.toSlice())
+    let path = files.write("sidecars.glb", glb.toSlice())
+    let total = glb.count + normals.count + image.count
+    const Limit = 4096_u64
+
+    let explicit = expect Scene.load(path, {deferMeshBuffers: true, deferImageFiles: true, maxInputBytes: Limit})
+    let automatic = expect Scene.load(path, {deferExternalAboveBytes: total - 1, maxInputBytes: Limit})
+    let automaticFile = ref automatic.meshes[0].primitives[0].deferred
+    Swag.require(automaticFile.ranges.count == 2 and automaticFile.ranges[0].size == 36 and automaticFile.ranges[1].size == 36)
+    Swag.require(automaticFile.identity(0) == explicit.meshes[0].primitives[0].deferred.identity(0))
+    Swag.require(automatic.imageFiles.count == 1 and not automatic.imageFiles[0].path.isEmpty())
+    Swag.require(automatic.imageFiles[0].path == explicit.imageFiles[0].path and automatic.imageFiles[0].size == image.count)
+
+    var bytesRead = 0_u64
+    let rangeOptions = ImportOptions{documentPath: path, deferExternalAboveBytes: total - 1, maxInputBytes: Limit}
+    let storedGlb = glb.toSlice()
+    let counted = expect Gltf.loadGlbRanges(glb.count, files.directory, rangeOptions,
+        func|storedGlb, ref bytesRead|(offset, destination)->bool
+    {
+        Swag.require(offset <= storedGlb.count and destination.count <= storedGlb.count - offset)
+        bytesRead += destination.count
+        Memory.copy(destination.buffer, storedGlb.buffer + offset, destination.count)
+        return true
+    })
+    Swag.require(bytesRead <= Limit)
+    Swag.require(counted.meshes[0].primitives[0].deferred.identity(0) == automaticFile.identity(0))
+
+    requireError(try Scene.load(path, {deferExternalAboveBytes: total, maxInputBytes: Limit}),
+                 Errors.OverflowError, "file size exceeds the byte limit")
+    requireError(try Scene.load(path, {deferExternalAboveBytes: total, maxInputBytes: total - 1}), Errors.OverflowError)
+    let eager = expect Scene.load(path, {deferExternalAboveBytes: total, maxInputBytes: total})
+    let memory = expect Scene.decode(glb.toSlice(), path, files.directory, {maxInputBytes: total})
+    let primitive = ref eager.meshes[0].primitives[0]
+    Swag.require(primitive.positions.count == 3 and primitive.normals.count == 3)
+    Swag.require(primitive.positions == memory.meshes[0].primitives[0].positions)
+    Swag.require(primitive.normals == memory.meshes[0].primitives[0].normals)
+    Swag.require(eager.images[0].width == 1 and memory.images[0].width == 1)
+    Swag.require(eager.bounds().min == automatic.bounds().min and eager.bounds().max == automatic.bounds().max)
+    var ranges: Array!{[..] const u8}
+    for ref range in automaticFile.ranges
+    {
+        ranges.add(range.path == path ? positions.toSlice() : normals[until 36])
+    }
+
+    let streamed = expect automaticFile.decode(ranges.toSlice())
+    Swag.require(streamed.positions == primitive.positions and streamed.normals == primitive.normals)
+
+    var missingJson = String.from(json)
+    missingJson.replace("normals.bin", "missing.bin")
+    let missingGlb  = binaryGlb(missingJson, binary.toSlice())
+    let missingPath = files.write("missing.glb", missingGlb.toSlice())
+    let missingOpts = ImportOptions{deferExternalAboveBytes: total + 4096}
+    var error: Swag.Error
+    discard catch Scene.load(missingPath, missingOpts) into error
+    Swag.require(not error.isEmpty())
+    let pathError = String.from(Errors.message(error.value()))
+    Swag.require(pathError == decodeBytesFailure(missingGlb.toSlice(), missingOpts, files.directory))
+}

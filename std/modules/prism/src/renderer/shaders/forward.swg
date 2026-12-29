@@ -86,7 +86,8 @@ func cutDepth!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, give
     if key.alphaMode() == .Mask
     {
         let reader = materialReader!{Key, Options}(ref input, push, frame)
-        if reader.baseColor().w < reader.alphaCutoff()
+        let color = reader.baseColor!{SurfaceOptions{Options}.has(SurfaceOptions.VirtualTextureFeedback)}(frame.virtualTextureFeedback, partition: 1)
+        if color.w < reader.alphaCutoff()
         {
             Swag.Shader.discardFragment()
         }

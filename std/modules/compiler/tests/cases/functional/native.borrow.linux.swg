@@ -532,8 +532,8 @@ func requireConflict(source: string)
     }
 }
 
-// Only a sole direct caller can make a writer private. An export, a
-// callback or a second call can still use it on a borrowed value.
+// Both writes into the local array are private. An export, a callback
+// or a third call can still use the same writer on a borrowed value.
 #test
 {
     const Source = """
@@ -548,8 +548,9 @@ func requireConflict(source: string)
         {
             var items: [4] Item
             putItem(ref items[1])
+            putItem(ref items[2])
             %
-            return value.a + dest.a + items[1].a
+            return value.a + dest.a + items[1].a + items[2].a
         }
         #main { Swag.print(run(held, ref %)) }
 
@@ -573,7 +574,7 @@ func requireConflict(source: string)
         {
             let directory = ElfDirectory.create()
             let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
-            Swag.require(process.exitCode() == 0 and process.standardOutput() == "27")
+            Swag.require(process.exitCode() == 0 and process.standardOutput() == "46")
         }
     }
 

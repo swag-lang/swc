@@ -346,11 +346,11 @@ impl Body
         }
 
         .packer.setTarget(me, function.hasNewResult)
-        .joiner.run(me, ref .packer, 4, false)
+        .joiner.run(me, ref .packer, isLast: false)
         .vectorizer.run(me)
         .rootPairer.run(me, ref .packer)
         .packer.run()
-        .joiner.run(me, ref .packer, 8, true)
+        .joiner.run(me, ref .packer, isLast: true)
         .unroller.run(me)
         .switcher.run(me)
         .splitter.run(me)

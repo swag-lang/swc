@@ -240,7 +240,7 @@ private impl Packer
         switch inst.op
         {
         case .Nop:      return inst.flags & .Vector != .Zero
-        case .Store:    return false
+        case .Store:    return inst.form != .None
         case .MemEqual: return true
         case .DivS, .DivU, .RemS, .RemU: return inst.flags & (.NonZero | .ImmB) == .Zero
         default:        return traits(inst.op) & .Writes != .Zero

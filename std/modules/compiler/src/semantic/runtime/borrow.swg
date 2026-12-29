@@ -1330,8 +1330,8 @@ private impl BorrowReview
         return param
     }
 
-    // Only the native program can decide whether this call is the only one.
-    // Keep the proof with the call until the program has all its entry points.
+    // Keep one proof per call site. Only the native program can decide
+    // whether these are all the calls after it adds its entry points.
     mtd findWriters(writers: *Array!{PrivateWriter})
     {
         const MaxLeaf = 64

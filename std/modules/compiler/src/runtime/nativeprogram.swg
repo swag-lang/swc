@@ -390,11 +390,11 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     return result
 }
 
-// A local function has no indirect callers. Match its sole call against
-// the one whose destination was proved private before the module was ordered.
+// A local function has no indirect callers. Every reachable call must
+// have its own proof that the destination stays private.
 private func dropPrivateWrites(module: *IrModule, names: *ModuleNames, moved: [..] const u32, writers: [..] const Semantic.PrivateWriter)
 {
-    var calls: Array!{u32}
+    var calls: Array!{u64}
     calls.resize(module.functions.count)
     for list in names.lists
     {
@@ -413,7 +413,7 @@ private func dropPrivateWrites(module: *IrModule, names: *ModuleNames, moved: [.
            caller == NoValue or
            guard == NoValue or
            not module.functions[target].isLocal or
-           calls[target] != 1
+           calls[target] == 0
         {
             continue
         }
@@ -422,6 +422,12 @@ private func dropPrivateWrites(module: *IrModule, names: *ModuleNames, moved: [.
         if writer.at >= code.code.count or
            code.code[writer.at].op != .Call or
            code.code[writer.at].a != target
+        {
+            continue
+        }
+
+        calls[target] -= 1
+        if calls[target] != 0
         {
             continue
         }

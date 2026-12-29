@@ -22,7 +22,7 @@ struct StoreJoiner
         target:    maybe *Body
         accesses:  maybe *Packer       // Tells which ones cannot meet
         first:     u32                 // First instruction of the block
-        most:      u32                 // Largest store to write, in bytes
+        isLast:    bool                // After vectorization
         size:      u32                 // Size of each part, in bytes
         count:     u32                 // Number of parts
         parts:     [MaxJoined] u32     // The stores, in the order of their addresses
@@ -69,16 +69,15 @@ private const MaxJoinRegion = 96_u32     // Instructions between the first acces
 
 impl StoreJoiner
 {
-    // Joins the stores of `body` up to `most` bytes. Before the last time, only the ones of loops that make exactly
-    // `most` bytes and exchange nothing: the passes that make vectors do more with the others.
-    mtd run(body: *Body, packer: *Packer, most: u32, isLast: bool)
+    // Before vectorization, join only loop stores that make whole lanes. Afterwards try every width.
+    mtd run(body: *Body, packer: *Packer, isLast: bool)
         where .accesses keeps packer
         where .target keeps body
         where ends .released
     {
         .target   = body
         .accesses = packer
-        .most     = most
+        .isLast   = isLast
         for block in body.blocks where isLast or block.depth
         {
             .first = block.first
@@ -88,7 +87,7 @@ impl StoreJoiner
                 i -= 1
                 if isPart(ref body.insts[i])
                 {
-                    .join(i, isLast)
+                    .join(i)
                 }
             }
         }
@@ -104,7 +103,7 @@ private impl StoreJoiner
     }
 
     // Joins the store at `at` with some that come before, if it is the last one of a group.
-    mtd join(at: u32, isLast: bool)
+    mtd join(at: u32)
     {
         let body = .body()
         let last = body.insts[at]
@@ -136,7 +135,7 @@ private impl StoreJoiner
                     found      += 1
                 }
             }
-            else if .isBarrier(inst)
+            else if .packer().isBarrier(inst)
             {
                 break
             }
@@ -147,13 +146,19 @@ private impl StoreJoiner
             return
         }
 
-        var total = .most
-        while total > .size and (isLast or total == .most)
+        var total = MaxJoined
+        while total > .size
         {
             .count = total / .size
+            if .count > found + 1 or (not .isLast and total == 8 and .size != 1)
+            {
+                total /= 2
+                continue
+            }
+
             for shift in .count
             {
-                if .takeParts(ref near[MaxJoined - shift]) and .tryJoin(at, isLast)
+                if .takeParts(ref near[MaxJoined - shift]) and .tryJoin(at)
                 {
                     return
                 }
@@ -161,12 +166,6 @@ private impl StoreJoiner
 
             total /= 2
         }
-    }
-
-    // Tells whether no access can move across `inst`.
-    mtd isBarrier(inst: *const Inst)->bool
-    {
-        return (inst.op == .Store and inst.form != .None) or .packer().isBarrier(inst)
     }
 
     mtd takeParts(near: [*] const u32)->bool
@@ -184,7 +183,7 @@ private impl StoreJoiner
         return true
     }
 
-    mtd tryJoin(at: u32, isLast: bool)->bool
+    mtd tryJoin(at: u32)->bool
     {
         var values: JoinParts
         for k in .count
@@ -203,7 +202,7 @@ private impl StoreJoiner
         .nodeCount = 0
         let root = .plan(ref values, at, 0)
         if root == NoValue or
-           (not isLast and (.nodes[root].isSwapped or .nodes[root].shape == .Constant)) or
+           (not .isLast and not .isLane(ref .nodes[root])) or
            (.nodes[root].shape == .Constant and not .fits(.nodes[root].imm)) or
            not .isLegal(at)
         {
@@ -212,6 +211,18 @@ private impl StoreJoiner
 
         .write(root, at)
         return true
+    }
+
+    // The vectorizer can shuffle the bytes of a whole lane in one instruction.
+    mtd isLane(node: *const JoinNode)->bool
+    {
+        let size = .size * .count
+        if node.isSwapped
+        {
+            return .body().values[node.value].type == .typeOf(size)
+        }
+
+        return size == 4 and node.shape != .Constant
     }
 
     // Tells whether an instruction can hold the constant.
@@ -373,7 +384,7 @@ private impl StoreJoiner
             if not def or
                def.op != .Load or
                sizeLog2(def.type) != sizeLog2(.typeOf(.size)) or
-               (isFloat(def.type) and .most < 8)
+               (isFloat(def.type) and not .isLast)
             {
                 return NoValue
             }
@@ -481,7 +492,7 @@ private impl StoreJoiner
                 continue
             }
 
-            if .isBarrier(inst) or inst.op == .Select and inst.flags & .Fused
+            if .packer().isBarrier(inst) or inst.op == .Select and inst.flags & .Fused
             {
                 return false
             }

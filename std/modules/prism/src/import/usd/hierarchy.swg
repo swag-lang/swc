@@ -444,7 +444,7 @@ impl SceneReader
 
         try .splitTiles(source, ref primitives)
         .reportFrozen(source)
-        .reportUnskinned(source)
+        .reportUnskinned(source, primitives.toSlice())
         var result = NoMesh
         if not primitives.isEmpty()
         {
@@ -461,13 +461,18 @@ impl SceneReader
         return result
     }
 
-    // Names as ignored the skinning of the gprim `prim`, which only a mesh follows: any other one
-    // stays in its rest pose.
-    private mtd reportUnskinned(prim: u32)
+    // Names as ignored the skinning of the gprim `prim` when none of its `primitives` follows it,
+    // such as a solid with influences for each vertex: it stays in its rest pose.
+    private mtd reportUnskinned(prim: u32, primitives: [..] const Primitive)
     {
         let builder  = .builder
         let typeName = builder.stage.prims[prim].typeName
-        if typeName == "Mesh" or typeName == "TetMesh"
+        if typeName == "Mesh" or typeName == "TetMesh" or primitives.count == 0
+        {
+            return
+        }
+
+        for ref primitive in primitives where not primitive.influences.isEmpty()
         {
             return
         }

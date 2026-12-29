@@ -484,6 +484,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   available in its local or baked tiers. A replay of intersecting transparent surfaces
   reads only the baked shader tier and matches the compiler-enabled image with zero
   compiles. Removing the fixed clear or a material capture stage keeps sorted transparency.
+- Progress: A clean compilerless Vulkan replay mounts a cooked virtual base-color page pack
+  with the matching baked shaders and reproduces the reference pixel with zero stage compiles.
+  An ordinary-only shader tier renders the ordinary material and reports the missing virtual
+  fragment when the page pack is bound.
 - Next: Install only the shipped packs. Disable stage compilation, empty writable caches and
   disconnect the shared tier. Replay camera cuts, weather, zone changes, multiple views, MSAA
   changes and optional paths on full and reduced feature profiles.
@@ -686,6 +690,12 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   A bias change rebuilds the canonical indexed and mesh handles and preserves their mirrored
   aliases. The fixture alternates two views and changes one bias, and also checks that a
   dynamic-bias device shares its pipelines across the views.
+- Progress: Stock vertex, task and mesh stages reuse the ordinary shader pack when virtual
+  base color changes only the fragment stage. The cache matches the complete generated
+  geometry source, keeps exact legacy keys readable and gives an edited stage its own recipe.
+  A replay compares 16 stage pairs with byte-identical SPIR-V and eliminates all 16 redundant
+  compiles on virtual binding. Over six paired runs, the median for requesting the virtual
+  geometry after cooking the ordinary stages falls from 154 to 6 ms.
 - Done when: Reverse request order and randomize insertion across mirrored, paged, deformed,
   mesh and indexed paths. Shared stage keys produce equivalent code and shared native entries
   preserve all required state. Report the smallest conflicting pair and compare rendered IDs and

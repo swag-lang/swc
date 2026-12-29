@@ -185,13 +185,7 @@ internal impl BorrowedView
         }
 
         let profiler = .renderer.profiler()
-        let measured = profiler.frameStats().frameRequest
-        profiler.collect(gpu)
-        if profiler.frameStats().frameRequest != measured
-        {
-            Sync.scopedLock(ref view.mutex)
-            view.updateFrameStats(profiler.frameStats())
-        }
+        discard try view.pollFrameStats(gpu, profiler)
 
         .startPick(view)
         if not view.hasRequest()

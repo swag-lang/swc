@@ -260,10 +260,10 @@ impl FrameProfiler
         }
     }
 
-    // Returns the last frame published: the most recent frame whose GPU results came back.
+    // Returns the most recently published frame, with GPU timings when available.
     //
-    // Empty until a frame was published. The statistics change at the next frame the profiler
-    // ends; copy them to keep them.
+    // Empty until a frame is published. The statistics can change when the profiler collects
+    // completed frames. Copy them to keep them.
     mtd const frameStats()->*const FrameStats => ref .latest
 
     // Sets an observer that sees each published frame, including several collected at once.
@@ -522,6 +522,22 @@ internal impl FrameProfiler
     // Publishes, oldest first, every pending frame whose submissions are complete, without waiting.
     mtd collect(device: IDevice)
     {
+        discard catch .collectReady(device)
+    }
+
+    // Returns whether GPU results are still pending. Propagates errors from checked ticket polls.
+    mtd poll(device: IDevice)->bool fail
+    {
+        if device is Gpu.ISubmissionTicketPolling as polling
+        {
+            return try .collectReady(device, polling)
+        }
+
+        return try .collectReady(device)
+    }
+
+    private mtd collectReady(device: IDevice, polling: maybe Gpu.ISubmissionTicketPolling = null)->bool fail
+    {
         for
         {
             var oldest: maybe *ProfileSlot
@@ -535,14 +551,15 @@ internal impl FrameProfiler
 
             if not oldest
             {
-                return
+                return false
             }
 
             for ticket in oldest.tickets
             {
-                if not device.isComplete(ticket)
+                let complete = polling ? try polling.pollSubmissionTicket(ticket) : device.isComplete(ticket)
+                if not complete
                 {
-                    return
+                    return true
                 }
             }
 

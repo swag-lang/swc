@@ -677,8 +677,9 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 - Progress: The ray-query probe trace uses the existing factor-only material path when the
   scene permits it. In the cold Uplink Gold pass replay, `probe trace` completed in 14.2 seconds
   after specialization, down from 1,281 seconds with the general shader. The
-  separate probe light and adaptive gather passes also incurred cold driver work. A deterministic
-  fixture compares the general and factor-only ray output byte for byte with both traversals.
+  separate probe light pass now uses the same material specialization and went from 121.5 to
+  2.9 seconds in this replay. A deterministic fixture compares ray output byte for byte for both
+  traversals and after deferred lighting. Adaptive gather still incurs separate cold driver work.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

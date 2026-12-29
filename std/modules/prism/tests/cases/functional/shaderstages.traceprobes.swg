@@ -198,9 +198,10 @@ private func requireSheets(trial: *StageTrial)
 {
     compareProbeFactors(false)
     compareProbeFactors(true)
+    compareProbeFactors(true, deferred: true)
 }
 
-private func compareProbeFactors(hasTop: bool)
+private func compareProbeFactors(hasTop: bool, deferred = false)
 {
     let device = TracedTrial.open(hasTop)
     defer CpuDevice.close(device)
@@ -261,7 +262,7 @@ private func compareProbeFactors(hasTop: bool)
         trial.add(probes.data.toSlice())
         trial.add(probes.schedule.toSlice())
         trial.addEmpty(16)
-        trial.addEmpty(16)
+        trial.addEmpty(deferred ? (1 + 3 * ProbeScene.Rays * ProbeScene.Listed) * 16 : 16)
         probes.addAtlases(ref trial, ref random)
         for table, i in [6_u32, 7, 8, 2]
         {
@@ -271,7 +272,21 @@ private func compareProbeFactors(hasTop: bool)
         trial.links.add({0, cast(u32, ProbeScene.Schedule), 3})
         let shaders = GlobalIllumination.traceShaders(hasTop, false, factors: factors)
         let groups  = [ProbeScene.Rays / 32, ProbeScene.Listed, 1_u32]
-        traceProbes(ref trial, shaders, {scene: tables}, groups)
+        traceProbes(ref trial, shaders, {scene: tables, hits: deferred ? 1 : 0}, groups)
+        if deferred
+        {
+            let hits = cast([*] const u32, trial.results[5].toSlice().buffer)[3]
+            Swag.require(hits > 0)
+            for table in [1, 2, 5]
+            {
+                trial.contents[table] = #move trial.results[table]
+            }
+
+            trial.results.clear()
+            let lights = GlobalIllumination.traceShaders(true, false, lights: true, factors: factors)
+            traceProbes(ref trial, lights, {scene: tables, hits: 1}, [(hits + 31) / 32, 1, 1])
+        }
+
         let result = trial.results[1].toSlice()
         if factors
         {

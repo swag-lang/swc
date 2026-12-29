@@ -69,10 +69,16 @@ private struct SnapshotFrame
     meshes:    Streaming.LoaderStats
 }
 
-private struct SnapshotPresentation
+private struct SnapshotOutputEvent
 {
     request: u64
     time:    u64
+}
+
+private enum SnapshotOutputStage
+{
+    Publication
+    Presentation
 }
 
 private struct SnapshotReplacement
@@ -242,7 +248,7 @@ struct ProfileSnapshot
     const HudKey             = ViewCommands.ToggleProfile.name
     const MaxFrameBytes      = 8 * 1024 * 1024
     const MaxStreamingFrames = 12_000_u32
-    const MaxPresentations   = 12_000_u32
+    const MaxOutputEvents    = 12_000_u32
     const MaxReplacements    = 12_000_u32
     const MaxStreamingSpans  = 96_000_u32
     const MaxPipelineSpans   = 8_000_u32
@@ -262,7 +268,8 @@ struct ProfileSnapshot
     startNs:          u64
     stopNs:           u64
     frameRows:        Array!{SnapshotFrame}
-    presentations:    Array!{SnapshotPresentation}
+    presentations:    Array!{SnapshotOutputEvent}
+    publications:     Array!{SnapshotOutputEvent}
     replacements:     Array!{SnapshotReplacement}
     timings:          Array!{FrameStats}
     shadowFrames:     HashTable!{u64, VirtualShadowStats}
@@ -280,6 +287,7 @@ struct ProfileSnapshot
     skippedStats:     u32
 
     skippedPresentations: u64
+    skippedPublications:  u64
     skippedReplacements:  u64
     retiredRequests:      [RetirementReasons.count] SnapshotRetiredRequests
 }
@@ -487,8 +495,13 @@ impl ProfileSnapshot
         }
     }
 
+    // Receives the monotonic time recorded when the image or borrowed offer is published.
+    mtd recordPublication(request, ticks: u64) => .recordOutputEvent(.Publication, request, ticks)
+
     // Receives the same monotonic time recorded with the presenter's current frame.
-    mtd recordPresentation(request, ticks: u64)
+    mtd recordPresentation(request, ticks: u64) => .recordOutputEvent(.Presentation, request, ticks)
+
+    private mtd recordOutputEvent(stage: SnapshotOutputStage, request, ticks: u64)
     {
         let session = .collecting.load()
         if not session
@@ -505,13 +518,15 @@ impl ProfileSnapshot
             return
         }
 
-        if .presentations.count < MaxPresentations
+        let events = stage == .Publication ? ref .publications : ref .presentations
+        if events.count < MaxOutputEvents
         {
-            .presentations.add({request, time})
+            events.add({request, time})
         }
         else
         {
-            .skippedPresentations += 1
+            let skipped = stage == .Publication ? ref .skippedPublications : ref .skippedPresentations
+            deref skipped += 1
         }
     }
 
@@ -670,9 +685,11 @@ impl ProfileSnapshot
         .frameRows            = {}
         .shadowFrames         = {}
         .presentations        = {}
+        .publications         = {}
         .replacements         = {}
         .retiredRequests      = [{}, {}]
         .skippedPresentations = 0
+        .skippedPublications  = 0
         .skippedReplacements  = 0
         .hud?.remove(.BottomRight, HudKey)
         if error.count
@@ -775,7 +792,8 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     var timings:          Array!{FrameStats}
     var shadowFrames:     HashTable!{u64, VirtualShadowStats}
     var frames:           Array!{SnapshotFrame}
-    var presentations:    Array!{SnapshotPresentation}
+    var presentations:    Array!{SnapshotOutputEvent}
+    var publications:     Array!{SnapshotOutputEvent}
     var replacements:     Array!{SnapshotReplacement}
     var streaming:        Array!{StreamingSpan}
     var waits:            Array!{StreamingSpan}
@@ -826,7 +844,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
 
         retiredRequests = snapshot.retiredRequests
 
-        metadata = Format.toString("{\"pid\":%,\"logical_cpus\":%,\"clock_frequency_hz\":%,\"start_ns\":%,\"end_ns\":%,\"frames\":%,\"frame_origin_ns\":%,\"timed_frames\":%,\"skipped_frame_stats\":%,\"streaming_frames\":%,\"streaming_spans\":%,\"skipped_streaming_spans\":%,\"presentation_events\":%,\"skipped_presentation_events\":%,\"replaced_request_events\":%,\"skipped_replaced_request_events\":%,\"startup_failed_requests\":%,\"device_lost_requests\":%}",
+        metadata = Format.toString("{\"pid\":%,\"logical_cpus\":%,\"clock_frequency_hz\":%,\"start_ns\":%,\"end_ns\":%,\"frames\":%,\"frame_origin_ns\":%,\"timed_frames\":%,\"skipped_frame_stats\":%,\"streaming_frames\":%,\"streaming_spans\":%,\"skipped_streaming_spans\":%,\"presentation_events\":%,\"skipped_presentation_events\":%,\"publication_events\":%,\"skipped_publication_events\":%,\"replaced_request_events\":%,\"skipped_replaced_request_events\":%,\"startup_failed_requests\":%,\"device_lost_requests\":%}",
                                    Env.Process.currentProcessId(),
                                    Hardware.processorCount(),
                                    Time.monotonicFrequency(),
@@ -841,6 +859,8 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
                                    skippedStreaming,
                                    snapshot.presentations.count,
                                    snapshot.skippedPresentations,
+                                   snapshot.publications.count,
+                                   snapshot.skippedPublications,
                                    snapshot.replacements.count,
                                    snapshot.skippedReplacements,
                                    retiredRequests[cast(u32, ProfileRetirementReason.StartupFailure)].count(),
@@ -849,6 +869,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
         frames        = #move snapshot.frameRows
         shadowFrames  = #move snapshot.shadowFrames
         presentations = #move snapshot.presentations
+        publications  = #move snapshot.publications
         replacements  = #move snapshot.replacements
     }
 
@@ -904,6 +925,11 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
         {
             discard names.add(job.thread, Env.Process.threadName(job.thread))
         }
+    }
+
+    for publication in publications
+    {
+        trace.addPublication(publication.request, publication.time)
     }
 
     for presentation in presentations

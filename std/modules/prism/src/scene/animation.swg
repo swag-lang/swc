@@ -23,6 +23,7 @@ enum AnimationTarget
     Material     // An entry of [[Prism.Scene.materials]].
     Light        // An entry of [[Prism.Scene.lights]].
     Camera       // An entry of [[Prism.Scene.cameras]].
+    Environment  // The scene's environment, with target index zero.
 }
 
 // The property that an [[Prism.AnimationChannel]] drives.
@@ -90,6 +91,8 @@ enum AnimationPath
     YMagnify         // [[Prism.Camera.yMagnify]].
     XShift           // [[Prism.Camera.xShift]].
     YShift           // [[Prism.Camera.yShift]].
+
+    EnvironmentIntensity   // [[Prism.Scene.environmentIntensity]].
 }
 
 impl AnimationPath
@@ -107,7 +110,12 @@ impl AnimationPath
             return .Material
         }
 
-        return me <= .AngularDiameter ? .Light : .Camera
+        if me <= .AngularDiameter
+        {
+            return .Light
+        }
+
+        return me <= .YShift ? .Camera : .Environment
     }
 
     // Returns how many numbers a value of the property takes, or zero for `Weights`, whose count
@@ -167,7 +175,7 @@ struct AnimationChannel
 {
     public
     {
-        target:  u32               // Index of the animated object in the list of its kind.
+        target:  u32               // Index of the animated object in the list of its kind, or zero for the environment.
         path:    AnimationPath     // Property of the object.
         sampler: u32               // Index in the samplers of the animation.
         slot:    TextureSlot       // Texture slot whose transform changes; read by the texture transform paths only.

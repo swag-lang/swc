@@ -1,16 +1,92 @@
 #global if #os == Swag.TargetOs.Windows
+#global #[Swag.StrictSafety]
 #global namespace Clipboard
 #global public
 
 using Core, Win32, Pixel
 
-private var g_PngFormat: UINT
+// Returns the format under which PNG images are shared, or zero when the system refuses it.
+private func pngFormat()->UINT => cast(UINT, catch registerFormat("PNG") orelse 0)
+
+// The calls of the system. The clipboard belongs to the desktop, and only one window at a time opens it.
+
+private func openClipboard()->bool
+{
+    #[Swag.Trusted("The desktop window exists as long as the session, and the system keeps no address of this process")]
+    return OpenClipboard(GetDesktopWindow()) != 0
+}
+
+private func closeClipboard()
+{
+    #[Swag.Trusted("Closes what this thread opened, and takes no address")]
+    discard CloseClipboard()
+}
+
+private func emptyClipboard()->bool
+{
+    #[Swag.Trusted("Frees the data that the system owns, and takes no address")]
+    return EmptyClipboard() != 0
+}
+
+private func isOffered(format: UINT)->bool
+{
+    #[Swag.Trusted("Reads a number and takes no address")]
+    return IsClipboardFormatAvailable(format) != 0
+}
+
+// Returns the block of the open clipboard under `format`, or null. The clipboard owns it.
+private func clipboardBlock(format: UINT)->HANDLE
+{
+    #[Swag.Trusted("Gives a handle that the clipboard keeps, and takes no address")]
+    return GetClipboardData(format)
+}
+
+// Returns the number of paths that a dropped list holds for `Swag.U32.Max`, else the length of the path at `index`.
+private func droppedLength(hDrop: HDROP, index: UINT)->UINT
+{
+    #[Swag.Trusted("Without a buffer, the system only gives a number")]
+    return DragQueryFileW(hDrop, index, null, 0)
+}
+
+// Writes the path at `index`, and the zero that ends it, in `buffer`.
+private func droppedPath(hDrop: HDROP, index: UINT, buffer: [..] u16)
+{
+    #[Swag.Trusted("The system writes no more than the count of places that the slice has")]
+    discard DragQueryFileW(hDrop, index, buffer.buffer, cast(UINT, buffer.count))
+}
+
+// Returns the bytes of a movable block, which stay in place until [[unlockBlock]], or null when the system refuses.
+private func lockBlock(hglob: HANDLE)->maybe [..] const u8
+{
+    #[Swag.Trusted("A locked block does not move, has the size the system tells, and a wrong handle gives null. Each caller reads it before it unlocks")]
+    {
+        let data = cast(maybe [*] const u8, GlobalLock(hglob))
+        if not data
+        {
+            return null
+        }
+
+        return Swag.makeSlice(data, GlobalSize(hglob))
+    }
+}
+
+private func unlockBlock(hglob: HANDLE)
+{
+    #[Swag.Trusted("Undoes one lock of the block, and takes no address")]
+    discard GlobalUnlock(hglob)
+}
 
 private func excludeFromClipboardHistory()->bool
 {
     let format   = catch registerFormat("ExcludeClipboardContentFromMonitorProcessing") { return false }
-    let excluded = 1_u8
-    return addNativeData(cast(UINT, format), Swag.makeSlice(ref excluded, 1))
+    let excluded = [cast(u8, 1)]
+    return addNativeData(cast(UINT, format), excluded)
+}
+
+private func allocBlock(size: u64)->HGLOBAL
+{
+    #[Swag.Trusted("Asks for a block of the given size, and takes no address")]
+    return GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, size)
 }
 
 // Publishes a copy of `bytes` under `fmt` on the clipboard the caller opened.
@@ -19,38 +95,40 @@ private func excludeFromClipboardHistory()->bool
 // ownership here, and the movable block is unlocked before either transfer or destruction.
 private func addNativeData(fmt: UINT, bytes: [..] const u8)->bool
 {
-    let hglob = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes.count)
+    let hglob = allocBlock(bytes.count)
     if not hglob
     {
         return false
     }
 
-    var transferred = false
-    defer
+    #[Swag.Trusted("The block has 'bytes.count' bytes, which are copied while it is locked. It is freed here unless the clipboard takes it")]
     {
-        if not transferred
+        let buffer = cast(maybe [*] u8, GlobalLock(hglob))
+        if buffer
         {
-            discard GlobalFree(hglob)
+            Memory.copy(buffer, bytes.buffer, bytes.count)
+            discard GlobalUnlock(hglob)
+            if SetClipboardData(fmt, hglob) != null
+            {
+                return true
+            }
         }
-    }
 
-    let buffer = cast(maybe [*] u8, GlobalLock(hglob))
-    if not buffer
-    {
+        discard GlobalFree(hglob)
         return false
     }
-
-    Memory.copy(buffer, bytes.buffer, bytes.count)
-    discard GlobalUnlock(hglob)
-    transferred = SetClipboardData(fmt, hglob) != null
-    return transferred
 }
 
 // Returns the clipboard format registered under `name`, registering it on first use.
 //
 // Every process that registers the same name receives the same format, which is how two
 // applications agree on a private one. Fails when the system refuses the registration.
-func registerFormat(name: string)->ValueFormat fail => try RegisterClipboardFormatA(name.buffer)
+func registerFormat(name: string)->ValueFormat fail
+{
+    let wide = Utf16.toZeroTerminated(name)
+    #[Swag.Trusted("The system reads the name up to the zero that ends it, and keeps no address")]
+    return try RegisterClipboardFormatW(wide.buffer)
+}
 
 // Reports whether the clipboard holds data in format `fmt`.
 func hasFormat(fmt: ValueFormat)->bool
@@ -60,14 +138,14 @@ func hasFormat(fmt: ValueFormat)->bool
         return fakeFind(fmt) != null
     }
 
-    if not OpenClipboard(GetDesktopWindow())
+    if not openClipboard()
     {
         return false
     }
 
-    defer discard CloseClipboard()
+    defer closeClipboard()
 
-    return IsClipboardFormatAvailable(cast(UINT, fmt)) != 0
+    return isOffered(cast(UINT, fmt))
 }
 
 // Reports whether the clipboard holds a payload under `fmt` that matches `type`.
@@ -87,14 +165,14 @@ func hasTypedData(fmt: ValueFormat, type: maybe typeinfo)->bool
         return not type or entry.crc == type.crc
     }
 
-    if not OpenClipboard(GetDesktopWindow())
+    if not openClipboard()
     {
         return false
     }
 
-    defer discard CloseClipboard()
+    defer closeClipboard()
 
-    if not IsClipboardFormatAvailable(cast(UINT, fmt))
+    if not isOffered(cast(UINT, fmt))
     {
         return false
     }
@@ -104,17 +182,17 @@ func hasTypedData(fmt: ValueFormat, type: maybe typeinfo)->bool
         return true
     }
 
-    let hglob = GetClipboardData(cast(UINT, fmt))
-    let data  = cast(maybe [*] u8, GlobalLock(hglob))
+    let hglob = clipboardBlock(cast(UINT, fmt))
+    let data  = lockBlock(hglob)
     if not data
     {
         return false
     }
 
-    defer discard GlobalUnlock(hglob)
+    defer unlockBlock(hglob)
     catch
     {
-        let payload = try TypedPayload.decode(Swag.makeSlice(data, GlobalSize(hglob)))
+        let payload = try TypedPayload.decode(data)
         return payload.matches(type)
     }
 
@@ -132,12 +210,12 @@ func addTypedData(fmt: ValueFormat, type: maybe typeinfo, data: [..] const u8)
         return fakeAddTypedData(fmt, type, data)
     }
 
-    if not OpenClipboard(GetDesktopWindow())
+    if not openClipboard()
     {
         return
     }
 
-    defer discard CloseClipboard()
+    defer closeClipboard()
     let payload = TypedPayload{crc: type ? type.crc : 0, data: data}
     let bytes   = payload.encode()
     discard addNativeData(cast(UINT, fmt), bytes.toSlice())
@@ -156,29 +234,29 @@ func getTypedData(fmt: ValueFormat, type: maybe typeinfo)->Array!{u8}
 
     var result: #returntype
 
-    if not OpenClipboard(GetDesktopWindow())
+    if not openClipboard()
     {
         return result
     }
 
-    defer discard CloseClipboard()
+    defer closeClipboard()
 
-    if not IsClipboardFormatAvailable(cast(UINT, fmt))
+    if not isOffered(cast(UINT, fmt))
     {
         return result
     }
 
-    let hglob = GetClipboardData(cast(UINT, fmt))
-    let data  = cast(maybe [*] u8, GlobalLock(hglob))
+    let hglob = clipboardBlock(cast(UINT, fmt))
+    let data  = lockBlock(hglob)
     if not data
     {
         return result
     }
 
-    defer discard GlobalUnlock(hglob)
+    defer unlockBlock(hglob)
     catch
     {
-        let payload = try TypedPayload.decode(Swag.makeSlice(data, GlobalSize(hglob)))
+        let payload = try TypedPayload.decode(data)
         if payload.matches(type) and payload.data
         {
             result.add(payload.data)
@@ -198,14 +276,14 @@ func hasImage()->bool
         return g_Fake.hasImg
     }
 
-    if not OpenClipboard(GetDesktopWindow())
+    if not openClipboard()
     {
         return false
     }
 
-    defer discard CloseClipboard()
+    defer closeClipboard()
 
-    return IsClipboardFormatAvailable(CF_DIB) != 0 or IsClipboardFormatAvailable(g_PngFormat) != 0
+    return isOffered(CF_DIB) or isOffered(pngFormat())
 }
 
 // Replaces the clipboard content with `image`, published as a device-independent bitmap and as PNG.
@@ -214,6 +292,7 @@ func hasImage()->bool
 // With `remember` false, the contents are excluded from Windows clipboard history and synchronization.
 #[Swag.Discardable]
 func addImage(image: Image, remember = true)->bool
+    where ends g_Fake
 {
     // Mirrors the OS path below: adding an image empties the clipboard first.
     if g_Fake.enabled
@@ -230,13 +309,13 @@ func addImage(image: Image, remember = true)->bool
         return true
     }
 
-    if not OpenClipboard(GetDesktopWindow())
+    if not openClipboard()
     {
         return false
     }
 
-    defer discard CloseClipboard()
-    if not EmptyClipboard() or not image.isValid()
+    defer closeClipboard()
+    if not emptyClipboard() or not image.isValid()
     {
         return false
     }
@@ -257,7 +336,7 @@ func addImage(image: Image, remember = true)->bool
     var png: #decltype(expect Png.encodeToBytes(image, Png.EncodeOptions{compressionLevel: .NoCompression}))
     catch { png = try Png.encodeToBytes(image, Png.EncodeOptions{compressionLevel: .NoCompression}) } into pngErrorOutcome
     let pngError = pngErrorOutcome.value()
-    let pngAdded = pngError == null and addNativeData(g_PngFormat, png.toSlice())
+    let pngAdded = pngError == null and addNativeData(pngFormat(), png.toSlice())
     return bitmapAdded or pngAdded
 }
 
@@ -266,6 +345,7 @@ func addImage(image: Image, remember = true)->bool
 // PNG is read in preference to the bitmap when both are offered. An image that fails to decode
 // also answers an invalid image.
 func getImage()->Image
+    where waits
 {
     var result: #returntype
 
@@ -279,46 +359,45 @@ func getImage()->Image
         return result
     }
 
-    if not OpenClipboard(GetDesktopWindow())
+    if not openClipboard()
     {
         return result
     }
 
-    defer discard CloseClipboard()
+    defer closeClipboard()
 
     // PNG
-    if IsClipboardFormatAvailable(g_PngFormat)
+    let pngId = pngFormat()
+    if isOffered(pngId)
     {
-        let hglob = GetClipboardData(g_PngFormat)
+        let hglob = clipboardBlock(pngId)
         if hglob
         {
-            let size = GlobalSize(hglob)
-            let pz   = cast(maybe [*] u8, GlobalLock(hglob))
-            if not pz
+            let data = lockBlock(hglob)
+            if not data
             {
                 return result
             }
 
-            defer discard GlobalUnlock(hglob)
-            return catch Png.decode(Swag.makeSlice(pz, size), {}) orelse Image{}
+            defer unlockBlock(hglob)
+            return catch Png.decode(data, {}) orelse Image{}
         }
     }
 
     // DIB
-    if IsClipboardFormatAvailable(CF_DIB)
+    if isOffered(CF_DIB)
     {
-        let hglob = GetClipboardData(CF_DIB)
+        let hglob = clipboardBlock(CF_DIB)
         if hglob
         {
-            let size = GlobalSize(hglob)
-            let pz   = cast(maybe [*] u8, GlobalLock(hglob))
-            if not pz
+            let data = lockBlock(hglob)
+            if not data
             {
                 return result
             }
 
-            defer discard GlobalUnlock(hglob)
-            return catch Bmp.decode(Swag.makeSlice(pz, size), {}) orelse Image{}
+            defer unlockBlock(hglob)
+            return catch Bmp.decode(data, {}) orelse Image{}
         }
     }
 
@@ -333,14 +412,14 @@ func hasString()->bool
         return g_Fake.hasStr
     }
 
-    if not OpenClipboard(GetDesktopWindow())
+    if not openClipboard()
     {
         return false
     }
 
-    defer discard CloseClipboard()
+    defer closeClipboard()
 
-    return IsClipboardFormatAvailable(CF_UNICODETEXT) != 0 or IsClipboardFormatAvailable(CF_TEXT) != 0
+    return isOffered(CF_UNICODETEXT) or isOffered(CF_TEXT)
 }
 
 // Replaces the clipboard content with the files at `paths`, as the file explorer copies them.
@@ -350,6 +429,7 @@ func hasString()->bool
 // With `remember` false, Windows clipboard history and synchronization exclude the paths.
 #[Swag.Discardable]
 func setFiles(paths: [..] const String, remember = true)->bool
+    where ends g_Fake
 {
     if g_Fake.enabled
     {
@@ -362,13 +442,13 @@ func setFiles(paths: [..] const String, remember = true)->bool
         return true
     }
 
-    if not OpenClipboard(GetDesktopWindow())
+    if not openClipboard()
     {
         return false
     }
 
-    defer discard CloseClipboard()
-    if not EmptyClipboard() or (not remember and not excludeFromClipboardHistory())
+    defer closeClipboard()
+    if not emptyClipboard() or (not remember and not excludeFromClipboardHistory())
     {
         return false
     }
@@ -379,6 +459,7 @@ func setFiles(paths: [..] const String, remember = true)->bool
         return false
     }
 
+    #[Swag.Trusted("The clipboard takes the block, which nothing else holds, or it is freed here")]
     if SetClipboardData(CF_HDROP, hglob) == null
     {
         discard GlobalFree(hglob)
@@ -398,32 +479,32 @@ func getFiles()->Array!{String}
         return result
     }
 
-    if not OpenClipboard(GetDesktopWindow())
+    if not openClipboard()
     {
         return result
     }
 
-    defer discard CloseClipboard()
+    defer closeClipboard()
 
-    let hDrop = cast(HDROP, GetClipboardData(CF_HDROP))
+    let hDrop = cast(HDROP, clipboardBlock(CF_HDROP))
     if not hDrop
     {
         return result
     }
 
     var buffer: Array!{u16}
-    let count = DragQueryFileW(hDrop, Swag.U32.Max, null, 0)
+    let count = droppedLength(hDrop, Swag.U32.Max)
     for i in count
     {
-        let length = DragQueryFileW(hDrop, i, null, 0)
+        let length = droppedLength(hDrop, i)
         if not length
         {
             continue
         }
 
         buffer.resize(length + 1)
-        discard DragQueryFileW(hDrop, i, buffer.buffer, length + 1)
-        result.add(Utf8.fromUtf16(Swag.makeSlice(buffer.storage(), cast(u64, length))))
+        droppedPath(hDrop, i, buffer.toSlice())
+        result.add(Utf8.fromUtf16(buffer[until length]))
     }
 
     return result
@@ -434,6 +515,7 @@ func getFiles()->Array!{String}
 // The UTF-8 text is stored as UTF-16 and as ANSI text in the system code page, replacing any
 // text already there. Use [[Gui.Clipboard.setString]] for a standalone copy action.
 func addString(str: string)
+    where ends g_Fake
 {
     writeString(str, false)
 }
@@ -443,6 +525,7 @@ func addString(str: string)
 // Use this for a standalone copy action, and [[Gui.Clipboard.addString]] to attach text to a
 // value published under other formats. Nothing is written when the clipboard cannot be emptied.
 func setString(str: string)
+    where ends g_Fake
 {
     writeString(str, true)
 }
@@ -461,15 +544,15 @@ private func writeString(str: string, replace: bool)
         return
     }
 
-    if not OpenClipboard(GetDesktopWindow())
+    if not openClipboard()
     {
         return
     }
 
-    defer discard CloseClipboard()
+    defer closeClipboard()
 
     // Claim ownership before publishing a new copy, so older rich formats cannot win on paste.
-    if replace and not EmptyClipboard()
+    if replace and not emptyClipboard()
     {
         return
     }
@@ -481,7 +564,7 @@ private func writeString(str: string, replace: bool)
     }
 
     let wide = Utf16.toZeroTerminated(str)
-    discard addNativeData(CF_UNICODETEXT, Swag.makeSlice(cast([*] const u8, wide.storage()), wide.count * 2))
+    discard addNativeData(CF_UNICODETEXT, Slice.asBytes(wide.toSlice()))
 }
 
 // Returns the clipboard text converted to UTF-8, or an empty string when there is none.
@@ -501,29 +584,28 @@ func getString()->String
         return result
     }
 
-    if not OpenClipboard(GetDesktopWindow())
+    if not openClipboard()
     {
         return result
     }
 
-    defer discard CloseClipboard()
+    defer closeClipboard()
 
     for format in [CF_UNICODETEXT, CF_TEXT]
     {
-        if not IsClipboardFormatAvailable(format)
+        if not isOffered(format)
         {
             continue
         }
 
-        let hglob = GetClipboardData(format)
-        let data  = cast(maybe [*] u8, GlobalLock(hglob))
-        if not data
+        let hglob = clipboardBlock(format)
+        let bytes = lockBlock(hglob)
+        if not bytes
         {
             continue
         }
 
-        defer discard GlobalUnlock(hglob)
-        let bytes = Swag.makeSlice(data, GlobalSize(hglob))
+        defer unlockBlock(hglob)
         return format == CF_UNICODETEXT ? NativeText.decodeUnicode(bytes) : NativeText.decodeAnsi(bytes)
     }
 
@@ -539,16 +621,11 @@ func clear()
         return
     }
 
-    if not OpenClipboard(GetDesktopWindow())
+    if not openClipboard()
     {
         return
     }
 
-    defer discard CloseClipboard()
-    discard EmptyClipboard()
-}
-
-#init
-{
-    g_PngFormat = catch RegisterClipboardFormatA(("PNG").buffer) orelse 0
+    defer closeClipboard()
+    discard emptyClipboard()
 }

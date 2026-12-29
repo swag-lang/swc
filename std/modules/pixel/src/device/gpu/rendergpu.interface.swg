@@ -182,7 +182,7 @@ public impl IRenderer for RenderGpu
     mtd impl addImage(view: *const YuvPlanarView)->Texture => catch .addYuvTexture(view) orelse {}
     mtd impl addImage(view: *const HdrPlanarView)->Texture => catch .addHdrTexture(view) orelse {}
 
-    mtd impl updateTexture(texture: Texture, pixels: *const u8)->bool
+    mtd impl updateTexture(texture: Texture, pixels: [..] const u8)->bool
     {
         var error: Swag.Error
         if texture.pixelFormat.isPacked()

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Math
@@ -30,6 +31,7 @@ impl IRenderer for RenderCpu
     }
 
     mtd impl end()
+        where ends .textures
     {
         .endImpl()
     }
@@ -60,6 +62,7 @@ impl IRenderer for RenderCpu
 
     mtd impl bindRenderTarget(target: *RenderTarget, _: maybe *Math.Rectangle = null)
         where me keeps target
+        where ends .stackRT
     {
         .bindRenderTargetImpl(target)
     }
@@ -73,26 +76,55 @@ impl IRenderer for RenderCpu
         .unbindRenderTargetImpl()
     }
 
-    mtd impl createRenderTarget(width, height: s32)->RenderTarget => .createRenderTargetImpl(width, height)
+    mtd impl createRenderTarget(width, height: s32)->RenderTarget
+        where ends .textures
+    {
+        return .createRenderTargetImpl(width, height)
+    }
 
     mtd impl deleteRenderTarget(target: *RenderTarget)
+        where ends .textures
     {
         .deleteRenderTargetImpl(target)
     }
 
-    mtd impl addImage(view: *const YuvPlanarView)->Texture => .addImageImpl(view)
-    mtd impl addImage(view: *const HdrPlanarView)->Texture => .addImageImpl(view)
+    mtd impl addImage(view: *const YuvPlanarView)->Texture
+        where ends .textures
+    {
+        return .addImageImpl(view)
+    }
+    mtd impl addImage(view: *const HdrPlanarView)->Texture
+        where ends .hdrDisplay.tables.bytes
+        where ends .hdrDisplay.tables.curve
+        where ends .hdrDisplay.tables.gain
+        where ends .hdrDisplay.tables.slope
+        where ends .textures
+    {
+        return .addImageImpl(view)
+    }
 
     mtd impl updateTexture(texture: Texture, view: *const YuvPlanarView)->bool => .updatePlanarImpl(texture, view)
-    mtd impl updateTexture(texture: Texture, view: *const HdrPlanarView)->bool => .updateHdrImpl(texture, view)
+    mtd impl updateTexture(texture: Texture, view: *const HdrPlanarView)->bool
+        where ends .hdrDisplay.tables.bytes
+        where ends .hdrDisplay.tables.curve
+        where ends .hdrDisplay.tables.gain
+        where ends .hdrDisplay.tables.slope
+    {
+        return .updateHdrImpl(texture, view)
+    }
 
-    mtd impl addImage(image: Image)->Texture => .addImageImpl(ref image)
+    mtd impl addImage(image: Image)->Texture
+        where ends .textures
+    {
+        return .addImageImpl(ref image)
+    }
 
-    mtd impl updateTexture(texture: Texture, pixels: *const u8)->bool => .updateTextureImpl(texture, pixels)
+    mtd impl updateTexture(texture: Texture, pixels: [..] const u8)->bool => .updateTextureImpl(texture, pixels)
 
     mtd impl readTexturePixels(texture: Texture, pixelFormat: PixelFormat)->Array!{u8} => .readTexturePixelsImpl(texture, pixelFormat)
 
     mtd impl removeTexture(texture: *Texture)
+        where ends .textures
     {
         .removeTextureImpl(texture)
     }
@@ -127,12 +159,21 @@ impl IRenderer for RenderCpu
         .resetTransformImpl()
     }
 
-    mtd impl acquireRenderTarget(width, height: s32)->*RenderTarget => .acquireRenderTargetImpl(width, height)
+    mtd impl acquireRenderTarget(width, height: s32)->*RenderTarget
+        where ends .textures
+    {
+        return .acquireRenderTargetImpl(width, height)
+    }
 
     mtd impl releaseRenderTarget(target: maybe *RenderTarget)
         where ends target
+        where ends .stackReleasedRT
+        where .stackReleasedRT keeps target
     {
-        .releaseRenderTargetImpl(target)
+        #[Swag.Trusted("A pooled target is an allocation of its own, never inside the array that keeps the released ones")]
+        {
+            .releaseRenderTargetImpl(target)
+        }
     }
 }
 

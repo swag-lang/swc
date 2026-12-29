@@ -30,7 +30,7 @@ struct GraphPassCost
     seen:            u64      // Last frame of the graph that declared the pass.
     density:         [GraphBalance.Buckets] f64     // Commands per item in each slice of the item range.
     ticksPerCommand: f64      // Ticks of recording and translation per command.
-    parts:           u32      // Parts the pass was last cut into.
+    parts:           u32      // Preferred part count from the last successful execution.
     frames:          u32      // Frames measured.
     known:           bool     // Whether the cost can be trusted to cut the pass.
 }
@@ -477,18 +477,18 @@ impl GraphBalance
 
     // Returns how many parts `items` items of a pass whose cost is `cost` are cut into, for parts
     // of about `target` ticks. A count of more than eight changes only when it moves by more than
-    // an eighth, so the cuts do not follow the noise of the measures.
-    func parts(cost: *GraphPassCost, items: u32, target: f64)->u32
+    // an eighth, so the cuts do not follow the noise of the measures. A nonzero update
+    // becomes the retained preference only if the graph submits successfully.
+    func parts(cost: *const GraphPassCost, items: u32, target: f64)->struct {count: u32, update: u32}
     {
         let most   = maximumAdaptiveParts(items)
         let wanted = Math.clamp(cast(u32, Math.max(Math.round(cost.predict(items) / target), 1)), 1, most)
         let kept   = Math.min(cost.parts, most)
         if kept and Math.abs(cast(s64, wanted) - kept) * 8 < kept
         {
-            return kept
+            return {kept, 0}
         }
 
-        cost.parts = wanted
-        return wanted
+        return {wanted, wanted}
     }
 }

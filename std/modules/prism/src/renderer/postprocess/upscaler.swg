@@ -64,10 +64,12 @@ impl Upscaler
     const WeightFormat = TextureFormat.Rgba8
     const LockFormat   = TextureFormat.R16Float
 
+    const SharpenSource = #run swagFile("sharpen.swg", #include("shaders/sharpen.swg"))
+
     private const SwagUpscale  = #run swagFile("upscale.swg", #include("shaders/upscale.swg"))
     private const TemporalSwag = #run kept(swagStage("upscaleTemporal", [SwagCommon, SwagScreenSpace, SwagUpscale]))
     private const SpatialSwag  = #run kept(swagStage("upscaleFrame", [SwagCommon, SwagScreenSpace, SwagUpscale]))
-    private const SharpenSwag  = #run swagShader("sharpenScene", "sharpen.swg", #include("shaders/sharpen.swg"))
+    private const SharpenSwag  = #run kept(swagStage("sharpenScene", [SwagCommon, SharpenSource]))
 
     // Reports whether a device with `features` runs the upscalers.
     func supports(features: DeviceFeatures)->bool => ScreenSpaceLighting.supports(features)

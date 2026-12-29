@@ -204,7 +204,12 @@ impl SceneReader
             try influences.mixed(ref stencils).deal(builder, prim, ref primitive, pointOf.toSlice())
         }
 
-        var frames = try readFramesOf(builder, prim, points.toSlice(), primitive.positions.count)
+        var frames = try readShapeFrames(builder, prim, points.toSlice(), primitive.positions.count)
+        if frames.codes.isEmpty()
+        {
+            frames = try readFramesOf(builder, prim, points.toSlice(), primitive.positions.count)
+        }
+
         for ref offsets in frames.offsets
         {
             for ref offset, index in offsets

@@ -31,6 +31,23 @@ private struct BoundCurve
     curve: FCurve
 }
 
+// What one animated object, or its shape keys, contributes to the composed timeline.
+private struct TimelineSource
+{
+    object: AnimatedObject
+    shapes: Array!{ShapeTarget}
+    stack:  NlaStack
+}
+
+// A data-block curve that the timeline reads as it is.
+private struct TimelineView
+{
+    kind:   DatablockKind
+    target: u32
+    route:  DatablockRoute
+    curve:  FCurve
+}
+
 private struct ActionClip
 {
     name: String
@@ -55,6 +72,9 @@ struct AnimationStore
     private parents:    Array!{u32}
     private prepared:   HashTable!{u32, bool}
     private keyBudget:  u64 = MaxBakedValues
+    private usesNla:         bool
+    private timelineSources: Array!{TimelineSource}
+    private timelineViews:   Array!{TimelineView}
 }
 
 impl AnimationStore
@@ -117,6 +137,7 @@ impl AnimationStore
 
     mtd publish(scene: *Scene, views: *const ViewObjects, materials: *const MaterialStore) fail
     {
+        .usesNla = .hasStructure("NlaStrip")
         try .collectViews(scene, views)
         try .collectMaterials(scene, materials)
         for ref object in .objects
@@ -146,6 +167,7 @@ impl AnimationStore
             try checkImportCancellation("Blender")
         }
 
+        try .composeTimeline(scene)
         if .clips.isEmpty()
         {
             return
@@ -319,7 +341,7 @@ impl AnimationStore
 
                 if curve.hasUnsupportedFeature
                 {
-                    scene.noteIgnored("Blender F-Curve easing and modifiers")
+                    scene.noteIgnored("Blender F-Curve modifiers")
                 }
 
                 result.add({clip, #move curve})
@@ -329,8 +351,140 @@ impl AnimationStore
         return result
     }
 
+    private mtd const hasStructure(name: string)->bool
+    {
+        for ref block in .document.blocks
+        {
+            if block.structure < .document.schema.structures.count and
+               .document.schema.structures[block.structure].name == name
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Adds the clip that evaluates the scene timeline when a data-block uses NLA strips.
+    private mtd composeTimeline(scene: *Scene) fail
+    {
+        var composed = false
+        for ref source in .timelineSources
+        {
+            composed = composed or source.stack.hasStrips
+        }
+
+        if not composed
+        {
+            return
+        }
+
+        var first = Swag.F64.Inf
+        var last  = -Swag.F64.Inf
+        for ref source in .timelineSources
+        {
+            if source.stack.hasStrips
+            {
+                source.stack.addRange(ref first, ref last)
+                continue
+            }
+
+            for ref layer in source.stack.layers
+            {
+                for ref strip in layer.strips
+                {
+                    for ref curve in strip.curves
+                    {
+                        first = Math.min(first, curve.keys[0].point.frame)
+                        last  = Math.max(last, curve.keys.back().point.frame)
+                    }
+                }
+            }
+        }
+
+        for ref view in .timelineViews
+        {
+            first = Math.min(first, view.curve.keys[0].point.frame)
+            last  = Math.max(last, view.curve.keys.back().point.frame)
+        }
+
+        if not Math.isFinite(first) or not Math.isFinite(last) or last < first
+        {
+            return
+        }
+
+        if (last - first) * 2 >= cast(f64, MaxTimelineSamples)
+        {
+            scene.noteIgnored("Blender NLA timeline longer than the sample limit")
+            return
+        }
+
+        let clip = .clips.count
+        .clips.add({name: "NLA Timeline", start: first, stop: last})
+        for ref source in .timelineSources
+        {
+            var curves: Array!{FCurve}
+            if source.stack.hasStrips
+            {
+                curves = try source.stack.compose(first, last, scene, ref .keyBudget)
+            }
+            else
+            {
+                for ref layer in source.stack.layers
+                {
+                    for ref strip in layer.strips
+                    {
+                        curves.add(strip.curves.toSlice())
+                    }
+                }
+            }
+
+            for ref curve in curves
+            {
+                try .bindCurve(clip, source.object, source.shapes.toSlice(), curve, scene)
+            }
+        }
+
+        for ref view in .timelineViews
+        {
+            var curve = view.curve
+            .bindDatablock(clip, view.kind, view.target, view.route, ref curve, scene)
+        }
+    }
+
+    // Data-block properties join the timeline only when no NLA strips drive them.
+    private mtd addTimelineView(source: Record, kind: DatablockKind, target: u32, route: DatablockRoute,
+                                curve: *const FCurve, scene: *Scene) fail
+    {
+        if not .usesNla or not route.isValid or route.paths.isEmpty()
+        {
+            return
+        }
+
+        let pointer = try .document.pointerIf(source, "adt")
+        let data = try .document.record(try .document.requireBlock(pointer, source.owner), "AnimData")
+        if try .document.first(data, "nla_tracks")
+        {
+            scene.noteIgnored("Blender NLA timeline of data-block properties")
+            return
+        }
+
+        .timelineViews.add({kind, target, route, deref curve})
+    }
+
     private mtd collect(object: AnimatedObject, source: Record, shapes: [..] const ShapeTarget, scene: *Scene) fail
     {
+        if .usesNla
+        {
+            let reader = NlaReader{document: .document}
+            var entry = TimelineSource{object: object, stack: try reader.stack(source, scene, ref .keyBudget)}
+            if not entry.stack.layers.isEmpty()
+            {
+                entry.shapes.add(shapes)
+                .timelineSources.add(#move entry)
+            }
+        }
+
         var curves = try .curvesOf(source, scene)
         for ref bound in curves
         {
@@ -361,6 +515,7 @@ impl AnimationStore
             let path  = bound.curve.path.toString()
             let route = kind == .Camera ? cameraRoute(path, deref source)
                         : lightRoute(path, bound.curve.component, deref source)
+            try .addTimelineView(record, kind, target, route, ref bound.curve, scene)
             .bindDatablock(bound.clip, kind, target, route, ref bound.curve, scene)
         }
     }
@@ -398,6 +553,7 @@ impl AnimationStore
                 scene.materials[source.index].alphaMode = .Blend
             }
 
+            try .addTimelineView(record, .Material, source.index, route, ref bound.curve, scene)
             .bindDatablock(bound.clip, .Material, source.index, route, ref bound.curve, scene)
         }
     }

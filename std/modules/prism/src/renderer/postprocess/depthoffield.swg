@@ -24,10 +24,10 @@ struct DepthOfField
 impl DepthOfField
 {
     private const Shader                    = #run swagFile("depthoffield.swg", #include("shaders/depthoffield.swg"))
-    private const PrefilterSwag             = #run kept(swagStage("prepareDefocus", [SwagCommon, Shader], [0_u64]))
-    private const PrefilterMultisampledSwag = #run kept(swagStage("prepareDefocus", [SwagCommon, Shader], [1_u64]))
-    private const GatherSwag                = #run kept(swagStage("gatherDefocus", [SwagCommon, Shader]))
-    private const ComposeSwag               = #run kept(swagStage("composeDefocus", [SwagCommon, Shader]))
+    private const PrefilterSwag             = #run kept(swagStage("prepareDefocus", [SwagCommon, Upscaler.SharpenSource, Shader], [0_u64]))
+    private const PrefilterMultisampledSwag = #run kept(swagStage("prepareDefocus", [SwagCommon, Upscaler.SharpenSource, Shader], [1_u64]))
+    private const GatherSwag                = #run kept(swagStage("gatherDefocus", [SwagCommon, Upscaler.SharpenSource, Shader]))
+    private const ComposeSwag               = #run kept(swagStage("composeDefocus", [SwagCommon, Upscaler.SharpenSource, Shader]))
 
     // One optical radius for each unit of (1 - focus / object depth), in half-resolution pixels.
     func optics(settings: DepthOfFieldSettings, projection: Matrix4x4, outputHeight: u32)->Shading.F32x4
@@ -126,7 +126,7 @@ impl DepthOfField
         }
     }
 
-    mtd declare(graph: *RenderGraph, color, depth: GraphResource, frame: *const CameraFrame, optics: Shading.F32x4, samples, sampler: u32, recorders: *Array!{IRenderPass})->GraphResource
+    mtd declare(graph: *RenderGraph, color, depth: GraphResource, frame: *const CameraFrame, optics: Shading.F32x4, samples, sampler: u32, sharpness: f32, recorders: *Array!{IRenderPass})->GraphResource
         where recorders keeps me
         where ends graph
         where ends recorders
@@ -141,7 +141,7 @@ impl DepthOfField
             size: [cast(s32, width), cast(s32, height), cast(s32, halfWidth), cast(s32, halfHeight)],
             optics: optics,
             mapping: [cast(f32, frame.width), cast(f32, frame.height), jitter.x, jitter.y],
-            linearSampler: sampler, samples: samples}
+            linearSampler: sampler, samples: samples, sharpness: Math.clamp(sharpness, 0, 1)}
 
         let half      = TextureDesc{width: halfWidth, height: halfHeight, format: .Rgba16Float, mipmaps: false, storage: true}
         let nearColor = graph.createTexture("depth of field near color", half)

@@ -2359,7 +2359,8 @@ internal impl Renderer
                 }
             }
 
-            let cut = d.screenSpace ? me.screenSpace.cut : GraphResource{}
+            let cut       = d.screenSpace ? me.screenSpace.cut : GraphResource{}
+            var sharpness = d.sharpness
             if d.blurMotion and me.temporal.outputValid
             {
                 lit = me.motionBlur.declare(graph, lit, d.gbuffer, cut, d.cameraFrame, me.settings.motionBlur.shutterAngle,
@@ -2368,17 +2369,23 @@ internal impl Renderer
 
             if d.defocus.x > 0
             {
-                let depth   = d.gbuffer.isValid() ? d.gbuffer : d.sceneColor
-                let samples = d.gbuffer.isValid() ? 1 : d.sceneColorDesc.samples
-                lit = me.depthOfField.declare(graph, lit, depth, d.cameraFrame, d.defocus, samples, me.clampEntry.index, recorders)
+                let depth          = d.gbuffer.isValid() ? d.gbuffer : d.sceneColor
+                let samples        = d.gbuffer.isValid() ? 1 : d.sceneColorDesc.samples
+                // Keep the combined lens and shutter path consistent while motion history initializes.
+                let focusSharpness = d.cameraFrame.motionBlur ? 0 : sharpness
+                lit = me.depthOfField.declare(graph, lit, depth, d.cameraFrame, d.defocus, samples, me.clampEntry.index, focusSharpness, recorders)
+                if not d.cameraFrame.motionBlur
+                {
+                    sharpness = 0
+                }
             }
 
-            // The output stage: the passes after the upscale, at the output size. Sharpening
-            // draws the frame into the output color, where output overlays draw over it.
-            if d.sharpness > 0 or me.overlayOutput.draws.count
+            // The standalone pass also seeds the output overlays' writable target when
+            // the lens composite has already applied sharpening.
+            if sharpness > 0 or me.overlayOutput.draws.count
             {
                 try me.upscaler.prepareSharpen(me.device)
-                lit = me.upscaler.declareSharpen(graph, lit, d.outputWidth, d.outputHeight, d.sharpness, me.clampEntry.index)
+                lit = me.upscaler.declareSharpen(graph, lit, d.outputWidth, d.outputHeight, sharpness, me.clampEntry.index)
                 recorders.add(ref me.upscaler.sharpen)
                 me.overlayOutput.declare(graph, lit, recorders)
             }

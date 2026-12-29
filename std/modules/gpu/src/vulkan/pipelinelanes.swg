@@ -68,10 +68,19 @@ impl VulkanDevice
     }
 
     // Limits new pipeline builds. Zero pauses admission, while work already running can finish.
+    // Raising the limit admits waiting work under the device's memory policy.
     public mtd setPipelineConcurrency(limit: u32)
     {
-        Sync.scopedLock(ref .pipelineLock)
-        .pipelineLaneLimit = Math.min(limit, VulkanPipelineLane.MaxCount)
+        let lanes = Math.min(limit, VulkanPipelineLane.MaxCount)
+        .pipelineLock.lock()
+        let increased = lanes > .pipelineLaneLimit
+        .pipelineLaneLimit = lanes
+        .pipelineLock.unlock()
+
+        if increased
+        {
+            .startPipelines()
+        }
     }
 
     // Hands waiting pipelines to the idle lanes, the most urgent first.
@@ -209,22 +218,32 @@ impl VulkanDevice
     // start only while memory is left for them.
     private mtd idleLane()->maybe *VulkanPipelineLane
     {
+        if not .pipelineLaneLimit
+        {
+            return null
+        }
+
         var idle: maybe *VulkanPipelineLane
         var busy = 0_u32
-        for index in .pipelineLaneLimit
+        for ref lane, index in .pipelineLanes
         {
-            let lane = ref .pipelineLanes[index]
             if lane.isBusy()
             {
                 busy += 1
             }
-            else if not idle
+            else if index < .pipelineLaneLimit and not idle
             {
                 idle = lane
             }
         }
 
-        if not idle or busy < VulkanPipelineLane.MinCount
+        // Lanes above a reduced limit may still be finishing a build.
+        if busy >= .pipelineLaneLimit
+        {
+            return null
+        }
+
+        if busy < VulkanPipelineLane.MinCount
         {
             return idle
         }

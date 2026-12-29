@@ -509,6 +509,10 @@ window samples the scene texture directly. Headless callers can request CPU read
   reports median, p95 and p99 job durations and runnable-to-start intervals separately.
   It keeps the original job names, identifies wait jobs and leaves dispatch distributions
   empty when no readiness times were recorded.
+  Its optional frame totals sum repeated job names within complete frames and report separate
+  work and wait totals from scopes with no visible parent. A duplicate frame marker or dropped
+  profiler jobs excludes that frame. Two existing captures and synthetic repeated and nested
+  scopes check that a measured zero counts and that JSON and gzip results agree.
 - Progress: A host graph with runnable timing enabled records when each view's submission
   job starts on a pinned executor or on the caller. The dispatch mark has zero duration
   and precedes any in-place recording. Its ready-to-start interval measures queue delay.
@@ -526,6 +530,12 @@ window samples the scene texture directly. Headless callers can request CPU read
   with synchronization validation covered another 1,440 ticks. At the automatic allowance,
   main-view dispatch p95 was 32.5 µs on the caller and 39.6 µs on the executor. Submit work
   p95 was 4.31 and 3.72 ms, respectively. All compared frames supplied complete profiler data.
+- Evidence: The native host trace records the last command-list job to finish and the later
+  end of the recording scope in the submission job. Both paths supplied complete timestamps
+  across 1,440 matched Lavapipe ticks. With the automatic allowance, the interval between
+  those events had a median run p95 of 31.2 µs on the caller and 46.5 µs on the executor.
+  The runner preserves the two-column report for captures that only recorded scope end and
+  ticket observation.
 - Progress: `FrameStats.timedPassMs` returns no sample for a pass without a GPU measurement,
   including untimed transfer passes. A measured zero has its own value. Frame traces flag
   whether GPU timing is present separately from whether the clocks were calibrated.

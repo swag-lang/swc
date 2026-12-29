@@ -90,6 +90,17 @@ struct VulkanPreparedPipeline
 
 impl VulkanPreparedPipeline
 {
+    // Observes the result after the work completes, with the device's pipeline lock held.
+    mtd const readiness()->PipelineReadiness
+    {
+        if not .started or .work.isPending()
+        {
+            return .Pending
+        }
+
+        return .built ? PipelineReadiness.Ready : .Failed
+    }
+
     // Cooks the stages, then builds the pipeline. A failure leaves the job unbuilt: the creation
     // then cooks the stages itself and reports the error.
     mtd run()
@@ -476,7 +487,7 @@ impl VulkanDevice
         scope
         {
             Sync.scopedLock(ref .pipelineLock)
-            if not job.started or job.work.isPending() or not job.built
+            if job.readiness() != .Ready
             {
                 return {}
             }
@@ -503,9 +514,18 @@ impl VulkanDevice
     public mtd preparedComputeReady(desc: ComputePipelineDesc)->bool
         where ends .preparedJobs
     {
-        let job = .queueComputePipeline(desc)
+        return .preparedStatus(.queueComputePipeline(desc)) == .Ready
+    }
+
+    mtd preparedStatus(job: maybe *VulkanPreparedPipeline)->PipelineReadiness
+    {
+        if not job
+        {
+            return .Unavailable
+        }
+
         Sync.scopedLock(ref .pipelineLock)
-        return job and job.started and not job.work.isPending() and job.built
+        return job.readiness()
     }
 
     // Stores `pipeline` under a new handle.
@@ -1151,4 +1171,13 @@ impl VulkanDevice
 
         .discardLater(#move garbage)
     }
+}
+
+public impl IPipelineReadiness for VulkanDevice
+{
+    mtd impl graphicsPipelineStatus(desc: PipelineDesc)->PipelineReadiness
+        => .preparedStatus(.queueGraphicsPipeline(desc))
+
+    mtd impl computePipelineStatus(desc: ComputePipelineDesc)->PipelineReadiness
+        => .preparedStatus(.queueComputePipeline(desc))
 }

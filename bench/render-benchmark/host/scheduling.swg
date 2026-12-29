@@ -66,30 +66,44 @@ func traceViewStages(renderer: *const Renderer, mode: ReplayMode, tick: u32, vie
     }
 }
 
-func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, views: [..] const RenderView, reports: [..] const ViewSubmission, pinned: bool)->u64
+struct RecordingCompletion
 {
-    var finished: u64
+    listEnd, scopeEnd: u64
+    measuredViews:     u64
+}
+
+func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, views: [..] const RenderView, reports: [..] const ViewSubmission, pinned: bool)->RecordingCompletion
+{
+    var completion: RecordingCompletion
     for request, index in views
     {
         let stats = unwrap renderer.frameStats(request.view)
         Swag.require(stats.submissionSerial == reports[index].serial)
         let origin = cast(f64, stats.startNs) / 1000
-        var pieces: u32
-        var maxDelay, recording: f64
+        var pieces, recordScope: u32
+        var lastList, maxDelay, recording: f64
         var dispatch, submit: JobTiming
-        for job in stats.jobs
+        for job, jobIndex in stats.jobs
         {
             if not job.parent
             {
                 switch job.name
                 {
-                case "record": finished = max(finished, stats.startNs + cast(u64, job.endMs * 1000000))
+                case "record":
+                    recordScope = cast(u32, jobIndex) + 1
+                    completion.scopeEnd = max(completion.scopeEnd, stats.startNs + cast(u64, job.endMs * 1000000 + 0.5))
                 case "submit executor dispatch", "submit caller dispatch": dispatch = job
                 case "submit": submit = job
                 }
                 continue
             }
 
+            if job.parent != recordScope
+            {
+                continue
+            }
+
+            lastList = max(lastList, job.endMs)
             if not job.readyNs
             {
                 continue
@@ -103,6 +117,11 @@ func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, view
             pieces    += 1
         }
 
+        if lastList > 0 and not stats.droppedJobs
+        {
+            completion.listEnd = max(completion.listEnd, stats.startNs + cast(u64, lastList * 1000000 + 0.5))
+            completion.measuredViews += 1
+        }
         Swag.require(mode != .Standalone or not pieces)
         Console.printf("host recording % % % % % % % %\n",
                        cast(u32, mode),
@@ -139,7 +158,7 @@ func traceRecording(renderer: *const Renderer, mode: ReplayMode, tick: u32, view
                        stats.submissionSerial, owner, stats.droppedJobs, delay, submit.cpuMs * 1000)
     }
 
-    return finished
+    return completion
 }
 
 // The shared graph keeps the last view's lists after handoff. Its learned costs have gone back to that view.
@@ -444,9 +463,12 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32, native: maybe *VulkanDev
                 if native
                 {
                     let commitNs = Gpu.monotonicTicksToNanoseconds(simulated)
-                    Swag.require(recorded >= commitNs and recorded <= Gpu.monotonicTicksToNanoseconds(rendered))
+                    let renderedNs = Gpu.monotonicTicksToNanoseconds(rendered)
+                    Swag.require(recorded.measuredViews == tickViews.count)
+                    Swag.require(commitNs <= recorded.listEnd and recorded.listEnd <= recorded.scopeEnd and recorded.scopeEnd <= renderedNs)
                     let ticketsNs = Gpu.monotonicTicksToNanoseconds(observed - simulated)
-                    Console.printf("host native % % % %\n", cast(u32, mode), tick, recorded - commitNs, ticketsNs)
+                    Console.printf("host native % % % %\n", cast(u32, mode), tick, recorded.scopeEnd - commitNs, ticketsNs)
+                    Console.printf("host list end % % %\n", cast(u32, mode), tick, recorded.listEnd - commitNs)
                 }
 
                 if tickViews.count > 1

@@ -55,22 +55,46 @@ taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
   --native-scheduling --workers 3 --rounds 4
 ```
 
-The native table measures time from the simulation commit to the last view's command-list
-recording completion and to the caller observing all view tickets. Ticket observation includes
-the host graph join and any remaining GPU work. The logs keep both intervals for every sample.
-Set `SWAG_PRISM_VALIDATION=1` to also check for validation messages.
+The native table measures time from the simulation commit to three events. The last list
+recorded is the latest end of a command-list recording job across the batch. The recording
+scope closes in the submission job, after any delay dispatching that job. Ticket observation
+includes the host graph join and any remaining GPU work. The logs keep all three intervals
+for each sample. Earlier traces include the scope end and ticket observation. Set
+`SWAG_PRISM_VALIDATION=1` to also check for validation messages.
 
 Two Release rounds on Lavapipe with validation enabled used four pinned EPYC 7763 logical CPUs,
 three runtime workers and two software raster workers. The two mode orders matched 1,440 measured
 ticks and recorded no validation failures. These are medians of run p99s, in milliseconds.
 
-| Mode | Simulation | Animation dispatch | Render tail | Recording complete | Tickets observed |
+| Mode | Simulation | Animation dispatch | Render tail | Recording scope end | Tickets observed |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Standalone | 2.58 | 1.06 | 23.68 | 23.08 | 44.66 |
 | Shared one | 5.72 | 1.22 | 32.65 | 24.51 | 45.17 |
 | Shared two | 7.70 | 1.73 | 30.37 | 26.76 | 64.99 |
 | Shared automatic | 4.51 | 1.28 | 26.40 | 25.59 | 72.73 |
 | Shared background | 7.21 | 1.41 | 57.64 | 40.90 | 67.05 |
+
+## Paired submission comparison
+
+```sh
+python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-submit-pairs \
+  --compare-submission-executors --workers 3 --worker-occupancy 50
+```
+
+A block runs caller, executor, executor and caller controls in that order. The first pair
+runs the scheduling modes forward and the second reverses them. Each run warms for 120 ticks
+and measures 600 ticks per mode. The comparison defaults to one block and zero held workers.
+Add `--native-scheduling` for headless Vulkan or `--changing-allowance` for the varying quota.
+Every run has its own `compare-*.log` file.
+
+The report matches simulation totals and indexed instance counts at each mode and tick. It
+also counts differences in submission counts. The host tick ends at the task-graph join.
+Whole-tick differences subtract the caller measurement from its paired executor measurement
+before calculating percentiles. The native table shows the last list recorded, the later
+recording scope end and GPU ticket observation. The view tables separate ready-to-start delay
+from CPU submission work. Standalone frames control for timing variation because they use
+the same path in both runs.
 
 ## Occupied host workers
 

@@ -1,6 +1,7 @@
 //! JPEG 2000 Tier-1 arithmetic-coded coefficient reconstruction.
 //! Supports classic EBCOT passes, their code-block styles, and segmentation symbols.
 #global namespace Jp2Tier1
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -43,8 +44,10 @@ internal const GroupVisited     = Visited * LaneStride
 
 private struct Block
 {
-    flags:          [*] u16
-    coefficients:   [*] s32
+    #[Swag.View]
+    flags:          [..] u16
+    #[Swag.View]
+    coefficients:   [..] s32
     width, height:  u32
     stride:         u32
     orientation:    Orientation
@@ -190,30 +193,38 @@ private func buildSignificanceMasks()->[2][4] SignificanceColumnMasks
 
 private const SignificanceMasks = #run buildSignificanceMasks()
 
+// Adds the neighbor bits of one column of four flags, read and written as one word.
 #[Swag.Inline]
-internal func updateSignificance(flag: [*] u16, negative, row, stride: u32, verticalCausal: bool)
+private func orColumn(flags: [..] u16, at: u64, mask: u64)
+{
+    Slice.storeAt(flags, at, Slice.loadAt!{u64}(flags, at) | mask)
+}
+
+// Tells the neighbors of the sample whose flag is at `at`, on the row `row` of its stripe, that it is significant.
+#[Swag.Inline]
+internal func updateSignificance(flags: [..] u16, at: u64, negative, row, stride: u32, verticalCausal: bool)
 {
     let signBit = cast(u16, negative)
 
     // Merge the neighbors on this stripe using one word per column.
-    let columns = cast([*] u64, flag - row)
+    let columns = at - row
     let group   = SignificanceMasks[negative][row]
-    (columns - 1)[0] |= group.left
-    columns[0]       |= group.middle
-    columns[1]       |= group.right
+    orColumn(flags, columns - 4, group.left)
+    orColumn(flags, columns, group.middle)
+    orColumn(flags, columns + 4, group.right)
     if row == 3
     {
-        let south = flag + stride - 3
-        (south - 4)[0] |= 0x04
-        south[0]       |= 0x02 | (signBit << 8)
-        south[4]       |= 0x01
+        let south = at + stride - 3
+        flags[south - 4] |= 0x04
+        flags[south]     |= 0x02 | (signBit << 8)
+        flags[south + 4] |= 0x01
     }
     else if row == 0 and not verticalCausal
     {
-        let north = flag - stride + 3
-        (north - 4)[0] |= 0x80
-        north[0]       |= 0x40 | (signBit << 11)
-        north[4]       |= 0x20
+        let north = at - stride + 3
+        flags[north - 4] |= 0x80
+        flags[north]     |= 0x40 | (signBit << 11)
+        flags[north + 4] |= 0x20
     }
 }
 
@@ -233,7 +244,7 @@ private impl Block
     }
 
     #[Swag.Inline]
-    mtd setSignificant!{RAW: bool}(flag: [*] u16, coefficient: *s32, midpoint: s32, row: u32)
+    mtd setSignificant!{RAW: bool}(flag: u64, sample: u64, midpoint: s32, row: u32)
     {
         var negative: u32
         #static if RAW
@@ -242,12 +253,12 @@ private impl Block
         }
         else
         {
-            let sign = signCoding(flag[0])
+            let sign = signCoding(.flags[flag])
             negative = .coder.read(sign & 31) ^ (sign >> 5)
         }
 
-        deref coefficient = negative ? -midpoint : midpoint
-        updateSignificance(flag, negative, row, .stride, .verticalCausal)
+        .coefficients[sample] = negative ? -midpoint : midpoint
+        updateSignificance(.flags, flag, negative, row, .stride, .verticalCausal)
     }
 
     #[Swag.Inline]
@@ -265,12 +276,12 @@ private impl Block
         {
             let y           = strip * 4
             let rows        = BLOCK64 ? 4_u32 : Math.min(4, height - y)
-            let flagStart   = .flags + (strip + 1) * stride + 4
-            let sampleStart = .coefficients + y * width
+            let flagStart   = cast(u64, (strip + 1) * stride + 4)
+            let sampleStart = cast(u64, y * width)
             for x in width
             {
                 let column = flagStart + x * 4
-                let group  = deref cast(*const u64, column)
+                let group  = Slice.loadAt!{u64}(.flags, column)
                 if not (group & GroupNeighbors) or ((group | (group >> 1)) & GroupSignificant) == GroupSignificant
                 {
                     continue
@@ -279,7 +290,7 @@ private impl Block
                 for row in rows
                 {
                     let flag  = column + row
-                    let state = flag[0]
+                    let state = .flags[flag]
                     if (state & (Significant | Visited)) or not (state & Neighbors)
                     {
                         continue
@@ -287,10 +298,10 @@ private impl Block
 
                     if .decision!{RAW}(.zeroContext(state))
                     {
-                        .setSignificant!{RAW}(flag, ref (sampleStart + x)[row * width], midpoint, cast(u32, row))
+                        .setSignificant!{RAW}(flag, sampleStart + x + row * width, midpoint, cast(u32, row))
                     }
 
-                    flag[0] |= Visited
+                    .flags[flag] |= Visited
                 }
             }
         }
@@ -304,23 +315,23 @@ private impl Block
         for strip in (height + 3) / 4
         {
             let y           = strip * 4
-            let flagStart   = .flags + (strip + 1) * stride + 4
-            let sampleStart = .coefficients + y * width
+            let flagStart   = cast(u64, (strip + 1) * stride + 4)
+            let sampleStart = cast(u64, y * width)
             for x in width
             {
                 let column  = flagStart + x * 4
-                let group   = deref cast(*const u64, column)
+                let group   = Slice.loadAt!{u64}(.flags, column)
                 var pending = group & GroupSignificant & ~(group >> 1)
                 while pending
                 {
                     let row     = Math.trailingZeros(pending) / 16
                     let flag    = column + row
-                    let state   = flag[0]
+                    let state   = .flags[flag]
                     let context = state & Refined ? 16 : (state & Neighbors ? 15 : 14)
-                    let value   = ref (sampleStart + x)[row * width]
+                    let value   = ref .coefficients[sampleStart + x + row * width]
                     let set     = .decision!{RAW}(context) != 0
                     deref value += set != (deref value < 0) ? half : -half
-                    flag[0]     |= Refined
+                    .flags[flag] |= Refined
                     pending     &= pending - 1
                 }
             }
@@ -336,15 +347,15 @@ private impl Block
         {
             let y           = strip * 4
             let rows        = BLOCK64 ? 4_u32 : Math.min(4, height - y)
-            let flagStart   = .flags + (strip + 1) * stride + 4
-            let sampleStart = .coefficients + y * width
+            let flagStart   = cast(u64, (strip + 1) * stride + 4)
+            let sampleStart = cast(u64, y * width)
             for x in width
             {
                 let column = flagStart + x * 4
-                let group  = deref cast(*const u64, column)
+                let group  = Slice.loadAt!{u64}(.flags, column)
                 if ((group | (group >> 1)) & GroupSignificant) == GroupSignificant
                 {
-                    deref cast(*u64, column) = group & ~GroupVisited
+                    Slice.storeAt(.flags, column, group & ~GroupVisited)
                     continue
                 }
 
@@ -358,20 +369,20 @@ private impl Block
 
                     let high = .coder.read(Uniform)
                     let row  = (high << 1) | .coder.read(Uniform)
-                    .setSignificant!{false}(column + row, ref (sampleStart + x)[row * width], midpoint, cast(u32, row))
+                    .setSignificant!{false}(column + row, sampleStart + x + row * width, midpoint, cast(u32, row))
                     begin = row + 1
                 }
 
                 for row in begin until rows
                 {
                     let flag  = column + row
-                    let state = flag[0]
+                    let state = .flags[flag]
                     if not (state & (Significant | Visited)) and .coder.read(.zeroContext(state))
                     {
-                        .setSignificant!{false}(flag, ref (sampleStart + x)[row * width], midpoint, cast(u32, row))
+                        .setSignificant!{false}(flag, sampleStart + x + row * width, midpoint, cast(u32, row))
                     }
 
-                    flag[0] &= ~Visited
+                    .flags[flag] &= ~Visited
                 }
             }
         }
@@ -432,7 +443,7 @@ internal func decodeBlock(output: [..] s32, width, height: u32, orientation: Ori
         remaining -= segment.passes
     }
 
-    Memory.clear(output.buffer, samples * #sizeof(s32))
+    Slice.clear(output)
     if not segments.count
     {
         return
@@ -440,7 +451,7 @@ internal func decodeBlock(output: [..] s32, width, height: u32, orientation: Ori
 
     var flags: [MaxFlags] u16
     var block: Block = {
-        flags: flags.buffer, coefficients: output.buffer, width: width, height: height,
+        flags: flags, coefficients: output, width: width, height: height,
         stride: (width + 2) * 4, orientation: orientation, verticalCausal: (codingStyle & Vertical) != 0, coder: {bytes: segments[0].bytes}}
     if width == 64 and height == 64
     {

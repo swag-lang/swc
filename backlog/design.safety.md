@@ -1170,3 +1170,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: follow a value that is relocated into a local and back.
 - Done when: `sort.swg` is strict and the tests of `core` pass.
 - Related: design.safety.004, design.safety.008
+
+### design.safety.023 — A closure in a local struct that a callee receives counts as running later
+
+- Problem: a refusal. A closure parameter that goes to a field of a local struct is taken for one that can run after the call as soon as the
+  address of the struct goes to a function, even when this function only calls the closure. `strict_err_missing_clause` then asks for a
+  `keeps` that would be false.
+- Evidence: `tests/strict/open/threads.closure_in_local.swg`. `compress/deflate/stream.swg` of `core` is not strict for this alone
+  (`InflatePump`), and `compress/zip/payload.swg` for its calls of `decompressStream`. `ClosureUses.isKept` of
+  `semantic/strict/threads/closures.swg` follows a store into a slot only when nothing else can write that slot.
+- Next: follow the address of the struct into the callees, with the place of the closure in it, and refuse each way the field or the
+  address can leave. The step compiler of `tools/compiler/swc-base.json` checks `core` too, so that the two sources can only be marked once
+  the base has the rule.
+- Done when: the program is accepted, a callee that lets the field or the address leave stays refused, and the two sources are strict.
+- Related: design.safety.004

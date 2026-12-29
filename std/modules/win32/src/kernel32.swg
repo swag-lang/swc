@@ -1,4 +1,5 @@
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 #foreignlib("kernel32")
 using Swag
@@ -987,9 +988,10 @@ internal namespace Win32Priv
 }
 
 // Who calls these functions answers for what the arguments show and for how much of it there is, as with the
-// functions of the system that receive them: this source stays out of the strict ones, so that a strict caller says it.
+// functions of the system that receive them: 'Swag.NeedsTrust' tells which ones ask this of a strict caller.
 #[Inline]
 {
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func AllocConsole() fail
     {
         if not Win32Priv.AllocConsole()
@@ -998,6 +1000,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func FreeConsole() fail
     {
         if not Win32Priv.FreeConsole()
@@ -1006,6 +1009,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func AttachConsole(dwProcessId: DWORD) fail
     {
         if not Win32Priv.AttachConsole(dwProcessId)
@@ -1014,6 +1018,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func SetConsoleTextAttribute(hConsoleOutput: HANDLE, wAttributes: WORD) fail
     {
         if not Win32Priv.SetConsoleTextAttribute(hConsoleOutput, wAttributes)
@@ -1022,6 +1027,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func GetConsoleScreenBufferInfo(hConsoleOutput: HANDLE, lpConsoleScreenBufferInfo: *CONSOLE_SCREEN_BUFFER_INFO) fail
     {
         if not Win32Priv.GetConsoleScreenBufferInfo(hConsoleOutput, lpConsoleScreenBufferInfo)
@@ -1030,6 +1036,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the thread gets lpParameter, and runs while the caller goes on: what it reads stays until it ends, and lpSecurityDescriptor of the attributes is a security descriptor or null"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateThread(lpThreadAttributes: maybe *SECURITY_ATTRIBUTES, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE fail
         where result from nothing
     {
@@ -1042,6 +1050,7 @@ internal namespace Win32Priv
         return h
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func GetThreadPriority(hThread: HANDLE)->s32 fail
     {
         let result = Win32Priv.GetThreadPriority(hThread)
@@ -1053,7 +1062,8 @@ internal namespace Win32Priv
         return result
     }
 
-    #[Discardable]
+    #[Discardable,
+      Swag.Trusted("Handles and numbers only, which the system checks")]
     func ResumeThread(hThread: HANDLE)->DWORD fail
     {
         let res = Win32Priv.ResumeThread(hThread)
@@ -1065,6 +1075,7 @@ internal namespace Win32Priv
         return res
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func SetThreadPriority(hThread: HANDLE, nPriority: s32) fail
     {
         if not Win32Priv.SetThreadPriority(hThread, nPriority)
@@ -1073,7 +1084,8 @@ internal namespace Win32Priv
         }
     }
 
-    #[Discardable]
+    #[Discardable,
+      Swag.Trusted("Handles and numbers only, which the system checks")]
     func WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: DWORD)->DWORD fail
     {
         let status = waitForSingleObjectStatus(hHandle, dwMilliseconds)
@@ -1089,13 +1101,16 @@ internal namespace Win32Priv
     //
     // No Swag error is raised or allocated here. `errorCode` is captured immediately when
     // `result` is WAIT_FAILED, including zero; other native outcomes keep their original value.
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func waitForSingleObjectStatus(hHandle: HANDLE, dwMilliseconds: DWORD)->struct {result: DWORD, errorCode: DWORD}
     {
         let result = Win32Priv.WaitForSingleObject(hHandle, dwMilliseconds)
         return {result: result, errorCode: result == WAIT_FAILED ? GetLastError() : 0}
     }
 
-    #[Discardable]
+    #[Discardable,
+      Swag.NeedsTrust("lpHandles holds nCount handles"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func WaitForMultipleObjects(nCount: DWORD, lpHandles: *const HANDLE, bWaitAll: BOOL, dwMilliseconds: DWORD)->DWORD fail
     {
         let res = Win32Priv.WaitForMultipleObjects(nCount, lpHandles, bWaitAll, dwMilliseconds)
@@ -1107,6 +1122,7 @@ internal namespace Win32Priv
         return res
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func ReleaseMutex(hMutex: HANDLE) fail
     {
         if not Win32Priv.ReleaseMutex(hMutex)
@@ -1115,6 +1131,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func ResetEvent(hEvent: HANDLE) fail
     {
         let status = resetEventStatus(hEvent)
@@ -1124,6 +1141,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func SetEvent(hEvent: HANDLE) fail
     {
         let status = setEventStatus(hEvent)
@@ -1137,6 +1155,7 @@ internal namespace Win32Priv
     //
     // This operation raises no Swag error and allocates no error storage. `succeeded`
     // distinguishes a failure even when Windows supplies error code zero.
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func resetEventStatus(hEvent: HANDLE)->struct {succeeded: bool, errorCode: DWORD}
     {
         let succeeded = Win32Priv.ResetEvent(hEvent) != 0
@@ -1147,12 +1166,15 @@ internal namespace Win32Priv
     //
     // This operation raises no Swag error and allocates no error storage. `succeeded`
     // distinguishes a failure even when Windows supplies error code zero.
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func setEventStatus(hEvent: HANDLE)->struct {succeeded: bool, errorCode: DWORD}
     {
         let succeeded = Win32Priv.SetEvent(hEvent) != 0
         return {succeeded: succeeded, errorCode: succeeded ? 0 : GetLastError()}
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero, lpEnvironment is a block that ends with two zeros, and the pointers in the structures are right"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateProcessA(lpApplicationName: LPCSTR, lpCommandLine: LPCSTR, lpProcessAttributes: maybe *SECURITY_ATTRIBUTES, lpThreadAttributes: maybe *SECURITY_ATTRIBUTES, bInheritHandles: BOOL, dwCreationFlags: DWORD, lpEnvironment: LPVOID, lpCurrentDirectory: LPCSTR, lpStartupInfo: *STARTUPINFOA, lpProcessInformation: *PROCESS_INFORMATION) fail
     {
         if not Win32Priv.CreateProcessA(lpApplicationName, lpCommandLine, lpProcessAttributes, lpThreadAttributes, bInheritHandles, dwCreationFlags, lpEnvironment, lpCurrentDirectory, lpStartupInfo, lpProcessInformation)
@@ -1161,6 +1183,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero, the system writes in lpCommandLine, lpEnvironment ends with two zeros, and the pointers in the structures are right"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateProcessW(lpApplicationName: LPCWSTR, lpCommandLine: LPCWSTR, lpProcessAttributes: maybe *SECURITY_ATTRIBUTES, lpThreadAttributes: maybe *SECURITY_ATTRIBUTES, bInheritHandles: BOOL, dwCreationFlags: DWORD, lpEnvironment: LPVOID, lpCurrentDirectory: LPCWSTR, lpStartupInfo: *STARTUPINFOW, lpProcessInformation: *PROCESS_INFORMATION) fail
     {
         if not Win32Priv.CreateProcessW(lpApplicationName, lpCommandLine, lpProcessAttributes, lpThreadAttributes, bInheritHandles, dwCreationFlags, lpEnvironment, lpCurrentDirectory, lpStartupInfo, lpProcessInformation)
@@ -1169,9 +1193,12 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, and lpSecurityDescriptor of the attributes is a security descriptor or null"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateJobObjectW(lpJobAttributes: maybe *SECURITY_ATTRIBUTES, lpName: maybe LPCWSTR)->HANDLE
         where result from nothing => Win32Priv.CreateJobObjectW(lpJobAttributes, lpName)
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func AssignProcessToJobObject(hJob: HANDLE, hProcess: HANDLE) fail
     {
         if not Win32Priv.AssignProcessToJobObject(hJob, hProcess)
@@ -1180,9 +1207,12 @@ internal namespace Win32Priv
         }
     }
 
-    #[Discardable]
+    #[Discardable,
+      Swag.NeedsTrust("lpJobObjectInformation holds cbJobObjectInformationLength bytes"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func QueryInformationJobObject(hJob: HANDLE, JobObjectInformationClass: DWORD, lpJobObjectInformation: LPVOID, cbJobObjectInformationLength: DWORD, lpReturnLength: maybe *DWORD)->bool => Win32Priv.QueryInformationJobObject(hJob, JobObjectInformationClass, lpJobObjectInformation, cbJobObjectInformationLength, lpReturnLength) != FALSE
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func SetProcessAffinityMask(hProcess: HANDLE, dwProcessAffinityMask: ULONG_PTR) fail
     {
         if not Win32Priv.SetProcessAffinityMask(hProcess, dwProcessAffinityMask)
@@ -1191,6 +1221,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func GetExitCodeProcess(hProcess: HANDLE, lpExitCode: LPDWORD) fail
     {
         if not Win32Priv.GetExitCodeProcess(hProcess, lpExitCode)
@@ -1199,6 +1230,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func TerminateProcess(hProcess: HANDLE, uExitCode: UINT) fail
     {
         if not Win32Priv.TerminateProcess(hProcess, uExitCode)
@@ -1207,6 +1239,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func MoveFileExW(lpExistingFileName: LPCWSTR, lpNewFileName: maybe LPCWSTR, dwFlags: DWORD) fail
     {
         if not Win32Priv.MoveFileExW(lpExistingFileName, lpNewFileName, dwFlags)
@@ -1215,6 +1249,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("lpSecurityDescriptor of the attributes is a security descriptor or null"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreatePipe(hReadPipe: *HANDLE, hWritePipe: *HANDLE, lpPipeAttributes: maybe *const SECURITY_ATTRIBUTES, nSize: DWORD) fail
     {
         if not Win32Priv.CreatePipe(hReadPipe, hWritePipe, lpPipeAttributes, nSize)
@@ -1223,6 +1259,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func SetHandleInformation(hObject: HANDLE, dwMask: DWORD, dwFlags: DWORD) fail
     {
         if not Win32Priv.SetHandleInformation(hObject, dwMask, dwFlags)
@@ -1231,6 +1268,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, and lpSecurityDescriptor of the attributes is a security descriptor or null"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateEventA(lpEventAttributes: maybe *SECURITY_ATTRIBUTES, bManualReset: BOOL, bInitialState: BOOL, lpName: LPCSTR)->HANDLE fail
         where result from nothing
     {
@@ -1243,6 +1282,8 @@ internal namespace Win32Priv
         return h
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, and lpSecurityDescriptor of the attributes is a security descriptor or null"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateEventW(lpEventAttributes: maybe *SECURITY_ATTRIBUTES, bManualReset: BOOL, bInitialState: BOOL, lpName: LPCWSTR)->HANDLE fail
         where result from nothing
     {
@@ -1255,6 +1296,8 @@ internal namespace Win32Priv
         return h
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, and lpSecurityDescriptor of the attributes is a security descriptor or null"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateMutexA(lpMutexAttributes: maybe *SECURITY_ATTRIBUTES, bInitialOwner: BOOL, lpName: LPCSTR)->HANDLE fail
         where result from nothing
     {
@@ -1267,6 +1310,8 @@ internal namespace Win32Priv
         return h
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, and lpSecurityDescriptor of the attributes is a security descriptor or null"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateMutexW(lpMutexAttributes: maybe *SECURITY_ATTRIBUTES, bInitialOwner: BOOL, lpName: LPCWSTR)->HANDLE fail
         where result from nothing
     {
@@ -1279,6 +1324,8 @@ internal namespace Win32Priv
         return h
     }
 
+    #[Swag.NeedsTrust("callback runs on another thread until the timer is deleted: it reads parameter, which stays as long"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateTimerQueueTimer(phNewTimer: *HANDLE, timerQueue: HANDLE, callback: WAITORTIMERCALLBACK, parameter: maybe *void, dueTime: DWORD, period: DWORD, flags: ULONG) fail
     {
         if not Win32Priv.CreateTimerQueueTimer(phNewTimer, timerQueue, callback, parameter, dueTime, period, flags)
@@ -1292,6 +1339,8 @@ internal namespace Win32Priv
     // `ERROR_IO_PENDING` means the timer is already marked for deletion and its callback is
     // still running. Fails with [[Swag.SystemError]] for any other native failure, preserving
     // its Win32 code.
+    #[Swag.NeedsTrust("the timer is one of timerQueue that is not deleted yet: the process keeps its state at this address"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func DeleteTimerQueueTimer(timerQueue: HANDLE, timer: HANDLE, completionEvent: HANDLE) fail
     {
         if Win32Priv.DeleteTimerQueueTimer(timerQueue, timer, completionEvent)
@@ -1308,7 +1357,9 @@ internal namespace Win32Priv
         try failWinError(errorCode)
     }
 
-    #[Discardable]
+    #[Discardable,
+      Swag.NeedsTrust("lpBuffer holds the number of bytes, and with lpOverlapped, the buffer and the structure stay until the end of the operation"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func WriteFile(hFile: HANDLE, lpBuffer: LPCVOID, nNumberOfBytesToWrite: DWORD, lpNumberOfBytesWritten: LPDWORD, lpOverlapped: LPOVERLAPPED)->BOOL fail
     {
         let res = Win32Priv.WriteFile(hFile, lpBuffer, nNumberOfBytesToWrite, lpNumberOfBytesWritten, lpOverlapped)
@@ -1320,6 +1371,8 @@ internal namespace Win32Priv
         return res
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, and lpSecurityDescriptor of the attributes is a security descriptor or null"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateFileMappingW(hFile: HANDLE, lpFileMappingAttributes: maybe *SECURITY_ATTRIBUTES, flProtect: DWORD, dwMaximumSizeHigh: DWORD, dwMaximumSizeLow: DWORD, lpName: LPCWSTR)->HANDLE fail
         where result from nothing
     {
@@ -1333,6 +1386,8 @@ internal namespace Win32Priv
     }
 
     // Opens an existing named file mapping. Fails when the name is absent or access is denied.
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func OpenFileMappingW(dwDesiredAccess: DWORD, bInheritHandle: BOOL, lpName: LPCWSTR)->HANDLE fail
         where result from nothing
     {
@@ -1345,6 +1400,7 @@ internal namespace Win32Priv
         return result
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func MapViewOfFile(hFileMappingObject: HANDLE, dwDesiredAccess: DWORD, dwFileOffsetHigh: DWORD, dwFileOffsetLow: DWORD, dwNumberOfBytesToMap: SIZE_T)->LPVOID fail
         where result from nothing
     {
@@ -1357,6 +1413,8 @@ internal namespace Win32Priv
         return result
     }
 
+    #[Swag.NeedsTrust("the view ends, and nothing reads it after"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func UnmapViewOfFile(lpBaseAddress: LPCVOID) fail
     {
         if not Win32Priv.UnmapViewOfFile(lpBaseAddress)
@@ -1365,6 +1423,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("The system only writes mapped pages to their file, and refuses another address")]
     func FlushViewOfFile(lpBaseAddress: LPCVOID, dwNumberOfBytesToFlush: SIZE_T) fail
     {
         if not Win32Priv.FlushViewOfFile(lpBaseAddress, dwNumberOfBytesToFlush)
@@ -1373,6 +1432,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func DuplicateHandle(hSourceProcessHandle: HANDLE, hSourceHandle: HANDLE, hTargetProcessHandle: HANDLE, lpTargetHandle: *HANDLE, dwDesiredAccess: DWORD, bInheritHandle: BOOL, dwOptions: DWORD) fail
     {
         if not Win32Priv.DuplicateHandle(hSourceProcessHandle, hSourceHandle, hTargetProcessHandle, lpTargetHandle, dwDesiredAccess, bInheritHandle, dwOptions)
@@ -1381,7 +1441,9 @@ internal namespace Win32Priv
         }
     }
 
-    #[Discardable]
+    #[Discardable,
+      Swag.NeedsTrust("lpBuffer holds nBufferLength bytes, and with lpOverlapped, the buffer and the structure stay until the end of the operation"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func ReadDirectoryChangesW(hDirectory: HANDLE, lpBuffer: LPVOID, nBufferLength: DWORD, bWatchSubtree: BOOL, dwNotifyFilter: DWORD, lpBytesReturned: LPDWORD, lpOverlapped: LPOVERLAPPED, lpCompletionRoutine: maybe LPOVERLAPPED_COMPLETION_ROUTINE)->BOOL fail
     {
         let result = Win32Priv.ReadDirectoryChangesW(hDirectory, lpBuffer, nBufferLength, bWatchSubtree, dwNotifyFilter, lpBytesReturned, lpOverlapped, lpCompletionRoutine)
@@ -1393,6 +1455,7 @@ internal namespace Win32Priv
         return result
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func GetOverlappedResult(hFile: HANDLE, lpOverlapped: *OVERLAPPED, lpNumberOfBytesTransferred: *DWORD, bWait: BOOL) fail
     {
         if not Win32Priv.GetOverlappedResult(hFile, lpOverlapped, lpNumberOfBytesTransferred, bWait)
@@ -1401,6 +1464,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func CancelIoEx(hFile: HANDLE, lpOverlapped: LPOVERLAPPED) fail
     {
         if not Win32Priv.CancelIoEx(hFile, lpOverlapped)
@@ -1409,6 +1473,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func FileTimeToSystemTime(lpFileTime: *const FILETIME, lpSystemTime: *SYSTEMTIME) fail
     {
         if not Win32Priv.FileTimeToSystemTime(lpFileTime, lpSystemTime)
@@ -1417,6 +1482,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func SystemTimeToFileTime(lpSystemTime: *const SYSTEMTIME, lpFileTime: *FILETIME) fail
     {
         if not Win32Priv.SystemTimeToFileTime(lpSystemTime, lpFileTime)
@@ -1425,6 +1491,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func SetFileTime(hFile: HANDLE, lpCreationTime: maybe *const FILETIME, lpLastAccessTime: maybe *const FILETIME, lpLastWriteTime: maybe *const FILETIME) fail
     {
         if not Win32Priv.SetFileTime(hFile, lpCreationTime, lpLastAccessTime, lpLastWriteTime)
@@ -1433,6 +1500,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func DeleteFileA(lpFileName: LPCSTR) fail
     {
         if not Win32Priv.DeleteFileA(lpFileName)
@@ -1441,6 +1510,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func DeleteFileW(lpFileName: LPCWSTR) fail
     {
         if not Win32Priv.DeleteFileW(lpFileName)
@@ -1449,6 +1520,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetFileAttributesA(lpFileName: LPCSTR)->DWORD fail
     {
         let attributes = Win32Priv.GetFileAttributesA(lpFileName)
@@ -1460,6 +1533,8 @@ internal namespace Win32Priv
         return attributes
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetFileAttributesW(lpFileName: LPCWSTR)->DWORD fail
     {
         let attributes = Win32Priv.GetFileAttributesW(lpFileName)
@@ -1471,6 +1546,8 @@ internal namespace Win32Priv
         return attributes
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, and lpFileInformation holds the structure of fInfoLevelId"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetFileAttributesExA(lpFileName: LPCSTR, fInfoLevelId: GET_FILEEX_INFO_LEVELS, lpFileInformation: LPVOID) fail
     {
         if not Win32Priv.GetFileAttributesExA(lpFileName, fInfoLevelId, lpFileInformation)
@@ -1479,6 +1556,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, and lpFileInformation holds the structure of fInfoLevelId"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetFileAttributesExW(lpFileName: LPCWSTR, fInfoLevelId: GET_FILEEX_INFO_LEVELS, lpFileInformation: LPVOID) fail
     {
         if not Win32Priv.GetFileAttributesExW(lpFileName, fInfoLevelId, lpFileInformation)
@@ -1487,6 +1566,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the buffer holds the number of characters that its size says"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetCurrentDirectoryA(nBufferLength: DWORD, lpBuffer: LPCSTR)->DWORD fail
     {
         let length = Win32Priv.GetCurrentDirectoryA(nBufferLength, lpBuffer)
@@ -1498,6 +1579,8 @@ internal namespace Win32Priv
         return length
     }
 
+    #[Swag.NeedsTrust("the buffer holds the number of characters that its size says"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetCurrentDirectoryW(nBufferLength: DWORD, lpBuffer: LPCWSTR)->DWORD fail
     {
         let length = Win32Priv.GetCurrentDirectoryW(nBufferLength, lpBuffer)
@@ -1509,6 +1592,8 @@ internal namespace Win32Priv
         return length
     }
 
+    #[Swag.NeedsTrust("the buffer holds the number of characters that its size says"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetTempPathA(nBufferLength: DWORD, lpBuffer: LPSTR)->DWORD fail
     {
         let length = Win32Priv.GetTempPathA(nBufferLength, lpBuffer)
@@ -1520,6 +1605,8 @@ internal namespace Win32Priv
         return length
     }
 
+    #[Swag.NeedsTrust("the buffer holds the number of characters that its size says"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetTempPathW(nBufferLength: DWORD, lpBuffer: LPWSTR)->DWORD fail
     {
         let length = Win32Priv.GetTempPathW(nBufferLength, lpBuffer)
@@ -1531,6 +1618,8 @@ internal namespace Win32Priv
         return length
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func SetCurrentDirectoryA(lpPathName: LPCSTR) fail
     {
         if not Win32Priv.SetCurrentDirectoryA(lpPathName)
@@ -1539,6 +1628,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func SetCurrentDirectoryW(lpPathName: LPCWSTR) fail
     {
         if not Win32Priv.SetCurrentDirectoryW(lpPathName)
@@ -1547,6 +1638,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, and lpSecurityDescriptor of the attributes is a security descriptor or null"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateFileA(lpFileName: LPCSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE fail
         where result from nothing
     {
@@ -1559,6 +1652,8 @@ internal namespace Win32Priv
         return h
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, and lpSecurityDescriptor of the attributes is a security descriptor or null"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateFileW(lpFileName: LPCWSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE fail
         where result from nothing
     {
@@ -1571,6 +1666,8 @@ internal namespace Win32Priv
         return h
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero, and securityAttributes is null"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateHardLinkW(lpFileName: LPCWSTR, lpExistingFileName: LPCWSTR, securityAttributes: LPVOID) fail
     {
         if not Win32Priv.CreateHardLinkW(lpFileName, lpExistingFileName, securityAttributes)
@@ -1579,6 +1676,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("lpSecurityDescriptor of the attributes is a security descriptor or null"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func OpenFileById(hVolumeHint: HANDLE, lpFileId: *FILE_ID_DESCRIPTOR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwFlagsAndAttributes: DWORD)->HANDLE fail
         where result from nothing
     {
@@ -1591,6 +1690,8 @@ internal namespace Win32Priv
         return h
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, and linkName holds stringLength characters"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindFirstFileNameW(lpFileName: LPCWSTR, dwFlags: DWORD, stringLength: *DWORD, linkName: LPWSTR)->HANDLE fail
         where result from nothing
     {
@@ -1603,6 +1704,8 @@ internal namespace Win32Priv
         return handle
     }
 
+    #[Swag.NeedsTrust("the handle is a search of the system that is still open: the process keeps its state at this address, and linkName holds stringLength characters"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindNextFileNameW(hFindStream: HANDLE, stringLength: *DWORD, linkName: LPWSTR)->BOOL fail
     {
         let result = Win32Priv.FindNextFileNameW(hFindStream, stringLength, linkName)
@@ -1614,6 +1717,8 @@ internal namespace Win32Priv
         return result
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindFirstFileA(lpFileName: LPCSTR, lpFindFileData: *WIN32_FIND_DATAA)->HANDLE fail
         where result from nothing
     {
@@ -1626,6 +1731,8 @@ internal namespace Win32Priv
         return res
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindFirstFileW(lpFileName: LPCWSTR, lpFindFileData: *WIN32_FIND_DATAW)->HANDLE fail
         where result from nothing
     {
@@ -1638,6 +1745,8 @@ internal namespace Win32Priv
         return res
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, lpFindFileData holds the structure of fInfoLevelId, and lpSearchFilter is null"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindFirstFileExA(lpFileName: LPCSTR, fInfoLevelId: FINDEX_INFO_LEVELS, lpFindFileData: LPVOID, fSearchOp: FINDEX_SEARCH_OPS, lpSearchFilter: LPVOID, dwAdditionalFlags: DWORD)->HANDLE fail
         where result from nothing
     {
@@ -1650,6 +1759,8 @@ internal namespace Win32Priv
         return res
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, lpFindFileData holds the structure of fInfoLevelId, and lpSearchFilter is null"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindFirstFileExW(lpFileName: LPCWSTR, fInfoLevelId: FINDEX_INFO_LEVELS, lpFindFileData: LPVOID, fSearchOp: FINDEX_SEARCH_OPS, lpSearchFilter: LPVOID, dwAdditionalFlags: DWORD)->HANDLE fail
         where result from nothing
     {
@@ -1662,6 +1773,8 @@ internal namespace Win32Priv
         return res
     }
 
+    #[Swag.NeedsTrust("the handle is a search of the system that is still open: the process keeps its state at this address"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindNextFileA(hFindFile: HANDLE, lpFindFileData: *WIN32_FIND_DATAA)->BOOL fail
     {
         let res = Win32Priv.FindNextFileA(hFindFile, lpFindFileData)
@@ -1673,6 +1786,8 @@ internal namespace Win32Priv
         return res
     }
 
+    #[Swag.NeedsTrust("the handle is a search of the system that is still open: the process keeps its state at this address"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindNextFileW(hFindFile: HANDLE, lpFindFileData: *WIN32_FIND_DATAW)->BOOL fail
     {
         let res = Win32Priv.FindNextFileW(hFindFile, lpFindFileData)
@@ -1684,6 +1799,8 @@ internal namespace Win32Priv
         return res
     }
 
+    #[Swag.NeedsTrust("the handle is a search of the system that is still open: the process keeps its state at this address"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindClose(hFindFile: HANDLE) fail
     {
         if not Win32Priv.FindClose(hFindFile)
@@ -1692,6 +1809,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the buffer holds the number of characters that its size says"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindFirstVolumeA(lpszVolumeName: LPSTR, cchBufferLength: DWORD)->HANDLE fail
     {
         let res = Win32Priv.FindFirstVolumeA(lpszVolumeName, cchBufferLength)
@@ -1703,6 +1822,8 @@ internal namespace Win32Priv
         return res
     }
 
+    #[Swag.NeedsTrust("the buffer holds the number of characters that its size says"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindFirstVolumeW(lpszVolumeName: LPWSTR, cchBufferLength: DWORD)->HANDLE fail
     {
         let res = Win32Priv.FindFirstVolumeW(lpszVolumeName, cchBufferLength)
@@ -1714,6 +1835,8 @@ internal namespace Win32Priv
         return res
     }
 
+    #[Swag.NeedsTrust("the handle is a search of the system that is still open: the process keeps its state at this address, and the buffer holds the number of characters that its size says"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindNextVolumeA(hFindVolume: HANDLE, lpszVolumeName: LPSTR, cchBufferLength: DWORD)->BOOL fail
     {
         let res = Win32Priv.FindNextVolumeA(hFindVolume, lpszVolumeName, cchBufferLength)
@@ -1725,6 +1848,8 @@ internal namespace Win32Priv
         return res
     }
 
+    #[Swag.NeedsTrust("the handle is a search of the system that is still open: the process keeps its state at this address, and the buffer holds the number of characters that its size says"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindNextVolumeW(hFindVolume: HANDLE, lpszVolumeName: LPWSTR, cchBufferLength: DWORD)->BOOL fail
     {
         let res = Win32Priv.FindNextVolumeW(hFindVolume, lpszVolumeName, cchBufferLength)
@@ -1736,6 +1861,8 @@ internal namespace Win32Priv
         return res
     }
 
+    #[Swag.NeedsTrust("the handle is a search of the system that is still open: the process keeps its state at this address"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func FindVolumeClose(hFindVolume: HANDLE) fail
     {
         if not Win32Priv.FindVolumeClose(hFindVolume)
@@ -1744,6 +1871,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, and the buffer holds the number of characters that its size says"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetVolumePathNamesForVolumeNameA(lpszVolumeName: LPCSTR, lpszVolumePathNames: LPCH, cchBufferLength: DWORD, lpcchReturnLength: *DWORD) fail
     {
         if not Win32Priv.GetVolumePathNamesForVolumeNameA(lpszVolumeName, lpszVolumePathNames, cchBufferLength, lpcchReturnLength)
@@ -1752,6 +1881,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, and the buffer holds the number of characters that its size says"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetVolumePathNamesForVolumeNameW(lpszVolumeName: LPCWSTR, lpszVolumePathNames: LPWCH, cchBufferLength: DWORD, lpcchReturnLength: *DWORD) fail
     {
         if not Win32Priv.GetVolumePathNamesForVolumeNameW(lpszVolumeName, lpszVolumePathNames, cchBufferLength, lpcchReturnLength)
@@ -1760,6 +1891,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetDiskFreeSpaceExW(lpDirectoryName: LPCWSTR, lpFreeBytesAvailableToCaller: maybe *ULARGE_INTEGER, lpTotalNumberOfBytes: maybe *ULARGE_INTEGER, lpTotalNumberOfFreeBytes: maybe *ULARGE_INTEGER) fail
     {
         if not Win32Priv.GetDiskFreeSpaceExW(lpDirectoryName, lpFreeBytesAvailableToCaller, lpTotalNumberOfBytes, lpTotalNumberOfFreeBytes)
@@ -1773,7 +1906,8 @@ internal namespace Win32Priv
     // The sentinel is four gigabytes less one byte into the file, so only the thread's
     // last error distinguishes success from failure. Without clearing that error first,
     // a successful seek to the sentinel position reports the failure of whatever ran before it.
-    #[Discardable]
+    #[Discardable,
+      Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func SetFilePointer(hFile: HANDLE, lDistanceToMove: LONG, lpDistanceToMoveHigh: PLONG, dwMoveMethod: DWORD)->DWORD fail
     {
         SetLastError(ERROR_SUCCESS)
@@ -1790,6 +1924,7 @@ internal namespace Win32Priv
         return low
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func SetFilePointerEx(hFile: HANDLE, liDistanceToMove: LARGE_INTEGER, lpNewFilePointer: maybe *LARGE_INTEGER, dwMoveMethod: DWORD) fail
     {
         if not Win32Priv.SetFilePointerEx(hFile, liDistanceToMove, lpNewFilePointer, dwMoveMethod)
@@ -1798,6 +1933,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("lpFileInformation holds dwBufferSize bytes"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetFileInformationByHandleEx(hFile: HANDLE, fileInformationClass: FILE_INFO_BY_HANDLE_CLASS, lpFileInformation: LPVOID, dwBufferSize: DWORD) fail
     {
         if not Win32Priv.GetFileInformationByHandleEx(hFile, fileInformationClass, lpFileInformation, dwBufferSize)
@@ -1806,6 +1943,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("lpFileInformation holds dwBufferSize bytes"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func SetFileInformationByHandle(hFile: HANDLE, fileInformationClass: FILE_INFO_BY_HANDLE_CLASS, lpFileInformation: LPVOID, dwBufferSize: DWORD) fail
     {
         if not Win32Priv.SetFileInformationByHandle(hFile, fileInformationClass, lpFileInformation, dwBufferSize)
@@ -1817,6 +1956,7 @@ internal namespace Win32Priv
     // Uses the same failure sentinel and last-error clearing as [[Win32.SetFilePointer]].
     //
     // A file whose low size word is all ones returns the failure value on success.
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func GetFileSize(hFile: HANDLE, lpFileSizeHigh: LPDWORD)->DWORD fail
     {
         SetLastError(ERROR_SUCCESS)
@@ -1833,6 +1973,7 @@ internal namespace Win32Priv
         return low
     }
 
+    #[Swag.Trusted("The system reads and writes only the values that the types of the pointers hold")]
     func GetFileSizeEx(hFile: HANDLE, lpFileSize: *LARGE_INTEGER) fail
     {
         if not Win32Priv.GetFileSizeEx(hFile, lpFileSize)
@@ -1841,6 +1982,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func SetEndOfFile(hFile: HANDLE) fail
     {
         if not Win32Priv.SetEndOfFile(hFile)
@@ -1849,6 +1991,7 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.Trusted("Handles and numbers only, which the system checks")]
     func FlushFileBuffers(hFile: HANDLE) fail
     {
         if not Win32Priv.FlushFileBuffers(hFile)
@@ -1857,7 +2000,9 @@ internal namespace Win32Priv
         }
     }
 
-    #[Discardable]
+    #[Discardable,
+      Swag.NeedsTrust("the name ends with a zero, and the buffer holds the number of characters that its size says"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetFullPathNameA(lpFileName: LPCSTR, nBufferLength: DWORD, lpBuffer: LPSTR, lpFilePart: maybe *LPSTR)->DWORD fail
     {
         let res = Win32Priv.GetFullPathNameA(lpFileName, nBufferLength, lpBuffer, lpFilePart)
@@ -1869,7 +2014,9 @@ internal namespace Win32Priv
         return res
     }
 
-    #[Discardable]
+    #[Discardable,
+      Swag.NeedsTrust("the name ends with a zero, and the buffer holds the number of characters that its size says"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetFullPathNameW(lpFileName: LPCTSTR, nBufferLength: DWORD, lpBuffer: LPWSTR, lpFilePart: maybe *LPWSTR)->DWORD fail
     {
         let res = Win32Priv.GetFullPathNameW(lpFileName, nBufferLength, lpBuffer, lpFilePart)
@@ -1881,6 +2028,8 @@ internal namespace Win32Priv
         return res
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, and lpSecurityDescriptor of the attributes is a security descriptor or null"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateDirectoryA(lpPathName: LPCSTR, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES) fail
     {
         let res = Win32Priv.CreateDirectoryA(lpPathName, lpSecurityAttributes)
@@ -1890,6 +2039,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the name ends with a zero, and lpSecurityDescriptor of the attributes is a security descriptor or null"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func CreateDirectoryW(lpPathName: LPCWSTR, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES) fail
     {
         let res = Win32Priv.CreateDirectoryW(lpPathName, lpSecurityAttributes)
@@ -1899,6 +2050,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func RemoveDirectoryA(lpPathName: LPCSTR) fail
     {
         let res = Win32Priv.RemoveDirectoryA(lpPathName)
@@ -1908,6 +2061,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("each string ends with a zero"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func RemoveDirectoryW(lpPathName: LPCWSTR) fail
     {
         let res = Win32Priv.RemoveDirectoryW(lpPathName)
@@ -1917,6 +2072,8 @@ internal namespace Win32Priv
         }
     }
 
+    #[Swag.NeedsTrust("the buffer holds the number of characters that its size says"),
+      Swag.Trusted("The arguments go unchanged to the system, and the callers answer for what 'NeedsTrust' says")]
     func GetUserDefaultLocaleName(lpLocaleName: LPWSTR, cchLocaleName: s32)->s32 fail
     {
         let res = Win32Priv.GetUserDefaultLocaleName(lpLocaleName, cchLocaleName)

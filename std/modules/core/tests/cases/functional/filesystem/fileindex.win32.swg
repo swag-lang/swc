@@ -16,7 +16,11 @@ using Swag, Win32
     let originalName = Utf16.toZeroTerminated(original)
     let aliasName    = Utf16.toZeroTerminated(aliasPath)
     var error: Swag.Error
-    catch CreateHardLinkW(aliasName.buffer, originalName.buffer, null) into error
+    #[Swag.Trusted("'Utf16.toZeroTerminated' ended both names with a zero")]
+    {
+        catch CreateHardLinkW(aliasName.buffer, originalName.buffer, null) into error
+    }
+
     if not error.isEmpty()
     {
         return

@@ -1,6 +1,8 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
+#global #[Swag.StrictSafety]
 
+#[Swag.Trusted("Each caller ends the name with a zero, and gives the type that the library declares for it")]
 private func xcbTestSymbol!{T}(library: *void, name: string)->T
 {
     let address = dlsym(library, name.buffer)
@@ -8,7 +10,8 @@ private func xcbTestSymbol!{T}(library: *void, name: string)->T
     return cast(T, address)
 }
 
-#[Swag.TestTag("integration.xcb")]
+#[Swag.TestTag("integration.xcb"),
+  Swag.Trusted("Each symbol has the type of its name, and the connection is closed once")]
 #test
 {
     let library = dlopen("libxcb.so.1".buffer, RTLD_NOW | RTLD_LOCAL)
@@ -24,9 +27,13 @@ private func xcbTestSymbol!{T}(library: *void, name: string)->T
 }
 
 // Requires an explicitly selected test tag and an isolated X11 display, such as Xvfb.
-#[Swag.TestTag("integration.xcb")]
+#[Swag.TestTag("integration.xcb"),
+  Swag.Trusted("Each symbol has the type of its name, each request gets buffers of its size, and each reply is freed once")]
 #test
 {
+    // Declared before the connection: a request through a pointer of function can keep what it gets.
+    var storage: [8]u32
+
     let library = dlopen("libxcb.so.1".buffer, RTLD_NOW | RTLD_LOCAL)
     Swag.require(library != null)
     defer discard dlclose(unwrap library)
@@ -146,7 +153,7 @@ private func xcbTestSymbol!{T}(library: *void, name: string)->T
     for kind in [XCB_KEY_PRESS, XCB_KEY_RELEASE, XCB_BUTTON_PRESS, XCB_BUTTON_RELEASE,
                  XCB_MOTION_NOTIFY, XCB_ENTER_NOTIFY, XCB_LEAVE_NOTIFY, XCB_FOCUS_IN, XCB_FOCUS_OUT]
     {
-        var storage: [8]u32
+        storage = [0, 0, 0, 0, 0, 0, 0, 0]
         let bytes = cast([*]u8, ref storage)
         if kind == XCB_FOCUS_IN or kind == XCB_FOCUS_OUT
         {
@@ -219,7 +226,8 @@ private func xcbTestSymbol!{T}(library: *void, name: string)->T
     Swag.require(hasError(connection) == 0)
 }
 
-#[Swag.TestTag("integration.xcb")]
+#[Swag.TestTag("integration.xcb"),
+  Swag.Trusted("Each symbol has the type of its name, each reply has the count that the test reads, and each is freed once")]
 #test
 {
     let library = dlopen("libxcb.so.1".buffer, RTLD_NOW | RTLD_LOCAL)

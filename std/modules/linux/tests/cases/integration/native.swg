@@ -1,7 +1,9 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
+#global #[Swag.StrictSafety]
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("The descriptors are open for the calls that use them, and each buffer has the count that the call gets")]
 #test
 {
     let descriptor = openat(AT_FDCWD, "/dev/null".buffer, O_RDONLY | O_CLOEXEC)
@@ -20,7 +22,8 @@
     Swag.require(queried == 0 and count == 3)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("The directory stays open until the last read of it")]
 #test
 {
     let directory = opendir("/proc/self/fd".buffer)
@@ -35,7 +38,8 @@
     Swag.require(again != null)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("The mapping has 'size' bytes, which stay mapped until the end of the test")]
 #test
 {
     let size       = cast(u64, getpagesize())
@@ -56,7 +60,8 @@
     Swag.require(bytes[0] == 123 and bytes[size - 1] == 231)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("Each fill stays in the array, and the system refuses the request of 257 bytes without a write")]
 #test
 {
     var bytes: [258] u8
@@ -80,7 +85,8 @@
 #[Swag.CallingConvention(.C)]
 alias UnaryDouble = func(f64)->f64
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("'cos' of the math library has the type 'UnaryDouble', and the library stays open while it runs")]
 #test
 {
     let handle = dlopen("libm.so.6".buffer, RTLD_NOW | RTLD_LOCAL)
@@ -101,7 +107,8 @@ alias UnaryDouble = func(f64)->f64
     Swag.require(missing == null and libraryError != null)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("The system writes one time at each address")]
 #test
 {
     var first, second: timespec
@@ -118,7 +125,8 @@ alias UnaryDouble = func(f64)->f64
     Swag.require(wall.tv_nsec >= 0 and wall.tv_nsec < 1_000_000_000)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("Each conversion reads and writes one structure at each address that it gets")]
 #test
 {
     // UTC conversion must preserve negative epochs, the leap day and post-2038 dates.
@@ -153,7 +161,8 @@ alias UnaryDouble = func(f64)->f64
     }
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("The descriptor is open, and each buffer has the count that the call gets")]
 #test
 {
     let descriptor = memfd_create("swag-stream-bindings".buffer, MFD_CLOEXEC)
@@ -201,7 +210,8 @@ alias UnaryDouble = func(f64)->f64
     Swag.require(message.count > 0)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("The mapping has the bytes that the test reads and writes, and nothing reads them after its end")]
 #test
 {
     var descriptor = memfd_create("swag-map-ownership".buffer, MFD_CLOEXEC)
@@ -241,7 +251,8 @@ alias UnaryDouble = func(f64)->f64
     Swag.require(bytes[length - 1] == 83)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("Each name ends with a zero, each buffer has the count that the call gets, and each descriptor is closed once")]
 #test
 {
     const Template = "/tmp/swag-linux-directory-XXXXXX"
@@ -326,7 +337,8 @@ alias UnaryDouble = func(f64)->f64
     Swag.require(invalidDirectory == -1 and changeError == ENOENT)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("Each name ends with a zero, each buffer has the count that the call gets, and each descriptor is closed once")]
 #test
 {
     const Template = "/tmp/swag-linux-mutation-XXXXXX"
@@ -381,7 +393,8 @@ alias UnaryDouble = func(f64)->f64
     Swag.require(retained == 0 and info.st_nlink == 0 and info.st_size == 3)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("The system writes one value at each address")]
 #test
 {
     var start: timespec
@@ -424,7 +437,8 @@ alias UnaryDouble = func(f64)->f64
     Swag.require(getpid() > 0)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("The descriptor is open, and the system writes one record at each address")]
 #test
 {
     let descriptor = memfd_create("swag-statx-layout".buffer, MFD_CLOEXEC)
@@ -461,7 +475,8 @@ struct PthreadProbe
     value:    u32
 }
 
-#[Swag.CallingConvention(.C)]
+#[Swag.CallingConvention(.C),
+  Swag.Trusted("'pthread_create' gets the address of a 'PthreadProbe', and each lock is released by this function")]
 func pthreadProbeEntry(argument: maybe *void)->maybe *void
 {
     let probe = cast(*PthreadProbe, unwrap argument)
@@ -478,7 +493,8 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
     return argument
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("The mutex is taken and released by pairs, the other thread signals each wait, and it is joined before the probe ends")]
 #test
 {
     // The gate proves that a nonblocking join observes a live native callback. The final
@@ -515,7 +531,8 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
     Swag.require(joined == 0 and result == ref probe and probe.value == 73)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("The list of the system stays until 'freeifaddrs', and the set has the size that the call gets")]
 #test
 {
     var first: maybe *ifaddrs
@@ -559,7 +576,8 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
     Swag.require(hasProcessor)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("Each name ends with a zero, each buffer has the count that the call gets, and each descriptor is closed once")]
 #test
 {
     const Template = "/tmp/swag-linux-open-XXXXXX"
@@ -602,7 +620,8 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
     Swag.require(observed == 0 and after.st_size == 0 and after.st_ino == before.st_ino)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("'getpwuid_r' writes one record, and the strings of the record in the buffer of the size that it gets")]
 #test
 {
     var guarded: struct { before: u64, entry: passwd, after: u64 }
@@ -628,7 +647,8 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
     }
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("Each name ends with a zero, each buffer has the count that the call gets, and each descriptor is closed once, and 'free' releases each path of 'realpath' once")]
 #test
 {
     const Template = "/tmp/swag-linux-realpath-XXXXXX"
@@ -690,7 +710,8 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
     Swag.require(loopResult == null and loopError == ELOOP)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("Each name ends with a zero, each buffer has the count that the call gets, and each descriptor is closed once")]
 #test
 {
     const Template = "/tmp/swag-linux-inotify-XXXXXX"
@@ -761,7 +782,8 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
     Swag.require(ignored == 16 and event.mask == IN_IGNORED and event.wd == wd and event.len == 0)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("Each name and argument ends with a zero, each list ends with null, and nothing writes in an argument")]
 #test
 {
     var guardedActions:    struct { before: u64, value: posix_spawn_file_actions_t, after: u64 }
@@ -871,7 +893,8 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
     Swag.require(missing == ENOENT)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("Each name and argument ends with a zero, and each list ends with null")]
 #test
 {
     var argv: [3] maybe [*] u8
@@ -915,7 +938,8 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
     Swag.require(reapedAgain == -1 and reapError == ECHILD)
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("Each buffer has the count that the call gets, and 'environ' has the type that it is read as")]
 #test
 {
     var guarded: struct { before: u64, bytes: [4097] u8, after: u64 }
@@ -983,7 +1007,8 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
     Swag.require(foundPath == (directPath != null))
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("The mask of signals comes back before the end, and each buffer has the count that the call gets")]
 #test
 {
     var blocked, previous, pending: sigset_t
@@ -1042,7 +1067,8 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
     }
 }
 
-#[Swag.TestTag("integration.native")]
+#[Swag.TestTag("integration.native"),
+  Swag.Trusted("'rumble' is the member of the union that the type states, and the device writes no more than each structure")]
 #test
 {
     // Layout and ioctl values cross-checked with linux/input.h on GNU/Linux x86-64.

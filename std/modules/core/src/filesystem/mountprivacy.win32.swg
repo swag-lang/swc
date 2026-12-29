@@ -15,6 +15,7 @@ private func finalPath(handle: HANDLE, buffer: [..] u16)->u32
 }
 
 // Opens the entry `name` for its path only.
+#[Swag.Trusted("'Utf16.toZeroTerminated' ended the name with a zero, and the system reads nothing else")]
 private func openEntry(name: string)->HANDLE fail
     where result from nothing
 {
@@ -54,6 +55,7 @@ private func createPublication(name: string)->HANDLE fail
 }
 
 // Opens the mapping `name` to read it.
+#[Swag.Trusted("'Utf16.toZeroTerminated' ended the name with a zero")]
 private func openPublication(name: string)->HANDLE fail
     where result from nothing
 {

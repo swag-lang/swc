@@ -41,7 +41,10 @@ impl Event
     mtd init(manual = false, initState = false)
     {
         Swag.assert(.handle == null)
-        .handle = expect CreateEventA(null, manual ? TRUE : FALSE, initState ? TRUE : FALSE, null)
+        #[Swag.Trusted("The event has no name and no attributes")]
+        {
+            .handle = expect CreateEventA(null, manual ? TRUE : FALSE, initState ? TRUE : FALSE, null)
+        }
     }
 
     // Creates or opens a named event shared by processes in the current login session.
@@ -70,7 +73,10 @@ impl Event
         }
 
         let nativeName = Utf16.toZeroTerminated(Format.toString("Local\\%", name))
-        .handle = try CreateEventW(null, manual ? TRUE : FALSE, initState ? TRUE : FALSE, nativeName.toSlice().buffer)
+        #[Swag.Trusted("'Utf16.toZeroTerminated' ended the name with a zero, and the event has no attributes")]
+        {
+            .handle = try CreateEventW(null, manual ? TRUE : FALSE, initState ? TRUE : FALSE, nativeName.toSlice().buffer)
+        }
     }
 
     // Closes the native event handle; repeated calls do nothing.

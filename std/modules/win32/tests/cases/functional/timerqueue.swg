@@ -1,8 +1,10 @@
 #global if #os == Swag.TargetOs.Windows
 #global private
+#global #[Swag.StrictSafety]
 
 using Swag
 
+#[Swag.Trusted("The system refuses a null timer and reads nothing")]
 #test
 {
     var errorOutcome: Swag.Error

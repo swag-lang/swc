@@ -126,6 +126,7 @@ private func dropWatcherNative(state: *WatcherNative)
 internal impl Watcher
 {
     // Opens the directory `root` for the notifications of its changes.
+    #[Swag.Trusted("'Utf16.toZeroTerminated' ended the name with a zero")]
     private func openDirectory(root: string)->HANDLE fail
         where result from nothing
     {
@@ -140,6 +141,7 @@ internal impl Watcher
     }
 
     // Makes the event that the end of each read sets.
+    #[Swag.Trusted("The event has no name and no attributes")]
     private func openEvent()->HANDLE fail
         where result from nothing
     {

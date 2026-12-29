@@ -580,6 +580,19 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   Compare the first affected pixel before and after each resolve.
 - Evidence: The final resolve can accumulate a signal that has already been temporally filtered
   upstream.
+- Evidence: Canopy Single at 960 x 540, High, half resolution and a 32-frame turn on Vulkan
+  Lavapipe. Each replay produced 35 images. From the archive to the renderer before this change,
+  moving error rose from 2.01 to 2.14 levels with the gather and from 1.64 to 1.76 levels
+  with the gather disabled. With spatial upscaling it was 1.794 and 1.795 respectively.
+  The temporal variation was 2.31 and 2.48 with temporal upscaling, versus 1.99 and 1.98
+  with spatial upscaling.
+- Evidence: Limiting cubic overshoot in rotation brings moving error to 2.00 levels, variation
+  to 2.29 and the error eight frames after stopping from 1.43 to 1.34. The nine Vulkan
+  upscaling cases include a turning fence at half and quarter resolution.
+  On the newer renderer, poses 22, 23 and 30 give 2.34 to 2.16 levels on Canopy Single.
+  Periscope Silver averages 2.10 levels on both versions over those poses, with the
+  lower-left crop rising by 0.14 to 0.34 levels and the stop-eight error falling from
+  1.61 to 1.58.
 - Done when: Attribute each residual to a pass and give its decay at 30, 60 and 120 Hz. Check fog
   entering glass, reflected sky and silhouette edges against a fresh frame. Keep an all-history-off
   control and record the cost of each ablation.

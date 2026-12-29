@@ -350,6 +350,44 @@ def gpu_summary(events):
     }
 
 
+def cpu_summary(events):
+    """Report scoped CPU job durations and opt-in task dispatch delays."""
+    duration = collections.defaultdict(list)
+    dispatch = collections.defaultdict(list)
+    inverted = collections.Counter()
+    for event in events:
+        category = event.get("cat")
+        if event.get("ph") != "X" or category not in ("cpu", "wait"):
+            continue
+        args = event.get("args", {})
+        if not args.get("job") or "dur" not in event:
+            continue
+        name = args.get("job_name", event["name"])
+        kind = "wait" if category == "wait" or args.get("waits") else "work"
+        key = (name, kind)
+        duration[key].append(event["dur"])
+
+        ready = args.get("ready_us")
+        if ready is not None:
+            delay = event["ts"] - ready
+            # A ready time and start time can round to opposite sides of the same instant.
+            if delay < -0.002:
+                inverted[key] += 1
+            else:
+                dispatch[key].append(round(max(delay, 0), 3))
+
+    return {
+        "jobs": [
+            {"name": name, "kind": kind, "samples": len(samples),
+             "duration": timing_distribution(samples, (95, 99)),
+             "dispatch_samples": len(dispatch[name, kind]),
+             "runnable_to_start": timing_distribution(dispatch[name, kind], (95, 99)),
+             "ready_after_start": inverted[name, kind]}
+            for (name, kind), samples in sorted(duration.items())
+        ],
+    }
+
+
 def notification_timing(notifications, timestamps):
     samples = []
     unmatched = inconsistent = 0
@@ -649,6 +687,8 @@ def main():
     prefix.add_argument("timeline", type=Path)
     gpu = commands.add_parser("gpu-summary", help="summarize the measured GPU passes in a Prism trace")
     gpu.add_argument("timeline", type=Path)
+    cpu = commands.add_parser("cpu-summary", help="summarize the duration and dispatch delay of Prism CPU jobs")
+    cpu.add_argument("timeline", type=Path)
     presentation = commands.add_parser("presentation-summary", help="summarize latency from request and CPU submission to host presentation notifications")
     presentation.add_argument("timeline", type=Path)
     args = parser.parse_args()
@@ -661,6 +701,8 @@ def main():
             report_prefix_replay(args.timeline)
         elif args.action == "gpu-summary":
             print(json.dumps(gpu_summary(read_trace_events(args.timeline)), indent=2))
+        elif args.action == "cpu-summary":
+            print(json.dumps(cpu_summary(read_trace_events(args.timeline)), indent=2))
         else:
             print(json.dumps(presentation_summary(read_trace_events(args.timeline)), indent=2))
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:

@@ -1042,7 +1042,13 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   the budget and existing patches need no work. The delayed frame regression dropped
   from 2.0 s to single-digit microseconds on the recording and Vulkan software devices.
   Raising the budget admits the same request at factor two after the frame joins.
-- Done when: quantify p95 and p99 waits with refinement off, steady and changing.
+- Progress: an upgrade from a settled factor-two patch uses the same replacement budget
+  calculation before and after the frame join. Four paired 100-sample recording-device replays
+  held the reader for up to 15 ms. A budget-denied factor-four upgrade went from 400 joins to
+  zero. Its admission p95 fell from 16.8–29.0 ms to at most 1 µs and its p99 from 30.5–37.5 ms
+  to at most 1 µs. The off and unchanged-factor controls kept zero joins. Raising the budget
+  let the upgrade reach factor four.
+- Done when: quantify p95 and p99 waits during flight, reversal and active morphing.
   Verify camera, depth and shadow agreement under delayed completion and cancellation.
 - Related: std.prism.geometry.098, std.prism.validation.020
 

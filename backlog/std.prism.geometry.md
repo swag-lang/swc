@@ -909,8 +909,15 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   a catalog from 48 to 64 hierarchies of 128 groups each. The table rebuild median falls
   from 26.87 to 0.97 ms and p95 from 43.53 to 1.17 ms. The prepared bounds retain 1 MiB
   at 64 hierarchies. Prepared and uncached paths write identical topology bytes.
-- Next: Retain the serialized ranges of unchanged hierarchies across header arrivals and
-  avoid uploading their topology again.
+- Progress: A previously empty header can publish its hierarchy into the unused end of
+  each buffer when the catalog size stays fixed. Existing hierarchies keep their offsets.
+  The upload writes only the new topology, residency and the changed header ranges.
+  Insufficient reserve rebuilds the catalog. A failed write forces a complete retry.
+- Validation: In 128 paired CPU samples with RecordingDevice, 16 arrivals grow a catalog
+  from 64 to 80 hierarchies of 128 groups. The median is 19 µs instead of 805 µs and the
+  median upload is 36,388 bytes instead of 2,638,112. Initial reserve is 582,288 bytes in
+  this replay. Native Vulkan cuts for old and out-of-order new headers match a full rebuild.
+- Next: Keep unchanged ranges when either buffer must grow or the catalog size changes.
 - Done when: an added hierarchy does not rebuild unchanged topology
   and the GPU's addressing and cut results match a full rebuild.
 - Related: std.prism.geometry.006, std.prism.geometry.075

@@ -68,6 +68,8 @@ struct ClusterCutMesh
 struct ClusterCutTables
 {
     tables:         ElementArray
+    headers:        Array!{u32}         // The mesh headers at the start of the topology buffer.
+    topologyWords:  u64                 // Words published in the topology buffer, including padding.
     residency:      ElementArray
     meshes:         Array!{ClusterCutMesh}
     residencyWords: Array!{u32}
@@ -97,10 +99,14 @@ impl ClusterCutTables
     // empty, and their residency, every cluster in the pool where its group is resident.
     mtd build(device: IDevice, dags: [..] const (*const MeshClusterDag)) fail
         where ends .meshes
+        where ends .headers
         where ends .residencyWords
     {
         .meshes.clear()
+        .meshes.resize(dags.count)
         defer #fail .meshes.clear()
+        .headers.clear()
+        .headers.resize(dags.count * MeshWords)
         .residencyWords.clear()
         .chunkPages.clear()
         .chunkPages.resize(dags.count)
@@ -108,85 +114,166 @@ impl ClusterCutTables
         .dirty.clear()
         .levels = 0
         var words: Array!{u32}
-        words.resize(dags.count * MeshWords)
-
         var levels: Array!{u32}
+        words.resize(.headers.count)
         for dag, number in dags
         {
-            let groupCount   = cast(u32, dag.groups.count)
-            let clusterCount = cast(u32, dag.clusters.count)
-            let groups       = cast(u32, words.count)
-            let parents      = groups + groupCount * GroupWords
-            let clusters     = parents + cast(u32, dag.parents.count)
-            let residency    = cast(u32, .residencyWords.count)
-            .meshes.add({groups, groupCount, clusters, clusterCount, residency})
-            .residencyWords.resize(residency + groupCount + clusterCount * 3)
-
-            // Each group is one level above the groups that produced its children; a cluster
-            // comes after every cluster of the group that produced it.
-            levels.clear()
-            levels.resize(groupCount)
-            var levelCount = groupCount ? 1_u32 : 0
-            for cluster in dag.clusters where cluster.source != MeshPageCook.NoGroup
-            {
-                levels[cluster.group] = Math.max(levels[cluster.group], levels[cluster.source] + 1)
-                levelCount = Math.max(levelCount, levels[cluster.group] + 1)
-            }
-
-            .levels = Math.max(.levels, levelCount)
-            let header = number * MeshWords
-            words[header]     = groups
-            words[header + 1] = groupCount
-            words[header + 2] = parents
-            words[header + 3] = clusters
-            words[header + 4] = clusterCount
-            words[header + 5] = levelCount
-            words[header + 6] = residency
-            words[header + 7] = residency + groupCount
-            words[header + 8] = NoBounds
-
-            for group, index in dag.groups
-            {
-                let bounds = group.bounds
-                let reach  = group.reach
-                words.add([cast #bit (u32, bounds.min.x), cast #bit (u32, bounds.min.y), cast #bit (u32, bounds.min.z),
-                           cast #bit (u32, bounds.max.x), cast #bit (u32, bounds.max.y), cast #bit (u32, bounds.max.z),
-                           cast #bit (u32, group.error), group.firstParent, group.parentCount, levels[index],
-                           group.firstChild, group.childCount,
-                           cast #bit (u32, reach.min.x), cast #bit (u32, reach.min.y), cast #bit (u32, reach.min.z),
-                           cast #bit (u32, reach.max.x), cast #bit (u32, reach.max.y), cast #bit (u32, reach.max.z)])
-            }
-
-            words.add(dag.parents.toSlice())
-            for cluster in dag.clusters
-            {
-                let bounds = cluster.bounds
-                let cone   = cluster.cone
-                words.add([cast #bit (u32, bounds.min.x), cast #bit (u32, bounds.min.y), cast #bit (u32, bounds.min.z),
-                           cast #bit (u32, bounds.max.x), cast #bit (u32, bounds.max.y), cast #bit (u32, bounds.max.z),
-                           cluster.source, cluster.group, cluster.indexCount, 0, 0, 0,
-                           cast #bit (u32, cone.x), cast #bit (u32, cone.y), cast #bit (u32, cone.z), cast #bit (u32, cone.w)])
-            }
-
-            var computed: Array!{u32}
-            var bounds = dag.cutIndexBounds.toSlice()
-            if not dag.cutIndexBoundsReady
-            {
-                computed = indexBounds(dag)
-                bounds = computed.toSlice()
-            }
-
-            if bounds.count
-            {
-                words[header + 8] = cast(u32, words.count)
-                words.add(bounds)
-            }
-
-            discard .setResidency(cast(u32, number), dag, [], trackChanges: false)
+            .packMesh(dag, cast(u32, number), 0, ref words, ref levels)
         }
 
-        try .tables.write(device, elementsOf(ref words))
-        try .residency.write(device, elementsOf(ref .residencyWords))
+        for word, index in .headers
+        {
+            words[index] = word
+        }
+
+        try .tables.write(device, elementsOf(ref words), headroom: ElementArray.SnapshotHeadroom)
+        try .residency.write(device, elementsOf(ref .residencyWords), headroom: ElementArray.SnapshotHeadroom)
+        .topologyWords = words.count
+    }
+
+    // Packs a hierarchy following `first` words of existing topology.
+    private mtd packMesh(dag: *const MeshClusterDag, number: u32, first: u64, words: *Array!{u32}, levels: *Array!{u32})
+    {
+        let groupCount   = cast(u32, dag.groups.count)
+        let clusterCount = cast(u32, dag.clusters.count)
+        let groups       = cast(u32, first + words.count)
+        let parents      = groups + groupCount * GroupWords
+        let clusters     = parents + cast(u32, dag.parents.count)
+        let residency    = cast(u32, .residencyWords.count)
+        .meshes[number] = {groups, groupCount, clusters, clusterCount, residency}
+        .residencyWords.resize(residency + groupCount + clusterCount * 3)
+
+        // Each group is one level above the groups that produced its children; a cluster
+        // comes after every cluster of the group that produced it.
+        levels.clear()
+        levels.resize(groupCount)
+        var levelCount = groupCount ? 1_u32 : 0
+        for cluster in dag.clusters where cluster.source != MeshPageCook.NoGroup
+        {
+            levels[cluster.group] = Math.max(levels[cluster.group], levels[cluster.source] + 1)
+            levelCount = Math.max(levelCount, levels[cluster.group] + 1)
+        }
+
+        .levels = Math.max(.levels, levelCount)
+        let header = number * MeshWords
+        .headers[header]     = groups
+        .headers[header + 1] = groupCount
+        .headers[header + 2] = parents
+        .headers[header + 3] = clusters
+        .headers[header + 4] = clusterCount
+        .headers[header + 5] = levelCount
+        .headers[header + 6] = residency
+        .headers[header + 7] = residency + groupCount
+        .headers[header + 8] = NoBounds
+
+        for group, index in dag.groups
+        {
+            let bounds = group.bounds
+            let reach  = group.reach
+            words.add([cast #bit (u32, bounds.min.x), cast #bit (u32, bounds.min.y), cast #bit (u32, bounds.min.z),
+                       cast #bit (u32, bounds.max.x), cast #bit (u32, bounds.max.y), cast #bit (u32, bounds.max.z),
+                       cast #bit (u32, group.error), group.firstParent, group.parentCount, levels[index],
+                       group.firstChild, group.childCount,
+                       cast #bit (u32, reach.min.x), cast #bit (u32, reach.min.y), cast #bit (u32, reach.min.z),
+                       cast #bit (u32, reach.max.x), cast #bit (u32, reach.max.y), cast #bit (u32, reach.max.z)])
+        }
+
+        words.add(dag.parents.toSlice())
+        for cluster in dag.clusters
+        {
+            let bounds = cluster.bounds
+            let cone   = cluster.cone
+            words.add([cast #bit (u32, bounds.min.x), cast #bit (u32, bounds.min.y), cast #bit (u32, bounds.min.z),
+                       cast #bit (u32, bounds.max.x), cast #bit (u32, bounds.max.y), cast #bit (u32, bounds.max.z),
+                       cluster.source, cluster.group, cluster.indexCount, 0, 0, 0,
+                       cast #bit (u32, cone.x), cast #bit (u32, cone.y), cast #bit (u32, cone.z), cast #bit (u32, cone.w)])
+        }
+
+        var computed: Array!{u32}
+        var bounds = dag.cutIndexBounds.toSlice()
+        if not dag.cutIndexBoundsReady
+        {
+            computed = indexBounds(dag)
+            bounds = computed.toSlice()
+        }
+
+        if bounds.count
+        {
+            .headers[header + 8] = cast(u32, first + words.count)
+            words.add(bounds)
+        }
+
+        discard .setResidency(number, dag, [], trackChanges: false)
+    }
+
+    // Publishes newly read hierarchies into empty catalog entries. When both
+    // buffers have room, the ranges of the published hierarchies keep their offsets.
+    mtd appendHeaders(device: IDevice, streaming: *MeshStreaming)->bool fail
+    {
+        let pending = streaming.newClusterHeaders.toSlice()
+        if not pending.count or .meshes.count != streaming.meshes.count or
+           .revision >= streaming.clusterRevision or streaming.clusterRevision - .revision != pending.count
+        {
+            return false
+        }
+
+        var topology  = .topologyWords
+        var residency = .residencyWords.count
+        for number in pending
+        {
+            if number >= .meshes.count or .meshes[number].groupCount
+            {
+                return false
+            }
+
+            let dag = ref streaming.meshes[number].clusters
+            if dag.isEmpty()
+            {
+                return false
+            }
+
+            dag.prepareCutIndexBounds()
+            topology  += dag.groups.count * GroupWords + dag.parents.count + dag.clusters.count * ClusterWords + dag.cutIndexBounds.count
+            residency += dag.groups.count + dag.clusters.count * 3
+        }
+
+        if (topology + 3) / 4 > .tables.count or (residency + 3) / 4 > .residency.count
+        {
+            return false
+        }
+
+        // The written headers are the publication. If any write fails, the
+        // next refresh rebuilds the catalog before another cut can use it.
+        defer #fail .meshes.clear()
+        let first = .residencyWords.count / 4
+        var words:      Array!{u32}
+        var levels:     Array!{u32}
+        var placements: Array!{ClusterPlacement}
+        for number in pending
+        {
+            let dag = ref streaming.meshes[number].clusters
+            .packMesh(dag, number, .topologyWords, ref words, ref levels)
+            .setPageResidency(number, dag, ref placements, trackChanges: false)
+        }
+
+        discard elementsOf(ref words)
+        let all = elementsOf(ref .residencyWords)
+        try .residency.writeAt(device, first, all[first until all.count])
+
+        // The new tail and the disjoint header ranges share one topology upload.
+        var writes: Array!{BufferWrite}
+        writes.add({offset: .topologyWords * #sizeof(u32),
+                    data: Swag.makeSlice(cast([*] const u8, words.toSlice().buffer), words.count * #sizeof(u32))})
+        for number in pending
+        {
+            let start = cast(u64, number) * MeshWords
+            let data  = Swag.makeSlice(cast([*] const u8, ref .headers[start]), MeshWords * #sizeof(u32))
+            writes.add({offset: start * #sizeof(u32), data: data})
+        }
+
+        try device.writeBufferRanges(.tables.buffer, writes.toSlice())
+        .topologyWords += words.count
+        return true
     }
 
     // Returns, for each group of `dag`, `BoundWords` words that bound the indices the wanted cut
@@ -392,7 +479,7 @@ impl ClusterCutTables
     }
 
     // Converts the page pool addresses of a mesh into its shader-visible residency.
-    mtd setPageResidency(mesh: u32, dag: *const MeshClusterDag, placements: *Array!{ClusterPlacement})
+    mtd setPageResidency(mesh: u32, dag: *const MeshClusterDag, placements: *Array!{ClusterPlacement}, trackChanges = true)
     {
         let counts = ref .chunkPages[mesh]
         counts.clear()
@@ -410,7 +497,7 @@ impl ClusterCutTables
             placements[index] = {cluster.place.corner(), chunk}
         }
 
-        discard .setResidency(mesh, dag, placements.toSlice())
+        discard .setResidency(mesh, dag, placements.toSlice(), trackChanges)
     }
 
     // Queues one upload for a mesh with updated residency words.
@@ -525,6 +612,8 @@ impl ClusterCutTables
         }
 
         .tables.release(device)
+        .headers.clear()
+        .topologyWords = 0
         .residency.release(device)
         .meshes.clear()
         .residencyWords.clear()
@@ -1902,32 +1991,34 @@ impl Renderer
         var placements: Array!{ClusterPlacement}
         if tables.revision != streaming.clusterRevision or tables.meshes.count != streaming.meshes.count
         {
-            var dags: Array!{*const MeshClusterDag}
-            for ref mesh in streaming.meshes
+            if not try tables.appendHeaders(.device, streaming)
             {
-                mesh.clusters.prepareCutIndexBounds()
-                dags.add(ref mesh.clusters)
+                var dags: Array!{*const MeshClusterDag}
+                for ref mesh in streaming.meshes
+                {
+                    mesh.clusters.prepareCutIndexBounds()
+                    dags.add(ref mesh.clusters)
+                }
+
+                try tables.build(.device, dags.toSlice())
+                for ref mesh, number in streaming.meshes where not mesh.clusters.isEmpty()
+                {
+                    tables.setPageResidency(cast(u32, number), ref mesh.clusters, ref placements)
+                }
             }
 
-            try tables.build(.device, dags.toSlice())
             tables.revision = streaming.clusterRevision
-            for ref mesh, number in streaming.meshes where not mesh.clusters.isEmpty()
-            {
-                tables.setPageResidency(cast(u32, number), ref mesh.clusters, ref placements)
-            }
         }
-        else
+
+        for number in tables.pendingResidency
         {
-            for number in tables.pendingResidency
-            {
-                tables.setPageResidency(number, ref streaming.meshes[number].clusters, ref placements)
-                tables.meshes[number].residencyPending = false
-            }
-
-            tables.pendingResidency.clear()
+            tables.setPageResidency(number, ref streaming.meshes[number].clusters, ref placements)
+            tables.meshes[number].residencyPending = false
         }
 
+        tables.pendingResidency.clear()
         try tables.upload(.device)
+        streaming.newClusterHeaders.clear()
         return true
     }
 

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 func writePairPosition(table: *Array!{u8}, offset: u64, xAdvance: s16)

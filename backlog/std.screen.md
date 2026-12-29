@@ -72,3 +72,17 @@ A recorder and a still capture can use the same source. `std/video` owns media f
   receive documented conversion, and moving between HDR and SDR sources produces an observable
   format change or an explicit unsupported result.
 - Related: std.screen.001, std.pixel.001, std.pixel.003
+
+### std.screen.006 — Make the Windows capture source strict
+
+- Tags: #refactor #safety #screen #windows
+- Evidence: `source.win32.swg` had 65 errors under `sema --os windows`. View marks on its COM pointers, slices and
+  `Swag.lanesOf` for the row copy, trusted blocks around the COM calls and clauses left 5: a view field of `me`
+  may show the storage that `changedBounds`, `beginGrab` and `finishGrab` end in the arrays of `me`, and `reopen`
+  still needs clauses. `Swag.Owns` did not help. The work was not committed. `integration/source.win32.swg` and
+  `integration/source.linux.swg` are not strict: unmarked pointer fields, foreign calls, byte operations and
+  views that a grab ends. Nothing here was run on Windows.
+- Next: settle how a view field of an object survives a call that ends one of its arrays, then make the source
+  strict and check the capture on Windows.
+- Done when: the three files have `#[Swag.StrictSafety]` and the Windows capture tests pass.
+- Related: design.safety.001

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Windows
 #global private
 
@@ -18,22 +19,24 @@ using Swag, Core
     source.resize(SourcePitch * Height)
     output.resize(DestinationPitch * Height)
     reference.resize(DestinationPitch * Height)
-    Memory.set(output.storage(), 0x5A, output.count)
-    Memory.set(reference.storage(), 0x5A, reference.count)
+    Slice.fill(output.toSlice(), 0x5A_u8)
+    Slice.fill(reference.toSlice(), 0x5A_u8)
     for row in Height
     {
-        Memory.set(source.storage() + row * SourcePitch, cast(u8, row % 256), RowBytes)
+        Slice.fill(source.toSlice()[row * SourcePitch until row * SourcePitch + RowBytes], cast(u8, row % 256))
     }
 
-    let outputBottom = output.storage() + (Height - 1) * DestinationPitch
-    copyMappedBgraRows(outputBottom, DestinationPitch, source.storage(), SourcePitch, RowBytes, Height)
+    #[Swag.Trusted("Both arrays hold 'Height' rows of 'RowBytes' bytes at the pitches given, as the sizes above show")]
+    {
+        let outputBottom = output.storage() + (Height - 1) * DestinationPitch
+        copyMappedBgraRows(outputBottom, DestinationPitch, source.storage(), SourcePitch, RowBytes, Height)
+    }
 
-    let referenceBottom = reference.storage() + (Height - 1) * DestinationPitch
     for row in Height
     {
-        Memory.copy(referenceBottom - row * DestinationPitch,
-                    source.storage() + row * SourcePitch,
-                    RowBytes)
+        let target = (Height - 1 - row) * DestinationPitch
+        let start  = row * SourcePitch
+        Slice.copy(reference.toSlice()[target until target + RowBytes], source.toSlice()[start until start + RowBytes])
     }
 
     Swag.require(Slice.equals(output.toSlice(), reference.toSlice()))

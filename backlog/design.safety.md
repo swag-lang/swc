@@ -955,7 +955,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: the memory functions of `core/src/memory` (`alloc`, `free`, `new`, `delete`) say `never writes` and what they end, since each container calls them
   from its `opDrop`.
 - Open decisions of the owner, from `audio`: a release method in the public interfaces `ICodec` and `IPacketCodec` (the readers and writers of `video` need the same), and
-  a handle or a shared owner for `Voice` and `Bus`. Eleven files of `audio` wait for them.
+  a handle or a shared owner for `Voice` and `Bus`. Eight sources of `audio` wait for them, and most of its tests (std.audio.041).
 - Files whose code is ready, and that only wait for the checker or for a release:
   - `core/src/thread/thread.linux.swg`: the entry of a thread can wait since the checker of this source tree, which the compiler of the last step does
     not have. `sema` accepts it with `#global #[Swag.StrictSafety]` alone, but `tool.py swc` fails: add it with the next release.
@@ -1225,3 +1225,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: keep apart the indexes that the checker can compare, without refusing the sorts, which fill `values[j]` after `j -= 1`.
 - Done when: the program above is refused and `core/src/slice/sort.swg` stays strict.
 - Related: design.safety.004
+
+### design.safety.029 — An interface value cannot be given to parallel tasks
+
+- Tags: #design #language #safety
+- Evidence: `audio/src/file/soundfile.decode.swg` passed a `SoundSourceLayout`, which holds an interface value, to its
+  FLAC tasks. `sema` answered `strict_err_shared_write` even when no task used it. The parameter is gone: each task
+  asks `input.file` for the layout.
+- Next: say whether a task can receive an interface value that nothing writes through, and if not, what the
+  diagnostic tells the writer to do.
+- Done when: `tests/strict` holds an accepted case and a refused one, or the diagnostic states the rule.
+- Related: design.safety.001

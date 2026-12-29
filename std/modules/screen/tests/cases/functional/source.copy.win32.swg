@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Windows
 #global private
 
@@ -18,19 +19,21 @@ using Swag, Core
     var destination: Array!{u8}
     source.resize(Height * SourcePitch)
     destination.resize(Height * DestinationPitch)
-    Memory.set(source.storage(), 0x12, source.count)
-    Memory.set(destination.storage(), 0x5A, destination.count)
+    Slice.fill(source.toSlice(), 0x12_u8)
+    Slice.fill(destination.toSlice(), 0x5A_u8)
     for row in Top until Bottom
     {
-        Memory.set(source.storage() + row * SourcePitch + SourceLeft * 4,
-                   cast(u8, row + 1),
-                   RowBytes)
+        let start = row * SourcePitch + SourceLeft * 4
+        Slice.fill(source.toSlice()[start until start + RowBytes], cast(u8, row + 1))
     }
 
-    let sourceTop         = source.storage() + Top * SourcePitch + SourceLeft * 4
-    let destinationBottom = destination.storage() +
-                            (Height - 1 - Top) * DestinationPitch + DestinationLeft * 4
-    copyMappedBgraRows(destinationBottom, DestinationPitch, sourceTop, SourcePitch, RowBytes, Bottom - Top)
+    #[Swag.Trusted("Both arrays hold every row from 'Top' to 'Bottom' at the pitches given, as the constants show")]
+    {
+        let sourceTop         = source.storage() + Top * SourcePitch + SourceLeft * 4
+        let destinationBottom = destination.storage() +
+                                (Height - 1 - Top) * DestinationPitch + DestinationLeft * 4
+        copyMappedBgraRows(destinationBottom, DestinationPitch, sourceTop, SourcePitch, RowBytes, Bottom - Top)
+    }
 
     for row in Height
     {

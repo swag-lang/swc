@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 func buildBinaryType1Fixture(firstCipher: [4] const u8,
@@ -216,7 +217,11 @@ func buildBinaryType1Fixture(firstCipher: [4] const u8,
     var allocator: Swag.Allocator
     allocator.setup()
     defer allocator.releaseAll()
-    let allocationView: IAllocator = ref allocator
+    var allocationView: IAllocator
+    #[Swag.Trusted("The allocator is a local that outlives the sources and faces that take it: the test destroys them all")]
+    {
+        allocationView = ref allocator
+    }
     let baseline = allocator.stats().countAlloc
 
     var source = FontSource.copy(bytes.toSlice(), allocationView)

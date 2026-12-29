@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -104,7 +105,11 @@ using Swag, Core
     var allocator: Swag.Allocator
     allocator.setup()
     defer allocator.releaseAll()
-    let allocatorView: IAllocator = ref allocator
+    var allocatorView: IAllocator
+    #[Swag.Trusted("The allocator is a local that outlives the sources and faces that take it: the test destroys them all")]
+    {
+        allocatorView = ref allocator
+    }
     let baseline = allocator.stats().countAlloc
 
     var source   = FontSource.copy(woff.toSlice(), allocatorView)

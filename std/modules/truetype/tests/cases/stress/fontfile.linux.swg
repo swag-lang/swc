@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 
 using Swag, Core
@@ -11,13 +12,12 @@ using Swag, Core
     const Start     = 37_u64
     var original: Array!{u8}
     original.resize(Blocks * BlockSize + 13)
-    let originalBytes = unwrap original.buffer
     for block in Blocks
     {
-        Memory.set(originalBytes + block * BlockSize, cast(u8, block), BlockSize)
+        Slice.fill(original.toSlice()[block * BlockSize until (block + 1) * BlockSize], cast(u8, block))
     }
 
-    Memory.set(originalBytes + Blocks * BlockSize, 237, 13)
+    Slice.fill(original.toSlice()[Blocks * BlockSize to], 237_u8)
 
     let path = fontTempPath("font-range", "bin")
     defer discard catch File.delete(path)

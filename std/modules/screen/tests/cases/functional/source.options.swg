@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core, Core.Errors, Pixel
@@ -61,30 +62,30 @@ private func assertInvalidMonitor(monitor: Env.Monitor)
 {
     var target = Image.create(8, 4, .BGRA8)
     var cached = Image.create(8, 4, .BGRA8)
-    Memory.set(target.pixels.storage(), 0x00, target.byteCount)
-    Memory.set(cached.pixels.storage(), 0x37, cached.byteCount)
+    Slice.fill(target.pixels.toSlice(), 0x00_u8)
+    Slice.fill(cached.pixels.toSlice(), 0x37_u8)
     var holder: FrameTarget
     holder.remember(ref target)
 
     Swag.require(holder.holds(ref target, 8, 4))
     Swag.require(not holder.update(ref target, cached.pixels.toSlice(), 8, 4, copyHeld: false))
-    Swag.require(Memory.compare(target.pixels.storage(), cached.pixels.storage(), target.byteCount) != 0,
+    Swag.require(not Slice.equals(target.pixels.toSlice(), cached.pixels.toSlice()),
                  "an unchanged reusable target should remain untouched")
 
     target.pixels.clear()
     Swag.require(not target.isValid())
     Swag.require(holder.update(ref target, cached.pixels.toSlice(), 8, 4, copyHeld: false))
     Swag.require(target.isValid() and
-                 Memory.compare(target.pixels.storage(), cached.pixels.storage(), cached.byteCount) == 0,
+                 Slice.equals(target.pixels.toSlice()[until cached.byteCount], cached.pixels.toSlice()),
                  "an invalid target should be rebuilt from the cached frame")
 
     Swag.require(holder.holds(ref target, 8, 4) and not holder.holds(ref target, 7, 4))
 
     var replacement = Image.create(8, 4, .BGRA8)
-    Memory.set(replacement.pixels.storage(), 0xAA, replacement.byteCount)
+    Slice.fill(replacement.pixels.toSlice(), 0xAA_u8)
     Swag.require(not holder.holds(ref replacement, 8, 4))
     Swag.require(holder.update(ref replacement, cached.pixels.toSlice(), 8, 4, copyHeld: false))
-    Swag.require(Memory.compare(replacement.pixels.storage(), cached.pixels.storage(), cached.byteCount) == 0,
+    Swag.require(Slice.equals(replacement.pixels.toSlice()[until cached.byteCount], cached.pixels.toSlice()),
                  "a replacement target should receive the cached frame")
 
     // The frame moved to the replacement, and forgetting it makes every image stale.
@@ -136,5 +137,8 @@ private func assertInvalidMonitor(monitor: Env.Monitor)
                  metrics.multiRectFrames == 0 and
                  metrics.copiedPixels == 0 and
                  metrics.mirroredPixels == 0)
-    Swag.require(native.metrics.mirroredPixels == 0)
+    #[Swag.Trusted("A move leaves its source as a default value, which is what this reads")]
+    {
+        Swag.require(native.metrics.mirroredPixels == 0)
+    }
 }

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -315,7 +316,7 @@ private func giveTestPostNames(face: *Face, table: [..] const u8)
         let start = table.count
         table.resize(start + 256)
         table[start] = 255
-        Memory.set(table.storage() + start + 1, cast(u8, 'A' + index), 255)
+        Slice.fill(table.toSlice()[start + 1 until start + 256], cast(u8, 'A' + index))
     }
 
     table.add([4_u8, 'T'_u8, 'a'_u8, 'i'_u8, 'l'_u8])
@@ -377,7 +378,11 @@ private func giveTestPostNames(face: *Face, table: [..] const u8)
     var allocator: Swag.Allocator
     allocator.setup()
     defer allocator.releaseAll()
-    let allocationView: IAllocator = ref allocator
+    var allocationView: IAllocator
+    #[Swag.Trusted("The allocator is a local that outlives the sources and faces that take it: the test destroys them all")]
+    {
+        allocationView = ref allocator
+    }
     let baseline = allocator.stats().countAlloc
 
     var source = FontSource.copy(font.toSlice(), allocationView)

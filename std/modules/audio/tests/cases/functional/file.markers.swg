@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 private func addNumber(bytes: *Array!{u8}, value: u64, size: u32, bigEndian: bool)

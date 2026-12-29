@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Pixel
@@ -10,10 +11,10 @@ using Swag, Core, Pixel
     const Height = 2168_u64
     var source = Image.create(cast(s32, Width), cast(s32, Height), .BGRA8)
     var output = Image.create(cast(s32, Width), cast(s32, Height), .BGRA8)
-    let pixels = cast([*] u32, source.pixels.storage())
+    let bytes = source.pixels.toSlice()
     for index in Width * Height
     {
-        pixels[index] = cast(u32, (index * 2_654_435_761_u64) & 0xFFFF_FFFF)
+        Slice.storeAt(bytes, index * 4, cast(u32, (index * 2_654_435_761_u64) & 0xFFFF_FFFF))
     }
 
     copyFrameBytes(output.pixels.toSlice()[until source.byteCount], source.pixels.toSlice()[until source.byteCount])

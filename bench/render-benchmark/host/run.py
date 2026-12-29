@@ -324,17 +324,32 @@ def recording_estimates(log, replay):
 def native_scheduling_samples(log, replay):
     _, modes = replay
     by_mode = {mode: {} for mode in modes}
+    list_ends = {}
     for line in log.read_text(encoding='utf-8').splitlines():
-        if not line.startswith('host native '):
-            continue
-
-        mode, tick, recorded, observed = map(int, line.split()[2:])
-        if mode not in by_mode or tick in by_mode[mode] or not 0 < recorded <= observed:
-            raise ValueError(f'{log}: invalid native scheduling timing for {(mode, tick)}')
-        by_mode[mode][tick] = recorded, observed
+        if line.startswith('host list end '):
+            mode, tick, recorded = map(int, line.split()[3:])
+            key = mode, tick
+            if key in list_ends or recorded <= 0:
+                raise ValueError(f'{log}: invalid command-list end for {key}')
+            list_ends[key] = recorded
+        elif line.startswith('host native '):
+            mode, tick, scope_end, observed = map(int, line.split()[2:])
+            if mode not in by_mode or tick in by_mode[mode] or not 0 < scope_end <= observed:
+                raise ValueError(f'{log}: invalid native scheduling timing for {(mode, tick)}')
+            by_mode[mode][tick] = scope_end, observed
 
     if any(by_mode[mode].keys() != ticks.keys() for mode, ticks in modes.items()):
         raise ValueError(f'{log}: incomplete native scheduling trace')
+    if list_ends:
+        expected = {(mode, tick) for mode, ticks in modes.items() for tick in ticks}
+        if list_ends.keys() != expected:
+            raise ValueError(f'{log}: incomplete command-list end trace')
+        for mode, ticks in by_mode.items():
+            for tick, (scope_end, observed) in ticks.items():
+                recorded = list_ends[mode, tick]
+                if recorded > scope_end:
+                    raise ValueError(f'{log}: command-list end is after its recording scope for {(mode, tick)}')
+                ticks[tick] = recorded, scope_end, observed
     return 1_000_000_000, by_mode
 
 
@@ -897,6 +912,18 @@ def report_submission_trace(replays, modes, executor):
             print(f'| {label} | {view_label} | {owner} | {count:,} | {incomplete:,} | {dispatch} | {work} |')
 
 
+def report_native_scheduling(replays, modes, owner=''):
+    widths = {len(row) for _, replay in replays for ticks in replay.values() for row in ticks.values()}
+    metrics = ('recording scope end', 'tickets observed')
+    if widths == {3}:
+        metrics = ('last list recorded', *metrics)
+    elif widths != {2}:
+        raise ValueError('native scheduling rounds do not share the same recording timestamps')
+    prefix = f'{owner} native scheduling' if owner else 'Native scheduling'
+    print(f'\n{prefix}, from simulation commit. Median of run p50 / p95 / p99 in microseconds.')
+    report(replays, modes, metrics, percentiles=(0.5, 0.95, 0.99))
+
+
 def compare_scheduling_work(caller, executor, context):
     if caller.keys() != executor.keys():
         raise ValueError(f'{context}: the executor pair did not run the same modes')
@@ -973,8 +1000,7 @@ def compare_submission_executors(artifact, output, args):
     for executor, label in ((False, 'Caller'), (True, 'Executor')):
         report_submission_trace(dispatch[executor], modes, executor)
         if native[executor]:
-            print(f'\n{label} native scheduling, from simulation commit. Median of run p50 / p95 / p99 in microseconds.')
-            report(native[executor], modes, ('recording scope end', 'tickets observed'), percentiles=(0.5, 0.95, 0.99))
+            report_native_scheduling(native[executor], modes, label)
 
 
 def main():
@@ -1159,8 +1185,7 @@ def main():
         report_submission_trace(submissions, modes, args.submission_executor)
         report_recording_estimates(estimates, modes)
     if native_timings:
-        print('\nNative scheduling, from simulation commit. Median of run p50 / p95 / p99 in microseconds.')
-        report(native_timings, modes, ('recording complete', 'tickets observed'), percentiles=(0.5, 0.95, 0.99))
+        report_native_scheduling(native_timings, modes)
 
 
 if __name__ == '__main__':

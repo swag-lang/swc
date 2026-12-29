@@ -62,6 +62,31 @@ const ReloadSource = """
     #[Swag.Shader.Fragment]
     func paintMeshReload(#[Swag.Shader.StageInput] point: ReloadVertex)->F32x4 => point.color
 
+    struct VaryingOut
+    {
+        #[Swag.Shader.Position]
+        position: F32x4
+        channels: F32x4
+    }
+
+    struct VaryingIn
+    {
+        channels: F32x4 // Read varying.
+    }
+
+    #[Swag.Shader.Vertex]
+    func coverVarying(push: ReloadPush)->VaryingOut
+    {
+        let place = squareCorner(Swag.Shader.vertexIndex()) * 4 - 1
+        return {[place.x, place.y, 0, 1], push.color}
+    }
+
+    #[Swag.Shader.Fragment]
+    func paintVarying(#[Swag.Shader.StageInput] point: VaryingIn)->F32x4
+    {
+        let green = point.channels.y == 1 ? 1.0_f32 : 0
+        return [1 - green, green, 0, 1]
+    }
     """
 
 // The constants that the test gives to these shaders.
@@ -462,6 +487,35 @@ impl ReloadTrial
     let mended = trial.device.shaderReload()
     Swag.require(mended.failed == 1 and mended.reloaded == 1)
     Swag.require(trial.color(paint, vertices: vertices) == Pixel.Argb.Red)
+}
+
+// A failed vertex-to-fragment link retains the original pipeline until both stages agree.
+const CoverVarying = #run reloadStage("coverVarying")
+const PaintVarying = #run reloadStage("paintVarying")
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var trial = ReloadTrial.create()
+    defer trial.close()
+    let gpu: IDevice = trial.device
+    let paint = expect gpu.createPipeline({shaders: {CoverVarying, PaintVarying, name: "test.reload.varying"},
+                                           cullMode: .None, depthTest: false, pushConstantBytes: #sizeof(ReloadConstants)})
+    defer gpu.destroyPipeline(paint)
+    Swag.require(trial.color(paint) == Pixel.Argb.Lime)
+
+    trial.save("channels: F32x4 // Read varying.", "channels: U32x4 // Read varying.")
+    trial.settle()
+    let changed = trial.device.shaderReload()
+    Swag.require(changed.failed == 1 and changed.reloaded == 0)
+    Swag.require(changed.message.contains("varying location 0") and trial.color(paint) == Pixel.Argb.Lime)
+
+    trial.save("return [1 - green, green, 0, 1]", "return [green, 1 - green, 0, 1]")
+    trial.settle()
+    let mended = trial.device.shaderReload()
+    Swag.require(mended.failed == 1 and mended.reloaded == 1)
+    Swag.require(trial.color(paint) == Pixel.Argb.Red)
+    Swag.require(trial.device.stats().validationMessages == 0)
 }
 
 // A view follows the shaders of Prism from a command, between two frames: every file that its pipelines hold is found from the text of the

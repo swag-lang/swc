@@ -976,6 +976,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Evidence: when the source index has no digest, the lookup
   reads the range to compute the key. A subsequent miss reads
   that range again for cooking and verifies it before publishing.
+- Progress: Graph cooks also verify source bytes against the digest used to build their key.
+  A source replaced between keying and reading fails the cook before any pack is written.
+  The next cook can publish the replacement under its own key.
 - Next: count repeated logical reads for cold mesh and texture
   cooks. Reuse unchanged input data from the lookup under a
   bounded lease, and test replacement while a cook is queued.

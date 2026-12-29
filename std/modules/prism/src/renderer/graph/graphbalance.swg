@@ -278,6 +278,7 @@ struct GraphBalance
     nextKeys:     HashTable!{string, u64}  // Next key of a name while assigning a frame's keys.
     keys:         Array!{u64}             // Key of each declared pass of the frame.
     frame:        u64
+    nextExpiry:   u64 = Swag.U64.Max      // Earliest frame when a retained cost could expire.
     tuner:        GraphTuner     // Parts per worker when the whole pool is available.
     workerTuners: Array!{GraphTuner}    // Separate cost comparisons for smaller host allowances.
     tunedWorkers: u32                 // Effective allowance, zero for the whole pool.
@@ -307,6 +308,7 @@ impl GraphBalance
         }
 
         .costs.add({key: key, seen: .frame})
+        .nextExpiry = Math.min(.nextExpiry, .frame + ForgetFrames + 1)
         entry.value = cast(u32, .costs.count)
         return entry.value - 1
     }
@@ -317,26 +319,11 @@ impl GraphBalance
         where ends .nextKeys
     {
         .frame += 1
-        var kept = 0_u64
-        for ref cost, index in .costs
+        if .frame >= .nextExpiry
         {
-            if .frame - cost.seen > ForgetFrames
-            {
-                .costIndices.remove(cost.key)
-                continue
-            }
-
-            if kept != index
-            {
-                .costs[kept] = deref cost
-                let entry = unwrap .costIndices.tryFind(cost.key)
-                entry.value = cast(u32, kept + 1)
-            }
-
-            kept += 1
+            .expireCosts()
         }
 
-        .costs.resize(kept)
         .keys.clear()
         for pass in passes
         {
@@ -354,6 +341,34 @@ impl GraphBalance
         }
 
         .nextKeys.clear()
+    }
+
+    // Recording a pass can only delay its expiry. Refresh that deadline when the scan is due.
+    private mtd expireCosts()
+    {
+        .nextExpiry = Swag.U64.Max
+        var kept = 0_u64
+        for ref cost, index in .costs
+        {
+            let expires = cost.seen + ForgetFrames + 1
+            if .frame >= expires
+            {
+                .costIndices.remove(cost.key)
+                continue
+            }
+
+            if kept != index
+            {
+                .costs[kept] = deref cost
+                let entry = unwrap .costIndices.tryFind(cost.key)
+                entry.value = cast(u32, kept + 1)
+            }
+
+            .nextExpiry = Math.min(.nextExpiry, expires)
+            kept += 1
+        }
+
+        .costs.resize(kept)
     }
 
     private func followingKey(key: u64)->u64 => key * #wrap 0x9E37_79B9_7F4A_7C15 + #wrap 1

@@ -134,6 +134,13 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
     let expired = balance.costOf(expected[1])
     Swag.require(expired == 1 and balance.costs[expired].frames == 0)
     Swag.require(balance.keys.toSlice() == expected.toSlice())
+
+    balance.begin([])
+    Swag.require(balance.costs.count == 2)
+    balance.frame += GraphBalance.ForgetFrames - 1
+    balance.begin([])
+    Swag.require(balance.costs.isEmpty())
+    Swag.require(balance.costOf(last) == 0 and balance.costs[0].frames == 0)
 }
 
 // A measured pass is cut where its commands are evenly shared: a slice of the item range whose

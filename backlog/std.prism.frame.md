@@ -188,8 +188,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   measured a median of 1,510 to 31 µs and a p95 of 1,893 to 90 µs at 1,024 passes. At 512
   passes the median fell from 363 to 14 µs. At 16 passes both medians were 0.47 µs. These
   are the medians of three runs of GraphBalance.begin and costOf, with matching cost indices.
-- Next: Measure whole-frame allocation and planning costs on an editor view family that alternates
-  lights and minimaps.
+- Evidence: Retained costs are now scanned only when the earliest possible expiry arrives.
+  In a pinned Release replay alternating 96-pass and 24-pass graphs on a recording device,
+  median per-frame compilation fell from 7.23 to 6.59 µs with 512 retained costs and from
+  9.35 to 6.81 µs with 2,048. At 64 retained costs with 32-pass and 16-pass graphs it fell
+  from 2.85 to 2.75 µs. Results cover 32 warmed batches of 300 frames per variant in interleaved
+  runs. The same pass keys select the same costs and command-list counts.
+- Next: Measure allocations and prediction error on a live editor view family that alternates
+  its main view and minimap.
 - Done when: Publish elapsed compilation cost, allocations and lookup work. Preserve key
   identity and expiration through removal and reinsertion. Check prediction error when
   alternating a minimap and a main view. Keep the simpler path where indexing costs more.

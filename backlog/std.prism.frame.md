@@ -91,7 +91,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   changes one mip while the following view still reads the other.
   A device that forwards fallible ticket polling can validate a pending producer without the
   separate ownership service. The graph submits a GPU wait, rejects unissued tickets, and
-  propagates other polling errors before submitting any work.
+  propagates other polling errors before submitting any work. The graph reuses its last
+  successful check per queue during compilation when several imports name the same ticket.
+  Each resource still receives its acquire, and a different producer or a later compilation
+  validates the ticket again.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global
@@ -244,8 +247,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 
 - Tags: #optim #validate #robustness #concurrency #gpu #rendering #3d
 - Next: Repeat caller-priority at a natural boundary on distinct physical graphics and compute
-  queues under real pass work. Check overflow and cancellation with a live prefix before
-  enabling an early path in the renderer.
+  queues under real pass work. Replay the overflow and cancellation cases on native queues before
+  enabling early submission in the renderer.
+- Evidence: A recording-device control keeps the accepted queue prefix pending during tail
+  reservation overflow or explicit host cancellation. Only the prefix submits. A retry uses
+  a fresh record buffer without waiting and leaves the prefix data intact. The original buffer
+  becomes reusable after the prefix completes.
 - Evidence: The [queue-boundary replay](../bench/render-benchmark/host/README.md#submitting-at-a-queue-boundary)
   matches 3,840 Vulkan frames with Compute and Graphics aliased to one native queue. With a
   20 ms tail and two existing submissions, concurrent early submission started the GPU before
@@ -290,6 +297,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   With 512 concurrent lists writing 32 records each, recording p95 rose from 1.26 to
   1.75 ms and the median rose from 284 to 333 microseconds. The payloads and flushes matched.
   Keep the existing layout for now.
+- Evidence: The [record-layout replay](../bench/render-benchmark/host/README.md#sizing-cpu-graph-record-ranges)
+  measures CPU metadata, payloads, flushes and frame timings. For four writers across 16,384
+  lists, a compact range array with a list index used 65,632 bytes instead of 393,216 and
+  reduced isolated setup p95 from 9.74 to 1.49 microseconds. Across 512 concurrent writers the
+  full-graph recording p95 rose from 243.06 to 288.09 microseconds. Skipping ranges only when
+  there were no writers also raised the recording tail of the dense control.
 - Next: Measure recording CPU cost and peak descriptors under delayed retirement on coherent and
   noncoherent devices.
 - Done when: Validate capacity before recording or provide a bounded overflow path. Report
@@ -397,6 +410,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   result, as does a pick completed after its scene was replaced.
   A retained pick restores the renderer settings after recording, even when it submits
   no work or when the submission fails. The readback remains asynchronous.
+- Progress: The owned worker stages at most eight picks at a time and drains unavailable
+  requests within the original request limit before continuing. Publishing a result looks
+  up its serial in the ordered queue. With 8,192 pending picks, five CPU replay rounds
+  reduced initial staging p95 from 44.93 to 0.06 microseconds and scratch space from
+  256 KiB to 256 bytes. A native replay completes a retained pick after twelve unavailable
+  requests without a new frame request.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding
@@ -458,8 +477,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Progress: Pose writes carry a separate change-log stamp. Moving 10,000 placements with 100
   joints and eight weights copies no pose rows across either relay, down from about 46 MiB per
   packet. Editing one pose carries its 302 records and preserves the other palettes.
-- Next: Alternate small and large rigs across slots and measure unused ranges and high-water
-  memory. Reclaim ranges with safe reuse and verify bounds and motion across both frame slots.
+- Progress: A CPU palette displaced by slot growth can serve another slot of the exact size.
+  Three paired Release replays alternating 48- and 96-joint rigs reduced the logical source
+  and mirror palettes from 72.75 to 54.50 MiB at 8,192 replacements. The source's reserved
+  capacity stayed at 73 MiB. Combined allocation and relay p95 fell from 407 to 366 ms.
+  Both relay snapshots preserve the existing weights until they receive the replacement.
+- Next: Measure other rig-size distributions and reclaim unused backing capacity.
 - Related: std.prism.frame.023, std.prism.frame.029
 
 ### std.prism.frame.029 — Bound sparse world storage and replication across game views

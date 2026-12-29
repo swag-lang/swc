@@ -8,7 +8,11 @@ struct VirtualTextureBinding
     tiles:   U32x4    // Atlas layer width and height, then the wrap mode on each axis.
 }
 
-const VirtualTextureHeaderWords = 12_u32
+const VirtualTextureCacheWord = 2_u32
+const VirtualTextureCacheLayer = 0x80000000_u32
+const VirtualTexturePackedTail = 0x40000000_u32
+const VirtualTextureTailHeightWord = 12_u32
+const VirtualTextureHeaderWords = 13_u32
 const VirtualTextureMipWords = 32_u32
 const VirtualTextureFirstPageWord = VirtualTextureHeaderWords + VirtualTextureMipWords
 
@@ -83,8 +87,18 @@ impl VirtualTextureBinding
                 tileY = Swag.min(Swag.max(tileY, 0.5), cast(f32, Swag.min(height - row * 128, 128)) - 0.5)
             }
 
-            let at: F32x3 = [tileX / cast(f32, .tiles.x), tileY / cast(f32, .tiles.y), cast(f32, layer - 1)]
-            let atlas = Swag.Shader.texture2DArray(TableSet, TextureTable, .sources.x)
+            let shared = (layer & VirtualTextureCacheLayer) != 0
+            var physicalLayer = (layer & ~(VirtualTextureCacheLayer | VirtualTexturePackedTail)) - 1
+            var atlasHeight = .tiles.y
+            if (layer & VirtualTexturePackedTail) != 0
+            {
+                tileY += cast(f32, physicalLayer)
+                physicalLayer = 0
+                atlasHeight = table[VirtualTextureTailHeightWord]
+            }
+
+            let at: F32x3 = [tileX / cast(f32, .tiles.x), tileY / cast(f32, atlasHeight), cast(f32, physicalLayer)]
+            let atlas = Swag.Shader.texture2DArray(TableSet, TextureTable, shared ? table[VirtualTextureCacheWord] : .sources.x)
             let sampler = samplerAt(.sources.y)
             var value = Swag.Shader.sampleLevel(atlas, sampler, at, 0)
             if .sources.w

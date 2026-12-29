@@ -537,9 +537,20 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.028 — Select a spatial reconstruction fallback at equal cost
 
 - Tags: #optim #validate #gpu #image #rendering #3d
-- Next: Compare the bounded sixteen-texel Lanczos-2 spatial path with bilinear and edge-adaptive
-  reconstruction on diagonal fences, UI rendered into the scene, HDR edges and alpha cutouts.
-  Include native TAA followed by spatial upscale and history-free first frames.
+- Evidence: Spatial upscaling interpolates along a diagonal when the two sides continue in
+  the neighboring texels. Elsewhere it keeps the bounded Lanczos-2 reconstruction. A fixture
+  checks both diagonal directions, premultiplied edge coverage and an isolated bright texel.
+- Evidence: In a 12-frame Vulkan pan at 832 by 468, with 50% internal scale, mean RGB error
+  over the three panels falls from 3.69 to 3.14 display levels against a linear-resampled 3×
+  replay. The shallow blue diagonals improve from 4.37 to 3.41. At 67% scale the same panel
+  region goes from 2.50 to 2.30, and a narrow-stroke variant at 50% goes from 3.60 to 3.07.
+  An eight-frame pan at 831 by 467 and 57% scale goes from 3.04 to 2.76 in the panel region.
+- Cost: Three paired Lavapipe runs with 48 warmed frames each measure a spatial pass median
+  of 10.89 to 10.14 ms and a GPU frame median of 36.77 to 33.01 ms. A confirmed diagonal uses
+  eight texel reads. A rejected candidate can read four support texels before the sixteen-tap
+  filter. No additional pass or image is needed.
+- Next: Compare with bilinear on scene UI, HDR edges and alpha cutouts, and measure dense fine
+  detail on hardware. Include native TAA followed by spatial upscale and history-free first frames.
 - Done when: Publish time, ringing, edge spread, coverage and texture contrast for even and odd
   targets. Choose a fallback per device capability and verify a clean transition when temporal
   history becomes available.

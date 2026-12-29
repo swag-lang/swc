@@ -60,6 +60,25 @@ Without explicit values, enums start at 0 and increment by 1.
 }
 
 /**
+# Default Value of an Enum
+
+A variable or a field of an enum type that is given no value holds zero. When no member of the enum is worth zero, it holds the
+first member: an enum holds only the values that its members have. Flags and open enums can hold any number, so theirs is zero.
+*/
+#test
+{
+    enum Light: u8 { Red = 1, Amber, Green }
+    struct Signal { light: Light }
+
+    var light:  Light
+    var signal: Signal
+    var row:    [4] Light
+    Swag.require(light == .Red)
+    Swag.require(signal.light == .Red)
+    Swag.require(row[3] == .Red)
+}
+
+/**
 Custom values can be assigned manually.
 */
 #test

@@ -59,6 +59,15 @@ private const FreeChecks = SafetyChecks.Overflow | .Math | .NaN | .Assert
 func checkLostTests(program: *const Program, findings: *Array!{StrictFinding})
     where ends findings
 {
+    // Read once: a search of all the attributes for each use would cost their square.
+    var trusted: HashTable!{u64, bool}
+    for ref use in program.attributeUses where use.known != 0 and
+                                               program.units[use.unit].isStrict and
+                                               program.names.get(use.known) == "Trusted"
+    {
+        trusted.add(groupKey(use), true)
+    }
+
     for ref use in program.attributeUses where use.known != 0 and
                                                use.call != 0 and
                                                program.units[use.unit].isStrict and
@@ -68,7 +77,8 @@ func checkLostTests(program: *const Program, findings: *Array!{StrictFinding})
         let list = tree.childList(use.call, Slot.CallExpr.Arguments)
         if list.count != 2 or
            tree.kindOf(list[1]) == .BoolLiteral and program.tokenText(use.unit, tree.node(list[1]).token) == "true" or
-           isTrustedToo(program, use)
+           // The same declaration or block is also trusted: the order of the attributes says nothing.
+           trusted.contains(groupKey(use))
         {
             continue
         }
@@ -91,19 +101,8 @@ func checkLostTests(program: *const Program, findings: *Array!{StrictFinding})
     }
 }
 
-// Returns whether the same declaration or block is also trusted: the order of the attributes says nothing.
-private func isTrustedToo(program: *const Program, use: *const AttributeUse)->bool
-{
-    for ref other in program.attributeUses where other.known != 0 and
-                                                 other.unit == use.unit and
-                                                 other.group == use.group and
-                                                 program.names.get(other.known) == "Trusted"
-    {
-        return true
-    }
-
-    return false
-}
+// Names the declaration or the block that an attribute marks.
+private func groupKey(use: *const AttributeUse)->u64 => cast(u64, use.unit) << 32 | cast(u64, use.group)
 
 // Returns the bytes from an attribute to the end of the body that follows it: a block, or an expression after `=>`.
 private func rangeOf(program: *const Program, use: *const AttributeUse)->TrustedRange

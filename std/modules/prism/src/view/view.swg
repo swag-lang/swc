@@ -108,6 +108,7 @@ struct View
     firstPresentation: Swag.AtomicFlag                // The presenter has drawn a frame from this device.
     handoffMutex:      Swag.Mutex                     // Guards `handoff`; the worker holds it while it receives.
     handoff:           maybe *WorldHandoff            // Where frames take their world from; null to extract it from the scene.
+    adapterId:         Guid128                        // Set once before the view starts its thread.
     mutex:             Swag.Mutex                     // Guards every field below.
 
     startupFailed:    bool                // Terminal failure before the view could process requests.
@@ -185,9 +186,9 @@ impl View
     //
     // See [[Prism.View.start]] for the options and for starting without waiting. Fails and
     // releases the view if its thread cannot start or its renderer cannot open.
-    func open(shaderFallbacks: bool = true)->*View fail
+    func open(shaderFallbacks: bool = true, adapterId: Guid128 = {})->*View fail
     {
-        let result = try start(shaderFallbacks)
+        let result = try start(shaderFallbacks, adapterId)
         defer #fail close(result)
         result.ready.wait()
         let failure = result.frameFailure()
@@ -206,14 +207,19 @@ impl View
     // views on software Vulkan also use raster lighting to keep requests responsive. Turn
     // `shaderFallbacks` off to wait for exact material shaders and use all requested lighting.
     //
+    // Supply an exact Vulkan UUID from [[Gpu.VulkanDevice.adapters]] in `adapterId`. With a zero
+    // UUID, the device uses the default selection. An unavailable or incompatible UUID fails
+    // startup.
+    //
     // The returned view accepts scenes and frame requests immediately. Poll
     // [[Prism.View.frameFailure]] for problems opening the renderer or rendering the frame.
     // Fails if the view's thread cannot start. Release the returned view with [[Prism.View.close]].
-    func start(shaderFallbacks: bool = true)->*View fail
+    func start(shaderFallbacks: bool = true, adapterId: Guid128 = {})->*View fail
     {
         let result = Memory.new!{View}()
         defer #fail Memory.delete(result)
         result.fallbacks = shaderFallbacks
+        result.adapterId = adapterId
         result.wake.init()
         result.ready.init()
         try result.thread.init(ref worker, result)
@@ -630,25 +636,75 @@ impl View
         return .pickSerial
     }
 
+    // The pick array is ordered by request serial. Call with the view mutex held.
+    private mtd const pickLowerBound(serial: u64)->u64
+    {
+        var first = 0_u64
+        var end   = .picks.count
+        while first < end
+        {
+            let middle = first + (end - first) / 2
+            if .picks[middle].request.serial < serial
+            {
+                first = middle + 1
+            }
+            else
+            {
+                end = middle
+            }
+        }
+
+        return first
+    }
+
+    // Copies pending requests in publication order, with the view mutex held.
+    internal mtd const collectPendingPicks(after, through: u64, requests: [..] PickRequest)->u64
+    {
+        if after >= through
+        {
+            return 0
+        }
+
+        let first = after ? .pickLowerBound(after + 1) : 0
+        var count = 0_u64
+        for pending in .picks.toSlice()[first until .picks.count]
+        {
+            if pending.request.serial > through or count == requests.count
+            {
+                break
+            }
+
+            if not pending.ready
+            {
+                requests[count] = pending.request
+                count += 1
+            }
+        }
+
+        return count
+    }
+
     // Delivers the result to the blocking caller for this serial, or keeps it for polling.
     internal mtd publishPick(serial: u64, result: ViewPick)
     {
         Sync.scopedLock(ref .mutex)
-        for ref pick, index in .picks where pick.request.serial == serial
+        let index = .pickLowerBound(serial)
+        if index == .picks.count or .picks[index].request.serial != serial
         {
-            let resolved = pick.request.sceneRevision == .sceneRevision ? result : ViewPick{frameRequest: .frameSerial}
-            if let completion = pick.completion
-            {
-                .picks.removeAtOrdered(index)
-                completion.publish(resolved)
-            }
-            else
-            {
-                pick.result = resolved
-                pick.ready  = true
-            }
-
             return
+        }
+
+        let pick = ref .picks[index]
+        let resolved = pick.request.sceneRevision == .sceneRevision ? result : ViewPick{frameRequest: .frameSerial}
+        if let completion = pick.completion
+        {
+            .picks.removeAtOrdered(index)
+            completion.publish(resolved)
+        }
+        else
+        {
+            pick.result = resolved
+            pick.ready  = true
         }
     }
 
@@ -1004,9 +1060,10 @@ internal impl View
             })
         }
 
-        let device = catch openObservedDevice({shaderFallbacks: view.fallbacks},
-                                              func|activity|() { reportViewActivity(activity, .Shaders) },
-                                              ref view.snapshot) as error
+        let options = DeviceOptions{shaderFallbacks: view.fallbacks, adapterId: view.adapterId}
+        let device  = catch openObservedDevice(options,
+                                               func|activity|() { reportViewActivity(activity, .Shaders) },
+                                               ref view.snapshot) as error
         {
             view.failStartup(Format.toString("cannot open a graphics device: %", Errors.message(error)))
             return
@@ -1071,7 +1128,7 @@ internal impl View
         var cookGeneration = 0_u64
         var worlds:        ViewWorlds
         var output:        ViewOutput
-        var pickRequests:  Array!{PickRequest}
+        var pickRequests:  [8] PickRequest
         var pickCopy:      ViewPickCopy
         var target:        TargetHandle
         var width, height: u32
@@ -1234,6 +1291,7 @@ internal impl View
             var pipelineStatistics = false
             var mirrored           = false
             var newOverlays        = false
+            var pickThrough, pickCount: u64
             scope
             {
                 Sync.scopedLock(ref view.mutex)
@@ -1249,7 +1307,6 @@ internal impl View
                     request.settings = softwareInteractiveSettings(request.settings)
                 }
 
-                pickRequests.clear()
                 if pickCopy.pending()
                 {
                     if newScene
@@ -1259,10 +1316,8 @@ internal impl View
                 }
                 else
                 {
-                    for pending in view.picks where not pending.ready
-                    {
-                        pickRequests.add(pending.request)
-                    }
+                    pickThrough = view.pickSerial
+                    pickCount   = view.collectPendingPicks(0, pickThrough, pickRequests)
                 }
 
                 requested = view.requested
@@ -1350,7 +1405,7 @@ internal impl View
             // it, first.
             let profiler  = renderer.profiler()
             let measuring = profiler.isEnabled() != profiling or profiler.isPipelineStatisticsEnabled() != pipelineStatistics
-            if pickRequests.count or
+            if pickCount or
                newScene or
                relight or
                changeColorLut or
@@ -1361,8 +1416,11 @@ internal impl View
                 output.presenting.wait()
             }
 
-            for pick in pickRequests
+            var pickIndex = 0_u64
+            while pickIndex < pickCount
             {
+                let pick = pickRequests[pickIndex]
+                pickIndex += 1
                 let published = ref output.published
                 var result    = ViewPick{frameRequest: published.recent[published.latest].request.serial}
                 var canRead = true
@@ -1381,6 +1439,14 @@ internal impl View
                 {
                     published.notifier.watch(TargetReadback.Slots, pickCopy.readback.ticket)
                     break
+                }
+
+                // Finish the original batch even when its first requests are unavailable.
+                if pickIndex == pickCount and pick.serial < pickThrough
+                {
+                    Sync.scopedLock(ref view.mutex)
+                    pickCount = view.collectPendingPicks(pick.serial, pickThrough, pickRequests)
+                    pickIndex = 0
                 }
             }
 

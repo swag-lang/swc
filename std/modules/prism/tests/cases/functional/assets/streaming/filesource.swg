@@ -468,6 +468,67 @@ impl Streaming.ISource for DelayedFileSource
     }
 }
 
+// Release alternate adjacent reads while their file lane is still completing the batch.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    const Count = 8
+    const Size  = 4096_u64
+    let path = patternFile(7, Count * Size)
+    defer catch File.delete(path)
+    var profile: ProfileSnapshot
+    profile.durationMs = 600_000
+    profile.collecting.store(Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks()))
+    var files  = Streaming.FileSource.create({backend: .Threads, threads: 1})
+    var loader = Streaming.Loader.create({maxReadsInFlight: Count})
+    loader.profileCapture = ref profile
+    var requests: [Count] Streaming.Request
+    scope
+    {
+        profile.streamMutex.lock()
+        defer profile.streamMutex.unlock()
+        let stream: Streaming.ISource = ref files
+        let loads = ref loader
+        loader.batch(func|loads, stream, path = path.toString(), ref requests|()
+        {
+            for ref request, index in requests
+            {
+                deref request = loads.request({source: stream, resource: path, offset: index * Size, size: Size})
+            }
+        })
+
+        for request, index in requests where index % 2
+        {
+            Swag.require(loader.state(request) == .Reading)
+            loader.release(request)
+        }
+    }
+
+    var delivered: Array!{Streaming.Request}
+    for request, index in requests where not (index % 2)
+    {
+        loader.waitFor(request)
+        let data = loader.data(request)
+        Swag.require(data.count == Size and holdsPattern(data, seed: 7, offset: index * Size))
+    }
+
+    loader.pump(ref delivered)
+    Swag.require(delivered.count == Count / 2)
+    for request in delivered
+    {
+        loader.release(request)
+    }
+
+    Threading.waitUntil("released file reads return their staging", func|loader = ref loader|()->bool
+    {
+        return loader.stats().stagingBytes == 0
+    })
+}
+
 // A ring the system refuses leaves `Automatic` on threads and fails every read of `Ring`.
 #test
 {

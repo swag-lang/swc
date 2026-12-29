@@ -9,6 +9,117 @@ private struct VirtualTextureSlot
     touched: u64
 }
 
+struct VirtualTextureEviction
+{
+    atlas: maybe *VirtualTextureAtlas
+}
+
+struct VirtualTextureCacheSlot
+{
+    atlas:   maybe *VirtualTextureAtlas // The atlas must stay at this address until it closes.
+    page:    u32
+    touched: u64
+}
+
+// Physical fine layers for compatible color textures, replaced by least recent request.
+#[Swag.NoCopy]
+struct VirtualTexturePageCache
+{
+    desc:       TextureDesc
+    texture:    TextureHandle
+    entry:      Descriptor
+    bytes:      u64
+    slots:      Array!{VirtualTextureCacheSlot}
+    references: u32
+    tick:       u64
+    users:      [3] SubmitTicket
+}
+
+impl VirtualTexturePageCache
+{
+    mtd const oldestLayer()->u32
+    {
+        var oldest = 0_u32
+        for layer in 1 until cast(u32, .slots.count)
+        {
+            if .slots[layer].touched < .slots[oldest].touched
+            {
+                oldest = layer
+            }
+        }
+
+        return oldest
+    }
+
+    mtd touch(layer: u32)
+    {
+        .tick += 1
+        .slots[layer].touched = .tick
+    }
+
+    mtd release(atlas: *const VirtualTextureAtlas)
+    {
+        for ref slot in .slots where slot.atlas == atlas
+        {
+            deref slot = {}
+        }
+
+        .references -= 1
+    }
+}
+
+// The caches used by a renderer. An unused cache is destroyed with its last texture binding.
+#[Swag.NoCopy]
+struct VirtualTextureCaches
+{
+    private entries: Array!{*VirtualTexturePageCache}
+}
+
+impl VirtualTextureCaches
+{
+    mtd acquire(device: IDevice, desc: TextureDesc, bytes: u64)->*VirtualTexturePageCache fail
+    {
+        for cache in .entries where cache.desc.format == desc.format and cache.desc.width == desc.width and
+                                    cache.desc.height == desc.height and cache.desc.layers == desc.layers
+        {
+            cache.references += 1
+            return cache
+        }
+
+        let texture = try createAtlasTexture(device, desc)
+        defer #fail device.destroyTexture(texture)
+        let entry = try device.createTextureDescriptor(texture)
+        let cache = Memory.new!{VirtualTexturePageCache}()
+        cache.desc       = desc
+        cache.texture    = texture
+        cache.entry      = entry
+        cache.bytes      = bytes
+        cache.references = 1
+        cache.slots.resize(desc.layers)
+        .entries.add(cache)
+        return cache
+    }
+
+    mtd trim(device: IDevice)
+    {
+        var index = 0_u64
+        while index < .entries.count
+        {
+            let cache = .entries[index]
+            if cache.references
+            {
+                index += 1
+                continue
+            }
+
+            device.destroyDescriptor(cache.entry)
+            device.destroyTexture(cache.texture)
+            Memory.delete(cache)
+            .entries.removeAt(index)
+        }
+    }
+}
+
 // Owns a fixed-size atlas and a dense page table for one mounted texture.
 // Refresh runs at an admission point between submissions. The last user on each queue orders
 // the copies on Vulkan. Other backends defer publication until earlier readers complete.
@@ -17,6 +128,7 @@ struct VirtualTextureAtlas
 {
     private device:     maybe IDevice
     private source:     maybe *Pack.Source
+    private cache:      maybe *VirtualTexturePageCache
     private layout:     Cook.VirtualTexture.Layout
     private texture:    TextureHandle
     private normalZ:    TextureHandle
@@ -32,6 +144,10 @@ struct VirtualTextureAtlas
     private tick:       u64
     private publication: u64
     private tailCount:  u32
+    private packedTailHeight: u32
+    private tailRows:   [Shading.VirtualTextureMipWords] u32
+    private missingTailPages: u32
+    private tailRepair: Array!{u8}
     private width:      u32
     private height:     u32
     private format:     TextureFormat
@@ -41,7 +157,7 @@ struct VirtualTextureAtlas
 impl VirtualTextureAtlas
 {
     // Mounts the pack once and pins its complete mip tail before exposing a binding.
-    mtd open(device: IDevice, source: *Pack.Source, capacity: u32, budget: u64) fail
+    mtd open(device: IDevice, source: *Pack.Source, capacity: u32, budget: u64, caches: maybe *VirtualTextureCaches = null) fail
         where .device keeps device
         where .source keeps source
     {
@@ -75,12 +191,43 @@ impl VirtualTextureAtlas
 
         atlas.layers = Math.min(capacity, wordCount - Shading.VirtualTextureFirstPageWord)
         let tableDesc = BufferDesc{size: cast(u64, wordCount) * #sizeof(u32), usage: .Storage}
-        var bytes = (try device.textureMemory(atlas)).size + (try device.bufferMemory(tableDesc)).size
+        let tableBytes = (try device.bufferMemory(tableDesc)).size
+        var bytes = (try device.textureMemory(atlas)).size + tableBytes
         if paired
         {
             var plane = atlas
             plane.format = .Bc4
             bytes += (try device.textureMemory(plane)).size
+        }
+
+        var cacheDesc: TextureDesc
+        var cacheBytes: u64
+        var packedTailHeight: u32
+        var tailRows: [Shading.VirtualTextureMipWords] u32
+        if caches and options.usage == .Color and atlas.layers > tailCount
+        {
+            var fine = atlas
+            fine.layers -= tailCount
+            var tail = atlas
+            tail.layers = 1
+            tail.height = 0
+            for mip in layout.tailMip() until layout.levels()
+            {
+                tailRows[mip] = tail.height
+                let page = try layout.extent({mip, 0, 0})
+                tail.height += page.storedHeight
+            }
+
+            let local = (try device.textureMemory(tail)).size + tableBytes
+            let shared = (try device.textureMemory(fine)).size
+            if local <= budget and shared <= budget - local
+            {
+                atlas            = tail
+                bytes            = local
+                cacheDesc        = fine
+                cacheBytes       = shared
+                packedTailHeight = tail.height
+            }
         }
 
         if bytes > budget
@@ -91,12 +238,19 @@ impl VirtualTextureAtlas
         .device    = device
         .source    = source
         .layout    = layout
-        .width     = atlas.width
-        .height    = atlas.height
+        .width     = extent.storedWidth
+        .height    = extent.storedHeight
         .format    = format
         .gpuBytes  = bytes
         .tailCount = tailCount
+        .packedTailHeight = packedTailHeight
+        .tailRows  = tailRows
         defer #fail .close()
+
+        if cacheBytes
+        {
+            .cache = try (unwrap caches).acquire(device, cacheDesc, cacheBytes)
+        }
 
         .slots.resize(atlas.layers)
         .words.resize(wordCount)
@@ -113,8 +267,18 @@ impl VirtualTextureAtlas
         .sampler   = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None})
         .samplerId = try device.createSamplerDescriptor(.sampler)
         let binding = .binding()
-        #assert(#sizeof(Shading.VirtualTextureBinding) == Shading.VirtualTextureHeaderWords * #sizeof(u32))
+        #assert(#sizeof(Shading.VirtualTextureBinding) == Shading.VirtualTextureTailHeightWord * #sizeof(u32))
         Memory.copy(.words.storage(), ref binding, #sizeof(Shading.VirtualTextureBinding))
+        if let cache = .cache
+        {
+            .words[Shading.VirtualTextureCacheWord] = cache.entry.index
+        }
+
+        if .packedTailHeight
+        {
+            try .openPackedTail(device, source)
+        }
+
         let contents = cast([..] const u8, .words.toSlice())
         if device is VulkanDevice as vk
         {
@@ -125,7 +289,12 @@ impl VirtualTextureAtlas
             .table = try device.createBuffer(tableDesc, contents)
         }
 
-        .tableId   = try device.createBufferDescriptor(.table, 0, tableDesc.size)
+        .tableId = try device.createBufferDescriptor(.table, 0, tableDesc.size)
+        if .packedTailHeight
+        {
+            return
+        }
+
         for layer in tailCount
         {
             let mip  = layout.tailMip() + layer
@@ -150,6 +319,12 @@ impl VirtualTextureAtlas
                 deref ticket = {}
             }
 
+            if let cache = .cache
+            {
+                cache.release(me)
+                .cache = null
+            }
+
             device.destroyDescriptor(.samplerId)
             device.destroyDescriptor(.tableId)
             device.destroyDescriptor(.normalZId)
@@ -170,13 +345,21 @@ impl VirtualTextureAtlas
             .texture   = {}
             .words.clear()
             .slots.clear()
+            .tailRepair.free()
+            .missingTailPages = 0
+            .packedTailHeight = 0
             .tick = 0
             .publication = 0
             .gpuBytes = 0
         }
     }
 
-    mtd const allocatedBytes()->u64 => .gpuBytes
+    mtd const ownedBytes()->u64 => .gpuBytes
+
+    mtd const allocatedBytes()->u64 => .gpuBytes + (.cache ? .cache.bytes : 0)
+
+    mtd const sharesFinePages(other: *const VirtualTextureAtlas)->bool
+        => me == other or (.cache and .cache == other.cache)
     mtd const revision()->u64 => .publication
     mtd const feedbackPageCount()->u32 => cast(u32, .words.count) - Shading.VirtualTextureFirstPageWord
 
@@ -207,17 +390,17 @@ impl VirtualTextureAtlas
     // Records the submission that consumed the atlas. Older uses of the same queue retire with it.
     mtd noteUse(ticket: SubmitTicket)
     {
-        let user = ref .users[cast(u32, ticket.queue)]
-        if ticket.value > user.value
+        keepVirtualTextureUse(.users, ticket)
+        if let cache = .cache
         {
-            deref user = ticket
+            keepVirtualTextureUse(cache.users, ticket)
         }
     }
 
     mtd const feedbackOffset(coord: Cook.VirtualTexture.Coord)->u32
         => .wordAt(coord) - Shading.VirtualTextureFirstPageWord
 
-    mtd const fineLayers()->u64 => .slots.count - .tailCount
+    mtd const fineLayers()->u64 => .cache ? .cache.slots.count : .slots.count - .tailCount
 
     mtd const isResident(coord: Cook.VirtualTexture.Coord)->bool => .words[.wordAt(coord)] != 0
 
@@ -229,12 +412,12 @@ impl VirtualTextureAtlas
 
     // Makes the addressed page more recent or loads it when there is a reusable layer.
     // Returns false if the atlas is busy, the only usable result is an ancestor, or all layers are pinned.
-    mtd makeResident(coord: Cook.VirtualTexture.Coord)->bool fail
+    mtd makeResident(coord: Cook.VirtualTexture.Coord, eviction: maybe *VirtualTextureEviction = null)->bool fail
     {
         discard try .layout.extent(coord)
         if let entry = .words[.wordAt(coord)] where entry
         {
-            .touch(entry - 1)
+            .touchResident(entry)
             return true
         }
 
@@ -244,17 +427,17 @@ impl VirtualTextureAtlas
         }
 
         let page = try Cook.VirtualTexture.readPage(unwrap .source, coord)
-        return (try .publishPage(page.coord, page.bytes.toSlice())) and .wordAt(page.coord) == .wordAt(coord)
+        return (try .publishPage(page.coord, page.bytes.toSlice(), eviction)) and .wordAt(page.coord) == .wordAt(coord)
     }
 
     // Publishes an exact page that has already been read, in order between its old and new users.
-    mtd publishPage(coord: Cook.VirtualTexture.Coord, bytes: [..] const u8)->bool fail
+    mtd publishPage(coord: Cook.VirtualTexture.Coord, bytes: [..] const u8, eviction: maybe *VirtualTextureEviction = null)->bool fail
     {
         let extent = try .layout.extent(coord)
         let word = .wordAt(coord)
         if let entry = .words[word] where entry
         {
-            .touch(entry - 1)
+            .touchResident(entry)
             return true
         }
 
@@ -266,11 +449,30 @@ impl VirtualTextureAtlas
         let device = unwrap .device
         if device is VulkanDevice as vk where not vk.capturesTransfers()
         {
-            try vk.orderUploadsAfter(.users)
+            try vk.orderUploadsAfter(.cache ? .cache.users : .users)
         }
         else if not .canReplace()
         {
             return false
+        }
+
+        if coord.mip >= .layout.tailMip()
+        {
+            if .packedTailHeight
+            {
+                try .repairPackedTail(device, coord, extent, bytes)
+            }
+            else
+            {
+                try .publish(coord, extent, bytes, coord.mip - .layout.tailMip())
+            }
+            return true
+        }
+
+        if let cache = .cache
+        {
+            try .publishShared(cache, word, extent, bytes, eviction)
+            return true
         }
 
         let slot = .oldestLayer()
@@ -284,10 +486,70 @@ impl VirtualTextureAtlas
         return true
     }
 
+    // Place block-aligned tail pages in one layer and publish their row offsets with the table.
+    private mtd openPackedTail(device: IDevice, source: *Pack.Source) fail
+    {
+        .words[Shading.VirtualTextureTailHeightWord] = .packedTailHeight
+        var packed: Array!{u8}
+        packed.resize(.format.byteCount(.width, .packedTailHeight))
+        for mip in .layout.tailMip() until .layout.levels()
+        {
+            let page = try Cook.VirtualTexture.readPage(source, {mip, 0, 0})
+            if page.coord.mip == mip
+            {
+                .copyPackedTailPage(packed.toSlice(), mip, page.extent, page.bytes.toSlice())
+                .words[.wordAt(page.coord)] = .packedTailWord(mip)
+                .publication += 1
+            }
+            else
+            {
+                .missingTailPages += 1
+            }
+        }
+
+        try device.writeTexture({texture: .texture}, packed.toSlice())
+        // Keep a CPU copy only while a missing page can still need to update the shared layer.
+        if .missingTailPages
+        {
+            .tailRepair = #move packed
+        }
+    }
+
+    private mtd repairPackedTail(device: IDevice, coord: Cook.VirtualTexture.Coord, extent: Cook.VirtualTexture.Extent,
+                                 bytes: [..] const u8) fail
+    {
+        Swag.assert(.missingTailPages)
+        .copyPackedTailPage(.tailRepair.toSlice(), coord.mip, extent, bytes)
+        try device.writeTexture({texture: .texture}, .tailRepair.toSlice())
+        try .writeWord(.wordAt(coord), .packedTailWord(coord.mip))
+        .missingTailPages -= 1
+        if not .missingTailPages
+        {
+            .tailRepair.free()
+        }
+    }
+
+    private mtd const packedTailWord(mip: u32)->u32
+        => Shading.VirtualTexturePackedTail | (.tailRows[mip] + 1)
+
+    private mtd const copyPackedTailPage(target: [..] u8, mip: u32, extent: Cook.VirtualTexture.Extent,
+                                         bytes: [..] const u8)
+    {
+        let block = .format.isCompressed() ? 4_u32 : 1_u32
+        let sourcePitch = .format.byteCount(extent.storedWidth, block)
+        let targetPitch = .format.byteCount(.width, block)
+        let start = .tailRows[mip] / block
+        for y in extent.storedHeight / block
+        {
+            Memory.copy(target.buffer + (start + y) * targetPitch, bytes.buffer + y * sourcePitch, sourcePitch)
+        }
+    }
+
     private mtd const canReplace()->bool
     {
         let device = unwrap .device
-        for ticket in .users where not device.isComplete(ticket)
+        let users = .cache ? .cache.users : .users
+        for ticket in users where not device.isComplete(ticket)
         {
             return false
         }
@@ -313,6 +575,42 @@ impl VirtualTextureAtlas
         }
 
         return oldest
+    }
+
+    private mtd touchResident(entry: u32)
+    {
+        let layer = (entry & ~Shading.VirtualTextureCacheLayer) - 1
+        if (entry & Shading.VirtualTextureCacheLayer) != 0
+        {
+            (unwrap .cache).touch(layer)
+        }
+        else if (entry & Shading.VirtualTexturePackedTail) == 0
+        {
+            .touch(layer)
+        }
+    }
+
+    private mtd publishShared(cache: *VirtualTexturePageCache, word: u32, extent: Cook.VirtualTexture.Extent,
+                              bytes: [..] const u8, eviction: maybe *VirtualTextureEviction) fail
+    {
+        let layer = cache.oldestLayer()
+        let slot = ref cache.slots[layer]
+        if let previous = slot.atlas
+        {
+            try previous.writeWord(slot.page, 0)
+            if eviction
+            {
+                eviction.atlas = previous
+            }
+
+            deref slot = {}
+        }
+
+        try .uploadPlane(unwrap .device, cache.texture, .format, extent, layer, bytes)
+        try .writeWord(word, Shading.VirtualTextureCacheLayer | (layer + 1))
+        slot.atlas = me
+        slot.page  = word
+        cache.touch(layer)
     }
 
     private mtd touch(layer: u32)
@@ -365,6 +663,15 @@ impl VirtualTextureAtlas
         try device.writeBuffer(.table, cast(u64, word) * #sizeof(u32), Swag.makeSlice(cast([*] const u8, ref value), #sizeof(u32)))
         .words[word] = value
         .publication += 1
+    }
+}
+
+private func keepVirtualTextureUse(users: [..] SubmitTicket, ticket: SubmitTicket)
+{
+    let user = ref users[cast(u32, ticket.queue)]
+    if ticket.value > user.value
+    {
+        deref user = ticket
     }
 }
 

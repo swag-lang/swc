@@ -182,6 +182,39 @@ func defaultOf(body: *Body, type: TypeId)->u32
     return result
 }
 
+// Gives the default value of an enumeration that has no member worth zero, which is its first one. Such an enumeration holds only
+// the values of its members, so zero is not one. Flags and open enumerations can have any number, and zero is one of theirs.
+func firstDefault(body: *Body, type: TypeId, bits: *u64)->bool
+{
+    let program = body.program
+    if body.typeOf(type).kind != .Enum
+    {
+        return false
+    }
+
+    completeType(program, type)
+    let layout = program.types.enumOf(type)
+    let base   = program.types.kindOf(layout.underlying)
+    if layout.isFlags or
+       layout.isOpen or
+       layout.memberCount == 0 or
+       not TypeTable.isNumeric(program.types.storageKind(layout.underlying)) and base != .Rune
+    {
+        return false
+    }
+
+    for i in layout.firstMember until layout.firstMember + layout.memberCount
+    {
+        if program.types.members[i].bits == 0
+        {
+            return false
+        }
+    }
+
+    deref bits = program.types.members[layout.firstMember].bits
+    return true
+}
+
 // Writes the default value of a type in zeroed module data.
 //
 // `token` is the declaration to report when the type has none, or `NoToken` to accept zeros.
@@ -191,6 +224,13 @@ func writeDefault(body: *Body, type: TypeId, offset: u64, token: TokenId)
     let record  = deref program.types.get(type)
     if token != NoToken and not requireDefault(body, type, token)
     {
+        return
+    }
+
+    var bits: u64
+    if firstDefault(body, type, ref bits)
+    {
+        program.writeData(offset, record.size, bits)
         return
     }
 
@@ -208,7 +248,7 @@ func writeDefault(body: *Body, type: TypeId, offset: u64, token: TokenId)
     if record.kind == .Array
     {
         let kind = program.types.kindOf(record.element)
-        if kind == .Struct or kind == .Record or kind == .Array
+        if kind == .Struct or kind == .Record or kind == .Array or holdsDefaults(body, record.element)
         {
             let size = program.types.sizeOf(record.element)
             for i in record.count

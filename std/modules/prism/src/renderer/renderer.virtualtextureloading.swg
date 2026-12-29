@@ -161,7 +161,7 @@ internal impl Renderer
                     if not mount.atlas.isResident(request.page)
                     {
                         var published = 0_u32
-                        for prior in written where prior == mount
+                        for prior in written where mount.atlas.sharesFinePages(ref prior.atlas)
                         {
                             published += 1
                         }
@@ -273,15 +273,12 @@ internal impl Renderer
     private mtd publishVirtualTexturePage(mount: *VirtualTextureMount, demand: VirtualBaseColorDemand, bytes: [..] const u8)->bool fail
     {
         let before = mount.atlas.revision()
+        var eviction: Streaming.VirtualTextureEviction
         defer
         {
-            if mount.atlas.revision() != before
-            {
-                .markVirtualTextureContentsChanged(mount)
-            }
+            .markVirtualTexturePageUpdate(mount, before, eviction)
         }
-
-        return try mount.atlas.publishPage(demand.page, bytes)
+        return try mount.atlas.publishPage(demand.page, bytes, ref eviction)
     }
 
     private mtd markVirtualTextureReadFailed(mount: *VirtualTextureMount, id: u32)

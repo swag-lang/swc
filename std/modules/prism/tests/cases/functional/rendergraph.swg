@@ -379,6 +379,113 @@ impl IRenderPass for RecordWriterPass
     }
 }
 
+internal impl RenderGraph
+{
+    // Records a known batch boundary for the early-submission control.
+    mtd recordPrefixControl(pass: u64, recorders: [..] const IRenderPass)
+    {
+        Swag.require(.passes[pass].listCount == 1)
+        .recordPart(pass, 0, recorders, .recordingJob)
+    }
+}
+
+// Exercise an early caller submission while the tail still has a recording job. Keep its
+// accepted ticket through tail overflow and explicit cancellation, and retry without a wait.
+#test
+{
+    for cancel in [false, true]
+    {
+        var device = RecordingDevice{holdQueues: true}
+        let gpu: IDevice = ref device
+        let desc = BufferDesc{size: 16, usage: .Storage}
+        let middle = expect gpu.createBuffer(desc, [])
+        defer gpu.destroyBuffer(middle)
+        let result = expect gpu.createBuffer(desc, [])
+        defer gpu.destroyBuffer(result)
+
+        var graph: RenderGraph
+        defer graph.release(gpu)
+        defer device.completeAll()
+        graph.begin()
+        let input = graph.importBuffer("prefix output", middle)
+        let output = graph.importBuffer("frame output", result)
+        let prefix = graph.addPass("prefix", .Compute, .Compute, recordSlots: 2)
+        graph.write(prefix, input)
+        let tail = graph.addPass("tail", .Compute, recordSlots: 1)
+        graph.read(tail, input)
+        graph.write(tail, output)
+        var writer = RecordWriterPass{2}
+        let recorders: [2] IRenderPass = [ref writer, ref writer]
+        let passes: [..] const IRenderPass = recorders
+        Swag.require(expect graph.beginExecution(gpu, passes) == 2)
+
+        var jobs: Threading.TaskGraph
+        let current = ref graph
+        let submitPrefix = jobs.addCaller(func|current, passes, gpu, cancel|(job) fail
+        {
+            current.recordPrefixControl(0, passes)
+            try current.records.flush(gpu, current.passes.toSlice())
+            let ticket = try gpu.submit({queue: .Compute, lists: [ref current.lists[0]]})
+            current.tickets.add(ticket)
+            if cancel
+            {
+                job.graph().cancel()
+            }
+        })
+        var tailRecorded = false
+        let recordTail = jobs.add(func|current, passes, ref tailRecorded|(_)
+        {
+            current.recordPrefixControl(1, passes)
+            tailRecorded = true
+        })
+        let submitTail = jobs.addCaller(func|current, gpu|(_) fail
+        {
+            try current.records.flush(gpu, current.passes.toSlice())
+            let ticket = try gpu.submit({lists: [ref current.lists[1]], waits: current.submissions()})
+            current.tickets.add(ticket)
+        })
+        let cleanup = jobs.addCaller(func|current, gpu|(job)
+        {
+            Swag.require(job.isCancelled())
+            current.records.finish(current.submissions())
+            current.releaseFrameStorage(gpu)
+        })
+        jobs.precede(submitPrefix, recordTail)
+        jobs.precede(recordTail, submitTail)
+        jobs.precede(submitTail, cleanup)
+        jobs.keepOnCancel(cleanup)
+        if cancel
+        {
+            expect jobs.run()
+        }
+        else
+        {
+            requireError(try jobs.run(), Errors.BadParameterError,
+                         message: "render graph pass 'tail' exceeded its reservation of 1 records for list 1")
+        }
+
+        Swag.require(tailRecorded != cancel)
+        Swag.require(device.batches.count == 1 and device.flushes == 1)
+        Swag.require(graph.submissions().count == 1 and graph.records.current == 0)
+        let ticket = graph.submissions()[0]
+        let original = graph.records.buffers[0].buffer
+        Swag.require(ticket.queue == .Compute and not gpu.isComplete(ticket))
+        Swag.require(graph.records.buffers[0].tickets.toSlice() == [ticket])
+
+        expect graph.records.begin(gpu, graph.passes.toSlice(), 2)
+        Swag.require(graph.records.current == 2 and device.waited == 0)
+        discard graph.records.write(0, 0x42_u32)
+        graph.records.finish([])
+        let retained = expect gpu.mapBuffer(original)
+        Swag.require(deref cast(*const u32, retained.buffer + GraphRecords.RecordBytes) == 1)
+
+        device.completeAll()
+        expect graph.records.begin(gpu, graph.passes.toSlice(), 2)
+        Swag.require(graph.records.current == 1 and graph.records.buffers[0].buffer == original)
+        graph.records.finish([])
+    }
+}
+
 // An imported texture, such as a shadow atlas, is not a result of the frame: the pass that draws
 // it runs only when a live pass reads it, and the graph gives the texture back as imported.
 #test

@@ -957,3 +957,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   JPEG XR (1.1 to 1.4, to measure again), FITS (1.3), EXR RLE and PIZ (1.2 to 1.3), TIFF with short words (1.1 to 1.36), and several encoders (1.1 to 1.3).
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
+
+### design.safety.011 — A synchronized object can be moved out while another task uses it
+
+- Tags: #safety #threads #soundness
+- Problem: `var other = #move one`, in the closure of a task, takes the whole of an object made of atomics while another task works on it, and is accepted.
+  A move reads the object with no synchronization, and can write what it leaves behind.
+- Evidence: a `Counter` holding a `Swag.AtomicValue!{u32}`, moved by `#move` in one task while the caller adds to it, gives no diagnostic. A plain copy is
+  refused by the language (`sema_err_cannot_copy_nocopy`).
+- Next: check what the move writes in the source, then treat the move of a value that holds a lock or an atomic as its assignment is treated: it needs trust.
+  A move through a pointer (`#move deref counter`) is the same case.
+- Done when: the move is refused in strict code while another task can use the object, and a test keeps the right neighbours accepted.
+- Related: design.safety.005

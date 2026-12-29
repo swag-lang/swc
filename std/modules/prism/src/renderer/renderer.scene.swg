@@ -2,11 +2,24 @@
 
 using Core, Core.Math
 
+// Authored bindings acquired before the active scene is released.
+private struct SceneBindings
+{
+    samplers:       Array!{SamplerHandle}
+    samplerEntries: Array!{Descriptor}
+    colorTextures:  Array!{TextureHandle}
+    colorEntries:   Array!{Descriptor}
+    dataTextures:   Array!{TextureHandle}
+    dataEntries:    Array!{Descriptor}
+    textureBytes:   u64
+}
+
 impl Renderer
 {
     // Copies the geometry, images, samplers and materials of `scene` to the GPU, replacing the
     // previous scene, and compiles the pipelines its materials need. Each view starts its
-    // temporal effects with the new scene.
+    // temporal effects with the new scene. Authored textures and samplers are acquired
+    // before releasing the previous scene.
     //
     // Missing normals are computed from the faces, and missing tangents from the faces and the
     // first texture coordinates. Only the images that materials use are copied, each with its
@@ -57,91 +70,22 @@ impl Renderer
             fail Core.Errors.InvalidFormatError{"Invalid baked light volume."}
         }
 
+        let uses = imageUsage(scene)
+        let features = .device.features()
+        var bindings = try .prepareSceneBindings(scene, uses.toSlice(), features)
+
         .releaseScene()
         defer #fail .releaseScene()
-        .brdfRetryAt   = 0
-        .studioRetryAt = 0
-        .solarRetryAt  = 0
-
-        .samplers.reserve(scene.samplers.count)
-        .samplerEntries.reserve(scene.samplers.count)
-        for sampler in scene.samplers
-        {
-            .samplers.add(try .device.createSampler(samplerDesc(sampler)))
-            .samplerEntries.add(try .device.createSamplerDescriptor(.samplers[.samplers.count - 1]))
-        }
-
-        let uses = imageUsage(scene)
-
-        .colorTextures.resize(scene.images.count)
-        .dataTextures.resize(scene.images.count)
-        .colorEntries.resize(scene.images.count)
-        .dataEntries.resize(scene.images.count)
-        let features = .device.features()
-        for image, index in scene.images where (uses[index].color or uses[index].data) and image.width > 0
-        {
-            // Blocks the importer kept go up as they are where the device samples them. A color
-            // read needs the sRGB variant the decoded image goes up as, which BC4, BC5 and BC6H
-            // lack. BC4 reads as red alone, where its decoded image is gray: only red reads take
-            // its blocks.
-            if index < scene.compressedImages.count
-            {
-                let compressed = ref scene.compressedImages[index]
-                let srgb       = compressed.format.srgbVariant() != compressed.format
-                if compressed.levels and
-                   features.samplesFormat(compressed.format) and
-                   (srgb or not uses[index].color) and
-                   (compressed.format != .Bc4 or not uses[index].nonRed)
-                {
-                    let blocks = compressed.blocks.toSlice()
-                    var desc   = TextureDesc{width: compressed.width, height: compressed.height, format: compressed.format, levels: compressed.levels}
-                    if uses[index].color
-                    {
-                        desc.format = compressed.format.srgbVariant()
-                        .colorTextures[index] = try me.createMaterialTexture(desc, blocks)
-                        .uploadedTextureBytes += textureBytes(desc)
-                        .colorEntries[index]  = try .device.createTextureDescriptor(.colorTextures[index])
-                    }
-
-                    if uses[index].data
-                    {
-                        desc.format           = compressed.format
-                        .dataTextures[index]  = try me.createMaterialTexture(desc, blocks)
-                        .uploadedTextureBytes += textureBytes(desc)
-                        .dataEntries[index]   = try .device.createTextureDescriptor(.dataTextures[index])
-                    }
-
-                    continue
-                }
-            }
-
-            let cutoffs = uses[index].cookMaskCutoffs()
-            let authoredLevels = index < scene.compressedImages.count and scene.compressedImages[index].levels != 0
-            if not cutoffs.isEmpty() and not authoredLevels and .cooking.textures and .cooking.onDemand
-            {
-                try .uploadCutoutImage(index, image, cutoffs)
-                continue
-            }
-
-            var pixels = image.convertedSamplesTo(.RGBA8)
-            pixels.flip()
-            let pixelBytes = pixels.pixels.toSlice()
-            var desc       = TextureDesc{width: cast(u32, pixels.width), height: cast(u32, pixels.height)}
-            if uses[index].color
-            {
-                .colorTextures[index] = try me.createMaterialTexture(desc, pixelBytes)
-                .uploadedTextureBytes += textureBytes(desc)
-                .colorEntries[index]  = try .device.createTextureDescriptor(.colorTextures[index])
-            }
-
-            if uses[index].data
-            {
-                desc.format           = .Rgba8
-                .dataTextures[index]  = try me.createMaterialTexture(desc, pixelBytes)
-                .uploadedTextureBytes += textureBytes(desc)
-                .dataEntries[index]   = try .device.createTextureDescriptor(.dataTextures[index])
-            }
-        }
+        .brdfRetryAt    = 0
+        .studioRetryAt  = 0
+        .solarRetryAt   = 0
+        .samplers       = #move bindings.samplers
+        .samplerEntries = #move bindings.samplerEntries
+        .colorTextures  = #move bindings.colorTextures
+        .colorEntries   = #move bindings.colorEntries
+        .dataTextures   = #move bindings.dataTextures
+        .dataEntries    = #move bindings.dataEntries
+        .uploadedTextureBytes = bindings.textureBytes
 
         // Images the importer left in their files stream in over the following frames.
         try .startStreaming(scene, uses.toSlice())
@@ -487,27 +431,8 @@ impl Renderer
 
         var samplers: Array!{SamplerHandle}
         var entries:  Array!{Descriptor}
-        samplers.reserve(scene.samplers.count)
-        entries.reserve(scene.samplers.count)
-        defer #fail
-        {
-            for entry in entries
-            {
-                .device.destroyDescriptor(entry)
-            }
-
-            for sampler in samplers
-            {
-                .device.destroySampler(sampler)
-            }
-        }
-
-        for sampler in scene.samplers
-        {
-            let handle = try .device.createSampler(samplerDesc(sampler))
-            samplers.add(handle)
-            entries.add(try .device.createSamplerDescriptor(handle))
-        }
+        defer #fail releaseSceneSamplers(.device, samplers.toSlice(), entries.toSlice())
+        try acquireSceneSamplers(.device, scene.samplers.toSlice(), ref samplers, ref entries)
 
         let markSets   = .marks.sets.count
         let markRanges = .marks.ranges.count
@@ -842,15 +767,7 @@ internal impl Renderer
             deref placeholder = {}
         }
 
-        for entry in .samplerEntries
-        {
-            .device.destroyDescriptor(entry)
-        }
-
-        for sampler in .samplers
-        {
-            .device.destroySampler(sampler)
-        }
+        releaseSceneSamplers(.device, .samplers.toSlice(), .samplerEntries.toSlice())
 
         .deformation.release(.device)
         .rayStructures.release(.device)
@@ -903,6 +820,32 @@ internal impl Renderer
     mtd const texture(textures: Array!{TextureHandle}, image: u32)->TextureHandle
     {
         return image < textures.count ? textures[image] : TextureHandle{}
+    }
+}
+
+private func acquireSceneSamplers(device: IDevice, source: [..] const Sampler,
+                                  samplers: *Array!{SamplerHandle}, entries: *Array!{Descriptor}) fail
+{
+    samplers.reserve(source.count)
+    entries.reserve(source.count)
+    for sampler in source
+    {
+        let handle = try device.createSampler(samplerDesc(sampler))
+        samplers.add(handle)
+        entries.add(try device.createSamplerDescriptor(handle))
+    }
+}
+
+private func releaseSceneSamplers(device: IDevice, samplers: [..] const SamplerHandle, entries: [..] const Descriptor)
+{
+    for entry in entries
+    {
+        device.destroyDescriptor(entry)
+    }
+
+    for sampler in samplers
+    {
+        device.destroySampler(sampler)
     }
 }
 
@@ -1010,8 +953,111 @@ private impl Renderer
     // frame may still be drawn.
     internal mtd drawTable()->*DrawTable => ref .drawTables[.drawTableSlot]
 
+    // Acquires new authored images and sampling state without changing the active scene.
+    mtd prepareSceneBindings(scene: *const Scene, uses: [..] const ImageUsage, features: DeviceFeatures)->SceneBindings fail
+    {
+        var result: #returntype
+        defer #fail
+        {
+            for texture, index in result.colorTextures
+            {
+                .releaseImageTexture(texture, result.colorEntries[index])
+            }
+
+            for texture, index in result.dataTextures
+            {
+                .releaseImageTexture(texture, result.dataEntries[index])
+            }
+
+            releaseSceneSamplers(.device, result.samplers.toSlice(), result.samplerEntries.toSlice())
+            if .device is VulkanDevice
+            {
+                // Implicit image uploads must retire even when the caller
+                // keeps the old scene without submitting another frame.
+                catch
+                {
+                    let ticket = try .device.submit({lists: []})
+                    try .device.wait(ticket)
+                }
+            }
+        }
+
+        try acquireSceneSamplers(.device, scene.samplers.toSlice(), ref result.samplers, ref result.samplerEntries)
+
+        result.colorTextures.resize(scene.images.count)
+        result.dataTextures.resize(scene.images.count)
+        result.colorEntries.resize(scene.images.count)
+        result.dataEntries.resize(scene.images.count)
+        for image, index in scene.images where (uses[index].color or uses[index].data) and image.width > 0
+        {
+            // Blocks the importer kept go up as they are where the device samples them. A color
+            // read needs the sRGB variant the decoded image goes up as, which BC4, BC5 and BC6H
+            // lack. BC4 reads as red alone, where its decoded image is gray: only red reads take
+            // its blocks.
+            if index < scene.compressedImages.count
+            {
+                let compressed = ref scene.compressedImages[index]
+                let srgb       = compressed.format.srgbVariant() != compressed.format
+                if compressed.levels and
+                   features.samplesFormat(compressed.format) and
+                   (srgb or not uses[index].color) and
+                   (compressed.format != .Bc4 or not uses[index].nonRed)
+                {
+                    let blocks = compressed.blocks.toSlice()
+                    var desc   = TextureDesc{width: compressed.width, height: compressed.height, format: compressed.format, levels: compressed.levels}
+                    if uses[index].color
+                    {
+                        desc.format = compressed.format.srgbVariant()
+                        result.colorTextures[index] = try me.createMaterialTexture(desc, blocks)
+                        result.textureBytes += textureBytes(desc)
+                        result.colorEntries[index]  = try .device.createTextureDescriptor(result.colorTextures[index])
+                    }
+
+                    if uses[index].data
+                    {
+                        desc.format           = compressed.format
+                        result.dataTextures[index]  = try me.createMaterialTexture(desc, blocks)
+                        result.textureBytes += textureBytes(desc)
+                        result.dataEntries[index]   = try .device.createTextureDescriptor(result.dataTextures[index])
+                    }
+
+                    continue
+                }
+            }
+
+            let cutoffs = uses[index].cookMaskCutoffs()
+            let authoredLevels = index < scene.compressedImages.count and scene.compressedImages[index].levels != 0
+            if not cutoffs.isEmpty() and not authoredLevels and .cooking.textures and .cooking.onDemand
+            {
+                try .prepareCutoutImage(ref result, index, image, cutoffs)
+                continue
+            }
+
+            var pixels = image.convertedSamplesTo(.RGBA8)
+            pixels.flip()
+            let pixelBytes = pixels.pixels.toSlice()
+            var desc       = TextureDesc{width: cast(u32, pixels.width), height: cast(u32, pixels.height)}
+            if uses[index].color
+            {
+                result.colorTextures[index] = try me.createMaterialTexture(desc, pixelBytes)
+                result.textureBytes += textureBytes(desc)
+                result.colorEntries[index]  = try .device.createTextureDescriptor(result.colorTextures[index])
+            }
+
+            if uses[index].data
+            {
+                desc.format           = .Rgba8
+                result.dataTextures[index]  = try me.createMaterialTexture(desc, pixelBytes)
+                result.textureBytes += textureBytes(desc)
+                result.dataEntries[index]   = try .device.createTextureDescriptor(result.dataTextures[index])
+            }
+        }
+
+        return result
+    }
+
     // Uploads generated mask levels without regenerating them by a device blit.
-    mtd uploadCutoutImage(index: u64, image: Pixel.Image, cutoffs: MaskCutoffs) fail
+    mtd prepareCutoutImage(bindings: *SceneBindings, index: u64, image: Pixel.Image, cutoffs: MaskCutoffs) fail
     {
         var cook = TextureCook.create(false, .Rgba8, linearLight: true)
         cook.maskCutoffs = cutoffs
@@ -1025,9 +1071,9 @@ private impl Renderer
         }
 
         let entry = try .device.createTextureDescriptor(texture)
-        .colorTextures[index] = texture
-        .colorEntries[index]  = entry
-        .uploadedTextureBytes += textureBytes(desc)
+        bindings.colorTextures[index] = texture
+        bindings.colorEntries[index]  = entry
+        bindings.textureBytes        += textureBytes(desc)
     }
 
     internal mtd createMaterialTexture(desc: TextureDesc, pixels: [..] const u8)->TextureHandle fail

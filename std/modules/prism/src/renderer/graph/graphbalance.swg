@@ -52,6 +52,35 @@ impl GraphPassCost
     // Returns the predicted ticks of `items` items.
     mtd const predict(items: u32)->f64 => .commands(items) * .ticksPerCommand
 
+    // Returns the predicted recording and translation ticks for items in `[begin, end)`.
+    mtd const predictRange(items, begin, end: u32)->f64
+    {
+        if begin >= end
+        {
+            return 0
+        }
+
+        if not begin and end == items
+        {
+            return .predict(items)
+        }
+
+        // In units of 1/Buckets of an item, each density bucket is exactly `items` wide.
+        let scaledBegin = cast(u64, begin) * GraphBalance.Buckets
+        let scaledEnd   = cast(u64, end) * GraphBalance.Buckets
+        let first       = scaledBegin / items
+        let last        = (scaledEnd - 1) / items
+        var commands    = 0.0_f64
+        for bucket in first until last + 1
+        {
+            let low  = Math.max(scaledBegin, bucket * items)
+            let high = Math.min(scaledEnd, (bucket + 1) * items)
+            commands += .density[bucket] * (high - low)
+        }
+
+        return commands * (.ticksPerCommand / GraphBalance.Buckets)
+    }
+
     // Returns the item positions that cut `items` items into `parts` ranges of equal predicted
     // commands, written to `bounds` as `parts + 1` increasing positions from 0 to `items`. Every
     // range holds at least one item.

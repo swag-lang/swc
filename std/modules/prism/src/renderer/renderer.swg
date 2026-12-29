@@ -267,6 +267,7 @@ struct Renderer
     pickingMarks:    Array!{MarkDraw}     // Marks under the pixel picked.
     pickingSize:     struct {width: u32, height: u32}
     drawKeys:        Array!{u64}     // Opaque draws: pipeline, primitive, then index in `drawItems`.
+    opaqueRuns:     Array!{u32}     // Starts of compatible opaque runs and their final end, when planned.
     transparentKeys: Array!{u64}     // Transparent draws: distance, farthest first, then index.
     drawSortScratch, transparentSortScratch: Array!{u64}
     drawOccluders:   Array!{DrawOccluder}
@@ -772,7 +773,7 @@ internal impl Renderer
     {
         let previousPose = .deformation.arrays[.deformation.previous].serial
         return {items: .drawItems.toSlice(), pipelines: .drawPipelines.toSlice(), keys: .drawKeys.toSlice(),
-                transparentKeys: .transparentKeys.toSlice(), constants: .forwardConstants(), drawSlots: .drawSlots.entry,
+                opaqueRuns: .opaqueRuns.toSlice(), transparentKeys: .transparentKeys.toSlice(), constants: .forwardConstants(), drawSlots: .drawSlots.entry,
                 deformation: .deformation.captured(previousPose == .previousPoseUpload), culled: .gpuCulling.captured(),
                 visibilityDraws: .visibilityFrame ? .visibilityDraws.descriptor.index : 0, visibilityGroups: .visibilityGroups.toSlice(),
                 visibilityBlocks: .visibilityFrame ? .visibilityBlocks.descriptor.index : 0,

@@ -586,6 +586,7 @@ impl ProbeField
         // Square-root interpolation hides the grid in the displayed image. Repeating it at every bounce suppresses isolated bright
         // samples from small mesh lights.
         var result: ProbeLight
+        var reflectedPower: F32x3
         var weightSum       = 0.0_f32
         var visibleCoverage = 0.0_f32
         var eligible        = 0.0_f32
@@ -670,17 +671,22 @@ impl ProbeField
             result.diagnostics += cast(F32x4, [0, 0, covered * bound, 0])
             if request.hasSpecular and weight != 0
             {
-                let pixel     = place + specularUv
-                var reflected = pixel
+                let pixel = place + specularUv
                 if request.hasLocal
                 {
-                    reflected = pixel + cast(F32x2, [0, localUv])
+                    let local    = Swag.max(.sampleAtlas(atlases.x, (pixel + cast(F32x2, [0, localUv])) * scale.xy).xyz, 0.0_f32)
                     let incoming = .sampleAtlas(atlases.x, (pixel + cast(F32x2, [0, skyUv])) * scale.xy)
-                    let light    = Swag.sqrt(Swag.max(incoming.xyz, 0.0_f32))
-                    result.sky += cast(F32x4, [light.x, light.y, light.z, incoming.w]) * weight
+                    let sky      = Swag.max(incoming.xyz, 0.0_f32)
+                    let combined = local + sky
+                    // Filter the total once so switching sources cannot lose energy. Keep their shares in linear light.
+                    result.specular += Swag.sqrt(combined) * weight
+                    result.sky      += withAlpha(sky, incoming.w) * weight
+                    reflectedPower  += combined * weight
                 }
-
-                result.specular += Swag.sqrt(Swag.max(.sampleAtlas(atlases.x, reflected * scale.xy).xyz, 0.0_f32)) * weight
+                else
+                {
+                    result.specular += Swag.sqrt(Swag.max(.sampleAtlas(atlases.x, pixel * scale.xy).xyz, 0.0_f32)) * weight
+                }
             }
 
             weightSum += weight
@@ -697,15 +703,16 @@ impl ProbeField
         let coverage   = result.coverage
         let confidence = smoothstep(0.01, 0.15, visibleCoverage / coverage)
         let normalizer = Swag.max(weightSum, MinimumWrapWeight * coverage * mix(1.0_f32, 0.125_f32, confidence))
-        let sky        = result.sky / normalizer
         let specular   = result.specular / normalizer
         let irradiance = result.irradiance / normalizer
+        let reflected  = specular * specular
+        let sky = request.hasLocal ? reflected * (result.sky.xyz / Swag.max(reflectedPower, 1e-20_f32)) : splat3(0)
         return {
             // Keep the same squared visibility attenuation when the normalization floor applies.
             irradiance: .isLinear ? irradiance * (weightSum / normalizer) : irradiance * irradiance,
             coverage: coverage / Swag.max(eligible, 0.125),
-            specular: specular * specular,
-            sky: [sky.x * sky.x, sky.y * sky.y, sky.z * sky.z, sky.w],
+            specular: reflected - sky,
+            sky: withAlpha(sky, result.sky.w / normalizer),
             diagnostics: [confidence, weightSum / coverage, result.diagnostics.z / coverage, 0]}
     }
 
@@ -851,7 +858,7 @@ impl ProbeField
     // surface facing it over pi, for a reflection ray that found nothing on screen and for rough reflections.
     mtd const radiance(position, normal, direction: F32x3)->F32x4
     {
-        let light = .gather({position: position, normal: normal, diffuse: direction, specular: direction, hasDiffuse: true, hasSpecular: true, hasLocal: true})
+        let light = .gather({position: position, normal: normal, specular: direction, hasSpecular: true, hasLocal: true})
         let sum   = (light.specular + light.sky.xyz) / Pi
         return [sum.x, sum.y, sum.z, light.coverage]
     }

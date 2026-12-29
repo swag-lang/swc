@@ -152,6 +152,7 @@ internal struct FrameDraws
     items:            [..] const DrawItem      = []
     pipelines:        [..] const DrawPipelines = []     // Pipelines of each of `items`.
     keys:             [..] const u64           = []     // Opaque draws, sorted.
+    opaqueRuns:       [..] const u32           = []     // Starts and final end of compatible runs, when planned.
     transparentKeys:  [..] const u64           = []     // Transparent draws, sorted.
     constants:        Shading.ForwardPush               // The tables the draws read.
     drawSlots:        u32                               // Entry of the frame's draw slot table, or zero.
@@ -163,6 +164,41 @@ internal struct FrameDraws
     visibilityChunks: u32                      = 0      // Entry of the draw position of each chunk of a software-rasterized visibility buffer.
     softwareRaster:   bool                              // Whether the visibility buffer rasterizes its small triangles in software ([[VisibilityRaster]]).
     meshClusters:     u32                      = 0      // Entry of the frame's clusters drawn through the mesh stages ([[MeshClusterTable]]), zero for none.
+}
+
+impl FrameDraws
+{
+    // Maps recording items back to raw draw positions, including any items
+    // after the CPU draws, which retain their order.
+    mtd const expandOpaque(items: GraphItems)->GraphItems
+    {
+        if not .opaqueRuns.count
+        {
+            return items
+        }
+
+        let count = .opaqueRuns.count - 1
+        let first = .opaqueRuns[Math.min(items.first, count)] + Math.max(items.first, count) - count
+        let end = cast(u64, items.first) + items.count
+        let last = .opaqueRuns[Math.min(end, count)] + Math.max(end, count) - count
+        return {cast(u32, first), cast(u32, last - first)}
+    }
+
+    mtd const runBounds(items: GraphItems)->[..] const u32
+    {
+        if not .opaqueRuns.count
+        {
+            return []
+        }
+
+        let count = .opaqueRuns.count - 1
+        return .opaqueRuns[Math.min(items.first, count) until Math.min(cast(u64, items.first) + items.count, count) + 1]
+    }
+}
+
+internal impl Renderer
+{
+    mtd const opaqueRecordingItems()->u64 => .opaqueRuns.isEmpty() ? .drawKeys.count : .opaqueRuns.count - 1
 }
 
 // The indirect arguments a pass draws its keys through in place of direct draws, five words a key
@@ -223,7 +259,7 @@ impl DrawRange
 // With `gate`, each draw is one indirect draw of the arguments of its key in `gate`, which the GPU
 // may leave with no instance. The arguments name the position of the key in the table as their first
 // instance. A compatible run is emitted in batches of at most the device's indirect record limit.
-func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList, frameRecord: u32, slots: u32 = DrawSlotTable.None, occlusion: MeshOcclusion = {}, gate: DrawGate = {})
+func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList, frameRecord: u32, slots: u32 = DrawSlotTable.None, occlusion: MeshOcclusion = {}, gate: DrawGate = {}, runBounds: [..] const u32 = [])
     where ends commands.commands
 {
     let draws = ref renderer.recordedDraws
@@ -240,6 +276,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
     }
 
     var skipped    = 0_u64
+    var runIndex   = 0_u64
     let pipelines  = pass == .Shadow and renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline   = Swag.U32.Max
     var primitive  = Swag.U32.Max
@@ -329,7 +366,16 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         }
 
         let deformed = pipelines.key(drawn).has(ShaderKey.DeformedBit)
-        let run      = limit > 1 ? sameDraws(draws, keys, position, item.primitive, state, limit) : 1
+        var run = 1_u32
+        if runBounds.count
+        {
+            run = runBounds[runIndex + 1] - runBounds[runIndex]
+            runIndex += 1
+        }
+        else if limit > 1
+        {
+            run = sameDraws(draws, keys, position, item.primitive, state, limit)
+        }
         constants.draw         = run == 1 ? item.instance : gated ? 0 : slots + cast(u32, position)
         constants.drawSlots    = run > 1 ? draws.drawSlots : 0
         constants.material     = gpu.material
@@ -415,6 +461,19 @@ func adjacentClusters(renderer: *const Renderer, draws: *const FrameDraws, keys:
     return {cast(u32, next - first), finish - end}
 }
 
+// Reports whether two draws of one primitive can share an instance run.
+func sameInstanceDraw(state, other: *const DrawPipelines)->bool
+{
+    return other.level == state.level and
+           other.fade == state.fade and
+           other.casterOffset == state.casterOffset and
+           other.depth == state.depth and
+           other.shading == state.shading and
+           other.picking == state.picking and
+           other.visibility == state.visibility and
+           other.resolve == state.resolve
+}
+
 // Counts up to `limit` draws of `primitive` with the same state from `keys[first]`.
 // Every pipeline of the state must match so that these draws differ only by their instances.
 func sameDraws(draws: *const FrameDraws, keys: [..] const u64, first: u64, primitive: u32, state: DrawPipelines, limit: u32)->u32
@@ -425,15 +484,7 @@ func sameDraws(draws: *const FrameDraws, keys: [..] const u64, first: u64, primi
     {
         let index = keys[next] & Renderer.DrawIndexMask
         let other = draws.pipelines[index]
-        if draws.items[index].primitive != primitive or
-           other.level != state.level or
-           other.fade != state.fade or
-           other.casterOffset != state.casterOffset or
-           other.depth != state.depth or
-           other.shading != state.shading or
-           other.picking != state.picking or
-           other.visibility != state.visibility or
-           other.resolve != state.resolve
+        if draws.items[index].primitive != primitive or not sameInstanceDraw(ref state, ref other)
         {
             break
         }
@@ -473,7 +524,7 @@ impl DepthPrepass
     mtd const itemCount()->u32
     {
         let buckets = cast(u32, .renderer.gpuCulling.buckets.count)
-        return .second ? buckets : cast(u32, .renderer.drawKeys.count) + buckets
+        return .second ? buckets : cast(u32, .renderer.opaqueRecordingItems()) + buckets
     }
 }
 
@@ -493,10 +544,12 @@ impl IRenderPass for DepthPrepass
         commands.beginPass(graph.target(.color), {0, 0, 0, 0})
         let record = graph.writeRecord(commands, .frame)
         let draws  = ref .renderer.recordedDraws
-        let keys   = cast(u32, draws.keys.count)
-        let first  = Math.min(items.first, keys)
-        recordDraws(.renderer, .world, draws.keys[first until Math.min(items.first + items.count, keys)], .Depth, commands, record, first)
-        recordCulledDraws(.renderer, culledItems(draws, items), .Depth, commands, record)
+        let expanded = draws.expandOpaque(items)
+        let keys     = cast(u32, draws.keys.count)
+        let first    = Math.min(expanded.first, keys)
+        recordDraws(.renderer, .world, draws.keys[first until Math.min(expanded.first + expanded.count, keys)],
+                    .Depth, commands, record, first, runBounds: draws.runBounds(items))
+        recordCulledDraws(.renderer, culledItems(draws, expanded), .Depth, commands, record)
         commands.endPass()
     }
 }
@@ -557,7 +610,7 @@ impl ForwardPass
     {
         let background = .renderer.settings.background == .Environment ? 1_u32 : 0_u32
         let resolve    = .visibility.isValid() ? 1_u32 : 0_u32
-        return cast(u32, .renderer.drawKeys.count + .renderer.gpuCulling.buckets.count) + background + resolve
+        return cast(u32, .renderer.opaqueRecordingItems() + .renderer.gpuCulling.buckets.count) + background + resolve
     }
 }
 
@@ -572,8 +625,10 @@ impl IRenderPass for ForwardPass
         commands.resumePass(graph.target(.color))
         let record = graph.writeRecord(commands, frame)
 
-        let keys      = renderer.recordedDraws.keys
-        let end       = items.first + items.count
+        let frameDraws = ref renderer.recordedDraws
+        let keys      = frameDraws.keys
+        let expanded  = frameDraws.expandOpaque(items)
+        let end       = expanded.first + expanded.count
         let draws     = cast(u32, keys.count)
         var occlusion = .occlusion
         if .pyramid.isValid()
@@ -592,12 +647,14 @@ impl IRenderPass for ForwardPass
             recordVisibilityResolve(renderer, graph, commands, record, .visibilityTiles, .materialBuffer)
         }
 
-        recordDraws(renderer, .world, keys[Math.min(items.first, draws) until Math.min(end, draws)], .Opaque, commands, record, Math.min(items.first, draws), occlusion)
-        recordCulledDraws(renderer, culledItems(ref renderer.recordedDraws, items), .Opaque, commands, record)
+        let first = Math.min(expanded.first, draws)
+        recordDraws(renderer, .world, keys[first until Math.min(end, draws)], .Opaque, commands, record, first,
+                    occlusion, runBounds: frameDraws.runBounds(items))
+        recordCulledDraws(renderer, culledItems(frameDraws, expanded), .Opaque, commands, record)
 
         // The environment fills the samples no surface covers, at the far plane: the item after
         // the draws and the buckets.
-        if background and items.first <= drawn and end > drawn
+        if background and expanded.first <= drawn and end > drawn
         {
             var constants = renderer.recordedDraws.constants
             constants.frame = record

@@ -2803,22 +2803,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   detail where the sky is clear.
 - Related: std.prism.gi.024, std.prism.gi.037
 
-### std.prism.gi.112 — Preserve reflected energy when probes trade local light for sky
-
-- Tags: #bug #rendering #3d
-- Evidence: the directional gather interpolates the square
-  roots of local and sky irradiance independently and squares
-  each result before adding them. Two equally weighted probes
-  with (local, sky) values (1, 0) and (0, 1) each return one
-  unit alone but only half a unit at their midpoint.
-- Next: use a two-probe fixture with equal total irradiance
-  and complementary sources. Compare it with the same total
-  supplied by only one source. Derive the component shares
-  from an interpolation that preserves their combined energy.
-- Done when: both fixtures produce the same broad reflected
-  energy across the handoff and still respect sky visibility.
-- Related: std.prism.gi.037, std.prism.gi.111
-
 ### std.prism.gi.113 — Accumulate local probe bounces without subtracting rounded sky
 
 - Tags: #bug #gpu #rendering #3d
@@ -2833,7 +2817,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   previous local bounce in its own range.
 - Done when: the local layer holds the same weak bounce on both
   sides of the sky rounding threshold and still tracks real edits.
-- Related: std.prism.gi.023, std.prism.gi.112
+- Related: std.prism.gi.023
 
 ### std.prism.gi.114 — Apply probe display gain across the specular roughness range
 
@@ -3387,7 +3371,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: Check constant-radiance closure and edge continuity against a full trace. Report
   hits, rays per pixel, history rejection and recovery. No missing or doubled highlight at the
   screen boundary, capture handoff or roughness fade.
-- Related: std.prism.gi.024, std.prism.gi.112, std.prism.gi.139, std.prism.gi.141
+- Related: std.prism.gi.024, std.prism.gi.139, std.prism.gi.141
 
 ### std.prism.gi.160 — Check moving shadow and reflection sources during irradiance residency changes
 

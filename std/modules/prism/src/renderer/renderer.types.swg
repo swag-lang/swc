@@ -442,6 +442,7 @@ internal struct FrameSlot
     items:           Array!{DrawItem}
     pipelines:       Array!{DrawPipelines}
     keys:            Array!{u64}
+    opaqueRuns:  Array!{u32}          // Starts of the opaque runs while the passes record.
     transparentKeys: Array!{u64}
     shadowKeys:      Array!{Array!{u64}}     // The casters, the thin casters and the moving casters of each shadow view.
 }

@@ -652,7 +652,6 @@ private struct LoadedModel
     triangleCount:              u64
     sunlight:                   f32
     importedAt:                 u64
-    frameBoundsOnOpen:          bool
     missingUnrealMeshes:        u32
     substituteUnrealMeshes:     u32
     missingUnrealMaterials:     u32
@@ -1055,7 +1054,7 @@ impl ModelView
             .cameraPose = .summary.cameras.createPose()
         }
 
-        if .summary.hasAuthored and not model.frameBoundsOnOpen
+        if .summary.hasAuthored
         {
             .camera = .summary.authored
         }
@@ -1708,6 +1707,12 @@ impl ModelView
         result.distance    = Math.min(result.distance, .sceneRadius * 0.25)
         result.target      += eye - result.position()
         result.sceneRadius = reach * 0.5
+        if not .unrealReport.file.isEmpty() and not result.nearClip
+        {
+            // Unreal distances are in meters here. Keep close subjects visible even
+            // when a landscape extends kilometers beyond the current viewpoint.
+            result.nearClip = Unreal.previewNearClip(result.distance)
+        }
 
         return result
     }
@@ -2996,7 +3001,6 @@ private func loadModel(fileName: string)->LoadedModel fail
     if Unreal.EditorPackages.matches(fileName)
     {
         var unreal = try Unreal.load(fileName)
-        result.frameBoundsOnOpen           = true
         result.scene                      = #move unreal.scene
         result.missingUnrealMeshes        = unreal.missing
         result.substituteUnrealMeshes     = unreal.substituteMeshes

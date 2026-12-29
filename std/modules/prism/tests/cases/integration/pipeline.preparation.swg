@@ -161,3 +161,77 @@ impl Gpu.IPipelineAdoption for AdoptingDeviceProxy
         }
     }
 }
+
+// Screen-space passes can use a wrapped device's prepared pipelines. The pending fog stages keep
+// the whole fog effect out of the first frame and rejoin the ordinary path when ready.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let backend: IDevice = device
+    if not ScreenSpaceLighting.supports(backend.features()) or not backend.features().volumeTextures
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var plain = DeviceProxy{device: backend}
+    var proxy = AdoptingDeviceProxy{base: {device: backend}, adoption: expect cast(Gpu.IPipelineAdoption, backend)}
+    let synchronous: IDevice = ref plain
+    let forwarding:  IDevice = ref proxy
+    let modes: [4] struct {gpu: IDevice, deferred, pausesPipelines: bool} = [
+        {backend, false, false}, {synchronous, true, false}, {forwarding, false, false}, {forwarding, true, true},
+    ]
+
+    let scene = screenCube()
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect backend.createTarget({width: 48, height: 48})
+    defer backend.destroyTarget(target)
+    let background = Vector4{0, 0, 0, 1}
+    for mode in modes
+    {
+        var renderer = expect Renderer.create(mode.gpu, {quality: .Reference, cook: {enabled: false},
+                                                          deferMaterialPipelines: mode.deferred, preparePipelines: false})
+        expect renderer.upload(ref scene)
+        renderer.settings.solarSky.enabled = false
+        renderer.settings.shadows.enabled = false
+        renderer.settings.headlight = 3
+        renderer.settings.screenSpace = {enabled: true, antiAliasing: {enabled: false},
+                                         occlusion: {enabled: false}, reflections: {enabled: false},
+                                         diffuse: {enabled: false}}
+        renderer.settings.volumetricFog = {enabled: true, density: 0.18, maxDistance: 12, slices: 16,
+                                           temporalBlend: 1, noiseStrength: 0}
+        if mode.pausesPipelines
+        {
+            device.waitForShaderCooks()
+            let lanes = device.pipelineConcurrency()
+            scope
+            {
+                device.setPipelineConcurrency(0)
+                defer device.setPipelineConcurrency(lanes)
+                expect renderer.render(ref world, camera, target, background)
+                Swag.require(proxy.graphics > 0 and proxy.compute > 0, "the wrapped screen-space passes never requested prepared pipelines")
+                Swag.require(livePasses(ref renderer, "volumetric fog") == 0)
+                Swag.require(livePasses(ref renderer, "volumetric fog composite") == 0)
+                Swag.require(livePasses(ref renderer, "output") == 1)
+            }
+            device.waitForShaderCooks()
+        }
+        else
+        {
+            expect renderer.render(ref world, camera, target, background)
+            Swag.require(livePasses(ref renderer, "volumetric fog") == 1)
+            Swag.require(not proxy.graphics and not proxy.compute)
+        }
+
+        expect renderer.render(ref world, camera, target, background)
+        Swag.require(livePasses(ref renderer, "volumetric fog") == 1)
+        Swag.require(livePasses(ref renderer, "volumetric fog composite") == 1)
+        Swag.require(livePasses(ref renderer, "volumetric fog integration") == 1)
+        Swag.require(livePasses(ref renderer, "output") == 1)
+    }
+}

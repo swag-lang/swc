@@ -193,15 +193,22 @@ private func requireSheets(trial: *StageTrial)
     }
 }
 
-// The software trace without maps must keep the same light and ray distances through factor-only coverage.
+// Both traversal paths must keep the same light and ray distances through factor-only coverage.
 #test
 {
-    let device = TracedTrial.open(false)
+    compareProbeFactors(false)
+    compareProbeFactors(true)
+}
+
+private func compareProbeFactors(hasTop: bool)
+{
+    let device = TracedTrial.open(hasTop)
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     var renderer = expect Renderer.create(gpu, {brdfTableSize: 16, brdfTableSamples: 16})
     renderer.settings = cpuRenderSettings()
     renderer.settings.globalIllumination.enabled = true
+    renderer.settings.tracedReflections.enabled  = hasTop
     renderer.settings.environmentIntensity       = 0
 
     var scene = screenCube()
@@ -221,6 +228,7 @@ private func requireSheets(trial: *StageTrial)
     expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
     let rays = ref renderer.rayScene
     let tables = rays.tables()
+    Swag.require(rays.frame.hasTop() == hasTop)
     Swag.require(rays.instances.count == 1 and GlobalIllumination.factorTrace(rays))
 
     const Tex = cast(u32, TextureSlot.BaseColor)
@@ -261,7 +269,7 @@ private func requireSheets(trial: *StageTrial)
         }
 
         trial.links.add({0, cast(u32, ProbeScene.Schedule), 3})
-        let shaders = GlobalIllumination.traceShaders(false, false, factors: factors)
+        let shaders = GlobalIllumination.traceShaders(hasTop, false, factors: factors)
         let groups  = [ProbeScene.Rays / 32, ProbeScene.Listed, 1_u32]
         traceProbes(ref trial, shaders, {scene: tables}, groups)
         let result = trial.results[1].toSlice()

@@ -3,6 +3,10 @@
 
 using Core
 
+const SwagVirtualTextureSampling = #run kept(String.join(
+    swagFile("virtualtexturefeedback.swg", #include("shaders/virtualtexturefeedback.swg")),
+    swagFile("virtualtexture.swg", #include("shaders/virtualtexture.swg"))))
+
 struct VirtualTextureDemand
 {
     page:        u32

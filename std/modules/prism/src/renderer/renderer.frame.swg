@@ -543,7 +543,8 @@ internal impl Renderer
     }
 
     // Ends the frame of a view whose passes are submitted.
-    mtd finishView(world: *const RenderWorld, tracing: bool, keepsTemporal: bool, poseUpload, proxyPublication: u64, simulationTick: SimulationTick)
+    mtd finishView(world: *const RenderWorld, tracing: bool, keepsTemporal: bool, poseUpload, proxyPublication: u64,
+                   simulationTick: SimulationTick, frameRequest: u64)
     {
         if .gpuCulling.cutDeclared or .gpuCulling.instanceDeclared
         {
@@ -576,7 +577,7 @@ internal impl Renderer
 
         let hosted = .viewBatch.owner.isValid()
         let serial = hosted ? .acceptedViewSerial : 0
-        .frameProfiler.endFrame(.device, .graph.submissions(), serial, simulationTick)
+        .frameProfiler.endFrame(.device, .graph.submissions(), serial, simulationTick, frameRequest)
         .previousPoseUpload = poseUpload
         if keepsTemporal
         {

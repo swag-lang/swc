@@ -641,6 +641,9 @@ with no walk added: not measured.
 
 **No condition on an `opEquals` that the compiler calls.** One test by condition of a function, with no walk: not measured.
 
+**The help for what a new object shows.** Only `result keeps` is proposed. Same command and unit as above, before / after: `core` 3,971.9 / 3,971.9,
+the compiler 12,250.0 / 12,249.9, `gui` 18,629.4 / 18,627.7, `swagvault` 10,557.8 / 10,558.0.
+
 **A lock or an atomic that a task has is not moved.** Millions of instructions of `sema`, before / after: `core` 3,983.8 / 3,986.6, `gui` 18,633 / 18,642.
 
 **The copy of a value that holds a lock needs trust.** No source of the workspaces copies one; `sema` is not measured again, the test runs only on a copy of an aggregate.

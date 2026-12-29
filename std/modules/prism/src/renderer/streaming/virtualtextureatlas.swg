@@ -180,12 +180,6 @@ impl VirtualTextureAtlas
     mtd const revision()->u64 => .publication
     mtd const feedbackPageCount()->u32 => cast(u32, .words.count) - Shading.VirtualTextureFirstPageWord
 
-    // Installs this mount's range of page IDs before any draw can sample it.
-    mtd setFeedbackPageBase(base: u32) fail
-    {
-        try .writeWord(Shading.VirtualTextureFeedbackBaseWord, base)
-    }
-
     mtd const feedbackCoord(offset: u32)->Cook.VirtualTexture.Coord
     {
         let word = offset + Shading.VirtualTextureFirstPageWord
@@ -220,8 +214,8 @@ impl VirtualTextureAtlas
         }
     }
 
-    mtd const feedbackId(coord: Cook.VirtualTexture.Coord)->u32
-        => .words[Shading.VirtualTextureFeedbackBaseWord] + (.wordAt(coord) - Shading.VirtualTextureFirstPageWord)
+    mtd const feedbackOffset(coord: Cook.VirtualTexture.Coord)->u32
+        => .wordAt(coord) - Shading.VirtualTextureFirstPageWord
 
     mtd const fineLayers()->u64 => .slots.count - .tailCount
 

@@ -406,6 +406,51 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     graphProperty(bytes, name, 17, [cast(u8, expression), 0_u8, 0, 0])
 }
 
+// The FBX Interchange template lives in an engine plugin. Its saved color and
+// highlight parameters remain readable when the plugin content is unavailable.
+#test
+{
+    var package = Package{version: 1018}
+    for name in ["None", "MaterialInstanceConstant", "/InterchangeAssets/Materials/PhongSurfaceMaterial",
+                 "Parent", "ObjectProperty", "VectorParameterValues", "ScalarParameterValues", "ArrayProperty",
+                 "ParameterName", "NameProperty", "ParameterValue", "StructProperty", "FloatProperty",
+                 "DiffuseColor", "SpecularColor", "Shininess"]
+    {
+        package.names.add(String.from(name))
+    }
+    package.imports.add([{nameIndex: 1}, {nameIndex: 2}])
+    package.data.add(0)
+    graphProperty(ref package.data, 3, 4, [254_u8, 255, 255, 255])
+    var colors: Array!{u8}
+    colors.addLittleEndian(2_u32)
+    let diffuse: [4] f32 = [0.2, 0.4, 0.6, 1]
+    let specular: [4] f32 = [0.04, 0.05, 0.06, 1]
+    graphProperty(ref colors, 8, 9, [13_u8, 0, 0, 0, 0, 0, 0, 0])
+    graphProperty(ref colors, 10, 11, Swag.makeSlice(cast([*] const u8, diffuse), #sizeof(diffuse)))
+    colors.addLittleEndian(0_u64)
+    graphProperty(ref colors, 8, 9, [14_u8, 0, 0, 0, 0, 0, 0, 0])
+    graphProperty(ref colors, 10, 11, Swag.makeSlice(cast([*] const u8, specular), #sizeof(specular)))
+    colors.addLittleEndian(0_u64)
+    graphProperty(ref package.data, 5, 7, colors.toSlice())
+    var scalars: Array!{u8}
+    scalars.addLittleEndian(1_u32)
+    graphProperty(ref scalars, 8, 9, [15_u8, 0, 0, 0, 0, 0, 0, 0])
+    graphProperty(ref scalars, 10, 12, [0_u8, 0, 128, 65])
+    scalars.addLittleEndian(0_u64)
+    graphProperty(ref package.data, 6, 7, scalars.toSlice())
+    package.data.addLittleEndian(0_u64)
+    package.exports.add({classIndex: -1, nameIndex: 1, size: package.data.count})
+
+    var library: MaterialLibrary
+    var mounts: ProjectMounts
+    var scene: Prism.Scene
+    let material = library.material(ref scene, ref mounts, ref package, 1)
+    Swag.require(material == 0 and scene.materialShaders.count == 1)
+    Swag.require(scene.materials[material].baseColor == Vector4{0.2, 0.4, 0.6, 1})
+    Swag.require(scene.materials[material].materialShaderParameters == Vector4{0.04, 0.05, 0.06, 16})
+    Swag.require(library.report.issues.count == 1 and library.report.issues[0].outcome == .Approximate)
+}
+
 // Manual exposure is stored in the CameraComponent rather than a level volume.
 #test
 {

@@ -3,6 +3,7 @@
 //! Not supported: This file holds data only.
 //! Role: This file owns the tables of annexes D and E of SMPTE ST 2019-1:2026.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dnxhd
 #global internal
 

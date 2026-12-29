@@ -3,6 +3,7 @@
 #global namespace Icc
 #global private
 #global #[Swag.Safety(.NaN, false)]
+#global #[Swag.StrictSafety]
 
 using Core.Math.Simd
 using Swag, Core, Core.Errors
@@ -76,6 +77,9 @@ impl SampleTables
     }
 
     mtd prepareGrid(profile: *const Transform)
+        where ends .colors
+        where lends profile
+        where waits
     {
         const Slice = GridPoints * GridPoints
         .colors.resize(GridPoints * Slice)
@@ -101,7 +105,8 @@ impl SampleTables
         const Steps: [3] u64 = [GridPoints * GridPoints, GridPoints, 1]
         const Scale = cast(f32, GridPoints - 1) / FullScale
         let samples: [3] T = [red, green, blue]
-        var corner         = .colors.storage()
+        let colors         = .colors.toSlice()
+        var corner         = 0_u64
         var share:   [3] f32
         for axis in 3_u64
         {
@@ -127,28 +132,35 @@ impl SampleTables
 
         let one = corner + Steps[first]
         let two = one + Steps[second]
-        return corner[0] * splat(1 - share[first]) +
-               one[0] * splat(share[first] - share[second]) +
-               two[0] * splat(share[second] - share[third]) +
-               two[Steps[third]] * splat(share[third])
+        return colors[corner] * splat(1 - share[first]) +
+               colors[one] * splat(share[first] - share[second]) +
+               colors[two] * splat(share[second] - share[third]) +
+               colors[two + Steps[third]] * splat(share[third])
     }
 
+    #[Swag.Inline]
+    func load(row: [..] const u8, index: u64)->T => Slice.loadAt!{T}(row, index * #sizeof(T))
+
+    #[Swag.Inline]
+    func store(row: [..] u8, index: u64, value: T) => Slice.storeAt(row, index * #sizeof(T), value)
+
     // Converts a row of `size` samples per pixel in place, whose red one is at `red`.
-    mtd const convertRow(row: [*] T, end, size, red: u64)
+    mtd const convertRow(row: [..] u8, size, red: u64)
     {
         let blue = 2 - red
+        let end  = row.count / #sizeof(T)
         var at   = 0_u64
         if not .grays.isEmpty()
         {
-            let grays = .grays.storage()
+            let grays = .grays.toSlice()
             while at < end
             {
-                let value = grays[row[at]]
-                row[at] = value
+                let value = grays[load(row, at)]
+                store(row, at, value)
                 if size > 2
                 {
-                    row[at + 1] = value
-                    row[at + 2] = value
+                    store(row, at + 1, value)
+                    store(row, at + 2, value)
                 }
 
                 at += size
@@ -161,38 +173,40 @@ impl SampleTables
         {
             while at < end
             {
-                let pixel  = row + at
-                let color  = Math.saturate(.interpolate(pixel[red], pixel[1], pixel[blue]))
+                let color  = Math.saturate(.interpolate(load(row, at + red), load(row, at + 1), load(row, at + blue)))
                 let stored = cast([4] s32, truncateToS32(color * splat(FullScale) + splat(0.5_f32)))
-                pixel[red]  = cast(T, stored[0])
-                pixel[1]    = cast(T, stored[1])
-                pixel[blue] = cast(T, stored[2])
-                at          += size
+                store(row, at + red, cast(T, stored[0]))
+                store(row, at + 1, cast(T, stored[1]))
+                store(row, at + blue, cast(T, stored[2]))
+                at += size
             }
 
             return
         }
 
-        let reds   = .light.storage()
-        let greens = reds + Levels
-        let blues  = greens + Levels
+        let device = .light.toSlice()
+        let reds   = device[until Levels]
+        let greens = device[Levels to][until Levels]
+        let blues  = device[2 * Levels to][until Levels]
         while at < end
         {
-            let pixel = row + at
             let light = cast([4] f32,
-                             (splat(reds[pixel[red]]) * .columns[0] +
-                              splat(greens[pixel[1]]) * .columns[1] +
-                              splat(blues[pixel[blue]]) * .columns[2]))
-            pixel[red]  = encode(light[0])
-            pixel[1]    = encode(light[1])
-            pixel[blue] = encode(light[2])
-            at          += size
+                             (splat(reds[load(row, at + red)]) * .columns[0] +
+                              splat(greens[load(row, at + 1)]) * .columns[1] +
+                              splat(blues[load(row, at + blue)]) * .columns[2]))
+            store(row, at + red, encode(light[0]))
+            store(row, at + 1, encode(light[1]))
+            store(row, at + blue, encode(light[2]))
+            at += size
         }
     }
 }
 
 // Converts an image of straight integer samples.
 func convertSamples!{T}(image: *Image, profile: *const Transform)
+    where lends image
+    where lends profile
+    where waits
 {
     let format = image.pixelFormat
     var tables: SampleTables!{T}
@@ -207,7 +221,7 @@ func convertSamples!{T}(image: *Image, profile: *const Transform)
         let rows = batches[batch]
         for y in rows.count / stride
         {
-            shared.convertRow(cast([*] T, rows.buffer + y * stride), stride / #sizeof(T), size, red)
+            shared.convertRow(rows[y * stride to][until stride], size, red)
         }
     }
 }
@@ -215,6 +229,9 @@ func convertSamples!{T}(image: *Image, profile: *const Transform)
 // Converts each pixel with the whole transform. This suits images with fewer pixels than the tables have entries, and
 // those whose colors are multiplied by their alpha.
 func convertPixels(image: *Image, profile: *const Transform)
+    where lends image
+    where lends profile
+    where waits
 {
     let isGray = profile.space == .Gray
     let shape  = image.geometry()
@@ -251,11 +268,13 @@ func hasEqualChannels!{T}(image: *const Image)->bool
     let size = cast(u64, image.pixelFormat.channels())
     for y in cast(u64, image.height)
     {
-        let row = cast([*] const T, (image.pixels.storage() + y * cast(u64, image.rowStride)))
+        let row = image.pixels.toSlice()[y * cast(u64, image.rowStride) to]
         for x in cast(u64, image.width)
         {
-            let pixel = row + x * size
-            if pixel[0] != pixel[1] or pixel[1] != pixel[2]
+            let first  = Slice.loadAt!{T}(row, x * size * #sizeof(T))
+            let second = Slice.loadAt!{T}(row, (x * size + 1) * #sizeof(T))
+            let third  = Slice.loadAt!{T}(row, (x * size + 2) * #sizeof(T))
+            if first != second or second != third
             {
                 return false
             }
@@ -267,6 +286,9 @@ func hasEqualChannels!{T}(image: *const Image)->bool
 
 // Converts the integer grays or colors of an image in place. It stays unchanged on failure.
 internal func convertImageToSrgb(image: *Image, profile: *const Transform) fail
+    where lends image
+    where lends profile
+    where waits
 {
     if not image.isValid()
     {

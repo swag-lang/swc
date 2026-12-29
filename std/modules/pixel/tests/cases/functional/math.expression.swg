@@ -28,13 +28,30 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
 {
     var expression = expect MathExpression.parse(source)
     discard expression.measure(font)
-    let delimiters = expression.root.children[0]
+    let delimiters = ref expression.root.children[0]
     Swag.require(delimiters.kind == .Delimited)
     Swag.require(delimiters.paths.count == 2)
     Swag.require(delimiters.paths[0].kind == leftKind)
     Swag.require(delimiters.paths[1].kind == rightKind)
     Swag.require(delimiters.paths[0].rect.height > cast(f32, font.size))
     Swag.require(delimiters.paths[1].rect.height == delimiters.paths[0].rect.height)
+}
+
+private func addNodes(node: *const MathNode, result: *Array!{*const MathNode})
+{
+    result.add(node)
+    for ref child in node.children
+    {
+        addNodes(child, result)
+    }
+}
+
+// Returns every node of an expression.
+private func nodesOf(expression: *const MathExpression)->Array!{*const MathNode}
+{
+    var result: #returntype
+    addNodes(ref expression.root, ref result)
+    return result
 }
 
 #test
@@ -92,19 +109,19 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
     discard original.measure(font)
     var copied = original
 
-    Swag.require(copied.root != original.root)
-    Swag.require(copied.nodes[0] != original.nodes[0])
+    Swag.require(copied.root.children.count == original.root.children.count)
+    Swag.require(ref copied.root.children[0] != ref original.root.children[0])
     Swag.require(copied.nodeCount() == original.nodeCount())
     Swag.require(copied.sourceText() == original.sourceText())
     var originalPathCount, copiedPathCount = 0_u64
-    for nodeRef in original.nodes
+    for node in nodesOf(ref original)
     {
-        originalPathCount += nodeRef!.paths.count
+        originalPathCount += node.paths.count
     }
 
-    for nodeRef in copied.nodes
+    for node in nodesOf(ref copied)
     {
-        copiedPathCount += nodeRef!.paths.count
+        copiedPathCount += node.paths.count
     }
 
     Swag.require(originalPathCount == 1)
@@ -113,9 +130,9 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
     let copiedMetrics   = copied.measure(font)
     Swag.require(Math.isEqualEpsilon(originalMetrics.width, copiedMetrics.width, 0.001))
     Swag.require(Math.isEqualEpsilon(originalMetrics.height(), copiedMetrics.height(), 0.001))
-    for nodeRef in copied.nodes
+    for node in nodesOf(ref copied)
     {
-        copiedPathCount += nodeRef!.paths.count
+        copiedPathCount += node.paths.count
     }
 
     Swag.require(copiedPathCount == 1)
@@ -166,7 +183,7 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
 
     let fixedMetrics    = fixed.measure(font)
     let stretchyMetrics = stretchy.measure(font)
-    let delimiters      = stretchy.root.children[0]
+    let delimiters      = ref stretchy.root.children[0]
     Swag.require(delimiters.kind == .Delimited)
     Swag.require(delimiters.draws.isEmpty())
     Swag.require(delimiters.paths.count == 2)
@@ -204,8 +221,8 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
     Swag.require(textMetrics.width > displayMetrics.width * 0.75)
     Swag.require(integralMetrics.width > 0)
 
-    let sumScripts = display.root.children[0]
-    let intScripts = integral.root.children[0]
+    let sumScripts = ref display.root.children[0]
+    let intScripts = ref integral.root.children[0]
     Swag.require(sumScripts.offsets[1].x < sumScripts.children[0].metrics.width)
     Swag.require(intScripts.offsets[1].x >= intScripts.children[0].metrics.width)
 }
@@ -242,7 +259,7 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
     let matrixMetrics = matrix.measure(font)
     let parenMetrics  = parenthesized.measure(font)
     let casesMetrics  = cases.measure(font)
-    let matrixNode    = matrix.root.children[0]
+    let matrixNode    = ref matrix.root.children[0]
     Swag.require(matrixNode.kind == .Matrix)
     Swag.require(matrixNode.rowLengths.count == 2)
     Swag.require(matrixNode.rowLengths[0] == 2)
@@ -282,9 +299,8 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
 
     var ruleCount, pathCount = 0_u64
     var sawHat, sawTilde, sawVector: bool
-    for nodeRef in accents.nodes
+    for node in nodesOf(ref accents)
     {
-        let node = unwrap nodeRef
         if node.kind == .Accent
         {
             ruleCount += node.rules.count
@@ -323,9 +339,8 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
     Swag.require(metrics.width > 0)
 
     var sawRoman, sawItalic, sawBold, sawBoldItalic: bool
-    for nodeRef in styled.nodes
+    for node in nodesOf(ref styled)
     {
-        let node = unwrap nodeRef
         if node.kind != .Style
         {
             continue

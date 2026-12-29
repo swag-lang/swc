@@ -484,9 +484,12 @@ namespace Simd
     func trailingZeros(x: Simd.U64x4)->Simd.U64x4   => Swag.trailingZeros(x)
 
     // Reverses the bytes inside every lane.
-    func byteSwap(x: Simd.U16x16)->Simd.U16x16 => Swag.byteSwap(x)
-    func byteSwap(x: Simd.U32x8)->Simd.U32x8   => Swag.byteSwap(x)
-    func byteSwap(x: Simd.U64x4)->Simd.U64x4   => Swag.byteSwap(x)
+    func byteSwap(x: Simd.U16x16)->Simd.U16x16
+        where never writes => Swag.byteSwap(x)
+    func byteSwap(x: Simd.U32x8)->Simd.U32x8
+        where never writes => Swag.byteSwap(x)
+    func byteSwap(x: Simd.U64x4)->Simd.U64x4
+        where never writes => Swag.byteSwap(x)
 
     // Returns the magnitude of `x` carrying the sign of `y`, per lane.
     //

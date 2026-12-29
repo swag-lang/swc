@@ -1,6 +1,7 @@
 //! Format: DNG Bayer tiles and independent lossless JPEG strips.
 
 #global namespace Raw
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -79,13 +80,22 @@ internal func readDngSensorTiles(reader: *const Reader, sensor: *const DngSensor
     return #move result
 }
 
+// What the tasks that decode the tiles of a sensor share.
+private struct DngTileWork
+{
+    #[Swag.View]
+    bytes: [..] const u8
+
+    #[Swag.View]
+    layout: *const DngSensorPreview
+}
+
 private func decodeDngLosslessTileRun(run: Swag.TileRun!{u16}, bytes: [..] const u8, layout: *const DngSensorPreview) fail
 {
     let tiles = ref layout.blocks
     let width = tiles.tileWidth
     var scratch: Array!{u16}
-    scratch.reserve(cast(u64, width) * tiles.rows)
-    scratch.count = cast(u64, width) * tiles.rows
+    scratch.resize(cast(u64, width) * tiles.rows)
     let samples = scratch.toSlice()
     for index in run.count()
     {
@@ -96,7 +106,7 @@ private func decodeDngLosslessTileRun(run: Swag.TileRun!{u16}, bytes: [..] const
         for row in tile.count()
         {
             let target = tile[row]
-            Memory.copy(target.buffer, samples.buffer + row * width, target.count * 2)
+            Slice.copy(target, samples[row * width until row * width + target.count])
         }
     }
 }
@@ -104,10 +114,10 @@ private func decodeDngLosslessTileRun(run: Swag.TileRun!{u16}, bytes: [..] const
 // Decodes the blocks from `first` that `target` has. Each one has whole rows of the sensor.
 private func decodeDngLosslessStrips(target: [..] u16, bytes: [..] const u8, layout: *const DngSensorPreview, first: u64) fail
 {
-    let strips      = ref layout.blocks
-    let stripCount  = cast(u64, strips.rows) * layout.rawWidth
-    var index       = first
-    var rest        = target
+    let strips     = ref layout.blocks
+    let stripCount = cast(u64, strips.rows) * layout.rawWidth
+    var index      = first
+    var rest       = target
     while rest.count
     {
         let input   = strips.ranges[index]
@@ -117,34 +127,50 @@ private func decodeDngLosslessStrips(target: [..] u16, bytes: [..] const u8, lay
         {
             // The last tile has the rows below the sensor too.
             var scratch: Array!{u16}
-            scratch.reserve(stripCount)
-            scratch.count = stripCount
+            scratch.resize(stripCount)
             try decodeDngLosslessJpegInto(scratch.toSlice(), encoded, layout.bits, layout.rawWidth)
-            Memory.copy(rest.buffer, scratch.storage(), count * 2)
+            Slice.copy(rest, scratch.toSlice()[until count])
         }
         else
         {
             try decodeDngLosslessJpegInto(rest[until count], encoded, layout.bits, layout.rawWidth)
         }
 
-        rest   = rest[count until rest.count]
+        rest  = rest[count until rest.count]
         index += 1
     }
 }
 
 internal func decodeDngLosslessBlocks(bytes: [..] const u8, layout: *const DngSensorPreview, sampleCount: u64)->Array!{u16} fail
+    where lends bytes
+    where lends layout
 {
     let blocks = ref layout.blocks
-    if blocks.ranges.count == 1 and blocks.tileWidth == layout.rawWidth and blocks.rows == layout.rawHeight
+    if blocks.ranges.count == 1 and
+       blocks.tileWidth == layout.rawWidth and
+       blocks.rows == layout.rawHeight
     {
         let input = blocks.ranges[0]
         return try decodeDngLosslessJpeg(bytes[input.offset until input.offset + input.length], sampleCount, layout.bits, layout.rawWidth)
     }
 
     var result: #returntype
-    result.reserve(sampleCount)
-    result.count = sampleCount
-    let destination = result.toSlice()
+    #[Swag.Trusted("the blocks cover the sensor, and each one writes all its samples, or the function fails")]
+    {
+        result.resizeUninitialized(sampleCount)
+    }
+
+    try decodeDngLosslessRaster(result.toSlice(), bytes, layout)
+    return #move result
+}
+
+// Decodes every block to its place in the samples of the sensor.
+private func decodeDngLosslessRaster(destination: [..] u16, bytes: [..] const u8, layout: *const DngSensorPreview) fail
+    where lends destination
+    where lends bytes
+    where lends layout
+{
+    let blocks = ref layout.blocks
 
     // Each block resets JPEG prediction and writes a disjoint part of the final sample buffer.
     // Share substantial decodes across at most four tasks. The calling thread can join a task.
@@ -158,23 +184,25 @@ internal func decodeDngLosslessBlocks(bytes: [..] const u8, layout: *const DngSe
         maxLanes = cast(u32, Math.clamp(ScratchBudget / tileBytes, 1_u64, 4_u64))
     }
 
-    let count = sampleCount >= 1_000_000 ? cast(u64, Math.min(maxLanes, Swag.workerCount())) : 1_u64
+    let count = destination.count >= 1_000_000 ? cast(u64, Math.min(maxLanes, Swag.workerCount())) : 1_u64
     if blocks.tileWidth and blocks.tileWidth != layout.rawWidth
     {
-        var runs = Swag.tilesOf(destination, layout.rawWidth, blocks.tileWidth, blocks.rows).runs(count)
+        var runs   = Swag.tilesOf(destination, layout.rawWidth, blocks.tileWidth, blocks.rows).runs(count)
+        let shared = DngTileWork{bytes, layout}
+        let work   = ref shared
         var group: Swag.TaskGroup
         for _ in 1 until runs.count()
         {
             let run = runs.take()
-            group.spawn(func|run, const bytes, layout|() fail
+            group.spawn(func|run, work|() fail
             {
-                try decodeDngLosslessTileRun(run, bytes, layout)
+                try decodeDngLosslessTileRun(run, work.bytes, work.layout)
             })
         }
 
         try decodeDngLosslessTileRun(runs.take(), bytes, layout)
         try group.join()
-        return #move result
+        return
     }
 
     var lanes = Swag.lanesOf(destination, cast(u64, blocks.rows) * layout.rawWidth, count)
@@ -191,5 +219,4 @@ internal func decodeDngLosslessBlocks(bytes: [..] const u8, layout: *const DngSe
 
     try decodeDngLosslessStrips(lanes.take(), bytes, layout, lanes.firstRow(lanes.count() - 1))
     try group.join()
-    return #move result
 }

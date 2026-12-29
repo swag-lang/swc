@@ -1,5 +1,6 @@
 //! Format: JPEG 2000 Part 1 codestreams in a HEIF item.
 //
+#global #[Swag.StrictSafety]
 #global namespace Heif
 #global internal
 
@@ -35,6 +36,7 @@ impl Container
     }
 
     mtd const decodeReducedPreview(preferredSide: u32, options: DecodeOptions)->Image fail
+        where waits
     {
         try checkDecodeCancellation()
         let resolved = try .resolveImage(.primary)

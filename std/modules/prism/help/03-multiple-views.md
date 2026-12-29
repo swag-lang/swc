@@ -153,6 +153,19 @@ On retry, keep the same view handles and submit the unfinished suffix. Completed
 serve as external inputs to that suffix. Advance simulation on the host's tick, outside rendering
 and any retries of the same tick.
 
+## Schedule a batch in the host's frame graph
+
+Use [[Prism.Renderer.scheduleViews]] to draw on the host's device as part of a
+[[Core.Threading.TaskGraph]]. The renderer and the caller-owned targets can be used without a
+Prism window. Supply simulation or extraction jobs as predecessors, and make any job that
+reads the reports depend on the returned completion node. That node marks CPU completion.
+Use [[Prism.ViewSubmission.pollReady]] to check the output before handing it to the presenter.
+
+Give successive batches an ordering edge when they use the same renderer. If they share a
+report slice, read each batch's reports before the next batch starts, and keep any tickets the
+host still needs. The next batch clears the slice after its predecessors finish, including when
+a predecessor fails. After a failed graph run, inspect the reports before reusing the targets.
+
 ## Streaming across cameras
 
 A batch advances the shared streaming budgets once. Each camera contributes what its frustum

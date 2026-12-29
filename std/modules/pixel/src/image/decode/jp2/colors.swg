@@ -66,17 +66,16 @@ private func convertLab(image: *Image, stream: *const Stream)
 private func convertCmyk(image: *Image)
 {
     // Each pixel becomes smaller, so that the colors can replace the inks from the first one.
-    let count   = cast(u64, image.width) * cast(u64, image.height)
-    let format  = displayFormat(image.pixelFormat, .Cmyk)
-    let storage = image.pixels.storage()
+    let count  = cast(u64, image.width) * cast(u64, image.height)
+    let format = displayFormat(image.pixelFormat, .Cmyk)
+    let bytes  = image.pixels.toSlice()
     if format == .RGB16
     {
-        let words = cast([*] u16, storage)
-        Tiff.convertCmykRow!{u16}(words, words, count, 4, Swag.U16.Max)
+        Tiff.convertCmykRow!{u16}(bytes, bytes, count, 4, Swag.U16.Max)
     }
     else
     {
-        Tiff.convertCmykRow!{u8}(storage, storage, count, 4, Swag.U8.Max)
+        Tiff.convertCmykRow!{u8}(bytes, bytes, count, 4, Swag.U8.Max)
     }
 
     var result = Image.describe(image.width, image.height, format)

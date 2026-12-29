@@ -293,7 +293,7 @@ internal impl RunLevels
     }
 
     mtd encode!{Adaptive: bool}(output: *BitOutput, group: u32, scan: maybe *ScanOrder, values: *const ([16]s64), start = 1_u32)->u32
-        where ends any ConcatBuffer.firstBucket
+        where ends output.bytes
     {
         var current = nextOccupied!{Adaptive}(scan, values, start)
         var value   = (deref values)[encoderSlot!{Adaptive}(scan, current)]

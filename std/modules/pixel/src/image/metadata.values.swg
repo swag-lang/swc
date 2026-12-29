@@ -166,13 +166,13 @@ func thumbnailOf(metadata: [..] const ImageMetadata)->[..] const u8
     let second = catch layout.nextDirectory(layout.firstDirectory) { return [] }
     let table  = catch layout.entries(second) { return [] }
     var offset, count: u64
-    for i in second ? table.count / layout.entrySize() : 0_u64
+    for i in second ? table.count : 0_u64
     {
-        let entry = table.buffer + i * layout.entrySize()
-        let tag   = cast(u32, Tiff.rd16(entry, layout.littleEndian))
+        let tag = layout.readTag(table, i)
         if tag == Exif.TagThumbnail or tag == Exif.TagThumbnailBytes
         {
-            let values = catch layout.readValues(entry) { return [] }
+            let values = catch layout.readValues(table.first + i * layout.entrySize()) { return []
+            }
             if values.count and tag == Exif.TagThumbnail
             {
                 offset = values.read(0)
@@ -233,6 +233,7 @@ internal func meterRecord(x, y: u32)->ImageMetadata
 }
 
 internal func xmpRecord(packet: [..] const u8)->ImageMetadata
+    where result from nothing
 {
     var result: #returntype
     result.tag = "XMP"
@@ -320,19 +321,14 @@ private
     {
         let block  = Exif.blockOf(record)
         let start  = record.value.count - block.count
-        let layout = catch Tiff.FileLayout.parse(block)
-        {
-            return
+        let layout = catch Tiff.FileLayout.parse(block) { return
         }
-        let table  = catch layout.entries(layout.firstDirectory)
-        {
-            return
+        let table  = catch layout.entries(layout.firstDirectory) { return
         }
-        for i in table.count / layout.entrySize()
+        for i in table.count
         {
-            let at    = table.buffer + i * layout.entrySize()
-            let tag   = cast(u32, Tiff.rd16(at, layout.littleEndian))
-            let entry = layout.readEntry(at)
+            let tag   = layout.readTag(table, i)
+            let entry = layout.readEntry(table.first + i * layout.entrySize())
             var words: [2] u32
             var size  = 4_u32
             if tag == Exif.TagResolutionUnit and entry.type == 3
@@ -349,9 +345,14 @@ private
                 continue
             }
 
-            let field  = catch layout.fieldBytes(entry.first(), size == 2 ? 2 : 8) { continue }
-            let target = record.value.toSlice()[start + cast(u64, field.buffer - block.buffer) to]
-            for byte in field.count
+            let first  = entry.first()
+            let length = size == 2 ? 2_u32 : 8_u32
+            let place  = catch layout.fieldPlace(first, length) { continue
+            }
+            discard catch layout.view(place, length) { continue
+            }
+            let target = record.value.toSlice()[start + place to]
+            for byte in length
             {
                 let shift = (layout.littleEndian ? byte % size : size - 1 - byte % size) * 8
                 target[byte] = cast(u8, (words[byte / size] >> cast(u32, shift)) & 255)

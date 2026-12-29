@@ -7,6 +7,7 @@
 // comparison with the reference, but no public operation enables them.
 
 #global namespace Clipper
+#global #[Swag.NeverLocks]
 
 using Core, Swag
 
@@ -91,18 +92,25 @@ struct IntRect
     bottom: CInt
 }
 
+// The edges, the output records and the output points are in three lists of the transform, and lead to each other by
+// their numbers. A number is the place in the list plus one, so that zero is nothing, and a link that leads nowhere
+// stops the program when it is followed.
+alias EdgeId   = u32
+alias RecordId = u32
+alias PointId  = u32
+
 struct IntersectNode
 {
-    late edge1: *Edge
-    late edge2: *Edge
-    pt:         IntPoint
+    edge1: EdgeId
+    edge2: EdgeId
+    pt:    IntPoint
 }
 
 struct LocalMinimum
 {
     y:          CInt
-    leftBound:  maybe *Edge
-    rightBound: maybe *Edge
+    leftBound:  EdgeId
+    rightBound: EdgeId
 }
 
 impl LocalMinimum
@@ -122,13 +130,13 @@ struct Edge
     windCnt:   s32
     windCnt2:  s32
     outIdx:    s32
-    next:      maybe *Edge
-    prev:      maybe *Edge
-    nextInLML: maybe *Edge
-    nextInAEL: maybe *Edge
-    prevInAEL: maybe *Edge
-    nextInSEL: maybe *Edge
-    prevInSEL: maybe *Edge
+    next:      EdgeId
+    prev:      EdgeId
+    nextInLML: EdgeId
+    nextInAEL: EdgeId
+    prevInAEL: EdgeId
+    nextInSEL: EdgeId
+    prevInSEL: EdgeId
 }
 
 struct OutRec
@@ -136,49 +144,24 @@ struct OutRec
     idx:       s32
     isHole:    bool
     isOpen:    bool
-    firstLeft: maybe *OutRec
-    polyNd:    maybe *PolyNode
-    pts:       maybe *OutPt
-    bottomPt:  maybe *OutPt
+    firstLeft: RecordId
+    pts:       PointId
+    bottomPt:  PointId
 }
 
 struct OutPt
 {
     idx:  s32
     pt:   IntPoint
-    next: maybe *OutPt
-    prev: maybe *OutPt
-}
-
-struct PolyNode
-{
-    index:    u32
-    isOpen:   bool
-    jointype: JoinType
-    contour:  ClipperPath
-    childs:   Array!{*PolyNode}
-    parent:   maybe *PolyNode
-}
-
-impl PolyNode
-{
-    mtd addChild(child: *PolyNode)
-        where .childs keeps child
-        where child.parent keeps me
-        where ends .childs
-    {
-        let cnt = cast(u32, .childs.count)
-        .childs.add(child)
-        child.parent = me
-        child.index  = cnt
-    }
+    next: PointId
+    prev: PointId
 }
 
 struct Join
 {
-    late outPt1: *OutPt
-    outPt2:      maybe *OutPt
-    offPt:       IntPoint
+    outPt1: PointId
+    outPt2: PointId
+    offPt:  IntPoint
 }
 
 // Performs integer polygon clipping and Boolean operations.
@@ -216,124 +199,59 @@ public struct Transform
 
     private
     {
-        useFullRange:      bool                             // Whether coordinates need the full integer range.
-        preserveCollinear: bool                             // Whether collinear vertices survive the output.
-        usingPolyTree:     bool                             // Whether the result is built as a hierarchy.
-        edgeList:          Array!{struct { edge: [*] Edge, rank: u64 }}     // Edge pool of the input paths.
-        minimaList:        Array!{LocalMinimum}             // Local minima, in scanbeam order.
-        polyOuts:          Array!{maybe *OutRec}            // Output records being stitched.
-        joinList:          Array!{maybe *Join}              // Pending joins between output points.
-        ghostJoinList:     Array!{maybe *Join}              // Joins deferred to a later scanbeam.
-        intersectList:     Array!{maybe *IntersectNode}     // Intersections of the current scanbeam.
-        scanBeamList:      Array!{CInt}                     // Scanbeam boundaries still to process.
-        maximaList:        Array!{CInt}                     // Local maxima of the current scanbeam.
-        clipFillType:      PolyFillType                     // Fill rule of the clip paths.
-        subjFillType:      PolyFillType                     // Fill rule of the subject paths.
-        clipType:          ClipType                         // Boolean operation being performed.
-        currentLM:         u64                              // Index of the next local minimum to enter.
-        activeEdges:       maybe *Edge                      // Active edge list of the current scanbeam.
-        sortedEdges:       maybe *Edge                      // Sorted edge list used while resolving intersections.
+        useFullRange:      bool                      // Whether coordinates need the full integer range.
+        preserveCollinear: bool                      // Whether collinear vertices survive the output.
+        usingPolyTree:     bool                      // Whether the result is built as a hierarchy.
+        edges:             Array!{Edge}              // Edges of the input paths.
+        minimaList:        Array!{LocalMinimum}      // Local minima, in scanbeam order.
+        polyOuts:          Array!{RecordId}          // Output records being stitched.
+        joinList:          Array!{Join}              // Pending joins between output points.
+        ghostJoinList:     Array!{Join}              // Joins deferred to a later scanbeam.
+        intersectList:     Array!{IntersectNode}     // Intersections of the current scanbeam.
+        scanBeamList:      Array!{CInt}              // Scanbeam boundaries still to process.
+        maximaList:        Array!{CInt}              // Local maxima of the current scanbeam.
+        clipFillType:      PolyFillType              // Fill rule of the clip paths.
+        subjFillType:      PolyFillType              // Fill rule of the subject paths.
+        clipType:          ClipType                  // Boolean operation being performed.
+        currentLM:         u64                       // Index of the next local minimum to enter.
+        activeEdges:       EdgeId                    // Active edge list of the current scanbeam.
+        sortedEdges:       EdgeId                    // Sorted edge list used while resolving intersections.
 
-        // Output records and points live exactly as long as one clipping operation: the sweep
-        // creates them, tidying the result unlinks some of them, and the rest are released
-        // together at the end. Handing every one to the allocator made releasing them cost
-        // three times the sweep that produced them, so they are carved out of blocks the
-        // transform owns and the whole set is reclaimed by resetting a cursor.
-        outPtBlocks:   Array!{[*] OutPt}
-        outPtBlock:    u64     // Block being carved from.
-        outPtInBlock:  u64     // Records already carved out of it.
-        outRecBlocks:  Array!{[*] OutRec}
-        outRecBlock:   u64
-        outRecInBlock: u64
+        // Output records and points live exactly as long as one clipping operation: the sweep creates them, tidying the
+        // result unlinks some of them, and the rest go together at the end, when the lists keep their storage.
+        records: Array!{OutRec}
+        points:  Array!{OutPt}
     }
 }
 
 impl Transform
 {
     #[Swag.Inline]
-    func nnEdge(e: maybe *Edge)->*Edge => unwrap e
-    #[Swag.Inline]
-    func nnOutPt(p: maybe *OutPt)->*OutPt => unwrap p
-    #[Swag.Inline]
-    func nnOutRec(r: maybe *OutRec)->*OutRec => unwrap r
-    #[Swag.Inline]
-    func nnIntersect(n: maybe *IntersectNode)->*IntersectNode => unwrap n
+    mtd edge(id: EdgeId)->*Edge
+        where result from .edges => ref .edges[id - 1]
 
-    // Records carved per block. Large enough that a whole ordinary operation fits in one.
-    private const RecordBlockSize = 512_u64
+    #[Swag.Inline]
+    mtd record(id: RecordId)->*OutRec
+        where result from .records => ref .records[id - 1]
 
-    // Releases edge and record storage owned by the transform.
-    public mtd opDrop()
+    #[Swag.Inline]
+    mtd point(id: PointId)->*OutPt
+        where result from .points => ref .points[id - 1]
+
+    // Returns a zeroed output point.
+    mtd newOutPt()->PointId
+        where ends .points
     {
-        for it in .edgeList
-        {
-            Memory.delete(it.edge, it.rank)
-        }
-
-        for block in .outPtBlocks
-        {
-            Memory.delete(block, RecordBlockSize)
-        }
-
-        for block in .outRecBlocks
-        {
-            Memory.delete(block, RecordBlockSize)
-        }
+        .points.add(OutPt{})
+        return cast(PointId, .points.count)
     }
 
-    // Returns a zeroed output point from the current block.
-    private mtd newOutPt()->*OutPt
+    // Returns a zeroed output record.
+    mtd newOutRec()->RecordId
+        where ends .records
     {
-        if .outPtBlocks.isEmpty() or .outPtInBlock == RecordBlockSize
-        {
-            if not .outPtBlocks.isEmpty()
-            {
-                .outPtBlock += 1
-            }
-
-            if .outPtBlock == .outPtBlocks.count
-            {
-                .outPtBlocks.add(Memory.new!{OutPt}(RecordBlockSize))
-            }
-
-            .outPtInBlock = 0
-        }
-
-        let result = .outPtBlocks[.outPtBlock] + .outPtInBlock
-        .outPtInBlock += 1
-        Swag.init(result, 1)
-        return result
-    }
-
-    // Returns a zeroed output record from the current block.
-    private mtd newOutRec()->*OutRec
-    {
-        if .outRecBlocks.isEmpty() or .outRecInBlock == RecordBlockSize
-        {
-            if not .outRecBlocks.isEmpty()
-            {
-                .outRecBlock += 1
-            }
-
-            if .outRecBlock == .outRecBlocks.count
-            {
-                .outRecBlocks.add(Memory.new!{OutRec}(RecordBlockSize))
-            }
-
-            .outRecInBlock = 0
-        }
-
-        let result = .outRecBlocks[.outRecBlock] + .outRecInBlock
-        .outRecInBlock += 1
-        Swag.init(result, 1)
-        return result
-    }
-
-    // Reclaims every record at once, keeping the blocks for the next operation.
-    private mtd resetRecords()
-    {
-        .outPtBlock, .outPtInBlock   = 0
-        .outRecBlock, .outRecInBlock = 0
+        .records.add(OutRec{})
+        return cast(RecordId, .records.count)
     }
 
     // Runs one boolean operation over the paths added so far and replaces `solution` with its contours.
@@ -344,8 +262,10 @@ impl Transform
     // yet produced one; the alternative — finishing the sweep on a beam that was never applied —
     // would hand back geometry no caller could tell apart from a good result.
     public mtd execute(clipT: ClipType, solution: *ClipperPaths, subjFillT, clipFillT: PolyFillType)
-        where me keeps me
         where ends solution
+        where ends .points
+        where ends .records
+        where ends .intersectList
     {
         .subjFillType  = subjFillT
         .clipFillType  = clipFillT
@@ -366,7 +286,8 @@ impl Transform
     // A contour left with fewer than three distinct corners, once repeated and collinear vertices are
     // dropped, encloses nothing and is ignored. The vertices are copied: `pg` can change afterwards.
     public mtd addPath(pg: *ClipperPath, polyType: PolyType)
-        where me keeps me
+        where ends .edges
+        where ends .minimaList
     {
         var highI = cast(s64, pg.count) - 1
         if highI < 2
@@ -374,7 +295,7 @@ impl Transform
             return
         }
 
-        let pgBuf = pg.storage()
+        let pgBuf = pg.toSlice()
         while highI > 0 and (pgBuf[highI] == pgBuf[0])
         {
             highI -= 1
@@ -390,67 +311,69 @@ impl Transform
             return
         }
 
-        var edges  = Memory.new!{Edge}(cast(u64, highI) + 1)
+        let first  = cast(EdgeId, .edges.count) + 1
+        let last   = first + cast(EdgeId, highI)
         var isFlat = true
-        .edgeList.add({edge: edges, rank: cast(u64, highI) + 1})
+        .edges.resize(last)
 
         // 1. Basic (first) edge initialization ...
-        edges[1].curr = pgBuf[1]
+        .edge(first + 1).curr = pgBuf[1]
         .rangeTest(pgBuf[0])
         .rangeTest(pgBuf[highI])
-        initEdge(ref edges[0], ref edges[1], ref edges[highI], pgBuf[0])
-        initEdge(ref edges[highI], ref edges[0], ref edges[highI - 1], pgBuf[highI])
+        .initEdge(first, first + 1, last, pgBuf[0])
+        .initEdge(last, first, last - 1, pgBuf[highI])
         for i in range(1_s64, highI).reversed()
         {
+            let e = first + cast(EdgeId, i)
             .rangeTest(pgBuf[i])
-            initEdge(ref edges[i], ref edges[i + 1], ref edges[i - 1], pgBuf[i])
+            .initEdge(e, e + 1, e - 1, pgBuf[i])
         }
 
-        var eStart = ref edges[0]
+        var eStart = first
 
         // 2. Remove duplicate vertices, and (when closed) collinear edges ...
-        var e:         *Edge = eStart
-        var eLoopStop: *Edge = eStart
+        var e:         EdgeId = eStart
+        var eLoopStop: EdgeId = eStart
         for
         {
             let ec = e
-            if ec.curr == nnEdge(ec.next).curr
+            if .edge(ec).curr == .edge(.edge(ec).next).curr
             {
-                if ec == ec.next
+                if ec == .edge(ec).next
                 {
                     break
                 }
 
                 if ec == eStart
                 {
-                    eStart = nnEdge(ec.next)
+                    eStart = .edge(ec).next
                 }
 
-                e         = removeEdge(ec)
+                e         = .removeEdge(ec)
                 eLoopStop = e
                 continue
             }
 
-            if ec.prev == ec.next
+            if .edge(ec).prev == .edge(ec).next
             {
                 break
             }
 
-            if .slopesEqual(nnEdge(ec.prev).curr, ec.curr, nnEdge(ec.next).curr) and
-               (not .preserveCollinear or not pt2IsBetweenPt1AndPt3(nnEdge(ec.prev).curr, ec.curr, nnEdge(ec.next).curr))
+            if .slopesEqual(.edge(.edge(ec).prev).curr, .edge(ec).curr, .edge(.edge(ec).next).curr) and
+               (not .preserveCollinear or not pt2IsBetweenPt1AndPt3(.edge(.edge(ec).prev).curr, .edge(ec).curr, .edge(.edge(ec).next).curr))
             {
                 if ec == eStart
                 {
-                    eStart = nnEdge(ec.next)
+                    eStart = .edge(ec).next
                 }
 
-                let er = removeEdge(ec)
-                e         = nnEdge(er.prev)
+                let er = .removeEdge(ec)
+                e         = .edge(er).prev
                 eLoopStop = e
                 continue
             }
 
-            e = nnEdge(ec.next)
+            e = .edge(ec).next
             if e == eLoopStop
             {
                 break
@@ -458,7 +381,7 @@ impl Transform
         }
 
         let eh = e
-        if eh.prev == eh.next
+        if .edge(eh).prev == .edge(eh).next
         {
             return
         }
@@ -468,9 +391,9 @@ impl Transform
         for
         {
             let ec = e
-            initEdge2(ec, polyType)
-            e = nnEdge(ec.next)
-            if isFlat and e.curr.y != eStart.curr.y
+            .initEdge2(ec, polyType)
+            e = .edge(ec).next
+            if isFlat and .edge(e).curr.y != .edge(eStart).curr.y
             {
                 isFlat = false
             }
@@ -488,16 +411,16 @@ impl Transform
         }
 
         let ef = e
-        if nnEdge(ef.prev).bot == nnEdge(ef.prev).top
+        if .edge(.edge(ef).prev).bot == .edge(.edge(ef).prev).top
         {
-            e = nnEdge(ef.next)
+            e = .edge(ef).next
         }
 
         var leftBoundIsForward: bool
-        var eMin: maybe *Edge
+        var eMin: EdgeId
         for
         {
-            e = findNextLocMin(e)
+            e = .findNextLocMin(e)
             if e == eMin
             {
                 break
@@ -508,52 +431,52 @@ impl Transform
             }
 
             var locMin: LocalMinimum
-            locMin.y = e.bot.y
-            if e.dx < nnEdge(e.prev).dx
+            locMin.y = .edge(e).bot.y
+            if .edge(e).dx < .edge(.edge(e).prev).dx
             {
-                locMin.leftBound   = e.prev
+                locMin.leftBound   = .edge(e).prev
                 locMin.rightBound  = e
                 leftBoundIsForward = false
             }
             else
             {
                 locMin.leftBound   = e
-                locMin.rightBound  = e.prev
+                locMin.rightBound  = .edge(e).prev
                 leftBoundIsForward = true
             }
 
-            let leftBound  = nnEdge(locMin.leftBound)
-            let rightBound = nnEdge(locMin.rightBound)
-            if leftBound.next == locMin.rightBound
+            let leftBound  = locMin.leftBound
+            let rightBound = locMin.rightBound
+            if .edge(leftBound).next == locMin.rightBound
             {
-                leftBound.windDelta = -1
+                .edge(leftBound).windDelta = -1
             }
             else
             {
-                leftBound.windDelta = 1
+                .edge(leftBound).windDelta = 1
             }
 
-            rightBound.windDelta = -leftBound.windDelta
+            .edge(rightBound).windDelta = -.edge(leftBound).windDelta
 
             e = .processBound(leftBound, leftBoundIsForward)
-            if e.outIdx == Skip
+            if .edge(e).outIdx == Skip
             {
                 e = .processBound(e, leftBoundIsForward)
             }
 
             var e2 = .processBound(rightBound, not leftBoundIsForward)
-            if e2.outIdx == Skip
+            if .edge(e2).outIdx == Skip
             {
                 e2 = .processBound(e2, not leftBoundIsForward)
             }
 
-            if leftBound.outIdx == Skip
+            if .edge(leftBound).outIdx == Skip
             {
-                locMin.leftBound = null
+                locMin.leftBound = 0
             }
-            else if rightBound.outIdx == Skip
+            else if .edge(rightBound).outIdx == Skip
             {
-                locMin.rightBound = null
+                locMin.rightBound = 0
             }
 
             .minimaList.add(locMin)
@@ -564,77 +487,71 @@ impl Transform
         }
     }
 
-    func initEdge(e, eNext, ePrev: *Edge, pt: IntPoint)
-        where e.next keeps eNext
-        where e.prev keeps ePrev
+    mtd initEdge(e, eNext, ePrev: EdgeId, pt: IntPoint)
     {
-        e.next   = eNext
-        e.prev   = ePrev
-        e.curr   = pt
-        e.outIdx = Unassigned
+        .edge(e).next   = eNext
+        .edge(e).prev   = ePrev
+        .edge(e).curr   = pt
+        .edge(e).outIdx = Unassigned
     }
 
-    func initEdge2(e: *Edge, pt: PolyType)
+    mtd initEdge2(e: EdgeId, pt: PolyType)
     {
-        let next = nnEdge(e.next)
-        if e.curr.y >= next.curr.y
+        let next = .edge(e).next
+        if .edge(e).curr.y >= .edge(next).curr.y
         {
-            e.bot = e.curr
-            e.top = next.curr
+            .edge(e).bot = .edge(e).curr
+            .edge(e).top = .edge(next).curr
         }
         else
         {
-            e.top = e.curr
-            e.bot = next.curr
+            .edge(e).top = .edge(e).curr
+            .edge(e).bot = .edge(next).curr
         }
 
-        setDx(e)
-        e.polyType = pt
+        .setDx(e)
+        .edge(e).polyType = pt
     }
 
-    func setDx(e: *Edge)
+    mtd setDx(e: EdgeId)
     {
-        let dy = e.top.y - e.bot.y
+        let dy = .edge(e).top.y - .edge(e).bot.y
         if dy == 0
         {
-            e.dx = HorizontalVal
+            .edge(e).dx = HorizontalVal
         }
         else
         {
-            e.dx = cast(f64, (e.top.x - e.bot.x)) / dy
+            .edge(e).dx = cast(f64, (.edge(e).top.x - .edge(e).bot.x)) / dy
         }
     }
 
-    func removeEdge(e: *Edge)->*Edge
+    mtd removeEdge(e: EdgeId)->EdgeId
     {
-        let prev = nnEdge(e.prev)
-        let next = nnEdge(e.next)
-        prev.next = e.next
-        next.prev = e.prev
-        e.prev    = null
+        let prev = .edge(e).prev
+        let next = .edge(e).next
+        .edge(prev).next = .edge(e).next
+        .edge(next).prev = .edge(e).prev
+        .edge(e).prev    = 0
         return next
     }
 
-    mtd addJoin(op1, op2: *OutPt, offPt: IntPoint)
+    mtd addJoin(op1, op2: PointId, offPt: IntPoint)
         where ends .joinList
     {
-        let j = Memory.new!{Join}()
-        j.outPt1 = op1
-        j.outPt2 = op2
-        j.offPt  = offPt
-        .joinList.add(j)
+        .joinList.add({outPt1: op1, outPt2: op2, offPt})
     }
 
-    mtd slopesEqual(e1: *Edge, e2: *Edge)->bool
+    mtd slopesEqual(e1: EdgeId, e2: EdgeId)->bool
     {
         if .useFullRange
         {
-            let v1 = Math.Int128.mul(e1.top.y - e1.bot.y, e2.top.x - e2.bot.x)
-            let v2 = Math.Int128.mul(e1.top.x - e1.bot.x, e2.top.y - e2.bot.y)
+            let v1 = Math.Int128.mul(.edge(e1).top.y - .edge(e1).bot.y, .edge(e2).top.x - .edge(e2).bot.x)
+            let v2 = Math.Int128.mul(.edge(e1).top.x - .edge(e1).bot.x, .edge(e2).top.y - .edge(e2).bot.y)
             return v1 == v2
         }
 
-        return (e1.top.y - e1.bot.y) * (e2.top.x - e2.bot.x) == (e1.top.x - e1.bot.x) * (e2.top.y - e2.bot.y)
+        return (.edge(e1).top.y - .edge(e1).bot.y) * (.edge(e2).top.x - .edge(e2).bot.x) == (.edge(e1).top.x - .edge(e1).bot.x) * (.edge(e2).top.y - .edge(e2).bot.y)
     }
 
     mtd slopesEqual(pt1, pt2, pt3: IntPoint)->bool
@@ -689,46 +606,46 @@ impl Transform
     }
 
     #[Swag.Inline]
-    func isHorizontal(e: *Edge)->bool => e.dx == HorizontalVal
+    mtd isHorizontal(e: EdgeId)->bool => .edge(e).dx == HorizontalVal
 
     #[Swag.Inline]
-    func reverseHorizontal(e: *Edge)
+    mtd reverseHorizontal(e: EdgeId)
     {
-        swap(ref e.top.x, ref e.bot.x)
+        swap(ref .edge(e).top.x, ref .edge(e).bot.x)
     }
 
-    func findNextLocMin(edge: *Edge)->*Edge
+    mtd findNextLocMin(edge: EdgeId)->EdgeId
     {
         var e = edge
         for
         {
-            while e.bot != nnEdge(e.prev).bot or e.curr == e.top
+            while .edge(e).bot != .edge(.edge(e).prev).bot or .edge(e).curr == .edge(e).top
             {
-                e = nnEdge(e.next)
+                e = .edge(e).next
             }
 
-            if not isHorizontal(e) and not isHorizontal(nnEdge(e.prev))
+            if not .isHorizontal(e) and not .isHorizontal(.edge(e).prev)
             {
                 break
             }
 
-            while isHorizontal(nnEdge(e.prev))
+            while .isHorizontal(.edge(e).prev)
             {
-                e = nnEdge(e.prev)
+                e = .edge(e).prev
             }
 
             let e2 = e
-            while isHorizontal(e)
+            while .isHorizontal(e)
             {
-                e = nnEdge(e.next)
+                e = .edge(e).next
             }
 
-            if e.top.y == nnEdge(e.prev).bot.y
+            if .edge(e).top.y == .edge(.edge(e).prev).bot.y
             {
                 continue
             }
 
-            if nnEdge(e2.prev).bot.x < e.bot.x
+            if .edge(.edge(e2).prev).bot.x < .edge(e).bot.x
             {
                 e = e2
             }
@@ -739,35 +656,36 @@ impl Transform
         return e
     }
 
-    mtd processBound(edge: *Edge, nextIsForward: bool)->*Edge
+    mtd processBound(edge: EdgeId, nextIsForward: bool)->EdgeId
+        where ends .minimaList
     {
         var e      = edge
         var result = e
 
-        if e.outIdx == Skip
+        if .edge(e).outIdx == Skip
         {
             if nextIsForward
             {
-                while e.top.y == nnEdge(e.next).bot.y
+                while .edge(e).top.y == .edge(.edge(e).next).bot.y
                 {
-                    e = nnEdge(e.next)
+                    e = .edge(e).next
                 }
 
-                while e != result and isHorizontal(e)
+                while e != result and .isHorizontal(e)
                 {
-                    e = nnEdge(e.prev)
+                    e = .edge(e).prev
                 }
             }
             else
             {
-                while e.top.y == nnEdge(e.prev).bot.y
+                while .edge(e).top.y == .edge(.edge(e).prev).bot.y
                 {
-                    e = nnEdge(e.prev)
+                    e = .edge(e).prev
                 }
 
-                while e != result and isHorizontal(e)
+                while e != result and .isHorizontal(e)
                 {
-                    e = nnEdge(e.next)
+                    e = .edge(e).next
                 }
             }
 
@@ -775,136 +693,136 @@ impl Transform
             {
                 if nextIsForward
                 {
-                    result = nnEdge(e.next)
+                    result = .edge(e).next
                 }
                 else
                 {
-                    result = nnEdge(e.prev)
+                    result = .edge(e).prev
                 }
             }
             else
             {
                 if nextIsForward
                 {
-                    e = nnEdge(result.next)
+                    e = .edge(result).next
                 }
                 else
                 {
-                    e = nnEdge(result.prev)
+                    e = .edge(result).prev
                 }
 
-                let locMin = LocalMinimum{y: e.bot.y, rightBound: e}
-                e.windDelta = 0
-                result      = .processBound(e, nextIsForward)
+                let locMin = LocalMinimum{y: .edge(e).bot.y, rightBound: e}
+                .edge(e).windDelta = 0
+                result = .processBound(e, nextIsForward)
                 .minimaList.add(locMin)
             }
 
-            return nnEdge(result)
+            return result
         }
 
-        var eStart: *Edge
-        if isHorizontal(e)
+        var eStart: EdgeId
+        if .isHorizontal(e)
         {
             if nextIsForward
             {
-                eStart = nnEdge(e.prev)
+                eStart = .edge(e).prev
             }
             else
             {
-                eStart = nnEdge(e.next)
+                eStart = .edge(e).next
             }
 
-            if isHorizontal(eStart)
+            if .isHorizontal(eStart)
             {
-                if eStart.bot.x != e.bot.x and eStart.top.x != e.bot.x
+                if .edge(eStart).bot.x != .edge(e).bot.x and .edge(eStart).top.x != .edge(e).bot.x
                 {
-                    reverseHorizontal(e)
+                    .reverseHorizontal(e)
                 }
             }
-            else if eStart.bot.x != e.bot.x
+            else if .edge(eStart).bot.x != .edge(e).bot.x
             {
-                reverseHorizontal(e)
+                .reverseHorizontal(e)
             }
         }
 
         eStart = e
         if nextIsForward
         {
-            while result.top.y == nnEdge(result.next).bot.y and nnEdge(result.next).outIdx != Skip
+            while .edge(result).top.y == .edge(.edge(result).next).bot.y and .edge(.edge(result).next).outIdx != Skip
             {
-                result = nnEdge(result.next)
+                result = .edge(result).next
             }
 
-            if isHorizontal(nnEdge(result)) and nnEdge(result.next).outIdx != Skip
+            if .isHorizontal(result) and .edge(.edge(result).next).outIdx != Skip
             {
                 var horz = result
-                while isHorizontal(nnEdge(horz.prev))
+                while .isHorizontal(.edge(horz).prev)
                 {
-                    horz = nnEdge(horz.prev)
+                    horz = .edge(horz).prev
                 }
 
-                if nnEdge(horz.prev).top.x > nnEdge(result.next).top.x
+                if .edge(.edge(horz).prev).top.x > .edge(.edge(result).next).top.x
                 {
-                    result = nnEdge(horz.prev)
+                    result = .edge(horz).prev
                 }
             }
 
             while e != result
             {
-                e.nextInLML = e.next
-                if isHorizontal(e) and e != eStart and e.bot.x != nnEdge(e.prev).top.x
+                .edge(e).nextInLML = .edge(e).next
+                if .isHorizontal(e) and e != eStart and .edge(e).bot.x != .edge(.edge(e).prev).top.x
                 {
-                    reverseHorizontal(e)
+                    .reverseHorizontal(e)
                 }
 
-                e = nnEdge(e.next)
+                e = .edge(e).next
             }
 
-            if isHorizontal(e) and e != eStart and e.bot.x != nnEdge(e.prev).top.x
+            if .isHorizontal(e) and e != eStart and .edge(e).bot.x != .edge(.edge(e).prev).top.x
             {
-                reverseHorizontal(e)
+                .reverseHorizontal(e)
             }
 
-            result = nnEdge(result.next)
+            result = .edge(result).next
         }
         else
         {
-            while result.top.y == nnEdge(result.prev).bot.y and nnEdge(result.prev).outIdx != Skip
+            while .edge(result).top.y == .edge(.edge(result).prev).bot.y and .edge(.edge(result).prev).outIdx != Skip
             {
-                result = nnEdge(result.prev)
+                result = .edge(result).prev
             }
 
-            if isHorizontal(nnEdge(result)) and nnEdge(result.prev).outIdx != Skip
+            if .isHorizontal(result) and .edge(.edge(result).prev).outIdx != Skip
             {
                 var horz = result
-                while isHorizontal(nnEdge(horz.next))
+                while .isHorizontal(.edge(horz).next)
                 {
-                    horz = nnEdge(horz.next)
+                    horz = .edge(horz).next
                 }
 
-                if nnEdge(horz.next).top.x == nnEdge(result.prev).top.x or nnEdge(horz.next).top.x > nnEdge(result.prev).top.x
+                if .edge(.edge(horz).next).top.x == .edge(.edge(result).prev).top.x or .edge(.edge(horz).next).top.x > .edge(.edge(result).prev).top.x
                 {
-                    result = nnEdge(horz.next)
+                    result = .edge(horz).next
                 }
             }
 
             while e != result
             {
-                e.nextInLML = e.prev
-                if isHorizontal(e) and e != eStart and e.bot.x != nnEdge(e.next).top.x
+                .edge(e).nextInLML = .edge(e).prev
+                if .isHorizontal(e) and e != eStart and .edge(e).bot.x != .edge(.edge(e).next).top.x
                 {
-                    reverseHorizontal(e)
+                    .reverseHorizontal(e)
                 }
 
-                e = nnEdge(e.prev)
+                e = .edge(e).prev
             }
 
-            if isHorizontal(e) and e != eStart and e.bot.x != nnEdge(e.next).top.x
+            if .isHorizontal(e) and e != eStart and .edge(e).bot.x != .edge(.edge(e).next).top.x
             {
-                reverseHorizontal(e)
+                .reverseHorizontal(e)
             }
 
-            result = nnEdge(result.prev)
+            result = .edge(result).prev
         }
 
         return result
@@ -971,38 +889,38 @@ impl Transform
         .minimaList.sort()
 
         .scanBeamList.clear()
-        for lm in .minimaList
+        for i in .minimaList.count
         {
+            let lm = .minimaList[i]
             .insertScanbeam(lm.y)
-            var e = lm.leftBound
-            if e
+            if lm.leftBound
             {
+                let e = .edge(lm.leftBound)
                 e.curr   = e.bot
                 e.side   = .Left
                 e.outIdx = Unassigned
             }
 
-            e = lm.rightBound
-            if e
+            if lm.rightBound
             {
+                let e = .edge(lm.rightBound)
                 e.curr   = e.bot
                 e.side   = .Right
                 e.outIdx = Unassigned
             }
         }
 
-        .activeEdges = null
+        .activeEdges = 0
         .currentLM   = 0
     }
 
     #[Swag.Inline]
     mtd localMinimaPending()->bool => .currentLM != .minimaList.count
 
-    mtd deleteFromSEL(e: *Edge)
-        where .sortedEdges keeps e
+    mtd deleteFromSEL(e: EdgeId)
     {
-        let selPrev = e.prevInSEL
-        let selNext = e.nextInSEL
+        let selPrev = .edge(e).prevInSEL
+        let selNext = .edge(e).nextInSEL
         if not selPrev and not selNext and e != .sortedEdges
         {
             return
@@ -1010,7 +928,7 @@ impl Transform
 
         if selPrev
         {
-            selPrev.nextInSEL = selNext
+            .edge(selPrev).nextInSEL = selNext
         }
         else
         {
@@ -1019,14 +937,13 @@ impl Transform
 
         if selNext
         {
-            selNext.prevInSEL = selPrev
+            .edge(selNext).prevInSEL = selPrev
         }
 
-        e.nextInSEL, e.prevInSEL = null
+        .edge(e).nextInSEL, .edge(e).prevInSEL = 0
     }
 
-    mtd popEdgeFromSEL(edge: *maybe *Edge)->bool
-        where edge keeps me
+    mtd popEdgeFromSEL(edge: *EdgeId)->bool
     {
         if not .sortedEdges
         {
@@ -1034,111 +951,111 @@ impl Transform
         }
 
         deref edge = .sortedEdges
-        .deleteFromSEL(nnEdge(.sortedEdges))
+        .deleteFromSEL(.sortedEdges)
         return true
     }
 
     mtd processHorizontals()
+        where ends .points
+        where ends .records
     {
-        var horzEdge: maybe *Edge
+        var horzEdge: EdgeId
         while .popEdgeFromSEL(ref horzEdge)
         {
-            .processHorizontal(nnEdge(horzEdge))
+            .processHorizontal(horzEdge)
         }
     }
 
-    func getHorzDirection(horzEdge: *Edge, dir: *Direction, left, right: *CInt)
+    mtd getHorzDirection(horzEdge: EdgeId, dir: *Direction, left, right: *CInt)
     {
-        if horzEdge.bot.x < horzEdge.top.x
+        if .edge(horzEdge).bot.x < .edge(horzEdge).top.x
         {
-            deref left  = horzEdge.bot.x
-            deref right = horzEdge.top.x
+            deref left  = .edge(horzEdge).bot.x
+            deref right = .edge(horzEdge).top.x
             deref dir   = .LeftToRight
         }
         else
         {
-            deref left  = horzEdge.top.x
-            deref right = horzEdge.bot.x
+            deref left  = .edge(horzEdge).top.x
+            deref right = .edge(horzEdge).bot.x
             deref dir   = .RightToLeft
         }
     }
 
-    func getMaximaPair(e: *Edge)->maybe *Edge
+    mtd getMaximaPair(e: EdgeId)->EdgeId
     {
-        let next = nnEdge(e.next)
-        let prev = nnEdge(e.prev)
-        if (next.top == e.top) and not next.nextInLML
+        let edge = .edge(e)
+        let next = .edge(edge.next)
+        let prev = .edge(edge.prev)
+        if next.top == edge.top and not next.nextInLML
         {
-            return e.next
+            return edge.next
         }
-        else if (prev.top == e.top) and not prev.nextInLML
+        else if prev.top == edge.top and not prev.nextInLML
         {
-            return e.prev
+            return edge.prev
         }
 
-        return null
+        return 0
     }
 
-    func getNextInAEL(e: *Edge, dir: Direction)->maybe *Edge => dir == .LeftToRight ? e.nextInAEL : e.prevInAEL
+    mtd getNextInAEL(e: EdgeId, dir: Direction)->EdgeId => dir == .LeftToRight ? .edge(e).nextInAEL : .edge(e).prevInAEL
 
-    mtd getLastOutPt(e: *Edge)->*OutPt
+    mtd getLastOutPt(e: EdgeId)->PointId
     {
-        let outRec = nnOutRec(.polyOuts[e.outIdx])
-        if e.side == .Left
+        let outRec = .polyOuts[.edge(e).outIdx]
+        if .edge(e).side == .Left
         {
-            return nnOutPt(outRec.pts)
+            return .record(outRec).pts
         }
         else
         {
-            return nnOutPt(nnOutPt(outRec.pts).prev)
+            return .point(.record(outRec).pts).prev
         }
     }
 
-    mtd addGhostJoin(op: *OutPt, offPt: IntPoint)
+    mtd addGhostJoin(op: PointId, offPt: IntPoint)
         where ends .ghostJoinList
     {
-        let j = Memory.new!{Join}()
-        j.outPt1 = op
-        j.outPt2 = null
-        j.offPt  = offPt
-        .ghostJoinList.add(j)
+        .ghostJoinList.add({outPt1: op, outPt2: 0, offPt})
     }
 
-    mtd processHorizontal(hE: *Edge)
+    mtd processHorizontal(hE: EdgeId)
+        where ends .points
+        where ends .records
     {
-        var horzEdge: *Edge = hE
+        var horzEdge: EdgeId = hE
 
         var dir: Direction
         var horzLeft, horzRight: CInt
 
-        let isOpen = (horzEdge.windDelta == 0)
-        getHorzDirection(horzEdge, ref dir, ref horzLeft, ref horzRight)
+        let isOpen = (.edge(horzEdge).windDelta == 0)
+        .getHorzDirection(horzEdge, ref dir, ref horzLeft, ref horzRight)
 
-        var eLastHorz: *Edge = hE
-        while eLastHorz.nextInLML and isHorizontal(nnEdge(eLastHorz.nextInLML))
+        var eLastHorz: EdgeId = hE
+        while .edge(eLastHorz).nextInLML and .isHorizontal(.edge(eLastHorz).nextInLML)
         {
-            eLastHorz = nnEdge(eLastHorz.nextInLML)
+            eLastHorz = .edge(eLastHorz).nextInLML
         }
 
-        var eMaxPair: maybe *Edge
-        if not eLastHorz.nextInLML
+        var eMaxPair: EdgeId
+        if not .edge(eLastHorz).nextInLML
         {
-            eMaxPair = getMaximaPair(eLastHorz)
+            eMaxPair = .getMaximaPair(eLastHorz)
         }
 
         var maxIt, maxRit: u64
         if not .maximaList.isEmpty()
         {
-            let maximaBuf = .maximaList.storage()
             if dir == .LeftToRight
             {
                 maxIt = 0
-                while maxIt != .maximaList.count and maximaBuf[maxIt] <= horzEdge.bot.x
+                while maxIt != .maximaList.count and .maximaList[maxIt] <= .edge(horzEdge).bot.x
                 {
                     maxIt += 1
                 }
 
-                if maxIt != .maximaList.count and maximaBuf[maxIt] >= eLastHorz.top.x
+                if maxIt != .maximaList.count and .maximaList[maxIt] >= .edge(eLastHorz).top.x
                 {
                     maxIt = .maximaList.count
                 }
@@ -1146,35 +1063,34 @@ impl Transform
             else
             {
                 maxRit = .maximaList.count - #wrap 1
-                while maxRit != Swag.U64.Max and maximaBuf[maxRit] > horzEdge.bot.x
+                while maxRit != Swag.U64.Max and .maximaList[maxRit] > .edge(horzEdge).bot.x
                 {
                     maxRit = maxRit - #wrap 1
                 }
 
-                if maxRit != Swag.U64.Max and maximaBuf[maxRit] <= eLastHorz.top.x
+                if maxRit != Swag.U64.Max and .maximaList[maxRit] <= .edge(eLastHorz).top.x
                 {
                     maxRit = Swag.U64.Max
                 }
             }
         }
 
-        var op1: maybe *OutPt
+        var op1: PointId
         for
         {
             let isLastHorz = (horzEdge == eLastHorz)
-            var e = getNextInAEL(horzEdge, dir)
+            var e = .getNextInAEL(horzEdge, dir)
             while e
             {
                 if not .maximaList.isEmpty()
                 {
-                    let maximaBuf = .maximaList.storage()
                     if dir == .LeftToRight
                     {
-                        while maxIt != .maximaList.count and maximaBuf[maxIt] < e.curr.x
+                        while maxIt != .maximaList.count and .maximaList[maxIt] < .edge(e).curr.x
                         {
-                            if horzEdge.outIdx >= 0 and not isOpen
+                            if .edge(horzEdge).outIdx >= 0 and not isOpen
                             {
-                                .addOutPt(horzEdge, IntPoint{maximaBuf[maxIt], horzEdge.bot.y})
+                                .addOutPt(horzEdge, IntPoint{.maximaList[maxIt], .edge(horzEdge).bot.y})
                             }
 
                             maxIt += 1
@@ -1182,11 +1098,11 @@ impl Transform
                     }
                     else
                     {
-                        while maxRit != Swag.U64.Max and maximaBuf[maxRit] > e.curr.x
+                        while maxRit != Swag.U64.Max and .maximaList[maxRit] > .edge(e).curr.x
                         {
-                            if horzEdge.outIdx >= 0 and not isOpen
+                            if .edge(horzEdge).outIdx >= 0 and not isOpen
                             {
-                                .addOutPt(horzEdge, IntPoint{maximaBuf[maxRit], horzEdge.bot.y})
+                                .addOutPt(horzEdge, IntPoint{.maximaList[maxRit], .edge(horzEdge).bot.y})
                             }
 
                             maxRit = maxRit - #wrap 1
@@ -1194,130 +1110,132 @@ impl Transform
                     }
                 }
 
-                if (dir == .LeftToRight and e.curr.x > horzRight) or (dir == .RightToLeft and e.curr.x < horzLeft)
+                if (dir == .LeftToRight and .edge(e).curr.x > horzRight) or (dir == .RightToLeft and .edge(e).curr.x < horzLeft)
                 {
                     break
                 }
 
-                if e.curr.x == horzEdge.top.x and horzEdge.nextInLML and e.dx < horzEdge.nextInLML.dx
+                if .edge(e).curr.x == .edge(horzEdge).top.x and
+                   .edge(horzEdge).nextInLML and
+                   .edge(e).dx < .edge(.edge(horzEdge).nextInLML).dx
                 {
                     break
                 }
 
-                if horzEdge.outIdx >= 0 and not isOpen
+                if .edge(horzEdge).outIdx >= 0 and not isOpen
                 {
-                    op1 = .addOutPt(horzEdge, e.curr)
+                    op1 = .addOutPt(horzEdge, .edge(e).curr)
                     var eNextHorz = .sortedEdges
                     while eNextHorz
                     {
-                        if eNextHorz.outIdx >= 0 and
-                           horzSegmentsOverlap(horzEdge.bot.x, horzEdge.top.x, eNextHorz.bot.x, eNextHorz.top.x)
+                        if .edge(eNextHorz).outIdx >= 0 and
+                           horzSegmentsOverlap(.edge(horzEdge).bot.x, .edge(horzEdge).top.x, .edge(eNextHorz).bot.x, .edge(eNextHorz).top.x)
                         {
-                            let op2 = .getLastOutPt(nnEdge(eNextHorz))
-                            .addJoin(nnOutPt(op2), nnOutPt(op1), eNextHorz.top)
+                            let op2 = .getLastOutPt(eNextHorz)
+                            .addJoin(op2, op1, .edge(eNextHorz).top)
                         }
 
-                        eNextHorz = eNextHorz.nextInSEL
+                        eNextHorz = .edge(eNextHorz).nextInSEL
                     }
 
-                    .addGhostJoin(nnOutPt(op1), horzEdge.bot)
+                    .addGhostJoin(op1, .edge(horzEdge).bot)
                 }
 
                 if e == eMaxPair and isLastHorz and eMaxPair
                 {
-                    if horzEdge.outIdx >= 0
+                    if .edge(horzEdge).outIdx >= 0
                     {
-                        .addLocalMaxPoly(horzEdge, nnEdge(eMaxPair), horzEdge.top)
+                        .addLocalMaxPoly(horzEdge, eMaxPair, .edge(horzEdge).top)
                     }
 
                     .deleteFromAEL(horzEdge)
-                    .deleteFromAEL(nnEdge(eMaxPair))
+                    .deleteFromAEL(eMaxPair)
                     return
                 }
 
                 if dir == .LeftToRight
                 {
-                    let pt = IntPoint{e.curr.x, horzEdge.curr.y}
-                    .intersectEdges(horzEdge, nnEdge(e), pt)
+                    let pt = IntPoint{.edge(e).curr.x, .edge(horzEdge).curr.y}
+                    .intersectEdges(horzEdge, e, pt)
                 }
                 else
                 {
-                    let pt = IntPoint{e.curr.x, horzEdge.curr.y}
-                    .intersectEdges(nnEdge(e), horzEdge, pt)
+                    let pt = IntPoint{.edge(e).curr.x, .edge(horzEdge).curr.y}
+                    .intersectEdges(e, horzEdge, pt)
                 }
 
-                let eNext = getNextInAEL(nnEdge(e), dir)
-                .swapPositionsInAEL(horzEdge, nnEdge(e))
+                let eNext = .getNextInAEL(e, dir)
+                .swapPositionsInAEL(horzEdge, e)
                 e = eNext
             }
 
-            if not horzEdge.nextInLML or not isHorizontal(nnEdge(horzEdge.nextInLML))
+            if not .edge(horzEdge).nextInLML or not .isHorizontal(.edge(horzEdge).nextInLML)
             {
                 break
             }
 
             horzEdge = .updateEdgeIntoAEL(horzEdge)
-            if horzEdge.outIdx >= 0
+            if .edge(horzEdge).outIdx >= 0
             {
-                .addOutPt(horzEdge, horzEdge.bot)
+                .addOutPt(horzEdge, .edge(horzEdge).bot)
             }
 
-            getHorzDirection(horzEdge, ref dir, ref horzLeft, ref horzRight)
+            .getHorzDirection(horzEdge, ref dir, ref horzLeft, ref horzRight)
         }
 
-        if horzEdge.outIdx >= 0 and not op1
+        if .edge(horzEdge).outIdx >= 0 and not op1
         {
             op1 = .getLastOutPt(horzEdge)
             var eNextHorz = .sortedEdges
             while eNextHorz
             {
-                if eNextHorz.outIdx >= 0 and
-                   horzSegmentsOverlap(horzEdge.bot.x, horzEdge.top.x, eNextHorz.bot.x, eNextHorz.top.x)
+                if .edge(eNextHorz).outIdx >= 0 and
+                   horzSegmentsOverlap(.edge(horzEdge).bot.x, .edge(horzEdge).top.x, .edge(eNextHorz).bot.x, .edge(eNextHorz).top.x)
                 {
-                    let op2 = .getLastOutPt(nnEdge(eNextHorz))
-                    .addJoin(nnOutPt(op2), nnOutPt(op1), eNextHorz.top)
+                    let op2 = .getLastOutPt(eNextHorz)
+                    .addJoin(op2, op1, .edge(eNextHorz).top)
                 }
 
-                eNextHorz = eNextHorz.nextInSEL
+                eNextHorz = .edge(eNextHorz).nextInSEL
             }
 
-            .addGhostJoin(nnOutPt(op1), horzEdge.top)
+            .addGhostJoin(op1, .edge(horzEdge).top)
         }
 
-        if horzEdge.nextInLML
+        if .edge(horzEdge).nextInLML
         {
-            if horzEdge.outIdx >= 0
+            if .edge(horzEdge).outIdx >= 0
             {
-                op1      = .addOutPt(horzEdge, horzEdge.top)
+                op1      = .addOutPt(horzEdge, .edge(horzEdge).top)
                 horzEdge = .updateEdgeIntoAEL(horzEdge)
-                if horzEdge.windDelta == 0
+                if .edge(horzEdge).windDelta == 0
                 {
                     return
                 }
 
-                let ePrev = horzEdge.prevInAEL
-                let eNext = horzEdge.nextInAEL
+                let ePrev = .edge(horzEdge).prevInAEL
+                let eNext = .edge(horzEdge).nextInAEL
                 if ePrev and
-                   ePrev.curr.x == horzEdge.bot.x and
-                   ePrev.curr.y == horzEdge.bot.y and
-                   ePrev.windDelta != 0 and
-                   ePrev.outIdx >= 0 and
-                   ePrev.curr.y > ePrev.top.y and
-                   .slopesEqual(horzEdge, nnEdge(ePrev))
+                   .edge(ePrev).curr.x == .edge(horzEdge).bot.x and
+                   .edge(ePrev).curr.y == .edge(horzEdge).bot.y and
+                   .edge(ePrev).windDelta != 0 and
+                   .edge(ePrev).outIdx >= 0 and
+                   .edge(ePrev).curr.y > .edge(ePrev).top.y and
+                   .slopesEqual(horzEdge, ePrev)
                 {
-                    let op2 = .addOutPt(nnEdge(ePrev), horzEdge.bot)
-                    .addJoin(nnOutPt(op1), op2, horzEdge.top)
+                    let op2 = .addOutPt(ePrev, .edge(horzEdge).bot)
+                    .addJoin(op1, op2, .edge(horzEdge).top)
                 }
                 else if eNext and
-                        eNext.curr.x == horzEdge.bot.x and
-                        eNext.curr.y == horzEdge.bot.y and
-                        eNext.windDelta != 0 and
-                        eNext.outIdx >= 0 and
-                        eNext.curr.y > eNext.top.y and
-                        .slopesEqual(horzEdge, nnEdge(eNext))
+                        .edge(eNext).curr.x == .edge(horzEdge).bot.x and
+                        .edge(eNext).curr.y == .edge(horzEdge).bot.y and
+                        .edge(eNext).windDelta != 0 and
+                        .edge(eNext).outIdx >= 0 and
+                        .edge(eNext).curr.y > .edge(eNext).top.y and
+                        .slopesEqual(horzEdge, eNext)
                 {
-                    let op2 = .addOutPt(nnEdge(eNext), horzEdge.bot)
-                    .addJoin(nnOutPt(op1), op2, horzEdge.top)
+                    let op2 = .addOutPt(eNext, .edge(horzEdge).bot)
+                    .addJoin(op1, op2, .edge(horzEdge).top)
                 }
             }
             else
@@ -1327,152 +1245,141 @@ impl Transform
         }
         else
         {
-            if horzEdge.outIdx >= 0
+            if .edge(horzEdge).outIdx >= 0
             {
-                .addOutPt(horzEdge, horzEdge.top)
+                .addOutPt(horzEdge, .edge(horzEdge).top)
             }
 
             .deleteFromAEL(horzEdge)
         }
     }
 
-    mtd updateEdgeIntoAEL(e: *Edge)->*Edge
-        where result from e
-        where .activeEdges keeps e
+    mtd updateEdgeIntoAEL(e: EdgeId)->EdgeId
         where ends .scanBeamList
     {
-        let eNew = unwrap e.nextInLML
-        eNew.outIdx = e.outIdx
-        let aelPrev = e.prevInAEL
-        let aelNext = e.nextInAEL
+        let eNew = .edge(e).nextInLML
+        .edge(eNew).outIdx = .edge(e).outIdx
+        let aelPrev = .edge(e).prevInAEL
+        let aelNext = .edge(e).nextInAEL
         if aelPrev
         {
-            aelPrev.nextInAEL = e.nextInLML
+            .edge(aelPrev).nextInAEL = .edge(e).nextInLML
         }
         else
         {
-            .activeEdges = e.nextInLML
+            .activeEdges = .edge(e).nextInLML
         }
 
         if aelNext
         {
-            aelNext.prevInAEL = e.nextInLML
+            .edge(aelNext).prevInAEL = .edge(e).nextInLML
         }
 
-        eNew.side      = e.side
-        eNew.windDelta = e.windDelta
-        eNew.windCnt   = e.windCnt
-        eNew.windCnt2  = e.windCnt2
-        eNew.curr      = eNew.bot
-        eNew.prevInAEL = aelPrev
-        eNew.nextInAEL = aelNext
-        if not isHorizontal(eNew)
+        .edge(eNew).side      = .edge(e).side
+        .edge(eNew).windDelta = .edge(e).windDelta
+        .edge(eNew).windCnt   = .edge(e).windCnt
+        .edge(eNew).windCnt2  = .edge(e).windCnt2
+        .edge(eNew).curr      = .edge(eNew).bot
+        .edge(eNew).prevInAEL = aelPrev
+        .edge(eNew).nextInAEL = aelNext
+        if not .isHorizontal(eNew)
         {
-            .insertScanbeam(eNew.top.y)
+            .insertScanbeam(.edge(eNew).top.y)
         }
 
         return eNew
     }
 
-    mtd swapPositionsInAEL(edge1, edge2: *Edge)
-        where .activeEdges keeps edge1
-        where .activeEdges keeps edge2
-        where edge1.nextInAEL keeps edge2
-        where edge1.nextInAEL.prevInAEL keeps edge2
-        where edge1.prevInAEL keeps edge2
-        where edge1.prevInAEL.nextInAEL keeps edge2
-        where edge2.nextInAEL keeps edge1
-        where edge2.nextInAEL.prevInAEL keeps edge1
-        where edge2.prevInAEL keeps edge1
-        where edge2.prevInAEL.nextInAEL keeps edge1
+    mtd swapPositionsInAEL(edge1, edge2: EdgeId)
     {
-        if edge1.nextInAEL == edge1.prevInAEL or edge2.nextInAEL == edge2.prevInAEL
+        let first  = .edge(edge1)
+        let second = .edge(edge2)
+        if first.nextInAEL == first.prevInAEL or second.nextInAEL == second.prevInAEL
         {
             return
         }
 
-        if edge1.nextInAEL == edge2
+        if first.nextInAEL == edge2
         {
-            let next = edge2.nextInAEL
+            let next = second.nextInAEL
             if next
             {
-                next.prevInAEL = edge1
+                .edge(next).prevInAEL = edge1
             }
 
-            let prev = edge1.prevInAEL
+            let prev = first.prevInAEL
             if prev
             {
-                prev.nextInAEL = edge2
+                .edge(prev).nextInAEL = edge2
             }
 
-            edge2.prevInAEL = prev
-            edge2.nextInAEL = edge1
-            edge1.prevInAEL = edge2
-            edge1.nextInAEL = next
+            second.prevInAEL = prev
+            second.nextInAEL = edge1
+            first.prevInAEL  = edge2
+            first.nextInAEL  = next
         }
-        else if edge2.nextInAEL == edge1
+        else if second.nextInAEL == edge1
         {
-            let next = edge1.nextInAEL
+            let next = first.nextInAEL
             if next
             {
-                next.prevInAEL = edge2
+                .edge(next).prevInAEL = edge2
             }
 
-            let prev = edge2.prevInAEL
+            let prev = second.prevInAEL
             if prev
             {
-                prev.nextInAEL = edge1
+                .edge(prev).nextInAEL = edge1
             }
 
-            edge1.prevInAEL = prev
-            edge1.nextInAEL = edge2
-            edge2.prevInAEL = edge1
-            edge2.nextInAEL = next
+            first.prevInAEL  = prev
+            first.nextInAEL  = edge2
+            second.prevInAEL = edge1
+            second.nextInAEL = next
         }
         else
         {
-            let next = edge1.nextInAEL
-            let prev = edge1.prevInAEL
-            edge1.nextInAEL = edge2.nextInAEL
-            if edge1.nextInAEL
+            let next = first.nextInAEL
+            let prev = first.prevInAEL
+            first.nextInAEL = second.nextInAEL
+            if first.nextInAEL
             {
-                edge1.nextInAEL.prevInAEL = edge1
+                .edge(first.nextInAEL).prevInAEL = edge1
             }
 
-            edge1.prevInAEL = edge2.prevInAEL
-            if edge1.prevInAEL
+            first.prevInAEL = second.prevInAEL
+            if first.prevInAEL
             {
-                edge1.prevInAEL.nextInAEL = edge1
+                .edge(first.prevInAEL).nextInAEL = edge1
             }
 
-            edge2.nextInAEL = next
-            if edge2.nextInAEL
+            second.nextInAEL = next
+            if second.nextInAEL
             {
-                edge2.nextInAEL.prevInAEL = edge2
+                .edge(second.nextInAEL).prevInAEL = edge2
             }
 
-            edge2.prevInAEL = prev
-            if edge2.prevInAEL
+            second.prevInAEL = prev
+            if second.prevInAEL
             {
-                edge2.prevInAEL.nextInAEL = edge2
+                .edge(second.prevInAEL).nextInAEL = edge2
             }
         }
 
-        if not edge1.prevInAEL
+        if not first.prevInAEL
         {
             .activeEdges = edge1
         }
-        else if not edge2.prevInAEL
+        else if not second.prevInAEL
         {
             .activeEdges = edge2
         }
     }
 
-    mtd deleteFromAEL(e: *Edge)
-        where .activeEdges keeps e
+    mtd deleteFromAEL(e: EdgeId)
     {
-        let aelPrev = e.prevInAEL
-        let aelNext = e.nextInAEL
+        let aelPrev = .edge(e).prevInAEL
+        let aelNext = .edge(e).nextInAEL
         if not aelPrev and not aelNext and e != .activeEdges
         {
             return
@@ -1480,7 +1387,7 @@ impl Transform
 
         if aelPrev
         {
-            aelPrev.nextInAEL = aelNext
+            .edge(aelPrev).nextInAEL = aelNext
         }
         else
         {
@@ -1489,40 +1396,33 @@ impl Transform
 
         if aelNext
         {
-            aelNext.prevInAEL = aelPrev
+            .edge(aelNext).prevInAEL = aelPrev
         }
 
-        e.nextInAEL = null
-        e.prevInAEL = null
+        .edge(e).nextInAEL = 0
+        .edge(e).prevInAEL = 0
     }
 
     mtd clearJoins()
     {
-        for p in .joinList
-        {
-            Memory.delete(p)
-        }
-
         .joinList.clear()
     }
 
     mtd clearGhostJoins()
     {
-        for p in .ghostJoinList
-        {
-            Memory.delete(p)
-        }
-
         .ghostJoinList.clear()
     }
 
     // Sweeps the scanbeams and stitches the output records. Reports whether every scanbeam was
     // applied; nothing having to be swept at all is not a failure.
     mtd executeInternal()->bool
+        where ends .records
+        where ends .points
+        where ends .intersectList
     {
         .reset()
         .maximaList.clear()
-        .sortedEdges = null
+        .sortedEdges = 0
 
         var succeeded = true
         var botY, topY: CInt
@@ -1550,17 +1450,17 @@ impl Transform
         if succeeded
         {
             // Fix orientations
-            for outRecIt in .polyOuts
+            for i in .polyOuts.count
             {
-                let outRec = nnOutRec(outRecIt)
-                if not outRec.pts or outRec.isOpen
+                let outRec = .polyOuts[i]
+                if not .record(outRec).pts or .record(outRec).isOpen
                 {
                     continue
                 }
 
-                if (outRec.isHole != .reverseOutput) == (area(nnOutPt(outRec.pts)) > 0)
+                if (.record(outRec).isHole != .reverseOutput) == (.area(.record(outRec).pts) > 0)
                 {
-                    reversePolyPtLinks(nnOutPt(outRec.pts))
+                    .reversePolyPtLinks(.record(outRec).pts)
                 }
             }
 
@@ -1569,17 +1469,17 @@ impl Transform
                 .joinCommonEdges()
             }
 
-            for outRecIt in .polyOuts
+            for i in .polyOuts.count
             {
-                let outRec = nnOutRec(outRecIt)
-                if not outRec.pts
+                let outRec = .polyOuts[i]
+                if not .record(outRec).pts
                 {
                     continue
                 }
 
-                if outRec.isOpen
+                if .record(outRec).isOpen
                 {
-                    fixupOutPolyline(outRec)
+                    .fixupOutPolyline(outRec)
                 }
                 else
                 {
@@ -1599,78 +1499,80 @@ impl Transform
     }
 
     mtd doSimplePolygons()
-        where ends .outRecBlocks
+        where ends .records
         where ends .polyOuts
     {
         var outrecIndex = 0_u64
         while outrecIndex < .polyOuts.count
         {
-            let outrec = nnOutRec(.polyOuts[outrecIndex])
+            let outrec = .polyOuts[outrecIndex]
             defer outrecIndex += 1
 
-            var op = outrec.pts
-            if not op or outrec.isOpen
+            var op = .record(outrec).pts
+            if not op or .record(outrec).isOpen
             {
                 continue
             }
 
-            var opn: *OutPt = op
+            var opn: PointId = op
             for
             {
-                var op2 = nnOutPt(opn.next)
-                while op2 != outrec.pts
+                var op2 = .point(opn).next
+                while op2 != .record(outrec).pts
                 {
-                    if opn.pt == op2.pt and op2.next != opn and op2.prev != opn
+                    if .point(opn).pt == .point(op2).pt and
+                       .point(op2).next != opn and
+                       .point(op2).prev != opn
                     {
-                        let op3 = nnOutPt(opn.prev)
-                        let op4 = nnOutPt(op2.prev)
-                        opn.prev = op4
-                        op4.next = opn
-                        op2.prev = op3
-                        op3.next = op2
+                        let op3 = .point(opn).prev
+                        let op4 = .point(op2).prev
+                        .point(opn).prev = op4
+                        .point(op4).next = opn
+                        .point(op2).prev = op3
+                        .point(op3).next = op2
 
-                        outrec.pts = opn
+                        .record(outrec).pts = opn
                         let outrec2 = .createOutRec()
-                        outrec2.pts = op2
-                        updateOutPtIdxs(outrec2)
-                        if poly2ContainsPoly1(outrec2.pts, outrec.pts)
+                        .record(outrec2).pts = op2
+                        .updateOutPtIdxs(outrec2)
+                        if .poly2ContainsPoly1(.record(outrec2).pts, .record(outrec).pts)
                         {
-                            outrec2.isHole    = not outrec.isHole
-                            outrec2.firstLeft = outrec
+                            .record(outrec2).isHole    = not .record(outrec).isHole
+                            .record(outrec2).firstLeft = outrec
                             if .usingPolyTree
                             {
-                                .fixupFirstLefts2(outrec2, nnOutRec(outrec))
+                                .fixupFirstLefts2(outrec2, outrec)
                             }
                         }
-                        else if poly2ContainsPoly1(outrec.pts, outrec2.pts)
+                        else if .poly2ContainsPoly1(.record(outrec).pts, .record(outrec2).pts)
                         {
-                            outrec2.isHole    = outrec.isHole
-                            outrec.isHole     = not outrec2.isHole
-                            outrec2.firstLeft = outrec.firstLeft
-                            outrec.firstLeft  = outrec2
+                            .record(outrec2).isHole    = .record(outrec).isHole
+                            .record(outrec).isHole     = not .record(outrec2).isHole
+                            .record(outrec2).firstLeft = .record(outrec).firstLeft
+                            .record(outrec).firstLeft  = outrec2
                             if .usingPolyTree
                             {
-                                .fixupFirstLefts2(nnOutRec(outrec), outrec2)
+                                .fixupFirstLefts2(outrec, outrec2)
                             }
                         }
                         else
                         {
-                            outrec2.isHole    = outrec.isHole
-                            outrec2.firstLeft = outrec.firstLeft
+                            .record(outrec2).isHole    = .record(outrec).isHole
+                            .record(outrec2).firstLeft = .record(outrec).firstLeft
                             if .usingPolyTree
                             {
-                                .fixupFirstLefts1(nnOutRec(outrec), outrec2)
+                                .fixupFirstLefts1(outrec, outrec2)
                             }
                         }
 
                         op2 = opn
                     }
 
-                    op2 = nnOutPt(op2.next)
+                    op2 = .point(op2).next
                 }
 
-                opn = nnOutPt(opn.next)
-                if opn == outrec.pts
+                opn = .point(opn).next
+                if opn == .record(outrec).pts
                 {
                     break
                 }
@@ -1678,59 +1580,59 @@ impl Transform
         }
     }
 
-    func fixupOutPolyline(outrec: *OutRec)
+    mtd fixupOutPolyline(outrec: RecordId)
     {
-        var pp     = nnOutPt(outrec.pts)
-        var lastpp = nnOutPt(pp.prev)
+        var pp     = .record(outrec).pts
+        var lastpp = .point(pp).prev
         while pp != lastpp
         {
-            pp = nnOutPt(pp.next)
-            if pp.pt == nnOutPt(pp.prev).pt
+            pp = .point(pp).next
+            if .point(pp).pt == .point(.point(pp).prev).pt
             {
                 if pp == lastpp
                 {
-                    lastpp = nnOutPt(pp.prev)
+                    lastpp = .point(pp).prev
                 }
 
-                let tmppp = nnOutPt(pp.prev)
-                tmppp.next = pp.next
-                nnOutPt(pp.next).prev = tmppp
-                pp         = tmppp
+                let tmppp = .point(pp).prev
+                .point(tmppp).next = .point(pp).next
+                .point(.point(pp).next).prev = tmppp
+                pp = tmppp
             }
         }
 
-        if pp == pp.prev
+        if pp == .point(pp).prev
         {
-            outrec.pts = null
+            .record(outrec).pts = 0
         }
     }
 
-    mtd fixupOutPolygon(outrec: *OutRec)
+    mtd fixupOutPolygon(outrec: RecordId)
     {
-        outrec.bottomPt = null
-        var pp = nnOutPt(outrec.pts)
+        .record(outrec).bottomPt = 0
+        var pp = .record(outrec).pts
         let preserveCol = .preserveCollinear or .strictSimple
 
-        var lastOK: maybe *OutPt
+        var lastOK: PointId
         for
         {
-            if pp.prev == pp or pp.prev == pp.next
+            if .point(pp).prev == pp or .point(pp).prev == .point(pp).next
             {
-                outrec.pts = null
+                .record(outrec).pts = 0
                 return
             }
 
-            let ppPrev = nnOutPt(pp.prev)
-            let ppNext = nnOutPt(pp.next)
-            if (pp.pt == ppNext.pt) or
-               (pp.pt == ppPrev.pt) or
-               (.slopesEqual(ppPrev.pt, pp.pt, ppNext.pt) and
-                (not preserveCol or not pt2IsBetweenPt1AndPt3(ppPrev.pt, pp.pt, ppNext.pt)))
+            let ppPrev = .point(pp).prev
+            let ppNext = .point(pp).next
+            if (.point(pp).pt == .point(ppNext).pt) or
+               (.point(pp).pt == .point(ppPrev).pt) or
+               (.slopesEqual(.point(ppPrev).pt, .point(pp).pt, .point(ppNext).pt) and
+                (not preserveCol or not pt2IsBetweenPt1AndPt3(.point(ppPrev).pt, .point(pp).pt, .point(ppNext).pt)))
             {
-                lastOK      = null
-                ppPrev.next = pp.next
-                ppNext.prev = pp.prev
-                pp          = ppPrev
+                lastOK              = 0
+                .point(ppPrev).next = .point(pp).next
+                .point(ppNext).prev = .point(pp).prev
+                pp                  = ppPrev
             }
             else if pp == lastOK
             {
@@ -1747,49 +1649,50 @@ impl Transform
             }
         }
 
-        outrec.pts = pp
+        .record(outrec).pts = pp
     }
 
-    mtd getOutRec(idx: s32)->*OutRec
+    mtd getOutRec(idx: s32)->RecordId
     {
-        var outrec = nnOutRec(.polyOuts[idx])
-        while outrec != .polyOuts[outrec.idx]
+        var outrec = .polyOuts[idx]
+        while outrec != .polyOuts[.record(outrec).idx]
         {
-            outrec = nnOutRec(.polyOuts[outrec.idx])
+            outrec = .polyOuts[.record(outrec).idx]
         }
 
         return outrec
     }
 
-    mtd joinPoints(j: *Join, outRec1, outRec2: *OutRec)->bool
+    mtd joinPoints(j: *Join, outRec1, outRec2: RecordId)->bool
+        where ends .points
     {
-        var op1 = nnOutPt(j.outPt1)
-        var op2 = nnOutPt(j.outPt2)
+        var op1 = j.outPt1
+        var op2 = j.outPt2
 
-        let isHorizontal = (op1.pt.y == j.offPt.y)
+        let isHorizontal = (.point(op1).pt.y == j.offPt.y)
 
-        var op1b, op2b: *OutPt
-        if isHorizontal and (j.offPt == op1.pt) and (j.offPt == op2.pt)
+        var op1b, op2b: PointId
+        if isHorizontal and (j.offPt == .point(op1).pt) and (j.offPt == .point(op2).pt)
         {
             if outRec1 != outRec2
             {
                 return false
             }
 
-            op1b = nnOutPt(op1.next)
-            while op1b != op1 and (op1b.pt == j.offPt)
+            op1b = .point(op1).next
+            while op1b != op1 and (.point(op1b).pt == j.offPt)
             {
-                op1b = nnOutPt(op1b.next)
+                op1b = .point(op1b).next
             }
 
-            let reverse1 = (op1b.pt.y > j.offPt.y)
-            op2b = nnOutPt(op2.next)
-            while op2b != op2 and (op2b.pt == j.offPt)
+            let reverse1 = (.point(op1b).pt.y > j.offPt.y)
+            op2b = .point(op2).next
+            while op2b != op2 and (.point(op2b).pt == j.offPt)
             {
-                op2b = nnOutPt(op2b.next)
+                op2b = .point(op2b).next
             }
 
-            let reverse2 = (op2b.pt.y > j.offPt.y)
+            let reverse2 = (.point(op2b).pt.y > j.offPt.y)
             if reverse1 == reverse2
             {
                 return false
@@ -1797,89 +1700,97 @@ impl Transform
 
             if reverse1
             {
-                op1b      = .dupOutPt(op1, false)
-                op2b      = .dupOutPt(op2, true)
-                op1.prev  = op2
-                op2.next  = op1
-                op1b.next = op2b
-                op2b.prev = op1b
-                j.outPt1  = op1
-                j.outPt2  = op1b
+                op1b              = .dupOutPt(op1, false)
+                op2b              = .dupOutPt(op2, true)
+                .point(op1).prev  = op2
+                .point(op2).next  = op1
+                .point(op1b).next = op2b
+                .point(op2b).prev = op1b
+                j.outPt1          = op1
+                j.outPt2          = op1b
                 return true
             }
 
-            op1b      = .dupOutPt(op1, true)
-            op2b      = .dupOutPt(op2, false)
-            op1.next  = op2
-            op2.prev  = op1
-            op1b.prev = op2b
-            op2b.next = op1b
-            j.outPt1  = op1
-            j.outPt2  = op1b
+            op1b              = .dupOutPt(op1, true)
+            op2b              = .dupOutPt(op2, false)
+            .point(op1).next  = op2
+            .point(op2).prev  = op1
+            .point(op1b).prev = op2b
+            .point(op2b).next = op1b
+            j.outPt1          = op1
+            j.outPt2          = op1b
             return true
         }
 
         if isHorizontal
         {
             op1b = op1
-            while nnOutPt(op1.prev).pt.y == op1.pt.y and op1.prev != op1b and op1.prev != op2
+            while .point(.point(op1).prev).pt.y == .point(op1).pt.y and
+                  .point(op1).prev != op1b and
+                  .point(op1).prev != op2
             {
-                op1 = nnOutPt(op1.prev)
+                op1 = .point(op1).prev
             }
 
-            while nnOutPt(op1b.next).pt.y == op1b.pt.y and op1b.next != op1 and op1b.next != op2
+            while .point(.point(op1b).next).pt.y == .point(op1b).pt.y and
+                  .point(op1b).next != op1 and
+                  .point(op1b).next != op2
             {
-                op1b = nnOutPt(op1b.next)
+                op1b = .point(op1b).next
             }
 
-            if op1b.next == op1 or op1b.next == op2
+            if .point(op1b).next == op1 or .point(op1b).next == op2
             {
                 return false
             }
 
             op2b = op2
-            while nnOutPt(op2.prev).pt.y == op2.pt.y and op2.prev != op2b and op2.prev != op1b
+            while .point(.point(op2).prev).pt.y == .point(op2).pt.y and
+                  .point(op2).prev != op2b and
+                  .point(op2).prev != op1b
             {
-                op2 = nnOutPt(op2.prev)
+                op2 = .point(op2).prev
             }
 
-            while nnOutPt(op2b.next).pt.y == op2b.pt.y and op2b.next != op2 and op2b.next != op1
+            while .point(.point(op2b).next).pt.y == .point(op2b).pt.y and
+                  .point(op2b).next != op2 and
+                  .point(op2b).next != op1
             {
-                op2b = nnOutPt(op2b.next)
+                op2b = .point(op2b).next
             }
 
-            if op2b.next == op2 or op2b.next == op1
+            if .point(op2b).next == op2 or .point(op2b).next == op1
             {
                 return false
             }
 
             var left, right: CInt
-            if not getOverlap(op1.pt.x, op1b.pt.x, op2.pt.x, op2b.pt.x, ref left, ref right)
+            if not getOverlap(.point(op1).pt.x, .point(op1b).pt.x, .point(op2).pt.x, .point(op2b).pt.x, ref left, ref right)
             {
                 return false
             }
 
             var pt: IntPoint
             var discardLeftSide: bool
-            if op1.pt.x >= left and op1.pt.x <= right
+            if .point(op1).pt.x >= left and .point(op1).pt.x <= right
             {
-                pt = op1.pt
-                discardLeftSide = (op1.pt.x > op1b.pt.x)
+                pt = .point(op1).pt
+                discardLeftSide = (.point(op1).pt.x > .point(op1b).pt.x)
             }
-            else if op2.pt.x >= left and op2.pt.x <= right
+            else if .point(op2).pt.x >= left and .point(op2).pt.x <= right
             {
-                pt = op2.pt
-                discardLeftSide = (op2.pt.x > op2b.pt.x)
+                pt = .point(op2).pt
+                discardLeftSide = (.point(op2).pt.x > .point(op2b).pt.x)
             }
-            else if op1b.pt.x >= left and op1b.pt.x <= right
+            else if .point(op1b).pt.x >= left and .point(op1b).pt.x <= right
             {
-                pt = op1b.pt
-                discardLeftSide = op1b.pt.x > op1.pt.x
+                pt = .point(op1b).pt
+                discardLeftSide = .point(op1b).pt.x > .point(op1).pt.x
             }
             else
             {
-                pt = op2b.pt
-                discardLeftSide = (op2b.pt.x > op2.pt.x)
+                pt = .point(op2b).pt
+                discardLeftSide = (.point(op2b).pt.x > .point(op2).pt.x)
             }
 
             j.outPt1 = op1
@@ -1887,43 +1798,43 @@ impl Transform
             return .joinHorz(op1, op1b, op2, op2b, pt, discardLeftSide)
         }
 
-        op1b = nnOutPt(op1.next)
-        while (op1b.pt == op1.pt) and (op1b != op1)
+        op1b = .point(op1).next
+        while (.point(op1b).pt == .point(op1).pt) and (op1b != op1)
         {
-            op1b = nnOutPt(op1b.next)
+            op1b = .point(op1b).next
         }
 
-        let reverse1 = ((op1b.pt.y > op1.pt.y) or not .slopesEqual(op1.pt, op1b.pt, j.offPt))
+        let reverse1 = ((.point(op1b).pt.y > .point(op1).pt.y) or not .slopesEqual(.point(op1).pt, .point(op1b).pt, j.offPt))
         if reverse1
         {
-            op1b = nnOutPt(op1.prev)
-            while (op1b.pt == op1.pt) and (op1b != op1)
+            op1b = .point(op1).prev
+            while (.point(op1b).pt == .point(op1).pt) and (op1b != op1)
             {
-                op1b = nnOutPt(op1b.prev)
+                op1b = .point(op1b).prev
             }
 
-            if (op1b.pt.y > op1.pt.y) or not .slopesEqual(op1.pt, op1b.pt, j.offPt)
+            if (.point(op1b).pt.y > .point(op1).pt.y) or not .slopesEqual(.point(op1).pt, .point(op1b).pt, j.offPt)
             {
                 return false
             }
         }
 
-        op2b = nnOutPt(op2.next)
-        while (op2b.pt == op2.pt) and (op2b != op2)
+        op2b = .point(op2).next
+        while (.point(op2b).pt == .point(op2).pt) and (op2b != op2)
         {
-            op2b = nnOutPt(op2b.next)
+            op2b = .point(op2b).next
         }
 
-        let reverse2 = ((op2b.pt.y > op2.pt.y) or not .slopesEqual(op2.pt, op2b.pt, j.offPt))
+        let reverse2 = ((.point(op2b).pt.y > .point(op2).pt.y) or not .slopesEqual(.point(op2).pt, .point(op2b).pt, j.offPt))
         if reverse2
         {
-            op2b = nnOutPt(op2.prev)
-            while (op2b.pt == op2.pt) and (op2b != op2)
+            op2b = .point(op2).prev
+            while (.point(op2b).pt == .point(op2).pt) and (op2b != op2)
             {
-                op2b = nnOutPt(op2b.prev)
+                op2b = .point(op2b).prev
             }
 
-            if (op2b.pt.y > op2.pt.y) or not .slopesEqual(op2.pt, op2b.pt, j.offPt)
+            if (.point(op2b).pt.y > .point(op2).pt.y) or not .slopesEqual(.point(op2).pt, .point(op2b).pt, j.offPt)
             {
                 return false
             }
@@ -1939,37 +1850,38 @@ impl Transform
 
         if reverse1
         {
-            op1b      = .dupOutPt(op1, false)
-            op2b      = .dupOutPt(op2, true)
-            op1.prev  = op2
-            op2.next  = op1
-            op1b.next = op2b
-            op2b.prev = op1b
-            j.outPt1  = op1
-            j.outPt2  = op1b
+            op1b              = .dupOutPt(op1, false)
+            op2b              = .dupOutPt(op2, true)
+            .point(op1).prev  = op2
+            .point(op2).next  = op1
+            .point(op1b).next = op2b
+            .point(op2b).prev = op1b
+            j.outPt1          = op1
+            j.outPt2          = op1b
             return true
         }
 
-        op1b      = .dupOutPt(op1, true)
-        op2b      = .dupOutPt(op2, false)
-        op1.next  = op2
-        op2.prev  = op1
-        op1b.prev = op2b
-        op2b.next = op1b
-        j.outPt1  = op1
-        j.outPt2  = op1b
+        op1b              = .dupOutPt(op1, true)
+        op2b              = .dupOutPt(op2, false)
+        .point(op1).next  = op2
+        .point(op2).prev  = op1
+        .point(op1b).prev = op2b
+        .point(op2b).next = op1b
+        j.outPt1          = op1
+        j.outPt2          = op1b
         return true
     }
 
-    mtd joinHorz(op1P, op1bP, op2P, op2bP: *OutPt, pt: IntPoint, discardLeft: bool)->bool
+    mtd joinHorz(op1P, op1bP, op2P, op2bP: PointId, pt: IntPoint, discardLeft: bool)->bool
+        where ends .points
     {
         var op1  = op1P
         var op1b = op1bP
         var op2  = op2P
         var op2b = op2bP
 
-        let dir1 = op1.pt.x > op1b.pt.x ? Direction.RightToLeft : Direction.LeftToRight
-        let dir2 = op2.pt.x > op2b.pt.x ? Direction.RightToLeft : Direction.LeftToRight
+        let dir1 = .point(op1).pt.x > .point(op1b).pt.x ? Direction.RightToLeft : Direction.LeftToRight
+        let dir2 = .point(op2).pt.x > .point(op2b).pt.x ? Direction.RightToLeft : Direction.LeftToRight
         if dir1 == dir2
         {
             return false
@@ -1977,91 +1889,91 @@ impl Transform
 
         if dir1 == .LeftToRight
         {
-            while nnOutPt(op1.next).pt.x <= pt.x and
-                  nnOutPt(op1.next).pt.x >= op1.pt.x and
-                  nnOutPt(op1.next).pt.y == pt.y
+            while .point(.point(op1).next).pt.x <= pt.x and
+                  .point(.point(op1).next).pt.x >= .point(op1).pt.x and
+                  .point(.point(op1).next).pt.y == pt.y
             {
-                op1 = nnOutPt(op1.next)
+                op1 = .point(op1).next
             }
 
-            if discardLeft and (op1.pt.x != pt.x)
+            if discardLeft and (.point(op1).pt.x != pt.x)
             {
-                op1 = nnOutPt(op1.next)
+                op1 = .point(op1).next
             }
 
             op1b = .dupOutPt(op1, not discardLeft)
-            if op1b.pt != pt
+            if .point(op1b).pt != pt
             {
-                op1    = op1b
-                op1.pt = pt
-                op1b   = .dupOutPt(op1, not discardLeft)
+                op1  = op1b
+                .point(op1).pt = pt
+                op1b = .dupOutPt(op1, not discardLeft)
             }
         }
         else
         {
-            while nnOutPt(op1.next).pt.x >= pt.x and
-                  nnOutPt(op1.next).pt.x <= op1.pt.x and
-                  nnOutPt(op1.next).pt.y == pt.y
+            while .point(.point(op1).next).pt.x >= pt.x and
+                  .point(.point(op1).next).pt.x <= .point(op1).pt.x and
+                  .point(.point(op1).next).pt.y == pt.y
             {
-                op1 = nnOutPt(op1.next)
+                op1 = .point(op1).next
             }
 
-            if not discardLeft and (op1.pt.x != pt.x)
+            if not discardLeft and (.point(op1).pt.x != pt.x)
             {
-                op1 = nnOutPt(op1.next)
+                op1 = .point(op1).next
             }
 
             op1b = .dupOutPt(op1, discardLeft)
-            if op1b.pt != pt
+            if .point(op1b).pt != pt
             {
-                op1    = op1b
-                op1.pt = pt
-                op1b   = .dupOutPt(op1, discardLeft)
+                op1  = op1b
+                .point(op1).pt = pt
+                op1b = .dupOutPt(op1, discardLeft)
             }
         }
 
         if dir2 == .LeftToRight
         {
-            while nnOutPt(op2.next).pt.x <= pt.x and
-                  nnOutPt(op2.next).pt.x >= op2.pt.x and
-                  nnOutPt(op2.next).pt.y == pt.y
+            while .point(.point(op2).next).pt.x <= pt.x and
+                  .point(.point(op2).next).pt.x >= .point(op2).pt.x and
+                  .point(.point(op2).next).pt.y == pt.y
             {
-                op2 = nnOutPt(op2.next)
+                op2 = .point(op2).next
             }
 
-            if discardLeft and (op2.pt.x != pt.x)
+            if discardLeft and (.point(op2).pt.x != pt.x)
             {
-                op2 = nnOutPt(op2.next)
+                op2 = .point(op2).next
             }
 
             op2b = .dupOutPt(op2, not discardLeft)
-            if op2b.pt != pt
+            if .point(op2b).pt != pt
             {
-                op2    = op2b
-                op2.pt = pt
-                op2b   = .dupOutPt(op2, not discardLeft)
+                op2  = op2b
+                .point(op2).pt = pt
+                op2b = .dupOutPt(op2, not discardLeft)
             }
         }
         else
         {
-            while nnOutPt(op2.next).pt.x >= pt.x and
-                  nnOutPt(op2.next).pt.x <= op2.pt.x and
-                  nnOutPt(op2.next).pt.y == pt.y
+            while .point(.point(op2).next).pt.x >= pt.x and
+                  .point(.point(op2).next).pt.x <= .point(op2).pt.x and
+                  .point(.point(op2).next).pt.y == pt.y
             {
-                op2 = nnOutPt(op2.next)
+                op2 = .point(op2).next
             }
 
-            if not discardLeft and (op2.pt.x != pt.x)
+            if not discardLeft and (.point(op2).pt.x != pt.x)
             {
-                op2 = nnOutPt(op2.next)
+                op2 = .point(op2).next
             }
 
             op2b = .dupOutPt(op2, discardLeft)
-            if op2b.pt != pt
+            if .point(op2b).pt != pt
             {
-                op2    = op2b
-                op2.pt = pt
-                op2b   = .dupOutPt(op2, discardLeft)
+                op2  = op2b
+                .point(op2).pt = pt
+                op2b = .dupOutPt(op2, discardLeft)
             }
         }
 
@@ -2074,17 +1986,17 @@ impl Transform
         // afterwards never ends.
         if (dir1 == .LeftToRight) == discardLeft
         {
-            op1.prev  = op2
-            op2.next  = op1
-            op1b.next = op2b
-            op2b.prev = op1b
+            .point(op1).prev  = op2
+            .point(op2).next  = op1
+            .point(op1b).next = op2b
+            .point(op2b).prev = op1b
         }
         else
         {
-            op1.next  = op2
-            op2.prev  = op1
-            op1b.prev = op2b
-            op2b.next = op1b
+            .point(op1).next  = op2
+            .point(op2).prev  = op1
+            .point(op1b).prev = op2b
+            .point(op2b).next = op1b
         }
 
         return true
@@ -2122,84 +2034,79 @@ impl Transform
         return deref left < deref right
     }
 
-    mtd dupOutPt(outPt: *OutPt, insertAfter: bool)->*OutPt
-        where .outPtBlocks keeps outPt
-        where outPt.next keeps me
-        where outPt.next.prev keeps me
-        where outPt.prev keeps me
-        where outPt.prev.next keeps me
-        where ends .outPtBlocks
+    mtd dupOutPt(outPt: PointId, insertAfter: bool)->PointId
+        where ends .points
     {
         let result = .newOutPt()
-        result.pt  = outPt.pt
-        result.idx = outPt.idx
+        .point(result).pt  = .point(outPt).pt
+        .point(result).idx = .point(outPt).idx
         if insertAfter
         {
-            let oldNext = nnOutPt(outPt.next)
-            result.next  = outPt.next
-            result.prev  = outPt
-            oldNext.prev = result
-            outPt.next   = result
+            let oldNext = .point(outPt).next
+            .point(result).next  = .point(outPt).next
+            .point(result).prev  = outPt
+            .point(oldNext).prev = result
+            .point(outPt).next   = result
         }
         else
         {
-            let oldPrev = nnOutPt(outPt.prev)
-            result.prev  = outPt.prev
-            result.next  = outPt
-            oldPrev.next = result
-            outPt.prev   = result
+            let oldPrev = .point(outPt).prev
+            .point(result).prev  = .point(outPt).prev
+            .point(result).next  = outPt
+            .point(oldPrev).next = result
+            .point(outPt).prev   = result
         }
 
         return result
     }
 
-    func updateOutPtIdxs(outrec: *OutRec)
+    mtd updateOutPtIdxs(outrec: RecordId)
     {
-        var op = nnOutPt(outrec.pts)
+        var op = .record(outrec).pts
         for
         {
-            op.idx = outrec.idx
-            op     = nnOutPt(op.prev)
-            if op == outrec.pts
+            .point(op).idx = .record(outrec).idx
+            op = .point(op).prev
+            if op == .record(outrec).pts
             {
                 break
             }
         }
     }
 
-    func pointInPolygon(pt: IntPoint, outPoints: *OutPt)->s32
+    mtd pointInPolygon(pt: IntPoint, outPoints: PointId)->s32
     {
         var op      = outPoints
         var result  = 0
         let startOp = op
         for
         {
-            let opNext = nnOutPt(op.next)
-            if opNext.pt.y == pt.y
+            let opNext = .point(op).next
+            if .point(opNext).pt.y == pt.y
             {
-                if (opNext.pt.x == pt.x) or (op.pt.y == pt.y and ((opNext.pt.x > pt.x) == (op.pt.x < pt.x)))
+                if (.point(opNext).pt.x == pt.x) or (.point(op).pt.y == pt.y and ((.point(opNext).pt.x > pt.x) == (.point(op).pt.x < pt.x)))
                 {
                     return -1
                 }
             }
 
-            if (op.pt.y < pt.y) != (opNext.pt.y < pt.y)
+            if (.point(op).pt.y < pt.y) != (.point(opNext).pt.y < pt.y)
             {
-                if op.pt.x >= pt.x
+                if .point(op).pt.x >= pt.x
                 {
-                    if opNext.pt.x > pt.x
+                    if .point(opNext).pt.x > pt.x
                     {
                         result = 1 - result
                     }
                     else
                     {
-                        let d = cast(f64, (op.pt.x - pt.x)) * (opNext.pt.y - pt.y) - cast(f64, (opNext.pt.x - pt.x)) * (op.pt.y - pt.y)
+                        let d = cast(f64, (.point(op).pt.x - pt.x)) * (.point(opNext).pt.y - pt.y) - cast(f64, (.point(opNext).pt.x - pt.x)) * (.point(op).pt.y - pt.y)
                         if d == 0
                         {
                             return -1
                         }
 
-                        if (d > 0) == (opNext.pt.y > op.pt.y)
+                        if (d > 0) == (.point(opNext).pt.y > .point(op).pt.y)
                         {
                             result = 1 - result
                         }
@@ -2207,15 +2114,15 @@ impl Transform
                 }
                 else
                 {
-                    if opNext.pt.x > pt.x
+                    if .point(opNext).pt.x > pt.x
                     {
-                        let d = cast(f64, (op.pt.x - pt.x)) * (opNext.pt.y - pt.y) - cast(f64, (opNext.pt.x - pt.x)) * (op.pt.y - pt.y)
+                        let d = cast(f64, (.point(op).pt.x - pt.x)) * (.point(opNext).pt.y - pt.y) - cast(f64, (.point(opNext).pt.x - pt.x)) * (.point(op).pt.y - pt.y)
                         if d == 0
                         {
                             return -1
                         }
 
-                        if (d > 0) == (opNext.pt.y > op.pt.y)
+                        if (d > 0) == (.point(opNext).pt.y > .point(op).pt.y)
                         {
                             result = 1 - result
                         }
@@ -2233,18 +2140,18 @@ impl Transform
         return result
     }
 
-    func poly2ContainsPoly1(outPt1, outPt2: maybe *OutPt)->bool
+    mtd poly2ContainsPoly1(outPt1, outPt2: PointId)->bool
     {
-        var op = nnOutPt(outPt1)
+        var op = outPt1
         for
         {
-            let res = pointInPolygon(op.pt, nnOutPt(outPt2))
+            let res = .pointInPolygon(.point(op).pt, outPt2)
             if res >= 0
             {
                 return res > 0
             }
 
-            op = nnOutPt(op.next)
+            op = .point(op).next
             if op == outPt1
             {
                 break
@@ -2254,96 +2161,94 @@ impl Transform
         return true
     }
 
-    func parseFirstLeft(fl: maybe *OutRec)->maybe *OutRec
+    mtd parseFirstLeft(fl: RecordId)->RecordId
     {
-        var firstLeft: maybe *OutRec = fl
-        while firstLeft and not firstLeft.pts
+        var firstLeft: RecordId = fl
+        while firstLeft and not .record(firstLeft).pts
         {
-            firstLeft = firstLeft.firstLeft
+            firstLeft = .record(firstLeft).firstLeft
         }
 
         return firstLeft
     }
 
-    mtd fixupFirstLefts2(innerOutRec, outerOutRec: *OutRec)
-        where .polyOuts keeps innerOutRec
-        where .polyOuts keeps outerOutRec
+    mtd fixupFirstLefts2(innerOutRec, outerOutRec: RecordId)
     {
-        let orfl = outerOutRec.firstLeft
-        for outRecIt in .polyOuts
+        let orfl = .record(outerOutRec).firstLeft
+        for i in .polyOuts.count
         {
-            let outRec = nnOutRec(outRecIt)
-            if not outRec.pts or outRec == outerOutRec or outRec == innerOutRec
+            let outRec = .polyOuts[i]
+            if not .record(outRec).pts or outRec == outerOutRec or outRec == innerOutRec
             {
                 continue
             }
 
-            let firstLeft = parseFirstLeft(outRec.firstLeft)
+            let firstLeft = .parseFirstLeft(.record(outRec).firstLeft)
             if firstLeft != orfl and firstLeft != innerOutRec and firstLeft != outerOutRec
             {
                 continue
             }
 
-            if poly2ContainsPoly1(outRec.pts, innerOutRec.pts)
+            if .poly2ContainsPoly1(.record(outRec).pts, .record(innerOutRec).pts)
             {
-                outRec.firstLeft = innerOutRec
+                .record(outRec).firstLeft = innerOutRec
             }
-            else if poly2ContainsPoly1(outRec.pts, outerOutRec.pts)
+            else if .poly2ContainsPoly1(.record(outRec).pts, .record(outerOutRec).pts)
             {
-                outRec.firstLeft = outerOutRec
+                .record(outRec).firstLeft = outerOutRec
             }
-            else if outRec.firstLeft == innerOutRec or outRec.firstLeft == outerOutRec
+            else if .record(outRec).firstLeft == innerOutRec or .record(outRec).firstLeft == outerOutRec
             {
-                outRec.firstLeft = orfl
+                .record(outRec).firstLeft = orfl
             }
         }
     }
 
-    mtd fixupFirstLefts1(oldOutRec, newOutRec: *OutRec)
-        where .polyOuts keeps newOutRec
+    mtd fixupFirstLefts1(oldOutRec, newOutRec: RecordId)
     {
-        for outRecIt in .polyOuts
+        for i in .polyOuts.count
         {
-            let outRec    = nnOutRec(outRecIt)
-            let firstLeft = parseFirstLeft(outRec.firstLeft)
-            if outRec.pts and firstLeft == oldOutRec
+            let outRec    = .polyOuts[i]
+            let firstLeft = .parseFirstLeft(.record(outRec).firstLeft)
+            if .record(outRec).pts and firstLeft == oldOutRec
             {
-                if poly2ContainsPoly1(outRec.pts, newOutRec.pts)
+                if .poly2ContainsPoly1(.record(outRec).pts, .record(newOutRec).pts)
                 {
-                    outRec.firstLeft = newOutRec
+                    .record(outRec).firstLeft = newOutRec
                 }
             }
         }
     }
 
-    mtd fixupFirstLefts3(oldOutRec, newOutRec: *OutRec)
-        where .polyOuts keeps newOutRec
+    mtd fixupFirstLefts3(oldOutRec, newOutRec: RecordId)
     {
-        for outRecIt in .polyOuts
+        for i in .polyOuts.count
         {
-            let outRec    = nnOutRec(outRecIt)
-            let firstLeft = parseFirstLeft(outRec.firstLeft)
-            if outRec.pts and firstLeft == oldOutRec
+            let outRec    = .polyOuts[i]
+            let firstLeft = .parseFirstLeft(.record(outRec).firstLeft)
+            if .record(outRec).pts and firstLeft == oldOutRec
             {
-                outRec.firstLeft = newOutRec
+                .record(outRec).firstLeft = newOutRec
             }
         }
     }
 
     mtd joinCommonEdges()
+        where ends .records
+        where ends .points
     {
-        for join in .joinList
+        for i in .joinList.count
         {
-            let jn      = unwrap join
-            let outRec1 = .getOutRec(nnOutPt(jn.outPt1).idx)
-            var outRec2 = .getOutRec(nnOutPt(jn.outPt2).idx)
+            var jn      = .joinList[i]
+            let outRec1 = .getOutRec(.point(jn.outPt1).idx)
+            var outRec2 = .getOutRec(.point(jn.outPt2).idx)
 
-            if not outRec1.pts or not outRec2.pts
+            if not .record(outRec1).pts or not .record(outRec2).pts
             {
                 continue
             }
 
-            if outRec1.isOpen or outRec2.isOpen
+            if .record(outRec1).isOpen or .record(outRec2).isOpen
             {
                 continue
             }
@@ -2351,67 +2256,67 @@ impl Transform
             var holeStateRec = outRec1
             if outRec1 != outRec2
             {
-                if outRec1RightOfOutRec2(outRec1, outRec2)
+                if .outRec1RightOfOutRec2(outRec1, outRec2)
                 {
                     holeStateRec = outRec2
                 }
-                else if outRec1RightOfOutRec2(outRec2, outRec1)
+                else if .outRec1RightOfOutRec2(outRec2, outRec1)
                 {
                     holeStateRec = outRec1
                 }
                 else
                 {
-                    holeStateRec = getLowermostRec(outRec1, outRec2)
+                    holeStateRec = .getLowermostRec(outRec1, outRec2)
                 }
             }
 
-            if not .joinPoints(jn, outRec1, outRec2)
+            if not .joinPoints(ref jn, outRec1, outRec2)
             {
                 continue
             }
 
             if outRec1 == outRec2
             {
-                outRec1.pts      = jn.outPt1
-                outRec1.bottomPt = null
-                outRec2          = .createOutRec()
-                outRec2.pts      = jn.outPt2
-                updateOutPtIdxs(outRec2)
+                .record(outRec1).pts      = jn.outPt1
+                .record(outRec1).bottomPt = 0
+                outRec2 = .createOutRec()
+                .record(outRec2).pts      = jn.outPt2
+                .updateOutPtIdxs(outRec2)
 
-                if poly2ContainsPoly1(outRec2.pts, outRec1.pts)
+                if .poly2ContainsPoly1(.record(outRec2).pts, .record(outRec1).pts)
                 {
-                    outRec2.isHole    = not outRec1.isHole
-                    outRec2.firstLeft = outRec1
+                    .record(outRec2).isHole    = not .record(outRec1).isHole
+                    .record(outRec2).firstLeft = outRec1
                     if .usingPolyTree
                     {
                         .fixupFirstLefts2(outRec2, outRec1)
                     }
 
-                    if (outRec2.isHole != .reverseOutput) == (area(nnOutPt(outRec2.pts)) > 0)
+                    if (.record(outRec2).isHole != .reverseOutput) == (.area(.record(outRec2).pts) > 0)
                     {
-                        reversePolyPtLinks(nnOutPt(outRec2.pts))
+                        .reversePolyPtLinks(.record(outRec2).pts)
                     }
                 }
-                else if poly2ContainsPoly1(outRec1.pts, outRec2.pts)
+                else if .poly2ContainsPoly1(.record(outRec1).pts, .record(outRec2).pts)
                 {
-                    outRec2.isHole    = outRec1.isHole
-                    outRec1.isHole    = not outRec2.isHole
-                    outRec2.firstLeft = outRec1.firstLeft
-                    outRec1.firstLeft = outRec2
+                    .record(outRec2).isHole    = .record(outRec1).isHole
+                    .record(outRec1).isHole    = not .record(outRec2).isHole
+                    .record(outRec2).firstLeft = .record(outRec1).firstLeft
+                    .record(outRec1).firstLeft = outRec2
                     if .usingPolyTree
                     {
                         .fixupFirstLefts2(outRec1, outRec2)
                     }
 
-                    if (outRec1.isHole != .reverseOutput) == (area(nnOutPt(outRec1.pts)) > 0)
+                    if (.record(outRec1).isHole != .reverseOutput) == (.area(.record(outRec1).pts) > 0)
                     {
-                        reversePolyPtLinks(nnOutPt(outRec1.pts))
+                        .reversePolyPtLinks(.record(outRec1).pts)
                     }
                 }
                 else
                 {
-                    outRec2.isHole    = outRec1.isHole
-                    outRec2.firstLeft = outRec1.firstLeft
+                    .record(outRec2).isHole    = .record(outRec1).isHole
+                    .record(outRec2).firstLeft = .record(outRec1).firstLeft
                     if .usingPolyTree
                     {
                         .fixupFirstLefts1(outRec1, outRec2)
@@ -2420,17 +2325,17 @@ impl Transform
             }
             else
             {
-                outRec2.pts      = null
-                outRec2.bottomPt = null
-                outRec2.idx      = outRec1.idx
+                .record(outRec2).pts      = 0
+                .record(outRec2).bottomPt = 0
+                .record(outRec2).idx      = .record(outRec1).idx
 
-                outRec1.isHole = holeStateRec.isHole
+                .record(outRec1).isHole = .record(holeStateRec).isHole
                 if holeStateRec == outRec2
                 {
-                    outRec1.firstLeft = outRec2.firstLeft
+                    .record(outRec1).firstLeft = .record(outRec2).firstLeft
                 }
 
-                outRec2.firstLeft = outRec1
+                .record(outRec2).firstLeft = outRec1
 
                 if .usingPolyTree
                 {
@@ -2441,60 +2346,62 @@ impl Transform
     }
 
     #[Swag.Inline]
-    func isMaxima(e: *Edge, y: CInt)->bool => e.top.y == y and not e.nextInLML
+    func isMaxima(e: *const Edge, y: CInt)->bool => e.top.y == y and not e.nextInLML
 
-    func getMaximaPairEx(e: *Edge)->maybe *Edge
+    mtd getMaximaPairEx(e: EdgeId)->EdgeId
     {
-        let result = getMaximaPair(e)
+        let result = .getMaximaPair(e)
         if result and
-           (result.outIdx == Skip or
-            (result.nextInAEL == result.prevInAEL and not isHorizontal(nnEdge(result))))
+           (.edge(result).outIdx == Skip or
+            (.edge(result).nextInAEL == .edge(result).prevInAEL and not .isHorizontal(result)))
         {
-            return null
+            return 0
         }
 
         return result
     }
 
     #[Swag.Inline]
-    func isIntermediate(e: *Edge, y: CInt)->bool => e.top.y == y and e.nextInLML
+    func isIntermediate(e: *const Edge, y: CInt)->bool => e.top.y == y and e.nextInLML
 
-    mtd doMaxima(e: *Edge)
+    mtd doMaxima(e: EdgeId)
+        where ends .points
+        where ends .records
     {
-        let eMaxPair = getMaximaPairEx(nnEdge(e))
+        let eMaxPair = .getMaximaPairEx(e)
         if not eMaxPair
         {
-            if e.outIdx >= 0
+            if .edge(e).outIdx >= 0
             {
-                .addOutPt(nnEdge(e), nnEdge(e).top)
+                .addOutPt(e, .edge(e).top)
             }
 
             .deleteFromAEL(e)
             return
         }
 
-        var eNext = e.nextInAEL
+        var eNext = .edge(e).nextInAEL
         while eNext and eNext != eMaxPair
         {
-            .intersectEdges(nnEdge(e), nnEdge(eNext), e.top)
-            .swapPositionsInAEL(e, nnEdge(eNext))
-            eNext = e.nextInAEL
+            .intersectEdges(e, eNext, .edge(e).top)
+            .swapPositionsInAEL(e, eNext)
+            eNext = .edge(e).nextInAEL
         }
 
-        if e.outIdx == Unassigned and eMaxPair.outIdx == Unassigned
+        if .edge(e).outIdx == Unassigned and .edge(eMaxPair).outIdx == Unassigned
         {
             .deleteFromAEL(e)
-            .deleteFromAEL(nnEdge(eMaxPair))
+            .deleteFromAEL(eMaxPair)
         }
-        else if e.outIdx >= 0 and eMaxPair.outIdx >= 0
+        else if .edge(e).outIdx >= 0 and .edge(eMaxPair).outIdx >= 0
         {
-            if e.outIdx >= 0
+            if .edge(e).outIdx >= 0
             {
-                .addLocalMaxPoly(e, nnEdge(eMaxPair), e.top)
+                .addLocalMaxPoly(e, eMaxPair, .edge(e).top)
             }
 
             .deleteFromAEL(e)
-            .deleteFromAEL(nnEdge(eMaxPair))
+            .deleteFromAEL(eMaxPair)
         }
         else
         {
@@ -2503,55 +2410,56 @@ impl Transform
     }
 
     mtd processEdgesAtTopOfScanbeam(topY: CInt)
+        where ends .points
+        where ends .records
     {
         var e = .activeEdges
         while e
         {
             // 1. process maxima, treating them as if they're 'bent' horizontal edges,
             //    but exclude maxima with horizontal edges. nb: e can't be a horizontal.
-            var isMaximaEdge = isMaxima(nnEdge(e), topY)
+            var isMaximaEdge = isMaxima(.edge(e), topY)
             if isMaximaEdge
             {
-                let eMaxPair = getMaximaPairEx(nnEdge(e))
-                isMaximaEdge = not eMaxPair or not isHorizontal(nnEdge(eMaxPair))
+                let eMaxPair = .getMaximaPairEx(e)
+                isMaximaEdge = not eMaxPair or not .isHorizontal(eMaxPair)
             }
 
             if isMaximaEdge
             {
                 if .strictSimple
                 {
-                    .maximaList.add(e.top.x)
+                    .maximaList.add(.edge(e).top.x)
                 }
 
-                let ePrev = e.prevInAEL
-                .doMaxima(nnEdge(e))
+                let ePrev = .edge(e).prevInAEL
+                .doMaxima(e)
                 if not ePrev
                 {
                     e = .activeEdges
                 }
                 else
                 {
-                    e = ePrev.nextInAEL
+                    e = .edge(ePrev).nextInAEL
                 }
             }
             else
             {
                 // 2. promote horizontal edges, otherwise update curr.x and curr.y ...
-                if isIntermediate(nnEdge(e), topY) and isHorizontal(nnEdge(nnEdge(e).nextInLML))
+                if isIntermediate(.edge(e), topY) and .isHorizontal(.edge(e).nextInLML)
                 {
                     e = .updateEdgeIntoAEL(e)
-                    if e.outIdx >= 0
+                    if .edge(e).outIdx >= 0
                     {
-                        .addOutPt(nnEdge(e), nnEdge(e).bot)
+                        .addOutPt(e, .edge(e).bot)
                     }
 
-                    .addEdgeToSEL(nnEdge(e))
+                    .addEdgeToSEL(e)
                 }
                 else
                 {
-                    let ec2 = e
-                    ec2.curr.x = topX(ec2, topY)
-                    ec2.curr.y = topY
+                    let edge = .edge(e)
+                    edge.curr = {topX(edge, topY), topY}
                 }
 
                 // When StrictlySimple and 'e' is being touched by another edge, then
@@ -2559,22 +2467,23 @@ impl Transform
                 if .strictSimple
                 {
                     let en    = e
-                    let ePrev = en.prevInAEL
-                    if (en.outIdx >= 0) and
-                       (en.windDelta != 0) and
+                    let edge  = .edge(en)
+                    let ePrev = edge.prevInAEL
+                    if (edge.outIdx >= 0) and
+                       (edge.windDelta != 0) and
                        ePrev and
-                       (ePrev.outIdx >= 0) and
-                       (ePrev.curr.x == en.curr.x) and
-                       (ePrev.windDelta != 0)
+                       (.edge(ePrev).outIdx >= 0) and
+                       (.edge(ePrev).curr.x == edge.curr.x) and
+                       (.edge(ePrev).windDelta != 0)
                     {
-                        let pt  = en.curr
-                        let op  = .addOutPt(nnEdge(ePrev), pt)
+                        let pt  = edge.curr
+                        let op  = .addOutPt(ePrev, pt)
                         let op2 = .addOutPt(en, pt)
                         .addJoin(op, op2, pt)
                     }
                 }
 
-                e = nnEdge(e).nextInAEL
+                e = .edge(e).nextInAEL
             }
         }
 
@@ -2587,47 +2496,47 @@ impl Transform
         e = .activeEdges
         while e
         {
-            if isIntermediate(nnEdge(e), topY)
+            if isIntermediate(.edge(e), topY)
             {
-                var op: maybe *OutPt
-                if e.outIdx >= 0
+                var op: PointId
+                if .edge(e).outIdx >= 0
                 {
-                    op = .addOutPt(nnEdge(e), nnEdge(e).top)
+                    op = .addOutPt(e, .edge(e).top)
                 }
 
                 e = .updateEdgeIntoAEL(e)
 
-                let ePrev = e.prevInAEL
-                let eNext = e.nextInAEL
+                let ePrev = .edge(e).prevInAEL
+                let eNext = .edge(e).nextInAEL
                 if ePrev and
-                   ePrev.curr.x == e.bot.x and
-                   ePrev.curr.y == e.bot.y and
+                   .edge(ePrev).curr.x == .edge(e).bot.x and
+                   .edge(ePrev).curr.y == .edge(e).bot.y and
                    op and
-                   ePrev.outIdx >= 0 and
-                   ePrev.curr.y > ePrev.top.y and
-                   .slopesEqual(e.curr, e.top, ePrev.curr, ePrev.top) and
-                   (e.windDelta != 0) and
-                   (ePrev.windDelta != 0)
+                   .edge(ePrev).outIdx >= 0 and
+                   .edge(ePrev).curr.y > .edge(ePrev).top.y and
+                   .slopesEqual(.edge(e).curr, .edge(e).top, .edge(ePrev).curr, .edge(ePrev).top) and
+                   (.edge(e).windDelta != 0) and
+                   (.edge(ePrev).windDelta != 0)
                 {
-                    let op2 = .addOutPt(nnEdge(ePrev), e.bot)
-                    .addJoin(nnOutPt(op), op2, e.top)
+                    let op2 = .addOutPt(ePrev, .edge(e).bot)
+                    .addJoin(op, op2, .edge(e).top)
                 }
                 else if eNext and
-                        eNext.curr.x == e.bot.x and
-                        eNext.curr.y == e.bot.y and
+                        .edge(eNext).curr.x == .edge(e).bot.x and
+                        .edge(eNext).curr.y == .edge(e).bot.y and
                         op and
-                        eNext.outIdx >= 0 and
-                        eNext.curr.y > eNext.top.y and
-                        .slopesEqual(e.curr, e.top, eNext.curr, eNext.top) and
-                        (e.windDelta != 0) and
-                        (eNext.windDelta != 0)
+                        .edge(eNext).outIdx >= 0 and
+                        .edge(eNext).curr.y > .edge(eNext).top.y and
+                        .slopesEqual(.edge(e).curr, .edge(e).top, .edge(eNext).curr, .edge(eNext).top) and
+                        (.edge(e).windDelta != 0) and
+                        (.edge(eNext).windDelta != 0)
                 {
-                    let op2 = .addOutPt(nnEdge(eNext), nnEdge(e).bot)
-                    .addJoin(nnOutPt(op), op2, e.top)
+                    let op2 = .addOutPt(eNext, .edge(e).bot)
+                    .addJoin(op, op2, .edge(e).top)
                 }
             }
 
-            e = e.nextInAEL
+            e = .edge(e).nextInAEL
         }
     }
 
@@ -2637,6 +2546,9 @@ impl Transform
     // behind would let the next scanbeam append to a list that still names edge pairs from a beam
     // already behind it, and replay them.
     mtd processIntersections(topY: CInt)->bool
+        where ends .points
+        where ends .intersectList
+        where ends .records
     {
         if not .activeEdges
         {
@@ -2653,27 +2565,24 @@ impl Transform
         if ilSize != 1 and not .fixupIntersectionOrder()
         {
             .disposeIntersectNodes()
-            .sortedEdges = null
+            .sortedEdges = 0
             return false
         }
 
         .processIntersectList()
-        .sortedEdges = null
+        .sortedEdges = 0
         return true
     }
 
-    // Releases the intersections of a scanbeam that will not be applied.
+    // Forgets the intersections of a scanbeam that will not be applied.
     mtd disposeIntersectNodes()
+        where ends .intersectList
     {
-        for node in .intersectList
-        {
-            Memory.delete(node)
-        }
-
         .intersectList.clear()
     }
 
     mtd buildIntersectList(topY: CInt)
+        where ends .intersectList
     {
         if not .activeEdges
         {
@@ -2684,52 +2593,52 @@ impl Transform
         .sortedEdges = e
         while e
         {
-            e.prevInSEL = e.prevInAEL
-            e.nextInSEL = e.nextInAEL
-            e.curr.x    = topX(nnEdge(e), topY)
-            e           = e.nextInAEL
+            let edge = .edge(e)
+            edge.prevInSEL = edge.prevInAEL
+            edge.nextInSEL = edge.nextInAEL
+            edge.curr.x    = topX(edge, topY)
+            e = edge.nextInAEL
         }
 
         var isModified = true
         while isModified
         {
             isModified = false
-            var ec = unwrap .sortedEdges
-            while ec.nextInSEL
+            var ec   = .sortedEdges
+            var edge = .edge(ec)
+            while edge.nextInSEL
             {
-                let eNext = nnEdge(ec.nextInSEL)
-                if ec.curr.x > eNext.curr.x
+                let eNext = edge.nextInSEL
+                let next  = .edge(eNext)
+                if edge.curr.x > next.curr.x
                 {
                     var pt: IntPoint
-                    intersectPoint(ec, eNext, ref pt)
+                    .intersectPoint(ec, eNext, ref pt)
                     if pt.y < topY
                     {
-                        pt = IntPoint{topX(ec, topY), topY}
+                        pt = IntPoint{topX(edge, topY), topY}
                     }
 
-                    let newNode = Memory.new!{IntersectNode}()
-                    newNode.edge1 = ec
-                    newNode.edge2 = eNext
-                    newNode.pt    = pt
-                    .intersectList.add(newNode)
+                    .intersectList.add({edge1: ec, edge2: eNext, pt})
                     .swapPositionsInSEL(ec, eNext)
                     isModified = true
                 }
                 else
                 {
-                    ec = eNext
+                    ec   = eNext
+                    edge = next
                 }
             }
 
-            if not ec.prevInSEL
+            if not edge.prevInSEL
             {
                 break
             }
 
-            nnEdge(ec.prevInSEL).nextInSEL = null
+            .edge(edge.prevInSEL).nextInSEL = 0
         }
 
-        .sortedEdges = null
+        .sortedEdges = 0
     }
 
     mtd copyAELToSEL()
@@ -2738,13 +2647,14 @@ impl Transform
         .sortedEdges = e
         while e
         {
-            e.prevInSEL = e.prevInAEL
-            e.nextInSEL = e.nextInAEL
-            e = e.nextInAEL
+            let edge = .edge(e)
+            edge.prevInSEL = edge.prevInAEL
+            edge.nextInSEL = edge.nextInAEL
+            e = edge.nextInAEL
         }
     }
 
-    func edgesAdjacent(inode: *IntersectNode)->bool => (inode.edge1.nextInSEL == inode.edge2) or (inode.edge1.prevInSEL == inode.edge2)
+    mtd edgesAdjacent(inode: *const IntersectNode)->bool => (.edge(inode.edge1).nextInSEL == inode.edge2) or (.edge(inode.edge1).prevInSEL == inode.edge2)
 
     mtd fixupIntersectionOrder()->bool
     {
@@ -2752,13 +2662,13 @@ impl Transform
         // discovered, which is not the order the intersections have to be applied in; the loop
         // below only repairs adjacency, and it takes the vertical order as given.
         .copyAELToSEL()
-        .intersectList.sort(func||(left, right) => right!.pt.y <=> left!.pt.y)
+        .intersectList.sort(func||(left, right) => right.pt.y <=> left.pt.y)
         for i in (.intersectList).count
         {
-            if not edgesAdjacent(nnIntersect(.intersectList[i]))
+            if not .edgesAdjacent(.intersectList[i])
             {
                 var j = i + 1
-                while j < .intersectList.count and not edgesAdjacent(nnIntersect(.intersectList[j]))
+                while j < .intersectList.count and not .edgesAdjacent(.intersectList[j])
                 {
                     j += 1
                 }
@@ -2768,227 +2678,220 @@ impl Transform
                     return false
                 }
 
-                swap(unwrap (.intersectList.buffer + i), unwrap (.intersectList.buffer + j))
+                swap(ref .intersectList[i], ref .intersectList[j])
             }
 
-            let iNode = nnIntersect(.intersectList[i])
-            .swapPositionsInSEL(nnEdge(iNode.edge1), nnEdge(iNode.edge2))
+            let iNode = .intersectList[i]
+            .swapPositionsInSEL(iNode.edge1, iNode.edge2)
         }
 
         return true
     }
 
     mtd processIntersectList()
-        where ends .outPtBlocks
-        where ends .outRecBlocks
+        where ends .points
+        where ends .records
         where ends .polyOuts
+        where ends .intersectList
     {
-        for iNodeIt in .intersectList
+        for i in .intersectList.count
         {
-            let iNode = nnIntersect(iNodeIt)
-            .intersectEdges(nnEdge(iNode.edge1), nnEdge(iNode.edge2), iNode.pt)
-            .swapPositionsInAEL(nnEdge(iNode.edge1), nnEdge(iNode.edge2))
-            Memory.delete(iNodeIt)
+            let iNode = .intersectList[i]
+            .intersectEdges(iNode.edge1, iNode.edge2, iNode.pt)
+            .swapPositionsInAEL(iNode.edge1, iNode.edge2)
         }
 
         .intersectList.clear()
     }
 
-    mtd swapPositionsInSEL(edge1, edge2: *Edge)
-        where .sortedEdges keeps edge1
-        where .sortedEdges keeps edge2
-        where edge1.nextInSEL keeps edge2
-        where edge1.nextInSEL.prevInSEL keeps edge2
-        where edge1.prevInSEL keeps edge2
-        where edge1.prevInSEL.nextInSEL keeps edge2
-        where edge2.nextInSEL keeps edge1
-        where edge2.nextInSEL.prevInSEL keeps edge1
-        where edge2.prevInSEL keeps edge1
-        where edge2.prevInSEL.nextInSEL keeps edge1
+    mtd swapPositionsInSEL(edge1, edge2: EdgeId)
     {
-        if not edge1.nextInSEL and not edge1.prevInSEL
+        let first  = .edge(edge1)
+        let second = .edge(edge2)
+        if not first.nextInSEL and not first.prevInSEL
         {
             return
         }
 
-        if not edge2.nextInSEL and not edge2.prevInSEL
+        if not second.nextInSEL and not second.prevInSEL
         {
             return
         }
 
-        if edge1.nextInSEL == edge2
+        if first.nextInSEL == edge2
         {
-            let next = edge2.nextInSEL
+            let next = second.nextInSEL
             if next
             {
-                next.prevInSEL = edge1
+                .edge(next).prevInSEL = edge1
             }
 
-            let prev = edge1.prevInSEL
+            let prev = first.prevInSEL
             if prev
             {
-                prev.nextInSEL = edge2
+                .edge(prev).nextInSEL = edge2
             }
 
-            edge2.prevInSEL = prev
-            edge2.nextInSEL = edge1
-            edge1.prevInSEL = edge2
-            edge1.nextInSEL = next
+            second.prevInSEL = prev
+            second.nextInSEL = edge1
+            first.prevInSEL  = edge2
+            first.nextInSEL  = next
         }
-        else if edge2.nextInSEL == edge1
+        else if second.nextInSEL == edge1
         {
-            let next = edge1.nextInSEL
+            let next = first.nextInSEL
             if next
             {
-                next.prevInSEL = edge2
+                .edge(next).prevInSEL = edge2
             }
 
-            let prev = edge2.prevInSEL
+            let prev = second.prevInSEL
             if prev
             {
-                prev.nextInSEL = edge1
+                .edge(prev).nextInSEL = edge1
             }
 
-            edge1.prevInSEL = prev
-            edge1.nextInSEL = edge2
-            edge2.prevInSEL = edge1
-            edge2.nextInSEL = next
+            first.prevInSEL  = prev
+            first.nextInSEL  = edge2
+            second.prevInSEL = edge1
+            second.nextInSEL = next
         }
         else
         {
-            let next = edge1.nextInSEL
-            let prev = edge1.prevInSEL
-            edge1.nextInSEL = edge2.nextInSEL
-            if edge1.nextInSEL
+            let next = first.nextInSEL
+            let prev = first.prevInSEL
+            first.nextInSEL = second.nextInSEL
+            if first.nextInSEL
             {
-                edge1.nextInSEL.prevInSEL = edge1
+                .edge(first.nextInSEL).prevInSEL = edge1
             }
 
-            edge1.prevInSEL = edge2.prevInSEL
-            if edge1.prevInSEL
+            first.prevInSEL = second.prevInSEL
+            if first.prevInSEL
             {
-                edge1.prevInSEL.nextInSEL = edge1
+                .edge(first.prevInSEL).nextInSEL = edge1
             }
 
-            edge2.nextInSEL = next
-            if edge2.nextInSEL
+            second.nextInSEL = next
+            if second.nextInSEL
             {
-                edge2.nextInSEL.prevInSEL = edge2
+                .edge(second.nextInSEL).prevInSEL = edge2
             }
 
-            edge2.prevInSEL = prev
-            if edge2.prevInSEL
+            second.prevInSEL = prev
+            if second.prevInSEL
             {
-                edge2.prevInSEL.nextInSEL = edge2
+                .edge(second.prevInSEL).nextInSEL = edge2
             }
         }
 
-        if not edge1.prevInSEL
+        if not first.prevInSEL
         {
             .sortedEdges = edge1
         }
-        else if not edge2.prevInSEL
+        else if not second.prevInSEL
         {
             .sortedEdges = edge2
         }
     }
 
-    func intersectPoint(edge1, edge2: *Edge, ip: *IntPoint)
+    mtd intersectPoint(edge1, edge2: EdgeId, ip: *IntPoint)
     {
+        let first  = .edge(edge1)
+        let second = .edge(edge2)
         var b1, b2: f64
-        if edge1.dx == edge2.dx
+        if first.dx == second.dx
         {
-            ip.y = edge1.curr.y
-            ip.x = topX(edge1, ip.y)
+            ip.y = first.curr.y
+            ip.x = topX(first, ip.y)
             return
         }
 
-        if edge1.dx == 0
+        if first.dx == 0
         {
-            ip.x = edge1.bot.x
-            if isHorizontal(edge2)
+            ip.x = first.bot.x
+            if second.dx == HorizontalVal
             {
-                ip.y = edge2.bot.y
+                ip.y = second.bot.y
             }
             else
             {
-                b2   = edge2.bot.y - (edge2.bot.x / edge2.dx)
-                ip.y = cround(ip.x / edge2.dx + b2)
+                b2   = second.bot.y - (second.bot.x / second.dx)
+                ip.y = cround(ip.x / second.dx + b2)
             }
         }
-        else if edge2.dx == 0
+        else if second.dx == 0
         {
-            ip.x = edge2.bot.x
-            if isHorizontal(edge1)
+            ip.x = second.bot.x
+            if first.dx == HorizontalVal
             {
-                ip.y = edge1.bot.y
+                ip.y = first.bot.y
             }
             else
             {
-                b1   = edge1.bot.y - (edge1.bot.x / edge1.dx)
-                ip.y = cround(ip.x / edge1.dx + b1)
+                b1   = first.bot.y - (first.bot.x / first.dx)
+                ip.y = cround(ip.x / first.dx + b1)
             }
         }
         else
         {
-            b1 = edge1.bot.x - edge1.bot.y * edge1.dx
-            b2 = edge2.bot.x - edge2.bot.y * edge2.dx
-            let q = (b2 - b1) / (edge1.dx - edge2.dx)
+            b1 = first.bot.x - first.bot.y * first.dx
+            b2 = second.bot.x - second.bot.y * second.dx
+            let q = (b2 - b1) / (first.dx - second.dx)
             ip.y = cround(q)
-            if Math.abs(edge1.dx) < Math.abs(edge2.dx)
+            if Math.abs(first.dx) < Math.abs(second.dx)
             {
-                ip.x = cround(edge1.dx * q + b1)
+                ip.x = cround(first.dx * q + b1)
             }
             else
             {
-                ip.x = cround(edge2.dx * q + b2)
+                ip.x = cround(second.dx * q + b2)
             }
         }
 
-        if ip.y < edge1.top.y or ip.y < edge2.top.y
+        if ip.y < first.top.y or ip.y < second.top.y
         {
-            if edge1.top.y > edge2.top.y
+            if first.top.y > second.top.y
             {
-                ip.y = edge1.top.y
+                ip.y = first.top.y
             }
             else
             {
-                ip.y = edge2.top.y
+                ip.y = second.top.y
             }
 
-            if Math.abs(edge1.dx) < Math.abs(edge2.dx)
+            if Math.abs(first.dx) < Math.abs(second.dx)
             {
-                ip.x = topX(edge1, ip.y)
+                ip.x = topX(first, ip.y)
             }
             else
             {
-                ip.x = topX(edge2, ip.y)
+                ip.x = topX(second, ip.y)
             }
         }
 
-        if ip.y > edge1.curr.y
+        if ip.y > first.curr.y
         {
-            ip.y = edge1.curr.y
-            if Math.abs(edge1.dx) > Math.abs(edge2.dx)
+            ip.y = first.curr.y
+            if Math.abs(first.dx) > Math.abs(second.dx)
             {
-                ip.x = topX(edge2, ip.y)
+                ip.x = topX(second, ip.y)
             }
             else
             {
-                ip.x = topX(edge1, ip.y)
+                ip.x = topX(first, ip.y)
             }
         }
     }
 
-    mtd popLocalMinima(y: CInt, locMin: *maybe *const LocalMinimum)->bool
-        where locMin keeps me
+    mtd popLocalMinima(y: CInt, locMin: *LocalMinimum)->bool
     {
         if .currentLM == .minimaList.count or .minimaList[.currentLM].y != y
         {
             return false
         }
 
-        deref locMin = ref .minimaList[.currentLM]
+        deref locMin = .minimaList[.currentLM]
         .currentLM   += 1
         return true
     }
@@ -2996,54 +2899,45 @@ impl Transform
     #[Swag.Inline]
     func cround(val: f64)->CInt => cast(CInt, Math.round(val))
 
-    func topX(edge: *Edge, currentY: CInt)->CInt => currentY == edge.top.y ? edge.top.x : edge.bot.x + cround(edge.dx * (currentY - edge.bot.y))
+    #[Swag.Inline]
+    func topX(edge: *const Edge, currentY: CInt)->CInt => currentY == edge.top.y ? edge.top.x : edge.bot.x + cround(edge.dx * (currentY - edge.bot.y))
 
-    func e2InsertsBeforeE1(e1, e2: *Edge)->bool
+    mtd e2InsertsBeforeE1(e1, e2: EdgeId)->bool
     {
-        if e2.curr.x == e1.curr.x
+        let first  = .edge(e1)
+        let second = .edge(e2)
+        if second.curr.x == first.curr.x
         {
-            if e2.top.y > e1.top.y
+            if second.top.y > first.top.y
             {
-                return e2.top.x < topX(e1, e2.top.y)
+                return second.top.x < topX(first, second.top.y)
             }
             else
             {
-                return e1.top.x > topX(e2, e1.top.y)
+                return first.top.x > topX(second, first.top.y)
             }
         }
         else
         {
-            return e2.curr.x < e1.curr.x
+            return second.curr.x < first.curr.x
         }
     }
 
-    mtd insertEdgeIntoAEL(edge: *Edge, startE: maybe *Edge)
-        where .activeEdges keeps edge
-        where .activeEdges.nextInAEL keeps edge
-        where .activeEdges.prevInAEL keeps edge
-        where edge.nextInAEL keeps me
-        where edge.nextInAEL keeps startE
-        where edge.prevInAEL keeps me
-        where edge.prevInAEL keeps startE
-        where me keeps edge
-        where startE keeps edge
-        where startE.nextInAEL keeps edge
-        where startE.nextInAEL.nextInAEL keeps edge
-        where startE.nextInAEL.prevInAEL keeps edge
+    mtd insertEdgeIntoAEL(edge: EdgeId, startE: EdgeId)
     {
         var startEdge = startE
         if not .activeEdges
         {
-            edge.prevInAEL = null
-            edge.nextInAEL = null
-            .activeEdges   = edge
+            .edge(edge).prevInAEL = 0
+            .edge(edge).nextInAEL = 0
+            .activeEdges = edge
         }
-        else if not startEdge and e2InsertsBeforeE1(nnEdge(.activeEdges), edge)
+        else if not startEdge and .e2InsertsBeforeE1(.activeEdges, edge)
         {
-            edge.prevInAEL         = null
-            edge.nextInAEL         = .activeEdges
-            .activeEdges.prevInAEL = edge
-            .activeEdges           = edge
+            .edge(edge).prevInAEL         = 0
+            .edge(edge).nextInAEL         = .activeEdges
+            .edge(.activeEdges).prevInAEL = edge
+            .activeEdges = edge
         }
         else
         {
@@ -3052,27 +2946,27 @@ impl Transform
                 startEdge = .activeEdges
             }
 
-            var se = unwrap startEdge
-            while se.nextInAEL and not e2InsertsBeforeE1(nnEdge(se.nextInAEL), edge)
+            var se = startEdge
+            while .edge(se).nextInAEL and not .e2InsertsBeforeE1(.edge(se).nextInAEL, edge)
             {
-                se = nnEdge(se.nextInAEL)
+                se = .edge(se).nextInAEL
             }
 
-            edge.nextInAEL = se.nextInAEL
-            let seNext = se.nextInAEL
+            .edge(edge).nextInAEL = .edge(se).nextInAEL
+            let seNext = .edge(se).nextInAEL
             if seNext
             {
-                seNext.prevInAEL = edge
+                .edge(seNext).prevInAEL = edge
             }
 
-            edge.prevInAEL = se
-            se.nextInAEL   = edge
+            .edge(edge).prevInAEL = se
+            .edge(se).nextInAEL   = edge
         }
     }
 
-    mtd isEvenOddFillType(edge: *Edge)->bool
+    mtd isEvenOddFillType(edge: EdgeId)->bool
     {
-        if edge.polyType == .Subject
+        if .edge(edge).polyType == .Subject
         {
             return .subjFillType == .EvenOdd
         }
@@ -3080,9 +2974,9 @@ impl Transform
         return .clipFillType == .EvenOdd
     }
 
-    mtd isEvenOddAltFillType(edge: *Edge)->bool
+    mtd isEvenOddAltFillType(edge: EdgeId)->bool
     {
-        if edge.polyType == .Subject
+        if .edge(edge).polyType == .Subject
         {
             return .clipFillType == .EvenOdd
         }
@@ -3090,133 +2984,133 @@ impl Transform
         return .subjFillType == .EvenOdd
     }
 
-    mtd setWindingCount(edge: *Edge)
+    mtd setWindingCount(edge: EdgeId)
     {
-        var e = edge.prevInAEL
+        var e = .edge(edge).prevInAEL
 
-        while e and ((e.polyType != edge.polyType) or (e.windDelta == 0))
+        while e and ((.edge(e).polyType != .edge(edge).polyType) or (.edge(e).windDelta == 0))
         {
-            e = e.prevInAEL
+            e = .edge(e).prevInAEL
         }
 
         if not e
         {
-            if edge.windDelta == 0
+            if .edge(edge).windDelta == 0
             {
-                let pft = edge.polyType == .Subject ? .subjFillType : .clipFillType
-                edge.windCnt = (pft == .Negative ? -1 : 1)
+                let pft = .edge(edge).polyType == .Subject ? .subjFillType : .clipFillType
+                .edge(edge).windCnt = (pft == .Negative ? -1 : 1)
             }
             else
             {
-                edge.windCnt = edge.windDelta
+                .edge(edge).windCnt = .edge(edge).windDelta
             }
 
-            edge.windCnt2 = 0
+            .edge(edge).windCnt2 = 0
             e = .activeEdges
         }
-        else if edge.windDelta == 0 and .clipType != .Union
+        else if .edge(edge).windDelta == 0 and .clipType != .Union
         {
             let en = e
-            edge.windCnt  = 1
-            edge.windCnt2 = en.windCnt2
-            e = en.nextInAEL
+            .edge(edge).windCnt  = 1
+            .edge(edge).windCnt2 = .edge(en).windCnt2
+            e = .edge(en).nextInAEL
         }
         else if .isEvenOddFillType(edge)
         {
             let en = e
-            if edge.windDelta == 0
+            if .edge(edge).windDelta == 0
             {
                 var inside = true
-                var e2     = en.prevInAEL
+                var e2     = .edge(en).prevInAEL
                 while e2
                 {
-                    if e2.polyType == en.polyType and e2.windDelta != 0
+                    if .edge(e2).polyType == .edge(en).polyType and .edge(e2).windDelta != 0
                     {
                         inside = not inside
                     }
 
-                    e2 = e2.prevInAEL
+                    e2 = .edge(e2).prevInAEL
                 }
 
-                edge.windCnt = inside ? 0 : 1
+                .edge(edge).windCnt = inside ? 0 : 1
             }
             else
             {
-                edge.windCnt = edge.windDelta
+                .edge(edge).windCnt = .edge(edge).windDelta
             }
 
-            edge.windCnt2 = en.windCnt2
-            e = en.nextInAEL
+            .edge(edge).windCnt2 = .edge(en).windCnt2
+            e = .edge(en).nextInAEL
         }
         else
         {
             let en = e
-            if en.windCnt * en.windDelta < 0
+            if .edge(en).windCnt * .edge(en).windDelta < 0
             {
-                if Math.abs(en.windCnt) > 1
+                if Math.abs(.edge(en).windCnt) > 1
                 {
-                    if en.windDelta * edge.windDelta < 0
+                    if .edge(en).windDelta * .edge(edge).windDelta < 0
                     {
-                        edge.windCnt = en.windCnt
+                        .edge(edge).windCnt = .edge(en).windCnt
                     }
                     else
                     {
-                        edge.windCnt = en.windCnt + edge.windDelta
+                        .edge(edge).windCnt = .edge(en).windCnt + .edge(edge).windDelta
                     }
                 }
                 else
                 {
-                    edge.windCnt = edge.windDelta == 0 ? 1 : edge.windDelta
+                    .edge(edge).windCnt = .edge(edge).windDelta == 0 ? 1 : .edge(edge).windDelta
                 }
             }
             else
             {
-                if edge.windDelta == 0
+                if .edge(edge).windDelta == 0
                 {
-                    edge.windCnt = (en.windCnt < 0 ? en.windCnt - 1 : en.windCnt + 1)
+                    .edge(edge).windCnt = (.edge(en).windCnt < 0 ? .edge(en).windCnt - 1 : .edge(en).windCnt + 1)
                 }
-                else if en.windDelta * edge.windDelta < 0
+                else if .edge(en).windDelta * .edge(edge).windDelta < 0
                 {
-                    edge.windCnt = en.windCnt
+                    .edge(edge).windCnt = .edge(en).windCnt
                 }
                 else
                 {
-                    edge.windCnt = en.windCnt + edge.windDelta
+                    .edge(edge).windCnt = .edge(en).windCnt + .edge(edge).windDelta
                 }
             }
 
-            edge.windCnt2 = en.windCnt2
-            e = en.nextInAEL
+            .edge(edge).windCnt2 = .edge(en).windCnt2
+            e = .edge(en).nextInAEL
         }
 
         if .isEvenOddAltFillType(edge)
         {
             while e != edge
             {
-                let ee = nnEdge(e)
-                if ee.windDelta != 0
+                let ee = e
+                if .edge(ee).windDelta != 0
                 {
-                    edge.windCnt2 = edge.windCnt2 == 0 ? 1 : 0
+                    .edge(edge).windCnt2 = .edge(edge).windCnt2 == 0 ? 1 : 0
                 }
 
-                e = nnEdge(ee.nextInAEL)
+                e = .edge(ee).nextInAEL
             }
         }
         else
         {
             while e != edge
             {
-                let ee = nnEdge(e)
-                edge.windCnt2 += ee.windDelta
-                e = nnEdge(ee.nextInAEL)
+                let ee = e
+                .edge(edge).windCnt2 += .edge(ee).windDelta
+                e = .edge(ee).nextInAEL
             }
         }
     }
 
-    mtd isContributing(edge: *Edge)->bool
+    mtd isContributing(edge: EdgeId)->bool
     {
         var pft, pft2: PolyFillType
-        if edge.polyType == .Subject
+        if .edge(edge).polyType == .Subject
         {
             pft  = .subjFillType
             pft2 = .clipFillType
@@ -3230,25 +3124,25 @@ impl Transform
         switch pft
         {
         case .EvenOdd:
-            if edge.windDelta == 0 and edge.windCnt != 1
+            if .edge(edge).windDelta == 0 and .edge(edge).windCnt != 1
             {
                 return false
             }
 
         case .NonZero:
-            if Math.abs(edge.windCnt) != 1
+            if Math.abs(.edge(edge).windCnt) != 1
             {
                 return false
             }
 
         case .Positive:
-            if edge.windCnt != 1
+            if .edge(edge).windCnt != 1
             {
                 return false
             }
 
         default:
-            if edge.windCnt != -1
+            if .edge(edge).windCnt != -1
             {
                 return false
             }
@@ -3259,47 +3153,47 @@ impl Transform
         case .Intersection:
             switch pft2
             {
-            case .EvenOdd, .NonZero: return edge.windCnt2 != 0
-            case .Positive: return edge.windCnt2 > 0
-            default:        return edge.windCnt2 < 0
+            case .EvenOdd, .NonZero: return .edge(edge).windCnt2 != 0
+            case .Positive: return .edge(edge).windCnt2 > 0
+            default:        return .edge(edge).windCnt2 < 0
             }
 
         case .Union:
             switch pft2
             {
-            case .EvenOdd, .NonZero: return edge.windCnt2 == 0
-            case .Positive: return edge.windCnt2 <= 0
-            default:        return edge.windCnt2 >= 0
+            case .EvenOdd, .NonZero: return .edge(edge).windCnt2 == 0
+            case .Positive: return .edge(edge).windCnt2 <= 0
+            default:        return .edge(edge).windCnt2 >= 0
             }
 
         case .Difference:
-            if edge.polyType == .Subject
+            if .edge(edge).polyType == .Subject
             {
                 switch pft2
                 {
-                case .EvenOdd, .NonZero: return edge.windCnt2 == 0
-                case .Positive: return edge.windCnt2 <= 0
-                default:        return edge.windCnt2 >= 0
+                case .EvenOdd, .NonZero: return .edge(edge).windCnt2 == 0
+                case .Positive: return .edge(edge).windCnt2 <= 0
+                default:        return .edge(edge).windCnt2 >= 0
                 }
             }
             else
             {
                 switch pft2
                 {
-                case .EvenOdd, .NonZero: return edge.windCnt2 != 0
-                case .Positive: return edge.windCnt2 > 0
-                default:        return edge.windCnt2 < 0
+                case .EvenOdd, .NonZero: return .edge(edge).windCnt2 != 0
+                case .Positive: return .edge(edge).windCnt2 > 0
+                default:        return .edge(edge).windCnt2 < 0
                 }
             }
 
         case .Xor:
-            if edge.windDelta == 0
+            if .edge(edge).windDelta == 0
             {
                 switch pft2
                 {
-                case .EvenOdd, .NonZero: return edge.windCnt2 == 0
-                case .Positive: return edge.windCnt2 <= 0
-                default:        return edge.windCnt2 >= 0
+                case .EvenOdd, .NonZero: return .edge(edge).windCnt2 == 0
+                case .Positive: return .edge(edge).windCnt2 <= 0
+                default:        return .edge(edge).windCnt2 >= 0
                 }
             }
         }
@@ -3307,101 +3201,100 @@ impl Transform
         return true
     }
 
-    mtd createOutRec()->*OutRec
-        where ends .outRecBlocks
+    mtd createOutRec()->RecordId
+        where ends .records
         where ends .polyOuts
     {
         let result = .newOutRec()
         .polyOuts.add(result)
-        result.idx = cast(s32, (.polyOuts.count - 1))
-        return nnOutRec(result)
+        .record(result).idx = cast(s32, (.polyOuts.count - 1))
+        return result
     }
 
-    mtd setHoleState(e: *Edge, outrec: *OutRec)
-        where outrec.firstLeft keeps me
+    mtd setHoleState(e: EdgeId, outrec: RecordId)
     {
-        var e2 = e.prevInAEL
-        var eTmp: maybe *Edge
+        var e2 = .edge(e).prevInAEL
+        var eTmp: EdgeId
         while e2
         {
-            if e2.outIdx >= 0 and e2.windDelta != 0
+            if .edge(e2).outIdx >= 0 and .edge(e2).windDelta != 0
             {
                 if not eTmp
                 {
                     eTmp = e2
                 }
-                else if eTmp.outIdx == e2.outIdx
+                else if .edge(eTmp).outIdx == .edge(e2).outIdx
                 {
-                    eTmp = null
+                    eTmp = 0
                 }
             }
 
-            e2 = e2.prevInAEL
+            e2 = .edge(e2).prevInAEL
         }
 
         if not eTmp
         {
-            outrec.firstLeft = null
-            outrec.isHole    = false
+            .record(outrec).firstLeft = 0
+            .record(outrec).isHole    = false
         }
         else
         {
-            let firstLeft = nnOutRec(.polyOuts[eTmp.outIdx])
-            outrec.firstLeft = firstLeft
-            outrec.isHole    = not firstLeft.isHole
+            let firstLeft = .polyOuts[.edge(eTmp).outIdx]
+            .record(outrec).firstLeft = firstLeft
+            .record(outrec).isHole    = not .record(firstLeft).isHole
         }
     }
 
     #[Swag.Discardable]
-    mtd addOutPt(e: *Edge, pt: IntPoint)->*OutPt
-        where ends .outPtBlocks
-        where ends .outRecBlocks
+    mtd addOutPt(e: EdgeId, pt: IntPoint)->PointId
+        where ends .points
+        where ends .records
         where ends .polyOuts
     {
-        if e.outIdx < 0
+        if .edge(e).outIdx < 0
         {
             let outRec = .createOutRec()
-            outRec.isOpen = e.windDelta == 0
+            .record(outRec).isOpen = .edge(e).windDelta == 0
             let newOp = .newOutPt()
-            outRec.pts = newOp
-            newOp.idx  = outRec.idx
-            newOp.pt   = pt
-            newOp.next = newOp
-            newOp.prev = newOp
-            if not outRec.isOpen
+            .record(outRec).pts = newOp
+            .point(newOp).idx   = .record(outRec).idx
+            .point(newOp).pt    = pt
+            .point(newOp).next  = newOp
+            .point(newOp).prev  = newOp
+            if not .record(outRec).isOpen
             {
                 .setHoleState(e, outRec)
             }
 
-            e.outIdx = outRec.idx
+            .edge(e).outIdx = .record(outRec).idx
             return newOp
         }
         else
         {
-            let outRec = nnOutRec(.polyOuts[e.outIdx])
-            let op     = nnOutPt(outRec.pts)
+            let outRec = .polyOuts[.edge(e).outIdx]
+            let op     = .record(outRec).pts
 
-            let toFront = (e.side == .Left)
-            if toFront and (pt == op.pt)
+            let toFront = (.edge(e).side == .Left)
+            if toFront and (pt == .point(op).pt)
             {
                 return op
             }
 
-            if not toFront and (pt == nnOutPt(op.prev).pt)
+            if not toFront and (pt == .point(.point(op).prev).pt)
             {
-                return nnOutPt(op.prev)
+                return .point(op).prev
             }
 
             let newOp = .newOutPt()
-            newOp.idx  = outRec.idx
-            newOp.pt   = pt
-            newOp.next = op
-            newOp.prev = op.prev
-            nnOutPt(newOp.prev).next = newOp
-            op.prev    = newOp
+            .point(newOp).idx  = .record(outRec).idx
+            .point(newOp).pt   = pt
+            .point(newOp).next = op
+            .point(newOp).prev = .point(op).prev
+            .point(.point(newOp).prev).next = newOp
+            .point(op).prev    = newOp
             if toFront
             {
-                outRec.pts = newOp
+                .record(outRec).pts = newOp
             }
 
             return newOp
@@ -3409,79 +3302,78 @@ impl Transform
     }
 
     #[Swag.Discardable]
-    mtd addLocalMinPoly(e1, e2: *Edge, pt: IntPoint)->*OutPt
+    mtd addLocalMinPoly(e1, e2: EdgeId, pt: IntPoint)->PointId
+        where ends .points
+        where ends .records
     {
-        var result: *OutPt
-        var e:      *Edge
-        var prevE:  maybe *Edge
+        var result: PointId
+        var e:      EdgeId
+        var prevE:  EdgeId
 
-        if isHorizontal(e2) or (e1.dx > e2.dx)
+        if .isHorizontal(e2) or (.edge(e1).dx > .edge(e2).dx)
         {
-            result    = .addOutPt(e1, pt)
-            e2.outIdx = e1.outIdx
-            e1.side   = .Left
-            e2.side   = .Right
-            e         = e1
-            if e.prevInAEL == e2
+            result           = .addOutPt(e1, pt)
+            .edge(e2).outIdx = .edge(e1).outIdx
+            .edge(e1).side   = .Left
+            .edge(e2).side   = .Right
+            e                = e1
+            if .edge(e).prevInAEL == e2
             {
-                prevE = e2.prevInAEL
+                prevE = .edge(e2).prevInAEL
             }
             else
             {
-                prevE = e.prevInAEL
+                prevE = .edge(e).prevInAEL
             }
         }
         else
         {
-            result    = .addOutPt(e2, pt)
-            e1.outIdx = e2.outIdx
-            e1.side   = .Right
-            e2.side   = .Left
-            e         = e2
-            if e.prevInAEL == e1
+            result           = .addOutPt(e2, pt)
+            .edge(e1).outIdx = .edge(e2).outIdx
+            .edge(e1).side   = .Right
+            .edge(e2).side   = .Left
+            e                = e2
+            if .edge(e).prevInAEL == e1
             {
-                prevE = e1.prevInAEL
+                prevE = .edge(e1).prevInAEL
             }
             else
             {
-                prevE = e.prevInAEL
+                prevE = .edge(e).prevInAEL
             }
         }
 
-        if prevE and prevE.outIdx >= 0 and prevE.top.y < pt.y and e.top.y < pt.y
+        if prevE and .edge(prevE).outIdx >= 0 and .edge(prevE).top.y < pt.y and .edge(e).top.y < pt.y
         {
-            let xPrev = topX(nnEdge(prevE), pt.y)
-            let xE    = topX(e, pt.y)
+            let xPrev = topX(.edge(prevE), pt.y)
+            let xE    = topX(.edge(e), pt.y)
             if xPrev == xE and
-               (e.windDelta != 0) and
-               (prevE.windDelta != 0) and
-               .slopesEqual(IntPoint{xPrev, pt.y}, prevE.top, IntPoint{xE, pt.y}, e.top)
+               (.edge(e).windDelta != 0) and
+               (.edge(prevE).windDelta != 0) and
+               .slopesEqual(IntPoint{xPrev, pt.y}, .edge(prevE).top, IntPoint{xE, pt.y}, .edge(e).top)
             {
-                let outPt = .addOutPt(nnEdge(prevE), pt)
-                .addJoin(result, outPt, e.top)
+                let outPt = .addOutPt(prevE, pt)
+                .addJoin(result, outPt, .edge(e).top)
             }
         }
 
         return result
     }
 
-    mtd addEdgeToSEL(edge: *Edge)
-        where .sortedEdges keeps edge
-        where .sortedEdges.prevInSEL keeps edge
-        where edge.nextInSEL keeps me
+    mtd addEdgeToSEL(edge: EdgeId)
     {
         if not .sortedEdges
         {
-            .sortedEdges   = edge
-            edge.prevInSEL = null
-            edge.nextInSEL = null
+            .sortedEdges = edge
+            .edge(edge).prevInSEL = 0
+            .edge(edge).nextInSEL = 0
         }
         else
         {
-            edge.nextInSEL         = .sortedEdges
-            edge.prevInSEL         = null
-            .sortedEdges.prevInSEL = edge
-            .sortedEdges           = edge
+            .edge(edge).nextInSEL         = .sortedEdges
+            .edge(edge).prevInSEL         = 0
+            .edge(.sortedEdges).prevInSEL = edge
+            .sortedEdges = edge
         }
     }
 
@@ -3504,12 +3396,12 @@ impl Transform
         return (seg1a < seg2b) and (seg2a < seg1b)
     }
 
-    func outRec1RightOfOutRec2(o1, outRec2: *OutRec)->bool
+    mtd outRec1RightOfOutRec2(o1, outRec2: RecordId)->bool
     {
-        var outRec1: maybe *OutRec = o1
+        var outRec1: RecordId = o1
         while outRec1
         {
-            outRec1 = outRec1.firstLeft
+            outRec1 = .record(outRec1).firstLeft
             if outRec1 == outRec2
             {
                 return true
@@ -3521,7 +3413,7 @@ impl Transform
 
     func getDx(pt1, pt2: IntPoint)->f64 => (pt1.y == pt2.y) ? cast(f64, HorizontalVal) : cast(f64, (pt2.x - pt1.x)) / (pt2.y - pt1.y)
 
-    func area(op1: *OutPt)->f64
+    mtd area(op1: PointId)->f64
     {
         var op      = op1
         let startOp = op
@@ -3529,10 +3421,10 @@ impl Transform
         var a = 0_f64
         for
         {
-            let opc    = nnOutPt(op)
-            let opPrev = nnOutPt(opc.prev)
-            a  += cast(f64, (opPrev.pt.x + opc.pt.x)) * cast(f64, (opPrev.pt.y - opc.pt.y))
-            op = nnOutPt(opc.next)
+            let opc    = op
+            let opPrev = .point(opc).prev
+            a  += cast(f64, (.point(opPrev).pt.x + .point(opc).pt.x)) * cast(f64, (.point(opPrev).pt.y - .point(opc).pt.y))
+            op = .point(opc).next
             if op == startOp
             {
                 break
@@ -3542,91 +3434,91 @@ impl Transform
         return a * 0.5
     }
 
-    func firstIsBottomPt(btmPt1, btmPt2: *OutPt)->bool
+    mtd firstIsBottomPt(btmPt1, btmPt2: PointId)->bool
     {
-        var p = nnOutPt(btmPt1.prev)
-        while (p.pt == btmPt1.pt) and (p != btmPt1)
+        var p = .point(btmPt1).prev
+        while (.point(p).pt == .point(btmPt1).pt) and (p != btmPt1)
         {
-            p = nnOutPt(p.prev)
+            p = .point(p).prev
         }
 
-        let dx1p = Math.abs(getDx(btmPt1.pt, p.pt))
-        p = nnOutPt(btmPt1.next)
-        while (p.pt == btmPt1.pt) and (p != btmPt1)
+        let dx1p = Math.abs(getDx(.point(btmPt1).pt, .point(p).pt))
+        p = .point(btmPt1).next
+        while (.point(p).pt == .point(btmPt1).pt) and (p != btmPt1)
         {
-            p = nnOutPt(p.next)
+            p = .point(p).next
         }
 
-        let dx1n = Math.abs(getDx(btmPt1.pt, p.pt))
+        let dx1n = Math.abs(getDx(.point(btmPt1).pt, .point(p).pt))
 
-        p = nnOutPt(btmPt2.prev)
-        while (p.pt == btmPt2.pt) and (p != btmPt2)
+        p = .point(btmPt2).prev
+        while (.point(p).pt == .point(btmPt2).pt) and (p != btmPt2)
         {
-            p = nnOutPt(p.prev)
+            p = .point(p).prev
         }
 
-        let dx2p = Math.abs(getDx(btmPt2.pt, p.pt))
-        p = nnOutPt(btmPt2.next)
-        while (p.pt == btmPt2.pt) and (p != btmPt2)
+        let dx2p = Math.abs(getDx(.point(btmPt2).pt, .point(p).pt))
+        p = .point(btmPt2).next
+        while (.point(p).pt == .point(btmPt2).pt) and (p != btmPt2)
         {
-            p = nnOutPt(p.next)
+            p = .point(p).next
         }
 
-        let dx2n = Math.abs(getDx(btmPt2.pt, p.pt))
+        let dx2n = Math.abs(getDx(.point(btmPt2).pt, .point(p).pt))
 
         if Math.max(dx1p, dx1n) == Math.max(dx2p, dx2n) and
            Math.min(dx1p, dx1n) == Math.min(dx2p, dx2n)
         {
-            return area(btmPt1) > 0
+            return .area(btmPt1) > 0
         }
 
         return (dx1p >= dx2p and dx1p >= dx2n) or (dx1n >= dx2p and dx1n >= dx2n)
     }
 
-    func getBottomPt(pp1: *OutPt)->*OutPt
+    mtd getBottomPt(pp1: PointId)->PointId
     {
-        var dups: maybe *OutPt
+        var dups: PointId
         var pp = pp1
-        var p  = nnOutPt(pp.next)
+        var p  = .point(pp).next
         while p != pp
         {
-            if p.pt.y > pp.pt.y
+            if .point(p).pt.y > .point(pp).pt.y
             {
                 pp   = p
-                dups = null
+                dups = 0
             }
-            else if p.pt.y == pp.pt.y and p.pt.x <= pp.pt.x
+            else if .point(p).pt.y == .point(pp).pt.y and .point(p).pt.x <= .point(pp).pt.x
             {
-                if p.pt.x < pp.pt.x
+                if .point(p).pt.x < .point(pp).pt.x
                 {
-                    dups = null
+                    dups = 0
                     pp   = p
                 }
                 else
                 {
-                    if p.next != pp and p.prev != pp
+                    if .point(p).next != pp and .point(p).prev != pp
                     {
                         dups = p
                     }
                 }
             }
 
-            p = nnOutPt(p.next)
+            p = .point(p).next
         }
 
         if dups
         {
             while dups != p
             {
-                if not firstIsBottomPt(p, nnOutPt(dups))
+                if not .firstIsBottomPt(p, dups)
                 {
-                    pp = nnOutPt(dups)
+                    pp = dups
                 }
 
-                dups = nnOutPt(dups).next
-                while nnOutPt(dups).pt != pp.pt
+                dups = .point(dups).next
+                while .point(dups).pt != .point(pp).pt
                 {
-                    dups = nnOutPt(dups).next
+                    dups = .point(dups).next
                 }
             }
         }
@@ -3634,44 +3526,51 @@ impl Transform
         return pp
     }
 
-    func getLowermostRec(outRec1, outRec2: *OutRec)->*OutRec
-        where result from outRec1 or outRec2
+    mtd getLowermostRec(outRec1, outRec2: RecordId)->RecordId
     {
-        outRec1.bottomPt = outRec1.bottomPt orelse getBottomPt(nnOutPt(outRec1.pts))
-        outRec2.bottomPt = outRec2.bottomPt orelse getBottomPt(nnOutPt(outRec2.pts))
-        let outPt1 = outRec1.bottomPt
-        let outPt2 = outRec2.bottomPt
-        if outPt1.pt.y > outPt2.pt.y
+        if not .record(outRec1).bottomPt
+        {
+            .record(outRec1).bottomPt = .getBottomPt(.record(outRec1).pts)
+        }
+
+        if not .record(outRec2).bottomPt
+        {
+            .record(outRec2).bottomPt = .getBottomPt(.record(outRec2).pts)
+        }
+
+        let outPt1 = .record(outRec1).bottomPt
+        let outPt2 = .record(outRec2).bottomPt
+        if .point(outPt1).pt.y > .point(outPt2).pt.y
         {
             return outRec1
         }
 
-        if outPt1.pt.y < outPt2.pt.y
+        if .point(outPt1).pt.y < .point(outPt2).pt.y
         {
             return outRec2
         }
 
-        if outPt1.pt.x < outPt2.pt.x
+        if .point(outPt1).pt.x < .point(outPt2).pt.x
         {
             return outRec1
         }
 
-        if outPt1.pt.x > outPt2.pt.x
+        if .point(outPt1).pt.x > .point(outPt2).pt.x
         {
             return outRec2
         }
 
-        if outPt1.next == outPt1
+        if .point(outPt1).next == outPt1
         {
             return outRec2
         }
 
-        if outPt2.next == outPt2
+        if .point(outPt2).next == outPt2
         {
             return outRec1
         }
 
-        if firstIsBottomPt(nnOutPt(outPt1), nnOutPt(outPt2))
+        if .firstIsBottomPt(outPt1, outPt2)
         {
             return outRec1
         }
@@ -3679,15 +3578,15 @@ impl Transform
         return outRec2
     }
 
-    func reversePolyPtLinks(pp: *OutPt)
+    mtd reversePolyPtLinks(pp: PointId)
     {
         var pp1 = pp
         for
         {
-            let pp2 = pp1.next
-            pp1.next = pp1.prev
-            pp1.prev = pp2
-            pp1      = nnOutPt(pp2)
+            let pp2 = .point(pp1).next
+            .point(pp1).next = .point(pp1).prev
+            .point(pp1).prev = pp2
+            pp1 = pp2
             if pp1 == pp
             {
                 break
@@ -3695,123 +3594,123 @@ impl Transform
         }
     }
 
-    mtd appendPolygon(e1, e2: *Edge)
+    mtd appendPolygon(e1, e2: EdgeId)
     {
-        let outRec1 = nnOutRec(.polyOuts[e1.outIdx])
-        let outRec2 = nnOutRec(.polyOuts[e2.outIdx])
+        let outRec1 = .polyOuts[.edge(e1).outIdx]
+        let outRec2 = .polyOuts[.edge(e2).outIdx]
 
-        var holeStateRec: *OutRec
-        if outRec1RightOfOutRec2(outRec1, outRec2)
+        var holeStateRec: RecordId
+        if .outRec1RightOfOutRec2(outRec1, outRec2)
         {
             holeStateRec = outRec2
         }
-        else if outRec1RightOfOutRec2(outRec2, outRec1)
+        else if .outRec1RightOfOutRec2(outRec2, outRec1)
         {
             holeStateRec = outRec1
         }
         else
         {
-            holeStateRec = getLowermostRec(outRec1, outRec2)
+            holeStateRec = .getLowermostRec(outRec1, outRec2)
         }
 
-        let p1_lft = nnOutPt(outRec1.pts)
-        let p1_rt  = nnOutPt(p1_lft.prev)
-        let p2_lft = nnOutPt(outRec2.pts)
-        let p2_rt  = nnOutPt(p2_lft.prev)
+        let p1_lft = .record(outRec1).pts
+        let p1_rt  = .point(p1_lft).prev
+        let p2_lft = .record(outRec2).pts
+        let p2_rt  = .point(p2_lft).prev
 
-        if e1.side == .Left
+        if .edge(e1).side == .Left
         {
-            if e2.side == .Left
+            if .edge(e2).side == .Left
             {
-                reversePolyPtLinks(nnOutPt(p2_lft))
-                p2_lft.next = p1_lft
-                p1_lft.prev = p2_lft
-                p1_rt.next  = p2_rt
-                p2_rt.prev  = p1_rt
-                outRec1.pts = p2_rt
+                .reversePolyPtLinks(p2_lft)
+                .point(p2_lft).next  = p1_lft
+                .point(p1_lft).prev  = p2_lft
+                .point(p1_rt).next   = p2_rt
+                .point(p2_rt).prev   = p1_rt
+                .record(outRec1).pts = p2_rt
             }
             else
             {
-                p2_rt.next  = p1_lft
-                p1_lft.prev = p2_rt
-                p2_lft.prev = p1_rt
-                p1_rt.next  = p2_lft
-                outRec1.pts = p2_lft
+                .point(p2_rt).next   = p1_lft
+                .point(p1_lft).prev  = p2_rt
+                .point(p2_lft).prev  = p1_rt
+                .point(p1_rt).next   = p2_lft
+                .record(outRec1).pts = p2_lft
             }
         }
         else
         {
-            if e2.side == .Right
+            if .edge(e2).side == .Right
             {
-                reversePolyPtLinks(nnOutPt(p2_lft))
-                p1_rt.next  = p2_rt
-                p2_rt.prev  = p1_rt
-                p2_lft.next = p1_lft
-                p1_lft.prev = p2_lft
+                .reversePolyPtLinks(p2_lft)
+                .point(p1_rt).next  = p2_rt
+                .point(p2_rt).prev  = p1_rt
+                .point(p2_lft).next = p1_lft
+                .point(p1_lft).prev = p2_lft
             }
             else
             {
-                p1_rt.next  = p2_lft
-                p2_lft.prev = p1_rt
-                p1_lft.prev = p2_rt
-                p2_rt.next  = p1_lft
+                .point(p1_rt).next  = p2_lft
+                .point(p2_lft).prev = p1_rt
+                .point(p1_lft).prev = p2_rt
+                .point(p2_rt).next  = p1_lft
             }
         }
 
-        outRec1.bottomPt = null
+        .record(outRec1).bottomPt = 0
         if holeStateRec == outRec2
         {
-            if outRec2.firstLeft != outRec1
+            if .record(outRec2).firstLeft != outRec1
             {
-                outRec1.firstLeft = outRec2.firstLeft
+                .record(outRec1).firstLeft = .record(outRec2).firstLeft
             }
 
-            outRec1.isHole = outRec2.isHole
+            .record(outRec1).isHole = .record(outRec2).isHole
         }
 
-        outRec2.pts       = null
-        outRec2.bottomPt  = null
-        outRec2.firstLeft = outRec1
+        .record(outRec2).pts       = 0
+        .record(outRec2).bottomPt  = 0
+        .record(outRec2).firstLeft = outRec1
 
-        let okIdx       = e1.outIdx
-        let obsoleteIdx = e2.outIdx
+        let okIdx       = .edge(e1).outIdx
+        let obsoleteIdx = .edge(e2).outIdx
 
-        e1.outIdx = Unassigned
-        e2.outIdx = Unassigned
+        .edge(e1).outIdx = Unassigned
+        .edge(e2).outIdx = Unassigned
 
         var e = .activeEdges
         while e
         {
-            if e.outIdx == obsoleteIdx
+            if .edge(e).outIdx == obsoleteIdx
             {
-                e.outIdx = okIdx
-                e.side   = e1.side
+                .edge(e).outIdx = okIdx
+                .edge(e).side   = .edge(e1).side
                 break
             }
 
-            e = e.nextInAEL
+            e = .edge(e).nextInAEL
         }
 
-        outRec2.idx = outRec1.idx
+        .record(outRec2).idx = .record(outRec1).idx
     }
 
-    mtd addLocalMaxPoly(e1, e2: *Edge, pt: IntPoint)
-        where ends .outPtBlocks
-        where ends .outRecBlocks
+    mtd addLocalMaxPoly(e1, e2: EdgeId, pt: IntPoint)
+        where ends .points
+        where ends .records
         where ends .polyOuts
     {
         .addOutPt(e1, pt)
-        if e2.windDelta == 0
+        if .edge(e2).windDelta == 0
         {
             .addOutPt(e2, pt)
         }
 
-        if e1.outIdx == e2.outIdx
+        if .edge(e1).outIdx == .edge(e2).outIdx
         {
-            e1.outIdx = Unassigned
-            e2.outIdx = Unassigned
+            .edge(e1).outIdx = Unassigned
+            .edge(e2).outIdx = Unassigned
         }
-        else if e1.outIdx < e2.outIdx
+        else if .edge(e1).outIdx < .edge(e2).outIdx
         {
             .appendPolygon(e1, e2)
         }
@@ -3821,54 +3720,54 @@ impl Transform
         }
     }
 
-    func swapSides(edge1, edge2: *Edge)
+    mtd swapSides(edge1, edge2: EdgeId)
     {
-        let side = edge1.side
-        edge1.side = edge2.side
-        edge2.side = side
+        let side = .edge(edge1).side
+        .edge(edge1).side = .edge(edge2).side
+        .edge(edge2).side = side
     }
 
-    func swapPolyIndexes(edge1, edge2: *Edge)
+    mtd swapPolyIndexes(edge1, edge2: EdgeId)
     {
-        let outIdx = edge1.outIdx
-        edge1.outIdx = edge2.outIdx
-        edge2.outIdx = outIdx
+        let outIdx = .edge(edge1).outIdx
+        .edge(edge1).outIdx = .edge(edge2).outIdx
+        .edge(edge2).outIdx = outIdx
     }
 
-    mtd intersectEdges(e1, e2: *Edge, pt: IntPoint)
-        where ends .outPtBlocks
-        where ends .outRecBlocks
+    mtd intersectEdges(e1, e2: EdgeId, pt: IntPoint)
+        where ends .points
+        where ends .records
         where ends .polyOuts
     {
-        let e1Contributing = e1.outIdx >= 0
-        let e2Contributing = e2.outIdx >= 0
+        let e1Contributing = .edge(e1).outIdx >= 0
+        let e2Contributing = .edge(e2).outIdx >= 0
 
-        if e1.polyType == e2.polyType
+        if .edge(e1).polyType == .edge(e2).polyType
         {
             if .isEvenOddFillType(e1)
             {
-                let oldE1WindCnt = e1.windCnt
-                e1.windCnt = e2.windCnt
-                e2.windCnt = oldE1WindCnt
+                let oldE1WindCnt = .edge(e1).windCnt
+                .edge(e1).windCnt = .edge(e2).windCnt
+                .edge(e2).windCnt = oldE1WindCnt
             }
             else
             {
-                if e1.windCnt + e2.windDelta == 0
+                if .edge(e1).windCnt + .edge(e2).windDelta == 0
                 {
-                    e1.windCnt = -e1.windCnt
+                    .edge(e1).windCnt = -.edge(e1).windCnt
                 }
                 else
                 {
-                    e1.windCnt += e2.windDelta
+                    .edge(e1).windCnt += .edge(e2).windDelta
                 }
 
-                if e2.windCnt - e1.windDelta == 0
+                if .edge(e2).windCnt - .edge(e1).windDelta == 0
                 {
-                    e2.windCnt = -e2.windCnt
+                    .edge(e2).windCnt = -.edge(e2).windCnt
                 }
                 else
                 {
-                    e2.windCnt -= e1.windDelta
+                    .edge(e2).windCnt -= .edge(e1).windDelta
                 }
             }
         }
@@ -3876,25 +3775,25 @@ impl Transform
         {
             if not .isEvenOddFillType(e2)
             {
-                e1.windCnt2 += e2.windDelta
+                .edge(e1).windCnt2 += .edge(e2).windDelta
             }
             else
             {
-                e1.windCnt2 = (e1.windCnt2 == 0) ? 1 : 0
+                .edge(e1).windCnt2 = (.edge(e1).windCnt2 == 0) ? 1 : 0
             }
 
             if not .isEvenOddFillType(e1)
             {
-                e2.windCnt2 -= e1.windDelta
+                .edge(e2).windCnt2 -= .edge(e1).windDelta
             }
             else
             {
-                e2.windCnt2 = (e2.windCnt2 == 0) ? 1 : 0
+                .edge(e2).windCnt2 = (.edge(e2).windCnt2 == 0) ? 1 : 0
             }
         }
 
         var e1FillType, e2FillType, e1FillType2, e2FillType2: PolyFillType
-        if e1.polyType == .Subject
+        if .edge(e1).polyType == .Subject
         {
             e1FillType  = .subjFillType
             e1FillType2 = .clipFillType
@@ -3905,7 +3804,7 @@ impl Transform
             e1FillType2 = .subjFillType
         }
 
-        if e2.polyType == .Subject
+        if .edge(e2).polyType == .Subject
         {
             e2FillType  = .subjFillType
             e2FillType2 = .clipFillType
@@ -3919,23 +3818,23 @@ impl Transform
         var e1Wc, e2Wc: CInt
         switch e1FillType
         {
-        case .Positive: e1Wc = e1.windCnt
-        case .Negative: e1Wc = -e1.windCnt
-        default:        e1Wc = Math.abs(e1.windCnt)
+        case .Positive: e1Wc = .edge(e1).windCnt
+        case .Negative: e1Wc = -.edge(e1).windCnt
+        default:        e1Wc = Math.abs(.edge(e1).windCnt)
         }
 
         switch e2FillType
         {
-        case .Positive: e2Wc = e2.windCnt
-        case .Negative: e2Wc = -e2.windCnt
-        default:        e2Wc = Math.abs(e2.windCnt)
+        case .Positive: e2Wc = .edge(e2).windCnt
+        case .Negative: e2Wc = -.edge(e2).windCnt
+        default:        e2Wc = Math.abs(.edge(e2).windCnt)
         }
 
         if e1Contributing and e2Contributing
         {
             if (e1Wc != 0 and e1Wc != 1) or
                (e2Wc != 0 and e2Wc != 1) or
-               (e1.polyType != e2.polyType and .clipType != .Xor)
+               (.edge(e1).polyType != .edge(e2).polyType and .clipType != .Xor)
             {
                 .addLocalMaxPoly(e1, e2, pt)
             }
@@ -3943,8 +3842,8 @@ impl Transform
             {
                 .addOutPt(e1, pt)
                 .addOutPt(e2, pt)
-                swapSides(e1, e2)
-                swapPolyIndexes(e1, e2)
+                .swapSides(e1, e2)
+                .swapPolyIndexes(e1, e2)
             }
         }
         else if e1Contributing
@@ -3952,8 +3851,8 @@ impl Transform
             if e2Wc == 0 or e2Wc == 1
             {
                 .addOutPt(e1, pt)
-                swapSides(e1, e2)
-                swapPolyIndexes(e1, e2)
+                .swapSides(e1, e2)
+                .swapPolyIndexes(e1, e2)
             }
         }
         else if e2Contributing
@@ -3961,8 +3860,8 @@ impl Transform
             if e1Wc == 0 or e1Wc == 1
             {
                 .addOutPt(e2, pt)
-                swapSides(e1, e2)
-                swapPolyIndexes(e1, e2)
+                .swapSides(e1, e2)
+                .swapPolyIndexes(e1, e2)
             }
         }
         else if (e1Wc == 0 or e1Wc == 1) and (e2Wc == 0 or e2Wc == 1)
@@ -3970,19 +3869,19 @@ impl Transform
             var e1Wc2, e2Wc2: CInt
             switch e1FillType2
             {
-            case .Positive: e1Wc2 = e1.windCnt2
-            case .Negative: e1Wc2 = -e1.windCnt2
-            default:        e1Wc2 = Math.abs(e1.windCnt2)
+            case .Positive: e1Wc2 = .edge(e1).windCnt2
+            case .Negative: e1Wc2 = -.edge(e1).windCnt2
+            default:        e1Wc2 = Math.abs(.edge(e1).windCnt2)
             }
 
             switch e2FillType2
             {
-            case .Positive: e2Wc2 = e2.windCnt2
-            case .Negative: e2Wc2 = -e2.windCnt2
-            default:        e2Wc2 = Math.abs(e2.windCnt2)
+            case .Positive: e2Wc2 = .edge(e2).windCnt2
+            case .Negative: e2Wc2 = -.edge(e2).windCnt2
+            default:        e2Wc2 = Math.abs(.edge(e2).windCnt2)
             }
 
-            if e1.polyType != e2.polyType
+            if .edge(e1).polyType != .edge(e2).polyType
             {
                 .addLocalMinPoly(e1, e2, pt)
             }
@@ -4003,8 +3902,8 @@ impl Transform
                     }
 
                 case .Difference:
-                    if ((e1.polyType == .Clip) and (e1Wc2 > 0) and (e2Wc2 > 0)) or
-                       ((e1.polyType == .Subject) and (e1Wc2 <= 0) and (e2Wc2 <= 0))
+                    if ((.edge(e1).polyType == .Clip) and (e1Wc2 > 0) and (e2Wc2 > 0)) or
+                       ((.edge(e1).polyType == .Subject) and (e1Wc2 <= 0) and (e2Wc2 <= 0))
                     {
                         .addLocalMinPoly(e1, e2, pt)
                     }
@@ -4015,69 +3914,70 @@ impl Transform
             }
             else
             {
-                swapSides(e1, e2)
+                .swapSides(e1, e2)
             }
         }
     }
 
     mtd insertLocalMinimaIntoAEL(botY: CInt)
+        where ends .points
+        where ends .records
     {
-        var lm: maybe *const LocalMinimum
+        var lm: LocalMinimum
         while .popLocalMinima(botY, ref lm)
         {
-            let lmn = unwrap lm
-            let lb  = lmn.leftBound
-            let rb  = lmn.rightBound
+            let lb = lm.leftBound
+            let rb = lm.rightBound
 
-            var op1: maybe *OutPt
+            var op1: PointId
             if not lb
             {
-                .insertEdgeIntoAEL(nnEdge(rb), null)
-                .setWindingCount(nnEdge(rb))
-                if .isContributing(nnEdge(rb))
+                .insertEdgeIntoAEL(rb, 0)
+                .setWindingCount(rb)
+                if .isContributing(rb)
                 {
-                    op1 = .addOutPt(nnEdge(rb), nnEdge(rb).bot)
+                    op1 = .addOutPt(rb, .edge(rb).bot)
                 }
             }
             else if not rb
             {
-                .insertEdgeIntoAEL(nnEdge(lb), null)
-                .setWindingCount(nnEdge(lb))
-                if .isContributing(nnEdge(lb))
+                .insertEdgeIntoAEL(lb, 0)
+                .setWindingCount(lb)
+                if .isContributing(lb)
                 {
-                    op1 = .addOutPt(nnEdge(lb), nnEdge(lb).bot)
+                    op1 = .addOutPt(lb, .edge(lb).bot)
                 }
 
-                .insertScanbeam(lb.top.y)
+                .insertScanbeam(.edge(lb).top.y)
             }
             else
             {
-                .insertEdgeIntoAEL(nnEdge(lb), null)
-                .insertEdgeIntoAEL(nnEdge(rb), lb)
-                .setWindingCount(nnEdge(lb))
-                rb.windCnt  = lb.windCnt
-                rb.windCnt2 = lb.windCnt2
-                if .isContributing(nnEdge(lb))
+                .insertEdgeIntoAEL(lb, 0)
+                .insertEdgeIntoAEL(rb, lb)
+                .setWindingCount(lb)
+                .edge(rb).windCnt  = .edge(lb).windCnt
+                .edge(rb).windCnt2 = .edge(lb).windCnt2
+                if .isContributing(lb)
                 {
-                    op1 = .addLocalMinPoly(nnEdge(lb), nnEdge(rb), nnEdge(lb).bot)
+                    op1 = .addLocalMinPoly(lb, rb, .edge(lb).bot)
                 }
 
-                .insertScanbeam(lb.top.y)
+                .insertScanbeam(.edge(lb).top.y)
             }
 
             if rb
             {
-                if isHorizontal(nnEdge(rb))
+                if .isHorizontal(rb)
                 {
-                    .addEdgeToSEL(nnEdge(rb))
-                    if rb.nextInLML
+                    .addEdgeToSEL(rb)
+                    if .edge(rb).nextInLML
                     {
-                        .insertScanbeam(rb.nextInLML.top.y)
+                        .insertScanbeam(.edge(.edge(rb).nextInLML).top.y)
                     }
                 }
                 else
                 {
-                    .insertScanbeam(rb.top.y)
+                    .insertScanbeam(.edge(rb).top.y)
                 }
             }
 
@@ -4087,69 +3987,69 @@ impl Transform
             }
 
             // if ? any output polygons share an edge, they'll need joining later ...
-            if op1 and isHorizontal(nnEdge(rb)) and not .ghostJoinList.isEmpty() and (rb.windDelta != 0)
+            if op1 and .isHorizontal(rb) and not .ghostJoinList.isEmpty() and (.edge(rb).windDelta != 0)
             {
                 for i in .ghostJoinList.count
                 {
-                    let jr = unwrap .ghostJoinList[i]
-                    if horzSegmentsOverlap(nnOutPt(jr.outPt1).pt.x, jr.offPt.x, rb.bot.x, rb.top.x)
+                    let jr = .ghostJoinList[i]
+                    if horzSegmentsOverlap(.point(jr.outPt1).pt.x, jr.offPt.x, .edge(rb).bot.x, .edge(rb).top.x)
                     {
-                        .addJoin(jr.outPt1, nnOutPt(op1), jr.offPt)
+                        .addJoin(jr.outPt1, op1, jr.offPt)
                     }
                 }
             }
 
-            if lb.outIdx >= 0 and
-               lb.prevInAEL and
-               lb.prevInAEL.curr.x == lb.bot.x and
-               lb.prevInAEL.outIdx >= 0 and
-               .slopesEqual(lb.prevInAEL.bot, lb.prevInAEL.top, lb.curr, lb.top) and
-               (lb.windDelta != 0) and
-               (lb.prevInAEL.windDelta != 0)
+            if .edge(lb).outIdx >= 0 and
+               .edge(lb).prevInAEL and
+               .edge(.edge(lb).prevInAEL).curr.x == .edge(lb).bot.x and
+               .edge(.edge(lb).prevInAEL).outIdx >= 0 and
+               .slopesEqual(.edge(.edge(lb).prevInAEL).bot, .edge(.edge(lb).prevInAEL).top, .edge(lb).curr, .edge(lb).top) and
+               (.edge(lb).windDelta != 0) and
+               (.edge(.edge(lb).prevInAEL).windDelta != 0)
             {
-                let op2 = .addOutPt(nnEdge(lb.prevInAEL), nnEdge(lb).bot)
-                .addJoin(nnOutPt(op1), op2, lb.top)
+                let op2 = .addOutPt(.edge(lb).prevInAEL, .edge(lb).bot)
+                .addJoin(op1, op2, .edge(lb).top)
             }
 
-            if lb.nextInAEL != rb
+            if .edge(lb).nextInAEL != rb
             {
-                if rb.outIdx >= 0 and
-                   nnEdge(rb.prevInAEL).outIdx >= 0 and
-                   .slopesEqual(nnEdge(rb.prevInAEL).curr, nnEdge(rb.prevInAEL).top, rb.curr, rb.top) and
-                   (rb.windDelta != 0) and
-                   (nnEdge(rb.prevInAEL).windDelta != 0)
+                if .edge(rb).outIdx >= 0 and
+                   .edge(.edge(rb).prevInAEL).outIdx >= 0 and
+                   .slopesEqual(.edge(.edge(rb).prevInAEL).curr, .edge(.edge(rb).prevInAEL).top, .edge(rb).curr, .edge(rb).top) and
+                   (.edge(rb).windDelta != 0) and
+                   (.edge(.edge(rb).prevInAEL).windDelta != 0)
                 {
-                    let op2 = .addOutPt(nnEdge(rb.prevInAEL), nnEdge(rb).bot)
-                    .addJoin(nnOutPt(op1), op2, rb.top)
+                    let op2 = .addOutPt(.edge(rb).prevInAEL, .edge(rb).bot)
+                    .addJoin(op1, op2, .edge(rb).top)
                 }
 
-                let e = lb.nextInAEL
+                let e = .edge(lb).nextInAEL
                 if e
                 {
-                    var en: *Edge = e
+                    var en: EdgeId = e
                     while en != rb
                     {
-                        .intersectEdges(nnEdge(rb), en, nnEdge(lb).curr)
-                        en = nnEdge(en.nextInAEL)
+                        .intersectEdges(rb, en, .edge(lb).curr)
+                        en = .edge(en).nextInAEL
                     }
                 }
             }
         }
     }
 
-    func pointCount(pts: maybe *OutPt)->s32
+    mtd pointCount(pts: PointId)->s32
     {
         if not pts
         {
             return 0
         }
 
-        var result    = 0
-        var p: *OutPt = pts
+        var result     = 0
+        var p: PointId = pts
         for
         {
             result += 1
-            p      = nnOutPt(p.next)
+            p      = .point(p).next
             if p == pts
             {
                 break
@@ -4165,14 +4065,14 @@ impl Transform
         polys.reserve(.polyOuts.count)
         for i in (.polyOuts).count
         {
-            let outRec = nnOutRec(.polyOuts[i])
-            if not outRec.pts
+            let outRec = .polyOuts[i]
+            if not .record(outRec).pts
             {
                 continue
             }
 
-            var p   = nnOutPt(nnOutPt(outRec.pts).prev)
-            let cnt = pointCount(p)
+            var p   = .point(.record(outRec).pts).prev
+            let cnt = .pointCount(p)
             if cnt < 2
             {
                 continue
@@ -4182,8 +4082,8 @@ impl Transform
             pg.reserve(cast(u64, cnt))
             for _ in cnt
             {
-                pg.add(p.pt)
-                p = nnOutPt(p.prev)
+                pg.add(.point(p).pt)
+                p = .point(p).prev
             }
 
             polys.add(#move pg)
@@ -4191,9 +4091,12 @@ impl Transform
     }
 
     mtd disposeAllOutRecs()
+        where ends .points
+        where ends .records
     {
         .polyOuts.clear()
-        .resetRecords()
+        .records.clear()
+        .points.clear()
     }
 
     mtd getBounds()->IntRect
@@ -4206,43 +4109,43 @@ impl Transform
             return result
         }
 
-        let firstLeftBound = nnEdge(.minimaList[lm].leftBound)
-        result.left   = firstLeftBound.bot.x
-        result.top    = firstLeftBound.bot.y
-        result.right  = firstLeftBound.bot.x
-        result.bottom = firstLeftBound.bot.y
+        let firstLeftBound = .minimaList[lm].leftBound
+        result.left   = .edge(firstLeftBound).bot.x
+        result.top    = .edge(firstLeftBound).bot.y
+        result.right  = .edge(firstLeftBound).bot.x
+        result.bottom = .edge(firstLeftBound).bot.y
 
         while lm != .minimaList.count
         {
-            let leftBound = nnEdge(.minimaList[lm].leftBound)
-            result.bottom = Math.max(result.bottom, leftBound.bot.y)
+            let leftBound = .minimaList[lm].leftBound
+            result.bottom = Math.max(result.bottom, .edge(leftBound).bot.y)
             var e = leftBound
             for
             {
                 let bottomE = e
-                while e.nextInLML
+                while .edge(e).nextInLML
                 {
-                    if e.bot.x < result.left
+                    if .edge(e).bot.x < result.left
                     {
-                        result.left = e.bot.x
+                        result.left = .edge(e).bot.x
                     }
 
-                    if e.bot.x > result.right
+                    if .edge(e).bot.x > result.right
                     {
-                        result.right = e.bot.x
+                        result.right = .edge(e).bot.x
                     }
 
-                    e = nnEdge(e.nextInLML)
+                    e = .edge(e).nextInLML
                 }
 
-                result.left  = Math.min(result.left, e.bot.x)
-                result.right = Math.max(result.right, e.bot.x)
-                result.left  = Math.min(result.left, e.top.x)
-                result.right = Math.max(result.right, e.top.x)
-                result.top   = Math.min(result.top, e.top.y)
+                result.left  = Math.min(result.left, .edge(e).bot.x)
+                result.right = Math.max(result.right, .edge(e).bot.x)
+                result.left  = Math.min(result.left, .edge(e).top.x)
+                result.right = Math.max(result.right, .edge(e).top.x)
+                result.top   = Math.min(result.top, .edge(e).top.y)
                 if bottomE == .minimaList[lm].leftBound
                 {
-                    e = nnEdge(.minimaList[lm].rightBound)
+                    e = .minimaList[lm].rightBound
                 }
                 else
                 {

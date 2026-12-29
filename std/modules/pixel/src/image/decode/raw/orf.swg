@@ -29,7 +29,7 @@ private impl OrfMakerNote
             fail InvalidFormatError{"ORF maker note directory exceeds its bounds"}
         }
 
-        let length = cast(u64, Tiff.rd16(.bytes.buffer + offset, .littleEndian)) * 12
+        let length = cast(u64, Tiff.rd16(.bytes, offset, .littleEndian)) * 12
         let start  = offset + 2
         if length > .bytes.count - start
         {
@@ -99,17 +99,17 @@ private impl OrfMakerNote
         var start, length: u32
         for index in fields.count / 12
         {
-            let entry = fields.buffer + index * 12
-            if Tiff.rd16(entry + 2, .littleEndian) != 4 or Tiff.rd32(entry + 4, .littleEndian) != 1
+            let entry = fields[index * 12 until]
+            if Tiff.rd16(entry, 2, .littleEndian) != 4 or Tiff.rd32(entry, 4, .littleEndian) != 1
             {
                 continue
             }
 
-            switch Tiff.rd16(entry, .littleEndian)
+            switch Tiff.rd16(entry, 0, .littleEndian)
             {
-            case 0x0100: valid = Tiff.rd32(entry + 8, .littleEndian) != 0
-            case 0x0101: start = Tiff.rd32(entry + 8, .littleEndian)
-            case 0x0102: length = Tiff.rd32(entry + 8, .littleEndian)
+            case 0x0100: valid = Tiff.rd32(entry, 8, .littleEndian) != 0
+            case 0x0101: start = Tiff.rd32(entry, 8, .littleEndian)
+            case 0x0102: length = Tiff.rd32(entry, 8, .littleEndian)
             }
         }
 
@@ -189,11 +189,11 @@ internal func selectOrfNotePreview(bytes: [..] const u8,
     var settings: u32
     for index in fields.count / 12
     {
-        let entry = fields.buffer + index * 12
-        let tag   = Tiff.rd16(entry, note.littleEndian)
-        let kind  = Tiff.rd16(entry + 2, note.littleEndian)
-        let count = Tiff.rd32(entry + 4, note.littleEndian)
-        let value = Tiff.rd32(entry + 8, note.littleEndian)
+        let entry = fields[index * 12 until]
+        let tag   = Tiff.rd16(entry, 0, note.littleEndian)
+        let kind  = Tiff.rd16(entry, 2, note.littleEndian)
+        let count = Tiff.rd32(entry, 4, note.littleEndian)
+        let value = Tiff.rd32(entry, 8, note.littleEndian)
         if tag == 0x0100 and kind == 7 and count > 4
         {
             note.consider(value, count)

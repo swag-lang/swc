@@ -1,6 +1,7 @@
 //! Format: AV1 constant tables of the film grain synthesis.
 //! Role: Holds the noise the grain templates are drawn from.
 //
+#global #[Swag.StrictSafety]
 #global namespace Av1
 #global internal
 

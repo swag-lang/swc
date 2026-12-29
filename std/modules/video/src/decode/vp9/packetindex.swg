@@ -2,6 +2,7 @@
 //! Supported: Single frames and indexed superframes of one through eight frames.
 //! Role: Separates coded frames without copying their payloads.
 //
+#global #[Swag.StrictSafety]
 #global namespace Vp9
 #global internal
 

@@ -5,14 +5,7 @@
 
 using Core
 
-private struct EntropyFragment
-{
-    bytes:    ConcatBuffer
-    tail:     u32
-    tailBits: u32
-}
-
-impl Encoder
+impl Writer
 {
     #[Swag.Inline]
     private mtd writeFragmentRows!{Units: ScanUnits}(first, end, left: u32, dcy, dccb, dccr: *s16)
@@ -27,11 +20,13 @@ impl Encoder
         }
     }
 
-    private mtd writeEntropyFragment!{Units: ScanUnits}(first, end: u32, result: *EntropyFragment)
+    // Encodes the rows from `first` until `end`. The bits that fill no byte stay in the accumulator.
+    private mtd writeEntropyFragment!{Units: ScanUnits}(first, end: u32)
+        where ends .stream
     {
         const UnitWidth  = Units == .Gray or Units == .Full ? 8_u32 : 16_u32
         const UnitHeight = Units == .Quarter ? 16_u32 : 8_u32
-        .stream    = ref result.bytes
+        .stream.clear()
         .outCount  = 0
         .bitBuffer = 0
         .bitCount  = 0
@@ -51,12 +46,27 @@ impl Encoder
         .writeFragmentRows!{Units}(first, end, 0, ref dcy, ref dccb, ref dccr)
         .flushEntropyBytes!{true}()
         .flushStaged()
-        result.tailBits = .bitCount
-        result.tail     = cast(u32, (.bitBuffer & ((1_u64 << .bitCount) - 1)))
+    }
+
+    // Appends the scan rows that another writer encoded, whose first byte continues the last one of this writer.
+    private mtd appendFragment(part: *const Writer)
+        where ends .stream
+        where .stream apart from part
+    {
+        for bucket in part.stream
+        {
+            .appendRawEntropy(bucket.bytes())
+        }
+
+        if part.bitCount
+        {
+            .appendEntropyBits(part.bitCount, cast(u32, (part.bitBuffer & ((1_u64 << part.bitCount) - 1))))
+        }
     }
 
     // Encodes the scan on several workers, or returns false without writing anything.
     mtd tryEncodeFragments!{Units: ScanUnits}()->bool
+        where ends .stream
     {
         const UnitWidth     = Units == .Gray or Units == .Full ? 8_u64 : 16_u64
         const UnitHeight    = Units == .Quarter ? 16_u32 : 8_u32
@@ -88,43 +98,30 @@ impl Encoder
             return false
         }
 
-        let encoder:   *const Encoder = me
-        var fragments: [MaxWorkers] EntropyFragment
-        let parts = cast([*] EntropyFragment, fragments)
+        var parts: [MaxWorkers] Writer
+        for ref part in parts
+        {
+            .sharePicture(part)
+            part.stream.allocator   = allocator
+            part.stream.granularity = 65_536
+        }
+
         for var start = 0_u32; start < rows; start += rowsPerBatch
         {
             let count = Math.min(rowsPerBatch, rows - start)
 
             // One fragment per runner caps the work even on a larger worker pool.
             let fragmentCount = Math.min(count, workers)
-            for i in fragmentCount
+            parallel for |ref parts, start, count, fragmentCount, height| index in fragmentCount
             {
-                parts[i].bytes.clear()
-            }
-
-            parallel for |encoder, parts, start, count, fragmentCount, height, allocator| index in fragmentCount
-            {
-                let output = parts + index
-                output.bytes.allocator   = allocator
-                output.bytes.granularity = 65_536
-                let first        = (start + cast(u32, (index * count / fragmentCount))) * UnitHeight
-                let end          = Math.min(height, (start + cast(u32, ((index + 1) * count / fragmentCount))) * UnitHeight)
-                var localEncoder = deref encoder
-                localEncoder.writeEntropyFragment!{Units}(first, end, output)
+                let first = (start + cast(u32, (index * count / fragmentCount))) * UnitHeight
+                let end   = Math.min(height, (start + cast(u32, ((index + 1) * count / fragmentCount))) * UnitHeight)
+                parts[index].writeEntropyFragment!{Units}(first, end)
             }
 
             for i in fragmentCount
             {
-                let fragment = parts + i
-                for bucket in fragment.bytes
-                {
-                    .appendRawEntropy(unwrap bucket.data, bucket.count)
-                }
-
-                if fragment.tailBits
-                {
-                    .appendEntropyBits(fragment.tailBits, fragment.tail)
-                }
+                .appendFragment(ref parts[i])
             }
         }
 

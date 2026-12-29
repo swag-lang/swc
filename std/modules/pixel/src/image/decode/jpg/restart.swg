@@ -2,6 +2,7 @@
 //! Role: This file finds the independent restart intervals of large sequential scans.
 
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Math
 

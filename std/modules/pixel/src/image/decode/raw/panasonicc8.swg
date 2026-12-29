@@ -2,6 +2,7 @@
 //! Role: Decodes tiled Bayer cells with an explicit Huffman table and identity linearization.
 
 #global namespace Raw
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -93,7 +94,7 @@ private impl PanasonicC8Bits
 
         if .bytes.count - .position >= 8
         {
-            let word = Math.littleEndianToNative(cast([*] const u64, .bytes.buffer + .position)[0])
+            let word = Math.littleEndianToNative(Slice.loadAt!{u64}(.bytes, .position))
             .reservoir |= (word & 0x0000_FFFF_FFFF_FFFF_u64) << .count
             .count     += 48
             .position  += 6
@@ -172,7 +173,7 @@ private impl PanasonicC8Cell
     }
 
     #[Swag.Inline]
-    mtd const write(top, bottom: [*] u16)
+    mtd const write(top, bottom: [..] u16)
     {
         top[0]    = cast(u16, .topLeft)
         top[1]    = cast(u16, .topRight)
@@ -184,10 +185,11 @@ private impl PanasonicC8Cell
 // What the tiles of a sensor share.
 private struct PanasonicC8Work
 {
-    bytes:   [..] const u8
-    tiles:   [..] const PanasonicC8Tile
+    bytes: [..] const u8
+    tiles: [..] const PanasonicC8Tile
+    #[Swag.View]
     table:   *const PanasonicC8Lookup
-    seeds:   *const ([4] u16)
+    seeds:   [4] u16
     maximum: u16
 }
 
@@ -205,11 +207,10 @@ private func decodePanasonicC8Tile(output: Swag.Tile!{u16}, work: *const Panason
     }
 
     let end     = tile.offset + byteCount
-    let seeds   = work.seeds
     let table   = work.table
     let maximum = work.maximum
     var entropy = PanasonicC8Bits{bytes: work.bytes[tile.offset until end], tail: cast(u32, tile.bits & 7)}
-    var start   = PanasonicC8Cell{cast(s32, (deref seeds)[0]), cast(s32, (deref seeds)[1]), cast(s32, (deref seeds)[2]), cast(s32, (deref seeds)[3])}
+    var start   = PanasonicC8Cell{cast(s32, work.seeds[0]), cast(s32, work.seeds[1]), cast(s32, work.seeds[2]), cast(s32, work.seeds[3])}
     for row in output.count() / 2
     {
         if Swag.isCancelled()
@@ -217,8 +218,8 @@ private func decodePanasonicC8Tile(output: Swag.Tile!{u16}, work: *const Panason
             fail PanasonicDecodeCancelledError{"Panasonic sensor decoding was cancelled"}
         }
 
-        let top    = output[row * 2].buffer
-        let bottom = output[row * 2 + 1].buffer
+        let top    = output[row * 2]
+        let bottom = output[row * 2 + 1]
         var cell   = start
         try cell.read(ref entropy, table, maximum)
         cell.write(top, bottom)
@@ -226,12 +227,13 @@ private func decodePanasonicC8Tile(output: Swag.Tile!{u16}, work: *const Panason
         for column in 1_u64 until output.width() / 2
         {
             try cell.read(ref entropy, table, maximum)
-            cell.write(top + column * 2, bottom + column * 2)
+            cell.write(top[column * 2 until column * 2 + 2], bottom[column * 2 until column * 2 + 2])
         }
     }
 }
 
 internal func decodePanasonicC8Tiles(output: [..] u16, bytes: [..] const u8, width, height: u32, tiles: [..] const PanasonicC8Tile, table: *const PanasonicC8Lookup, seeds: *const ([4] u16), maximum: u16) fail
+    where lends output
 {
     const MaxTiles = 12_u32
     if tiles.count > MaxTiles
@@ -251,7 +253,7 @@ internal func decodePanasonicC8Tiles(output: [..] u16, bytes: [..] const u8, wid
         fail InvalidFormatError{"Panasonic C8 tiles need the whole sensor"}
     }
 
-    let work = PanasonicC8Work{bytes, tiles, table, seeds, maximum}
+    let work = PanasonicC8Work{bytes, tiles, table, deref seeds, maximum}
     if tiles.count > 1 and output.count >= 1_000_000 and Swag.workerCount() > 1
     {
         var errors: [MaxTiles] Swag.Error

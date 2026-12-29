@@ -1,5 +1,6 @@
 #global public
 #global namespace Testing
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Math
 

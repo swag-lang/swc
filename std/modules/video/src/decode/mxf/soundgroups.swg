@@ -203,7 +203,6 @@ func membersOf(parts: [..] const SoundPart, isPair: bool)->Array!{u64}
 
 // Lists the sound of the tracks `members` as the channels of one. `layout` puts them after each other.
 func placeTogether(parts: [..] const SoundPart, members: [..] const u64, layout: *MpegPs.StreamLayout, sound: *TimedSound)
-    where sound.layout keeps layout
     where ends layout.extents
     where ends layout.marks
     where ends sound.anchors
@@ -267,6 +266,4 @@ func placeTogether(parts: [..] const SoundPart, members: [..] const u64, layout:
             seconds = sound.expected
         }
     }
-
-    sound.layout = layout
 }

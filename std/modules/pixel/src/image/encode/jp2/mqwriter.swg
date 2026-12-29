@@ -1,6 +1,7 @@
 //! Role: Encodes JPEG 2000 code block decisions with the Annex C MQ coder.
 
 #global namespace Jp2Tier1
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -20,8 +21,9 @@ internal impl MqEncoder
     }
 
     mtd start()
+        where ends .bytes
     {
-        .bytes.count = 0
+        .bytes.clear()
 
         // The first BYTEOUT may carry into this byte. It is not part of the segment.
         .bytes.add(0_u8)
@@ -71,6 +73,7 @@ internal impl MqEncoder
 
     #[Swag.Inline]
     mtd write(context, bit: u32)
+        where ends .bytes
     {
         let encoded = .contexts[context]
         let next    = mqTransition(encoded)
@@ -113,6 +116,7 @@ internal impl MqEncoder
     }
 
     mtd finish()->Array!{u8}
+        where ends .bytes
     {
         let upper = .code + .interval
         .code |= 0xFFFF
@@ -125,10 +129,12 @@ internal impl MqEncoder
         .byteOut()
         .code <<= .available
         .byteOut()
-        let end  = .bytes.count - cast(u64, .bytes[.bytes.count - 1] == 255)
-        let data = .bytes.storage()
-        Memory.copyOverlapping(data, data + 1, end - 1)
-        .bytes.count = end - 1
+        if .bytes[.bytes.count - 1] == 255
+        {
+            .bytes.removeBack()
+        }
+
+        .bytes.removeAtOrdered(0)
         return #move .bytes
     }
 }

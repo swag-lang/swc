@@ -77,14 +77,22 @@ private const Rev8Arr: [256] u8 = [
     //
     // This converts between little-endian and big-endian representations. A signed value keeps
     // its exact bit pattern, and a single byte has no byte order to reverse.
-    func byteSwap(x: u8)  => x
-    func byteSwap(x: u16) => Swag.byteSwap(x)
-    func byteSwap(x: u32) => Swag.byteSwap(x)
-    func byteSwap(x: u64) => Swag.byteSwap(x)
-    func byteSwap(x: s8)  => x
-    func byteSwap(x: s16) => cast #bit (s16, Swag.byteSwap(cast #bit (u16, x)))
-    func byteSwap(x: s32) => cast #bit (s32, Swag.byteSwap(cast #bit (u32, x)))
-    func byteSwap(x: s64) => cast #bit (s64, Swag.byteSwap(cast #bit (u64, x)))
+    func byteSwap(x: u8)
+        where never writes => x
+    func byteSwap(x: u16)
+        where never writes => Swag.byteSwap(x)
+    func byteSwap(x: u32)
+        where never writes => Swag.byteSwap(x)
+    func byteSwap(x: u64)
+        where never writes => Swag.byteSwap(x)
+    func byteSwap(x: s8)
+        where never writes => x
+    func byteSwap(x: s16)
+        where never writes => cast #bit (s16, Swag.byteSwap(cast #bit (u16, x)))
+    func byteSwap(x: s32)
+        where never writes => cast #bit (s32, Swag.byteSwap(cast #bit (u32, x)))
+    func byteSwap(x: s64)
+        where never writes => cast #bit (s64, Swag.byteSwap(cast #bit (u64, x)))
 }
 
 // Returns `x` with the order of its bits reversed, the most significant bit becoming the least significant.

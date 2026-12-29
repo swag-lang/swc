@@ -24,7 +24,7 @@ private func writeFraction(output: *BitOutput, value: s64, bits: u32, trim = 0_u
 internal impl LowContext
 {
     mtd encode!{Model: ColorModel}(output: *BitOutput, plane: *const PlaneHeader, coefficients: *const ([4][16]s64), reset, adapt: bool)
-        where ends any ConcatBuffer.firstBucket
+        where ends output.bytes
     {
         if reset
         {
@@ -328,10 +328,17 @@ private func writeBlockPatterns!{Model: ColorModel}(state: *HighContext, output:
     }
 }
 
+// The packets of a tile: one for all the bands, or one for each.
+internal struct TileOutputs
+{
+    bits: [4] BitOutput
+    low, high, flex: u64     // Places in `bits` of the bands that follow the DC one
+}
+
 internal impl HighContext
 {
-    mtd encode!{Model: ColorModel}(output, flex: *BitOutput, plane: *const PlaneHeader, highs: *const ([3][16][16]s64), current: *[16]u32, left, above: maybe *const ([16]u32), prediction: HighPrediction, trim: u32, reset, adapt: bool)
-        where ends any ConcatBuffer.firstBucket
+    mtd encode!{Model: ColorModel}(outputs: *TileOutputs, plane: *const PlaneHeader, highs: *const ([3][16][16]s64), current: *[16]u32, left, above: maybe *const ([16]u32), prediction: HighPrediction, trim: u32, reset, adapt: bool)
+        where ends outputs
     {
         if reset
         {
@@ -383,7 +390,7 @@ internal impl HighContext
             (deref current)[component] = actual
         }
 
-        writeBlockPatterns!{Model}(me, output, masks)
+        writeBlockPatterns!{Model}(me, ref outputs.bits[outputs.high], masks)
         var count: [2]u32
         for component in plane.channels
         {
@@ -400,11 +407,11 @@ internal impl HighContext
                 {
                     if bits
                     {
-                        count[group] += .levels.encode!{true}(output, group, scan, ref integer[component][blockIndex])
+                        count[group] += .levels.encode!{true}(ref outputs.bits[outputs.high], group, scan, ref integer[component][blockIndex])
                     }
                     else
                     {
-                        count[group] += .levels.encode!{true}(output, group, scan, ref (deref highs)[component][blockIndex])
+                        count[group] += .levels.encode!{true}(ref outputs.bits[outputs.high], group, scan, ref (deref highs)[component][blockIndex])
                     }
                 }
 
@@ -412,7 +419,7 @@ internal impl HighContext
                 {
                     for coefficient in 1 until 16
                     {
-                        writeFraction(flex, (deref highs)[component][blockIndex][Transpose[coefficient]], refine, trim)
+                        writeFraction(ref outputs.bits[outputs.flex], (deref highs)[component][blockIndex][Transpose[coefficient]], refine, trim)
                     }
                 }
             }

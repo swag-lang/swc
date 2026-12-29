@@ -3,6 +3,8 @@
 //! Not supported: Static sprites, sprite brightness, scalability, reduced resolution, new prediction, complexity estimation, and arbitrary object shapes.
 //! Role: This file owns the normative variable length code tables of ISO/IEC 14496-2, the scan orders, and the default quantiser matrices, plus the decoding trees a test proves equivalent to them.
 //
+#global #[Swag.StrictSafety]
+
 // @LICENCE: MIT
 // @ORIGIN: oxideav-mpeg4video, https://github.com/OxideAV/oxideav-mpeg4video
 // @MODIFIED: The normative tables of ISO/IEC 14496-2 were recovered from that project's own

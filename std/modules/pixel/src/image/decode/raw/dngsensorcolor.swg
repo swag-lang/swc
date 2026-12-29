@@ -3,6 +3,7 @@
 //! Role: Builds the row-vector transform from linear camera values to linear sRGB.
 
 #global namespace Raw
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 

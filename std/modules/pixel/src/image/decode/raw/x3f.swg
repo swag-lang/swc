@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Sigma Foveon X3F still-image container.
 //! Supported: JPEG preview sections, EXIF IFD1 thumbnails, and Sigma version 3 maker note previews.
 //! Role: Selects a stored image range from the directory at the end of the file.
@@ -19,7 +20,7 @@ private const X3fImageHeaderBytes     = 28_u64
 
 internal func hasX3fSignature(bytes: [..] const u8)->bool
 {
-    return bytes.count >= 4 and Tiff.rd32(bytes.buffer, true) == X3fSignature
+    return bytes.count >= 4 and Tiff.rd32(bytes, 0, true) == X3fSignature
 }
 
 private func selectX3fExifPreview(bytes: [..] const u8, preferredSide: u32)->Candidate
@@ -48,7 +49,7 @@ private func selectX3fExifPreview(bytes: [..] const u8, preferredSide: u32)->Can
             return {}
         }
 
-        let count   = cast(u64, Tiff.rd16(note.buffer + Signature.count, reader.littleEndian))
+        let count   = cast(u64, Tiff.rd16(note, Signature.count, reader.littleEndian))
         let entries = Signature.count + 2
         if count > (note.count - entries) / 12
         {
@@ -58,16 +59,16 @@ private func selectX3fExifPreview(bytes: [..] const u8, preferredSide: u32)->Can
         var start, length: u32
         for index in count
         {
-            let entry = note.buffer + entries + index * 12
-            if Tiff.rd16(entry + 2, reader.littleEndian) != 4 or Tiff.rd32(entry + 4, reader.littleEndian) != 1
+            let entry = note[entries + index * 12 until]
+            if Tiff.rd16(entry, 2, reader.littleEndian) != 4 or Tiff.rd32(entry, 4, reader.littleEndian) != 1
             {
                 continue
             }
 
-            switch Tiff.rd16(entry, reader.littleEndian)
+            switch Tiff.rd16(entry, 0, reader.littleEndian)
             {
-            case 0x001C: start = Tiff.rd32(entry + 8, reader.littleEndian)
-            case 0x001D: length = Tiff.rd32(entry + 8, reader.littleEndian)
+            case 0x001C: start = Tiff.rd32(entry, 8, reader.littleEndian)
+            case 0x001D: length = Tiff.rd32(entry, 8, reader.littleEndian)
             }
         }
 
@@ -94,7 +95,7 @@ private func selectX3fExifPreview(bytes: [..] const u8, preferredSide: u32)->Can
 
 internal func findX3fPreview(bytes: [..] const u8, preferredSide: u32)->Candidate fail
 {
-    func read32(data: [..] const u8, offset: u64)->u32 => Tiff.rd32(data.buffer + offset, true)
+    func read32(data: [..] const u8, offset: u64)->u32 => Tiff.rd32(data, offset, true)
 
     if bytes.count < 8
     {

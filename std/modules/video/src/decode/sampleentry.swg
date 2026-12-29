@@ -3,6 +3,7 @@
 //! Not supported: This file does not decode or encode a concrete picture format.
 //! Role: This file owns the container's view of one sample, which every coded picture format shares.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Core.Errors, Pixel
@@ -51,6 +52,9 @@ func inflateFrame(stored: [..] const u8)->Array!{u8} fail
 // strip them, so what lies in the file is not the whole frame. A decoder is handed the frame, and
 // both fields of one that the container stores as two samples.
 func readStoredFrame(source: *ByteSource, entry: SampleEntry, prefix: [..] const u8, payload: *Array!{u8}) fail
+    where ends payload.buffer
+    where payload.buffer apart from source
+    where ends source.window
 {
     if entry.isDeflated
     {
@@ -69,27 +73,14 @@ func readStoredFrame(source: *ByteSource, entry: SampleEntry, prefix: [..] const
     let count      = prefix.count
     let firstCount = entry.size + count
     let totalCount = firstCount + (entry.fieldSize ? entry.fieldSize + count : 0)
-    if payload.count != totalCount
-    {
-        // Every byte is filled below, so default-initializing a growing access unit only adds a
-        // full memory pass before the source overwrites it.
-        payload.resizeUninitialized(totalCount)
-    }
-
-    if count
-    {
-        Memory.copy(payload.storage(), prefix.buffer, count)
-    }
+    payload.resize(totalCount)
+    Slice.copy(payload.toSlice()[until count], prefix)
 
     try source.seek(entry.offset)
     try source.readExact(payload.toSlice()[count until firstCount])
     if entry.fieldSize
     {
-        if count
-        {
-            Memory.copy(payload.storage() + firstCount, prefix.buffer, count)
-        }
-
+        Slice.copy(payload.toSlice()[firstCount until firstCount + count], prefix)
         try source.seek(entry.fieldOffset)
         try source.readExact(payload.toSlice()[firstCount + count until totalCount])
     }

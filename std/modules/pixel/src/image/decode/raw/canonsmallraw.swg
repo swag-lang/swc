@@ -151,7 +151,7 @@ private func renderCanonSmallPreview(result: *Image, layout: *const CanonSmallLa
                                                         Math.min(cast(f32, rgb[1]) * InverseWhite, 1.0),
                                                         Math.min(cast(f32, rgb[2]) * InverseWhite, 1.0)})
             let color = dngDisplayIndices(cast(F32x4, [linear.x, linear.y, linear.z, 0.0]))
-            writeDngDisplayPixel(targetRow[col * 3 until col * 3 + 3].buffer, color[0], color[1], color[2])
+            writeDngDisplayPixel(targetRow[col * 3 until col * 3 + 3], color[0], color[1], color[2])
         }
     }
 }
@@ -186,7 +186,7 @@ internal func developCanonSmallPreview(bytes: [..] const u8, options: DecodeOpti
 
     var samples: Array!{u16}
     let decoded = samples.emplaceInitSlice(count * 2)
-    try decodeCanonSmallLossless(jpeg, ref layout.slices, decoded.buffer)
+    try decodeCanonSmallLossless(jpeg, ref layout.slices, decoded)
     result.image.allocPixels()
     try renderCanonSmallPreview(ref result.image, ref layout, decoded, step)
     return #move result

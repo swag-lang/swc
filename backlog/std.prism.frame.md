@@ -138,6 +138,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   buffer or texture also fails before recording. The same renderer can draw the next valid frame.
   A pass handle from another declaration fails before recording even when the new pass reuses
   its index. The regression retries the frame with a pass from the current declaration.
+  Buffer and texture references also expire with their overlay declaration. A two-view batch
+  rejects a reference whose index was reused in the second view, keeps the first view's ticket,
+  and submits the second view after the caller imports its inputs again.
 - Done when: Reject undeclared writes, reads before production and dependency cycles with
   pass and resource names. Preserve external side effects through pruning, isolate bindings
   and produce the same composed pixels as explicit sequential passes. Document which graph

@@ -1366,6 +1366,18 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Evidence: at an alpha cutoff of 0.5, the masked crown's authored KTX2 has 72.5% covered texels
   at 128×128, 62.5% at 4×4 and 100% at 2×2. The mip sweep can expose the texture contribution
   before changing the geometry simplifier.
+  Eager glTF import now retains the reduced levels of authored RGBA8 KTX2 textures. The
+  renderer uploads those levels alongside the decoded base image. A Vulkan regression compares
+  the uploaded base and reduced levels byte for byte for color and data reads.
+  In a fixed-geometry 960 × 540 dolly past a fern hedge, the eager render matches the fully
+  streamed render pixel for pixel in all 12 poses. Before this change, the mip chain regenerated
+  by eager upload differed by more than four RGB codes at a median of 19,188 pixels for the
+  distant silhouettes authored with wider leaflets and 1,830 for the coverage-matched chain.
+  In six alternating lavapipe runs per version of the wider-leaflet scene (144 warmed frames
+  each), median and p95 GPU frame times went from 38.59 to 35.29 ms and 57.69 to 50.92 ms.
+  The paired results vary by run. Median eager import went from 1.07 to 1.50 ms and upload from
+  25.58 to 24.58 ms. Both builds use 349,524 resident texture bytes. The decoded reduced levels
+  retain 87,380 additional bytes in the import result while it is held by the caller.
 - Next: use `forest.py --masked-crown --no-proxies` for the alpha-tested crown alongside the
   opaque two-sided leaves. Film a slow dolly and a grazing sun with wind off, then on. Compare
   automatic levels, authored proxies and full geometry at equal projected crown area.

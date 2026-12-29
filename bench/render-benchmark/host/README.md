@@ -159,6 +159,70 @@ A separate 200-sample run passed with Vulkan validation enabled.
 The full resend raised median receipt by 18.8 µs. Render submission medians differed
 by 7.5 µs and presentation medians by 54.6 µs on this software Vulkan device.
 
+## Publishing transforms from simulation
+
+This fixed-step replay animates 32,768 bodies across eight partitions. Each physics job
+integrates its own bodies for four spring substeps and records the ones that moved. Two
+independent route jobs compete for the same workers. The caller publishes transforms and
+Prism records one view on a recording device. The dirty density switches between 1%, 13%,
+50% and 100% every eight ticks.
+
+```sh
+taskset -c 0-3 python3 bench/render-benchmark/host/run.py \
+  tools/compiler/swc/.output/release/swc /tmp/prism-host-transforms \
+  --scenario transforms --workers 3 --rounds 8
+```
+
+Each mode warms up for 32 ticks and samples 64 ticks per density. Alternate rounds reverse
+the mode order. Individual writes construct matrices on the caller and publish each edit.
+The caller column builds the same rows on the caller and publishes the batch. The worker
+column builds complete rows during physics. The caller copies those preallocated slices
+into a reusable ordered column and publishes the batch. The runner compares the transform
+checksum, indexed instances, route results and journal count on every matched tick.
+
+Simulation runs from release through the start of the caller commit. Commit includes any
+column construction or copying on the caller and the world updates. Whole tick also
+includes route jobs and CPU rendering. The report gives median run p50 and p99 and the
+median publication throughput over each density's ticks. At 64 ticks per density, the
+nearest-rank p99 is the slowest tick in that round.
+
+Every publication writes one journal row for each changed slot. Individual calls perform
+one atomic journal increment and three atomic operations for the placement and depth
+revisions per edit. A nonempty batch replaces these with one journal store and three
+revision operations for the whole column. These counts follow the world publication
+code and exclude task scheduling. The replay verifies the journal and depth revision
+advances directly.
+
+Eight Release rounds on an AMD EPYC 7763 pinned to four logical CPUs with three runtime
+workers matched all 6,144 measured ticks. Times below are in milliseconds. Each cell
+gives the median of the runs' p50 and p99.
+
+| Density | Mode | Simulation | Commit | Whole tick | Commit million edits/s |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1% | Individual | 0.28 / 1.06 | 0.05 / 0.18 | 2.15 / 5.17 | 6.34 |
+| 1% | Caller column | 0.29 / 1.30 | 0.05 / 0.12 | 2.07 / 4.48 | 6.88 |
+| 1% | Worker column | 0.30 / 1.09 | 0.05 / 1.65 | 2.11 / 7.74 | 7.16 |
+| 13% | Individual | 0.31 / 1.99 | 0.83 / 2.75 | 3.87 / 8.40 | 5.16 |
+| 13% | Caller column | 0.32 / 0.67 | 0.56 / 1.62 | 3.58 / 13.55 | 7.60 |
+| 13% | Worker column | 0.33 / 1.42 | 0.49 / 1.98 | 3.45 / 8.44 | 8.65 |
+| 50% | Individual | 0.36 / 1.63 | 2.04 / 4.90 | 5.87 / 32.58 | 8.04 |
+| 50% | Caller column | 0.38 / 2.35 | 1.22 / 3.31 | 5.04 / 21.41 | 13.43 |
+| 50% | Worker column | 0.40 / 1.71 | 1.00 / 3.71 | 4.86 / 24.17 | 16.40 |
+| 100% | Individual | 0.42 / 2.04 | 4.04 / 17.71 | 8.93 / 26.60 | 8.11 |
+| 100% | Caller column | 0.44 / 2.57 | 2.37 / 6.51 | 7.29 / 15.65 | 13.80 |
+| 100% | Worker column | 0.53 / 1.71 | 1.96 / 3.90 | 6.99 / 12.57 | 16.69 |
+
+Worker assembly raises the dense median simulation time by 0.11 ms and saves 2.08 ms
+from the caller's publication. At 1% it leaves the median close to individual writes and
+raises the observed tail. The caller column shows a lower p99 at 1% and 50% in this run.
+
+Eight more rounds set `--workers 1` and matched all 6,144 samples again. At 100% density,
+individual writes, caller columns and worker columns all showed a whole-tick p50 between
+9.54 and 9.83 ms. The worker-column whole-tick p99 rose from the individual path's
+18.64 ms to 38.49 ms. With one worker at 13% density, the worker column saved 0.26 ms in
+median whole-tick time and 1.38 ms at p99. The worker ceiling and density both affect the
+choice of where to assemble the column.
+
 ## Release replay on Linux
 
 The eight-round run used an AMD EPYC 7763 cloud worker pinned to four logical CPUs. The

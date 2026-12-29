@@ -233,3 +233,22 @@ func editorPackageWithMeshImport(version: u32, ue5Version = 0_u32)->Array!{u8}
     copyUnrealTextureRows(source.toSlice(), target.toSlice(), Stride, Height, delta: false)
     Swag.require(target[Stride * 126] == 10 and target[Stride * 63 + Rightmost] == 20)
 }
+
+#[Swag.TestTag("stress")]
+#test
+{
+    let name = Testing.tempFilePath("scope-unreal-large-", ".uasset")
+    defer catch File.delete(name)
+    let data = editorPackageWithMeshImport(522)
+    const Length = 300 * 1024 * 1024_u64
+    scope
+    {
+        var file = expect File.openWrite(name)
+        expect file.writeAll(data.toSlice())
+        expect file.resize(Length)
+    }
+
+    let package = expect Package.load(name)
+    Swag.require(package.bytes().count == Length and package.data.isEmpty())
+    Swag.require(package.importPath(-2) == "/Engine/BasicShapes/Cube")
+}

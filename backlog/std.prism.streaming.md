@@ -812,7 +812,8 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   page table hold its 128 × 128 useful texel pages. The shader blends adjacent mips and
   follows resident ancestors. The mip tail stays pinned. Explicit page loads can replace an
   unpinned layer after its graphics and compute users retire. The atlas uploads both normal
-  planes before it publishes their mapping.
+  planes before it publishes their mapping. Only pipelines for bound materials compile
+  virtual sampling. Masked virtual maps use hardware coverage in software visibility frames.
 - Evidence: The 8K R8 fixture uses 208,896 bytes for its nine-layer software GPU atlas and
   page table. It loads and replaces a fine page within that allocation. Raster fixtures
   compare the coarse, fine and authored colors. A held Graphics and Compute replay checks
@@ -1231,9 +1232,17 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.163 — Keep virtual page demand bounded across views and offscreen hits
 
 - Tags: #feature #optim #memory #gpu #rendering #image #3d #streaming
-- Next: Collect and compact page IDs with a bounded GPU feedback buffer. Combine requests from
-  visibility and forward shading, masked shadows, mirrors and indirect hits. Weight projected
-  demand, prefetch adjacent pages and retain a usable parent while fine data is absent. Publish
+- Progress: Opaque forward shading and visibility resolve report missing virtual base-color
+  pages through a per-view, three-slot GPU feedback ring. The main and offscreen partitions
+  each hold at most 1,024 IDs. CPU readback coalesces repeats and discards captures from
+  previous camera or pack generations. The renderer exposes the completed requests before
+  it schedules automatic page loads.
+- Evidence: The GPU stress fixture submits 2,048 offscreen writes and preserves all 64
+  main-camera writes independently. A real two-view draw delivers only each view's
+  material pages and discards the readback after a camera reset or pack replacement.
+- Next: Add masked shadows, mirrors and indirect hits to the offscreen partition. Schedule
+  page loads by projected demand, prefetch adjacent pages and retain a usable parent while
+  fine data is absent. Publish
   mappings only after all planes arrive and protect slots in flight.
   Partition requests by producing view and generation before merging. Saturate
   feedback with one mirror and measure the main camera's coarsest visible misses.

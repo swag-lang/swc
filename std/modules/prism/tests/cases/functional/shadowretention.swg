@@ -102,7 +102,19 @@ func addSpotOver(world: *RenderWorld, ground: Vector3)
     expect renderer.renderViews(ref world, requests)
     Swag.require(a.shadows.views[0].retained and b.shadows.views[0].retained)
 
-    world.setTransform(world.instancesOf(0)[0], Matrix4x4.createTranslation({0.2, 0, 0}))
+    let caster = world.instancesOf(0)[0]
+    let moved = Matrix4x4.createTranslation({0.2, 0, 0})
+    let bounds = world.boxes[caster.slot]
+    let moving = world.isMoving(caster.slot)
+    let unchanged: [2] InstanceTransformEdit = [{caster, moved}, {caster, world.transform(caster)}]
+    Swag.require(world.setTransforms(unchanged) == 0)
+    Swag.require(world.boxes[caster.slot].center == bounds.center and world.boxes[caster.slot].extent == bounds.extent)
+    Swag.require(world.isMoving(caster.slot) == moving)
+    expect renderer.renderViews(ref world, requests)
+    Swag.require(a.shadows.views[0].retained and b.shadows.views[0].retained)
+
+    let changed: [1] InstanceTransformEdit = [{caster, moved}]
+    Swag.require(world.setTransforms(changed) == 1)
     expect renderer.renderViews(ref world, requests)
     Swag.require(not a.shadows.views[0].retained and not b.shadows.views[0].retained)
 

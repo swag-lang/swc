@@ -3,6 +3,7 @@
 
 // What the forward passes read of a glTF material, after the Khronos glTF Sample Viewer (source/shaders/material_info.glsl).
 const ReflectionMapIndex = 20_u32
+const HasVirtualBaseColor = false
 
 // What the resolve of the visibility buffer knows of the triangle of a pixel, in place of the derivatives of the device: the other pixels
 // of the quad can show other triangles.
@@ -486,7 +487,24 @@ impl MaterialReader
         return color
     }
 
-    mtd const baseColor()->F32x4
+    private mtd const applyBaseColorMap!{Feedback: bool}(color: F32x4, feedback: u32)->F32x4
+    {
+        #static if HasVirtualBaseColor
+        {
+            if .material.virtualBaseColor and not .showsView(.BaseColor)
+            {
+                let at = .coordinates(.BaseColor)
+                let steps = .isResolved() or .parallaxGradients ? .steps(.BaseColor) : {Swag.Shader.dFdx(at), Swag.Shader.dFdy(at)}
+                let pageMap = VirtualTextureBinding.fromTable(.material.virtualBaseColor)
+                return color * pageMap.sampleGradients!{Feedback}(at, steps.dx, steps.dy, .bias, feedback)
+            }
+        }
+
+        var found: U32x2
+        return .find(.BaseColor, ref found) ? color * .readColor(.BaseColor) : color
+    }
+
+    mtd const baseColor!{Feedback: bool = false}(feedback = 0_u32)->F32x4
     {
         if .hasTerrain()
         {
@@ -494,18 +512,7 @@ impl MaterialReader
         }
 
         var found: U32x2
-        var result = .material.baseColor
-        if .material.virtualBaseColor and not .showsView(.BaseColor)
-        {
-            let at = .coordinates(.BaseColor)
-            let steps = .isResolved() or .parallaxGradients ? .steps(.BaseColor) : {Swag.Shader.dFdx(at), Swag.Shader.dFdy(at)}
-            let pageMap = VirtualTextureBinding.fromTable(.material.virtualBaseColor)
-            result *= pageMap.sampleGradients(at, steps.dx, steps.dy, .bias)
-        }
-        else if .find(.BaseColor, ref found)
-        {
-            result *= .readColor(.BaseColor)
-        }
+        var result = .applyBaseColorMap!{Feedback}(.material.baseColor, feedback)
 
         if .find(.Opacity, ref found)
         {

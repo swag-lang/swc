@@ -223,6 +223,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   delay fell from 169.4 to 28.6 µs. The p99 through the end of recording fell from 2.68 to
   2.00 ms. Without competing jobs the median stayed near 0.53 ms and p99 rose from 2.80
   to 3.17 ms. These are medians of the eight 200-sample runs per mode.
+- Progress: Frames whose measured passes are too small to vary their recording part count
+  keep learning pass costs without advancing the host allowance's tuning epoch.
+- Evidence: Cost-based cuts under a hard 512-item bound preserved order but raised recording
+  p99 for the 256-item control with three available workers and competing jobs from 155 to
+  322 µs. The 7,600-item p99 under the same load stayed near 1.88 ms. Keep equal spans for
+  bounded passes.
 - Done when: Report task counts, worker migrations, queue delay, useful recording time,
   native binds, total submissions, simulation p99 and missed refreshes. Preserve ordering
   and maxItems bounds. Accept a policy only if frame tails improve without penalizing small
@@ -409,41 +415,6 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Next: Measure the index memory and the crossover between sparse and dense animation on the
   game replay. Compare explicit morph dirtiness on scenes with many animated weights.
 - Related: std.prism.frame.027
-
-### std.prism.frame.024 — Batch effective transform changes from the entity store
-
-- Tags: #optim #test #concurrency #api #3d
-- Progress: RenderWorld.setTransform skips identical matrices. A 100,000-write replay now
-  leaves the journal, revisions and motion state intact and publishes no packet. Ten effective
-  changes among a thousand slots, each repeated once, carry ten records, including mirrored
-  and singular placements.
-- Evidence: `RenderWorld.setTransforms` validates generations and applies the last live edit
-  per slot. Workers publish one journal range and one placement and depth revision after
-  disjoint updates finish. Tests cover stale handles, no-op duplicates, mirrored and singular
-  placements, teleports and journal wrap.
-- Evidence: In a four-CPU Release replay of 32,768 slots with two competing jobs, the dense
-  column changed p50 from 3.93 to 2.06 ms and p99 from 8.99 to 5.32 ms. With only 1% of a
-  full column changing, p50 was 0.23 to 0.31 ms and p99 was 0.59 to 0.91 ms. The replay
-  included 1%, 10% and 100% changes with and without duplicates, 384 timed frames per case.
-- Evidence: Eight paired Release runs compared full and dirty-only columns on four logical
-  CPUs. Requiring 4,096 edits before checking for parallel work, down from 32,768, moved
-  the 4,260-edit dirty column's p50 from 0.84 to 0.52 ms and p99 from 1.50 to 0.81 ms
-  with two competing jobs. An 8,192-edit dirty column moved from 1.18 to 0.75 ms p50
-  and 1.76 to 1.16 ms p99. An 8,192-row full column with 82 changes still runs serially
-  after selection, with p50 moving from 79 to 85 microseconds. The two column forms
-  preserve the same placements and publish one journal entry per effective change.
-- Progress: Very sparse unordered columns track only the live slots they mention. In eight
-  paired Release runs with 1,048,576 slots, an eight-row column with four changed slots
-  moved from 2.20 to 0.66 microseconds p50 and 4.63 to 1.12 microseconds p99. With 32
-  rows and 16 changed slots, p50 moved from 3.62 to 2.06 microseconds. The functional
-  test checks winner order, stale generations and unchanged final edits through both kinds
-  of duplicate tracking.
-- Next: Measure the cost of producing the dirty column inside a live game simulation,
-  including its frame-to-frame change density and worker contention.
-- Done when: No-op batches leave bounds, revisions, motion classification and shadow work
-  unchanged. Check mirrored and singular transforms, removal races and teleport semantics.
-  Report journal writes, atomics, throughput and p99 with simulation active.
-- Related: std.prism.frame.026
 
 ### std.prism.frame.026 — Retain valid shadow maps across unrelated world changes
 

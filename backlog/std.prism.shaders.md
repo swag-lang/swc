@@ -546,6 +546,10 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   active while the refined variant cooks. A paused-lane Vulkan replay reproduces the old
   synchronous creation and verifies both transitions with identical fallback pixels and no
   blocking stage compile or pipeline wait.
+- Progress: A device exposing `Gpu.IPipelineReadiness` distinguishes unavailable, pending,
+  ready and failed graphics or compute preparations. Polling can queue work and leaves the
+  result available for adoption. Vulkan tests exercise paused lanes, a running worker,
+  failed stage loads and completed attachment variants without waiting in the query.
 - Next: Add a host request for a zone or view with explicit ready, safe fallback, pending,
   unsupported and failed outcomes. Allow explicit loading waits. Trace takePrepared, first
   native format creation and lockedVariant during an interactive replay.

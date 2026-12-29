@@ -127,7 +127,13 @@ impl SolarSky
         let mass     = 1 / (toSun.y + 0.50572 * Math.pow(96.07995 - degrees, -1.6364))
         let daylight = 8 * Math.smoothstep(0, Math.sin(Radius), toSun.y)
         let tint     = Vector3{Math.max(sunColor.x, 0), Math.max(sunColor.y, 0), Math.max(sunColor.z, 0)}
-        let color    = Vector3{Math.exp(-0.15 * mass), Math.exp(-0.23 * mass), Math.exp(-0.38 * mass)} * daylight * tint
+        // Preetham's aerosol optical depth varies with turbidity and wavelength
+        // to the power -1.3. Apply the difference from the terrestrial fit at
+        // representative red, green and blue wavelengths of 610, 550 and 460 nm.
+        let aerosol    = (t - turbidity(.Terrestrial)) * 0.046083658_f32
+        let extinction = Vector3{0.15, 0.23, 0.38} + Vector3{1.90139, 2.17535, 2.74419} * aerosol
+        let color      = Vector3{Math.exp(-extinction.x * mass), Math.exp(-extinction.y * mass),
+                                 Math.exp(-extinction.z * mass)} * daylight * tint
 
         var result: SolarSky
         result.atmosphere    = atmosphere

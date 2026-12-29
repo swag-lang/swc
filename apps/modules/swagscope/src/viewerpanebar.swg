@@ -31,25 +31,25 @@ func paintAddPaneArt(menu: *Wnd, painter: *Painter, rect: Math.Rectangle, left: 
 }
 
 // Keep a path together. Each chevron still owns a separate 16 px menu target.
-func configurePanePath(path: *BreadcrumbCtrl)
+func configurePanePath(path: *BreadcrumbCtrl, home: *IconButton)
 {
     path.maxVisibleItems = 3
-    path.overflowIcon    = .PathRoot
-    path.overflowAlways  = true
     path.overflowCommand = ViewerCommands.ChooseFolder
     path.sigFillOverflowMenu += func(_, menu)
     {
         menu.addItem(ViewerCommands.Places)
         menu.addSeparator()
     }
+    path.bindOverflowButton(home)
     path.setLayoutMetrics(2, 5, 2)
 }
 
-// Shows the pane's current form and opens the three available forms.
+// Leads the pane with its navigation menu and the current form.
 struct PaneSelector
 {
     using wnd:   Wnd
     late window: *ViewerWindow
+    late home:   *IconButton
     late button: *IconButton
 }
 
@@ -59,7 +59,8 @@ impl PaneSelector
 
     const DividerSpace = 8.0
     const MenuWidth    = 40.0
-    const Width        = MenuWidth + DividerSpace
+    const HomeWidth    = Explorer.ControlSize
+    const Width        = HomeWidth + MenuWidth + DividerSpace
 
     func create(parent: *Wnd, window: *ViewerWindow)->*PaneSelector
     {
@@ -67,12 +68,19 @@ impl PaneSelector
         selector.window          = window
         selector.backgroundStyle = .Transparent
         selector.resize(Width, Explorer.ControlSize)
+        with selector.home = IconButton.createQuiet(selector, "scope.pane.homeMenu", menu: false)
+        {
+            let size = .themeMetrics().fileBrowser_GlyphSize
+            .setIcon(.theme().icon(.PathRoot, size))
+            .resize(HomeWidth, Explorer.ControlSize)
+        }
+
         with selector.button = IconButton.createQuiet(selector, "scope.pane.formMenu")
         {
             .updateFlags(add: .Radio)
             .setCheckIndicator(.Ink)
             .setChecked(true)
-            .resize(MenuWidth, Explorer.ControlSize)
+            .setPosition({HomeWidth, 0, MenuWidth, Explorer.ControlSize})
             .sigPressed += func|selector|(_) { selector.showMenu() }
         }
 
@@ -106,7 +114,10 @@ impl PaneSelector
         let size  = themeRowIconSize(.themeMetrics())
         .button.setIcon(.window.paneFormIcon(form, size))
         .button.toolTip = names[cast(u64, form)]
+        .home.toolTip   = text.home_Places
     }
+
+    mtd width()->f32 => .button.isLocallyVisible() ? Width : HomeWidth
 }
 
 impl IWnd for PaneSelector
@@ -114,6 +125,11 @@ impl IWnd for PaneSelector
     mtd impl onPaint(evt: *PaintEvent)
     {
         .wnd.IWnd.onPaint(evt)
+        if not .button.isLocallyVisible()
+        {
+            return
+        }
+
         let area = .clientRect()
         let x    = area.right() - PaneSelector.DividerSpace * 0.5
         evt.paintContext.painter.fillRect({x, area.vertCenter() - 8, 1, 16}, .themeColors().line)
@@ -140,6 +156,8 @@ struct PaneBar
 
 impl PaneBar
 {
+    const BackWidth = 24.0
+
     func create(parent: *Wnd, window: *ViewerWindow)->*PaneBar
     {
         let bar = Wnd.create!{PaneBar}(parent, Math.Rectangle{0, 0, 0, Explorer.HeaderHeight}, "scope.pane.bar")
@@ -161,12 +179,13 @@ impl PaneBar
 
         let size = themeRowIconSize(bar.themeMetrics())
         bar.back = glyph(bar, bar.theme().icon(.ChevronLeft, size), "scope.pane.back")
+        bar.back.resize(BackWidth, Explorer.ControlSize)
         bar.back.sigPressed += func|bar|(_) { discard bar.window.runCommand(ViewerCommands.ReturnToExplorer) }
 
         with bar.address = PathBar.create(bar, "scope.pane.address")
         {
             .focusPolicy     = .Click
-            configurePanePath(.breadcrumb)
+            configurePanePath(.breadcrumb, bar.form.home)
             .breadcrumb.ancestorReserve = 36
             .breadcrumb.sigFillOverflowMenu += func(_, menu)
             {
@@ -290,7 +309,7 @@ impl PaneBar
             .refreshChip(path)
             let reserved = 2 * Explorer.PageMargin + Explorer.HeaderGap + PaneSelector.Width + Explorer.CrumbMinimum +
                            2 * (Explorer.ControlSize + Explorer.ControlGap) +
-                           (.back.isLocallyVisible() ? Explorer.ControlSize + Explorer.ControlGap : 0)
+                           (.back.isLocallyVisible() ? BackWidth + Explorer.ControlGap : 0)
             .choices.show(width >= reserved + .choices.position.width)
         }
 
@@ -389,14 +408,14 @@ impl PaneBar
         }
 
         right += Explorer.ControlGap - Explorer.HeaderGap
-        let back = Explorer.ControlSize + Explorer.ControlGap
+        let back = BackWidth + Explorer.ControlGap
         .back.show(.back.isLocallyVisible() and right - inset >= PaneSelector.Width + back + Explorer.ControlSize)
         var x = inset
         .form.setPosition({x, top, PaneSelector.Width, Explorer.ControlSize})
         x += PaneSelector.Width
         if .back.isLocallyVisible()
         {
-            .back.setPosition({x, top, Explorer.ControlSize, Explorer.ControlSize})
+            .back.setPosition({x, top, BackWidth, Explorer.ControlSize})
             x += back
         }
 

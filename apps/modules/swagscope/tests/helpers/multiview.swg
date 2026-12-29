@@ -34,7 +34,10 @@ func checkPaneBar(bar: *PaneBar)
     let selector = bar.form.surfaceRect()
     let button   = bar.form.button
     let rect     = button.surfaceRect()
+    let home     = bar.form.home
+    let entrance = home.surfaceRect()
     Swag.require(area.contains(selector) and selector.contains(rect) and rect.width == PaneSelector.MenuWidth)
+    Swag.require(home.isLocallyVisible() and entrance.x == selector.x and entrance.right() == rect.x)
     Swag.require(button.isLocallyVisible() and button.isChecked and button.text().count == 0 and button.toolTip.count != 0)
     Swag.require(button.checkIndicator == .Ink and button.arrowPosition == .RightDownward)
     let next = bar.back.isLocallyVisible() ? bar.back.surfaceRect() : bar.address.surfaceRect()

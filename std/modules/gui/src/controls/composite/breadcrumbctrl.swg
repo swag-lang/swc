@@ -22,6 +22,7 @@ struct BreadcrumbItem
 // The mark parting two levels of a quiet path.
 private const QuietSeparator        = "/"
 private const AncestorCommandPrefix = "gui.breadcrumb.ancestor."
+private const AncestorListCommand   = "gui.breadcrumb.ancestorList"
 
 // Displays a horizontal path whose levels can be activated or expanded into child menus.
 struct BreadcrumbCtrl
@@ -75,6 +76,7 @@ struct BreadcrumbCtrl
     firstVisible:  u64                // First level after the overflow trigger.
     hotOverflow:   bool
     pressOverflow: bool
+    externalOverflow: bool
     ancestorIcon:  Icon     // Fallback for a path bar's hidden ancestor rows.
 }
 
@@ -178,6 +180,21 @@ impl BreadcrumbCtrl
         .invalidateLayout()
     }
 
+    // Moves the overflow menu of a fit-to-width breadcrumb onto a separate button.
+    //
+    // Bind once, to a button in the same surface. Keep the breadcrumb alive for as long
+    // as the button can be pressed. The host provides the button's icon and placement.
+    mtd bindOverflowButton(button: *IconButton)
+        where button.sigPressed keeps me
+        where ends button.sigPressed
+    {
+        Swag.assert(.fitToWidth and not .externalOverflow and button.surface == .surface)
+        .externalOverflow = true
+        button.sigPressed += func|path = me, button|(_) { path.openAncestors(button) }
+        .invalidateLayout()
+        .invalidate()
+    }
+
     // Recomputes per-level bounds in control-local coordinates.
     mtd layout()
     {
@@ -204,7 +221,7 @@ impl BreadcrumbCtrl
 
         .overflowRect = {}
         .firstVisible = 0
-        let persistent = .overflowCommand != null and .overflowAlways
+        let persistent = .externalOverflow or (.overflowCommand != null and .overflowAlways)
         let limited    = .maxVisibleItems != 0 and .items.count > .maxVisibleItems
         if not .fitToWidth or (not persistent and (x + .ancestorReserve <= client.right() and not limited))
         {
@@ -212,7 +229,7 @@ impl BreadcrumbCtrl
         }
 
         // Keep whole ancestors, never the trailing letters of one. The leaf always stays.
-        let overflowWidth = Math.min(.themeMetrics().control_DialogHeight, client.width)
+        let overflowWidth = .externalOverflow ? 0.0 : Math.min(.themeMetrics().control_DialogHeight, client.width)
         let available     = Math.max(client.width - overflowWidth - .ancestorReserve, 0)
         .firstVisible = .items.count
         var used: f32
@@ -353,8 +370,9 @@ private impl BreadcrumbCtrl
         return String.from(menu.doModal(anchor) orelse "")
     }
 
-    mtd openAncestors()
+    mtd openAncestors(anchor: maybe *IconButton = null)
     {
+        .layout()
         let menu = MenuCtrl.createPopup(me)
         defer menu.destroy()
         for index in 0 until .firstVisible
@@ -378,8 +396,24 @@ private impl BreadcrumbCtrl
 
         .sigFillOverflowMenu.call(me, menu)
 
-        var rect     = .overflowRect
-        let selected = .showLevelMenu(menu, rect, "…", overflow: true)
+        if menu.items.isEmpty()
+        {
+            return
+        }
+
+        if anchor and .firstVisible
+        {
+            .fitAncestorMenu(menu)
+        }
+
+        let selected = anchor ? String.from(menu.doModal(anchor) orelse "") :
+                                .showLevelMenu(menu, .overflowRect, "…", overflow: true)
+
+        if anchor and selected == AncestorListCommand
+        {
+            .openAncestorList(anchor)
+            return
+        }
 
         // The menu already dispatches the host's commands. Only ancestor items navigate a level.
         if Utf8.startsWith(selected, AncestorCommandPrefix)
@@ -394,6 +428,42 @@ private impl BreadcrumbCtrl
             }
         }
     }
+
+    // Keep host actions in view when the hidden parents need a scrolling list.
+    mtd fitAncestorMenu(menu: *MenuCtrl)
+    {
+        menu.updateState()
+        menu.computeLayoutPopup()
+        let margin = .themeMetrics().menuPopup_WindowMargin
+        if menu.position.height <= menu.parent!.clientRect().height - 2 * margin
+        {
+            return
+        }
+
+        for _ in .firstVisible
+        {
+            menu.removeItemAt(0)
+        }
+
+        menu.addSeparator()
+        menu.addItem(strings().breadcrumb_ParentFolders, AncestorListCommand,
+                     .theme().icon(.Folder, .themeMetrics().menuPopup_IconSize))
+    }
+
+    mtd openAncestorList(anchor: *IconButton)
+    {
+        let sheet = OptionSheet.View.create(anchor, func|path = me|(page)
+        {
+            for index in 0 until path.firstVisible
+            {
+                let item = ref path.items[index]
+                let icon = item.icon.isValid() ? item.icon : path.ancestorIcon
+                page.addAction(item.name, func|path, index|() { path.sigItemPressed.call(path, index) },
+                               closesSheet: true, icon: icon)
+            }
+        }, owner: me)
+        sheet.doModal(anchor, autoDestroy: true)
+    }
 }
 
 impl IWnd for BreadcrumbCtrl
@@ -402,10 +472,11 @@ impl IWnd for BreadcrumbCtrl
     // can share a line between the path and its neighbours before it fits the path to its room.
     mtd impl measureContent(_: Math.Point)->Math.Point
     {
+        let persistent = .fitToWidth and (.externalOverflow or (.overflowCommand != null and .overflowAlways))
         var width: f32
         for ref it in .items
         {
-            if .fitToWidth and .overflowCommand and .overflowAlways and it.menuOnly
+            if persistent and it.menuOnly
             {
                 width = 0
                 continue
@@ -418,7 +489,7 @@ impl IWnd for BreadcrumbCtrl
             }
         }
 
-        if .fitToWidth and .overflowCommand and .overflowAlways
+        if persistent and not .externalOverflow
         {
             width += .themeMetrics().control_DialogHeight
         }

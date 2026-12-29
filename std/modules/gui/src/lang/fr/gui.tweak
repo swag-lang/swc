@@ -142,6 +142,8 @@ about_Copyright Copyright © % %
 fileDlg_TitleSaveFile     Enregistrer un fichier
 fileDlg_TitleSelectFile   Sélectionner un fichier
 fileDlg_TitleSelectFiles  Sélectionner des fichiers
+breadcrumb_ParentFolders  Dossiers parents…
+
 fileDlg_TitleSelectFolder Sélectionner un dossier
 fileDlg_NewFolderTitle    Nouveau dossier
 fileDlg_NewFolderField    Nom

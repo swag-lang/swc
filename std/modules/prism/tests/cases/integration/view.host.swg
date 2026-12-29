@@ -185,7 +185,8 @@ impl IRenderOverlay for UnrenderableHostOverlay
     Swag.require(result.available and result.inBounds and result.hit and result.surface.instance == instance)
     Swag.require(source.resolveInstance(result.surface.reference) == instance)
     Swag.require(not view.takePick(retained, ref result))
-    Swag.require(view.takePick(missing, ref result) and not result.available and not result.hit and result.originRevision == 0)
+    Swag.require(view.takePick(missing, ref result) and result.frameRequest == discarded and
+                 not result.available and not result.hit and result.originRevision == 0)
 
     let next = view.takeBorrowedFrame()
     Swag.require(next.lease.isValid() and next.serial == latest and next.originRevision == 42)
@@ -423,7 +424,7 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
             return view.takePick(serial, ref result)
         })
 
-        Swag.require(not result.available)
+        Swag.require(not result.available and result.frameRequest == shown + 1)
     }
 
     var hit: ViewPick

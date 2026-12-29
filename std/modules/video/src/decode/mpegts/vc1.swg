@@ -3,6 +3,7 @@
 //! Not supported: Streams without an entry point, and captions in the user data of a sequence or an entry point.
 //! Role: This file tells the picture index where VC-1 pictures start and how they relate.
 //
+#global #[Swag.StrictSafety]
 #global namespace MpegTs
 #global internal
 
@@ -26,8 +27,8 @@ impl Vc1Parser
     {
         Vc1.removeEscapes(unit.head[1 until unit.head.count], storage)
         let size = storage.count
+        // The new bytes are zeros.
         storage.resize(size + Mpeg2.PayloadPadding)
-        Memory.clear(storage.storage() + size, Mpeg2.PayloadPadding)
         return Mpeg2.BitReader.create(storage.toSlice(), 0, size)
     }
 
@@ -43,6 +44,8 @@ impl Vc1Parser
 impl IPictureParser for Vc1Parser
 {
     mtd impl readUnit(unit: *const CodedUnit, _: u32, _, next: *PictureHeader)->UnitRole fail
+        where ends .setup
+        where .setup apart from unit
     {
         if not unit.head.count
         {
@@ -110,6 +113,7 @@ impl IPictureParser for Vc1Parser
 
     // The user data of a frame and of its second field hold captions as that of an MPEG-2 picture does.
     mtd impl readCaptions(unit: *const CodedUnit, captions: *Subtitle.CaptionData)
+        where ends captions.pairs
     {
         let isUserData = unit.head.count > 1 and (unit.head[0] == Vc1.CodeFrameUser or unit.head[0] == Vc1.CodeFieldUser)
         if isUserData
@@ -123,6 +127,7 @@ impl IPictureParser for Vc1Parser
     mtd impl acceptPicture() { .isAccepted = true }
 
     mtd impl restart()
+        where ends .setup
     {
         .hasEntry = false
 

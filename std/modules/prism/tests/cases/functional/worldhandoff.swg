@@ -1729,6 +1729,40 @@ func changeWorld(thread: *const Threading.Thread)
     Swag.require(relay.receive(ref relayed) == 1 and relayed.originRevision == 12)
     requireMirror(ref relayed, ref source)
 
+    var relayFrame: WorldFrameSnapshot
+    Swag.require(relay.publishFrame(ref mirror, views, 4))
+    Swag.require(relay.receiveFrame(ref relayed, ref relayFrame) == 1)
+    Swag.require(relayFrame.originRevision() == 12 and relayed.originRevision == 12,
+                 "a paired relay lost the origin of its synchronized source")
+    Swag.require(relayFrame.simulationTick() == 4 and relayFrame.views()[1].camera.distance == 19)
+
+    let explicitSlot = relay.writer
+    Swag.require(relay.publishFrame(ref mirror, views, 5, originRevision: 0))
+    let ready = Swag.atomicLoad(ref relay.states[explicitSlot])
+    Swag.require(relay.receiveFrame(ref relayed, ref relayFrame) == 1)
+    Swag.require(relayFrame.originRevision() == 0 and relayed.originRevision == 0)
+
+    let finalSerial = relay.published
+    var run = FinalPublication{deliver: func|ref relay, ref mirror, ref views|()->WorldDelivery
+                               => relay.deliverFrame(ref mirror, views, 6)}
+    var writer: Threading.Thread
+    expect writer.init(ref deliverWorld, ref run)
+    expect writer.start()
+    defer
+    {
+        if writer.isValid()
+        {
+            relay.cancelDelivery()
+            writer.wait()
+        }
+    }
+
+    waitForWorldPacket(ref relay, ready, finalSerial)
+    Swag.require(relay.receiveFrame(ref relayed, ref relayFrame) == 1)
+    Swag.require(expect writer.waitFor(5_s))
+    Swag.require(run.outcome == .Received and relayFrame.simulationTick() == 6)
+    Swag.require(relayFrame.originRevision() == 12 and relayed.originRevision == 12)
+
     // World-only callers keep their original idle behavior. A later world-only
     // change clears the old frame instead of pairing its camera with new placements.
     Swag.require(handoff.publish(ref source) and handoff.receiveFrame(ref mirror, ref frame) == 0)

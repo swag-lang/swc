@@ -3,6 +3,7 @@
 //! Not supported: Multipart framing, shared JPEG tables, changing dimensions, audio, and stream timestamps.
 //! Role: This file indexes JPEG boundaries and hands each picture to the Pixel JPEG decoder.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mjpeg
 #global internal
 
@@ -36,6 +37,7 @@ impl IDecoder for Decoder
     mtd impl format()->StreamFormat => {"Motion JPEG", ".mjpeg;.mjpg"}
 
     mtd impl open(source: *ByteSource)->StreamInfo fail
+        where ends source.window
     {
         if source.isAtEnd()
         {
@@ -95,6 +97,11 @@ impl IDecoder for Decoder
     }
 
     mtd impl decodeFrame(source: *ByteSource, target: *Image) fail
+        where ends source.window
+        where ends target
+        where lends target
+        where source.window apart from target
+        where target apart from source
     {
         if .nextFrame >= .ends.count
         {

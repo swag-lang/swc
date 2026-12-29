@@ -15,7 +15,8 @@ choosing how many from the load it measures, and link them with
 [[Core.Threading.TaskGraph.precede]]. A job completes only when every job it spawned has
 completed, so its successors see all of that work done. A graph is built, run, then reset and
 built again: the storage of nodes and edges is kept, so a frame that rebuilds a graph of the same
-size allocates nothing.
+size allocates nothing. Use job handles from the graph's current build for edges, executor
+affinity, priority, cancellation cleanup and waits.
 
 A graph does not have to be waited for at once. [[Core.Threading.TaskGraph.start]] returns
 immediately, and work that spans several frames, such as loading or streaming resources, runs
@@ -53,6 +54,7 @@ struct TaskGraph
     mutex:       Swag.Mutex                  // Guards node storage and the first failure.
     remaining:   AtomicValue!{u32}           // Added nodes that have not completed while the graph runs.
     started:     bool                        // Whether the graph was started and not reset since.
+    timeReady:   bool                        // Read a clock before dispatching jobs.
     hasCaller:   bool                        // Whether a job must run on the calling thread.
     callerId:    u64                         // Thread that starts and waits for caller jobs.
     callerHead:  maybe *TaskGraphNode        // Ready caller jobs, guarded by mutex.
@@ -88,20 +90,21 @@ struct TaskGraphNode
     parent:       maybe *TaskGraphNode     // The job that spawned this one.
     body:         maybe func||(TaskJob) fail
     executor:     maybe *Swag.Executor
-    priority:     Swag.TaskPriority
     pending:      AtomicValue!{u32}     // Predecessors not completed, plus one while held.
     unfinished:   AtomicValue!{u32}     // This job and the jobs it spawned, until each completes.
     lock:         Swag.Mutex            // Guards `successors` against `completed`.
+    successors:   Array!{*TaskGraphNode}     // Jobs that wait for this one; kept between builds.
+    firstSpawned: maybe *TaskGraphNode       // Jobs spawned by this one, released when its body returns.
+    nextSpawned:  maybe *TaskGraphNode
+    readyTick:    u64             // When a timed job became runnable, before queue submission.
+    nextReady:    maybe *TaskGraphNode
+    priority:     Swag.TaskPriority
     completed:    bool
     held:         bool                       // Whether the hold is still counted in `pending`.
     onCaller:     bool                       // Runs in wait, on the thread that starts the graph.
     keepOnCancel: bool                       // A cleanup job also runs after the graph has failed or been cancelled.
-    successors:   Array!{*TaskGraphNode}     // Jobs that wait for this one; kept between builds.
-    firstSpawned: maybe *TaskGraphNode       // Jobs spawned by this one, released when its body returns.
-    nextSpawned:  maybe *TaskGraphNode
     inCheck:      bool     // Scratch for the cycle check.
     degree:       u32
-    nextReady:    maybe *TaskGraphNode
 }
 
 // Nodes allocated together, so a node never moves.
@@ -129,6 +132,16 @@ impl TaskJob
 
     // Returns the graph the job belongs to.
     mtd const graph()->*TaskGraph => unwrap (unwrap .node).graph
+
+    // Returns the time when this job became runnable, in [[Core.Time.monotonicTicks]] units.
+    //
+    // The sample precedes dispatch to the caller, a worker or an executor. Returns zero when
+    // [[Core.Threading.TaskGraph.setRunnableTiming]] is disabled.
+    mtd const readyAt()->u64
+    {
+        let node = unwrap .node
+        return (unwrap node.graph).timeReady ? node.readyTick : 0
+    }
 
     // Returns whether the graph was cancelled, or a job failed, so the job can return early.
     mtd const isCancelled()->bool => .graph().cancelled.isRaised()
@@ -230,6 +243,14 @@ impl TaskGraph
         return node.build == .build and target != null and target.graph == me
     }
 
+    #[Swag.Inline]
+    private mtd const checkedNode(node: TaskNode)->*TaskGraphNode
+        where result from node
+    {
+        Swag.assert(.contains(node), "a task graph operation needs a job in its current build")
+        return unwrap node.node
+    }
+
     // Makes `after` start only once `before` has completed.
     //
     // `after` must not have started: it is a job added before the graph started, or one spawned
@@ -240,8 +261,8 @@ impl TaskGraph
         where before.node keeps after
         where ends any TaskGraphNode.successors
     {
-        let first  = unwrap before.node
-        let second = unwrap after.node
+        let first  = .checkedNode(before)
+        let second = .checkedNode(after)
         Swag.assert(second.held, "a job gets predecessors only before it starts")
         Swag.assert(first != second, "a job cannot precede itself")
 
@@ -268,7 +289,7 @@ impl TaskGraph
     mtd pin(node: TaskNode, executor: *Swag.Executor)
         where node.node keeps executor
     {
-        let target = unwrap node.node
+        let target = .checkedNode(node)
         Swag.assert(target.held, "a job is pinned before it starts")
         Swag.assert(not target.onCaller, "a caller job already has a thread")
         target.executor = executor
@@ -277,7 +298,7 @@ impl TaskGraph
     // Sets how urgently `node` runs; a spawned job inherits the priority of its parent.
     mtd setPriority(node: TaskNode, priority: Swag.TaskPriority)
     {
-        let target = unwrap node.node
+        let target = .checkedNode(node)
         Swag.assert(target.held, "the priority of a job is set before it starts")
         target.priority = priority
     }
@@ -289,7 +310,7 @@ impl TaskGraph
     // resources whose preparation may have been skipped.
     mtd keepOnCancel(node: TaskNode)
     {
-        let target = unwrap node.node
+        let target = .checkedNode(node)
         Swag.assert(target.held, "a cleanup job is marked before it starts")
         target.keepOnCancel = true
     }
@@ -326,10 +347,20 @@ impl TaskGraph
         }
     }
 
+    // Enables a readiness timestamp for each job during the next run of this graph.
+    //
+    // Call before starting the graph. The setting is off by default and persists across
+    // [[Core.Threading.TaskGraph.reset]]. A job reads its timestamp with [[Core.Threading.TaskJob.readyAt]].
+    mtd setRunnableTiming(enabled: bool)
+    {
+        Swag.assert(not .started, "runnable timing is configured before the graph starts")
+        .timeReady = enabled
+    }
+
     // Returns whether the graph was started since its last reset.
     //
-    // Once started, the graph accepts new jobs only through [[Core.Threading.TaskJob.spawn]]
-    // until the host resets it.
+    // Once started, jobs can only be added by a running job through [[Core.Threading.TaskJob.spawn]]
+    // or [[Core.Threading.TaskJob.spawnCaller]] until the host resets the graph.
     mtd const isStarted()->bool => .started
 
     // Returns whether every job of a started graph has completed.
@@ -386,7 +417,7 @@ impl TaskGraph
     // jobs must be able to finish on threads independent of the caller.
     mtd waitFor(node: TaskNode, helpPool = true)
     {
-        let target = unwrap node.node
+        let target = .checkedNode(node)
         Swag.assert(.started, "a graph is started before a thread waits for one of its jobs")
         let graph = me
         if .hasCaller
@@ -536,6 +567,11 @@ impl TaskGraph
         if node.pending.sub(1) != 1
         {
             return
+        }
+
+        if .timeReady
+        {
+            node.readyTick = Time.monotonicTicks()
         }
 
         if node.onCaller

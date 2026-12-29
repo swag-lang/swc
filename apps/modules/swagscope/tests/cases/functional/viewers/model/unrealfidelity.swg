@@ -447,3 +447,55 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     let right = image.pixelColor(44, 32)
     Swag.require(left.r > left.b and right.b > right.r)
 }
+
+// The Interchange function input stores the pin name as well as the expression.
+#test
+{
+    var package = Package{version: 1012}
+    for name in ["None", "Material", "MaterialExpressionMaterialFunctionCall", "MaterialExpressionConstant3Vector",
+                 "/Interchange/Functions/MF_PhongToMetalRoughness", "BaseColor", "MaterialFunction",
+                 "FunctionInputs", "Input", "DiffuseColor", "AmbientColor", "R", "B",
+                 "StructProperty", "ObjectProperty", "ArrayProperty", "FloatProperty"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    for index in 1_u32 to 4
+    {
+        package.imports.add(ObjectImport{nameIndex: index})
+    }
+
+    var pins: Array!{u8}
+    pins.addLittleEndian(2_u32)
+    for name, index in [10_u32, 9]
+    {
+        let input: [16] u8 = [cast(u8, index + 3), 0, 0, 0, 0, 0, 0, 0, cast(u8, name), 0, 0, 0, 0, 0, 0, 0]
+        graphProperty(ref pins, 8, 13, input)
+        pins.addLittleEndian(0_u64)
+    }
+
+    for index in 4_u32
+    {
+        let start = package.data.count
+        package.data.add(0)
+        switch index
+        {
+        case 0:
+            graphProperty(ref package.data, 5, 13, [2_u8, 0, 0, 0, 0, 0, 0, 0])
+        case 1:
+            graphProperty(ref package.data, 6, 14, [252_u8, 255, 255, 255])
+            graphProperty(ref package.data, 7, 15, pins.toSlice())
+        case 2, 3:
+            graphProperty(ref package.data, index == 2 ? 11 : 12, 16, [0_u8, 0, 128, 63])
+        }
+        package.data.addLittleEndian(0_u64)
+        let classIndex = -cast(s32, Math.min(index + 1, 3))
+        package.exports.add({classIndex: classIndex, nameIndex: 1, offset: start, size: package.data.count - start})
+    }
+
+    var mounts: ProjectMounts
+    let material = expect readSurface(ref mounts, ref package, package.exports[0])
+    let base = ref material.values[cast(u32, SurfaceInput.BaseColor)]
+    Swag.require(base.present and base.factor == Vector4{0, 0, 1, 1})
+    Swag.require(material.approximate)
+}

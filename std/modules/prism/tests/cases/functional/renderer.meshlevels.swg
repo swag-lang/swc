@@ -75,7 +75,7 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
 // views ask for finer levels than the far camera. A sphere of `subdivisions` 3 cooks classic
 // levels; one of 4, past `MeshPageCook.MinTriangles`, cooks a cluster hierarchy whose cuts are
 // its levels, read from the clusters they draw (std.prism.097).
-func checkCookedLevels(subdivisions: u32)
+func checkCookedLevels(subdivisions: u32, rawPages = false)
 {
     var files     = documentFiles()
     let directory = cookDirectory()
@@ -100,7 +100,7 @@ func checkCookedLevels(subdivisions: u32)
     var levelCount    = 0_u32
     scope
     {
-        var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+        var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0, rawMeshPages: rawPages}})
         renderer.settings.shadows.enabled = false
         renderer.setMeshLevelFade(0)
         expect renderer.upload(ref scene)
@@ -127,7 +127,7 @@ func checkCookedLevels(subdivisions: u32)
         Swag.require(renderer.meshStreamingStats().drawnTriangles == fullTriangles)
     }
 
-    var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0, rawMeshPages: rawPages}})
     renderer.settings.shadows.enabled = false
     renderer.setMeshLevelFade(0)
     expect renderer.upload(ref scene)
@@ -139,6 +139,16 @@ func checkCookedLevels(subdivisions: u32)
     Swag.require(stats.drawnTriangles == coarsest and stats.loader.bytesRead < streamed.levels[0].bytes)
     Swag.require(streamed.cuts == paged)
     Swag.require(streamed.pack != null and streamed.pack.localCook)
+    if rawPages
+    {
+        let cache = unwrap renderer.cookCache
+        let compact = expect cache.keyOf(MeshCook.recipe(ref scene.meshes[0].primitives[0].deferred, true))
+        Swag.require(streamed.cook.key != compact and not streamed.clusters.isEmpty())
+        for ref cluster in streamed.clusters.clusters
+        {
+            Swag.require(cluster.uploadReady)
+        }
+    }
 
     // Closer, finer levels: each frame draws its finest resident level within the error allowed.
     var previous = cast(u64, coarsest)
@@ -165,6 +175,7 @@ func checkCookedLevels(subdivisions: u32)
 {
     checkCookedLevels(3)
     checkCookedLevels(4)
+    checkCookedLevels(4, rawPages: true)
 }
 
 // A mesh rebuilds evicted classic detail from its source when budget room returns. The pack

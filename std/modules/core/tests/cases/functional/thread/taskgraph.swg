@@ -420,3 +420,72 @@ struct JobFailure
     expect graph.join(helpPool: false)
     Swag.require(shown and not ranUnrelated.isRaised())
 }
+
+// Readiness is available on caller, spawned and dependent jobs only while timing is enabled.
+#test
+{
+    var graph: Threading.TaskGraph
+    for enabled in [false, true, false]
+    {
+        var parentReady, childReady, nextReady: u64
+        graph.setRunnableTiming(enabled)
+        let parent = graph.addCaller(func|ref parentReady, ref childReady|(job)
+        {
+            parentReady = job.readyAt()
+            discard job.spawn(func|ref childReady|(child) { childReady = child.readyAt() })
+        })
+        let next = graph.add(func|ref nextReady|(job) { nextReady = job.readyAt() })
+        graph.precede(parent, next)
+        let before = Time.monotonicTicks()
+        expect graph.run()
+        let after = Time.monotonicTicks()
+        if enabled
+        {
+            Swag.require(before <= parentReady and parentReady <= childReady)
+            Swag.require(childReady <= nextReady and nextReady <= after)
+        }
+        else
+        {
+            Swag.require(parentReady == 0 and childReady == 0 and nextReady == 0)
+        }
+
+        graph.reset()
+    }
+}
+
+// Operations reject a handle from an earlier build even after its slot is reused.
+#test
+{
+    var graph: Threading.TaskGraph
+    let stale = graph.add(func(_) {})
+    graph.reset()
+    let current = graph.add(func(_) {})
+
+    var other: Threading.TaskGraph
+    let foreign = other.add(func(_) {})
+    var executor: Swag.Executor
+    const Expected = "a task graph operation needs a job in its current build"
+    for invalid in [stale, foreign, {}]
+    {
+        let priority = Swag.catchPanic(func|ref graph, invalid|() { graph.setPriority(invalid, .Normal) })
+        Swag.require(priority.raised and Utf8.contains(priority.message(), Expected))
+        let cleanup = Swag.catchPanic(func|ref graph, invalid|() { graph.keepOnCancel(invalid) })
+        Swag.require(cleanup.raised and Utf8.contains(cleanup.message(), Expected))
+        let pinned = Swag.catchPanic(func|ref graph, ref executor, invalid|() { graph.pin(invalid, ref executor) })
+        Swag.require(pinned.raised and Utf8.contains(pinned.message(), Expected))
+        let before = Swag.catchPanic(func|ref graph, invalid, current|() { graph.precede(invalid, current) })
+        Swag.require(before.raised and Utf8.contains(before.message(), Expected))
+        let after = Swag.catchPanic(func|ref graph, invalid, current|() { graph.precede(current, invalid) })
+        Swag.require(after.raised and Utf8.contains(after.message(), Expected))
+    }
+
+    expect graph.run()
+    for invalid in [stale, foreign, {}]
+    {
+        let waiting = Swag.catchPanic(func|ref graph, invalid|() { graph.waitFor(invalid) })
+        Swag.require(waiting.raised and Utf8.contains(waiting.message(), Expected))
+    }
+
+    graph.waitFor(current)
+    Swag.require(graph.isDone() and graph.count() == 1 and other.count() == 1)
+}

@@ -30,7 +30,8 @@ struct ReplayBody
 
 struct PartitionTrace
 {
-    animationStart, animationEnd, physicsStart: u64
+    animationReady, animationStart, animationEnd: u64
+    physicsReady, physicsStart, physicsEnd:       u64
 }
 
 // Writes CPU marks on one clock so jobs from two view reports can be compared.
@@ -100,7 +101,8 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
     var routes:   [BackgroundCount] f32
     let mutableBodies = bodies.toSlice()
     let traceViews    = Env.variable("PRISM_HOST_TRACE_VIEWS") == "1"
-    var serial        = 0_u64
+    graph.setRunnableTiming(traceViews)
+    var serial = 0_u64
     Console.printf("host mode % pool workers %\n", cast(u32, mode), Swag.workerCount())
 
     for tick in warmup + sampleCount
@@ -131,9 +133,14 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
             let from            = partition * (BodyCount / PartitionCount)
             let partitionBodies = mutableBodies[from until from + BodyCount / PartitionCount]
             let timing          = ref trace[partition]
-            let animation       = graph.add(func|partitionBodies, timing, phase|(_)
+            let animation       = graph.add(func|partitionBodies, timing, phase, traceViews|(job)
             {
                 timing.animationStart = Time.monotonicTicks()
+                if traceViews
+                {
+                    timing.animationReady = job.readyAt()
+                }
+
                 for ref body, index in partitionBodies
                 {
                     let phaseOffset = phase + cast(f32, index % 17) * 0.24
@@ -142,9 +149,14 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
 
                 timing.animationEnd = Time.monotonicTicks()
             })
-            let physics = graph.add(func|partitionBodies, timing|(_)
+            let physics = graph.add(func|partitionBodies, timing, traceViews|(job)
             {
                 timing.physicsStart = Time.monotonicTicks()
+                if traceViews
+                {
+                    timing.physicsReady = job.readyAt()
+                }
+
                 for ref body in partitionBodies
                 {
                     for _ in 4
@@ -152,6 +164,11 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
                         body.velocity = body.velocity * 0.87 + (body.target - body.position) * 0.14
                         body.position += body.velocity * 0.08
                     }
+                }
+
+                if traceViews
+                {
+                    timing.physicsEnd = Time.monotonicTicks()
                 }
             })
             graph.precede(release, animation)
@@ -237,9 +254,29 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32) fail
 
         if tick >= warmup
         {
-            if traceViews and tickViews.count > 1
+            if traceViews
             {
-                traceViewStages(ref renderer, mode, tick, tickViews, tickReports)
+                for partition, index in trace
+                {
+                    Swag.require(released <= partition.animationReady and partition.animationReady <= partition.animationStart)
+                    Swag.require(partition.animationStart <= partition.animationEnd and partition.animationEnd <= partition.physicsReady)
+                    Swag.require(partition.physicsReady <= partition.physicsStart and partition.physicsStart <= partition.physicsEnd)
+                    Console.printf("host partition % % % % % % % % %\n",
+                                   cast(u32, mode),
+                                   tick,
+                                   index,
+                                   partition.animationReady,
+                                   partition.animationStart,
+                                   partition.animationEnd,
+                                   partition.physicsReady,
+                                   partition.physicsStart,
+                                   partition.physicsEnd)
+                }
+
+                if tickViews.count > 1
+                {
+                    traceViewStages(ref renderer, mode, tick, tickViews, tickReports)
+                }
             }
 
             Console.printf("host sample % % % % % % % % % % %\n",

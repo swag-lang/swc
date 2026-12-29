@@ -88,7 +88,9 @@ private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)
     // the rest.
     let pixelAngle = 2 / (Swag.abs(view.projection.y) * view.viewport.y)
     let footprint  = (depth + hit.distance) * pixelAngle + hit.distance * Swag.min(0.1 * alpha, 0.02)
-    const Parts = (Mode & .VirtualBaseColor) != .None ? SurfaceParts.VirtualBaseColor : SurfaceParts.None
+    const FactorOnly = (Mode & .CoverageFactors) != .None
+    const Parts = (FactorOnly ? SurfaceParts.MaterialFactors : .None) |
+                  ((Mode & .VirtualBaseColor) != .None ? SurfaceParts.VirtualBaseColor : .None)
     let s          = push.scene.surface!{Parts}(hit, direction, footprint, feedback: push.virtualTextureFeedback)
     var light: F32x3
     let isShaded   = s.isFront or (push.scene.materialFlags(s.material) & MaterialDoubleSided) != 0
@@ -99,7 +101,7 @@ private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)
     else if isShaded
     {
         light = tracer.punctualLight(ref s, -direction) + push.scene.indirectLight(ref s, -direction, push.probeVolume)
-        if push.scene.hasLitEmitters() and s.metallic < 1
+        if not FactorOnly and push.scene.hasLitEmitters() and s.metallic < 1
         {
             var random  = TraceRandom.of(cast(U32x2, cell), cast(u32, view.camera.w), 8)
             let isBroad = alpha / pixelAngle >= 4 * cast(f32, parameters.scale)

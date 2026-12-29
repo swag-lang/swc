@@ -225,6 +225,43 @@ private func showsNumbers(body: *Body, address: Operand)->bool
            isNumber(body.program, types.kindOf(item) == .Array ? types.leafOf(item) : item)
 }
 
+// Returns whether the bytes that a copy or a fill writes at `address` make values of what is there. A boolean and a closed enumeration have fewer
+// values than their bytes: only a copy from the same type, or zeros when zero is one of their values, gives them one.
+func writesValues(body: *Body, address, source, fill: Operand)->bool
+{
+    let item = writtenItem(body, address)
+    let kind = body.program.types.kindOf(item)
+    if kind != .Bool
+    {
+        if kind != .Enum
+        {
+            return true
+        }
+
+        completeType(body.program, item)
+        let layout = body.program.types.enumOf(item)
+        if layout.isFlags or layout.isOpen
+        {
+            return true
+        }
+    }
+
+    if source.kind != .Nothing
+    {
+        return writtenItem(body, source) == item
+    }
+
+    return fill.kind == .Constant and fill.bits == 0 and (kind == .Bool or firstDefault(body, item).kind == .Nothing)
+}
+
+// Returns the type of the numbers that an address shows.
+private func writtenItem(body: *Body, address: Operand)->TypeId
+{
+    let types = ref body.program.types
+    let item  = types.plainOf(types.get(types.plainOf(address.type)).element)
+    return item != Native.Invalid and types.kindOf(item) == .Array ? types.plainOf(types.leafOf(item)) : item
+}
+
 // Tells the checkers that the compiler works itself with an address, unless this one shows an object with `size` bytes of numbers. Zero asks for the
 // type of the address alone.
 func markAddress(body: *Body, address: Operand, size: u64, given, node: NodeId)
@@ -309,7 +346,9 @@ func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
     if not showsNumbers(body, values[0]) or
        not hasBytes(body, values[0], size, list[0]) or
        kind != .MemSet and
-       (not showsNumbers(body, values[1]) or not hasBytes(body, values[1], size, list[1]))
+       (not showsNumbers(body, values[1]) or not hasBytes(body, values[1], size, list[1])) or
+       kind != .MemCmp and
+       not writesValues(body, values[0], kind == .MemSet ? Operand.nothing() : values[1], fill)
     {
         markRaw(body, .Memory, node)
     }

@@ -697,6 +697,9 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 ### std.prism.validation.038 — Prove visible Unreal resources have converged before capture
 
 - Tags: #test #robustness #rendering #3d #streaming
+- Progress: Unreal screenshot tests wait for visible texture requests to settle under the
+  current memory budget. The Sponza Low replay settled all seven visible streamed images
+  with zero coarse images. Capture logs distinguish missing, settled and coarse images.
 - Next: Delay the first visibility feedback and individual mesh and image completions. A first
   frame can report zero missing resources before subsequent frames request their data. Compare a
   static view, a camera jump and a failed dependency.

@@ -4,8 +4,8 @@ using Core, Core.Math, Swag
 
 // Reads XML for the formats built on it.
 
-// Nested elements open at one time.
-private const MaxElementDepth = 256_u64
+// Nested elements open at one time, unless the format sets [[Prism.XmlReader.maxDepth]].
+private const DefaultElementDepth = 256_u64
 
 // Attributes of one element, which are compared with each other to refuse duplicates.
 private const MaxElementAttributes = 256_u64
@@ -67,11 +67,12 @@ private struct NamespaceBinding
 // Memory is bounded by the document and the nesting, attribute and namespace limits.
 struct XmlReader
 {
-    name:       string = ""              // Name of the current element without its prefix.
-    space:      string = ""              // Namespace of the current element, or empty.
-    attributes: Array!{XmlAttribute}     // Attributes of the current element, without namespace declarations.
-    keepsText:  bool                     // Whether `texts` receives character data.
-    texts:      Array!{XmlText}          // Character data between the last two events, in pieces that borrow the document.
+    name:       string = ""                      // Name of the current element without its prefix.
+    space:      string = ""                      // Namespace of the current element, or empty.
+    attributes: Array!{XmlAttribute}             // Attributes of the current element, without namespace declarations.
+    keepsText:  bool                             // Whether `texts` receives character data.
+    maxDepth:   u64    = DefaultElementDepth     // Nested elements open at one time.
+    texts:      Array!{XmlText}                  // Character data between the last two events, in pieces that borrow the document.
 
     private
     {
@@ -398,9 +399,9 @@ private impl XmlReader
             fail .syntaxError("the document has a second root element")
         }
 
-        if .elements.count == MaxElementDepth
+        if .elements.count == .maxDepth
         {
-            fail xmlLimitError("XML document \"%\" exceeds the limit of % nested elements", .source, MaxElementDepth)
+            fail xmlLimitError("XML document \"%\" exceeds the limit of % nested elements", .source, .maxDepth)
         }
 
         .offset += 1

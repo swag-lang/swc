@@ -1,5 +1,6 @@
 #global private
 #global namespace Vulkan
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -64,7 +65,10 @@ func readAdvertisedFeature(device: *Gpu.VulkanDevice, advertised: *const HashTab
     var physical12 = VkPhysicalDeviceVulkan12Features{pNext: ref physical13}
     var physicalFeatures = VkPhysicalDeviceFeatures2{pNext: ref physical12}
     device.vki.vkGetPhysicalDeviceFeatures2(device.physical, ref physicalFeatures)
-    Swag.require(Memory.compare(ref adapter.coreFeatures, ref physicalFeatures.features, #sizeof(VkPhysicalDeviceFeatures)) == 0)
+    #[Swag.Trusted("Both are a VkPhysicalDeviceFeatures, which has this size")]
+    {
+        Swag.require(Memory.compare(ref adapter.coreFeatures, ref physicalFeatures.features, #sizeof(VkPhysicalDeviceFeatures)) == 0)
+    }
     Swag.require(not adapter.vulkan12Features.pNext and not adapter.vulkan13Features.pNext)
     Swag.require(adapter.vulkan12Features.timelineSemaphore == physical12.timelineSemaphore)
     Swag.require(adapter.vulkan12Features.drawIndirectCount == physical12.drawIndirectCount)

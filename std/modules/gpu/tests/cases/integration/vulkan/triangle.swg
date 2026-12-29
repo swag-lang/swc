@@ -372,3 +372,41 @@ func paintColor(push: PaintPush)->F32x4 => push.color
 
     Swag.require(device.stats().validationMessages == 0)
 }
+
+
+// Multisampled integer attachments retain an integer ID when Vulkan resolves the target.
+#[Swag.Shader.Fragment]
+func paintId()->u32 => 0x1234ABCD
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect VulkanDevice.open({validation: true, shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+    for requested in [1_u32, 2, 4, 8]
+    {
+        let target = expect gpu.createTarget({width: ImageSize, height: ImageSize, samples: requested, format: .R32Uint, sampled: true})
+        defer gpu.destroyTarget(target)
+        let actual = expect gpu.targetDesc(target)
+        Swag.require(actual.samples <= requested)
+        let pipeline = expect gpu.createPipeline({shaders: {Swag.shaderOf(placeTriangle), Swag.shaderOf(paintId)},
+                                                   cullMode: .None, depthTest: false,
+                                                   attachments: {color: .R32Uint, samples: actual.samples}})
+        defer gpu.destroyPipeline(pipeline)
+        var commands: CommandList
+        commands.beginPass(target, {})
+        commands.setPipeline(pipeline)
+        commands.draw(3)
+        commands.endPass()
+        let lists: [1] *const CommandList = [ref commands]
+        expect gpu.wait(expect gpu.submit({lists: lists}))
+        let readback = expect gpu.readTargetTexels(target)
+        let center = ((ImageSize / 2) * ImageSize + ImageSize / 2) * #sizeof(u32)
+        var value: u32
+        Memory.copy(ref value, ref readback.bytes[center], #sizeof(u32))
+        Swag.require(value == 0x1234ABCD)
+    }
+
+    Swag.require(device.stats().validationMessages == 0)
+}

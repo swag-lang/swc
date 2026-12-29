@@ -700,7 +700,7 @@ impl MemoryChecker
             .flow.fresh.pass(at)
         }
 
-        if isLast and not .isTrusted[at]
+        if isLast
         {
             .readOperands(at, inst)
         }
@@ -883,13 +883,21 @@ impl MemoryChecker
         while use < .uses.count and .uses[use].last == at
         {
             let mark = .uses[use]
-            discard .readValue(at, mark.first, mark.position)
-            if mark.what != 0
+            if not .isTrusted[at] or .openUses[use]
             {
-                .readPlace(at, mark.first, mark.what - 1, 1, mark.position, .canReadAddress(mark.first))
+                discard .readValue(at, mark.first, mark.position)
+                if mark.what != 0
+                {
+                    .readPlace(at, mark.first, mark.what - 1, 1, mark.position, .canReadAddress(mark.first))
+                }
             }
 
             use += 1
+        }
+
+        if .isTrusted[at]
+        {
+            return
         }
 
         switch inst.op

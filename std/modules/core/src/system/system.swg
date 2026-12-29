@@ -10,8 +10,21 @@
 func pushContext(cxt: Swag.Context, stmt: #code)
 {
     let prev = Swag.getContext()
-    defer Swag.setContext(prev)
+    defer
+    {
+        #[Swag.Trusted("It is the context that this thread had, which the statement cannot end")]
+        {
+            Swag.setContext(prev)
+        }
+    }
 
-    Swag.setContext(cxt)
+    #[Swag.Trusted("The read where the statement ends keeps this context, and the previous one is back before this macro ends")]
+    {
+        Swag.setContext(cxt)
+    }
+
+    // `cxt` is the value of the caller, which stays current for the whole statement. This read, which runs where the statement
+    // ends on every way out, makes the checker refuse a statement that ends or moves it.
+    defer discard cxt.user0
     #inject(stmt)
 }

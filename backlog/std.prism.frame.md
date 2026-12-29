@@ -874,6 +874,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   The main view reaches tick three while the slow view's full queue rejects it. A draw of
   the slow view reports tick two and its matching origin. Retrying reaches tick three
   while the presenter still holds the frame tagged with tick zero.
+- Evidence: A Vulkan host graph cancels a view after its world hand-off applied tick 101 and
+  origin 9. The skipped report has neither identifier. A retry of that packet uses the next
+  view serial and the paired tick and origin. After tick 102 and origin 10 reach the mirror,
+  the delayed timings for the retry still carry tick 101, origin 9 and its submission tickets.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

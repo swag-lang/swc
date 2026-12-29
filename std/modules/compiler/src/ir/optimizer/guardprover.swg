@@ -260,7 +260,103 @@ impl GuardProver
             deref last = {op: .Jump, dst: NoValue, a: pass.target, b: NoValue, position: last.position}
         }
 
-        return .passes.count != 0 or .hasDivided
+        // The names still describe the instructions only when their positions stayed the same.
+        var changed = false
+        if isTested and not .hasDivided
+        {
+            for block in graph.order
+            {
+                if .combineOverflows(function, graph, block)
+                {
+                    changed = true
+                }
+            }
+        }
+
+        return changed or .passes.count != 0 or .hasDivided
+    }
+
+    // For x * k + c, the last x whose product fits may be the first whose sum does not.
+    // Test that single boundary once and distinguish the two trap sites only on failure.
+    mtd combineOverflows(function: *IrFunction, graph: *FlowGraph, block: u32)->bool
+    {
+        let range = function.blocks[block]
+        let end   = range.first + range.count - 1
+        let first = function.code[end]
+        if first.op != .Branch or range.count < 2 or function.blocks[first.a].count != 1 or not isStop(function, first.a)
+        {
+            return false
+        }
+
+        let compare = function.code[end - 1]
+        if compare.op != .LtU or
+           compare.dst != first.dst or
+           compare.dst == compare.a or
+           compare.dst == compare.b
+        {
+            return false
+        }
+
+        // The product, optional constant and sum must be the only work before the carry test.
+        let next = function.blocks[first.b]
+        if next.count != 4 and (next.count != 5 or .code[next.first + 1].op != .Const)
+        {
+            return false
+        }
+
+        let last   = next.first + next.count - 1
+        let second = function.code[last]
+        if second.op != .Branch or function.blocks[second.a].count != 1 or not isStop(function, second.a) or graph.predecessorsOf(first.b).count != 1
+        {
+            return false
+        }
+
+        let test    = .code[end - 1]
+        let product = .code[next.first]
+        let sum     = .code[last - 2]
+        let carry   = .code[last - 1]
+        if product.op != .Mul or
+           product.type != test.type or
+           product.a != test.b or
+           sum.op != .Add or
+           sum.type != test.type or
+           sum.a != product.dst or
+           carry.op != .LtU or
+           carry.type != test.type or
+           carry.a != sum.dst or
+           carry.b != product.dst or
+           .code[last].dst != carry.dst
+        {
+            return false
+        }
+
+        let limit  = .constantOf(test.a)
+        let factor = .constantOf(product.b)
+        let extra  = .constantOf(sum.b)
+        if not limit.isKnown or not factor.isKnown or factor.bits < 2 or not extra.isKnown
+        {
+            return false
+        }
+
+        let most = maskOf(test.type)
+        if most / factor.bits != limit.bits or (most - extra.bits) / factor.bits != limit.bits - 1
+        {
+            return false
+        }
+
+        // Equality now goes to the same cold block as a larger input. No other use of the
+        // comparison can see a different result, since both failures end in bare traps.
+        let cold  = function.addBlock()
+        let truth = function.addValue(.I8)
+        function.code[end - 1].op = .LeU
+        function.code[end].a      = cold
+        function.code[last]       = {op: .Jump, dst: NoValue, a: second.b, b: NoValue, position: second.position}
+        function.blocks[cold]     = {cast(u32, function.code.count), 2}
+        var which = compare
+        which.dst = truth
+        function.code.add(which)
+        function.code.add(IrInst{op: .Branch, dst: truth, a: first.a, b: second.a, position: first.position})
+        return true
     }
 
     // Reads `function` for [[Compiler.GuardProver.passesInLoop]].

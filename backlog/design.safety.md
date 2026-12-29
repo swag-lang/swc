@@ -1073,6 +1073,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   storage of its own object, for the owner to choose. The trusted blocks of `rendergpu` stay. (2) `owned[i] = fill()` and `views[i] = owned[i].toSlice()`
   in one loop are refused because nothing says that a turn assigns an element that no earlier view shows. Two loops say it, as `jp2/sampled.swg` does
   now (`memory.owned_then_views.swg`). (3) Two `Swag.Rects` of one value, in fields or in an array, are the question C50 of design.safety.005.
+- Measured on 2026-12-29, each file marked alone: most of the files that wait have at most 40 errors. The `help` lines that add a clause, applied until nothing changes,
+  finish nothing alone (`swagvault/src/driverinstall.swg` passes on Linux only): the clauses reach an interface or a function type that cannot say them, or end on an
+  `unmarked_pointer`, an `ended_view` or a foreign call. `swagvault`: several windows wait for `.mcpOperation.status`, said to still show what `opSet` ended,
+  in one shared function, which is the first one to read.
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006
 - `gpu` (2026-12-29) waits on: provider registration of a function that says `waits` (`parallel{fill,extreme}`), a waiting `requireFreeDescriptors` interface (`vulkan/descriptortables`), a view field beside an owner (`cpu/textures`, `pipelinestore`, `ShaderSources` from a linked pair), raw texel and interpreter memory (`texel`, `cpu/softgpu`), and Vulkan structure fills.

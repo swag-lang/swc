@@ -734,8 +734,12 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   in Unreal at 1920 by 1080. The facade lines, lamp and road markings match the saved
   `JP_Camera_MainStreet` camera. Use Prism eye `-4.5 2.25 -1.8`, target
   `5.469506 2.235551 -1.019778`, vertical FOV `46.69213` and aspect `1.777778`.
-  With UE5.8 mesh name arrays decoded, the map produces 764,629 triangles, 4 material
-  shaders and 85 approximated materials. Most blocked color graphs use `MaterialExpressionCustom`.
+  With UE5.8 mesh name arrays decoded, the map produces 764,629 triangles. The baseline
+  had 4 generated shader assets and 85 approximated materials. Translated surface pins
+  and Custom nodes now produce 38 shader assets and 37 reported approximations. The
+  remaining reports include 35 materials using the saved material collection values.
+  The 640-pixel Low Vulkan capture cooks the shaders with fallbacks disabled and
+  settles all 23 visible streamed images and 6 visible streamed meshes.
   The only unresolved mesh and material are the Engine cylinder and WorldGridMaterial. Three
   other stock shapes use the local substitutes. Use the saved afternoon scene for the first
   comparison and track midnight separately because it advances the level sequence in Unreal.

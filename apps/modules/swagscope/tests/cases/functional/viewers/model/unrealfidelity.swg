@@ -547,6 +547,11 @@ private func linkedMaterialGraph(custom: bool)->Package
             if custom
             {
                 const Body = """
+                    uint3 bytes = (uint3)round(saturate(float3(VC,.25,.5))*255.);
+                    uint id = (bytes.r << 16) | (bytes.g << 8) | bytes.b;
+                    if (!(id == 0u || ((id & 255u) == 128u && bytes.r > 128u && 4294967294u != 4294967295u)))
+                        return 0.;
+                    if (bytes.r < 128u) { return 1.; }
                     float2 scaled = UV.xy * float2(1.,.5);
                     scaled.x += fwidth(UV.x);
                     float edge = smoothstep(.5,1.5,scaled.x);

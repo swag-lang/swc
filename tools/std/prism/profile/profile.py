@@ -310,11 +310,12 @@ def read_trace_events(path):
         return json.load(source)["traceEvents"]
 
 
-def timing_distribution(samples):
+def timing_distribution(samples, percentiles=(95,)):
     values = sorted(samples)
     if not values:
         return None
-    return {"median_us": median(values), "p95_us": values[ceil(0.95 * len(values)) - 1]}
+    return {"median_us": median(values),
+            **{f"p{p}_us": values[ceil(p * len(values) / 100) - 1] for p in percentiles}}
 
 
 def gpu_summary(events):
@@ -346,6 +347,46 @@ def gpu_summary(events):
         "calibrated_frames": sum(bool(frames[index].get("gpu_calibrated")) for index in frame_passes),
         "passes": [{"name": name, "measured_frames": len(samples), **timing_distribution(samples)}
                    for name, samples in sorted(pass_samples.items())],
+    }
+
+
+def presentation_summary(events):
+    """Match one view's notifications to its CPU submission timestamps."""
+    submissions, notifications = {}, []
+    for event in events:
+        request = event.get("args", {}).get("frame_request")
+        if not request:
+            continue
+        if event.get("cat") == "frame" and event.get("ph") == "X":
+            submissions[request] = event_end(event)
+        elif event.get("cat") == "presentation" and event.get("ph") == "I":
+            notifications.append((request, event["ts"]))
+
+    samples = []
+    unmatched = inconsistent = 0
+    for request, timestamp in notifications:
+        if request not in submissions:
+            unmatched += 1
+            continue
+        delay = timestamp - submissions[request]
+        # Trace timestamps and durations are rounded independently to nanoseconds.
+        if delay < -0.002:
+            inconsistent += 1
+            continue
+        samples.append(round(max(delay, 0), 3))
+
+    notified = {request for request, _ in notifications}
+    timings = timing_distribution(samples, (95, 99))
+    if timings is not None:
+        timings["median_us"] = round(timings["median_us"], 4)
+    return {
+        "timed_requests": len(submissions),
+        "presentation_events": len(notifications),
+        "timed_requests_without_presentation": len(submissions.keys() - notified),
+        "unmatched_presentations": unmatched,
+        "presentations_before_submission": inconsistent,
+        "measured_presentations": len(samples),
+        "submit_to_host_notification": timings,
     }
 
 
@@ -582,6 +623,8 @@ def main():
     prefix.add_argument("timeline", type=Path)
     gpu = commands.add_parser("gpu-summary", help="summarize the measured GPU passes in a Prism trace")
     gpu.add_argument("timeline", type=Path)
+    presentation = commands.add_parser("presentation-summary", help="summarize CPU submission to host presentation notifications")
+    presentation.add_argument("timeline", type=Path)
     args = parser.parse_args()
     try:
         if args.action == "record":
@@ -590,8 +633,10 @@ def main():
             report(args.directory)
         elif args.action == "prefix-replay":
             report_prefix_replay(args.timeline)
-        else:
+        elif args.action == "gpu-summary":
             print(json.dumps(gpu_summary(read_trace_events(args.timeline)), indent=2))
+        else:
+            print(json.dumps(presentation_summary(read_trace_events(args.timeline)), indent=2))
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         print(str(error), file=sys.stderr)
         return 1

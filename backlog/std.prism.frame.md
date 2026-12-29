@@ -48,6 +48,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   A shared-executor fixture queues two independent host graphs ahead of the renderer's first
   child job. The second graph's busy rejection preserves its earlier report. The first graph
   submits on the executor, and the second submits when its caller retries after the first joins.
+  A stopped device executor also rejects entry before recording and preserves previous
+  tickets. The host can build the graph before starting the executor. A retry built in
+  that order draws on the same thread as its pinned host predecessor.
   Guarded Core operations check job ownership and build before adding edges, changing
   job policies or waiting on a job.
   An empty batch uses one completion job, which preserves predecessor ordering and lets

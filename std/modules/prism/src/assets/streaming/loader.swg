@@ -1368,6 +1368,7 @@ private impl Loader
         entry.read.size                = desc.size
         entry.read.codec               = desc.codec
         entry.read.profileCapture      = .profileCapture
+        entry.read.profileLoadId       = 0
         entry.read.outputSize          = desc.codec == .None ? desc.size : desc.outputSize
         entry.read.destination         = destination
         entry.read.borrowedDestination = destination.count != 0
@@ -2591,7 +2592,7 @@ private impl Loader
     // Decompresses and decodes an entry, then records its outcome.
     mtd decodeEntry(entry: *LoadEntry)
     {
-        let span = .profileCapture?.beginWork(entry.profileStage) orelse ProfileWork{}
+        let span = .profileCapture ? entry.read.profileWork(unwrap .profileCapture, entry.profileStage) : ProfileWork{}
         var asset: String
         if span.capture
         {

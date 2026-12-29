@@ -77,6 +77,7 @@ struct Read
 
     owner:               maybe *void     // The request the read belongs to.
     profileCapture:      maybe *ProfileSnapshot
+    profileLoadId:       u64
     profileAsset:        String
     profileType:         ProfileAssetType = .Unspecified
     borrowedDestination: bool     // The loader reads into memory supplied by its caller.
@@ -85,6 +86,8 @@ struct Read
     stampFile:           bool     // Read the current file and report the version of its handle.
     fileStamp:           Cook.SourceStamp
 }
+
+private var g_ProfileLoadCount: Swag.AtomicValue!{u64}
 
 internal struct ReadProfile
 {
@@ -111,10 +114,29 @@ impl Read
         }
     }
 
-    internal mtd const beginProfile(name: string)->ReadProfile
+    // A read and its decode run in order, even when they use different workers.
+    // Allocate their shared ID only when there is a capture to publish it to.
+    internal mtd profileWork(capture: *ProfileSnapshot, name: string)->ProfileWork
+        where result from capture or name
+    {
+        var work = capture.beginWork(name)
+        if work.capture and .owner
+        {
+            if not .profileLoadId
+            {
+                .profileLoadId = g_ProfileLoadCount.add(1) + 1
+            }
+
+            work.loadId = .profileLoadId
+        }
+
+        return work
+    }
+
+    internal mtd beginProfile(name: string)->ReadProfile
         where result from me or name
     {
-        let work = .profileCapture?.beginWork(name) orelse ProfileWork{}
+        let work = .profileCapture ? .profileWork(unwrap .profileCapture, name) : ProfileWork{}
         if not work.capture
         {
             return {}

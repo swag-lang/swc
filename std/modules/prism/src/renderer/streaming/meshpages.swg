@@ -690,14 +690,7 @@ private impl Renderer
             return false
         }
 
-        var classic = streamed.levels.count - 1
-        while classic and (view.error == 0 or streamed.levels[classic].error * scale > view.error)
-        {
-            classic -= 1
-        }
-
         let dag           = ref streamed.clusters
-        let indexLimit    = cast(u64, streamed.levels[classic].indexCount) * 2 / 3
         let fallbackBytes = streamed.levels.back().bytes
         if dag.groups[dag.root()].poolBytes + fallbackBytes > .meshMemoryBudget
         {
@@ -706,6 +699,21 @@ private impl Renderer
 
         dag.cut(ref .meshClusterRefine, view)
         .meshClusterDraws.clear()
+
+        // A range fallback has to draw now, including costly pages if the
+        // classic levels are absent. Ordinary views can request a cheaper base.
+        if .gpuCulling.forceResidentClusters and not .primitives[item.primitive].indexCount
+        {
+            return true
+        }
+
+        var classic = streamed.levels.count - 1
+        while classic and (view.error == 0 or streamed.levels[classic].error * scale > view.error)
+        {
+            classic -= 1
+        }
+
+        let indexLimit = cast(u64, streamed.levels[classic].indexCount) * 2 / 3
         return dag.drawn(.meshClusterRefine.toSlice(), view.frustum, ref .meshClusterDraws) <= indexLimit
     }
 

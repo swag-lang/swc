@@ -1798,6 +1798,15 @@ impl GpuClusterCut
 
 impl ClusterCutFrame
 {
+    mtd clearFeedback()
+    {
+        .pending.clear()
+        .casters.clear()
+        .feedbackViews   = 0
+        .feedbackCasters = 0
+        .feedbackDemand  = 0
+    }
+
     mtd releaseViews(device: IDevice)
     {
         if .views.isValid()
@@ -2550,11 +2559,7 @@ impl Renderer
                 }
             }
 
-            pending.clear()
-            last.casters.clear()
-            last.feedbackViews   = 0
-            last.feedbackCasters = 0
-            last.feedbackDemand  = 0
+            last.clearFeedback()
         }
 
         culling.clusters    = false

@@ -225,6 +225,48 @@ internal impl Renderer
         d.frame.viewport = [cast(f32, d.width), cast(f32, d.height), d.transmits ? Math.sqrt(cast(f32, d.width) * d.height) : 0, mipBias]
     }
 
+    // Both camera and shadow lists may omit instances assigned to the GPU cut.
+    // Rebuild them from the world before recording passes when the cut cannot fit.
+    private mtd prepareCpuClusterDraws(d: *ViewDraw) fail
+    {
+        let culling = ref .gpuCulling
+        culling.resetCulledDraws()
+        culling.demanding.clear()
+        culling.forceResidentClusters = true
+        defer culling.forceResidentClusters = false
+        if d.slot < culling.cut.frames.count
+        {
+            culling.cut.frames[d.slot].clearFeedback()
+        }
+
+        let world    = d.world
+        let prepared = ref .viewPreparation
+        var camera   = deref d.cameraFrame
+        camera.gpuClusters  = false
+        camera.gpuCulling   = false
+        camera.clusterSeeds = null
+
+        .drawItems.clear()
+        world.cull(camera.planes, 0, world.slotCount(), ref .drawItems)
+        try .prepareDraws(world, camera.eye, camera.forward, camera.viewProjection, camera.width, camera.height,
+                          d.picking.isValid(), camera.usesGBuffer(), advanceLevels: false, frame: ref camera,
+                          lightView: ref prepared.lightView)
+        .cullOccludedDraws(world, ref camera, d.picking.isValid())
+
+        try .prepareShadowSeeds(world, ref camera, false)
+        .shadows.cutsOnGpu = false
+        for ref view in .shadows.views.toSlice()[0 until prepared.shadowViews] where not view.retained
+        {
+            view.items.clear()
+            world.cull(view.planes, 0, world.slotCount(), ref view.items, shadows: true)
+        }
+
+        try .uploadLights(world, prepared.shadowViews)
+        .sortPassDraws(prepared.shadowViews)
+        try .writeDrawSlots(d.slot, prepared.shadowViews)
+        try .writeMeshClusters(d.slot)
+    }
+
     // Takes the frame slot, then writes the draw slots, clusters and culled draws it reads.
     mtd beginViewDrawFrame(d: *ViewDraw) fail
     {
@@ -239,7 +281,19 @@ internal impl Renderer
         let slotting = profiler.beginJob("draw slots")
         try .writeDrawSlots(d.slot, prepared.shadowViews)
         try .writeMeshClusters(d.slot)
-        try .prepareCulledDraws(d.world, d.cameraFrame, d.slot, d.cameraFrame.usesGBuffer())
+        catch
+        {
+            try .prepareCulledDraws(d.world, d.cameraFrame, d.slot, d.cameraFrame.usesGBuffer())
+        } as error
+        {
+            if not .gpuCulling.cutsOnGpu or not (error is Errors.OverflowError)
+            {
+                fail error
+            }
+
+            try .prepareCpuClusterDraws(d)
+        }
+
         try .prepareShadowCulledDraws(d.world, d.slot, d.shadowViews)
         profiler.endJob(slotting)
 

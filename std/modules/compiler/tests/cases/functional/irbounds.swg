@@ -170,3 +170,39 @@ func buildBounds(b: *IrBuilder, seed: u64)
         Swag.require(countOf(ref module, 0, .Trap) == (kind == .Small ? 0 : 1), Format.toString("%", kind).toString())
     }
 }
+
+// Negating a value clamped to [-15, 0] gives an index below sixteen. Extending either end
+// can fail, and the smallest signed input stays negative when negated.
+#test
+{
+    enum Range
+    {
+        Fits
+        TooLow
+        TooHigh
+        Minimum
+    }
+
+    for kind in Range
+    {
+        var module: IrModule
+        var b       = IrWriter.start(ref module, "negative", .I64, [.I64])
+        let pass    = b.addBlock()
+        let stop    = b.addBlock()
+        let lower   = b.integer(.I64, kind == .TooLow ? -16 : -15)
+        let upper   = b.integer(.I64, kind == .TooHigh ? 1 : 0)
+        let hi      = b.op(.Select, .I64, upper, 0, imm: b.op(.LtS, .I64, upper, 0))
+        let clamped = kind == .Minimum ? hi : b.op(.Select, .I64, lower, hi, imm: b.op(.LtS, .I64, 0, lower))
+        let index   = b.op(.Neg, .I64, clamped)
+        let fits    = kind == .Minimum ? b.op(.LeS, .I64, upper, index) : b.op(.LtU, .I64, index, b.integer(.I64, 16))
+        b.branch(fits, pass, stop)
+        b.begin(pass)
+        b.ret(index)
+        b.begin(stop)
+        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Bounds)})
+        Swag.require(verifyModule(ref module).isValid())
+        optimizeModule(ref module, .Full)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countOf(ref module, 0, .Trap) == (kind == .Fits ? 0 : 1), Format.toString("%", kind).toString())
+    }
+}

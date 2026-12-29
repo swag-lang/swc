@@ -2163,7 +2163,7 @@ private impl GuardProver
             let limit = .tableBound(def, isSigned, isLeast, moment, MaxRange)
             return isLeast ? question.offset.isAtMost(limit) : limit.isAtMost(question.offset)
 
-        case .Mul, .Or, .Xor, .CountOnes, .LeadingZeros, .TrailingZeros:
+        case .Neg, .Mul, .Or, .Xor, .CountOnes, .LeadingZeros, .TrailingZeros:
             return .proveByRange(question, moment)
 
         default:
@@ -2624,6 +2624,33 @@ private impl GuardProver
             }
         }
 
+        // A selected value only has to fit on the arm that gives it. This includes
+        // nested selections such as x < low ? low : x > high ? high : x.
+        for i in .firstNow until cast(u32, .assumed.count)
+        {
+            let arm  = .assumed[i]
+            let test = .definitionOf(arm.condition)
+            if not test or
+               test.op < .LtS or
+               test.op > .LeU or
+               test.a != value and test.b != value
+            {
+                continue
+            }
+
+            let relation = relationOf(test.op, arm.isTrue)
+            let bound    = boundOf(test.a == value ? relation : mirrorOf(relation))
+            let other    = .constantOf(test.a == value ? test.b : test.a)
+            if other.isKnown and
+               bound.isOrder and
+               bound.isSigned == isSigned and
+               bound.isLeast == isLeast
+            {
+                let edge = numberOf(other.bits, type, isSigned).plus(Wide.of(bound.offset))
+                best = nearest(best, edge, isLeast)
+            }
+        }
+
         let def = .definitionOf(value)
         if not def
         {
@@ -2663,6 +2690,19 @@ private impl GuardProver
             let most  = .rangeOf(def.a, isSigned, false, moment, depth - 1)
             let fits  = limitOf(def.type, isSigned, true).isAtMost(least) and most.isAtMost(limitOf(def.type, isSigned, false))
             return fits ? (isLeast ? least : most) : limit
+
+        case .Neg:
+
+            // Negating the smallest signed value gives it back. As an unsigned
+            // result a negation is exact whenever the operand is nonpositive.
+            let least = .rangeOf(def.a, true, true, moment, depth - 1)
+            let most  = .rangeOf(def.a, true, false, moment, depth - 1)
+            if isSigned ? isLeast and isSame(least, limit) : (Wide{}).isBelow(most)
+            {
+                return limit
+            }
+
+            return (isLeast ? most : least).negated()
 
         case .Add, .Sub:
             let isDifference = def.op == .Sub
@@ -2763,8 +2803,12 @@ private impl GuardProver
             return isLeast ? Wide{} : Wide{sizeOf(def.type) * 8, 0}
 
         case .Select:
-            let first  = .rangeOf(def.a, isSigned, isLeast, moment, depth - 1)
+            let before = .assumed.count
+            .assumed.add(Assumption{cast(u32, def.imm), true})
+            let first = .rangeOf(def.a, isSigned, isLeast, moment, depth - 1)
+            .assumed[before].isTrue = false
             let second = .rangeOf(def.b, isSigned, isLeast, moment, depth - 1)
+            .assumed.resize(before)
             return first.isBelow(second) == isLeast ? first : second
 
         default:
@@ -2963,6 +3007,11 @@ private impl GuardProver
     // the first value of the counter, or the one that ends the loop.
     mtd rangeOfMerge(value: u32, isSigned, isLeast: bool, depth: u32)->Wide
     {
+        // Choices made now need not hold on a previous turn.
+        let first = .firstNow
+        .firstNow = cast(u32, .assumed.count)
+        defer .firstNow = first
+
         let name   = .names[value]
         let limit  = limitOf(name.type, isSigned, isLeast)
         var end    = limit
@@ -2997,9 +3046,6 @@ private impl GuardProver
             return end
         }
 
-        let first = .firstNow
-        .firstNow = cast(u32, .assumed.count)
-        defer .firstNow = first
         let isProven = .withoutNeeds(.prove(Question{value, NoValue, isSigned, false, isLeast, end}, Moment{name.block}, MaxDepth))
         return isProven ? end : limit
     }

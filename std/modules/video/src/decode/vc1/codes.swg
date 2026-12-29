@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: VC-1 (SMPTE ST 421) decoder component.
 //! Supported: The variable length codes of every profile, for pictures of every coding mode.
 //! Not supported: This file does not know what a code stands for.
@@ -39,6 +40,7 @@ impl CodeTable
     }
 
     private mtd addNode(sizes: [..] const u8, codes, values: [..] const u32, prefix, prefixSize: u32, width: *u32)->u32
+        where ends .nodes
     {
         var longest = 0_u32
         for size, index in sizes where size > prefixSize and codes[index] >> (size - prefixSize) == prefix
@@ -87,7 +89,7 @@ impl CodeTable
     #[Swag.Inline]
     mtd const read(bits: *Mpeg2.BitReader)->s32
     {
-        let nodes  = .nodes.storage()
+        let nodes  = .nodes.toSlice()
         var window = bits.window()
         var width  = .width
         var entry  = nodes[window >> (64 - width)]
@@ -172,6 +174,25 @@ struct CodeTables
 impl CodeTables
 {
     mtd build()
+        where ends .twoFieldMotion
+        where ends .twoBlocks
+        where ends .tile.nodes
+        where ends .subblocks
+        where ends .singleMode
+        where ends .oneFieldMotion
+        where ends .motion
+        where ends .mixedMode
+        where ends .macroblockTransform
+        where ends .lumaDc
+        where ends .intraPattern.nodes
+        where ends .interlacedPattern
+        where ends .interPattern
+        where ends .frameMode
+        where ends .fourVectorMode
+        where ends .fourBlocks
+        where ends .coefficients
+        where ends .chromaDc
+        where ends .blockTransform
     {
         .intraPattern.build(IntraPatternSizes, IntraPatternCodes)
         .tile.build(TileSizes, TileCodes)

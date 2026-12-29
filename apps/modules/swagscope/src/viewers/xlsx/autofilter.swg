@@ -687,78 +687,83 @@ impl Grid
         .sendCommandEvent(WorkbookCommands.Filter, tokens.toSlice())
     }
 
-    mtd createPivotFilterMenu(index: u64)->*MenuCtrl
+    private mtd addPivotChoice(page: *OptionSheet.Page, label: string, id: WndId, index: u64, value: u32, checked: bool, disabled: bool = false)
+    {
+        page.addChoice(label, checked, func|grid = me, id, index, value|()
+        {
+            let argument = value == Swag.U32.Max ? String.from("all") : Format.toString("%", value)
+            grid.sendCommand!{PivotOptions}(id, {pivot: index + 1, value: argument})
+        }, disabled: disabled)
+    }
+
+    private mtd describePivotGroups(page: *OptionSheet.Page, index: u64)
     {
         let sheet = unwrap .sheet
         let pivot = ref sheet.pivots[index]
-        let menu  = MenuCtrl.createPopup(me, owner: me)
-        menu.addLabel(pivot.rows[0])
-        addPivotMenuChoice(menu, texts().ui_AllPivotGroups, WorkbookCommands.PivotGroup, index, "all", pivot.selected == Swag.U32.Max)
+        page.addHeading(pivot.rows[0])
+        .addPivotChoice(page, texts().ui_AllPivotGroups, WorkbookCommands.PivotGroup, index, Swag.U32.Max, pivot.selected == Swag.U32.Max)
         for _, group in pivot.groups
         {
             let label = pivot.groupLabel(sheet, cast(u32, group))
             if label.count
             {
-                addPivotMenuChoice(menu, label, WorkbookCommands.PivotGroup, index, Format.toString("%", group), pivot.selected == group)
+                .addPivotChoice(page, label, WorkbookCommands.PivotGroup, index, cast(u32, group), pivot.selected == group)
             }
         }
 
         if not pivot.cache.page and not pivot.cache.choices.isEmpty()
         {
-            menu.addSeparator()
-            menu.addPopup(pivot.cache.fieldName, .createPivotCacheMenu(index, pivot), icon: .theme().icon(.Filter, themeRowIconSize(.themeMetrics())))
+            page.addLink(pivot.cache.fieldName,
+                         "",
+                         func|grid = me, index|(choices) { grid.describePivotCache(choices, index) },
+                         icon: .theme().icon(.Filter, themeRowIconSize(.themeMetrics())))
         }
-
-        return menu
     }
 
-    private mtd createPivotCacheMenu(pivotIndex: u64, pivot: *const SavedPivot)->*MenuCtrl
+    private mtd describePivotCache(page: *OptionSheet.Page, index: u64)
     {
-        let menu = MenuCtrl.createPopup(me, owner: me)
+        let pivot = ref .sheet!.pivots[index]
         if pivot.cache.page
         {
-            menu.addLabel(pivot.cache.fieldName)
+            page.addHeading(pivot.cache.fieldName)
         }
 
         let all      = pivot.cache.page ? texts().ui_RestorePivotPage : texts().ui_AllPivotGroups
         let restored = pivot.cache.page ? not pivot.pageEdited : pivot.status == Swag.U32.Max
-        addPivotMenuChoice(menu, all, WorkbookCommands.PivotStatus, pivotIndex, "all", restored)
-        for ref choice, index in pivot.cache.choices
+        let disabled = .sendComputeCommandStateEvent(WorkbookCommands.PivotStatus).disabled
+        .addPivotChoice(page, all, WorkbookCommands.PivotStatus, index, Swag.U32.Max, restored, disabled)
+        for ref choice, choiceIndex in pivot.cache.choices
         {
             let label   = choice.label.isEmpty() ? texts().ui_FilterBlank : choice.label.toString()
-            let checked = pivot.cache.page ? pivot.pageEdited and pivot.pageChoices.count == 1 and pivot.pageChoices[0] == index :
-                          pivot.status == index
-            addPivotMenuChoice(menu, label, WorkbookCommands.PivotStatus, pivotIndex, Format.toString("%", index), checked)
+            let checked = pivot.cache.page ? pivot.pageEdited and pivot.pageChoices.count == 1 and pivot.pageChoices[0] == choiceIndex :
+                          pivot.status == choiceIndex
+            .addPivotChoice(page, label, WorkbookCommands.PivotStatus, index, cast(u32, choiceIndex), checked, disabled)
         }
 
         if pivot.cache.page
         {
-            menu.addSeparator()
-            let options = pivotArguments(pivotIndex)
-            let tokens  = CommandLine.argumentViews(options.toSlice())
-            menu.addItem(Format.toString("%…", texts().ui_ChoosePivotValues), WorkbookCommands.PivotValues).setArguments(tokens.toSlice())
+            page.addAction(Format.toString("%…", texts().ui_ChoosePivotValues),
+                           func|grid = me, index|() { grid.sendCommand!{PivotOptions}(WorkbookCommands.PivotValues, {pivot: index + 1}) },
+                           disabled: .sendComputeCommandStateEvent(WorkbookCommands.PivotValues).disabled,
+                           closesSheet: true,
+                           icon: .theme().icon(.Filter, themeRowIconSize(.themeMetrics())))
         }
-
-        return menu
     }
 
-    private mtd createPivotColumnsMenu(index: u64)->*MenuCtrl
+    private mtd describePivotColumns(page: *OptionSheet.Page, index: u64)
     {
         let sheet = unwrap .sheet
         let pivot = ref sheet.pivots[index]
         let axis  = ref pivot.columns
-        let menu  = MenuCtrl.createPopup(me, owner: me)
-        menu.addLabel(axis.field)
-        addPivotMenuChoice(menu, texts().ui_AllPivotColumns, WorkbookCommands.PivotColumn, index, "all", axis.selected == Swag.U32.Max)
+        page.addHeading(axis.field)
+        .addPivotChoice(page, texts().ui_AllPivotColumns, WorkbookCommands.PivotColumn, index, Swag.U32.Max, axis.selected == Swag.U32.Max)
         for column in axis.first until axis.last + 1
         {
             if let cell = sheet.cellAt({pivot.filterHeader.row, column})
             {
-                addPivotMenuChoice(menu, cell.text.count ? cell.text : texts().ui_FilterBlank, WorkbookCommands.PivotColumn, index, Format.toString("%", column), axis.selected == column)
+                .addPivotChoice(page, cell.text.count ? cell.text : texts().ui_FilterBlank, WorkbookCommands.PivotColumn, index, column, axis.selected == column)
             }
         }
-
-        return menu
     }
 
     mtd editPivotFilter(index: u64, header: Address)
@@ -769,13 +774,30 @@ impl Grid
         let column = header.row == pivot.columns.header.row and
                      header.column == pivot.columns.header.column and
                      not pivot.columns.field.isEmpty()
-        let page = pivot.cache.page and
-                   header.row == pivot.cache.pageCell.row and
-                   header.column == pivot.cache.pageCell.column
+        let cached = pivot.cache.page and
+                     header.row == pivot.cache.pageCell.row and
+                     header.column == pivot.cache.pageCell.column
+        let build = func|grid = me, index, column, cached|(page: *OptionSheet.Page)
+        {
+            if column
+            {
+                grid.describePivotColumns(page, index)
+            }
+            else if cached
+            {
+                grid.describePivotCache(page, index)
+            }
+            else
+            {
+                grid.describePivotGroups(page, index)
+            }
+        }
+
         let button = .filterButtonRect(header)
         let below  = .localToSurface(Math.Point{button.x, button.bottom() + 1})
-        let menu   = column ? .createPivotColumnsMenu(index) : page ? .createPivotCacheMenu(index, pivot) : .createPivotFilterMenu(index)
-        discard menu.doModal(below, autoDestroy: true)
+        let sheet  = OptionSheet.View.create(me, build, owner: me)
+        sheet.afterChoice = .Close
+        sheet.doModal(below, autoDestroy: true)
     }
 
     mtd applyPivotGroup(index: u64, group: u32)

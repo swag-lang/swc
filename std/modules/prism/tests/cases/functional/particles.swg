@@ -56,6 +56,36 @@ using Core, Core.Math, Core.Errors
     Swag.require(particles.volumes().count == 0)
 }
 
+
+// The only two slots go to the dense and emissive puffs, independent of how the caller orders them.
+#test
+{
+    let projection = Matrix4x4.createPerspective(1, 1, 0.1, 20)
+    let camera = CameraFrame{view: Matrix4x4.createIdentity(), projection: projection, viewProjection: projection,
+                             outputProjection: projection, planes: CullPlanes.from(projection)}
+    let grid = FogVolumeGrid{columns: 16, rows: 16, slices: 24, near: 0.1, far: 20}
+    let faint   = ParticleVolume{position: {0, 0, -1.5}, radius: 0.3, density: 0.01}
+    let dense   = ParticleVolume{position: {-0.25, 0, -5}, radius: 0.6, density: 1.8}
+    let emissive = ParticleVolume{position: {0.35, 0, -6}, radius: 0.6, density: 0, emission: {4, 1, 0}}
+    for puffs in [[faint, dense, emissive], [emissive, faint, dense], [dense, emissive, faint]]
+    {
+        var screen: ScreenSpaceLighting
+        let admitted = screen.appendFogMedia(ref camera, grid, puffs, 2, [])
+        Swag.require(admitted.count == 2 and admitted.bins)
+        let first = screen.fogVolumeTexels[1]
+        let other = screen.fogVolumeTexels[4]
+        Swag.check((first.w == 1.8 and other.x == 4) or (other.w == 1.8 and first.x == 4),
+                   "a faint puff took a slot from an optically significant puff")
+        screen.fogVolumeTexels.clear()
+        let removed = screen.appendFogMedia(ref camera, grid, puffs, 0, [])
+        Swag.require(removed.count == 0 and removed.bins)
+        Swag.require(screen.previousParticleFog.isEmpty())
+        screen.fogVolumeTexels.clear()
+        let empty = screen.appendFogMedia(ref camera, grid, puffs, 0, [])
+        Swag.require(empty.count == 0 and not empty.bins)
+    }
+}
+
 // Expiring and newly emitted sprites cannot borrow another sprite's pose after compaction.
 #test
 {

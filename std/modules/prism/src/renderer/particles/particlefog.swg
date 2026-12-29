@@ -109,19 +109,26 @@ impl FogVolumeGrid
     }
 }
 
+private struct VisibleFogPuff
+{
+    importance: f64
+    slot:       u32
+}
+
 impl ScreenSpaceLighting
 {
-    // Bins only the nearest visible puff candidates in the existing fog grid. A volume
-    // listed in several bins uses the same three texels of optical data in all of them.
+    // Bins the puffs with the greatest visible optical contribution. All bins for a
+    // selected puff share the same three texels of optical data.
     mtd appendFogMedia(camera: *const CameraFrame, grid: FogVolumeGrid, particles: [..] const ParticleVolume, limit: u32, edits: [..] const Matrix4x4)->struct {count: u32, bins: bool}
         where ends .fogVolumeTexels
     {
         let budget = Math.min(limit, ParticleVolume.MaxVisible)
-        var selected: Array!{FogVolumeCandidate}
+        var selected: [ParticleVolume.MaxVisible] VisibleFogPuff
+        var count = 0_u32
         if budget
         {
-            let eye      = camera.view.inverted().transformPoint({})
-            var farthest = 0_u64
+            let perspective = not camera.isOrthographic()
+            var weakest     = 0_u64
             for ref particle, index in particles
             {
                 if particle.density <= 0 and particle.emission.isZero()
@@ -130,43 +137,55 @@ impl ScreenSpaceLighting
                 }
 
                 let extent = Vector3{particle.radius, particle.radius, particle.radius}
-                if camera.planes.classify({particle.position, extent}) == .Outside or
-                   -camera.view.transformPoint(particle.position).z - particle.radius >= grid.far
+                if camera.planes.classify({particle.position, extent}) == .Outside
                 {
                     continue
                 }
 
-                let distance = (particle.position - eye).length() - particle.radius
-                if selected.count < budget
+                let depth = -camera.view.transformPoint(particle.position).z
+                if depth - particle.radius >= grid.far
                 {
-                    selected.add({distance, cast(u32, index)})
-                    if distance > selected[farthest].distance
+                    continue
+                }
+
+                // Estimate the screen area and the change in light through a typical chord of the puff.
+                // Thick puffs approach full extinction and attenuate their own emission.
+                let radius = cast(f64, particle.radius)
+                let span   = perspective ? radius / Math.max(cast(f64, depth), radius) : radius
+                let tau    = cast(f64, particle.density) * radius
+                let peak   = Math.max(particle.emission.x, Math.max(particle.emission.y, particle.emission.z))
+                let importance = span * span * (tau + cast(f64, peak) * radius) / (1 + tau)
+                let candidate  = VisibleFogPuff{importance, cast(u32, index)}
+                if count < budget
+                {
+                    selected[count] = candidate
+                    if importance < selected[weakest].importance
                     {
-                        farthest = selected.count - 1
+                        weakest = cast(u64, count)
                     }
 
+                    count += 1
                     continue
                 }
 
-                if distance < selected[farthest].distance
+                if importance > selected[weakest].importance
                 {
-                    selected[farthest] = {distance, cast(u32, index)}
-                    farthest = 0
-                    for candidate, slot in selected where candidate.distance > selected[farthest].distance
+                    selected[weakest] = candidate
+                    weakest = 0
+                    for retained, slot in selected[until count] where retained.importance < selected[weakest].importance
                     {
-                        farthest = slot
+                        weakest = slot
                     }
                 }
             }
         }
 
-        let count = cast(u32, selected.count)
         if not count and .previousParticleFog.isEmpty() and not edits.count
         {
             return {0, false}
         }
 
-        for candidate in selected
+        for candidate in selected[until count]
         {
             let volume = ref particles[candidate.slot]
             let center = volume.position
@@ -187,7 +206,7 @@ impl ScreenSpaceLighting
         }
 
         .previousParticleFog.clear()
-        for candidate, index in selected
+        for candidate, index in selected[until count]
         {
             let volume = ref particles[candidate.slot]
             let sphere = Vector4{volume.position.x, volume.position.y, volume.position.z, volume.radius}

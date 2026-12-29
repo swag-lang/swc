@@ -1001,6 +1001,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   is then no longer apart for the reads that follow. A private function that takes the allocator as a parameter does not get around it. (b) A strict
   `ZLib` says `where .decoder.stream.stream keeps buffer`, on fields that another module cannot name, and there the drop of the `ZLib` is taken to end
   the input (`truetype/woff` in a closure, `pixel` `tiff/blocks` in sequence). `Inflate` alone, and a wrapper of one module, are accepted.
+- Cause (a), found on 2026-12-29: for a struct that another strict module declares, `readFact` of `strict/memory/self.swg` answers `Itself` for each view
+  field, since the stores of that module are not read. A view of bytes that such a field keeps can then show what the struct owns, and its end ends the
+  view of the caller. Two modules show it: a struct with a view of bytes, a method that says `where .view keeps buffer`, and a second field whose `opDrop`
+  ends a block of bytes. In one module, the program is accepted. To do: the facts of a strict module have to reach its importers, or be computed from the
+  bodies that store into those fields. Setting the field to `null` before the return does not remove the need for the clause.
+- Cause (b), smallest form: a closure with `for index in count`, and in its body `Memory.withAllocator(allocator) { packed[index].add(1_u8) }`, where
+  `allocator` is captured by value and `packed` by reference. The read of `allocator` at the next turn is refused as a view that `add` ended. Accepted: the
+  same loop in a function that has the two as parameters, a copy `let own = allocator` before the loop, and `withAllocator` around the whole loop. A
+  `parallel for` has no place before its loop for the last two.
 - Waiting files of `pixel`: `sccimage.swg`, `metafile/{wmf,plus,decoder}`, `text/typeface`,
   `encode/png/animation`, `encode/jpg/{progressive,sequentialsegments}`  meet refusals that the owner of the checker has. `image/decode/tiff/tiff.swg` waits
   for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The tessellator, the painter and the CPU and GPU devices belong to other sessions.

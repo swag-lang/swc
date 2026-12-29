@@ -111,12 +111,13 @@ impl CameraFrame
     // Prepares the projections and the culling planes of the frame, which [[CameraFrame.follow]]
     // or [[CameraFrame.followFrame]] started.
     mtd prepare(camera: OrbitCamera, settings: *const RenderSettings, features: DeviceFeatures, lighting: bool,
-                explicitCamera: maybe *const RenderCamera = null, device: maybe IDevice = null, water = false) fail
+                explicitCamera: maybe *const RenderCamera = null, device: maybe IDevice = null, water = false,
+                viewNumber = 0_u64) fail
     {
         .explicitCamera = explicitCamera != null
         if explicitCamera
         {
-            try explicitCamera.configure(me)
+            try explicitCamera.configure(me, viewNumber)
         }
         else
         {
@@ -130,6 +131,8 @@ impl CameraFrame
             .farPlane   = range.farPlane
             .lens       = camera.isOrthographic() ? {range.nearPlane, range.farPlane - range.nearPlane} : {}
             .lodPixels  = Renderer.viewPixels(camera, .outputHeight)
+
+            .outputProjection = .view.multiplied(.projection)
         }
 
         let resolution = settings.resolution.forTarget(.outputWidth, .outputHeight)
@@ -150,9 +153,8 @@ impl CameraFrame
 
         .updateScale(resolution)
         let size = renderSize(.outputWidth, .outputHeight, resolution.clampScale(.resolution.scale), Upscaler.supports(features))
-        .width            = size.width
-        .height           = size.height
-        .outputProjection = .view.multiplied(.projection)
+        .width          = size.width
+        .height         = size.height
         .viewProjection = .outputProjection
 
         // The probe diagnostics show current measurements. The temporal upscaler resolves

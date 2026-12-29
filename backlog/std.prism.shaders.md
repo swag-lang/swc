@@ -415,6 +415,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   cook coordinates by content key and writable local tier, and waiting callers reuse the
   published pack. A test also holds two separate local tiers in their compilers at the same time
   and retries the same key after a compiler failure.
+- Progress: Vulkan graphics creation uses a resident fallback pair while the cook lane looks
+  for the exact stages in the shared tier. With a deliberately stalled shared pack, the
+  creation call fell from 2,011 ms to under 1 ms. The native fixture then loads the exact
+  pack from the share. A separate device with an empty local tier still draws the exact
+  shared pair on its first draw.
 - Next: Count normalization, key construction, pack reads, bytes and compiler invocations per
   distinct stage. Compare a bounded memory cache with direct pack reads and exercise cancellation
   while waiting for an active cook.

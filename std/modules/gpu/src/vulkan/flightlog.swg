@@ -10,6 +10,7 @@ struct VulkanSubmissionTrace
     value:      u64
     lists:      u64
     commands:   u64
+    trace:      SubmitTraceContext
     passes:     String
     truncated:  bool
 }
@@ -26,7 +27,7 @@ impl VulkanFlightLog
     const Capacity     = 128_u64
     const MaxPassBytes = 2048_u64
 
-    mtd record(queueIndex: u32, value: u64, lists: [..] const (*const CommandList), operation: string)
+    mtd record(queueIndex: u32, value: u64, lists: [..] const (*const CommandList), operation: string, trace: SubmitTraceContext = {})
         where ends .entries
     {
         if .entries.isEmpty()
@@ -40,6 +41,7 @@ impl VulkanFlightLog
         entry.value      = value
         entry.lists      = lists.count
         entry.commands   = 0
+        entry.trace      = trace
         entry.truncated  = false
         entry.passes.clear()
         if not lists.count
@@ -91,12 +93,18 @@ impl VulkanFlightLog
         for i in count
         {
             let entry = ref .entries[(.next - count + i) % Capacity]
-            report.appendFormat("queue % value % lists % commands % passes %",
-                                entry.queueIndex,
-                                entry.value,
-                                entry.lists,
-                                entry.commands,
-                                entry.passes)
+            report.appendFormat("queue % value % lists % commands %", entry.queueIndex, entry.value, entry.lists, entry.commands)
+            if entry.trace.requestSerial
+            {
+                report.appendFormat(" frame request %", entry.trace.requestSerial)
+            }
+
+            if entry.trace.renderSerial
+            {
+                report.appendFormat(" render submission %", entry.trace.renderSerial)
+            }
+
+            report.appendFormat(" passes %", entry.passes)
             if entry.truncated
             {
                 report.append(" ...")

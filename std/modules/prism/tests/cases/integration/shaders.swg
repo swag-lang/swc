@@ -201,6 +201,90 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     closeTestDevice(compilerless)
 }
 
+#static if #os == Swag.TargetOs.Linux
+{
+    #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
+    func mkfifo(path: const cstring, mode: u32)->s32
+}
+
+// A cached fallback keeps graphics creation off the shared tier. The queued cook
+// can still pick up the exact shader there when the share becomes readable.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    #static if #os == Swag.TargetOs.Linux
+    {
+        let local = freshDirectory("fallback-local")
+        let share = freshDirectory("fallback-share")
+        let empty = freshDirectory("fallback-empty")
+        let baked = freshDirectory("fallback-baker")
+        let other = freshDirectory("fallback-other")
+        let folders: [5] String = [local, share, empty, baked, other]
+        defer deleteDirectories(folders)
+
+        let vertex   = Gpu.ShaderTextSource{text: CoverScreenSwag, stage: .Vertex, fileName: "vertex"}
+        let fragment = Gpu.ShaderTextSource{text: PaintSwag, stage: .Fragment, fileName: "fragment"}
+        let tiers: [1] Cook.Tier = [{path: baked}]
+        var baker: ShaderCache
+        baker.open({cook: {tiers: tiers}})
+        discard expect baker.load(vertex)
+        discard expect baker.load(fragment)
+        let packedVertex   = baker.register(vertex, 0)
+        let packedFragment = baker.register(fragment, 0)
+        baker.unregister(packedVertex.name)
+        baker.unregister(packedFragment.name)
+        let vertexName   = Cook.Cache.fileName(ShaderCooker, packedVertex.key)
+        let fragmentName = Cook.Cache.fileName(ShaderCooker, packedFragment.key)
+        let stalled      = Path.combine(share, fragmentName)
+
+        scope
+        {
+            let gpu = expect Prism.openVulkanDevice({validation: true, cacheDirectory: local, bakedShaders: empty, sharedShaders: share})
+            defer closeTestDevice(gpu)
+            let red = expect createCover(gpu, RedFragment)
+            Swag.require((expect drawCover(gpu, red)).argb == Pixel.Argb.Red)
+            releasePipeline(gpu, red)
+            Swag.require(mkfifo(stalled.storage(), 0x180) == 0)
+
+            let baseline = gpu.stats()
+            let lanes    = gpu.pipelineConcurrency()
+            gpu.setPipelineConcurrency(0)
+            let green = expect createCover(gpu, PaintSwag, RedFragment)
+            defer releasePipeline(gpu, green)
+            Swag.require(gpu.stats().fallbackPipelines == 1 and gpu.stats().pendingPipelines == 1)
+            Swag.require(shadersOf(gpu).stats().cook.sharedTimeouts == 0)
+            Swag.require((expect drawCover(gpu, green)).argb == Pixel.Argb.Red)
+
+            expect File.delete(stalled)
+            expect File.duplicate(stalled, Path.combine(baked, fragmentName).toString())
+            gpu.setPipelineConcurrency(lanes)
+            Threading.waitUntil("the exact stages replace their local fallback", func|gpu, green|()->bool
+            {
+                gpu.waitForShaderCooks()
+                return (expect drawCover(gpu, green)).argb == Pixel.Argb.Lime
+            })
+
+            Swag.require(shadersOf(gpu).stats().cook.sharedHits == 1)
+            Swag.require(gpu.stats().shaderCompiles == baseline.shaderCompiles)
+            Swag.require(gpu.stats().blockingCompiles == baseline.blockingCompiles)
+        }
+
+        // Without a local fallback, the shared exact stages can still supply the first draw.
+        expect File.duplicate(Path.combine(share, vertexName), Path.combine(baked, vertexName).toString())
+        let gpu = expect Prism.openVulkanDevice({validation: true, cacheDirectory: other, bakedShaders: empty, sharedShaders: share})
+        defer closeTestDevice(gpu)
+        let green = expect createCover(gpu, PaintSwag, RedFragment)
+        defer releasePipeline(gpu, green)
+        Swag.require((expect drawCover(gpu, green)).argb == Pixel.Argb.Lime)
+        Swag.require(gpu.stats().fallbackPipelines == 0 and gpu.stats().shaderCompiles == 0)
+        Swag.require(shadersOf(gpu).stats().cook.sharedHits == 2)
+    }
+    else
+    {
+        reportSkippedCase()
+    }
+}
+
 // A streamed material can queue an exact pipeline even when no shaders have been baked.
 // The handle becomes drawable once its shaders and attachment variant have cooked.
 #[Swag.TestTag("integration.renderer.vulkan")]

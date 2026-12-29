@@ -12,6 +12,12 @@ struct VulkanRawBuffer
     allocation: VulkanAllocation
 }
 
+struct StageLookup
+{
+    found: bool
+    words: StageWords
+}
+
 // A stage that a device loads.
 struct StageRequest
 {
@@ -123,7 +129,7 @@ impl VulkanDevice
     }
 
     // Returns the SPIR-V of `request` when no compilation is needed for it.
-    mtd findStage(request: StageRequest)->struct {found: bool, words: StageWords}
+    mtd findStage(request: StageRequest, localCacheOnly = false)->StageLookup
     {
         var result: #returntype
         if request.code
@@ -133,7 +139,9 @@ impl VulkanDevice
             return result
         }
 
-        var cooked = .shaderCache?.findStage(request.source) orelse CookedShader{}
+        var source = request.source
+        source.localCacheOnly = localCacheOnly
+        var cooked = .shaderCache?.findStage(source) orelse CookedShader{}
         result.found       = cooked.origin != .Missing
         result.words.owned = #move cooked.words
         return result

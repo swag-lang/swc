@@ -109,7 +109,7 @@ impl Renderer
     // The returned job completes after the views have issued their GPU submissions
     // and released the renderer's CPU state. Use it as the predecessor of a host
     // job that reads the submission reports. Wait for GPU readiness as with
-    // [[Prism.Renderer.renderViews]]. An empty batch still has a completion job.
+    // [[Prism.Renderer.renderViews]]. An empty batch adds only its completion job.
     //
     // The graph borrows the renderer, `world`, `views` and `submissions`
     // until the completion job. The inputs are read after the predecessors, so
@@ -195,6 +195,11 @@ impl Renderer
         for predecessor in predecessors
         {
             graph.precede(predecessor, frame)
+        }
+
+        if not views.count
+        {
+            return frame
         }
 
         let done = jobs.device(func|renderer, views, frame|(_)
@@ -653,7 +658,8 @@ private impl Renderer
             if request.explicitCamera or (system and system.initialized)
             {
                 frame.follow(state)
-                try frame.prepare(request.camera, ref request.settings, features, .lighting, request.explicitCamera, .device, water: request.waterBodies.count != 0)
+                try frame.prepare(request.camera, ref request.settings, features, .lighting, request.explicitCamera, .device,
+                                  water: request.waterBodies.count != 0, viewNumber: index + 1)
             }
 
             if system and system.initialized and

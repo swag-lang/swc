@@ -12,6 +12,7 @@ struct GlassRefractionPush
     size:        U32x2     // Of the image of the camera.
     origin:      u32       // First pixel of the destination, X in the low half.
     nearest:     f32       // Nearest depth of the glass of the view.
+    paneOrigin:  u32       // Packed origin of the pane depth crop plus one, zero for a full image.
 }
 
 // A glass as rough as this, or more, keeps the image of the screen.
@@ -148,7 +149,7 @@ func traceGlassRefraction!{Mode: TraceMode}(push: GlassRefractionPush)
     let start:  U32x2 = [push.origin & 0xFFFF, push.origin >> 16]
     let pixel         = start + local
     let at            = cast(S32x2, pixel)
-    let paneDepth     = not push.pane.exists() ? 1.0_f32 : push.pane.fetch(at).x
+    let paneDepth     = not push.pane.exists() ? 1.0_f32 : fetchPaneDepth(push.pane, at, push.paneOrigin)
     let candidate     = not push.pane.exists() ? push.nearest : paneDepth
     let opaque        = not push.depth.exists() ? 1.0_f32 : push.depth.fetch(at).x
     var result: F32x4

@@ -30,6 +30,7 @@ impl ISceneImporter for Importer
         }
 
         var document: Document
+        document.references.start(baseDirectory, options.documentPath, options.maxInputBytes, bytes.count)
         if isBinary(bytes)
         {
             try readBinary(bytes, ref document)
@@ -51,7 +52,7 @@ impl ISceneImporter for Importer
         try document.prepareSkins(options)
         document.resolveTransforms()
         try document.expandDag(options)
-        var scene = try document.build(options, baseDirectory, bytes.count)
+        var scene = try document.build(options, baseDirectory, bytes.count + document.references.bytes)
         scene.generateTangents()
         try checkVertexBudget(ref scene, options)
         return scene

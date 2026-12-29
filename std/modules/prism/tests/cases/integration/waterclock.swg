@@ -172,7 +172,7 @@ func sampleSpectrumClock(push: SpectrumClockProbe)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 
-// An enlarged view of the ocean still resolves the animation of distant swells.
+// Distant swells still animate sun glints where the mesh has faded to a flat surface.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -186,9 +186,9 @@ func sampleSpectrumClock(push: SpectrumClockProbe)
     }
 
     var scene: Scene
-    scene.lights.add({kind: .Directional, intensity: 9, color: {1, 0.77, 0.49}})
+    scene.lights.add({kind: .Directional, intensity: 9, color: {1, 0.74, 0.43}})
     var sun = Node{light: 0, hasMatrix: true}
-    sun.matrix = Matrix4x4.createLookAt({}, {-0.045, -0.162, 1}, {0, 1, 0}).inverted()
+    sun.matrix = Matrix4x4.createLookAt({}, {-0.007, -0.118, 1}, {0, 1, 0}).inverted()
     scene.nodes.add(#move sun)
     scene.roots.add(0)
     var world: RenderWorld
@@ -196,7 +196,7 @@ func sampleSpectrumClock(push: SpectrumClockProbe)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 8, brdfTableSamples: 4})
     expect renderer.upload(ref scene)
 
-    let display = expect gpu.createTarget({width: 385, height: 217})
+    let display = expect gpu.createTarget({width: 832, height: 468})
     defer gpu.destroyTarget(display)
     let view = renderer.createView()
     defer renderer.destroyView(view)
@@ -204,28 +204,30 @@ func sampleSpectrumClock(push: SpectrumClockProbe)
     settings.environmentIntensity = 0
     settings.shadows.enabled      = false
     settings.toneMapper           = .PbrNeutral
-    settings.exposure             = {0.72}
+    settings.exposure             = {0.78}
 
-    let camera = OrbitCamera{target: {0, 0, -142}, distance: 142, pitch: Angle.fromDegrees(9.2),
-                             yaw: Angle.fromDegrees(2.4), sceneRadius: 900, nearClip: 0.05, verticalFov: Angle.fromDegrees(14)}
-    var bodies = [WaterSurface{geometry: .Ocean, wavelength: 12.5, waveHeight: 0.63, wind: {0.38, -1}, roughness: 0.14,
+    let camera = OrbitCamera{target: {0, 0, -123}, distance: 123, pitch: Angle.fromDegrees(6.8),
+                             yaw: Angle.fromDegrees(0.35), sceneRadius: 900, nearClip: 0.05, verticalFov: Angle.fromDegrees(24)}
+    var bodies = [WaterSurface{geometry: .Ocean, wavelength: 9, waveHeight: 0.46, wind: {0.38, -1}, roughness: 0.074,
                                foam: 0, reflectionDistance: 0, rippleStrength: 0}]
     var views: [1] RenderView = [{view, camera, target: display, settings: settings,
                                   background: {0.12, 0.21, 0.37, 1}, waterBodies: bodies, waterTime: 27.5}]
-    for height in [0.63_f32, 0]
+    for height in [0.46_f32, 0]
     {
         bodies[0].waveHeight = height
         views[0].waterTime   = 27.5
         expect renderer.renderViews(ref world, views)
         let first = expect Prism.readTarget(gpu, display)
-        views[0].waterTime = 28.7
+        views[0].waterTime = 27.5 + 11.0 / 24
         expect renderer.renderViews(ref world, views)
         let next = expect Prism.readTarget(gpu, display)
 
         var changed: u32
-        for y in 30_s32 until 100
+        // Where several pixels still span each crest, a fade tied to the old
+        // two-texel footprint made this entire strip of the highlight static.
+        for y in 168_s32 until 184
         {
-            for x in 195_s32 until 330
+            for x in 300_s32 until 570
             {
                 let difference = Math.abs(cast(s32, next.pixelColor(x, y).r) - cast(s32, first.pixelColor(x, y).r))
                 changed += difference >= 5 ? 1 : 0
@@ -234,7 +236,7 @@ func sampleSpectrumClock(push: SpectrumClockProbe)
 
         if height > 0
         {
-            Swag.require(changed > 800, "the telephoto view lost the animated swell beyond the fine ocean mesh")
+            Swag.require(changed > 500, "the distant sun glint lost its resolved swell")
         }
         else
         {

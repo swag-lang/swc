@@ -91,10 +91,18 @@ Every run has its own `compare-*.log` file.
 The report matches simulation totals and indexed instance counts at each mode and tick. It
 also counts differences in submission counts. The host tick ends at the task-graph join.
 Whole-tick differences subtract the caller measurement from its paired executor measurement
-before calculating percentiles. The native table shows the last list recorded, the later
-recording scope end and GPU ticket observation. The view tables separate ready-to-start delay
-from CPU submission work. Standalone frames control for timing variation because they use
-the same path in both runs.
+before calculating percentiles. Native timing starts at simulation commit and includes the
+last list recorded, recording scope end, last submit scope end, graph join and ticket
+observation. The paired native tables compare the intervals between those boundaries on
+the same ticks, with separate rows for ticks that draw only the main view and ticks that
+also draw the map. The final column compares the full commit-to-observation interval.
+The host observes the tickets after joining the graph and waiting for their uses. The view
+tables separate ready-to-start delay from CPU submission work. Standalone frames control
+for timing variation because they use the same path in both runs.
+
+The `host submit boundary` row carries the mode, tick, last submit scope end and graph join,
+in nanoseconds from simulation commit. Earlier logs can be read with their recorded
+boundaries.
 
 ## Occupied host workers
 

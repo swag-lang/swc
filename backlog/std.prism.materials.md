@@ -1513,8 +1513,9 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Tags: #feature #test #gpu #rendering #3d
 - Evidence: Tern Inlet uses three 64² domains of 100, 25 and 6.25 m. The existing geometry
   fades the largest band between 44 and 104 m on a grid axis. Ocean shading restores the missing
-  slope of that band while the projected footprint still resolves it. Three displacement texture
-  samples supply the correction only where the screen needs more slope than the mesh provides.
+  slope of that band while the projected footprint still resolves it. The slope fades as a pixel
+  approaches half the dominant wavelength. Three displacement samples supply the correction
+  only where the screen needs more slope than the mesh provides.
 - Evidence: In a fixed 14° lens test, 3,264 pixels of the distant reflection change by at least
   five red display codes as the spectrum advances. The flat water control has zero such changes.
   At 832 × 468 the foreground and the unresolved upper rows match their baseline crops pixel

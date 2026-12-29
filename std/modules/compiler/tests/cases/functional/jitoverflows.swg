@@ -319,3 +319,57 @@ alias SampleProduct = func(s64, s64)->s64
         }
     }
 }
+
+// Both incoming paths supply a factor. A rewrite after the high half,
+// the low half or the first correction makes the sign test a different one.
+#test
+{
+    for change in 4
+    {
+        var module: IrModule
+        var b        = IrWriter.start(ref module, "factors", .I64, [.I64, .I64, .I64, .I64])
+        let first    = b.addBlock()
+        let other    = b.addBlock()
+        let join     = b.addBlock()
+        let overflow = b.addBlock()
+        let done     = b.addBlock()
+        let x        = b.value(.I64)
+        b.branch(b.op(.Eq, .I64, 2, 3), first, other)
+        b.begin(first)
+        b.copy(x, 0)
+        b.jump(join)
+        b.begin(other)
+        b.copy(x, 2)
+        b.jump(join)
+        b.begin(join)
+        let last = b.integer(.I64, 63)
+        let high = b.op(.MulHigh, .I64, 1, x)
+        if change == 1
+        {
+            b.copy(x, 3)
+        }
+
+        let low = b.op(.Mul, .I64, x, 1)
+        if change == 2
+        {
+            b.copy(x, 3)
+        }
+
+        let left = b.op(.And, .I64, b.op(.ShrS, .I64, x, last), 1)
+        if change == 3
+        {
+            b.copy(x, 3)
+        }
+
+        let right     = b.op(.And, .I64, b.op(.ShrS, .I64, 1, last), x)
+        let corrected = b.op(.Sub, .I64, b.op(.Sub, .I64, high, left), right)
+        b.branch(b.op(.Ne, .I64, corrected, b.op(.ShrS, .I64, low, last)), overflow, done)
+        b.begin(overflow)
+        b.ret(3)
+        b.begin(done)
+        b.ret(low)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countChecked(ref module) == (change == 0 ? 1 : 0))
+        Swag.require(checkModule(ref module))
+    }
+}

@@ -197,13 +197,27 @@ private impl Emitter
         }
     }
 
-    // Compares a fixed number of bytes directly through the registers that hold the two addresses.
+    // A folded displacement may already be near the upper limit of an address operand.
+    mtd comparisonAddress(index: u32, offset: s32)->Mem
+    {
+        var mem      = .addressOf(index, isLast: true)
+        let disp     = cast(s64, mem.disp) + offset
+        let absolute = mem.fix == .Data and (mem.base != NoReg or mem.index != NoReg)
+        if not fits32(disp) or (absolute and not .isInModule(disp))
+        {
+            .asm.lea(true, R11, mem)
+            return Mem{base: R11, disp: offset}
+        }
+
+        mem.disp = cast(s32, disp)
+        return mem
+    }
+
+    // Compares a fixed number of bytes directly at the two addresses.
     // The last vector may overlap the previous one: a difference only needs to set one bit.
     mtd emitFixedEqual(inst: *const Inst, isCount: bool)
     {
         let asm     = ref .asm
-        let left    = .registerOf(inst.a, R10)
-        let right   = .registerOf(inst.b, R11)
         let size    = cast(s32, inst.imm)
         let wide    = inst.imm >= VectorBytes
         let width   = wide ? 32 : 16
@@ -212,8 +226,8 @@ private impl Emitter
         {
             let offset = Swag.min(at, size - width)
             let reg    = at ? first + 1 : first
-            asm.vex(wide, .None, .Op0F, 0x10, reg, NoReg, memOperand(Mem{base: left, disp: offset}))
-            asm.vex(wide, .P66, .Op0F, 0xEF, reg, reg, memOperand(Mem{base: right, disp: offset}))
+            asm.vex(wide, .None, .Op0F, 0x10, reg, NoReg, memOperand(.comparisonAddress(inst.a, offset)))
+            asm.vex(wide, .P66, .Op0F, 0xEF, reg, reg, memOperand(.comparisonAddress(inst.c, offset)))
             if at
             {
                 asm.vex(wide, .P66, .Op0F, 0xEB, first, first, regOperand(reg))

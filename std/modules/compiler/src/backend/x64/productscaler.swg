@@ -118,7 +118,7 @@ private impl ProductScaler
     {
         for ref inst in body.insts
         {
-            if inst.op == .MemCopy
+            if usesTwoAddresses(inst)
             {
                 .visitAddress(body, inst.a, isChange)
                 .visitAddress(body, inst.c, isChange)

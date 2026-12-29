@@ -303,7 +303,7 @@ impl Decoder
             reader: BitReader.create(padded, 0, 0),
             picture: ref .picture,
             weights: ref .weights,
-            scan: .picture.alternateScan ? Mpeg4.ScanAlternateVerticalPaired.buffer : Mpeg4.ScanZigzagPaired.buffer,
+            scan: .picture.alternateScan ? cast([..] const u8, Mpeg4.ScanAlternateVerticalPaired) : cast([..] const u8, Mpeg4.ScanZigzagPaired),
             frame: ref .frames[.current],
             references: .selectReferences(isSecond),
             covered: .covered.storage(),

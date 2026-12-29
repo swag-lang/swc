@@ -1261,7 +1261,13 @@ window samples the scene texture directly. Headless callers can request CPU read
   `024f596e1a` and `64d3d1a3f0` had none, four of them with a print on the joins of `runtime/scheduler.swg` that wait more than 30 s.
 - Evidence: on 2026-12-28 the golden pass stopped the same way in `golden/cpu.animation.properties.swg:58`: 0.7 s of CPU,
   21 threads, until the 1200 s limit. The test passes alone. The build had no symbols.
-- Next: when it happens again, keep the process, and read its stacks from a build with `--debug`.
+- Evidence: Four Linux Release debug replays, two in parallel, reached their 75 s limit after
+  82–97 seconds of CPU time and completed three or four tests per process. A stack showed the
+  main thread running the software vertex interpreter. These runs did not reproduce the idle
+  wait seen on Windows.
+- Progress: A native timeout now keeps the totals of tests that already completed. A Linux
+  replay passed nine tests before the timeout, which the previous driver reported as zero.
+- Next: when the idle wait happens again, capture its stacks from a build with `--debug`.
 - Done when: the wait that nothing ends is named and corrected, with a test that shows it.
 
 ## Previous entry identifiers

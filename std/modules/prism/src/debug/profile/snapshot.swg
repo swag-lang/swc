@@ -68,6 +68,12 @@ private struct SnapshotFrame
     meshes:   Streaming.LoaderStats
 }
 
+private struct SnapshotPresentation
+{
+    request: u64
+    time:    u64
+}
+
 enum ProfileAssetType: string
 {
     Unspecified = ""
@@ -202,6 +208,7 @@ struct ProfileSnapshot
     const HudKey             = ViewCommands.ToggleProfile.name
     const MaxFrameBytes      = 8 * 1024 * 1024
     const MaxStreamingFrames = 12_000_u32
+    const MaxPresentations   = 12_000_u32
     const MaxStreamingSpans  = 96_000_u32
     const MaxPipelineSpans   = 8_000_u32
     const HudIntervalNs      = 250_000_000_u64
@@ -220,6 +227,7 @@ struct ProfileSnapshot
     startNs:          u64
     stopNs:           u64
     frameRows:        Array!{SnapshotFrame}
+    presentations:    Array!{SnapshotPresentation}
     timings:          Array!{FrameStats}
     shadowFrames:     HashTable!{u64, VirtualShadowStats}
     streaming:        Array!{StreamingSpan}
@@ -235,6 +243,8 @@ struct ProfileSnapshot
     timingBytes:      u64
     nextFrame:        u64
     skippedStats:     u32
+
+    skippedPresentations: u64
 }
 
 impl ProfileSnapshot
@@ -441,6 +451,34 @@ impl ProfileSnapshot
         }
     }
 
+    // Receives the same monotonic time recorded with the presenter's current frame.
+    mtd recordPresentation(request, ticks: u64)
+    {
+        let session = .collecting.load()
+        if not session
+        {
+            return
+        }
+
+        let time = Gpu.monotonicTicksToNanoseconds(ticks)
+        Sync.scopedLock(ref .mutex)
+        if .collecting.load() != session or
+           time < session or
+           time >= session + cast(u64, .durationMs) * 1_000_000
+        {
+            return
+        }
+
+        if .presentations.count < MaxPresentations
+        {
+            .presentations.add({request, time})
+        }
+        else
+        {
+            .skippedPresentations += 1
+        }
+    }
+
     // Called after the renderer completes a view request, before the device publishes it.
     mtd addFrame(request: u64, stats: maybe *const FrameStats, images, meshes: Streaming.LoaderStats)
         where ends .frameRows
@@ -510,9 +548,11 @@ impl ProfileSnapshot
         }
 
         Sync.scopedLock(ref .mutex)
-        .timings      = {}
-        .frameRows    = {}
-        .shadowFrames = {}
+        .timings              = {}
+        .frameRows            = {}
+        .shadowFrames         = {}
+        .presentations        = {}
+        .skippedPresentations = 0
         .hud?.remove(.BottomRight, HudKey)
         if error.count
         {
@@ -614,6 +654,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     var timings:          Array!{FrameStats}
     var shadowFrames:     HashTable!{u64, VirtualShadowStats}
     var frames:           Array!{SnapshotFrame}
+    var presentations:    Array!{SnapshotPresentation}
     var streaming:        Array!{StreamingSpan}
     var waits:            Array!{StreamingSpan}
     var opening:          [OpeningMarkCount] u64
@@ -660,7 +701,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
             origin = Math.min(origin, time)
         }
 
-        metadata = Format.toString("{\"pid\":%,\"logical_cpus\":%,\"clock_frequency_hz\":%,\"start_ns\":%,\"end_ns\":%,\"frames\":%,\"frame_origin_ns\":%,\"timed_frames\":%,\"skipped_frame_stats\":%,\"streaming_frames\":%,\"streaming_spans\":%,\"skipped_streaming_spans\":%}",
+        metadata = Format.toString("{\"pid\":%,\"logical_cpus\":%,\"clock_frequency_hz\":%,\"start_ns\":%,\"end_ns\":%,\"frames\":%,\"frame_origin_ns\":%,\"timed_frames\":%,\"skipped_frame_stats\":%,\"streaming_frames\":%,\"streaming_spans\":%,\"skipped_streaming_spans\":%,\"presentation_events\":%,\"skipped_presentation_events\":%}",
                                    Env.Process.currentProcessId(),
                                    Hardware.processorCount(),
                                    Time.monotonicFrequency(),
@@ -672,10 +713,13 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
                                    snapshot.skippedStats,
                                    snapshot.frameRows.count,
                                    streaming.count,
-                                   skippedStreaming)
-        timings      = #move snapshot.timings
-        frames       = #move snapshot.frameRows
-        shadowFrames = #move snapshot.shadowFrames
+                                   skippedStreaming,
+                                   snapshot.presentations.count,
+                                   snapshot.skippedPresentations)
+        timings       = #move snapshot.timings
+        frames        = #move snapshot.frameRows
+        shadowFrames  = #move snapshot.shadowFrames
+        presentations = #move snapshot.presentations
     }
 
     scope
@@ -730,6 +774,11 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
         {
             discard names.add(job.thread, Env.Process.threadName(job.thread))
         }
+    }
+
+    for presentation in presentations
+    {
+        trace.addPresentation(presentation.request, presentation.time)
     }
 
     for ref span in streaming

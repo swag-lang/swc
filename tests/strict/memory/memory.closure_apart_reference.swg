@@ -48,7 +48,7 @@ func isTheSame()->u64
     var packed: [2] Array!{u8}
     packed[1].add(1)
     let input = packed[1].toSlice()
-    let run = func|ref packed, input|(index: u64)
+    let run = func|ref packed, input|(index: u64)     // swc-expected-error {{strict_err_shared_capture}}
     {
         lane(ref packed[index], input)
     }
@@ -78,7 +78,7 @@ func isLater()->u64
     var none: Array!{u8}
     var raster = Raster{none.toSlice()}
     let source = cast(*Raster, ref raster)
-    let run = func|ref packed, source|()
+    let run = func|ref packed, source|()     // swc-expected-error {{strict_err_shared_capture}}
     {
         draw(ref packed[0], source)
     }

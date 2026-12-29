@@ -707,6 +707,19 @@ impl StrictWorker
         let silent   = .memory.silentFindings.count
         .memory.startFunction()
         .memory.check(ref function, findings)
+        if signatures.of(index).isExchange
+        {
+            // Its values only change places: none of them ends, even while one of them is in a variable.
+            var kept = first
+            for i in first until findings.count where findings[i].id != .StrictErrEndedView
+            {
+                findings[kept] = findings[i]
+                kept += 1
+            }
+
+            findings.resize(kept)
+        }
+
         .threads.check(ref function, findings)
         .values.check(ref function, findings)
         for i in first until findings.count

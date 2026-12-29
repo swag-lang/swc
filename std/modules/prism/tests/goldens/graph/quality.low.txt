@@ -180,7 +180,7 @@ passes
     push constants 10, bytes 480, sizes 48
     P25: 10 dispatches
   pass 27 "exposure" Compute, queue Graphics
-    uses post source:Sampled, exposure histogram:StorageWrite, exposure:StorageWrite
+    uses post source:Sampled, camera cut:Sampled, exposure histogram:StorageWrite, exposure:StorageWrite
     dispatches 2 (groups 10), indirect dispatches 0
     push constants 2, bytes 112, sizes 48,64
     P26: 1 dispatches

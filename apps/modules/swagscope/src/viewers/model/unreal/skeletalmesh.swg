@@ -5,6 +5,7 @@ using Core, Core.Math, Core.Errors
 
 private const MaximumSkeletalSections = 256_u32
 private const MaximumSkeletonBones    = 1024_u32
+private const SkeletalEditorModelVersion = 1009_u32
 private const EditorVertexBytes         = 136_u64
 private const EditorTextureCoords       = 4_u32
 private const RemoveEnableClothLod       = 18_s32
@@ -29,7 +30,7 @@ private struct SkeletalSection
 // reference pose, so there is no need to evaluate animations or skin weights.
 func readSkeletalMesh(package: *const Package, object: ObjectExport)->ImportedMesh fail
 {
-    if package.version < 1017 or package.skeletalVersion != RemoveEnableClothLod or
+    if package.version < SkeletalEditorModelVersion or package.skeletalVersion != RemoveEnableClothLod or
        package.editorVersion < SkeletalMeshBuildRefactor or package.mainStreamVersion < IncreasedSkinPrecision or
        package.releaseStreamVersion < ClothingMappingLods or package.fortniteVersion < EditorLodStripFlags or
        package.renderingVersion < NormalFloatPrecision

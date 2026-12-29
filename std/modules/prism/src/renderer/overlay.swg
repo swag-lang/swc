@@ -119,6 +119,25 @@ struct OverlayTexture
     internal declaration: u64
 }
 
+// Associates a shader's bindless descriptor with a resource declared by the overlay.
+struct OverlayShaderBinding
+{
+    internal resource:    GraphResource
+    internal declaration: u64
+    internal descriptor:  Descriptor
+}
+
+impl OverlayShaderBinding
+{
+    // Associates a storage-buffer descriptor with the buffer it views.
+    func forBuffer(buffer: OverlayBuffer, descriptor: Descriptor)->OverlayShaderBinding
+        => {buffer.id, buffer.declaration, descriptor}
+
+    // Associates a sampled descriptor with the texture it views.
+    func forTexture(texture: OverlayTexture, descriptor: Descriptor)->OverlayShaderBinding
+        => {texture.id, texture.declaration, descriptor}
+}
+
 // How a pass of an overlay uses a buffer it declared.
 enum OverlayBufferUsage
 {
@@ -293,6 +312,119 @@ impl OverlayGraph
         .useResource(pass, texture.id, texture.declaration, .Sampled)
     }
 
+    // Checks a specialized shader against the last pass's accesses after declaring them.
+    //
+    // Pass the same shader and push bytes that the recorder uses. Each binding must pair a live
+    // descriptor with the imported resource it views. Keep both alive through the submission as
+    // for other overlay resources. Call for each stage and argument set the pass will record.
+    // The push block can also hold bytes read only by other stages of the pipeline.
+    //
+    // A storage read accepts StorageRead or StorageWrite. A storage write or atomic update needs
+    // StorageWrite. A sampled image needs a call to [[Prism.OverlayGraph.sample]]. Samplers have
+    // no graph dependency. Fails when the metadata is incomplete or uses an unsupported table.
+    mtd const validateShaderAccess!{P}(pass: OverlayPass, shader: *const Swag.ShaderCode, push: *const P,
+                                      bindings: [..] const OverlayShaderBinding) fail
+    {
+        try .validate()
+        if .passAccessFault(pass) != .None
+        {
+            fail Errors.BadParameterError{"validate shader accesses immediately after declaring the overlay pass and its accesses"}
+        }
+
+        let name = .passName(pass)
+        let compute = not pass.output and not pass.screen and .graph.passes[pass.id.id - 1].kind == .Compute
+        if (shader.stage == .Compute) != compute
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("render overlay pass '%' cannot use shader '%' of this stage", name, shader.name))}
+        }
+        if not shader.hasResourceInfo or shader.constantSize > #sizeof(P)
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("render overlay pass '%' requires complete resource metadata and enough push bytes for shader '%'", name, shader.name))}
+        }
+
+        let bytes = Swag.makeSlice(cast([*] const u8, push), shader.constantSize)
+        for resource in shader.resources
+        {
+            var kind: DescriptorKind
+            switch resource.kind
+            {
+            case .Buffer, .ReadBuffer, .CoherentBuffer: kind = .Buffer
+            case .Texture:                            kind = .Texture
+            case .Sampler:                            kind = .Sampler
+            case .Image:                              kind = .StorageTexture
+            }
+
+            let offset = cast(u64, resource.descriptorOffset)
+            if resource.set != 0 or resource.binding != cast(u32, kind) or kind == .StorageTexture or offset + #sizeof(u32) > bytes.count
+            {
+                fail Errors.BadParameterError{Errors.mkString(Format.toString("render overlay pass '%' shader '%' uses an unsupported descriptor at set %, binding %, push offset %",
+                                                                              name, shader.name, resource.set, resource.binding, offset))}
+            }
+
+            let index  = Slice.loadAt!{u32}(bytes, offset)
+            let writes = (resource.access & (Swag.Shader.Access.Write | .Atomic)) != 0
+            if kind == .Sampler or (not index and not writes)
+            {
+                continue
+            }
+
+            var matched, declared = false
+            for binding in bindings where binding.descriptor.kind == kind and binding.descriptor.index == index
+            {
+                if matched or not binding.descriptor.isValid() or binding.declaration != .declaration or
+                   not binding.resource.isValid() or binding.resource.id > .graph.resources.count
+                {
+                    fail Errors.BadParameterError{Errors.mkString(Format.toString("render overlay pass '%' shader '%' has an invalid or duplicate binding for descriptor %", name, shader.name, index))}
+                }
+
+                matched = true
+                let entry = ref .graph.resources[binding.resource.id - 1]
+                if (kind == .Buffer and entry.kind == .Buffer) or (kind == .Texture and entry.kind == .Texture)
+                {
+                    declared = .hasShaderAccess(pass, binding.resource, kind == .Texture ? GraphUsage.Sampled : .StorageWrite) or
+                               (kind == .Buffer and not writes and .hasShaderAccess(pass, binding.resource, .StorageRead))
+                }
+            }
+
+            if not declared
+            {
+                let access = writes ? "write" : "read"
+                fail Errors.BadParameterError{Errors.mkString(Format.toString("render overlay pass '%' shader '%' % of descriptor % in binding % at push offset % has no matching graph access",
+                                                                              name, shader.name, access, index, resource.binding, offset))}
+            }
+        }
+    }
+
+    private mtd const hasShaderAccess(pass: OverlayPass, resource: GraphResource, usage: GraphUsage)->bool
+    {
+        if pass.output or pass.screen
+        {
+            let draws = pass.screen ? .screen : .output
+            let index = pass.screen ? pass.screen : pass.output
+            let draw  = ref draws.draws[index - 1]
+            for access in draws.uses.toSlice()[draw.firstUse until draw.firstUse + draw.useCount]
+            {
+                if access.resource.id == resource.id and access.usage == usage
+                {
+                    return true
+                }
+            }
+        }
+        else
+        {
+            let entry = ref .graph.passes[pass.id.id - 1]
+            for access in .graph.accesses.toSlice()[entry.firstAccess until entry.firstAccess + entry.accessCount]
+            {
+                if access.resource + 1 == resource.id and access.usage == usage
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
     private mtd declarationId()->u64
     {
         if not .declaration
@@ -311,12 +443,11 @@ impl OverlayGraph
         return declared
     }
 
-    private mtd useResource(pass: OverlayPass, resource: GraphResource, declaration: u64, usage: GraphUsage)
+    private mtd const passAccessFault(pass: OverlayPass)->OverlayAccessFault
     {
         if pass.declaration and pass.declaration != .lastPass.declaration
         {
-            .rejectAccess(pass, .ForeignPass)
-            return
+            return .ForeignPass
         }
 
         if not (pass.id.id or pass.output or pass.screen) or
@@ -324,7 +455,18 @@ impl OverlayGraph
            pass.output != .lastPass.output or
            pass.screen != .lastPass.screen
         {
-            .rejectAccess(pass, .PassOrder)
+            return .PassOrder
+        }
+
+        return .None
+    }
+
+    private mtd useResource(pass: OverlayPass, resource: GraphResource, declaration: u64, usage: GraphUsage)
+    {
+        let fault = .passAccessFault(pass)
+        if fault != .None
+        {
+            .rejectAccess(pass, fault)
             return
         }
 
@@ -367,6 +509,24 @@ impl OverlayGraph
         }
     }
 
+    private mtd const passName(pass: OverlayPass)->string
+    {
+        if pass.screen and pass.screen <= .screen.draws.count
+        {
+            return .screen.draws[pass.screen - 1].name
+        }
+        if pass.output and pass.output <= .output.draws.count
+        {
+            return .output.draws[pass.output - 1].name
+        }
+        if pass.id.id and pass.id.id <= .graph.passes.count
+        {
+            return .graph.passes[pass.id.id - 1].name
+        }
+
+        return "<undeclared>"
+    }
+
     internal mtd const validate() fail
     {
         if .accessFault != .None
@@ -376,25 +536,10 @@ impl OverlayGraph
                 fail Errors.BadParameterError{"render overlay access uses a pass from another declaration"}
             }
 
-            let pass = .invalidAccess
-            var name = "<undeclared>"
-            if pass.screen and pass.screen <= .screen.draws.count
-            {
-                name = .screen.draws[pass.screen - 1].name
-            }
-            else if pass.output and pass.output <= .output.draws.count
-            {
-                name = .output.draws[pass.output - 1].name
-            }
-            else if pass.id.id and pass.id.id <= .graph.passes.count
-            {
-                name = .graph.passes[pass.id.id - 1].name
-            }
-
             const Messages = ["", "must declare accesses immediately after adding the pass",
                               "uses an undeclared buffer", "uses an undeclared texture",
                               "uses a buffer from another declaration", "uses a texture from another declaration"]
-            let message = Format.toString("render overlay pass '%' %", name, Messages[cast(u32, .accessFault)])
+            let message = Format.toString("render overlay pass '%' %", .passName(.invalidAccess), Messages[cast(u32, .accessFault)])
             fail Errors.BadParameterError{Errors.mkString(message)}
         }
     }

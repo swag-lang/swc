@@ -36,6 +36,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
     let wanted   = view.request(camera, 32, 24, {0, 0, 0, 1})
     let pending  = view.status()
     Swag.require(wanted == replaced + 1 and pending.requestedFrame == wanted and pending.completedFrame == 0)
+    Swag.require(pending.pendingFrame == wanted and not pending.borrowedFrameOffers and not pending.heldBorrowedFrames)
     Swag.require(pending.replacedRequests == 1 and pending.lastReplacedFrame == replaced)
 
     let previous = device.graphicsTicket()
@@ -43,6 +44,7 @@ impl IRenderOverlay for UnrenderableHostOverlay
     let submitted = device.graphicsTicket()
     let completed = view.status()
     Swag.require(completed.completedFrame == wanted and completed.failure.isEmpty() and not completed.completedOriginRevision)
+    Swag.require(not completed.pendingFrame and completed.borrowedFrameOffers == 1 and not completed.heldBorrowedFrames)
     Swag.require(completed.completedTiming.requestedAt >= postedAt and
                  completed.completedTiming.publishedAt >= completed.completedTiming.requestedAt)
     Swag.require(completed.resolution.outputWidth == 32 and completed.resolution.outputHeight == 24)
@@ -116,12 +118,14 @@ impl IRenderOverlay for UnrenderableHostOverlay
     Swag.require(not (expect view.drawBorrowedRequest()))
     let pending = view.status()
     Swag.require(pending.completedFrame == serial and not pending.skippedBorrowedFrames)
+    Swag.require(pending.borrowedFrameOffers == ViewTargetExchange.Slots and not pending.heldBorrowedFrames)
     let shown = view.takeBorrowedFrame()
     Swag.require(shown.lease.isValid() and shown.serial == serial)
     defer Swag.require(view.releaseBorrowedFrame(shown.lease))
     let retired = view.status()
     Swag.require(retired.skippedBorrowedFrames == ViewTargetExchange.Slots - 1 and
                  retired.lastSkippedBorrowedFrame == shown.serial - 1)
+    Swag.require(not retired.borrowedFrameOffers and retired.heldBorrowedFrames == 1)
     Swag.require(not retired.replacedRequests and not retired.skippedReadbacks and not retired.replacedUnreadFrames)
     Swag.require(not view.takeBorrowedFrame().lease.isValid())
     Swag.require(view.status().skippedBorrowedFrames == retired.skippedBorrowedFrames)

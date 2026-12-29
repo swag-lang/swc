@@ -901,8 +901,9 @@ impl View
     mtd status()->ViewStatus
     {
         Sync.scopedLock(ref .mutex)
-        let skipped = .borrowed ? .borrowed.exchange.skippedFrames() : {count: 0_u64, lastSerial: 0_u64}
-        return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
+        let queue = .borrowed ? .borrowed.exchange.queueStatus() : ViewTargetQueueStatus{}
+        return {requestedFrame: .serial, pendingFrame: .requested ? .wanted.serial : 0,
+                completedFrame: .frameSerial, startupFailed: .startupFailed,
                 failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
                 resolution: .resolution, completedTiming: .completedTiming, completedOriginRevision: .completedOriginRevision,
                 completedSimulationTick: .completedSimulationTick,
@@ -911,7 +912,8 @@ impl View
                 replacedRequests: .replacedRequests, lastReplacedFrame: .lastReplacedFrame,
                 skippedReadbacks: .skippedReadbacks, lastSkippedReadbackFrame: .lastSkippedReadbackFrame,
                 replacedUnreadFrames: .replacedUnreadFrames, lastReplacedUnreadFrame: .lastReplacedUnreadFrame,
-                skippedBorrowedFrames: skipped.count, lastSkippedBorrowedFrame: skipped.lastSerial,
+                borrowedFrameOffers: queue.offered, heldBorrowedFrames: queue.held,
+                skippedBorrowedFrames: queue.skipped, lastSkippedBorrowedFrame: queue.lastSkippedSerial,
                 presentedFrame: .presentedFrame, presentedAt: .presentedAt}
     }
 

@@ -470,6 +470,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Cold snapshots for four views took 2.73 ms versus 43.97 ms in the median. Four one-slot
   updates took 140 ns versus 90 ns. The Vulkan motion test reads the same moving cube and
   still-floor colors with dense slots and with the cube at a sparse high slot.
+- Progress: A CPU world mirror grows its columns once for each received delta. Three paired
+  Release runs adding 8,192 slots to four warm 131,072-slot mirrors reduced apply p95 from
+  6.47 to 1.30 ms. At one million existing slots in a single warm mirror p95 fell from
+  1.76 to 0.45 ms. The resulting slots, generations, transforms and ordered journals matched.
 - Done when: Report allocated versus live slots, per-stage copied bytes, simultaneous CPU and
   GPU peaks, p50/p95/p99 and input latency for 1, 2 and 4 views. Include cold transfer,
   sustained edits, stalls and recovery on physical GPUs. Compare IDs, histories and draws with

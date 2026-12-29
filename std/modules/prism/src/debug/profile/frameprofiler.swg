@@ -490,12 +490,13 @@ internal impl FrameProfiler
         .slot = Swag.U32.Max
         .passNames.clear()
         .passQueues.clear()
+
+        // Publish completed GPU frames before advancing the latest sample with CPU timings.
+        .collect(device)
         if not timed
         {
             .publish(stats)
         }
-
-        .collect(device)
     }
 
     // Forgets the jobs and passes of a frame that failed before it ended; they count in no frame.

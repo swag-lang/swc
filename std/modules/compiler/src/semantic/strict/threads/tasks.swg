@@ -341,6 +341,28 @@ private impl TaskChecker
         }
     }
 
+    // Reports a lock or an atomic that the code moves while a task has it: the task uses it by its operations, which a move goes around.
+    mtd requireKept(at: u32)
+    {
+        let function = unwrap .function
+        for ref mark in function.marks.syncMoves where mark.at == at
+        {
+            var place = .origins.places.placeOf(mark.address)
+            if place.root != .Slot
+            {
+                continue
+            }
+
+            place.offset += mark.offset
+            let origin = ThreadOrigin{place: place, isExact: true}
+            for ref loan, i in .loans where .live[i] and meets(loan, ref origin, 0, mark.size)
+            {
+                .reportOnce(.StrictErrLentStorage, at, loan)
+                return
+            }
+        }
+    }
+
     // Finds what the closure of a new task captured.
     mtd readStart(at: u32, inst: *const IrInst)
     {
@@ -870,6 +892,11 @@ private impl TaskChecker
 
     mtd visit(at: u32, inst: *const IrInst)
     {
+        if .isStarted
+        {
+            .requireKept(at)
+        }
+
         switch inst.op
         {
         case .Jump:

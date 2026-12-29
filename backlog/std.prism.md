@@ -497,6 +497,11 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Progress: `FrameStats.timedPassMs` returns no sample for a pass without a GPU measurement,
   including untimed transfer passes. A measured zero has its own value. Frame traces flag
   whether GPU timing is present separately from whether the clocks were calibrated.
+  Calibration checks clamp the uncertainty window to representable CPU times, including
+  a sample with a large enough deviation to cross either end of the clock range.
+- Progress: The [offline profile report](../tools/std/prism/profile/README.md#summarize-measured-gpu-passes)
+  counts measured and unmeasured frames. Per-pass GPU medians and p95 use recorded samples,
+  including measured zero, and sum repeated pass names within each frame.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.

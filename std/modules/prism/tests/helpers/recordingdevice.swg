@@ -61,6 +61,7 @@ struct RecordingDevice
     bufferDescs:    Array!{Prism.BufferDesc}       // Description of each buffer, at index id - 1.
     flushes:        u32                            // Upload ranges flushed.
     lastFlush:      RecordedBufferWrite            // Range of the most recent upload flush.
+    invalidates:    u32                            // Readback ranges invalidated.
     timestamps:     u32                            // Timestamps written.
     gpuClock:       u64                            // Time the recorded work has taken, in nanoseconds.
     queryValues:    Array!{Array!{u64}}            // Queries of each pool, at index id - 1; `QueryReset` once reset.
@@ -996,6 +997,7 @@ impl Prism.IDevice for RecordingDevice
     {
         Swag.require(.owns(buffer.id, .Buffer), "an unknown buffer is invalidated")
         Swag.require(.bufferDescs[buffer.id - 1].memory == .Readback and offset + size <= .bufferDescs[buffer.id - 1].size, "the invalidated range is not readback memory")
+        .invalidates += 1
     }
 
     mtd impl bufferAddress(buffer: Prism.BufferHandle)->u64

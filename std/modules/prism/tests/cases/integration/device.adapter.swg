@@ -112,6 +112,13 @@ func sameExtensionFeatures(first, second: Gpu.VulkanExtensionFeatures)->bool
 
     Swag.require(Utf8.contains(message, "Vulkan found no adapter with UUID"))
     Swag.require(view.frameFailure() == message)
+    let status = view.status()
+    Swag.require(status.startupFailed and
+                 status.startupFailure.known and
+                 status.startupFailure.reason == .NoAdapterId)
+    Swag.require(status.failure == message and
+                 not status.startupFailure.availableVersion and
+                 status.startupFailure.requirement.isEmpty())
     let unavailable = view.deviceProfile()
     Swag.require(not unavailable.opened and unavailable.adapterId.isNull() and unavailable.enabledExtensions.isEmpty())
     Swag.require(sameExtensionFeatures(unavailable.extensionFeatures, {}))

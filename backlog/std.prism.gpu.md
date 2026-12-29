@@ -78,6 +78,9 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   `View.deviceProfile()` and the `prism.view.deviceProfile` command also return the enabled
   extension bits. The startup fixture compares owned and borrowed views with the selected
   Vulkan device. A view whose device failed to open keeps every extension bit clear.
+  `View.status()` and the `prism.view.status` command preserve typed Vulkan startup
+  errors, including the missing feature or available API version when supplied. The
+  unknown-UUID startup reports `NoAdapterId` alongside its existing failure message.
 - Evidence: Default Vulkan selection favors a suitable discrete GPU. Vulkan 1.3, dynamic
   rendering, synchronization2, timelines, descriptor indexing, host query reset and depth clip
   control constrain admission.

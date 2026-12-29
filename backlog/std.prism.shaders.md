@@ -696,6 +696,11 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   with the Mesa cache populated produced all 35 benchmark images after nine loading frames.
   The probe, gather, cell refresh and reflection stage fixtures compare the outputs in studio
   light with both traversals.
+- Progress: Index-matched volumes keep layered transmission and attenuation without scheduling
+  a traced exit. The isolated first Dye Dense dispatch compiled and ran the exit pass in 374.9
+  seconds before culling these bounds. Two High replays with nine loading frames went from 77
+  exit dispatches to zero. A native Vulkan fixture checks the same tinted readback and keeps
+  tracing an exit when the material uses IOR 1.5.
 - Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
   variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change

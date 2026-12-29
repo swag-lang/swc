@@ -77,7 +77,7 @@ def build(compiler, output, scenario):
 def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_cadence=False,
                worker_occupancy=None, cadence_gaps=False, cadence_contention=False, changing_allowance=False,
                cadence_budget_pause=False, native_scheduling=False, retirement_stalls=False,
-               cadence_budget_bursts=False, submission_executor=False, native_family=False):
+               cadence_budget_bursts=False, submission_executor=False, native_family=False, timeout=None):
     env = dict(os.environ, SWAG_RUNTIME_THREADS=str(workers), PRISM_HOST_REPLAY_REVERSE=str(int(reverse)),
                PRISM_HOST_TRACE_VIEWS=str(int(trace_views)), PRISM_HOST_NATIVE_CADENCE=str(int(native_cadence)),
                PRISM_HOST_WORKER_OCCUPANCY='' if worker_occupancy is None else str(worker_occupancy),
@@ -89,7 +89,8 @@ def run_replay(artifact, log, workers, reverse=False, trace_views=False, native_
                PRISM_HOST_NATIVE_SCHEDULING=str(int(native_scheduling)), PRISM_HOST_NATIVE_FAMILY=str(int(native_family)),
                PRISM_HOST_SUBMISSION_EXECUTOR=str(int(submission_executor)),
                PRISM_HOST_RETIREMENT_STALLS=str(int(retirement_stalls)))
-    timeout = 300 if native_family else 120
+    if timeout is None:
+        timeout = 300 if native_family else 120
     with log.open('w', encoding='utf-8') as stream:
         subprocess.run([str(artifact), 'swag.test'], cwd=log.parent, env=env, stdout=stream,
                        stderr=subprocess.STDOUT, timeout=timeout, check=True)
@@ -99,7 +100,7 @@ def scheduled_allowance(tick):
     return ALLOWANCE_ORDER[tick // ALLOWANCE_TICKS % len(ALLOWANCE_ORDER)]
 
 
-def samples(log, worker_occupancy=None, changing_allowance=False):
+def read_scheduling_samples(log, worker_occupancy=None, changing_allowance=False):
     modes = CHANGING_ALLOWANCE_MODES if changing_allowance else MODES
     by_mode = {mode: {} for mode in range(len(modes))}
     frequency = 0
@@ -121,7 +122,11 @@ def samples(log, worker_occupancy=None, changing_allowance=False):
             allowances[tick] = requested, effective
         if line.startswith('host sample '):
             mode, tick, *values = line.split()[2:]
-            by_mode[int(mode)][int(tick)] = (tuple(map(int, values[:5])), tuple(values[5:]))
+            rows = by_mode[int(mode)]
+            tick = int(tick)
+            if tick in rows:
+                raise ValueError(f'{log}: repeated sample for mode {mode} at tick {tick}')
+            rows[tick] = (tuple(map(int, values[:5])), tuple(values[5:]))
 
     if frequency <= 0:
         raise ValueError(f'{log}: missing clock frequency')
@@ -147,8 +152,16 @@ def samples(log, worker_occupancy=None, changing_allowance=False):
             # The tuner may split command lists differently. The work within them must agree.
             if work[:1] + work[2:] != reference[tick][:1] + reference[tick][2:]:
                 raise ValueError(f'{log}: {modes[mode]} changed replay work at tick {tick}')
-    timings = {mode: {tick: data[0] for tick, data in ticks.items()} for mode, ticks in by_mode.items()}
-    return (frequency, timings), workers
+    return frequency, by_mode, workers
+
+
+def scheduling_timings(frequency, by_mode):
+    return frequency, {mode: {tick: timing for tick, (timing, _) in ticks.items()} for mode, ticks in by_mode.items()}
+
+
+def samples(log, worker_occupancy=None, changing_allowance=False):
+    frequency, by_mode, workers = read_scheduling_samples(log, worker_occupancy, changing_allowance)
+    return scheduling_timings(frequency, by_mode), workers
 
 
 def partition_samples(log, replay):
@@ -884,6 +897,86 @@ def report_submission_trace(replays, modes, executor):
             print(f'| {label} | {view_label} | {owner} | {count:,} | {incomplete:,} | {dispatch} | {work} |')
 
 
+def compare_scheduling_work(caller, executor, context):
+    if caller.keys() != executor.keys():
+        raise ValueError(f'{context}: the executor pair did not run the same modes')
+
+    count = batch_changes = 0
+    for mode, ticks in caller.items():
+        if ticks.keys() != executor[mode].keys():
+            raise ValueError(f'{context}: the executor pair did not run the same ticks for mode {mode}')
+        for tick, (_, control) in ticks.items():
+            candidate = executor[mode][tick][1]
+            if control[:1] + control[2:] != candidate[:1] + candidate[2:]:
+                raise ValueError(f'{context}: the executor changed replay work for mode {mode} at tick {tick}')
+            count += 1
+            batch_changes += control[1] != candidate[1]
+    return count, batch_changes
+
+
+def report_executor_ticks(caller, executor, modes):
+    print('\nWhole tick in microseconds. Median of run p50 / p95 / p99.')
+    print('| Mode | Caller | Executor | Paired executor minus caller |')
+    print('| --- | ---: | ---: | ---: |')
+    percentiles = (0.5, 0.95, 0.99)
+    for mode, label in enumerate(modes):
+        control, candidate, difference = [], [], []
+        for (clock_a, samples_a), (clock_b, samples_b) in zip(caller, executor, strict=True):
+            ticks = samples_a[mode]
+            a = [sample[-1] * 1_000_000 / clock_a for sample in ticks.values()]
+            b = [samples_b[mode][tick][-1] * 1_000_000 / clock_b for tick in ticks]
+            control.append(a)
+            candidate.append(b)
+            difference.append([y - x for x, y in zip(a, b, strict=True)])
+        values = [duration_summary(runs, percentiles) for runs in (control, candidate, difference)]
+        print(f'| {label} | ' + ' | '.join(values) + ' |')
+
+
+def compare_submission_executors(artifact, output, args):
+    occupancy = args.worker_occupancy if args.worker_occupancy is not None else 0
+    modes = CHANGING_ALLOWANCE_MODES if args.changing_allowance else MODES
+    replays = {False: [], True: []}
+    dispatch = {False: [], True: []}
+    native = {False: [], True: []}
+    matched = batch_changes = 0
+    counts = set()
+    for block in range(1, args.rounds + 1):
+        for first_run, reverse in ((1, False), (3, True)):
+            workload = {}
+            for position, executor in enumerate((reverse, not reverse), start=first_run):
+                owner = 'executor' if executor else 'caller'
+                log = output / f'compare-{block:02}-{position}-{owner}.log'
+                run_replay(artifact, log, args.workers, reverse=reverse, trace_views=True,
+                           worker_occupancy=occupancy, changing_allowance=args.changing_allowance,
+                           native_scheduling=args.native_scheduling, submission_executor=executor,
+                           timeout=300 if args.native_scheduling else 120)
+                frequency, rows, workers = read_scheduling_samples(log, occupancy, args.changing_allowance)
+                counts.add(workers)
+                workload[executor] = rows
+                replay = scheduling_timings(frequency, rows)
+                replays[executor].append(replay)
+                dispatch[executor].append(submission_samples(log, recording_samples(log, replay), executor))
+                if args.native_scheduling:
+                    native[executor].append(native_scheduling_samples(log, replay))
+
+            context = f'{output}: block {block}, runs {first_run} and {first_run + 1}'
+            count, changes = compare_scheduling_work(workload[False], workload[True], context)
+            matched += count
+            batch_changes += changes
+
+    if len(counts) != 1:
+        raise ValueError('worker count changed across executor replay rounds')
+    workers = counts.pop()
+    print(f'{args.rounds} caller/executor/executor/caller blocks. {workers} pool workers, '
+          f'{workers * occupancy // 100} held. {matched:,} matched ticks, {batch_changes:,} different batch counts.')
+    report_executor_ticks(replays[False], replays[True], modes)
+    for executor, label in ((False, 'Caller'), (True, 'Executor')):
+        report_submission_trace(dispatch[executor], modes, executor)
+        if native[executor]:
+            print(f'\n{label} native scheduling, from simulation commit. Median of run p50 / p95 / p99 in microseconds.')
+            report(native[executor], modes, ('recording scope end', 'tickets observed'), percentiles=(0.5, 0.95, 0.99))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
@@ -891,10 +984,13 @@ def main():
     parser.add_argument('--scenario', choices=('scheduling', 'cadence', 'handoff', 'sparse-world', 'family', 'transforms', 'deformation',
                                               'morphs', 'queue-boundary', 'record-layout', 'native-encoding',
                                               'view-retirement'), default='scheduling')
-    parser.add_argument('--rounds', type=int, default=8)
+    parser.add_argument('--rounds', type=int, help='number of replay rounds (default 8) or A/B/B/A blocks (default 1)')
     parser.add_argument('--trace-views', action='store_true', help='measure view stages and host partition scheduling')
-    parser.add_argument('--submission-executor', action='store_true',
-                        help='pin hosted view submissions to a dedicated executor in the scheduling replay')
+    submission = parser.add_mutually_exclusive_group()
+    submission.add_argument('--submission-executor', action='store_true',
+                            help='pin hosted view submissions to a dedicated executor in the scheduling replay')
+    submission.add_argument('--compare-submission-executors', action='store_true',
+                            help='compare caller and executor submission in matched A/B/B/A scheduling blocks')
     parser.add_argument('--native-scheduling', action='store_true',
                         help='trace render recording and ticket completion on headless Vulkan')
     parser.add_argument('--native-cadence', action='store_true', help='pace cadence at 60 Hz and poll native Vulkan tickets')
@@ -914,6 +1010,8 @@ def main():
     parser.add_argument('--changing-allowance', action='store_true',
                         help='compare a changing host allowance with fixed scheduling controls')
     args = parser.parse_args()
+    if args.rounds is None:
+        args.rounds = 1 if args.compare_submission_executors else 8
     if args.rounds < 1 or args.workers < 1:
         parser.error('rounds and workers must be positive')
     if args.trace_views and args.scenario != 'scheduling':
@@ -924,6 +1022,8 @@ def main():
         parser.error('--changing-allowance requires scheduling')
     if args.submission_executor and args.scenario != 'scheduling':
         parser.error('--submission-executor requires the scheduling scenario')
+    if args.compare_submission_executors and args.scenario != 'scheduling':
+        parser.error('--compare-submission-executors requires the scheduling scenario')
     if args.native_scheduling and args.scenario != 'scheduling':
         parser.error('--native-scheduling requires the scheduling scenario')
     if args.native_cadence and args.scenario != 'cadence':
@@ -943,6 +1043,10 @@ def main():
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     artifact = build(args.compiler.resolve(), output, args.scenario)
+
+    if args.compare_submission_executors:
+        compare_submission_executors(artifact, output, args)
+        return
 
     if args.scenario in ('cadence', 'view-retirement'):
         log = output / f'{args.scenario}.log'

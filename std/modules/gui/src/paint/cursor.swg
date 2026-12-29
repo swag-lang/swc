@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 // Selects a standard system cursor shape.

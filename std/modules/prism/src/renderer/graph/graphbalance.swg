@@ -358,9 +358,10 @@ impl GraphBalance
 
     // Returns the ticks a part aims at, for a frame whose live passes are predicted to take
     // `total` ticks.
-    mtd const partTicks(total: f64)->f64
+    mtd const partTicks(total: f64, workers = 0_u32)->f64
     {
-        let runners = cast(f64, Swag.workerCount() + 1)
+        let available = Swag.workerCount() + 1
+        let runners   = cast(f64, workers ? Math.min(workers, available) : available)
         let floor   = .minPartTicks ? cast(f64, .minPartTicks) : cast(f64, Time.monotonicFrequency()) / 4000
         return Math.max(total / (runners * .tuner.oversubscription()), floor)
     }

@@ -2376,7 +2376,7 @@ internal impl Renderer
     // graph and a device job submits them, so the device thread does not wait for them. Without
     // one, the passes record and submit before the call returns.
     mtd drawView(job: Threading.TaskJob, world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, picking: TargetHandle,
-                 submission: maybe *ViewSubmission = null) fail
+                 submission: maybe *ViewSubmission = null, workers = 0_u32, executor: maybe *Swag.Executor = null) fail
     {
         defer #fail .shadows.retainedViews = 0
 
@@ -2463,8 +2463,8 @@ internal impl Renderer
 
         // The parts of the passes record as jobs of the frame's graph, on any worker, and a device
         // job submits them once they are all recorded.
-        let pieces   = try .beginViewExecution(recorders.toSlice(), profiler)
-        let jobs     = FrameJobs{graph: job.graph(), parent: job, executor: .deviceThread}
+        let pieces   = try .beginViewExecution(recorders.toSlice(), profiler, workers)
+        let jobs     = FrameJobs{graph: job.graph(), parent: job, executor: executor ? executor : .deviceThread}
         let renderer = me
         let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, poseUpload, submission|(_) fail
         {

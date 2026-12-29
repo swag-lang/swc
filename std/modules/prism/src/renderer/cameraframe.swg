@@ -274,16 +274,17 @@ impl ViewCulling
     // may change the instances; its count at scheduling only chooses how the jobs are spread.
     // With an active `filter`, one job culls only the draws the GPU does not ([[CpuCullSlots]]).
     // A `filter` that hides the instances leaves `items` empty.
-    mtd schedule(graph: *TaskGraph, world: *const RenderWorld, planes: *const CullPlanes, items: *Array!{DrawItem}, profiler: *FrameProfiler, viewCount: u64, filter: CullFilter = {})->TaskNode
-        where result from graph
-        where ends graph
+    mtd schedule(jobs: FrameJobs, world: *const RenderWorld, planes: *const CullPlanes, items: *Array!{DrawItem}, profiler: *FrameProfiler, viewCount: u64, filter: CullFilter = {})->TaskNode
+        where result from jobs
+        where ends any TaskGraph
+        where ends any TaskGraphNode
     {
         let cull = me
         .filter = filter
         if filter.hidden
         {
             let body = func|items|(_: TaskJob) fail { items.clear() }
-            return viewCount > 1 ? graph.add(body) : graph.addCaller(body)
+            return viewCount > 1 ? jobs.pool(body) : jobs.caller(body)
         }
 
         if filter.active
@@ -296,7 +297,7 @@ impl ViewCulling
                 profiler.endJob(mark)
             }
 
-            return viewCount > 1 ? graph.add(body) : graph.addCaller(body)
+            return viewCount > 1 ? jobs.pool(body) : jobs.caller(body)
         }
 
         if world.slotCount() < RenderWorld.CullBatch * 2
@@ -309,19 +310,20 @@ impl ViewCulling
                 profiler.endJob(mark)
             }
 
-            return viewCount > 1 ? graph.add(body) : graph.addCaller(body)
+            return viewCount > 1 ? jobs.pool(body) : jobs.caller(body)
         }
 
         // Several cameras already share the pool. Split a lone camera more finely when its
         // normal batches would leave workers idle.
-        let workers = cast(u64, Swag.workerCount())
+        let workers = cast(u64, jobs.workers ? Math.min(jobs.workers, Swag.workerCount()) : Swag.workerCount())
         let share   = (workers + viewCount - 1) / viewCount
-        return graph.add(func|cull, world, planes, items, profiler, share|(job)
+        return jobs.pool(func|cull, world, planes, items, profiler, share, limited = jobs.workers != 0|(job)
         {
             let mark    = profiler.beginJob("cull")
             let slots   = world.slotCount()
             let batches = (slots + RenderWorld.CullBatch - 1) / RenderWorld.CullBatch
-            let ranges  = Math.max(Math.max(batches, Math.min(share, slots / RenderWorld.MinCullBatch)), 1)
+            let desired = Math.max(batches, Math.min(share, slots / RenderWorld.MinCullBatch))
+            let ranges  = Math.max(limited ? Math.min(desired, share) : desired, 1)
             if cull.batches.count < ranges - 1
             {
                 cull.batches.resize(ranges - 1)

@@ -953,6 +953,16 @@ impl VirtualShadowMaps
         }
     }
 
+    // Restarts page state after cancelling a captured frame before submission.
+    mtd discardPending()
+    {
+        for ref frame in .frames where frame.pending
+        {
+            frame.pending = false
+            .clearState = true
+        }
+    }
+
     // Brings the virtual shadow maps of `lights` up to the camera `camera` and to the instances of
     // `world`, sizes the page slots of the frame and writes its input. A light absent from `lights`
     // loses its pages. The instances of `streamed`, whose streamed geometry changed, invalidate the

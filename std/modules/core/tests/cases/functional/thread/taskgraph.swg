@@ -111,6 +111,49 @@ struct JobFailure
     Swag.require(code == 7 and not ranAfter)
 }
 
+// A cleanup runs on its selected thread after a failing job's descendants are drained.
+#test
+{
+    let callerId = Env.Process.currentThreadId()
+    var graph: Threading.TaskGraph
+    var started, skipped, cleaned: bool
+    let frame = graph.add(func|ref started, ref skipped|(job)
+    {
+        let upload = job.spawn(func|ref started|(_) fail
+        {
+            started = true
+            fail JobFailure{17}
+        })
+        let draw = job.spawn(func|ref skipped|(_) { skipped = true })
+        job.graph().precede(upload, draw)
+    })
+    let cleanup = graph.addCaller(func|callerId, ref started, ref skipped, ref cleaned|(job)
+    {
+        Swag.require(Env.Process.currentThreadId() == callerId and job.isCancelled())
+        Swag.require(started and not skipped)
+        cleaned = true
+    })
+    graph.precede(frame, cleanup)
+    graph.keepOnCancel(cleanup)
+    var code: u32
+    catch graph.run() as e
+    {
+        if e is JobFailure as failure
+        {
+            code = failure.code
+        }
+    }
+
+    Swag.require(code == 17 and cleaned)
+
+    graph.reset()
+    cleaned = false
+    discard graph.addCaller(func|ref cleaned|(_) { cleaned = true })
+    graph.cancel()
+    expect graph.run()
+    Swag.require(not cleaned)
+}
+
 // A graph rebuilt after a reset reuses its storage.
 #test
 {

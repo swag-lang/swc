@@ -44,16 +44,22 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.004 — Compose Prism jobs with the host task graph
 
 - Tags: #feature #design #concurrency #api #3d
-- Next: Attach extraction, camera preparation, culling, recording and submission to a host
-  Core.Threading.TaskGraph. Accept prerequisites, a worker allowance, priority and the
-  device executor. Run animation and physics as real predecessors and independent work
-  alongside Prism. Use the shared runtime and expose any missing primitive to Core.
-- Evidence: FrameJobs already pins device work. The recording tuner estimates capacity
-  from Swag.workerCount() plus one, even when other game work occupies those workers.
-- Done when: One worker, a saturated pool and cancellation during nested recording all
-  complete without a circular wait. Preserve device affinity and propagate errors to the
-  parent. Report simulation p99, runnable delay, render tail time and scheduling overhead
-  against standalone execution. No private scheduler or extra worker pool is needed.
+- Progress: `Renderer.scheduleViews` accepts host prerequisites, priority, a worker allowance
+  and a device executor. It adds preparation, culling, recording and submission to the
+  host graph. A completion job restores the view on success, failure and cancellation.
+  The synchronous entry point uses the same jobs. Cancelling during recording drops
+  the unsubmitted virtual shadow-page capture and keeps already issued tickets.
+- Evidence: animation and physics supply real predecessors. A test completes with one
+  occupied pool worker and a device executor, cancels a recording, then draws again.
+  The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired
+  recording-device runs with two views, the median of run p50s was 209 to 225 microseconds
+  for one instance and 1,636 to 1,625 microseconds for 8,192 instances.
+- Next: profile simulation p99, runnable delay and render tail time under simultaneous
+  animation, physics and independent work in a representative game replay. Compare
+  worker allowances and priorities with standalone execution.
+- Done when: one worker, a saturated pool and cancellation during nested recording
+  complete without a circular wait, with device affinity and failures preserved. The
+  game replay reports its scheduling and frame costs with the shared runtime.
 - Related: std.core.064, std.core.069, std.prism.frame.001, std.prism.frame.012
 
 ### std.prism.frame.005 — Carry GPU dependencies across the host and Prism boundary

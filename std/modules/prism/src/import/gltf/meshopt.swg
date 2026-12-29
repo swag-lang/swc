@@ -150,6 +150,7 @@ func parseFilter(name: string)->Filter fail
 func decode(source: [..] const u8, encoding: Encoding)->Array!{u8} fail
 {
     try encoding.validate()
+    try checkElementCount(source, encoding)
 
     var result: Array!{u8}
     let size = encoding.decodedByteCount()
@@ -161,6 +162,32 @@ func decode(source: [..] const u8, encoding: Encoding)->Array!{u8} fail
 
     try decodeInto(result.toSlice(), source, encoding)
     return result
+}
+
+// Fails when `source` is too short to hold the elements `encoding` declares, so that nothing is
+// allocated for a count the stream cannot back.
+private func checkElementCount(source: [..] const u8, encoding: Encoding) fail
+{
+    var needed = encoding.count
+    switch encoding.mode
+    {
+    case .Attributes:
+        // A block of elements takes at least one mode byte for every four bytes of the stride.
+        let blockElements = Math.min((BlockSizeBytes / encoding.byteStride) & ~(GroupSize - 1), BlockMaxElements)
+        let blocks        = encoding.count / blockElements + (encoding.count % blockElements ? 1 : 0)
+        needed = blocks * (encoding.byteStride / 4)
+
+    case .Triangles:
+        needed = encoding.count / 3
+
+    case .Indices:
+        break
+    }
+
+    if needed > source.count
+    {
+        fail InvalidFormatError{"meshopt stream is too short for its element count"}
+    }
 }
 
 // Decodes one compressed buffer view into `destination`, then applies its filter.

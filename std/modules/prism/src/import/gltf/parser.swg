@@ -55,6 +55,13 @@ private enum ImageDecoding
     Skipped     // Not at all: only a texture extension that cannot be read names it.
 }
 
+// The bytes a document can ask the importer to produce without holding them: decompressed
+// views, and accessors built from zeros. A declared count alone costs nothing to write, so it
+// buys `DecodedBytesFloor` bytes, plus `DecodedBytesPerInputByte` for each byte read from the
+// document and its resources: the densest meshopt stream expands that much.
+const DecodedBytesFloor        = 256 * 1024 * 1024_u64
+const DecodedBytesPerInputByte = 1024_u64
+
 // A roughness image made from the glossiness in the alpha of a document image, for the materials
 // that scale it by `factor`. Its scene image follows those of the document, in order.
 private struct GlossinessImage
@@ -75,12 +82,14 @@ struct Parser
     glbRead:           maybe func||(u64, [..] u8)->bool fail     // Range reader borrowed for the import.
     loadedBytes:       u64                       // Input bytes read so far, checked against `options.maxInputBytes`.
     decodedBytes:      u64                       // Bytes of decompressed views and materialized accessors.
+    bufferFileSizes:   HashTable!{u32, u64}      // Size of each buffer file looked at for deferral.
     storage:           Array!{Array!{u8}}        // Owned bytes of decoded data URIs, external files and decoders.
     buffers:           Array!{[..] const u8}     // Bytes of each buffer, trimmed to its declared length, once loaded.
     bufferLoaded:      Array!{bool}
     views:             Array!{[..] const u8}     // Bytes of each buffer view, decompressed when it was compressed, once loaded.
     viewLoaded:        Array!{bool}
     accessorStorage:   Array!{u64}     // One more than the index in `storage` of an accessor built by the importer, else 0.
+    accessorRead:      Array!{bool}    // Accessors whose bytes in `storage` were already handed out.
     textureImages:     Array!{u32}     // Image read by each texture, or `NoImage`.
     imageDecodings:    Array!{ImageDecoding}
     imageExtensions:   Array!{u32}     // Index in `ImageExtensionNames` of the decoder of each image, for `ImageDecoding.Decoder`.
@@ -123,6 +132,7 @@ impl Parser
         try .loadBufferViews()
 
         .accessorStorage.resize(.document.accessors.count)
+        .accessorRead.resize(.document.accessors.count)
 
         result.samplers = try .importSamplers()
         try .selectImageSources()
@@ -396,13 +406,24 @@ impl Parser
         return .storage.backPtr().toSlice()
     }
 
-    // Counts `count` bytes produced by the importer or a decoder against the input limit, so a
-    // small file cannot request unbounded memory.
+    // Returns the bytes that `inputBytes` bytes of input may expand to: what
+    // [[Prism.ImportOptions.maxInputBytes]] allows, and never more than the input justifies.
+    mtd const decodedByteLimit(inputBytes: u64)->u64
+    {
+        let justified = inputBytes > (Swag.U64.Max - DecodedBytesFloor) / DecodedBytesPerInputByte
+            ? Swag.U64.Max
+            : DecodedBytesFloor + inputBytes * DecodedBytesPerInputByte
+        return Math.min(.options.maxInputBytes, justified)
+    }
+
+    // Counts `count` bytes produced by the importer or a decoder against [[decodedByteLimit]], so
+    // a small file cannot request unbounded memory.
     mtd countDecodedBytes(count: u64) fail
     {
-        if count > .options.maxInputBytes or .decodedBytes > .options.maxInputBytes - count
+        let limit = .decodedByteLimit(.loadedBytes)
+        if count > limit or .decodedBytes > limit - count
         {
-            fail limitError("glTF decoded data exceeds the limit of % bytes", .options.maxInputBytes)
+            fail limitError("glTF decoded data exceeds the limit of % bytes", limit)
         }
 
         .decodedBytes += count
@@ -607,11 +628,9 @@ impl Parser
         return bytes
     }
 
-    // Validates accessor `index`, referenced by `user`, and returns its elements.
-    //
-    // An accessor with a buffer view and no sparse substitution is read in place. Any other one
-    // is built once, tightly packed: from zeros or its buffer view, then with its sparse values.
-    mtd accessor(index: u32, user: string)->AccessorData fail
+    // Validates the type of accessor `index`, referenced by `user`, and returns what it declares,
+    // without its elements: a caller checks the count against its limits before asking for them.
+    mtd const accessorShape(index: u32, user: string)->AccessorData fail
     {
         if index >= .document.accessors.count
         {
@@ -631,19 +650,42 @@ impl Parser
             fail invalidError("glTF accessor % has the unknown component type %", index, accessor.componentType)
         }
 
-        let elementSize = cast(u64, components * size)
         with var result = AccessorData{bytes: ""}
         {
             .count         = accessor.count
             .components    = components
             .componentType = accessor.componentType
             .normalized    = accessor.normalized
-            .stride        = elementSize
+            .stride        = cast(u64, components * size)
         }
 
+        return result
+    }
+
+    // Validates accessor `index`, referenced by `user`, and returns its elements.
+    //
+    // An accessor with a buffer view and no sparse substitution is read in place. Any other one
+    // is built once, tightly packed: from zeros or its buffer view, then with its sparse values.
+    mtd accessor(index: u32, user: string)->AccessorData fail
+    {
+        var result      = try .accessorShape(index, user)
+        let accessor    = ref .document.accessors[index]
+        let elementSize = result.stride
         if .accessorStorage[index]
         {
             result.bytes = .storage[.accessorStorage[index] - 1].toSlice()
+
+            // Elements that no buffer view backs are copied again by each use.
+            if accessor.bufferView == Missing
+            {
+                if .accessorRead[index]
+                {
+                    try .countDecodedBytes(result.bytes.count)
+                }
+
+                .accessorRead[index] = true
+            }
+
             return result
         }
 
@@ -679,9 +721,9 @@ impl Parser
         }
 
         // Build the elements: a packed copy of the buffer view, or zeros without one.
-        if accessor.count > .options.maxInputBytes / elementSize
+        if accessor.count > Swag.U64.Max / elementSize
         {
-            fail limitError("glTF decoded data exceeds the limit of % bytes", .options.maxInputBytes)
+            fail limitError("glTF decoded data exceeds the limit of % bytes", .decodedByteLimit(.loadedBytes))
         }
 
         try .countDecodedBytes(accessor.count * elementSize)
@@ -702,6 +744,7 @@ impl Parser
 
         result.bytes  = .keepAccessor(index, #move built)
         result.stride = elementSize
+        .accessorRead[index] = true
         return result
     }
 
@@ -1806,12 +1849,21 @@ impl Parser
     // coordinate set `n`.
     mtd importGeometry(primitive: PrimitiveEntry, user: string, texCoordSets: u32, result: *Primitive) fail
     {
-        let isDecompressed = try .decompressPrimitive(primitive, user, ref result.indices)
-        let attributes     = ref primitive.attributes
+        let attributes = ref primitive.attributes
 
         // Quantized attributes, under KHR_mesh_quantization, are decoded to floats.
         let quantizedIntegers = .quantized ? Encoding.Normalized | Encoding.Integer : Encoding.None
         let quantizedSigned   = .quantized ? Encoding.Snorm8 | Encoding.Snorm16 : Encoding.None
+
+        // The declared vertices are checked against the limit before anything is built for them,
+        // decompressed arrays included.
+        let declared = try .accessorShape(attributes.position, user)
+        if declared.isShaped(3, .Float | quantizedIntegers)
+        {
+            try .countVertices(declared.count)
+        }
+
+        let isDecompressed = try .decompressPrimitive(primitive, user, ref result.indices)
 
         // Vertex attributes.
         let positions = try .accessor(attributes.position, user)
@@ -1821,35 +1873,18 @@ impl Parser
         }
 
         let vertexCount = positions.count
-        try .countVertices(vertexCount)
         positions.appendVectors(ref result.positions)
 
         // Returns the elements of the attribute `accessor`, checked against the vertex count.
-        func attribute(parser: *Parser, accessor: u32, name, expected: string, components: u32, allowed: Encoding, vertexCount: u64, user: string)->AccessorData fail
-        {
-            let data = try parser.accessor(accessor, user)
-            if not data.isShaped(components, allowed)
-            {
-                fail invalidError("glTF accessor % holds % values that are not %", accessor, name, expected)
-            }
-
-            if data.count != vertexCount
-            {
-                fail invalidError("glTF % has % % values for % positions", user, data.count, name, vertexCount)
-            }
-
-            return data
-        }
-
         if attributes.normal != Missing
         {
-            let normals = try attribute(me, attributes.normal, "NORMAL", "float VEC3", 3, .Float | quantizedSigned, vertexCount, user)
+            let normals = try .vertexAccessor(attributes.normal, "NORMAL", "float VEC3", 3, .Float | quantizedSigned, vertexCount, user)
             normals.appendVectors(ref result.normals)
         }
 
         if attributes.tangent != Missing
         {
-            let tangents = try attribute(me, attributes.tangent, "TANGENT", "float VEC4", 4, .Float | quantizedSigned, vertexCount, user)
+            let tangents = try .vertexAccessor(attributes.tangent, "TANGENT", "float VEC4", 4, .Float | quantizedSigned, vertexCount, user)
 
             // Only the sign of W matters: a negative W gives -1, any other 1.
             tangents.appendVectors(ref result.tangents)
@@ -1870,7 +1905,7 @@ impl Parser
             }
 
             let name      = Format.toString("TEXCOORD_%", set)
-            let texCoords = try attribute(me, accessor, name, "float or normalized VEC2", 2, texCoordEncodings, vertexCount, user)
+            let texCoords = try .vertexAccessor(accessor, name, "float or normalized VEC2", 2, texCoordEncodings, vertexCount, user)
             result.texCoordSets.resize(set + 1)
             texCoords.appendVectors(ref result.texCoordSets[set])
         }
@@ -1878,15 +1913,16 @@ impl Parser
         if attributes.color0 != Missing
         {
             let colorEncodings = Encoding.Float | Encoding.Unorm8 | Encoding.Unorm16
-            let colors         = try .accessor(attributes.color0, user)
+            let shape          = try .accessorShape(attributes.color0, user)
+            if (shape.isShaped(3, colorEncodings) or shape.isShaped(4, colorEncodings)) and shape.count != vertexCount
+            {
+                fail invalidError("glTF % has % COLOR_0 values for % positions", user, shape.count, vertexCount)
+            }
+
+            let colors = try .accessor(attributes.color0, user)
             if not colors.isShaped(3, colorEncodings) and not colors.isShaped(4, colorEncodings)
             {
                 fail invalidError("glTF accessor % holds COLOR_0 values that are not float or normalized VEC3 or VEC4", attributes.color0)
-            }
-
-            if colors.count != vertexCount
-            {
-                fail invalidError("glTF % has % COLOR_0 values for % positions", user, colors.count, vertexCount)
             }
 
             if colors.components == 4
@@ -1935,16 +1971,34 @@ impl Parser
             return
         }
 
+        func holdsIndices(data: AccessorData)->bool
+        {
+            return data.components == 1 and
+                   (data.componentType == ComponentUnsignedByte or
+                    data.componentType == ComponentUnsignedShort or
+                    data.componentType == ComponentUnsignedInt)
+        }
+
+        // Without a buffer view, the elements are built from the count alone: the limit is
+        // compared first. A view bounds the count, and reports one it cannot hold.
+        let shape   = try .accessorShape(primitive.indices, user)
+        let isBuilt = .document.accessors[primitive.indices].bufferView == Missing
+        if isBuilt and holdsIndices(shape)
+        {
+            discard try .countIndices(primitive.mode, shape.count, user)
+        }
+
         let indices = try .accessor(primitive.indices, user)
-        let isIndex = indices.componentType == ComponentUnsignedByte or
-                      indices.componentType == ComponentUnsignedShort or
-                      indices.componentType == ComponentUnsignedInt
-        if indices.components != 1 or not isIndex
+        if not holdsIndices(indices)
         {
             fail invalidError("glTF accessor % holds indices that are not unsigned integer scalars", primitive.indices)
         }
 
-        discard try .countIndices(primitive.mode, indices.count, user)
+        if not isBuilt
+        {
+            discard try .countIndices(primitive.mode, indices.count, user)
+        }
+
         let largest = indices.appendIndices(ref result.indices)
 
         // Some graphics APIs restart a strip, a loop or a fan at the largest value of the component
@@ -2271,6 +2325,7 @@ impl Parser
         let rotationEncodings = Encoding.Float | Encoding.Snorm8 | Encoding.Snorm16
         var count = Swag.U64.Max
 
+        // Checked against the limit of the import before the elements are built.
         func read(parser: *Parser, accessor: u32, name: string, components: u32, allowed: Encoding, count: *u64, user: string)->AccessorData fail
         {
             if accessor == Missing
@@ -2278,19 +2333,25 @@ impl Parser
                 return AccessorData{bytes: ""}
             }
 
-            let result = try parser.accessor(accessor, user)
-            if not result.isShaped(components, allowed)
+            let shape = try parser.accessorShape(accessor, user)
+            if not shape.isShaped(components, allowed)
             {
                 fail invalidError("glTF accessor % holds instance % values of an invalid type", accessor, name)
             }
 
-            if deref count != Swag.U64.Max and result.count != deref count
+            if deref count != Swag.U64.Max and shape.count != deref count
             {
                 fail invalidError("glTF % has instance attributes of different counts", user)
             }
 
-            deref count = result.count
-            return result
+            let limit = parser.options.maxInstances
+            if shape.count > limit or parser.instanceCount > limit - shape.count
+            {
+                fail limitError("glTF scene exceeds the limit of % instances", limit)
+            }
+
+            deref count = shape.count
+            return try parser.accessor(accessor, user)
         }
 
         let translations = try read(me, attributes.translation, "TRANSLATION", 3, .Float | quantizedIntegers, ref count, user)
@@ -2298,10 +2359,6 @@ impl Parser
         let scales       = try read(me, attributes.scale, "SCALE", 3, .Float | quantizedIntegers, ref count, user)
 
         .instanceCount += count
-        if .instanceCount > .options.maxInstances
-        {
-            fail limitError("glTF scene exceeds the limit of % instances", .options.maxInstances)
-        }
 
         result.reserve(count)
         for instance in count

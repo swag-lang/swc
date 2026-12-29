@@ -586,17 +586,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Evidence: A POSITION source holding a `Name_array` stops on `index out of range`.
 - Related: std.prism.import.004
 
-### std.prism.import.050 — Check declared glTF counts before allocating for them
-
-- Tags: #bug #crash #security #robustness #memory #3d
-- Next: Compare accessor, instancing and meshopt view counts with the import budgets and with the source
-  length before `accessor()`, `Meshopt.decode` and the instance arrays reserve storage.
-- Done when: A small file that declares a huge count fails with a limit or format error under default and
-  bounded `ImportOptions`, without the allocation.
-- Evidence: An accessor with no buffer view and `count: 1e12` requests 12 TB in `gltf/parser.swg` and panics
-  before `countVertices` runs. Meshopt reserves in the same order (read in the code).
-- Related: std.prism.import.003
-
 ### std.prism.import.051 — Apply the import budgets to the glTF Draco decoder
 
 - Tags: #bug #security #robustness #memory #3d

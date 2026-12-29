@@ -1309,7 +1309,9 @@ internal func isColorSlot(slot: u64)->bool
                        (1_u64 << cast(u64, TextureSlot.SheenColor)) |
                        (1_u64 << cast(u64, TextureSlot.SpecularColor)) |
                        (1_u64 << cast(u64, TextureSlot.DiffuseTransmissionColor)) |
-                       (1_u64 << cast(u64, TextureSlot.Reflection))
+                       (1_u64 << cast(u64, TextureSlot.Reflection)) |
+                       (1_u64 << cast(u64, TextureSlot.ShaderColor0)) |
+                       (1_u64 << cast(u64, TextureSlot.ShaderColor1))
     return (ColorSlots & (1_u64 << slot)) != 0
 }
 
@@ -1422,7 +1424,8 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
             {
                 usage.color = true
                 let baseColor = slot == cast(u64, TextureSlot.BaseColor)
-                usage.alpha = usage.alpha or (baseColor and material.alphaMode != .Opaque)
+                usage.alpha = usage.alpha or (baseColor and material.alphaMode != .Opaque) or
+                              slot >= Shading.FirstShaderTexture
                 let mask = baseColor and material.alphaMode == .Mask and maskAlpha[index] != .Spatial and not material.texture(.Opacity).isPresent()
                 usage.noteMask(mask ? alphaCutoffCode(material) : 0, animated: mask and maskAlpha[index] == .Animated)
                 if mask

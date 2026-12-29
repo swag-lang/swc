@@ -309,6 +309,7 @@ struct VulkanPipeline
     layout:           VkPipelineLayout      // The layout every pipeline shares; none until the pipeline is built.
     pipeline:         VkPipeline            // The compute pipeline.
     variants:         Array!{VulkanVariant}
+    prebuiltVariant:  VulkanVariant         // First ready variant, fixed before this pipeline is published.
     attributes:       Array!{VertexAttribute}
     cullMode:         CullMode
     frontFace:        FrontFace

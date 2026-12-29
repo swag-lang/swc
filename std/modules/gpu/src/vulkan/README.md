@@ -199,9 +199,10 @@ The portable contract is described in `../../help/01-device-contract.md`.
   own lane: one command pool per list index of a queue, the job resetting and beginning its buffer.
   Jobs start with the list of the most commands, so the runners that take the last, short lists
   finish close together. When `desc.timings` is given, both paths write the start and end of the
-  translation of each list there, which the render graph uses to balance its parts. The transient
-  chunks, pipeline variants and pass views are shared under `encodeLock`. Only the last command
-  buffer of a submission ends with the barrier that makes its writes visible to the host.
+  translation of each list there, which the render graph uses to balance its parts. Each
+  pipeline's prebuilt attachment variant is published before translation and can be bound
+  without a lock. Other variants, transient chunks and pass views share `encodeLock`. Only the
+  last command buffer of a submission ends with the barrier that makes its writes visible to the host.
 - Split passes: the begin command of the first pass of a resumed list gets
   `VK_RENDERING_RESUMING_BIT`, and that of the last pass of a suspended list
   `VK_RENDERING_SUSPENDING_BIT`; a resumed part of a multisampled pass skips the barrier that

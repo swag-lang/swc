@@ -445,6 +445,7 @@ impl SceneReader
         try .splitTiles(source, ref primitives)
         .reportFrozen(source)
         .reportUnskinned(source, primitives.toSlice())
+        .reportUnshaped(source, primitives.toSlice())
         var result = NoMesh
         if not primitives.isEmpty()
         {
@@ -484,6 +485,25 @@ impl SceneReader
         {
             builder.ignore(Format.toString("UsdSkel skinning of UsdGeom%", typeName))
         }
+    }
+
+    // Names as ignored the blend shapes of the gprim `prim` when none of its `primitives` has their
+    // targets, such as those of a solid, which has no point to move: it stays in its rest shape.
+    private mtd reportUnshaped(prim: u32, primitives: [..] const Primitive)
+    {
+        let element = ref .builder.stage.prims[prim]
+        let names   = element.property("skel:blendShapes")
+        if names == null or names.value.strings.isEmpty() or primitives.count == 0
+        {
+            return
+        }
+
+        for ref primitive in primitives where not primitive.targets.isEmpty()
+        {
+            return
+        }
+
+        .builder.ignore(Format.toString("UsdSkel blend shapes of UsdGeom%", element.typeName))
     }
 
     // Names as ignored what changes the shape of the gprim `prim` over time and stays as it starts:

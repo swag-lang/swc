@@ -86,7 +86,12 @@ impl SceneReader
         }
 
         let inputs = builder.pointInputs(prim, "widths")
-        var frames = try readFramesOf(builder, prim, points.toSlice(), primitive.positions.count, inputs)
+        var frames = try readShapeFrames(builder, prim, points.toSlice(), primitive.positions.count)
+        if frames.codes.isEmpty()
+        {
+            frames = try readFramesOf(builder, prim, points.toSlice(), primitive.positions.count, inputs)
+        }
+
         for ref offsets, frame in frames.offsets
         {
             try checkImportCancellation("USD")

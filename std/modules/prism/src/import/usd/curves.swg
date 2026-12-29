@@ -863,7 +863,7 @@ impl SceneReader
     // for hair, one curve out of several is drawn, wider in proportion so that it covers as much.
     //
     // `clip` receives the weights of the targets of curves whose shape is animated: their points,
-    // tangents, widths or normals.
+    // tangents, widths or normals. Blend shapes make the targets instead.
     mtd readCurves(prim: u32, clip: *AnimationSampler)->Array!{Primitive} fail
     {
         var result: #returntype
@@ -963,7 +963,7 @@ impl SceneReader
            not normals.isPresent() and widths.isPresent() and widths.reach == .Constant and not influences.isPresent() and
            bound.variants.isEmpty() and not bound.readsDisplayColor and texCoordNames.isEmpty()
         {
-            var isAnimated = (element.property("points")?.sampleCount() orelse 0) > 1
+            var isAnimated = (element.property("points")?.sampleCount() orelse 0) > 1 or element.property("skel:blendShapeTargets") != null
             for property in shaping
             {
                 isAnimated = isAnimated or property.varies()
@@ -1057,7 +1057,12 @@ impl SceneReader
         }
 
         // Build the same triangles around the points of each frame.
-        var frames = try readFramesOf(builder, prim, owned.toSlice(), mesh.primitive.positions.count, shaping)
+        var frames = try readShapeFrames(builder, prim, owned.toSlice(), mesh.primitive.positions.count, normals.isPresent())
+        if frames.codes.isEmpty()
+        {
+            frames = try readFramesOf(builder, prim, owned.toSlice(), mesh.primitive.positions.count, shaping)
+        }
+
         for ref offsets, index in frames.offsets
         {
             for ref offset, point in offsets

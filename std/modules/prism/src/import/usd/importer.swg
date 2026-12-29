@@ -107,6 +107,8 @@ The scene then holds the stage at its `startTimeCode`:
 - Skinning moves every gprim: a sample of curves or patches mixes the joints of the points it mixes. A
   solid has no point, so only joints that hold it whole move it; influences for each vertex leave it in
   its rest pose, and are listed.
+- Blend shapes move meshes, point clouds, curves and patches, which keep their normal offsets only for
+  meshes. The animated points of a gprim with blend shapes are listed, as are the shapes of a solid.
 - Skeletons, blend shapes with their inbetweens, and materials with their UDIM tiles. The
   `UsdPreviewSurface` network of a material is read, unless its MaterialX network says more, at any
   time, and holds only known nodes.

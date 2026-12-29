@@ -263,35 +263,93 @@ func waitForWorldPacket(handoff: *WorldHandoff, ready: u32, serial: u64)
     Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 0)
 }
 
-// A producer delivering its last frame can resend it when the reader changes mirrors.
+// A slow minimap receives a replacement mirror before it records or presents the final tick.
 #test
 {
-    let scene = rowScene(2)
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let scene           = rowScene(2)
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: 24, height: 24, sampled: true})
+    defer gpu.destroyTarget(target)
+    let view = renderer.createView()
+
     var source, mirror, replacement: RenderWorld
     source.extract(ref scene)
     var handoff: WorldHandoff
-    var frame: WorldFrameSnapshot
+    var frame:   WorldFrameSnapshot
     let first = handoff.writer
     Swag.require(handoff.publishFrame(ref source, [], 0))
     let ready = Swag.atomicLoad(ref handoff.states[first])
     Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 1)
 
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    var views: [1] RenderView = [{view: view, target: target, camera: camera,
+                                  settings: {neutralLighting: true, samples: 1}}]
+    Swag.require(handoff.publishFrame(ref source, views, 1))
+    Swag.require(handoff.publishFrame(ref source, views, 2))
+
     source.setTransform(source.instanceOf(1), Matrix4x4.createTranslation({5, 0, 0}))
-    var views: [1] RenderView = [{camera: {distance: 5}}]
+    views[0].camera.distance = 5
     var run = FinalPublication{deliver: func|ref handoff, ref source, ref views|()->WorldDelivery
-        => handoff.deliverFrame(ref source, views, 5)}
+                               => handoff.deliverFrame(ref source, views, 5)}
     var writer: Threading.Thread
     expect writer.init(ref deliverWorld, ref run)
     expect writer.start()
-    waitForWorldPacket(ref handoff, ready, 1)
+    defer
+    {
+        if writer.isValid()
+        {
+            handoff.cancelDelivery()
+            writer.wait()
+        }
+    }
+
+    Threading.waitUntil("the final minimap tick waits behind the queued updates",
+                        func|ref handoff|()->bool => Swag.atomicLoad(ref handoff.deliveryWaiting) != 0)
+    Swag.require(handoff.receiveFrame(ref mirror, ref frame) == 2 and frame.simulationTick() == 2)
+    waitForWorldPacket(ref handoff, ready, 3)
     Swag.require(handoff.receiveFrame(ref replacement, ref frame) == 0)
-    Swag.require(not replacement.instanceCount() and frame.simulationTick() == 0)
-    waitForWorldPacket(ref handoff, ready, 2)
+    Swag.require(not replacement.instanceCount() and frame.simulationTick() == 2)
+    waitForWorldPacket(ref handoff, ready, 4)
     Swag.require(Swag.atomicLoad(ref run.done) == 0)
+
+    let previousSubmissions = device.batches.count
     Swag.require(handoff.receiveFrame(ref replacement, ref frame) == 1)
     Swag.require(expect writer.waitFor(5_s))
-    Swag.require(run.outcome == .Received and frame.simulationTick() == 5 and frame.views()[0].camera.distance == 5)
+    Swag.require(run.outcome == .Received and
+                 frame.simulationTick() == 5 and
+                 frame.views()[0].camera.distance == 5)
+    Swag.require(device.batches.count == previousSubmissions)
     requireMirror(ref replacement, ref source)
+
+    var exchange: ViewTargetExchange
+    let graphics = cast(u32, QueueKind.Graphics)
+    let previousCompletion = device.queueDone[graphics]
+    let lease    = exchange.reserve(previousCompletion)
+    device.holdQueues = true
+    var reports: [1] ViewSubmission
+    expect renderer.renderViews(ref replacement, frame.views(), reports)
+    Swag.require(reports[0].status == .Submitted and not (expect reports[0].pollReady(gpu)))
+
+    var finish: CommandList
+    finish.barrier(Barrier.ofTarget(target, .Color, .ColorTarget, .ShaderRead))
+    let available = expect gpu.submit({lists: [ref finish]})
+    Swag.require(available.value > reports[0].tickets[graphics].value)
+    Swag.require(exchange.publish(lease, target, available, reports[0].serial))
+    Swag.require(not exchange.take(previousCompletion).lease.isValid())
+
+    device.completeAll()
+    Swag.require(expect reports[0].pollReady(gpu))
+    let completion = device.queueDone[graphics]
+    let presented  = exchange.take(completion)
+    Swag.require(presented.lease == lease and
+                 presented.serial == reports[0].serial and
+                 presented.ready == available)
+    Swag.require(exchange.release(presented.lease) and exchange.isDrained(completion))
+    Swag.require(not exchange.take(completion).lease.isValid())
 }
 
 // The producer can stop after its final removal while both packets are occupied. The wait

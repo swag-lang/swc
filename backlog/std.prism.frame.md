@@ -413,9 +413,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   WorldHandoff.deliverFrame uses the same wait for the final paired world and view inputs.
   A two-thread fixture checks the final tick, camera and placement after draining two older
   packets. Cancelling the producer's wait leaves an already published final tick readable.
-- Next: Measure receipt, rendering and presentation separately in a slow host minimap while
-  the simulation is stopped. Include replacement of the render mirror during the final delivery,
-  when the producer must resend a full snapshot before the new reader can acknowledge it.
+- Progress: a recording-device minimap test queues two older ticks and replaces its render
+  mirror while the final delta waits. Receipt requires a full resend and happens before any
+  render submission. The presenter sees the final serial once, after its graphics ticket
+  completes, without another producer update.
+- Next: Measure receipt, rendering and presentation separately in a native host minimap
+  while the simulation is stopped, with and without replacing the render mirror.
 - Related: std.prism.frame.001, std.prism.frame.002, std.prism.frame.007
 
 ### std.prism.frame.023 — Limit deformation discovery to affected rigs

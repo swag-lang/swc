@@ -502,6 +502,8 @@ window samples the scene texture directly. Headless callers can request CPU read
   advertises the EXT form. Resolving each command by the selected adapter's extension restores
   device startup on Iris Xe. Vulkan Release rendering was checked on both adapters and the two
   profiler integration cases passed.
+- Progress: Per-view timings carry the serial of their submission report, including when GPU
+  timestamps arrive after a later submission. Frame trace spans include the same serial.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.
@@ -510,7 +512,7 @@ window samples the scene texture directly. Headless callers can request CPU read
   medians, and a switch over `View.setProfiling`. Run the per-pass benchmark on GPU machines.
   Calibrate the D3D12 backend when it lands. Time copy-queue passes (the copy queue cannot reset
   queries: reset them from the host instead).
-  Correlate simulation tick, render serial, view, GPU tickets and displayed serial.
+  Correlate simulation tick and displayed serial with the view's submission serial and GPU tickets.
   Distinguish runnable delay, worker time, device executor waits, slot reuse and actual
   presentation. Preserve missing transfer timestamps as unavailable. Check a trace with
   overlapping queues and a dropped frame against the host in std.prism.frame.018.

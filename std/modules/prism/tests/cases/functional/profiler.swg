@@ -22,7 +22,7 @@ impl IRenderPass for ClearingPass
 
 // Declares and runs one frame of a draw pass, an orphan pass and a present pass on `graph`,
 // measured by `profiler` in frame slot `slot`.
-func runFrame(gpu: IDevice, graph: *RenderGraph, profiler: *FrameProfiler, display: TargetHandle, slot: u32)
+func runFrame(gpu: IDevice, graph: *RenderGraph, profiler: *FrameProfiler, display: TargetHandle, slot: u32, submissionSerial = 0_u64)
 {
     profiler.beginFrame(gpu, slot)
     graph.profiler = profiler
@@ -41,7 +41,7 @@ func runFrame(gpu: IDevice, graph: *RenderGraph, profiler: *FrameProfiler, displ
 
     let recorders: [3] IRenderPass = [ref draw, ref orphan, ref present]
     expect graph.execute(gpu, recorders)
-    profiler.endFrame(gpu, graph.submissions())
+    profiler.endFrame(gpu, graph.submissions(), submissionSerial)
 }
 
 // Returns a scene of one triangle facing the camera.
@@ -296,21 +296,24 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
 // Trace events use the calibrated GPU origin and fall back to submission when no sample exists.
 #test
 {
-    var stats = FrameStats{startNs: 1_000_000, submitNs: 2_000_000,
+    var stats = FrameStats{submissionSerial: 43, startNs: 1_000_000, submitNs: 2_000_000,
                            gpuStart: {monotonicNs: 3_000_000, maxDeviationNs: 50}}
     stats.passes.add(PassTiming{name: "aligned", startMs: 0.125, gpuMs: 0.25})
     var trace: FrameTrace
     trace.add(ref stats)
 
-    stats.frameIndex     = 1
-    stats.submitNs       = 4_000_000
-    stats.gpuStart       = {}
-    stats.passes[0].name = "estimated"
+    stats.frameIndex       = 1
+    stats.submissionSerial = 0
+    stats.submitNs         = 4_000_000
+    stats.gpuStart         = {}
+    stats.passes[0].name   = "estimated"
     trace.add(ref stats)
 
     let json = trace.toJson()
     Swag.require(Utf8.contains(json, #raw """"name":"aligned","cat":"gpu","ph":"X","pid":2,"tid":1,"ts":2125.000"""))
     Swag.require(Utf8.contains(json, #raw """"name":"estimated","cat":"gpu","ph":"X","pid":2,"tid":1,"ts":3125.000"""))
+    Swag.require(Utf8.contains(json, #raw """"submission_serial":43"""))
+    Swag.require(not Utf8.contains(json, #raw """"submission_serial":0"""))
 }
 
 // Results come back only once the GPU completed the frame, without the profiler waiting for it,
@@ -326,18 +329,20 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     var graph: RenderGraph
     defer graph.release(gpu)
 
-    runFrame(gpu, ref graph, ref profiler, display, 0)
-    runFrame(gpu, ref graph, ref profiler, display, 1)
+    runFrame(gpu, ref graph, ref profiler, display, 0, submissionSerial: 101)
+    runFrame(gpu, ref graph, ref profiler, display, 1, submissionSerial: 102)
     Swag.require(not profiler.hasFrameStats() and device.waited == 0)
 
     device.completeAll()
-    runFrame(gpu, ref graph, ref profiler, display, 0)
+    runFrame(gpu, ref graph, ref profiler, display, 0, submissionSerial: 103)
     Swag.require(profiler.frameStats().frameIndex == 1 and profiler.frameStats().gpuTimed)
+    Swag.require(profiler.frameStats().submissionSerial == 102)
     Swag.require(profiler.frameStats().recentGpu.samples == 2 and device.waited == 0)
 
     // A frame slot the GPU has not finished in time loses its GPU results, not the frame.
     runFrame(gpu, ref graph, ref profiler, display, 0)
     Swag.require(profiler.frameStats().frameIndex == 2 and not profiler.frameStats().gpuTimed)
+    Swag.require(profiler.frameStats().submissionSerial == 103)
     Swag.require(profiler.frameStats().jobs.count > 0 and device.waited == 0)
     gpu.destroyTarget(display)
 }

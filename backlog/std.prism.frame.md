@@ -175,6 +175,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   pass replaces two outputs and reads only one previous version, only that producer chain
   remains live. The recording-device check covers both declaration orders and confirms that
   the other chain's transient input stays unbound.
+  A complete overwrite also prunes a host-backed buffer's earlier writer and its input while
+  preserving the host transfer ticket and the graphics acquire on the replacement. The partial
+  write control keeps the earlier chain and lets its independent preparation submit first.
 - Evidence: A 1920 × 1080 motion-vector debug frame with bloom kept its output but dropped three
   passes and 14.5 MiB of summed transient allocations with exposure off. With exposure on, it
   dropped three passes and 10.7 MiB while retaining global meter updates. Earlier passes still

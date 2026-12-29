@@ -336,14 +336,14 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
 }
 
 // Compact tagged properties for a UE5 material graph.
-private func graphProperty(bytes: *Array!{u8}, name, kind: u32, data: [..] const u8)
+private func graphProperty(bytes: *Array!{u8}, name, kind: u32, data: [..] const u8, flags = 0_u8)
 {
     for word in [name, 0, kind, 0, 0, cast(u32, data.count)]
     {
         bytes.addLittleEndian(word)
     }
 
-    bytes.add(0)
+    bytes.add(flags)
     bytes.add(data)
 }
 
@@ -404,6 +404,57 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     let layer = surfaces.tryFind("automaterial")
     Swag.require(layer != null)
     Swag.require(layer.value.values[cast(u32, SurfaceInput.BaseColor)].texture == "/Game/Terrain/Grass")
+}
+
+#test
+{
+    var package = Package{version: 1012}
+    for name in ["None", "Material", "MaterialEditorOnlyData", "MaterialExpressionMakeMaterialAttributes",
+                 "MaterialExpressionConstant3Vector", "MaterialAttributes", "bUseMaterialAttributes",
+                 "BaseColor", "EmissiveColor", "R", "G", "B", "StructProperty", "FloatProperty", "BoolProperty"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    for nameIndex in [1_u32, 2, 3, 4]
+    {
+        package.imports.add(ObjectImport{nameIndex: nameIndex})
+    }
+
+    for index in 6_u32
+    {
+        let start = package.data.count
+        package.data.add(0)
+        switch index
+        {
+        case 0:
+            graphProperty(ref package.data, 6, 14, [], 0x10)
+        case 1:
+            graphProperty(ref package.data, 5, 12, [3_u8, 0, 0, 0])
+            graphProperty(ref package.data, 7, 12, [5_u8, 0, 0, 0])
+        case 2:
+            graphProperty(ref package.data, 7, 12, [4_u8, 0, 0, 0])
+            graphProperty(ref package.data, 8, 12, [6_u8, 0, 0, 0])
+        default:
+            graphProperty(ref package.data, 6 + index, 13, [0_u8, 0, 128, 63])
+        }
+        package.data.addLittleEndian(0_u64)
+        let classIndex = -cast(s32, Math.min(index + 1, 4))
+        package.exports.add({classIndex: classIndex, nameIndex: 1, offset: start, size: package.data.count - start})
+    }
+
+    var mounts: ProjectMounts
+    let base     = cast(u32, SurfaceInput.BaseColor)
+    let emissive = cast(u32, SurfaceInput.Emissive)
+    let bundled  = expect readSurface(ref mounts, ref package, package.exports[0])
+    Swag.require(bundled.values[base].factor == Vector4{1, 0, 0, 1})
+    Swag.require(bundled.values[emissive].factor == Vector4{0, 0, 1, 1})
+
+    // Turning off Material Attributes reactivates the individual editor pins.
+    package.data[25] = 0
+    let direct = expect readSurface(ref mounts, ref package, package.exports[0])
+    Swag.require(direct.values[base].factor == Vector4{0, 1, 0, 1})
+    Swag.require(not direct.values[emissive].present)
 }
 
 // A linked Unreal graph becomes a Swag shader asset. Vertex colors drive the blend after import.

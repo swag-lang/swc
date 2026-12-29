@@ -553,6 +553,11 @@ impl GlobalIllumination
         if rayQueries
         {
             device.prepareComputePipeline({shaders: traceShaders(true, diffuse, lights: true, factors: factors, glass: glass, unlit: unlit)})
+            // These modes can trace in software while the top level is being built.
+            if unlit or diffuse or factors
+            {
+                device.prepareComputePipeline({shaders: traceShaders(false, diffuse, factors: factors, glass: glass, unlit: unlit)})
+            }
         }
 
         return shaders.name

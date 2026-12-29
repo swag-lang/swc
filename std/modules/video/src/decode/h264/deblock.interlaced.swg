@@ -1,3 +1,4 @@
+﻿#global #[Swag.StrictSafety]
 //! Format: H.264/AVC decoder component.
 //! Supported: The fields and adaptive frames of interlaced streams, in the formats the progressive decoder reads.
 //! Not supported: The formats listed in `h264.swg`.
@@ -71,7 +72,7 @@ private func deblockPictureMb!{T}(dec: *Decoder, mbX, mbY: s32)
 
     let picture = unwrap dec.current
     let isField = picture.structure != StructureFrame
-    dec.pps = dec.pictureSlices[cast(u64, info.sliceId) - 1].pps
+    selectDeblockPps(dec, info.sliceId)
     if mbX > 0 and filtersAcross(info, ref dec.mbInfo[index - 1])
     {
         filterMbEdge!{T, true}(dec, picture, index - 1, index, mbX, mbY, isField, 4)
@@ -106,7 +107,7 @@ private func deblockPairMb!{T}(dec: *Decoder, mbX, pairRow: s32, half: u64)
     let isField = info.isField
     let picture = isField ? unwrap frame.fields[half] : frame
     let mbY     = isField ? pairRow : pairRow * 2 + cast(s32, half)
-    dec.pps = dec.pictureSlices[cast(u64, info.sliceId) - 1].pps
+    selectDeblockPps(dec, info.sliceId)
     if mbX > 0 and filtersAcross(info, ref dec.mbInfo[first - 1])
     {
         if dec.mbInfo[first - 1].isField == isField
@@ -216,9 +217,9 @@ private func filterInnerEdges!{T, Vertical: bool}(dec: *Decoder, picture: *Frame
 // 8.7.2.1. Returns whether any segment is filtered.
 private func interlacedStrengths(dec: *Decoder, pFirst, qFirst, step: u64, isField: bool, strengths: *EdgeStrength)->bool
 {
-    let coded    = dec.codedLuma.storage()
-    let grid0    = cast([*] const u64, dec.motionL0.storage())
-    let grid1    = cast([*] const u64, dec.motionL1.storage())
+    let coded    = dec.codedLuma.toSlice()
+    let grid0    = dec.motionL0.toSlice()
+    let grid1    = dec.motionL1.toSlice()
     var filtered = 0_u32
     for segment in 4_u64
     {
@@ -271,7 +272,7 @@ private func filterPlaneEdges!{T, Vertical: bool}(dec: *Decoder, picture: *Frame
         let thresholds = intraThreshold(((qpP + cast(s32, info.qp) + 1) >> 1) - deblockQpOffset!{T}(dec), info)
         if thresholds.alpha != 0 and thresholds.beta != 0
         {
-            let pix    = picture.lumaAt!{T}(mbX * 16 + left, mbY * 16 + top)
+            let pix    = picture.planeEdge!{T, Vertical}(0, mbX * 16 + left, mbY * 16 + top, 4, 16)
             let stride = picture.strideLuma
             #static if T == u16
             {
@@ -354,7 +355,9 @@ private func filterMixedLeft!{T}(dec: *Decoder, picture: *Frame, first, half: u6
         let rows       = isLumaLike ? 16_s32 : 4 * sps.chromaBlockRows()
         let stride     = picture.planeStride(plane)
         let qpQ        = planeQp!{T}(dec, info.qp, plane)
-        var pix        = picture.planeAt!{T}(plane, mbX * (isLumaLike ? 16 : 8), mbY * rows)
+        // Each line is filtered across, from four samples before the edge.
+        let samples    = picture.planeEdge!{T, true}(plane, mbX * (isLumaLike ? 16 : 8), mbY * rows, 4, cast(u64, rows))
+        var at = 0_u64
         for row in rows
         {
             // Two chroma rows of a frame macroblock lie beside the two fields, as luma rows do.
@@ -369,22 +372,22 @@ private func filterMixedLeft!{T}(dec: *Decoder, picture: *Frame, first, half: u6
             {
                 #static if T == u16
                 {
-                    filterDeepLine(pix, isLumaLike, edge.bs[line], thresholds.indexA, thresholds.alpha, thresholds.beta, picture.bitDepth)
+                    filterDeepLine(samples[at until at + 8], isLumaLike, edge.bs[line], thresholds.indexA, thresholds.alpha, thresholds.beta, picture.bitDepth)
                 }
                 else
                 {
                     if isLumaLike
                     {
-                        filterLuma(pix, 1, stride, edge.bs[line], thresholds.indexA, thresholds.alpha, thresholds.beta)
+                        filterLuma(samples[at until], 1, stride, edge.bs[line], thresholds.indexA, thresholds.alpha, thresholds.beta)
                     }
                     else
                     {
-                        filterChroma(pix, 1, stride, edge.bs[line], thresholds.indexA, thresholds.alpha, thresholds.beta)
+                        filterChroma(samples[at + 2 until], 1, stride, edge.bs[line], thresholds.indexA, thresholds.alpha, thresholds.beta)
                     }
                 }
             }
 
-            pix += stride
+            at += stride
         }
     }
 }

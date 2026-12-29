@@ -1961,9 +1961,28 @@ internal impl Renderer
             return false
         }
 
+        var publications: Array!{Streaming.ReadProfile}
+        if streaming.loader.profileCapture?.isRecording() orelse false
+        {
+            for part in parts
+            {
+                let request = image.stage == .Whole ? image.whole : image.requests[part.first]
+                let profile = streaming.loader.readyProfile(request, "Publish streamed texture")
+                if profile.work.capture
+                {
+                    publications.add(profile)
+                }
+            }
+        }
+
         try .describeImageReplacements(ref replacements)
 
         .swapImageTextures(index, replacements)
+        for ref profile in publications
+        {
+            profile.finish()
+        }
+
         image.format      = top.format
         image.formatKnown = true
         if not image.levels.levelCount

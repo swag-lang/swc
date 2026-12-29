@@ -376,7 +376,9 @@ func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->V
                                          text: String.from("waived Vulkan diagnostic")}
     first.validationLog.record(ref waived)
 
+    Swag.require(first.deviceLossReportPath().isEmpty() and second.deviceLossReportPath().isEmpty())
     first.observeStatus(.VK_ERROR_DEVICE_LOST, "first loss")
+    let firstPath = first.deviceLossReportPath()
     first.observeStatus(.VK_ERROR_DEVICE_LOST, "repeated loss")
     second.observeStatus(.VK_ERROR_DEVICE_LOST, "second loss")
 
@@ -385,28 +387,38 @@ func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->V
     Swag.require(Utf8.contains(report, "second loss returned VK_ERROR_DEVICE_LOST"))
     Swag.require(not Utf8.contains(report, "LOSS-WARNING"))
 
+    let secondPath = second.deviceLossReportPath()
+    Swag.require(first.deviceLossReportPath() == firstPath and firstPath != secondPath)
+    Swag.require(firstPath != latest and secondPath != latest)
+    let firstReport  = expect File.readAllText(firstPath)
+    let secondReport = expect File.readAllText(secondPath)
+    Swag.require(Utf8.contains(firstReport, "first loss returned VK_ERROR_DEVICE_LOST"))
+    Swag.require(secondReport == report)
+    Swag.require(Utf8.contains(firstReport, "Vulkan validation layer 1.4.363 implementation 7 received 2 waived 1 retained 2"))
+    Swag.require(Utf8.contains(firstReport, "diagnostic LOSS-WARNING number 42"))
+    Swag.require(Utf8.contains(firstReport, "waived false truncated true"))
+    Swag.require(Utf8.contains(firstReport, "handle 17 name game graphics"))
+    Swag.require(Utf8.contains(firstReport, "queue label host graphics"))
+    Swag.require(Utf8.contains(firstReport, "command buffer label prepare draw list"))
+    Swag.require(Utf8.contains(firstReport, "raw Vulkan warning") and Utf8.contains(firstReport, "waived Vulkan diagnostic"))
+
     let files = expect Directory.enumerateFiles(directory, ".txt")
     Swag.require(files.count == 3)
-    var archivedFirst, archivedSecond: bool
-    for ref file in files where file.fullName != latest
-    {
-        let archived = expect File.readAllText(file.fullName)
-        if Utf8.contains(archived, "first loss returned VK_ERROR_DEVICE_LOST")
-        {
-            archivedFirst = true
-            Swag.require(Utf8.contains(archived, "Vulkan validation layer 1.4.363 implementation 7 received 2 waived 1 retained 2"))
-            Swag.require(Utf8.contains(archived, "diagnostic LOSS-WARNING number 42"))
-            Swag.require(Utf8.contains(archived, "waived false truncated true"))
-            Swag.require(Utf8.contains(archived, "handle 17 name game graphics"))
-            Swag.require(Utf8.contains(archived, "queue label host graphics"))
-            Swag.require(Utf8.contains(archived, "command buffer label prepare draw list"))
-            Swag.require(Utf8.contains(archived, "raw Vulkan warning") and Utf8.contains(archived, "waived Vulkan diagnostic"))
-        }
+}
 
-        archivedSecond = archivedSecond or Utf8.contains(archived, "second loss returned VK_ERROR_DEVICE_LOST")
-    }
+// An unwritable cache must not be reported as a successfully saved archive.
+#test
+{
+    let file = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-loss-file-%{X016}", Guid64.random().value))
+    expect File.writeAllText(file, "regular file")
+    defer catch File.delete(file)
 
-    Swag.require(archivedFirst and archivedSecond)
+    let device = cast(*VulkanDevice, Memory.alloc(#sizeof(VulkanDevice), alignment: #alignof(VulkanDevice)))
+    Memory.clear(device, #sizeof(VulkanDevice))
+    defer VulkanDevice.close(device)
+    device.cacheDirectory = file
+    device.observeStatus(.VK_ERROR_DEVICE_LOST, "unsaved loss")
+    Swag.require(device.deviceLossReportPath().isEmpty())
 }
 
 // Standalone asset servicing sees the terminal error even when no graphics frame is submitted.

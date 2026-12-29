@@ -242,6 +242,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   With neither available it stayed near 1.01 µs. The indexed version raised p95 from 1.08 to
   1.28 µs with 64 passes on unavailable queues, including index construction. The guard adds
   no retained metadata.
+- Progress: A graph with one command list records in place before submission. It now skips
+  building the parallel recording order and allocating its two arrays on first use. Empty,
+  in-place and parallel frames can alternate on the same graph.
+- Evidence: Eight paired Release runs measured 921,600 layouts in blocks of 48. A single list
+  of 64 items went from 79.6 to 57.9 ns at p95. One live pass among 16 declarations went from
+  237.2 to 227.5 ns. Controls with 64 live passes went from 3.28 to 3.42 µs, and 128 split
+  passes went from 19.03 to 18.84 µs. Deferring the first entry until a second pass needed it
+  raised p95 in the 128-pass control from 19.23 to 24.80 µs.
 - Done when: Publish hit rates, invalidation causes, bytes retained and p95 CPU cost for a
   stable camera, dynamic scale, camera cut, shader reload, reordered views and changed graph
   outputs. Compare against fresh compilation for hazards, live producers and pixels. Bound
@@ -637,6 +645,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   captures. At one million slots, publication p95 for 8,192 ordered edits fell from 392 to
   260 µs. Four ordered edits fell from 0.23 to 0.18 µs. The scattered controls at that size
   took 3.97 to 4.31 µs for 128 edits and 625 to 688 µs for 8,192 edits.
+- Evidence: The [sparse-world replay](../bench/render-benchmark/host/README.md#sparse-world-replication)
+  verified 48 initial snapshots and 9,600 warmed deltas across one, two and four CPU mirrors.
+  At one million slots and 128 live placements, each mirror held 217.23 MiB of slot columns
+  and change ring. Cold publication medians were 82.58, 164.67 and 483.53 ms. The 128-edit
+  warm publication p95 was 3.9, 7.6 and 17.4 µs, with receipt p95 of 2.8, 5.9 and 14.4 µs.
 - Done when: Report allocated versus live slots, per-stage copied bytes, simultaneous CPU and
   GPU peaks, p50/p95/p99 and input latency for 1, 2 and 4 views. Include cold transfer,
   sustained edits, stalls and recovery on physical GPUs. Compare IDs, histories and draws with

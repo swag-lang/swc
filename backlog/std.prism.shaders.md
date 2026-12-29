@@ -565,8 +565,12 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 - Progress: A reloaded vertex input keeps the type of the original input at its location.
   The Vulkan fixture changes a two-component input to four components, verifies that the
   previous pipeline keeps drawing, and recovers on the next compatible save.
-- Evidence: Descriptor table checks cover individual stages. Linked stage compatibility
-  remains open.
+- Progress: A reloaded classic graphics pipeline checks each fragment varying against its
+  vertex output before creating the Vulkan pipeline. The Vulkan test rejects a float to
+  unsigned integer mismatch at the same location and keeps the previous color until a valid
+  save. The check allows narrower scalar or vector inputs when maintenance4 was enabled.
+- Evidence: Descriptor table checks cover individual stages. Mesh stage links, interpolation
+  and attachment types remain open.
 - Done when: Reject equal-size field swaps, changed vertex types at stable locations,
   incompatible varying interpolation and changed writes before replacement. Accept compatible
   renames and supported texture aliases. Exercise baked, runtime and reloaded stages with

@@ -272,13 +272,14 @@ impl Reflection
                 if variable.location != Swag.U32.Max
                 {
                     var located = InterfaceVariable{parser.literal(variable.nameAt), variable.location}
-                    if storage == Spv.StorageInput
+                    let input = storage == Spv.StorageInput
+                    if withReloadLayout and (result.stage == .Vertex or (input and result.stage == .Fragment))
                     {
-                        if withReloadLayout and result.stage == .Vertex
-                        {
-                            try parser.appendTypeLayout(pointee, ref located.typeLayout)
-                        }
+                        try parser.appendTypeLayout(pointee, ref located.typeLayout)
+                    }
 
+                    if input
+                    {
                         result.inputs.add(#move located)
                     }
                     else

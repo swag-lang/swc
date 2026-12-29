@@ -346,6 +346,7 @@ struct VulkanDevice
     enabledExtensionNames:      Array!{string} // Names passed to the Vulkan device creation call.
     multiDrawIndirect:          bool     // Several draw records in one indirect command.
     indirectCount:              bool     // Indirect draws with a count, of several records, from any first instance.
+    maintenance4:               bool     // Whether linked shader inputs may use fewer components than their outputs.
     primitiveIds:               bool     // The geometry shader feature, which lets fragment shaders read `gl_PrimitiveID`.
     limits:                     VkPhysicalDeviceLimits
     memory:                     VulkanMemory
@@ -1395,6 +1396,8 @@ internal impl VulkanDevice
             .maxAccelerationInstances = accelProperties.maxInstanceCount
             .scratchAlignment         = Math.max(cast(u64, accelProperties.minAccelerationStructureScratchOffsetAlignment), 1)
         }
+
+        .maintenance4 = probe13.maintenance4 != 0
 
         // Mesh pipelines need both stages: a task stage is optional in a pipeline, not in Gpu.
         // Their SPIR-V 1.6 sizes its workgroups with `LocalSizeId`, which needs `maintenance4`.

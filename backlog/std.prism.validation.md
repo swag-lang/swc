@@ -712,6 +712,14 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   in its saved pose, for a total of 535,796. With 422 unresolved meshes and 66 unresolved
   materials, use the fixture to exercise World Partition and unavailable packs until all scene
   dependencies are available for a visual comparison.
+  Package-level Blueprint failures now leave 41 missing-package diagnostics where the
+  previous capped report held 600 component entries for those packages. The resulting 531
+  reports retain the material dependencies alongside the mesh and Blueprint diagnostics.
+  The saved perspective shows the missing city surroundings. A dedicated Low view at
+  eye `267 30 134`, target `331.61246 20 183.78866` and vertical FOV `49` isolates the
+  imported Dome of the Rock and settles its 16 visible streamed images. The project also
+  supplies an independent specialized-material replay at `LevelPrototyping/Meshes/SM_Cube.uasset`.
+  Render it with eye `2.25 1.65 2.75`, target `0.5 0.5 0.5` and vertical FOV `42`.
 - Next: use the import report and a 640-pixel Low capture to verify visible placements and
   texture assignments. Once the scene content matches, capture High at the same camera to
   compare light, shadows and material detail. Compare Sponza at fixed exposure. Inspect Castle's

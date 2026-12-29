@@ -26,7 +26,8 @@ struct TracedOcclusionPush
 func traceOcclusion!{Mode: TraceMode}(push: TracedOcclusionPush)
 {
     let cell = cast(S32x2, Swag.Shader.globalInvocationId().xy)
-    if Swag.vecAny(cast(U32x2, cell) >= cast(U32x2, [push.size & 0xFFFF, push.size >> 16]))
+    let size = cast(U32x2, [push.size & 0xFFFF, push.size >> 16])
+    if Swag.vecAny(cast(U32x2, cell) >= size)
     {
         return
     }
@@ -35,7 +36,7 @@ func traceOcclusion!{Mode: TraceMode}(push: TracedOcclusionPush)
     let frame       = cast(u32, view.camera.w)
     let rays        = Swag.max(push.rays & 0xFF, 1)
     let scale       = Swag.max((push.rays >> 8) & 0xFF, 1)
-    let pixel       = view.signalPixel(cell, scale, view.signalOffset(scale))
+    let pixel       = view.signalPixel(cell, scale, size)
     let depth       = push.depth.fetch(pixel).x
     let destination = push.destination.image()
     if depth >= 1

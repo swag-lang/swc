@@ -230,7 +230,7 @@ struct ScreenSpaceLighting
     previousDepth:          GraphResource           // Previous frame's linear depth, for temporal rejection.
     previousDepthValid:     bool
     history:                struct {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
-    guides:                 [2] GraphResource     // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
+    guides:                 [3] GraphResource     // Guides at full rate, half rate and the intermediate occlusion rate.
     probes:                 ScreenProbes          // Probe volume that lights diffuse ray hits, set each frame; none by default.
     occlusionTracing:       ScreenTracing         // The traced scene the ambient occlusion traces, set each frame; none by default.
     tracedOcclusionHistory: bool                  // Whether the previous occlusion used the traced estimator.
@@ -915,7 +915,8 @@ impl ScreenSpaceLighting
             return .guides[index]
         }
 
-        let name      = size.scale == 1 ? "signal guide" : "half-resolution signal guide"
+        let name      = size.scale == 1 ? "signal guide" :
+                        (size.scale == 2 ? "half-resolution signal guide" : "ambient occlusion guide")
         let result    = graph.createTexture(name, {width: size.width, height: size.height, format: .Rgba32Float, mipmaps: false, storage: true})
         let constants = Shading.GuidePush{view: .viewDescriptor.index, scale: size.scale, size: [size.width, size.height]}
         var dispatch  = ScreenDispatch.of(.guidePipeline, constants, size.width, size.height)
@@ -1023,7 +1024,7 @@ impl ScreenSpaceLighting
         .surfaceFrame = .surfaceFrame == Swag.U32.Max ? 1 : .surfaceFrame + 1
         .dispatches.clear()
         .gbuffer = gbuffer
-        .guides  = [{}, {}]
+        .guides  = [{}, {}, {}]
         .cut     = {}
         .opaque  = {}
         let view   = .viewDescriptor.index
@@ -1406,6 +1407,28 @@ func signalSize(resolution: ScreenSpaceResolution, width, height: u32)->struct {
     return {width, height, 1}
 }
 
+// Cap each axis at the minimum between full and half rate. Shrinking either dimension can
+// never increase the sample count, even when a window changes aspect ratio.
+func occlusionSignalSize(resolution: ScreenSpaceResolution, width, height: u32)->struct {width: u32, height: u32, scale: u32}
+{
+    if resolution != .Half
+    {
+        return {width, height, 1}
+    }
+
+    let halfWidth  = (width + 1) / 2
+    let halfHeight = (height + 1) / 2
+    let columns    = Math.clamp(MinSignalEdge, halfWidth, width)
+    let rows       = Math.clamp(MinSignalEdge, halfHeight, height)
+    if columns == width and rows == height
+    {
+        return {columns, rows, 1}
+    }
+
+    let scale = columns == halfWidth and rows == halfHeight ? 2 : Shading.FractionalSignalScale
+    return {columns, rows, scale}
+}
+
 // Reflection presets use their selected ray rate at every viewport size.
 func reflectionSignalSize(resolution: ScreenSpaceResolution, width, height: u32)->struct {width: u32, height: u32, scale: u32}
 {
@@ -1460,7 +1483,7 @@ private impl ScreenSpaceLighting
     // blurs it.
     mtd declareOcclusion(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32, previousDepth: GraphResource, depthValid: bool)->GraphResource
     {
-        let size      = signalSize(settings.occlusion.resolution, width, height)
+        let size      = occlusionSignalSize(settings.occlusion.resolution, width, height)
         let raw       = graph.createTexture("ambient occlusion", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
         let occlusion = settings.occlusion
         let dispatch  = .occlusionTracing.active ? .tracedOcclusion(occlusion, raw, size) : .horizonOcclusion(occlusion, raw, size)

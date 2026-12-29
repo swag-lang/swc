@@ -9,7 +9,7 @@ struct GtaoPush
     normals:     Sampled     // Normals and roughness of the G-buffer.
     destination: Texels!{.Rgba16F}     // Image of the output.
     size:        U32x2       // Texels of the output.
-    scale:       u32         // Full-resolution texels per output texel along each axis: 1 or 2.
+    scale:       u32         // Full rate, half rate, or FractionalSignalScale.
     slices:      u32         // Slices per texel.
     steps:       u32         // Steps per side of a slice.
     radius:      f32         // World radius searched for occluders.
@@ -102,8 +102,7 @@ func traceAmbientOcclusion(push: GtaoPush)
     let frame  = cast(u32, view.camera.w)
     let size   = view.viewport.xy
 
-    // A half-resolution output takes each frame another texel of its two by two block.
-    let p      = view.signalPixel(cell, push.scale, view.signalOffset(push.scale))
+    let p      = view.signalPixel(cell, push.scale, push.size)
     let stored = push.depth.fetch(p).x
     if stored >= 1
     {

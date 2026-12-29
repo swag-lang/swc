@@ -3605,6 +3605,21 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Evidence: MinSignalEdge is 480. High at 1920 × 958 schedules 1,839,360 AO cells versus 460,800
   at 1920 × 959. The nominal GTAO search drops from 44,144,640 to 11,059,200 positions before
   early exits.
+- Progress: The half-rate occlusion preset bounds each axis between full and half rate, aiming
+  for 480 samples in between. The horizon and traced estimators, guide and reconstruction agree
+  on the same phased positions. At 1920 × 958 and 1920 × 959 the occlusion grid is 960 × 480 in
+  both cases. Reflection scheduling still has its own sizing rule.
+- Evidence: In a 1920 × 1080 camera replay stepping from 90% to 85%, scheduled AO cells go from
+  419,904 to 391,680. Previously they rose to 1,498,176. On repeated 959/958-pixel steps the contact
+  region changes by 0.34 display codes on average between implementations, and its mean
+  interframe change is 1.01 codes in both. At 720 internal pixels the sampled contact crop
+  differs by 0.74 codes on average. A Vulkan regression checks the grid and the visible corner
+  in both directions across the threshold.
+  Across four alternating 48-frame lavapipe runs, matched GPU frame indices at 90% put the
+  median search at 50.36 to 51.62 ms. At 85% it fell from 163.44 to 46.33 ms and median
+  whole-frame GPU time from 482.12 to 362.02 ms. GPU p99 over the matched sequence fell
+  from 684.26 to 431.03 ms. The CPU-to-GPU completion clock covered every frame and its
+  p99 fell from 663.14 to 440.49 ms.
 - Done when: Reducing resolution does not increase scheduled AO work at fixed policy. Record GPU
   p99, reallocations, history resets, contact error and flicker in both directions. Verify the
   independent reflection grid remains unchanged.

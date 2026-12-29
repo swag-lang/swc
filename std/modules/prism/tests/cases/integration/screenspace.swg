@@ -235,6 +235,63 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     Swag.require(far > 235 and edge > far * 0.9, "a disconnected foreground edge casts a dark halo")
 }
 
+// Resizing across the half-rate threshold keeps the occlusion grid bounded and the contact visible.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features()) or not Upscaler.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {0.8, 0.8, 0.8, 1}, roughness: 0.9})
+    let boxes: [2] ScreenTestBox = [{{-4, -0.2, -4}, {4, 0, 4}}, {{-4, 0, -1.2}, {4, 2, -1}}]
+    addBoxes(ref scene, boxes, 0)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                brdfTableSize: 8, brdfTableSamples: 4})
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.debugView = .AmbientOcclusion
+    renderer.settings.screenSpace.diffuse.enabled = false
+    renderer.settings.screenSpace.reflections.enabled = false
+    renderer.settings.screenSpace.antiAliasing.enabled = false
+    renderer.settings.screenSpace.occlusion.resolution = .Half
+    renderer.settings.shadows.enabled = false
+    renderer.settings.resolution = {maxPixels: 0, minScale: 1, upscaling: .Spatial}
+    expect renderer.upload(ref scene)
+
+    let size = 960_u32
+    let target = expect gpu.createTarget({width: size, height: size})
+    defer gpu.destroyTarget(target)
+    let camera = OrbitCamera{target: {0, 0.3, 0}, distance: 4, pitch: Angle.fromDegrees(30), sceneRadius: 5}
+    let corner = pixelOf(camera, {0, 0.03, -0.97}, size, size)
+    let open   = pixelOf(camera, {0, 0, 1.2}, size, size)
+    for edge in [960_u32, 959, 958, 959, 960]
+    {
+        renderer.settings.resolution.maxScale = cast(f32, edge) / size
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        Swag.require(renderer.temporal.width == edge and renderer.temporal.height == edge)
+        var found = false
+        for ref resource in renderer.graph.resources where resource.name == "ambient occlusion"
+        {
+            found = true
+            Swag.check(resource.textureDesc.width == 480 and resource.textureDesc.height == 480,
+                       "changing the render scale inflated the occlusion grid")
+        }
+
+        Swag.require(found)
+        let image = expect Prism.readTarget(gpu, target)
+        Swag.check(meanRed(image, open) > 235 and meanRed(image, corner) < 225,
+                   "changing the render scale erased the corner or darkened the open floor")
+    }
+}
+
 // The shading reads the ambient occlusion through its one input: the lit corner of a floor and a
 // wall darkens, and the lit open floor keeps its color, against the same frame without it. The
 // studio environment lights the scene, without the solar sky's sun, whose direct light the

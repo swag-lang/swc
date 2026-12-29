@@ -9,7 +9,7 @@ struct GuidePush
     normals:     Sampled     // Normals and roughness of the G-buffer.
     destination: Texels!{.Rgba32F}     // Image of the guide.
     size:        U32x2       // Texels of the guide.
-    scale:       u32         // Full-resolution texels per guide texel along each axis: 1 or 2.
+    scale:       u32         // Full rate, half rate, or FractionalSignalScale.
 }
 
 // Writes the guide of the signals of one resolution, as [[readGuide]] reads it.
@@ -24,7 +24,7 @@ func writeGuide(push: GuidePush)
 
     let cell   = cast(S32x2, id)
     let view   = screenView(push.view)
-    let pixel  = view.signalPixel(cell, push.scale, view.signalOffset(push.scale))
+    let pixel  = view.signalPixel(cell, push.scale, push.size)
     let stored = push.depth.fetch(pixel).x
     let guide  = push.destination.image()
     if stored >= 1

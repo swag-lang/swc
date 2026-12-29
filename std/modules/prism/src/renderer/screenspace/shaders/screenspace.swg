@@ -9,6 +9,9 @@
 // `ndc.z = d * 2 - 1`. View space looks down -Z; a linear depth is the positive distance along the view axis. Normals of
 // the G-buffer are in world space.
 
+// A signal grid between one and two raster pixels per cell. Its pitch comes from the two extents.
+const FractionalSignalScale = 3_u32
+
 // The frame as the screen-space passes see it, one record of the view buffer per frame in flight.
 struct ScreenView
 {
@@ -404,6 +407,25 @@ impl ScreenView
     mtd const signalPixel(cell: S32x2, scale: u32, offset: S32x2)->S32x2
     {
         return Swag.min(cell * cast(s32, scale) + offset, cast(S32x2, .viewport.xy) - 1)
+    }
+
+    // Alternate between the first and last pixel of each cell on each axis, using the same four phases as at half rate.
+    mtd const fractionalSignalGrid(extent: U32x2)->struct {step, offset: F32x2}
+    {
+        let step = .viewport.xy / cast(F32x2, extent)
+        return {step, cast(F32x2, .signalOffset(2)) * (step - 1)}
+    }
+
+    mtd const signalPixel(cell: S32x2, scale: u32, extent: U32x2)->S32x2
+    {
+        if scale != FractionalSignalScale
+        {
+            return .signalPixel(cell, scale, .signalOffset(scale))
+        }
+
+        let grid  = .fractionalSignalGrid(extent)
+        let pixel = cast(S32x2, cast(F32x2, cell) * grid.step + grid.offset + 0.5)
+        return Swag.min(pixel, cast(S32x2, .viewport.xy) - 1)
     }
 
     // Returns the world position seen at texture coordinates `uv` at a positive view depth.

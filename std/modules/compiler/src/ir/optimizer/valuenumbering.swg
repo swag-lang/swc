@@ -1870,6 +1870,13 @@ private impl ValueNumbering
         let c = .constantOf(.numberOf(cast(u32, inst.imm)))
         if not a.isKnown or not b.isKnown or not c.isKnown
         {
+            // A square can be +0 but never -0. Keep its rounding before the next addition.
+            if c.isKnown and c.bits == 0 and inst.a == inst.b
+            {
+                inst.op  = .MulF
+                inst.imm = RoundedFloat
+            }
+
             return NoValue
         }
 

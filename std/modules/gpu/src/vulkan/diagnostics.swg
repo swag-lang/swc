@@ -214,6 +214,31 @@ public func exchangeCommandPoolEntry(device: *VulkanDevice, entry: Vulkan.PFN_vk
     return device.vkd.exchangeCommandPoolEntry(entry)
 }
 
+// Holds the graphics queue at a timeline wait while the test submits more work.
+#[Swag.NoDoc]
+public func withGatedGraphicsQueue(device: *VulkanDevice, action: func||()) fail
+{
+    let timeline = Vulkan.VkSemaphoreTypeCreateInfo{semaphoreType: .VK_SEMAPHORE_TYPE_TIMELINE}
+    let create = Vulkan.VkSemaphoreCreateInfo{pNext: ref timeline}
+    var gate: Vulkan.VkSemaphore
+    try Vulkan.check(device.vkd.vkCreateSemaphore(device.device, ref create, null, ref gate), "vkCreateSemaphore (test gate)")
+    defer device.vkd.vkDestroySemaphore(device.device, gate, null)
+    let queue = device.queues[0].queue
+    let wait = Vulkan.VkSemaphoreSubmitInfo{semaphore: gate, value: 1, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}
+    let submission = Vulkan.VkSubmitInfo2{waitSemaphoreInfoCount: 1, pWaitSemaphoreInfos: ref wait}
+    scope
+    {
+        Sync.scopedLock(ref device.submitLock)
+        try Vulkan.check(device.vkd.vkQueueSubmit2(queue, 1, ref submission, cast(Vulkan.VkFence, 0)), "vkQueueSubmit2 (test gate)")
+    }
+
+    action()
+    let signal = Vulkan.VkSemaphoreSignalInfo{semaphore: gate, value: 1}
+    try Vulkan.check(device.vkd.vkSignalSemaphore(device.device, ref signal), "vkSignalSemaphore (test gate)")
+    Sync.scopedLock(ref device.submitLock)
+    try Vulkan.check(device.vkd.vkQueueWaitIdle(queue), "vkQueueWaitIdle (test gate)")
+}
+
 // Substitutes the queue submission entry point while reproducing a transfer submission error.
 #[Swag.NoDoc]
 public func exchangeQueueSubmitEntry(device: *VulkanDevice, entry: Vulkan.PFN_vkQueueSubmit2)->Vulkan.PFN_vkQueueSubmit2

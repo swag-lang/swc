@@ -1059,7 +1059,12 @@ impl VulkanDevice
         // If closing failed, the batch may no longer be executable. Later work must fail too:
         // it relies on copies and transitions that only this batch records.
         try check(.uploadsCloseResult, "vkEndCommandBuffer (implicit uploads, device unusable)")
-        .uploadsSubmitted = try .submitCommands(0, [.uploads], [], commandsEnded: true)
+        .uploadsSubmitted = try .submitCommands(0, [.uploads], .uploadWaits, commandsEnded: true)
+        for ref ticket in .uploadWaits
+        {
+            deref ticket = {}
+        }
+
         .uploads = cast(VkCommandBuffer, 0)
         .uploadsClosed = false
 

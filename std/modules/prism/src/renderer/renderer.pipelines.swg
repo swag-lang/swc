@@ -156,6 +156,7 @@ internal impl Renderer
         }
 
         var key = ShaderKey.forPass(bits, pass, mirrored, .multisample)
+        key.drawPages = .viewPreparation.drawPages
         if integratedCapture
         {
             key.bits |= ShaderKey.VisibilityBit
@@ -235,13 +236,13 @@ internal impl Renderer
         }
 
         let previous = gpu.pipelines[slot]
-        if previous != PipelineCache.Missing and .pipelines.key(previous).bits == key.bits
+        if previous != PipelineCache.Missing and .pipelines.key(previous).matches(key)
         {
             return try .drawableMaterial(ref .pipelines, key, previous, baseOnly)
         }
 
         let index = try .drawableMaterial(ref .pipelines, key, .pipelines.find(key), baseOnly)
-        if .pipelines.key(index).bits == key.bits
+        if .pipelines.key(index).matches(key)
         {
             gpu.pipelines[slot] = index
         }
@@ -258,7 +259,7 @@ internal impl Renderer
         if key.has(ShaderKey.MirroredBit) and .device is VulkanDevice
         {
             // Use the canonical material and its fallback readiness. The draw index still encodes winding.
-            let normal   = ShaderKey{key.bits & ~ShaderKey.MirroredBit}
+            let normal   = ShaderKey{key.bits & ~ShaderKey.MirroredBit, key.drawPages}
             let original = exact == missing ? cache.find(normal) : cache.canonicalIndex(exact)
             let drawable = try .drawableMaterial(cache, normal, original, baseOnly)
             return exact != missing and drawable == original ? exact : cache.mirroredIndex(drawable)
@@ -283,11 +284,11 @@ internal impl Renderer
         // Use the same entry before and after the image becomes resident.
         // Its shader reads coverage through the material table, so a new
         // sampled texture does not invalidate this already drawable pipeline.
-        let neutral  = ShaderKey{shader.bits | (key.bits & state)}
+        let neutral  = ShaderKey{shader.bits | (key.bits & state), key.drawPages}
         var fallback = cache.find(neutral)
         if fallback == missing
         {
-            let pipeline = ShaderKey{neutral.bits | ShaderKey.NeutralBit}
+            let pipeline = ShaderKey{neutral.bits | ShaderKey.NeutralBit, neutral.drawPages}
             fallback = cache.add(neutral, try .compile(pipeline, essential: true))
         }
 
@@ -317,7 +318,7 @@ internal impl Renderer
     // can draw from a baked neutral shader pair ([[ShaderKey.fallback]]).
     mtd compile(pipelineKey: ShaderKey, mesh = false, essential = false)->PipelineHandle fail
     {
-        let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask}
+        let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask, pipelineKey.drawPages}
         let deferredSamples = ShaderKey.samplesOf(pipelineKey.bits)
         let pass            = key.pass()
         let neutralLayout   = (key.bits & ~(ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit)) == key.fallback().bits

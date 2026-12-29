@@ -1163,7 +1163,8 @@ private impl VirtualCullPush
 
         // The box of the positions of the page of the cluster, moved by the transform of its instance.
         let page   = pageOf(job.chunk, cut[job.arguments + draw * 5 + 3]).box()
-        let model  = bufferAt!{F32x4}(.header().models)
+        let location = drawRecordLocation(.header().models, instance)
+        let model    = bufferAt!{F32x4}(location.x)
         let center = 0.5 * (page.low + page.high)
         let extent = 0.5 * (page.high - page.low)
         let far    = Swag.max(Swag.abs(page.low), Swag.abs(page.high))
@@ -1172,7 +1173,7 @@ private impl VirtualCullPush
         var scale  = splat2(0)
         for column in 4_u32
         {
-            let v      = model[instance * 8 + column].xyz
+            let v      = model[location.y * DrawRecordVectors + column].xyz
             let part   = axes.project(v, Swag.abs(v))
             let isMove = column == 3
             middle += part.middle * (isMove ? 1.0_f32 : center[column])

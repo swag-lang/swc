@@ -354,7 +354,7 @@ private func classify(push: *const VisibilityRasterPush, work: *const RasterWork
     }
 
     let draw  = ref work.draw
-    let place = push.drawTable[work.entry.instance]
+    let place = deref drawRecordAt(push.drawTable.descriptor, work.entry.instance)
     let frame = ref push.frameRecord[0]
     let wind  = frame.wind
     let local = draw.cornersOf(work.entry.firstIndex, triangle)

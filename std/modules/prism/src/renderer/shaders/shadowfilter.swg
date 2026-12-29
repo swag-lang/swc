@@ -111,7 +111,7 @@ func filterLamp!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, gi
 
         if key.has(SurfaceKey.Transmission)
         {
-            filter = paneFilter(ref reader, frame, ref bufferAt!{DrawConstants}(push.drawTable)[input.instance], input.place, normal)
+            filter = paneFilter(ref reader, frame, drawRecordAt(push.drawTable, input.instance), input.place, normal)
             isKept = Swag.vecAny(filter.absorption != 0)
         }
         else

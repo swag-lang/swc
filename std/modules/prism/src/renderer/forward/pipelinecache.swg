@@ -30,7 +30,8 @@ const MaterialPipelineNames: [11] string = ["material.Depth", "material.Opaque",
 // Material parameters are not part of it: they come from the material table at draw time.
 struct ShaderKey
 {
-    bits: u64
+    bits:      u64
+    drawPages: bool     // The draw records use multiple storage descriptors.
 }
 
 impl ShaderKey
@@ -264,12 +265,13 @@ impl ShaderKey
                            MultisampleBit |
                            PrimitiveMask |
                            LevelFadeBit
-        return {.bits & kept}
+        return {.bits & kept, .drawPages}
     }
 
     mtd const features()->MaterialFeatures => cast(MaterialFeatures, cast(u32, (.bits >> FeatureShift) & ((1_u64 << FeatureBits) - 1)))
     mtd const textureMask()->u32           => cast(u32, .bits & ((1_u64 << TextureMaskBits) - 1))
     mtd const extraTexCoords()->u32        => cast(u32, (.bits >> TexCoordShift) & 3)
+    mtd const matches(key: ShaderKey)->bool => .bits == key.bits and .drawPages == key.drawPages
     mtd const has(bit: u64)->bool          => (.bits & bit) != 0
 
     // Returns the bits of a sample count of a pipeline built off-thread, zero for none.
@@ -294,7 +296,7 @@ impl ShaderKey
 #[Swag.NoCopy]
 struct PipelineCache
 {
-    indices: HashTable!{u64, u32}     // Index of each key.
+    indices: [2] HashTable!{u64, u32}     // Index of each key, for direct and paged draw records.
     blocks:  [PipelineCache.MaxBlocks] maybe *PipelineBlock     // Handles and keys by index.
     used:    u32     // Pipelines added.
 }
@@ -328,7 +330,7 @@ impl PipelineCache
     // Returns the index of the pipeline of `key`, or `Missing`.
     mtd const find(key: ShaderKey)->u32
     {
-        let entry = .indices.tryFind(key.bits)
+        let entry = .indices[cast(u32, key.drawPages)].tryFind(key.bits)
         return entry ? entry.value : Missing
     }
 
@@ -347,7 +349,7 @@ impl PipelineCache
         block.keys[index % BlockSize]      = key
         block.originals[index % BlockSize] = original
         .used = index + 1
-        discard .indices.add(key.bits, index)
+        discard .indices[cast(u32, key.drawPages)].add(key.bits, index)
         return index
     }
 
@@ -359,7 +361,8 @@ impl PipelineCache
 
     mtd mirroredIndex(index: u32)->u32
     {
-        let key   = ShaderKey{.key(index).bits | ShaderKey.MirroredBit}
+        var key = .key(index)
+        key.bits |= ShaderKey.MirroredBit
         let found = .find(key)
         return found == Missing ? .add(key, {}, index) : found
     }
@@ -402,6 +405,9 @@ impl PipelineCache
         }
 
         .used = 0
-        .indices.clear()
+        for ref indices in .indices
+        {
+            indices.clear()
+        }
     }
 }

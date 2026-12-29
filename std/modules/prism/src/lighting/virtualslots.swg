@@ -299,7 +299,7 @@ impl Renderer
         words[5] = cast(u32, words.count)
         words.add(counts.toSlice())
         words[6] = cast(u32, words.count)
-        words[7] = .drawTable().buffer.descriptor.index
+        words[7] = .drawTable().binding()
         words.add(jobs.toSlice())
         virtual.binJobs = cast(u32, jobs.count / 8)
 

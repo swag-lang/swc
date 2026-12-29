@@ -200,6 +200,23 @@ struct DrawConstants
     wind:        F32x4         // Base height, inverse height, bend of the branches, flutter of the leaves.
 }
 
+#assert(#sizeof(DrawConstants) == DrawRecordVectors * #sizeof(F32x4))
+
+const HasDrawRecordPages = true
+
+func drawRecordAt(binding, slot: u32)->*const DrawConstants
+{
+    #static if HasDrawRecordPages
+    {
+        let location = drawRecordLocation(binding, slot)
+        return ref bufferAt!{DrawConstants}(location.x)[location.y]
+    }
+    else
+    {
+        return ref bufferAt!{DrawConstants}(binding)[slot]
+    }
+}
+
 private func isZero(v: F32x3)->bool => Swag.vecAll(v == 0)
 
 impl DrawConstants
@@ -315,7 +332,7 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
 {
     let options = SurfaceOptions{Options}
     let frame   = frameAt(push.frame)
-    let draw    = bufferAt!{DrawConstants}(push.drawTable)[given.instance]
+    let draw    = deref drawRecordAt(push.drawTable, given.instance)
     let wind    = frame.wind
     let bend    = windBend(wind, draw.wind, draw.model, input.position)
     var world, clip: F32x4

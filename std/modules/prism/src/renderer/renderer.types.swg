@@ -217,6 +217,7 @@ internal struct ShaderTexts
 // What the preparation of a view hands to the job that draws its passes.
 internal struct ViewPreparation
 {
+    drawPages: bool     // Material stages for this view look up paged draw records.
     frame:           Shading.FrameConstants     // The frame's record, completed by the traced scene's job.
     lightingBounds:  Bounds         // What the probes and the shadows enclose.
     lightView:       LightView      // The camera as the light grid sees it.

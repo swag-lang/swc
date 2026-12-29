@@ -25,9 +25,9 @@ impl ProbeFocus
             return {}
         }
 
+        let geometry = scene.focusGeometry()
         let inverse = projection.inverted()
         let tlas    = scene.tlasNodes.toSlice()
-        let blas    = scene.blasNodes.toSlice()
         let near    = inverse.transformPoint({0, 0, -1})
         let middle  = inverse.transformPoint({0, 0, 0})
         let segment = middle - near
@@ -47,7 +47,7 @@ impl ProbeFocus
             {
                 let x   = (cast(f32, column) - 2) * 0.32
                 let y   = (cast(f32, row) - 2) * 0.32
-                let hit = traceReceiver(scene, tlas, blas, inverse, x, y, step, limit)
+                let hit = traceReceiver(scene, ref geometry, tlas, inverse, x, y, step, limit)
                 if hit.depth < limit
                 {
                     var i = hits
@@ -97,7 +97,7 @@ impl ProbeFocus
         var farDepth = depths[Math.max(hits, 2) - 2]
         for sample in [Vector2{-0.12, 0}, Vector2{0.12, 0}, Vector2{0, -0.12}, Vector2{0, 0.12}]
         {
-            let hit = traceReceiver(scene, tlas, blas, inverse, sample.x, sample.y, step, limit)
+            let hit = traceReceiver(scene, ref geometry, tlas, inverse, sample.x, sample.y, step, limit)
             if hit.depth < limit
             {
                 farDepth = Math.max(farDepth, Math.min(furthest, hit.depth))
@@ -111,12 +111,12 @@ impl ProbeFocus
     }
 }
 
-private func traceReceiver(scene: *const RayScene, tlas, blas: [..] const Gpu.BvhNode, inverse: Matrix4x4, x, y, step, limit: f32)->struct {depth, height: f32}
+private func traceReceiver(scene: *const RayScene, geometry: *const RayFocusGeometry, tlas: [..] const Gpu.BvhNode, inverse: Matrix4x4, x, y, step, limit: f32)->struct {depth, height: f32}
 {
     let origin    = inverse.transformPoint({x, y, -1})
     let direction = (inverse.transformPoint({x, y, 0}) - origin) / step
     var ray       = FocusRay{closest: limit}
-    ray.trace(scene, tlas, blas, 0, origin, direction, true)
+    ray.trace(scene, geometry, tlas, 0, origin, direction, true)
     if ray.truncated
     {
         return {limit, 0}
@@ -171,7 +171,7 @@ private impl FocusRay
 
     // Keep the ray parameter in view units even in scaled instances. Visit nearer
     // boxes first and reject a partial result only if a live branch was skipped.
-    mtd trace(scene: *const RayScene, nodes, blas: [..] const Gpu.BvhNode, index: u32, origin, direction: Vector3, top: bool, distance: f32 = -1)
+    mtd trace(scene: *const RayScene, geometry: *const RayFocusGeometry, nodes: [..] const Gpu.BvhNode, index: u32, origin, direction: Vector3, top: bool, distance: f32 = -1)
     {
         let node = ref nodes[index]
         let near = distance < 0 ? .entry(node, origin, direction) : distance
@@ -193,8 +193,8 @@ private impl FocusRay
             let b     = .entry(ref nodes[node.first + 1], origin, direction)
             let first = a <= b ? node.first : node.first + 1
             let last  = a <= b ? node.first + 1 : node.first
-            .trace(scene, nodes, blas, first, origin, direction, top, Math.min(a, b))
-            .trace(scene, nodes, blas, last, origin, direction, top, Math.max(a, b))
+            .trace(scene, geometry, nodes, first, origin, direction, top, Math.min(a, b))
+            .trace(scene, geometry, nodes, last, origin, direction, top, Math.max(a, b))
             return
         }
 
@@ -210,7 +210,7 @@ private impl FocusRay
             if top
             {
                 let instance  = ref scene.ordered[item]
-                let primitive = scene.primitives[instance.primitive]
+                let primitive = geometry.primitive(instance.primitive)
                 if instance.deforming() or
                    not primitive.triangleCount or
                    scene.materials[primitive.material].flags & (RayScene.BlendedFlag | RayScene.ClosedGlassFlag)
@@ -240,14 +240,14 @@ private impl FocusRay
                 let rows = instance.toObject
                 let o    = Vector4{origin.x, origin.y, origin.z, 1}
                 let d    = Vector4{direction.x, direction.y, direction.z, 0}
-                .trace(scene, blas, blas, primitive.root, {rows[0].dot(o), rows[1].dot(o), rows[2].dot(o)}, {rows[0].dot(d), rows[1].dot(d), rows[2].dot(d)}, false)
+                .trace(scene, geometry, geometry.nodes, primitive.root, {rows[0].dot(o), rows[1].dot(o), rows[2].dot(o)}, {rows[0].dot(d), rows[1].dot(d), rows[2].dot(d)}, false)
                 continue
             }
 
-            let triangle = scene.triangles[item]
-            let va       = ref scene.vertices[triangle.a]
-            let vb       = ref scene.vertices[triangle.b]
-            let vc       = ref scene.vertices[triangle.c]
+            let triangle = geometry.triangles[item]
+            let va       = ref geometry.vertices[triangle.a]
+            let vb       = ref geometry.vertices[triangle.b]
+            let vc       = ref geometry.vertices[triangle.c]
 
             // The raster reverses its front winding for a mirrored instance.
             // In object space the triangle order always gives that front.
@@ -270,9 +270,9 @@ private impl FocusRay
             {
                 if .extra
                 {
-                    let alpha = scene.vertices[triangle.a + .extra].tangent.w * (1 - u - v) +
-                                scene.vertices[triangle.b + .extra].tangent.w * u +
-                                scene.vertices[triangle.c + .extra].tangent.w * v
+                    let alpha = geometry.vertices[triangle.a + .extra].tangent.w * (1 - u - v) +
+                                geometry.vertices[triangle.b + .extra].tangent.w * u +
+                                geometry.vertices[triangle.c + .extra].tangent.w * v
                     if alpha < .cutoff
                     {
                         continue

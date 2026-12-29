@@ -1777,6 +1777,52 @@ func changeWorld(thread: *const Threading.Thread)
     Swag.require(frame.simulationTick() == 0 and frame.originRevision() == 0 and frame.views().count == 0)
 }
 
+// Sorted edits in a sparse world retain their journal, even when the tail is removed.
+#test
+{
+    const Slots = 32768_u32
+    let scene = rowScene(0)
+    var source, mirror, frame: RenderWorld
+    source.extract(ref scene)
+    let identity = Matrix4x4.createIdentity()
+    let near     = source.add(0, identity)
+    source.resizeSlots(Slots - 1)
+    let far      = source.add(0, identity)
+    let retained = source.referenceOf(far)
+    Swag.require(near.slot == 0 and far.slot == Slots - 1 and source.instanceCount() == 2)
+
+    var handoff, relay: WorldHandoff
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref frame) == 1)
+    let cursor = frame.changeCursor()
+
+    source.setTransform(near, Matrix4x4.createTranslation({1, 0, 0}))
+    source.setTransform(near, Matrix4x4.createTranslation({2, 0, 0}))
+    source.setTransform(far, Matrix4x4.createTranslation({3, 0, 0}))
+    source.setTransform(far, Matrix4x4.createTranslation({4, 0, 0}))
+    let moved = handoff.writer
+    Swag.require(handoff.publish(ref source) and handoff.captured.capacity == 0)
+    let packet = ref handoff.packets[moved]
+    Swag.require(not packet.full and packet.records.count == 2 and packet.records[0].slot == near.slot and packet.records[1].slot == far.slot)
+    Swag.require(packet.log.toSlice() == [near.slot, near.slot, far.slot, far.slot])
+    Swag.require(handoff.receive(ref mirror) == 1 and relay.publish(ref mirror) and relay.receive(ref frame) == 1)
+    Swag.require(frame.resolveInstance(retained) == far)
+    requireMirror(ref frame, ref source)
+
+    source.setTransform(near, Matrix4x4.createTranslation({5, 0, 0}))
+    source.remove(far)
+    let removed = handoff.writer
+    Swag.require(handoff.publish(ref source) and handoff.captured.capacity == 0)
+    let tail = ref handoff.packets[removed]
+    Swag.require(not tail.full and tail.records.count == 1 and tail.records[0].slot == near.slot)
+    Swag.require(tail.log.toSlice() == [near.slot, far.slot])
+    Swag.require(handoff.receive(ref mirror) == 1 and relay.publish(ref mirror) and relay.receive(ref frame) == 1)
+    Swag.require(not frame.resolveInstance(retained).isValid() and frame.slotCount() == 1)
+    requireMirror(ref frame, ref source)
+    var journal: Array!{u32}
+    Swag.require(frame.changedSlots(cursor, ref journal) and journal.toSlice() == [near.slot, near.slot, far.slot, far.slot, near.slot, far.slot])
+}
+
 // The dense slot scan preserves packet order when it alternates with sparse updates.
 #test
 {

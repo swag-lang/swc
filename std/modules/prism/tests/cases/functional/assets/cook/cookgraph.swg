@@ -143,7 +143,9 @@ impl Cook.ICooker for TestCooker
             // The textures are known once the file is read.
             for line in Tokenize.splitLines(cast(string, content.toSlice()))
             {
-                let path  = try context.dependency(line)
+                let parent = Path.directoryName(context.asset) orelse ""
+                let name = parent.count ? Format.toString("%/%", parent, line) : String.from(line)
+                let path  = try context.dependency(name)
                 let index = try Streaming.Pack.Index.load(path)
                 result += Format.toString(" %:%", line, index.resourceSize(0))
             }
@@ -557,4 +559,132 @@ func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string, options: C
             Swag.check(not reopened.lookup(cooker, original).isHit())
         }
     }
+}
+
+// Two zones can share one content-keyed texture pack while reading independent
+// source files. A source edit must find just its own zone after reopening the cache.
+#test
+{
+    let directory = CookDirectory.create("cookzoneprovenance")
+    let store = directory.file("incremental")
+    let cleanStore = directory.file("clean")
+    let west = directory.file("west.txt")
+    let east = directory.file("east.txt")
+    let westMaterial = directory.file("west-material.txt")
+    let eastMaterial = directory.file("east-material.txt")
+    let zone = directory.file("zone.txt")
+    writeCookText(west, "same texture")
+    writeCookText(east, "same texture")
+    writeCookText(westMaterial, "westTexture")
+    writeCookText(eastMaterial, "eastTexture")
+    writeCookText(zone, "zone")
+    var assets: TestAssets
+    assets.setup()
+    assets.add("westTexture", .Texture, west)
+    assets.add("eastTexture", .Texture, east)
+    assets.add("westMaterial", .Material, westMaterial)
+    assets.add("eastMaterial", .Material, eastMaterial)
+    assets.add("westZone", .Scene, zone, ["westMaterial"])
+    assets.add("eastZone", .Scene, zone, ["eastMaterial"])
+
+    var oldEast, oldWest: Cook.Key
+    scope
+    {
+        var textureWrites: AtomicValue!{u64}
+        var cache: Cook.Cache
+        cache.open({tiers: [{path: store}], racyWindow: 0})
+        cache.beforeLocalWrite = func|ref textureWrites|(name: string)
+        {
+            if Utf8.startsWith(name, "texture-") and Utf8.endsWith(name, Cook.Cache.PackExtension)
+            {
+                discard textureWrites.add(1)
+            }
+        }
+
+        oldWest = cookAsset(ref cache, ref assets, "westZone").result.key
+        oldEast = cookAsset(ref cache, ref assets, "eastZone").result.key
+        Swag.require(not oldWest.isEmpty() and not oldEast.isEmpty())
+        let textures = expect cache.entries(0)
+        var count = 0_u64
+        for entry in textures where entry.cooker == "texture"
+        {
+            count += 1
+        }
+
+        Swag.require(count == 1 and textureWrites.load() == 1, "equal source bytes were published more than once")
+    }
+
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: store}], racyWindow: 0})
+    let reverse = Cook.ReverseIndex.build(cache.manifests().toSlice())
+    let left = reverse.affectedBy(west)
+    let right = reverse.affectedBy(east)
+    Swag.check(left.count == 3 and left.contains(String.from("westTexture")) and
+               left.contains(String.from("westMaterial")) and left.contains(String.from("westZone")))
+    Swag.check(right.count == 3 and right.contains(String.from("eastTexture")) and
+               right.contains(String.from("eastMaterial")) and right.contains(String.from("eastZone")),
+               Format.toString("the second texture source retained % of its 3 invalidation targets", right.count))
+    writeCookText(east, "changed texture")
+    let unchanged = cookAsset(ref cache, ref assets, "westZone")
+    let updated = cookAsset(ref cache, ref assets, "eastZone")
+    Swag.require(unchanged.result.key == oldWest and unchanged.stats.cooked == 0)
+    Swag.require(updated.result.key != oldEast and updated.stats.cooked == 3)
+    var clean: Cook.Cache
+    clean.open({tiers: [{path: cleanStore}], racyWindow: 0})
+    let rebuilt = cookAsset(ref clean, ref assets, "eastZone")
+    Swag.require(updated.result.key == rebuilt.result.key)
+    let updatedPack = expect File.readAllBytes(updated.result.path)
+    let rebuiltPack = expect File.readAllBytes(rebuilt.result.path)
+    Swag.require(updatedPack.toSlice() == rebuiltPack.toSlice())
+}
+
+// The same material recipe can discover a relative dependency under either zone.
+// Its source key alone cannot tell the lookup which named edge to follow.
+#test
+{
+    let directory = CookDirectory.create("cookzonerelative")
+    let store = directory.file("incremental")
+    let cleanStore = directory.file("clean")
+    let west = directory.file("west.txt")
+    let east = directory.file("east.txt")
+    let material = directory.file("material.txt")
+    writeCookText(west, "short")
+    writeCookText(east, "different and longer")
+    writeCookText(material, "map")
+    var assets: TestAssets
+    assets.setup()
+    assets.add("west/map", .Texture, west)
+    assets.add("east/map", .Texture, east)
+    assets.add("west/material", .Material, material)
+    assets.add("east/material", .Material, material)
+
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: store}], racyWindow: 0})
+    let left = cookAsset(ref cache, ref assets, "west/material")
+    // Simulate an existing cache whose first reader predates provenance filenames.
+    var recipe = Cook.Recipe.create({name: "material", version: 1})
+    recipe.addInput(material)
+    let source = recipe.sourceKey([Hash.Md5.compute("map")], [])
+    let scopedName = Cook.Cache.graphManifestName("west/material", ref recipe, source)
+    expect File.delete(Path.combine(store, scopedName))
+
+    let right = cookAsset(ref cache, ref assets, "east/material")
+    Swag.require(left.result.state == .Done and right.result.state == .Done)
+    Swag.require(left.result.key != right.result.key)
+    Swag.require(assets.cooked("west/map") == 1 and assets.cooked("east/map") == 1)
+
+    var reopened: Cook.Cache
+    reopened.open({tiers: [{path: store}], racyWindow: 0})
+    let leftHit = cookAsset(ref reopened, ref assets, "west/material", {cook: false})
+    let rightHit = cookAsset(ref reopened, ref assets, "east/material", {cook: false})
+    Swag.require(leftHit.result.key == left.result.key and leftHit.stats.cooked == 0)
+    Swag.require(rightHit.result.key == right.result.key and rightHit.stats.cooked == 0)
+
+    var clean: Cook.Cache
+    clean.open({tiers: [{path: cleanStore}], racyWindow: 0})
+    let rebuilt = cookAsset(ref clean, ref assets, "east/material")
+    Swag.require(rebuilt.result.key == right.result.key and rebuilt.result.key != left.result.key)
+    let warmBytes = expect File.readAllBytes(rightHit.result.path)
+    let cleanBytes = expect File.readAllBytes(rebuilt.result.path)
+    Swag.require(warmBytes.toSlice() == cleanBytes.toSlice())
 }

@@ -49,12 +49,15 @@ func limitAttachmentSamples(physical: VkPhysicalDevice, info: maybe *const VkPhy
     Swag.require(pipeline.variants.count == 1 and pipeline.variants[0].samples == 1)
 
     let gpu: IDevice = device
+    let selection: ITargetSelection = device
     for width in [32_u32, 63]
     {
         let desc = TargetDesc{width: width, height: 24, samples: 4, format: .Rgba16Float, colorCount: 2, extraFormats: [.R32Uint, .Rgba8, .Rgba8]}
         let target = expect gpu.createTarget(desc)
         defer gpu.destroyTarget(target)
         let actual = expect gpu.targetDesc(target)
+        let selected = expect selection.selectTarget(desc)
+        Swag.require(actual.samples == selected.samples and actual.colorCount == selected.colorCount)
         Swag.require(actual.samples == 1, Format.toString("the mixed HDR and integer target used % samples", actual.samples))
         Swag.require((expect gpu.targetMemory(desc)).size == (expect gpu.targetMemory(actual)).size)
 

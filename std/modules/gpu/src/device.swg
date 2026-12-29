@@ -1226,6 +1226,14 @@ interface IDevice
     mtd copyTargetToBuffer(target: TargetHandle, buffer: BufferHandle, offset: u64)->SubmitTicket fail
 }
 
+// Optional capability of a [[Gpu.IDevice]] that can negotiate a target before creation.
+interface ITargetSelection
+{
+    // Returns the description that createTarget would use, including the supported
+    // sample count and whether a custom resolve can run, before allocating a target.
+    mtd selectTarget(desc: TargetDesc)->TargetDesc fail
+}
+
 // Places a GPU timestamp on the CPU's monotonic clock. The zero value has no sample.
 struct CalibratedTimestamp
 {

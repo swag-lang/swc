@@ -91,6 +91,7 @@ struct RecordingDevice
     samplerIds:         Array!{u64}                     // Id of each created sampler, indexed like `samplers`.
     writes:             Array!{Prism.TextureView}       // Every texture view written, in order.
     bufferWrites:       Array!{RecordedBufferWrite}     // Every range of device memory written, in order.
+    sampledDepthSampleLimit: u32                    // Maximum samples of a sampled depth target, when set.
     targetsCreated:     u32                             // Number of targets created.
     bufferQuota:        u32 = Swag.U32.Max              // Buffers created before creation starts to fail.
     refusedBufferSize:  u64                             // A buffer size whose allocation fails.
@@ -1348,8 +1349,10 @@ impl Prism.IDevice for RecordingDevice
         .remove(texture.id, .Texture)
     }
 
-    mtd impl createTarget(desc: Prism.TargetDesc)->Prism.TargetHandle fail
+    mtd impl createTarget(given: Prism.TargetDesc)->Prism.TargetHandle fail
     {
+        let selection: Gpu.ITargetSelection = me
+        let desc = try selection.selectTarget(given)
         Swag.require(desc.width > 0 and desc.height > 0, "an empty target is created")
         Swag.require(desc.colorCount > 0 and desc.colorCount <= Prism.MaxColorImages, "a target has no color image, or too many")
         if desc.colorCount > .featureSet.maxColorImages or (desc.sampledDepth and not .featureSet.sampledDepth)
@@ -1518,6 +1521,24 @@ impl Prism.IDevice for RecordingDevice
         Memory.set(.contents[buffer.id - 1].storage() + offset, cast(u8, ticket.value), bytes)
         .targetCopies.add(RecordedTargetCopy{target: target.id, buffer: buffer.id, offset: offset, ticket: ticket, submissions: cast(u32, .submissions.count)})
         return ticket
+    }
+}
+
+impl Gpu.ITargetSelection for RecordingDevice
+{
+    mtd impl selectTarget(desc: Prism.TargetDesc)->Prism.TargetDesc fail
+    {
+        var result = desc
+        if result.sampledDepth and .sampledDepthSampleLimit
+        {
+            result.samples = Math.min(result.samples, .sampledDepthSampleLimit)
+            if result.samples == 1
+            {
+                result.resolve = {}
+            }
+        }
+
+        return result
     }
 }
 

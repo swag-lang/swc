@@ -235,3 +235,44 @@ func project(camera: OrbitCamera, aspect: f32, point: Vector3)->Vector3
     camera.fit(bounds)
     Swag.require(camera.depthRange().nearPlane > 0 and camera.halfHeight > bounds.radius())
 }
+
+
+
+// A backend can negotiate an attachment-specific sample count through IDevice.
+// Preparing depth readers and their scene target must agree on the result.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.sampledDepthSamples = 4
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings.samples = 4
+    renderer.settings.depthOfField.enabled = true
+    var scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 64, height: 48})
+    defer gpu.destroyTarget(target)
+    let view = renderer.createView()
+    defer renderer.destroyView(view)
+
+    for samples in [4_u32, 1]
+    {
+        device.sampledDepthSampleLimit = samples
+        let requests = [RenderView{view: view, target: target, camera: camera, settings: renderer.settings}]
+        expect renderer.renderViews(ref world, requests)
+        Swag.require(renderer.cameraFrames[0].samples == samples)
+
+        var found = false
+        for resource in renderer.graph.resources where resource.name == "scene color"
+        {
+            found = true
+            Swag.require(resource.desc.sampledDepth and resource.desc.samples == samples)
+            Swag.require(resource.desc.resolve.isValid() == (samples > 1))
+        }
+        Swag.require(found)
+    }
+}

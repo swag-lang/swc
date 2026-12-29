@@ -56,6 +56,12 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 ### std.prism.gpu.009 — Remove concrete Vulkan type checks from portable Prism decisions
 
 - Tags: #refactor #test #gpu #rendering #api
+- Progress: Render targets negotiate sample counts and custom resolves through an
+  optional device interface. CPU and Vulkan devices offer their existing target policies.
+  Camera preparation and scene target creation both use the same capability. A recording
+  device exercises a sampled-depth limit of one sample under a four-sample request.
+  The camera and graph agree on the effective count. A Vulkan fixture compares the
+  capability's result with the target created under format-specific limits.
 - Next: Wrap the same IDevice in a forwarding implementation including its optional services.
   Compare pipeline state, streaming, preparation, screen space, visibility, particles and traced
   scenes. Inventory every concrete cast and move dynamic front face, depth bias and other

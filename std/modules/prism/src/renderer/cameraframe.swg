@@ -158,10 +158,10 @@ impl CameraFrame
         .samples = Math.max(settings.samples, 1)
         if let gpu = device
         {
-            if gpu is VulkanDevice as vulkan
+            if gpu is Gpu.ITargetSelection as selection
             {
                 var desc = TargetDesc{width: .width, height: .height, samples: .samples, format: .Rgba16Float, sampled: true}
-                desc = try vulkan.chosenTarget(desc)
+                desc = try selection.selectTarget(desc)
                 .samples = desc.samples
 
                 // Optional depth readers already switch off when they cannot read this
@@ -172,7 +172,7 @@ impl CameraFrame
                 if readsDepth and (features.sampledDepthSamples & .samples)
                 {
                     desc.sampledDepth = true
-                    .samples = (try vulkan.chosenTarget(desc)).samples
+                    .samples = (try selection.selectTarget(desc)).samples
                 }
             }
         }

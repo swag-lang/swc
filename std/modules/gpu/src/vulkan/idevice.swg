@@ -7,6 +7,11 @@ private const DepthAttachmentUsage = VkImageUsageFlagBits.VK_IMAGE_USAGE_DEPTH_S
 private const ResolvedColorUsage = ColorAttachmentUsage | .VK_IMAGE_USAGE_TRANSFER_SRC_BIT | .VK_IMAGE_USAGE_TRANSFER_DST_BIT
 private const SampledImageUsage = VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT
 
+impl ITargetSelection for VulkanDevice
+{
+    mtd impl selectTarget(desc: TargetDesc)->TargetDesc fail => try .chosenTarget(desc)
+}
+
 impl IDevice for VulkanDevice
 {
     mtd impl features()->DeviceFeatures => .caps

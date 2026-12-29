@@ -2,6 +2,11 @@
 
 using Core
 
+impl ITargetSelection for CpuDevice
+{
+    mtd impl selectTarget(desc: TargetDesc)->TargetDesc fail => try .chosenTarget(desc)
+}
+
 impl IDevice for CpuDevice
 {
     mtd impl features()->DeviceFeatures => .caps

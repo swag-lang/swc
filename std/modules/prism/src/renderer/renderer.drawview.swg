@@ -414,9 +414,9 @@ internal impl Renderer
                                                     d.virtualSlot != VirtualShadowMaps.NoSlot or waterDepth or
                                                     (d.defocus.x > 0 and not d.cameraFrame.usesGBuffer()),
                                       resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
-        if .device is VulkanDevice as vulkan
+        if .device is Gpu.ITargetSelection as selection
         {
-            d.sceneColorDesc = try vulkan.chosenTarget(d.sceneColorDesc)
+            d.sceneColorDesc = try selection.selectTarget(d.sceneColorDesc)
         }
 
         overlayContext.sceneAttachments = {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples}

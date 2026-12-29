@@ -606,32 +606,6 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Done when: A skinned groom and point cloud follow their character at two poses.
 - Related: std.prism.import.005, std.prism.194
 
-### std.prism.import.062 — Verify the layer offset of an internal USD reference
-
-- Tags: #validate #investigate #conformance #3d
-- Next: Compare with OpenUSD a sublayer at offset 10 that authors an internal reference or payload to an
-  animated prim.
-- Done when: Sample times match OpenUSD, with a regression case.
-- Evidence: `primindex.swg` applies the introducing layer's offset only when the arc names an asset. The
-  expected OpenUSD behaviour has not been checked.
-- Related: std.prism.194
-
-### std.prism.import.063 — Keep the bind-shape share of a COLLADA skin weight
-
-- Tags: #bug #conformance #3d
-- Next: Carry the weight of joint `-1` to a bind-pose joint instead of dropping it before normalization.
-- Done when: A vertex weighted 0.7 on `-1` and 0.3 on a joint moves by 30 % of that joint.
-- Evidence: The share is skipped in `collada/controllers.swg` and the rest is renormalized to 1.0.
-- Related: std.prism.import.005
-
-### std.prism.import.064 — Accept COLLADA hierarchies up to the stated node depth
-
-- Tags: #bug #conformance #robustness #3d
-- Next: Reconcile the XML nesting limit of `xmlreader.swg` (256) with the COLLADA node limit (1024).
-- Done when: A chain of 500 joints imports, and the depth diagnostic names one limit.
-- Evidence: About 254 nested nodes fail on the XML limit. Read in the code.
-- Related: std.prism.import.004
-
 ### std.prism.import.066 — Aim FBX cameras and lights at their targets
 
 - Tags: #bug #validate #conformance #3d

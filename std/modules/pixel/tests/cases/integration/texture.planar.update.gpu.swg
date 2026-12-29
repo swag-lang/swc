@@ -57,7 +57,7 @@ using Swag, Core
             updated[i] = 128
         }
 
-        Swag.require(gpu.updateTexture(texture, updated.storage()))
+        Swag.require(gpu.updateTexture(texture, updated.toSlice()))
 
         for i in 9_u64
         {

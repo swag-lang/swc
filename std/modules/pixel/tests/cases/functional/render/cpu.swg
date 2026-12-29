@@ -1079,7 +1079,7 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
     defer render.end()
     var texture = cpu.addBorrowedImage(ref source)
     const Other = [99_u8, 85, 76, 255]
-    Swag.require(texture.isValid() and not render.updateTexture(texture, Other.buffer))
+    Swag.require(texture.isValid() and not render.updateTexture(texture, Other))
     let pixels = render.readTexturePixels(texture, .RGBA8)
     Swag.require(Slice.equals(pixels.toSlice(), source.pixels.toSlice()))
 
@@ -2181,4 +2181,19 @@ private var g_MsdfRoundingGlyph: GlyphDesc = {uv: Math.Rectangle{0.1640625, 0, 0
     assertPixel(image, 6, 3, Color.fromRgb(144, 128, 31))
     assertPixel(image, 2, 3, Color.fromRgb(156, 128, 39))
     assertPixel(image, 12, 3, background)
+}
+
+// An upload of bytes takes a slice: one that does not hold the whole texture changes nothing.
+#test
+{
+    let source = Image.create(2, 1, .RGBA8, [34_u8, 79, 212, 255, 1, 2, 3, 255])
+    var cpu: RenderCpu
+    cpu.begin(4, 4)
+    let render: IRenderer = ref cpu
+    defer render.end()
+    var texture = render.addImage(source)
+    const Short = [99_u8, 85, 76, 255]
+    Swag.require(texture.isValid() and not render.updateTexture(texture, Short))
+    let pixels = render.readTexturePixels(texture, .RGBA8)
+    Swag.require(Slice.equals(pixels.toSlice(), source.pixels.toSlice()))
 }

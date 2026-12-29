@@ -348,8 +348,7 @@ impl BeamTessellator
             let a      = surface.positions[surface.indices[triangle * 3]]
             let b      = surface.positions[surface.indices[triangle * 3 + 1]]
             let c      = surface.positions[surface.indices[triangle * 3 + 2]]
-            let normal = (b - a).cross(c - a).normalizedOrZero()
-            planes.add({a, normal})
+            planes.add({a, unitFaceNormal(a, b, c)})
         }
     }
 

@@ -941,7 +941,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - `core/src/thread/thread.linux.swg`: the entry of a thread can wait since the checker of this source tree, which the compiler of the last step does
     not have. `sema` accepts it with `#global #[Swag.StrictSafety]` alone, but `tool.py swc` fails: add it with the next release.
   - `core/src/text/{dtoa,format}.swg`: the released step parses `apart from` without judging it, so that sources which the compiler reaches wait for the next one.
-  - `core/src/compress/{gzip,zlib}/codec.swg`: another module that decompresses in a loop is told that its input shows storage of the codec.
   - `core/src/serialization/read/xml.swg`: `apart from me` is lost once a method of `me` returned a view. `serialization/write/xml.swg`: it is lost by a value that
     is a choice. `serialization/tagbin/codec.swg` and `filesystem/tweakfile.swg`: it is lost by a value that goes through a local array.
   - `pixel/src/image/decode/jxr/low.swg`: several `Swag.Rects` in one value, each taken at the index of the turn, are not seen as apart.
@@ -996,23 +995,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   is limit (1) again. So the file is not changed.
 - Tried on 2026-12-29 with every source of `core/src/{serialization,compress}` marked: 555 errors in 33 files, and none became strict. Two limits of the
   memory checker block most codecs. A `parallel for` closure forgets that the local array that it fills is apart from the slice that it reads
-  (`compress/{snappy/codec,snappy/frame,zstd/encoder,lz4/frame,deflate/parallel}`), also with `where result apart from` on the callee. And
-  `compress/{gzip,zlib}/codec.swg` are clean alone but not to their callers: a `ZLib` declared in a loop keeps the input, and on the next turn the input
-  is said to show what its drop ended (`truetype/woff`, `pixel` `tiff/blocks`). In `serialization`, the readers and writers take an address and a type:
+  (`compress/{snappy/codec,snappy/frame,zstd/encoder,lz4/frame,deflate/parallel}`), also with `where result apart from` on the callee. In `serialization`, the readers and writers take an address and a type:
   `IDecoder.beginSequence` and `IEncoder.beginSequence` have to say `NeedsTrust`, `replaceArray` needs a form that takes its values away from a local, and
   `plan.swg` and `tagbin/plan.swg` keep views of their own fields and return views of guarded tables that live as long as the program.
 - Read again on 2026-12-29 for the two limits above. A closure now takes what a call ends in a variable that it captured by reference as
-  apart from a view that it captured by value, which its function proves. The codecs still wait, for one of two other causes. (a) A closure that
-  captures the allocator of its caller for `Memory.withAllocator` stores an interface, whose object has no type, into the context: what it captured
-  is then no longer apart for the reads that follow. A private function that takes the allocator as a parameter does not get around it. (b) A strict
-  `ZLib` says `where .decoder.stream.stream keeps buffer`, on fields that another module cannot name, and there the drop of the `ZLib` is taken to end
-  the input (`truetype/woff` in a closure, `pixel` `tiff/blocks` in sequence). `Inflate` alone, and a wrapper of one module, are accepted.
-- Cause (a), found on 2026-12-29: for a struct that another strict module declares, `readFact` of `strict/memory/self.swg` answers `Itself` for each view
-  field, since the stores of that module are not read. A view of bytes that such a field keeps can then show what the struct owns, and its end ends the
-  view of the caller. Two modules show it: a struct with a view of bytes, a method that says `where .view keeps buffer`, and a second field whose `opDrop`
-  ends a block of bytes. In one module, the program is accepted. To do: the facts of a strict module have to reach its importers, or be computed from the
-  bodies that store into those fields. Setting the field to `null` before the return does not remove the need for the clause.
-- Cause (b), smallest form: a closure with `for index in count`, and in its body `Memory.withAllocator(allocator) { packed[index].add(1_u8) }`, where
+  apart from a view that it captured by value, which its function proves.
+- Still waiting: a closure that captures the allocator of its caller for `Memory.withAllocator` stores an interface, whose object has no type, into the
+  context: what it captured is then no longer apart for the reads that follow. A private function that takes the allocator as a parameter does not get
+  around it.
+- Its smallest form: a closure with `for index in count`, and in its body `Memory.withAllocator(allocator) { packed[index].add(1_u8) }`, where
   `allocator` is captured by value and `packed` by reference. The read of `allocator` at the next turn is refused as a view that `add` ended. Accepted: the
   same loop in a function that has the two as parameters, a copy `let own = allocator` before the loop, and `withAllocator` around the whole loop. A
   `parallel for` has no place before its loop for the last two.

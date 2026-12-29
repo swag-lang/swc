@@ -555,8 +555,8 @@ impl Document
             switch chunk.id
             {
             case 0xB008:
-                .start = cast(s32, Math.min(try chunk.body.readU32(), cast(u32, Swag.S32.Max)))
-                .end   = cast(s32, Math.min(try chunk.body.readU32(), cast(u32, Swag.S32.Max)))
+                .start = cast #bit(s32, try chunk.body.readU32())
+                .end   = cast #bit(s32, try chunk.body.readU32())
 
             case 0xB002:
                 try .readNode(.Object, ref chunk.body, ref keys)
@@ -660,7 +660,8 @@ impl Document
             }
 
             var key: Key
-            key.frame = cast(s32, Math.min(try body.readU32(), cast(u32, Swag.S32.Max)))
+            // Frames before zero are negative numbers.
+            key.frame = cast #bit(s32, try body.readU32())
             let spline = try body.readU16()
             for field, bit in [ref key.tension, ref key.continuity, ref key.bias, ref key.easeTo, ref key.easeFrom] where spline & (1 << cast(u32, bit))
             {

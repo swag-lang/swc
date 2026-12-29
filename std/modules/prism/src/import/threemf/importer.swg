@@ -411,7 +411,7 @@ private impl Builder
             let a         = object.positions[triangle.vertices[0]]
             let b         = object.positions[triangle.vertices[1]]
             let c         = object.positions[triangle.vertices[2]]
-            let normal    = (b - a).cross(c - a).normalizedOrZero()
+            let normal    = unitFaceNormal(a, b, c)
             for step in surface.lookCount()
             {
                 try .reserveOutput({3, 3})

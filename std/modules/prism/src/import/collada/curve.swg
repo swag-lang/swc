@@ -35,7 +35,7 @@ impl Curve
             let origin = document.target(input, "source", "source")
             for name, index in Names where origin != NoElement and document.attribute(input, "semantic") == name
             {
-                inputs[index] = try Source.read(document, origin)
+                inputs[index] = try Source.read(document, origin, asNames: name == "INTERPOLATION")
             }
         }
 

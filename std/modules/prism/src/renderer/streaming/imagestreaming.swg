@@ -2049,8 +2049,10 @@ internal impl Renderer
             }
 
             let record  = ref .materialTable[material]
-            let normalZ = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
-            if .materials[material].maps[slot].x != entry or record.mappings[slot * 2 + 1].w != normalZ
+            let normal = isNormalSlot(slot)
+            let normalZ = normal ? cast(f32, replacements[pass].normalZ.entry.index) : 0
+            let normalChanged = normal and record.mappings[slot * 2 + 1].w != normalZ
+            if .materials[material].maps[slot].x != entry or normalChanged
             {
                 .imagePublication       = publication
                 record.imagePublication = imagePublicationWords(publication)
@@ -2058,7 +2060,10 @@ internal impl Renderer
 
             .materials[material].maps[slot].x = entry
             record.maps[slot].x              = entry
-            record.mappings[slot * 2 + 1].w  = normalZ
+            if normal
+            {
+                record.mappings[slot * 2 + 1].w = normalZ
+            }
             .markMaterial(material)
             if slot != cast(u32, TextureSlot.Reflection)
             {

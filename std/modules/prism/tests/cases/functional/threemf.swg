@@ -52,6 +52,19 @@ func isNear(a, b: Vector3)->bool => (a - b).length() < 1e-6
     requireError(try load3mf(modelPart3mf("unit=\"parsec\"", resources, "<item objectid=\"1\"/>")), Errors.InvalidFormatError)
 }
 
+// A facet of half a millimetre keeps its normal in metre units.
+#test
+{
+    let resources = """<object id="1"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="0.0005" y="0" z="0"/><vertex x="0" y="0.0005" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>"""
+    let scene     = expect load3mf(modelPart3mf("unit=\"meter\"", resources, "<item objectid=\"1\"/>"))
+    let part      = ref scene.meshes[0].primitives[0]
+    Swag.require(part.normals.count == 3)
+    for normal in part.normals
+    {
+        Swag.require(Math.abs(normal.length() - 1) < 1e-4)
+    }
+}
+
 // Components nest, apply their transform before the one that places them, and share their mesh.
 // A mirrored placement keeps its negative determinant, by which renderers turn its faces.
 #test

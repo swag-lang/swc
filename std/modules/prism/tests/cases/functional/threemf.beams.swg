@@ -168,6 +168,32 @@ func boxObject(min, max: Vector3)->String
     Swag.require((expect loadLattice("clippingmesh=\"5\" clippingmode=\"inside\"", beam, near)).triangleCount() == all.triangleCount())
 }
 
+// Half a millimetre of lattice in metre units keeps its normals, and its clipping mesh cuts it as it
+// cuts a large one.
+#test
+{
+    const Small = """<vertices><vertex x="0" y="0" z="0"/><vertex x="0.0005" y="0" z="0"/></vertices>"""
+    var box  = boxObject({-0.000015, -0.00025, -0.00025}, {0.000205, 0.0000175, 0.00025})
+    var root = """xmlns:b="http://schemas.microsoft.com/3dmanufacturing/beamlattice/2017/02" unit="meter" requiredextensions="b\""""
+    let load = func|ref box, ref root|(mode: string)->Scene fail
+    {
+        let resources = Format.toString("""%<object id="1"><mesh>%<triangles/><b:beamlattice minlength="0.000001" radius="0.000075" clippingmesh="5" clippingmode="%" cap="butt"><b:beams><b:beam v1="0" v2="1" r1="0.000075" r2="0.000025"/></b:beams></b:beamlattice></mesh></object>""",
+                                        box,
+                                        Small,
+                                        mode)
+        return try load3mf(modelPart3mf(root, resources, "<item objectid=\"1\"/>"))
+    }
+
+    let whole  = expect load("none")
+    let inside = expect load("inside")
+    let rest   = expect load("outside")
+    let total  = enclosedVolume(ref whole.meshes[0].primitives[0])
+    let sum    = enclosedVolume(ref inside.meshes[0].primitives[0]) + enclosedVolume(ref rest.meshes[0].primitives[0])
+    let bounds = inside.meshes[0].primitives[0].bounds()
+    Swag.require(Math.abs(bounds.max.x - 0.000205) < 1e-8 and Math.abs(bounds.max.y - 0.0000175) < 1e-8)
+    Swag.require(Math.abs(sum - total) < total * 1e-3, Format.toString("% %", sum, total))
+}
+
 // The color of a cut is the one of the beam there.
 #test
 {

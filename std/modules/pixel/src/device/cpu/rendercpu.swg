@@ -9122,8 +9122,8 @@ impl RenderCpu
 
     // Replaces all bytes of a renderer-owned texture.
     //
-    // `pixels` must address at least [[Pixel.Texture.byteCount]] readable bytes.
-    internal mtd updateTextureImpl(texture: Texture, pixels: *const u8)->bool
+    // `pixels` holds at least [[Pixel.Texture.byteCount]] bytes, or nothing changes.
+    internal mtd updateTextureImpl(texture: Texture, pixels: [..] const u8)->bool
     {
         if not texture.isValid()
         {
@@ -9144,7 +9144,12 @@ impl RenderCpu
             let chromaHeight = texture.pixelFormat.chromaHeight(texture.height)
             let lumaSize     = cast(u64, texture.width) * cast(u64, texture.height)
             let chromaSize   = cast(u64, chromaWidth) * cast(u64, chromaHeight)
-            let source       = Swag.makeSlice(cast([*] const u8, pixels), lumaSize + 2 * chromaSize)
+            if pixels.count < lumaSize + 2 * chromaSize
+            {
+                return false
+            }
+
+            let source       = pixels[0 until lumaSize + 2 * chromaSize]
             let planar       = ref target.planar
             let view         = YuvPlanarView{
                 luma: source,
@@ -9163,7 +9168,12 @@ impl RenderCpu
             return true
         }
 
-        Memory.copy(target.image.pixels.storage(), pixels, target.image.byteCount)
+        if pixels.count < target.image.byteCount
+        {
+            return false
+        }
+
+        Slice.copy(target.image.pixels.toSlice(), pixels[0 until target.image.byteCount])
         return true
     }
 

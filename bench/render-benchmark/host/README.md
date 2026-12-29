@@ -118,9 +118,23 @@ four values are monotonic milliseconds on a common clock, so they can be compare
 
 The same option emits a `host partition` row for each measured tick and simulation partition.
 It lists the mode, tick and partition, then the ready, start and end timestamps of animation
-and physics. The timestamps use the frequency in `host clock`. For each partition, start minus
-ready measures dispatch delay. End minus start measures worker time. The ordinary report uses
-the intervals from predecessor work and leaves the readiness clock disabled.
+and physics. The timestamps use the frequency in `host clock`. A `host workers` row lists the
+same mode, tick and partition, followed by the animation and physics thread IDs.
+
+The partition report takes the maximum ready-to-start delay in each tick and sums the
+start-to-end intervals across the eight partitions. It gives the median of run p50, p95 and
+p99 for animation and physics. The worker table counts partitions whose physics job ran on
+a different thread from their animation job. Trace rows cover the fixed modes and the
+optional `--changing-allowance` mode.
+
+Four Release rounds per occupancy on an AMD EPYC 7763 used four logical CPUs and three
+pool workers. The trace covered 230,400 partitions across all modes, with matched simulation
+and indexed instance totals. The changing allowance gave these p95 times in microseconds.
+
+| Held workers | Animation dispatch | Physics dispatch | Animation work | Physics work | Thread changes |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0/3 | 649.6 | 27.0 | 181.4 | 155.1 | 1,502 / 19,200 |
+| 1/3 | 771.9 | 26.3 | 191.3 | 147.8 | 732 / 19,200 |
 
 Each `host recording` row identifies the mode, host tick, view, submission serial, timed
 command-list pieces, dropped profiler jobs, the largest ready-to-record delay, and total
@@ -129,6 +143,20 @@ piece becoming runnable through the start of its recording measurement. The CPU 
 adds work across workers, so pieces recorded in parallel can add up to more than the
 elapsed recording span. Rows with zero timed pieces have no readiness sample. The
 standalone control uses a separate task graph, and single-list views record in place.
+
+The command recording table groups frames by scheduling mode and view. It counts timed
+frames and command-list pieces, frames without readiness samples, and incomplete captures
+with dropped profiler jobs. The dispatch and CPU columns give the median of run p50, p95
+and p99 across complete frames with a readiness sample.
+
+The eight scheduling rounds above supplied 33,600 view submissions. Hosted modes supplied
+28,000 complete timed views and 84,000 timed lists. The standalone control supplied 5,600
+untimed views. The changing allowance had these p95 times in microseconds.
+
+| Held workers | Main dispatch | Main CPU work | Map dispatch | Map CPU work |
+| ---: | ---: | ---: | ---: | ---: |
+| 0/3 | 72.0 | 35.9 | 43.5 | 8.6 |
+| 1/3 | 64.6 | 39.6 | 39.6 | 7.3 |
 
 ## Sparse world replication
 

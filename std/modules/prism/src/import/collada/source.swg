@@ -17,7 +17,10 @@ impl Source
     //
     // The accessor picks numbers out of the array: the parameters without a name are skipped, and an
     // array can be shorter than the accessor says, which then reads fewer values.
-    func read(document: *const Document, element: u32)->Source fail
+    //
+    // The source gives numbers, from a `float_array` or an `int_array`. Only a caller that wants the
+    // names or identifiers of the source sets `asNames`.
+    func read(document: *const Document, element: u32, asNames = false)->Source fail
     {
         var result: #returntype
         let accessor = document.child(document.child(element, "technique_common"), "accessor")
@@ -33,6 +36,11 @@ impl Source
         }
 
         let isNumeric = document.name(array) == "float_array" or document.name(array) == "int_array"
+        if not isNumeric and not asNames
+        {
+            fail invalidError("COLLADA source \"%\" needs numbers, but holds a <%>", shown(document.attribute(element, "id")), document.name(array))
+        }
+
         if isNumeric
         {
             result.values = try document.floats(array)

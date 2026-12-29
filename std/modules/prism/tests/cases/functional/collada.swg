@@ -243,9 +243,67 @@ func areaOf(primitive: *const Primitive)->Vector3
     requireFailure!{Errors.OverflowError}(good, "5 indices", {maxIndices: 5})
     requireFailure!{Errors.OverflowError}(good, "0 nodes", {maxNodes: 0})
 
-    // A node that holds itself repeats until the limit.
-    requireFailure!{Errors.OverflowError}(document("<library_visual_scenes><visual_scene><node id=\"a\"><instance_node url=\"#a\"/></node></visual_scene></library_visual_scenes>"), "limit")
-
     let missing = expect load(document("<library_visual_scenes><visual_scene><node><instance_geometry url=\"#none\"/><instance_node url=\"other.dae#x\"/></node></visual_scene></library_visual_scenes>"))
     Swag.require(missing.nodes.count == 1 and missing.ignoredExtensions.count == 1)
+}
+
+// A source of names is refused wherever numbers are read.
+#test
+{
+    const Names   = "<source id=\"p\"><Name_array id=\"pa\" count=\"4\">a b c d</Name_array><technique_common><accessor source=\"#pa\" count=\"4\" stride=\"1\"/></technique_common></source>"
+    const Input   = "<input semantic=\"VERTEX\" source=\"#v\" offset=\"0\"/>"
+    const Faces   = "<triangles count=\"1\">%<p>0 1 2</p></triangles>"
+    let triangles = Format.toString(Faces, Input)
+
+    // Positions.
+    let positions = joined(Names, "<vertices id=\"v\"><input semantic=\"POSITION\" source=\"#p\"/></vertices>", triangles)
+    requireFailure!{Errors.InvalidFormatError}(placed(positions), "needs numbers, but holds a <Name_array>")
+
+    // Normals and texture coordinates.
+    for semantic in ["NORMAL", "TEXCOORD", "COLOR"]
+    {
+        let sources = joined(SquareSource, "<source id=\"q\"><IDREF_array id=\"qa\" count=\"4\">a b c d</IDREF_array></source>")
+        let input   = Format.toString("%<input semantic=\"%\" source=\"#q\" offset=\"0\"/>", Input, semantic)
+        requireFailure!{Errors.InvalidFormatError}(placed(joined(sources, Format.toString(Faces, input).toString())), "holds a <IDREF_array>")
+    }
+
+    let flags = joined(SquareSource, "<source id=\"q\"><bool_array id=\"qa\" count=\"4\">true false true false</bool_array></source>")
+    let input = joined(Input, "<input semantic=\"NORMAL\" source=\"#q\" offset=\"0\"/>")
+    requireFailure!{Errors.InvalidFormatError}(placed(joined(flags, Format.toString(Faces, input).toString())), "holds a <bool_array>")
+}
+
+// A node that holds itself, or one above it, is refused.
+#test
+{
+    func visual(nodes: string, library: string = "")->String
+        => document(Format.toString("<library_nodes>%</library_nodes><library_visual_scenes><visual_scene>%</visual_scene></library_visual_scenes>", library, nodes))
+
+    const Self = "<node id=\"a\"><instance_node url=\"#a\"/><instance_node url=\"#a\"/><instance_node url=\"#a\"/></node>"
+    requireFailure!{Errors.InvalidFormatError}(visual(Self), "\"a\" instantiates itself")
+
+    const Pair = "<node id=\"a\"><node><instance_node url=\"#b\"/></node></node><node id=\"b\"><instance_node url=\"#a\"/></node>"
+    requireFailure!{Errors.InvalidFormatError}(visual("<node><instance_node url=\"#a\"/></node>", Pair), "instantiates itself")
+
+    // The same node twice side by side, and again deeper, is no cycle.
+    const Shared = "<node id=\"leaf\"/><node id=\"pair\"><instance_node url=\"#leaf\"/><instance_node url=\"#leaf\"/></node>"
+    let text  = visual("<node><instance_node url=\"#pair\"/><instance_node url=\"#pair\"/><instance_node url=\"#leaf\"/></node>", Shared)
+    let scene = expect load(text)
+    Swag.require(scene.nodes.count == 8)
+    Swag.require((expect load(text, {maxNodes: 8})).nodes.count == 8)
+    requireFailure!{Errors.OverflowError}(text, "7 nodes", {maxNodes: 7})
+}
+
+// Instances that double at each level are refused before they fill the memory.
+#[Swag.TestTag("stress")]
+#test
+{
+    var library: String
+    for level in 21
+    {
+        library += Format.toString("<node id=\"n%\"><instance_node url=\"#n%\"/><instance_node url=\"#n%\"/></node>", level, level + 1, level + 1)
+    }
+
+    library += "<node id=\"n21\"/>"
+    let text = document(Format.toString("<library_nodes>%</library_nodes><library_visual_scenes><visual_scene><instance_node url=\"#n0\"/></visual_scene></library_visual_scenes>", library))
+    requireFailure!{Errors.OverflowError}(text, "instances exceed the limit")
 }

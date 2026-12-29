@@ -1739,6 +1739,7 @@ internal impl View
                             waterBodies: scene.waterSurfaces.toSlice(),
                             waterTime: request.waterTime,
                             overlays: drawn.toSlice(),
+                            simulationTick: frame.request.simulationTick,
                             frameRequest: request.serial}
                         try paneDevice.render(ref renderer, device, world, panes.toSlice(), paneWireframes.toSlice(), draw, width, height, panePivot)
                     }

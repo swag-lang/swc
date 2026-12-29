@@ -336,6 +336,39 @@ impl ReloadTrial
     gpu.destroyPipeline(fill)
 }
 
+// Equal-size type and offset edits preserve the previous pipeline. Field names can change
+// while their storage layout stays compatible.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var trial = ReloadTrial.create()
+    defer trial.close()
+    let paint = trial.createPaint(PaintReload)
+    let gpu: IDevice = trial.device
+    defer gpu.destroyPipeline(paint)
+
+    trial.save("spare:  U32x2", "spare:  F32x2")
+    trial.settle()
+    let retyped = trial.device.shaderReload()
+    Swag.require(retyped.failed == 1 and retyped.reloaded == 0)
+    Swag.require(retyped.message.contains("push-constant layout"), retyped.message)
+    Swag.require(trial.color(paint) == Pixel.Argb.Lime)
+
+    trial.save("    values: u32\n    base:   u32\n    spare:  U32x2",
+               "    spare:  U32x2\n    values: u32\n    base:   u32")
+    trial.settle()
+    let moved = trial.device.shaderReload()
+    Swag.require(moved.failed == 2 and moved.reloaded == 0)
+    Swag.require(moved.message.contains("push-constant layout"), moved.message)
+    Swag.require(trial.color(paint) == Pixel.Argb.Lime)
+
+    trial.save("spare:  U32x2", "padding: U32x2")
+    trial.settle()
+    let renamed = trial.device.shaderReload()
+    Swag.require(renamed.failed == 2 and renamed.reloaded == 1)
+    Swag.require(trial.color(paint) == Pixel.Argb.Lime)
+}
+
 // A view follows the shaders of Prism from a command, between two frames: every file that its pipelines hold is found from the text of the
 // program, none differs before an edit, and the next frame after one shows it.
 #[Swag.TestTag("integration.renderer.vulkan")]

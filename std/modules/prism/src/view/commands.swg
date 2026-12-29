@@ -14,7 +14,8 @@ struct CameraChange
 
 // Owns the frame, CPU job, and GPU pass measurements returned by [[Prism.ViewCommands.Timings]].
 //
-// The zero value means that the view has yet to measure a frame.
+// The zero value means that the view has yet to measure a frame. Match `frameRequest` with
+// [[Prism.ViewStatus.completedFrame]] to check whether the measurements have caught up.
 struct FrameTimings
 {
     public
@@ -39,6 +40,11 @@ struct FrameTimings
                 cpuMs: f64        // Duration in milliseconds.
             }
         }
+
+        submissionSerial: u64     // [[Prism.ViewSubmission]] serial. Zero for standalone frames.
+        frameRequest:     u64     // The measured view request, or zero when unspecified.
+        simulationTick:   SimulationTick     // Tick of the measured view inputs, when supplied.
+        originRevision:   u64     // Coordinate origin of the measured world, or zero when unspecified.
 
         frameIndex: u64              // Profiler frame index, as in [[Prism.FrameStats.frameIndex]].
         frameMs:    f64              // Time between frame submissions, in milliseconds.
@@ -168,7 +174,7 @@ impl ViewCommands
     const Status = Commands.Spec{
         name: "prism.view.status",
         title: "View Status",
-        description: "Read render request progress, regional mesh draws and the latest failure."}
+        description: "Read request progress, presentation notifications, regional mesh draws and the latest failure."}
 
     // Reads the current scene's [[Prism.ViewCookStats]].
     const CookStats = Commands.Spec{
@@ -180,7 +186,7 @@ impl ViewCommands
     const Timings = Commands.Spec{
         name: "prism.view.frameStats",
         title: "Frame Timings",
-        description: "Read frame timings and any captured GPU pipeline statistics."}
+        description: "Read the last measured request's frame timings, input identity and captured GPU pipeline statistics."}
 
     // Reads or explicitly controls the current performance capture.
     const Profile = Commands.Spec{
@@ -422,7 +428,11 @@ impl ViewCommands
                     if receive
                     {
                         let stats   = provider.view.frameStats()
-                        var timings = FrameTimings{frameIndex: stats.frameIndex, frameMs: stats.frameMs,
+                        var timings = FrameTimings{submissionSerial: stats.submissionSerial,
+                                                   frameRequest: stats.frameRequest,
+                                                   simulationTick: stats.simulationTick,
+                                                   originRevision: stats.originRevision,
+                                                   frameIndex: stats.frameIndex, frameMs: stats.frameMs,
                                                    cpuMs: stats.cpuMs, gpuMs: stats.gpuMs, gpuTimed: stats.gpuTimed,
                                                    gpuStartNs: stats.gpuStart.monotonicNs,
                                                    gpuClockDeviationNs: stats.gpuStart.maxDeviationNs,

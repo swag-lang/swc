@@ -517,6 +517,8 @@ window samples the scene texture directly. Headless callers can request CPU read
   track. A request serial joins each notification to its measured frame and submission ticket
   when available. The capture counts presentation events and records when its storage limit is
   reached. The timestamp is the host notification time.
+  A view's delayed sample keeps the tick of the applied world packet through frame handover.
+  The native trace matches request and tick for presented and discarded frames, including tick zero.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.
@@ -843,6 +845,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   the scene: its row says it applies when the next scene is loaded while it differs from
   `Prism.View.uploadedSettings`. Swag Scope shows the defaults in its general options and, when
   a model is shown, that view's options first, opened from the viewer's options sheet.
+- Progress: The headless frame-timings command returns the identity of the measured request,
+  including the simulation tick, origin revision and hosted submission serial when available.
+  The command catalog and MCP tests query delayed measurements after a newer view completes.
 - Next: describe what a view lets a host change beside `Prism.ViewCommands`: for each setting a
   canonical `prism.view.*` command name, a family (look, inspect, diagnostic, performance), a
   kind (switch, exclusive choice, step, action), its values, its availability on the current

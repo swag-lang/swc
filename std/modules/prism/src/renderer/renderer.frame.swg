@@ -59,19 +59,27 @@ impl Renderer
     // a scene ([[Prism.Renderer.uploadScene]]) or bake an environment
     // ([[Prism.Renderer.useEnvironment]]), which the jobs that follow it read. Every other job of the
     // frame follows both, and the call returns once it has run.
-    internal mtd renderPrepared(world: *const RenderWorld, prepareWorld: func||(Threading.TaskJob) fail, request: RenderView, onComplete: maybe func||(maybe any) = null, prepareScene: maybe func||(Threading.TaskJob) fail = null, viewDemandOnly = false) fail
+    //
+    // When supplied, `preparedTick` is read after world preparation and before the call returns.
+    internal mtd renderPrepared(world: *const RenderWorld, prepareWorld: func||(Threading.TaskJob) fail, request: RenderView,
+                                onComplete: maybe func||(maybe any) = null, prepareScene: maybe func||(Threading.TaskJob) fail = null,
+                                viewDemandOnly = false, preparedTick: maybe *const SimulationTick = null) fail
     {
         let desc = try .device.targetDesc(request.target)
-        try .renderFrame(world, request, desc, prepareWorld: prepareWorld, completed: onComplete, prepareScene: prepareScene, viewDemandOnly: viewDemandOnly)
+        try .renderFrame(world, request, desc, prepareWorld: prepareWorld, completed: onComplete, prepareScene: prepareScene,
+                         viewDemandOnly: viewDemandOnly, preparedTick: preparedTick)
     }
 
     // Renders `request` as [[Prism.Renderer.renderPicking]] does, after `prepareWorld`, when given,
     // brought `world` up to date as the first job of the frame's graph, beside `prepareScene`, as
     // [[Prism.Renderer.renderPrepared]] runs them.
-    internal mtd renderPickingPrepared(world: *const RenderWorld, prepareWorld: maybe func||(Threading.TaskJob) fail, request: RenderView, prepareScene: maybe func||(Threading.TaskJob) fail = null, viewDemandOnly = false)->PickingBuffer fail
+    internal mtd renderPickingPrepared(world: *const RenderWorld, prepareWorld: maybe func||(Threading.TaskJob) fail, request: RenderView,
+                                       prepareScene: maybe func||(Threading.TaskJob) fail = null, viewDemandOnly = false,
+                                       preparedTick: maybe *const SimulationTick = null)->PickingBuffer fail
     {
         let desc = try .device.targetDesc(request.target)
-        try .renderFrame(world, request, desc, true, prepareWorld, prepareScene: prepareScene, viewDemandOnly: viewDemandOnly)
+        try .renderFrame(world, request, desc, true, prepareWorld, prepareScene: prepareScene,
+                         viewDemandOnly: viewDemandOnly, preparedTick: preparedTick)
         let reading = .frameProfiler.beginWait("picking readback")
         defer .frameProfiler.endJob(reading)
         let projection = .frameSlots[.frameSlot].camera.outputProjection
@@ -720,7 +728,10 @@ private impl Renderer
     // and nothing streams, they start as soon as that frame has declared its passes, with the
     // placement of the traced scene's instances, so they run while those passes record and submit;
     // otherwise they work from the resources admitted at the frame boundary.
-    mtd renderFrame(world: *const RenderWorld, request: RenderView, desc: TargetDesc, picking = false, prepareWorld: maybe func||(Threading.TaskJob) fail = null, completed: maybe func||(maybe any) = null, prepareScene: maybe func||(Threading.TaskJob) fail = null, viewDemandOnly = false) fail
+    mtd renderFrame(world: *const RenderWorld, request: RenderView, desc: TargetDesc, picking = false,
+                    prepareWorld: maybe func||(Threading.TaskJob) fail = null, completed: maybe func||(maybe any) = null,
+                    prepareScene: maybe func||(Threading.TaskJob) fail = null, viewDemandOnly = false,
+                    preparedTick: maybe *const SimulationTick = null) fail
     {
         let overlapped = completed != null and .deviceThread != null and not picking
         if not overlapped or prepareScene
@@ -847,12 +858,17 @@ private impl Renderer
 
         // Finish the previous frame before reusing its state. A terminal device error stops the
         // dependent jobs of this frame before drawing.
-        let handover = graph.addCaller(func|renderer, previous, slot|(_) fail
+        let handover = graph.addCaller(func|renderer, previous, slot, preparedTick|(_) fail
         {
             let failure = renderer.finishFrame(previous)
             if let error = failure.value() where Gpu.isDeviceLoss(error)
             {
                 try failure.raise()
+            }
+
+            if preparedTick
+            {
+                slot.request.simulationTick = deref preparedTick
             }
 
             renderer.takeFrameSlot(slot)

@@ -584,7 +584,7 @@ func checkPacklessDetail(cacheBudget: u64)
                  "the allocation refusal dropped the drawable classic level")
     Swag.require(renderer.meshLevels[held.levelFirst + held.levelResident].indices == fallback.indices)
     Swag.require(streaming.ready.count == 1 and mesh.levels[0].request == request)
-    streaming.resetCameraDemand(ref renderer.clusterTables, renderer.primitives.toSlice())
+    streaming.resetCameraDemand(renderer.primitives.toSlice())
     Swag.require(streaming.visible == 1 and streaming.missing == 0)
 
     device.bufferQuota = Swag.U32.Max

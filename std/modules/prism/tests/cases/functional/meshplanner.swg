@@ -233,13 +233,15 @@ enum ClassicPolicyEdit
     Swag.require(missing == 8 and meshes[1].target == 1)
 }
 
-// A current GPU root covers the primitive while its classic merge is pending.
+// A root without classic geometry covers the primitive only when each camera that
+// needs it can draw from its pages.
 #test
 {
     let streaming = MeshStreaming.create(null, false)
     defer MeshStreaming.close(streaming)
     streaming.meshes.resize(1)
     streaming.active.add(0)
+    streaming.byPrimitive.add(0)
     streaming.clusterRevision = 1
     let mesh = ref streaming.meshes[0]
     mesh.levels.add(StreamedMeshLevel{bytes: 32})
@@ -248,18 +250,29 @@ enum ClassicPolicyEdit
     var tables = ClusterCutTables{revision: 1}
     tables.meshes.add(ClusterCutMesh{groupCount: 1})
     tables.residencyWords.add(1)
+
+    Swag.require(streaming.hasDrawableBase(0, ref tables))
     mesh.seen = true
-    streaming.resetCameraDemand(ref tables)
+    streaming.resetCameraDemand()
+    Swag.require(streaming.visible == 1 and streaming.missing == 1)
+
+    mesh.seen = true
+    streaming.noteCameraBase(0, true)
+    streaming.noteCameraBase(0, false)
+    Swag.require(not streaming.hasDrawableBase(0, ref tables))
+    streaming.resetCameraDemand()
+    Swag.require(streaming.visible == 1 and streaming.missing == 1)
+
+    mesh.seen = true
+    streaming.noteCameraBase(0, true)
+    streaming.resetCameraDemand()
     Swag.require(streaming.visible == 1 and streaming.missing == 0)
+
     tables.residencyWords[0] = 0
-    mesh.seen = true
-    streaming.resetCameraDemand(ref tables)
-    Swag.require(streaming.missing == 1)
-    tables.residencyWords[0]  = 1
+    Swag.require(not streaming.hasDrawableBase(0, ref tables))
+    tables.residencyWords[0] = 1
     streaming.clusterRevision += 1
-    mesh.seen = true
-    streaming.resetCameraDemand(ref tables)
-    Swag.require(streaming.missing == 1)
+    Swag.require(not streaming.hasDrawableBase(0, ref tables))
 }
 
 // Eager geometry and the streamed base share the budget. A refinement that cannot

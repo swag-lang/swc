@@ -2616,6 +2616,11 @@ impl Renderer
             let pipelines = try .cameraPipelines(gpu, head.mirrored, false, false, screenSpace, paged: true)
             if not try .cameraPipelinesReady(pipelines, optional: gpu.indexCount != 0)
             {
+                if not gpu.indexCount
+                {
+                    streaming.noteCameraBase(head.item.primitive, false)
+                }
+
                 continue
             }
 
@@ -2650,6 +2655,7 @@ impl Renderer
             // still bounds the whole run, and the resident pages bound each chunk.
             let pages = .clusterTables.chunkPages[streaming.byPrimitive[head.item.primitive]].toSlice()
             firsts[run] = cast(u32, buckets.count)
+            var drawable = false
             for chunk in chunks
             {
                 let valid = chunk < pages.count and .clusterPages.chunks[chunk].words.isValid()
@@ -2657,6 +2663,7 @@ impl Renderer
                 buckets.add({draws: {capacity: try clusterBucketCapacity(capacity, drawLimit)}})
                 if capacity
                 {
+                    drawable = true
                     let storage  = .clusterPages.chunks[chunk].storage
                     let resolved = resolve != PipelineCache.Missing and storage.isValid() ? resolve : PipelineCache.Missing
                     let meshBuffers: [3] u32 = [storage.index, 0, 0]
@@ -2666,6 +2673,11 @@ impl Renderer
                                                    meshDepth: meshDepth, meshShading: meshShading, meshGBuffer: meshGBuffer,
                                                    meshVisibility: meshVisibility, meshBuffers: meshBuffers})
                 }
+            }
+
+            if not gpu.indexCount
+            {
+                streaming.noteCameraBase(head.item.primitive, drawable)
             }
         }
 

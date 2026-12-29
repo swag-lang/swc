@@ -1029,6 +1029,105 @@ func coveredPixels(image: Pixel.Image)->u32
     Swag.require(renderer.seedsClusterCut(0) and device.stats().validationMessages == 0)
 }
 
+// Leaving a classic upload pending must report a missing base wherever the current
+// view cannot draw the resident root, even if another view draws that same mesh.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    func measure(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, views: [..] const RenderView)->u32
+    {
+        // Let the GPU demand readback replace the sample from the previous view batch.
+        for _ in 2 * renderer.frames.count() + 3
+        {
+            expect renderer.renderViews(world, views)
+            for view in views
+            {
+                discard expect Prism.readTarget(gpu, view.target)
+            }
+        }
+
+        let memory = renderer.memoryReport()
+        Swag.require(memory.meshVisible == 1)
+        return memory.meshMissing
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        reportSkippedCase()
+        return
+    }
+
+    let gpuTarget = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(gpuTarget)
+    let cpuTarget = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(cpuTarget)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.06)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    let crop = OrbitCamera{target: {0, 0, 0}, distance: 0.12, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+    var full: OrbitCamera
+    full.fit(scene.bounds())
+    full.pitch = crop.pitch
+    full.distance *= 1.3
+
+    var renderer = clusterRenderer(gpu, ref scene, directory.toString(), true, 0, deferMaterialPipelines: true)
+    renderer.settings.gpuOcclusion = false
+    renderer.settings.neutralLighting = true
+    discard drawClusters(gpu, ref renderer, ref world, crop, gpuTarget, 4,
+                         func(r: *Renderer)->bool => r.seedsClusterCut(0) and r.primitives[0].indexCount != 0)
+    device.waitForShaderCooks()
+    device.publishCompletedPipelines()
+    let primitive = ref renderer.primitives[0]
+    let paged = expect renderer.pipelineFor(primitive, .Depth, false, false, paged: true)
+    Swag.require(expect renderer.materialPipelineReady(paged, ref renderer.pipelines))
+
+    let streaming = unwrap renderer.meshStreaming
+    let mesh = ref streaming.meshes[streaming.byPrimitive[0]]
+    renderer.setMeshPriority(0, 0)
+    renderer.releaseLevels(0)
+    mesh.resident = cast(u32, mesh.levels.count)
+    Swag.require(primitive.indexCount == 0 and renderer.seedsClusterCut(0))
+
+    var cpuSettings = renderer.settings
+    cpuSettings.gpuCulling = false
+    var views: [2] RenderView = [
+        {view: renderer.createView(), camera: crop, target: gpuTarget, settings: renderer.settings},
+        {view: renderer.createView(), camera: full, target: cpuTarget, settings: cpuSettings}]
+    Swag.require(measure(gpu, ref renderer, ref world, views[0 until 1]) == 0)
+    Swag.require(coveredPixels(expect Prism.readTarget(gpu, gpuTarget)) > 0)
+
+    Swag.require(measure(gpu, ref renderer, ref world, views) == 1,
+                 "resident pages in the GPU view concealed the uncovered CPU view")
+    Swag.require(coveredPixels(expect Prism.readTarget(gpu, gpuTarget)) > 0)
+    Swag.require(coveredPixels(expect Prism.readTarget(gpu, cpuTarget)) == 0)
+
+    // The CPU can draw the same pages when its camera needs a smaller part of the mesh.
+    views[1].camera = crop
+    Swag.require(measure(gpu, ref renderer, ref world, views[1 to]) == 0)
+    Swag.require(coveredPixels(expect Prism.readTarget(gpu, cpuTarget)) > 0)
+
+    let handle = renderer.pipelines.handle(paged)
+    scope
+    {
+        let layout = expect Gpu.Diagnostics.withholdPipelineLayout(device, handle)
+        defer expect Gpu.Diagnostics.restorePipelineLayout(device, handle, layout)
+        Swag.require(measure(gpu, ref renderer, ref world, views[0 until 1]) == 1,
+                     "the root counts as drawable while its paged pipeline is pending")
+        Swag.require(coveredPixels(expect Prism.readTarget(gpu, gpuTarget)) == 0)
+    }
+
+    Swag.require(measure(gpu, ref renderer, ref world, views[0 until 1]) == 0)
+    Swag.require(coveredPixels(expect Prism.readTarget(gpu, gpuTarget)) > 0)
+    Swag.require(primitive.indexCount == 0 and device.stats().validationMessages == 0)
+}
+
 // Through the visibility buffer, the camera's seeded instances of the grid decide on the GPU
 // between their clusters and their classic level too (std.prism.098): the classic buckets enter
 // the buffer as the CPU's draws of a level do, and the resolve shades them, from the storage

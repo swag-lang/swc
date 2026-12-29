@@ -139,7 +139,7 @@ struct RendererMemory
         imageEvicted:   u64              // Image levels dropped since the upload because the budget needed their bytes.
         imageBudgetSet: bool             // Whether [[Prism.Renderer.setImageMemoryBudget]] chose the image budget, rather than the device memory.
         meshVisible:    u32              // Streamed primitives in the previous camera demand sample.
-        meshMissing:    u32              // Of those, primitives without drawable geometry.
+        meshMissing:    u32              // Of those, primitives without drawable geometry in at least one sampled view.
         meshCoarse:     u32              // Of those, primitives whose finest resident classic level exceeds the camera error. Cluster cuts can supply finer detail.
         imageVisible:   u32              // Streamed images in the latest published demand sample.
         imageMissing:   u32              // Of those, images with no drawable level.

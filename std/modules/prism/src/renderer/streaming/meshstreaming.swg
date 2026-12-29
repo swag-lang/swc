@@ -366,6 +366,8 @@ internal struct StreamedMesh
     pagedCasters:     CasterDemand                     // Recent classic caster demand from virtual shadow pages.
     coverage:         f32                              // Share of the screen the boxes of its draws covered.
     seen:             bool                             // Whether a camera draw of the current view batch shows it.
+    cameraPageDrawn:  bool                             // A view could draw this primitive without classic geometry.
+    cameraBaseMissing: bool                            // A view needed geometry this primitive could not draw.
     drawn:            u32                              // Finest level a draw or a caster of the last frame drew; `NoLevel` for none.
     target:           u32                              // Finest level the memory plan gives it.
     needed:           u32                              // Finest level the screen needs, or that a draw shows; those finer are released.
@@ -1692,7 +1694,8 @@ internal impl MeshStreaming
             return true
         }
 
-        return not mesh.clustersFailed and
+        return not mesh.cameraBaseMissing and
+               not mesh.clustersFailed and
                not mesh.clusters.isEmpty() and
                tables.revision == .clusterRevision and
                index < tables.meshes.count and
@@ -1700,7 +1703,18 @@ internal impl MeshStreaming
                tables.isResident(index, mesh.clusters.root())
     }
 
-    mtd resetCameraDemand(tables: *const ClusterCutTables, primitives: [..] const GpuPrimitive = [])
+    // Records how a camera's draw path handled a primitive without classic buffers.
+    mtd noteCameraBase(primitive: u32, drawable: bool)
+    {
+        if primitive < .byPrimitive.count and .byPrimitive[primitive] != NotStreamed
+        {
+            let mesh = ref .meshes[.byPrimitive[primitive]]
+            mesh.cameraPageDrawn = mesh.cameraPageDrawn or drawable
+            mesh.cameraBaseMissing = mesh.cameraBaseMissing or not drawable
+        }
+    }
+
+    mtd resetCameraDemand(primitives: [..] const GpuPrimitive = [])
     {
         .visible = 0
         .missing = 0
@@ -1714,7 +1728,9 @@ internal impl MeshStreaming
 
                 // A new header can describe different levels while the previous buffers still draw.
                 let indexed = streamed.primitive < primitives.count and primitives[streamed.primitive].indexCount != 0
-                if not indexed and not .hasDrawableBase(index, tables)
+                let classic = streamed.whole or streamed.resident < streamed.levels.count
+                let paged   = streamed.cameraPageDrawn and not streamed.cameraBaseMissing
+                if not indexed and not classic and not paged
                 {
                     .missing += 1
                 }
@@ -1729,6 +1745,8 @@ internal impl MeshStreaming
             streamed.scale    = 0
             streamed.coverage = 0
             streamed.seen     = false
+            streamed.cameraPageDrawn = false
+            streamed.cameraBaseMissing = false
         }
     }
 
@@ -2623,6 +2641,8 @@ impl Renderer
                 streamed.pagedCasters = {}
                 streamed.coverage    = 0
                 streamed.seen        = false
+                streamed.cameraPageDrawn = false
+                streamed.cameraBaseMissing = false
                 streamed.drawn       = NoLevel
                 streamed.recentLevels = {}
                 streamed.stage       = .Dormant

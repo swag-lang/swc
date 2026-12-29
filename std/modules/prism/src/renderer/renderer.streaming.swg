@@ -463,7 +463,7 @@ private impl Renderer
         demand.images = images and images.planner and not images.uses.isEmpty()
         demand.meshes = false
         images?.resetDemand()
-        meshes?.resetCameraDemand(ref .clusterTables, .primitives.toSlice())
+        meshes?.resetCameraDemand(.primitives.toSlice())
 
         var area = 0_f32
         for frame in frames

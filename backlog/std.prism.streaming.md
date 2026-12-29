@@ -1099,22 +1099,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   in frame order.
 - Related: std.prism.streaming.083, std.prism.streaming.109
 
-### std.prism.streaming.126 — Count a resident cluster root only when the view can draw it
-
-- Tags: #bug #gpu #3d #streaming
-- Evidence: the missing-base counter accepts a root from the
-  shared GPU cut tables without checking the view's active draw
-  route. With GPU culling off, those tables can remain in use
-  and report an evicted root as resident. A view without a
-  classic level can then report no missing base even though
-  its CPU draw path rejected the primitive.
-- Next: publish the root but hold the classic merge, then
-  switch one view to CPU culling and compare a mixed GPU/CPU
-  view batch. Evaluate coverage for the view that needs the
-  base and include a pending exact pipeline as a control.
-- Done when: a view reports an absent base in both cases,
-  and a view drawing a paged root counts the mesh as ready.
-
 ### std.prism.streaming.132 — Prepare streamed geometry buffers off the frame thread
 
 - Tags: #optim #concurrency #gpu #3d #streaming

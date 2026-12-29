@@ -304,6 +304,11 @@ internal impl Renderer
             let pageLevel = .meshPageDrawLevels.isEmpty() ? NoLevel : .meshPageDrawLevels[index]
             if pageLevel == NoLevel and not gpu.indexCount
             {
+                if not pickOnly
+                {
+                    .meshStreaming?.noteCameraBase(item.primitive, false)
+                }
+
                 continue
             }
 
@@ -316,9 +321,18 @@ internal impl Renderer
             // A cluster of the camera's cut draws its packed page through the paged pipelines.
             let paged     = pageLevel != NoLevel and .meshLevels[pageLevel].packed
             let pipelines = pickOnly ? CameraPipelines{} : try .cameraPipelines(gpu, mirrored, deformed, cellFade != 0, screenSpace, paged)
-            if not pickOnly and not try .cameraPipelinesReady(pipelines)
+            if not pickOnly
             {
-                continue
+                let ready = try .cameraPipelinesReady(pipelines)
+                if not gpu.indexCount
+                {
+                    .meshStreaming?.noteCameraBase(item.primitive, ready)
+                }
+
+                if not ready
+                {
+                    continue
+                }
             }
 
             let shading    = pipelines.shading

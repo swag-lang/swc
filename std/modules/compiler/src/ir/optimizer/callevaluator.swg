@@ -248,7 +248,7 @@ impl CallEvaluator
             {
                 if inst.a != index or
                    inst.imm != 1 or
-                   not .decreases(function, function.arguments[inst.b])
+                   .distance(function, function.arguments[inst.b]) == 0
                 {
                     return false
                 }
@@ -277,32 +277,33 @@ impl CallEvaluator
             bits |= result.bits << (8 * n)
         }
 
+        .rollRecursion(function, bits, calls)
         addShortResults(function, bits)
         return true
     }
 
-    private mtd decreases(function: *const IrFunction, value: u32)->bool
+    private mtd distance(function: *const IrFunction, value: u32)->u32
     {
         if .definition[value] >= Rewritten
         {
-            return false
+            return 0
         }
 
         let op = function.code[.definition[value]]
         if (op.op != .Sub and op.op != .Add) or op.a != 0 or .definition[op.b] >= Rewritten
         {
-            return false
+            return 0
         }
 
         let step = function.code[.definition[op.b]]
         if step.op != .Const
         {
-            return false
+            return 0
         }
 
         let mask   = maskOf(op.type)
         let amount = (op.op == .Sub ? step.imm : 0_u64 - #wrap step.imm) & mask
-        return amount > 0 and amount < 8
+        return amount < 8 ? cast(u32, amount) : 0
     }
 }
 

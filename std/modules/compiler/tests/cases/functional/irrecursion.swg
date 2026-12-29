@@ -130,6 +130,9 @@ func addTotal(module: *IrModule, shape: TotalShape, op: IrOp, type: IrType)
 {
     var module: IrModule
     discard addFib(ref module)
+
+    // Keep the entry opaque to constant evaluation to exercise recursive inlining.
+    module.functions[0].isKept = true
     let original = module
     optimizeModule(ref module)
 
@@ -623,6 +626,7 @@ private func addPairCaller(module: *IrModule, size: u32, isRecursive: bool)
             }
 
             Swag.require((countOf(ref module, 0, .ShrU) != 0) == not fails)
+            Swag.require((countOf(ref module, 0, .Call) != 0) == fails)
             for i in 16_u64
             {
                 let args   = [(i - #wrap 2) & maskOf(type)]
@@ -632,5 +636,41 @@ private func addPairCaller(module: *IrModule, size: u32, isRecursive: bool)
                 Swag.require(before.isFinished() ? before.value == after.value : after.trap == .Overflow)
             }
         }
+    }
+}
+
+// After the first eight answers the loop still adds the current argument and
+// branches to the same trap, even when the caller asked for a later answer.
+#test
+{
+    var module: IrModule
+    var b    = IrWriter.start(ref module, "checked", .I64, [.I64])
+    let leaf = b.addBlock()
+    let next = b.addBlock()
+    let stop = b.addBlock()
+    let done = b.addBlock()
+    b.branch(b.op(.LtS, .I64, 0, b.integer(.I64, 2)), leaf, next)
+    b.begin(leaf)
+    b.ret(0)
+    b.begin(next)
+    let first  = b.call(.Call, .I64, 0, [b.op(.Sub, .I64, 0, b.integer(.I64, 1))])
+    let second = b.call(.Call, .I64, 0, [b.op(.Sub, .I64, 0, b.integer(.I64, 2))])
+    let sum    = b.op(.Add, .I64, b.op(.Add, .I64, first, second), 0)
+    b.branch(b.op(.LtU, .I64, b.integer(.I64, 255), sum), stop, done)
+    b.begin(stop)
+    b.trap(.Overflow)
+    b.begin(done)
+    b.ret(sum)
+    let original = module
+    optimizeModule(ref module)
+    Swag.require(verifyModule(ref module).isValid())
+    Swag.require(countOf(ref module, 0, .Call) == 0)
+    Swag.require(countOf(ref module, 0, .Trap) == 1)
+    for n in 16_u64
+    {
+        let before = runOnce(ref original, 0, [n])
+        let after  = runOnce(ref module, 0, [n])
+        Swag.require(before.status == after.status)
+        Swag.require(before.isFinished() ? before.value == after.value : after.trap == .Overflow)
     }
 }

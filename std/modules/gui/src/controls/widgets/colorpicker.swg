@@ -57,7 +57,9 @@ impl IWnd for ColorPicker
     {
         if .texture.isValid()
         {
-            .app().renderer.removeTexture(ref .texture)
+            var texture = .texture
+            .texture = {}
+            .app().renderer.removeTexture(ref texture)
         }
     }
 
@@ -95,7 +97,9 @@ impl IWnd for ColorPicker
                 .image = Image.create(imageWidth, imageHeight, .RGBA8)
                 if .texture.isValid()
                 {
-                    .app().renderer.removeTexture(ref .texture)
+                    var texture = .texture
+                    .texture = {}
+                    .app().renderer.removeTexture(ref texture)
                     Swag.init(ref .texture, 1)
                 }
             }
@@ -227,7 +231,9 @@ impl IWnd for ColorPicker
             {
                 if not .app().renderer.updateTexture(.texture, nnPixels(.image.pixels.buffer))
                 {
-                    .app().renderer.removeTexture(ref .texture)
+                    var texture = .texture
+                    .texture = {}
+                    .app().renderer.removeTexture(ref texture)
                 }
             }
             else

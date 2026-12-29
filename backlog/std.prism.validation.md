@@ -353,9 +353,13 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
     exercises legacy RawMesh props, saved foliage, water, 64 collision height patches and
     Oodle-backed weights and textures. The same map with the historical PNG texture packages
     exercises the dominant-layer fallback with readable layer textures (app.scope.model.019).
+  - [Door of Heaven UE5.4](https://github.com/Ritvik-io/DoorOfHeaven/tree/0bba3ebd9036e86b12ed2bfd36c3b45bc37a3024)
+    exercises external actors, Fab meshes, high-resolution material inputs and missing engine
+    content. Use the [local integration test](../apps/modules/swagscope/tests/cases/integration/viewers/model/unrealmap.swg)
+    to compare project and map entry points and add actor and pixel assertions.
 - Next: record package hashes, required mounts and sidecars, source and use rights, Unreal version,
-  and camera and exposure settings. Run no-decoder, readable source and compatible-decoder
-  cases separately. Add small native fixtures for visibility holes, five-layer paint, Data Layers,
+  and camera and exposure settings. Separate native Kraken, unsupported codec, optional library
+  and readable source cases. Add small native fixtures for visibility holes, five-layer paint, Data Layers,
   spline water, a bound animation and a missing baked-lighting package.
 - Done when: native Scope tests check actor identities, transforms, terrain heights and paint,
   meaningful material and geometry diagnostics, and at least two displayed camera frames. Matched
@@ -639,3 +643,30 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   motion residuals.
 - Related: std.prism.streaming.002, std.prism.streaming.037, std.prism.streaming.070,
   std.prism.streaming.163
+
+### std.prism.validation.037 — Qualify interior and forest Unreal showcases in Prism
+
+- Tags: #test #validate #conformance #memory #gpu #rendering #3d #streaming
+- Next: Pin locally licensed versions of a Megascans corridor and dense jungle or equivalent
+  projects. Capture matching Unreal, native Prism and Scope camera paths from entry to close-up,
+  across a partition boundary and back. Include a cold open, warm reopen, cancellation and an
+  intentionally absent plugin.
+- Done when: Publish a reproducible manifest, dependencies, fixed time, FOV, exposure, internal
+  resolution, hardware, driver and quality. Define tolerances before comparison. Check IDs,
+  transforms, depth, normals, masked coverage, shadows, fog, material samples, image differences
+  and temporal popping. Record first useful and full-detail frames, peak RAM, VRAM and disk, p95
+  frame time and unresolved content on Linux and Windows GPUs. Separate software smoke checks from
+  hardware results.
+- Related: std.prism.validation.017, std.prism.validation.036, std.prism.import.044,
+  app.scope.model.048.
+
+### std.prism.validation.038 — Prove visible Unreal resources have converged before capture
+
+- Tags: #test #robustness #rendering #3d #streaming
+- Next: Delay the first visibility feedback and individual mesh and image completions. A first
+  frame can report zero missing resources before subsequent frames request their data. Compare a
+  static view, a camera jump and a failed dependency.
+- Done when: Capture waits for feedback from the requested camera and completed visible work over
+  consecutive frames. A blank image, unresolved placeholder, timeout or failed cook has a specific
+  test failure. Save a clean PNG and separate residency and approximation diagnostics.
+- Related: std.prism.validation.017, std.prism.validation.037, app.scope.model.017.

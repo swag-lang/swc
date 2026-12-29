@@ -162,6 +162,42 @@ const Expected = [
     Swag.require(Utf8.contains(cast([..] const u8, again), "Clauses: 0 in 0 files"), again.toString())
 }
 
+// A closure that only runs during a call writes for its caller, so the function that calls it can still say that it never writes.
+#test
+{
+    const Row = """
+        struct Row { count: u64, values: [8] u64 }
+
+        func isFull(row: *const Row, test: func||(u64)->bool)->bool => test(row.count)
+
+        func first(row: *Row)->u64
+        {
+            if row.count < 8
+            {
+                let isLast = isFull(row, func(n: u64)->bool => n == 8)
+                return isLast ? 0 : row.values[row.count]
+            }
+
+            return 0
+        }
+
+        #main
+        {
+            var row: Row
+            discard first(ref row)
+        }
+
+        """
+
+    var work = DriverWorkspace{root: rootOfSources()}
+    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
+    work.add("m/src/a.swg", Row)
+    let done  = work.run("fix --clauses --module m")
+    let after = work.text("m/src/a.swg")
+    Swag.require(Utf8.contains(cast([..] const u8, done), "Clauses: 1 in 1 file"), done.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, after), "->bool\n    where never writes => test(row.count)"), after.toString())
+}
+
 // A group takes the place of its clauses when a function lacks at least three of them, and a function that names it lacks none.
 #test
 {

@@ -36,7 +36,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   recording drops the unsubmitted virtual shadow-page capture and keeps already issued
   tickets. A view returns its state in the successful submission job, so late cancellation
   preserves its history and skips the next view. Batch completion restores incomplete views.
-  Scheduling rejects missing or foreign predecessor jobs before adding nodes to the host graph.
+  Scheduling rejects missing, expired or foreign predecessor jobs before adding nodes.
+  Reset invalidates old handles even after the host graph reuses their storage.
 - Evidence: animation and physics supply real predecessors. A test completes with one
   occupied pool worker and a device executor, cancels a recording, then draws again.
   The two Vulkan outputs match synchronous rendering byte for byte. Across eight paired
@@ -227,6 +228,8 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   to 3.17 ms. These are medians of the eight 200-sample runs per mode.
 - Progress: Frames whose measured passes are too small to vary their recording part count
   keep learning pass costs without advancing the host allowance's tuning epoch.
+  The multiview test uses enough distinct draw items to train both tuners and verifies
+  that one view can advance without changing the other view or the stand-alone renderer.
 - Evidence: Cost-based cuts under a hard 512-item bound preserved order but raised recording
   p99 for the 256-item control with three available workers and competing jobs from 155 to
   322 µs. The 7,600-item p99 under the same load stayed near 1.88 ms. Keep equal spans for
@@ -491,6 +494,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   when only the revision changes. A delayed `ViewPick` and an exported `PickingBuffer` sample
   report the origin of the rendered frame. Vulkan checks a held frame against its earlier
   origin while a newer origin is already rendering. A missing snapshot returns zero.
+- Progress: A view submission reports the origin revision of its accepted world, after
+  host predecessors run. An accepted failure retains the revision; a skipped draw has none.
+  Hosts can retain this metadata with the output tickets across later world publications.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

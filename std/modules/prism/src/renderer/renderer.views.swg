@@ -586,10 +586,9 @@ private impl Renderer
             try ParticleTrailStrip.validateAll(request.particleTrails)
             try ParticleVolume.validateAll(request.particleVolumes)
 
-            if let timing = request.timing where not Math.isFinite(timing.displaySeconds) or timing.displaySeconds < 0 or
-                                                 not Math.isFinite(timing.simulationSeconds) or timing.simulationSeconds < 0
+            if let timing = request.timing
             {
-                fail Errors.BadParameterError{"a view needs finite nonnegative display and simulation durations"}
+                try RenderViewTiming.validate(cast(f64, timing.displaySeconds), cast(f64, timing.simulationSeconds))
             }
 
             if request.waterBodies.count

@@ -131,24 +131,40 @@ impl IOverlayRecorder for ProbeOverlay
     Swag.require(probe.context.frameSlot == 1 and probe.slot == 1)
 }
 
+enum OverlayDeclarationFault
+{
+    None
+    LateAccess
+    MissingBuffer
+    MissingTexture
+}
+
 struct OverlayDeclarationOrder
 {
-    buffer:      BufferHandle
-    delayAccess: bool
+    buffer:     BufferHandle
+    fault:      OverlayDeclarationFault
+    recordings: u32
 }
 
 impl IRenderOverlay for OverlayDeclarationOrder
 {
     mtd impl declare(_: IDevice, _: *const OverlayContext, graph: *OverlayGraph) fail
     {
+        if .fault == .MissingTexture
+        {
+            let pass = graph.addOutputDraw("sample overlay input", me)
+            graph.sample(pass, {})
+            return
+        }
+
         let input = graph.importBuffer("overlay input", .buffer)
         let pass  = graph.addScreenDraw("read overlay input", me)
-        if .delayAccess
+        if .fault == .LateAccess
         {
             discard graph.addOutputDraw("later declaration", me)
         }
 
-        graph.use(pass, input, .StorageRead)
+        graph.use(pass, .fault == .MissingBuffer ? OverlayBuffer{} : input, .StorageRead)
     }
 
     mtd impl release(_: IDevice) {}
@@ -156,7 +172,7 @@ impl IRenderOverlay for OverlayDeclarationOrder
 
 impl IOverlayRecorder for OverlayDeclarationOrder
 {
-    mtd impl record(_: *CommandList) {}
+    mtd impl record(_: *CommandList) { .recordings += 1 }
 }
 
 // Declaring another stage closes the previous pass. Reject an invalid declaration before the
@@ -181,14 +197,27 @@ impl IOverlayRecorder for OverlayDeclarationOrder
     let overlays: [1] IRenderOverlay = [ref overlay]
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
 
-    overlay.delayAccess = true
+    overlay.fault = .LateAccess
     let before = device.batches.count
+    let recorded = overlay.recordings
     requireError(try renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays),
                  Errors.BadParameterError,
                  message: "render overlay pass 'read overlay input' must declare accesses immediately after adding the pass")
-    Swag.require(device.batches.count == before)
+    Swag.require(device.batches.count == before and overlay.recordings == recorded)
 
-    overlay.delayAccess = false
+    overlay.fault = .MissingBuffer
+    requireError(try renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays),
+                 Errors.BadParameterError,
+                 message: "render overlay pass 'read overlay input' uses an undeclared buffer")
+    Swag.require(device.batches.count == before and overlay.recordings == recorded)
+
+    overlay.fault = .MissingTexture
+    requireError(try renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays),
+                 Errors.BadParameterError,
+                 message: "render overlay pass 'sample overlay input' uses an undeclared texture")
+    Swag.require(device.batches.count == before and overlay.recordings == recorded)
+
+    overlay.fault = .None
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-    Swag.require(device.batches.count > before)
+    Swag.require(device.batches.count > before and overlay.recordings == recorded + 1)
 }

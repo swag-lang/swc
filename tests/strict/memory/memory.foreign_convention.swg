@@ -30,6 +30,26 @@ internal func opensPlain(name: maybe [*] const u16, last: *u32)->maybe [*] const
     }
 }
 
+// Wrong: a foreign function needs trust also when it does not say its calling convention.
+internal func opensUntrusted(name: maybe [*] const u16, last: *u32)->maybe [*] const void
+    where result from nothing
+{
+    return openPlain(name, last)     // swc-expected-error {{strict_err_untrusted_operation}}
+}
+
+#[Swag.Macro]
+func openInPlace(name: maybe [*] const u16, last: *u32)->maybe [*] const void
+    where result from nothing
+{
+    return openPlain(name, last)     // swc-expected-error {{strict_err_untrusted_operation}}
+}
+
+internal func opensThroughAMacro(name: maybe [*] const u16, last: *u32)->maybe [*] const void
+    where result from nothing
+{
+    return openInPlace(name, last)
+}
+
 #[Swag.Foreign("c", callconv: Swag.CallConv.C)]
 func nextOf(name: *const u8, last: *const u32)->*const u32
     where result from last

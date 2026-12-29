@@ -1,0 +1,55 @@
+#global public
+
+using Core
+
+// A material evaluated by the built-in shader alone.
+const NoMaterialShader = Swag.U32.Max
+
+/*
+A Swag shader supplied by an importer or an application and owned by a [[Prism.Scene]].
+
+The source is compiled with Prism's raster passes and shares their content-addressed shader cache.
+It defines `func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)`
+in the shader namespace supplied by Prism. Its inputs are `worldPosition` (scene units),
+`geometricNormal` (unit world vector), `texCoords` (four mesh UV sets) and `vertexColor` (linear RGBA).
+The function can read and replace `baseColor` (linear RGB), `metallic`, `roughness` and `occlusion`
+(each in [0, 1]) on the surface. The initial values come from the material and its textures.
+
+The hook runs on lit raster surfaces. Other passes and the neutral pipeline use the material's
+authored inputs. Source code is supplied by trusted code, such as a codec translating a source
+graph's supported nodes. The shader source follows the Swag GPU subset.
+
+```swag
+var scene: Prism.Scene
+let shader = scene.addMaterialShader("Painted surface", """
+    func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)
+    {
+        surface.baseColor *= 0.25_f32 + input.vertexColor.x * 0.75_f32
+    }
+    """)
+scene.materials.add({materialShader: shader})
+```
+*/
+struct MaterialShader
+{
+    public name:   String     // Label supplied by the producer.
+    public source: String     // Swag source defining the material function.
+}
+
+impl Scene
+{
+    // Owns a copy of the shader and returns its index in [[Prism.Scene.materialShaders]].
+    //
+    // Identical shader sources in the same scene share one index.
+    mtd addMaterialShader(name, source: string)->u32
+    {
+        for ref shader, index in .materialShaders where shader.source == source
+        {
+            return cast(u32, index)
+        }
+
+        let index = cast(u32, .materialShaders.count)
+        .materialShaders.add({String.from(name), String.from(source)})
+        return index
+    }
+}

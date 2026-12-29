@@ -937,8 +937,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: a function that forwards an address and a count of its caller to the system is not trusted: a strict caller would pass any count without
   a word. `win32/src/{kernel32,shell32,user32}.swg`, `win32/src/apis/gdi32.swg` and `linux/src/linux.io_uring.swg` stay out of the strict files until a
   mark makes a strict caller write a trusted block. `Array.emplaceSlice` and `resizeUninitialized`, whose values nobody wrote, need the same mark.
-- Problem: the strict call of a foreign function without `callconv:` is accepted outside of trusted code, as in
-  `#[Swag.Foreign("libc.so.6")] func rawWrite(fd: s32, data: *const void, count: u64)->s64`. With `callconv: Swag.CallConv.C`, it is refused.
 - Next: the memory functions of `core/src/memory` (`alloc`, `free`, `new`, `delete`) say `never writes` and what they end, since each container calls them
   from its `opDrop`.
 - Open decisions of the owner, from `audio`: a release method in the public interfaces `ICodec` and `IPacketCodec` (the readers and writers of `video` need the same), and
@@ -1017,3 +1015,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: nothing until a source needs one of the two.
 - Done when: the form that a source needs is accepted, and the same with an array, an `opDrop` or a group declared first is refused.
 - Related: design.safety.005
+
+### design.safety.020 — A closure made in a closure cannot prove its captures apart
+
+- Problem: a closure that a closure makes can need two captured values apart. The outer closure has no clause and does not say in its turn that
+  its own captured values are, so the creation is refused with `strict_err_shared_capture`, although the function says `apart from`.
+- Evidence: `tests/strict/open/memory.nested_closure_apart.swg`. No source of the workspaces has the form.
+- Next: nothing until a source needs it.
+- Done when: that program is accepted, and the same without the clause of the function is refused.
+- Related: design.safety.004

@@ -1103,13 +1103,21 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   [Action Roguelike TestLevel](https://github.com/TomLooman/ActionRoguelike/blob/42a9f05f678373fddc86346b1470e3147d14ace9/Content/ActionRoguelike/Maps/TestLevel.umap)
   produces two approximated materials. Trace the graph inputs that were replaced before extending
   the procedural subset and keep any unresolved material reference explicit.
-- Next: let a material carry a shader fragment that overrides the inputs of the material
-  functions (base color, normal, roughness, emission, opacity, deformation), compiled as a
-  permutation through the cook cache (std.prism.021), reloaded when its source changes, and
-  evaluated in the forward, shadow, prepass and traced material passes alike.
+- Progress: a scene owns Swag shader assets produced by any importer. Materials reference them
+  by index. The raster pipeline links the source into the pass and cooks it through ShaderCache.
+  The Unreal importer lowers connected vertex-color, constant, parameter, arithmetic and color
+  blend nodes to Swag, and reports the number of shader assets in the import report.
+- Next: give shader assets independent texture and sampler bindings that participate in streaming,
+  with coordinate sets and sample transforms selected by the shader. Extend Unreal translation
+  to nested material functions, texture objects, masks, and overrides. Validate shader bindings
+  in a streamed catalog and keep shader code available in a packaged scene.
+- Next: extend the shader interface to normals, emission, opacity and deformation. Share
+  evaluation with traced materials and coverage passes, and include shader source changes in
+  live reload without blocking a frame.
 - Next: define an importable subset for texture and constant inputs, vertex color masks,
-  world-aligned projections, height blends and time-driven UVs. Start with a two-layer wall
-  from Treatment Station and test its behavior at a trim edge and across placements. Use the
+  world-aligned projections, height blends and time-driven UVs. Translate Castle's nested slope
+  blend and triplanar projection into Swag. Use a two-layer wall from Treatment Station to test
+  the resulting graph at a trim edge and across placements. Use the
   same inputs for forward, deferred, shadow and traced shading.
 - Next: preserve independent roughness and metallic reads when their UV sets or texture
   transforms differ. The Unreal importer packs both into one texture reference and flags

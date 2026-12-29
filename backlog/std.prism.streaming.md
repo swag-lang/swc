@@ -983,22 +983,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   staging budget, and each pack still names the bytes cooked.
 - Related: std.prism.streaming.047, std.assets.001
 
-### std.prism.streaming.080 — Keep texture residency decodes moving during Vulkan BC7 cooks
-
-- Tags: #bug #optim #concurrency #gpu #image #3d #streaming
-- Evidence: cold texture cooks and ready mip decodes share the
-  texture loader's decode slots. The optional Vulkan BC7 encoder
-  serializes its calls through a mutex held through GPU completion
-  and readback. Several cold cooks can fill the slots while only
-  one encodes, leaving a higher-priority texture tail waiting.
-- Next: hold the first BC7 encode ticket, fill the cook queue
-  and introduce a ready tail from a cached texture. Schedule
-  encoder waits separately from short decodes or reserve bounded
-  decode capacity for residency.
-- Done when: the independent tail can become resident before
-  the blocked encode finishes and the cook queue stays bounded.
-- Related: std.prism.streaming.064
-
 ### std.prism.streaming.098 — Retry recoverable asynchronous hardware proxy build failures (done)
 
 - Tags: #bug #robustness #gpu #3d #streaming

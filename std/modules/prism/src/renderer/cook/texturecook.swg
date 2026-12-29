@@ -1585,6 +1585,7 @@ internal impl ImageStreaming
         let activity   = .activity
         let generation = .cookGeneration
         trackViewCook(ref desc, activity, .Textures, false, generation)
+        desc.serialRead = not cook.cpuKey.isEmpty() and .vulkanBc7 != null
         desc.decode = func|format, streaming, activity, generation|(context: *Streaming.DecodeContext) fail
         {
             let cook = TextureCook.fromDecode(context)

@@ -87,6 +87,52 @@ using Core, Swag
     Swag.require(loader.stats().decoding == 0 and loader.stats().stagingBytes == 0)
 }
 
+// Cancelling a serial load keeps its admission until the decoder has left. An ordinary
+// decode can run in the meantime, and a failed serial read releases the turn for its successor.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var source: Streaming.MemorySource
+    source.add("held", "held")
+    source.add("next", "next")
+    source.add("ordinary", "quick")
+    var loader = Streaming.Loader.create({submitOnWorker: true, maxDecodesInFlight: 2}, "Serial reads", decodeWorkers: 2)
+    var entered = Sync.Event.create()
+    var leave = Sync.Event.create()
+    let held = loader.request({source: ref source, resource: "held", size: 4, serialRead: true,
+                               decode: func|ref entered, ref leave|(_: *Streaming.DecodeContext)
+                               {
+                                   entered.signal()
+                                   leave.wait()
+                               }})
+    defer leave.signal()
+    Swag.require(expect entered.waitFor(30_s))
+
+    let missing = loader.request({source: ref source, resource: "missing", size: 4, priority: 2, serialRead: true})
+    defer loader.release(missing)
+    let next = loader.request({source: ref source, resource: "next", size: 4, serialRead: true})
+    defer loader.release(next)
+    loader.release(held)
+
+    let ordinary = loader.request({source: ref source, resource: "ordinary", size: 5,
+                                    decode: func(context: *Streaming.DecodeContext) { context.output.add(context.input) }})
+    defer loader.release(ordinary)
+    loader.waitFor(ordinary)
+    Swag.require(cast(string, loader.data(ordinary)) == "quick")
+    Swag.require(loader.state(missing) == .Queued and loader.state(next) == .Queued)
+    Swag.require(loader.stats().decoding == 1 and loader.stats().bytesRead == 9)
+
+    leave.signal()
+    loader.waitFor(missing)
+    loader.waitFor(next)
+    Swag.require(loader.state(missing) == .Failed and loader.state(next) == .Ready)
+    Swag.require(cast(string, loader.data(next)) == "next" and loader.stats().cancelled == 1)
+}
+
 // A cook can release its charge before another decoder has finished parking. The retry
 // must wait for the previous worker to leave its slot, then resume outside a frame pump.
 #test

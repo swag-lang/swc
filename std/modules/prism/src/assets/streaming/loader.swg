@@ -57,6 +57,8 @@ struct Loader
     keys:            HashTable!{u64, *LoadEntry}
     contents:        HashTable!{Hash.Md5.Digest, *LoadEntry}     // Verified recipes, separate from physical read keys.
     readQueue:       Array!{*LoadEntry}     // Heap of the queued entries, most urgent first.
+    serialReadQueue: Array!{*LoadEntry}     // Reads that share one read and decode admission.
+    serialRead:      maybe *LoadEntry      // Holds the admission through decode, even when cancelled.
     decodeQueue:     Array!{*LoadEntry}     // Heap of the entries ready to decode, most urgent first.
     memoryWaits:     Array!{*LoadEntry}     // Decodes parked until a cook reservation changes.
     memoryWaitCount: AtomicValue!{u32}
@@ -373,6 +375,7 @@ struct RequestDesc
     decodeFile:   Shared!{PrimitiveFile}   // Keeps a replaceable terrain file alive for its decode.
     meshBounds:   MeshBoundsInput
     stampFile:    bool
+    serialRead:   bool      // Admit one of these reads at a time through the end of its decode.
 
     // Called once per load under the loader lock, even when several tickets share it.
     queued:  maybe func||()
@@ -505,6 +508,7 @@ struct LoadEntry
     memoryRevision:     u64
     cancelled:          AtomicFlag     // Raised once no holder remains.
     sourceSubmitted:    bool           // Whether this selected read reached its source.
+    serialRead:         bool
     live:               bool
     failOnRead:         bool     // A dependency failed while the read was with the source.
     failureKind:        RequestFailureKind
@@ -1034,13 +1038,14 @@ impl Loader
             return true
         }
 
-        if .readQueue.isEmpty() or .readsInFlight or .decodesInFlight
+        let next = .nextRead()
+        if not next or .readsInFlight or .decodesInFlight
         {
             return false
         }
 
         let room = .options.stagingBudget - Math.min(.statistics.stagingBytes, .options.stagingBudget)
-        return readStaging(.readQueue[0]).charged > room and not .fittingRead(room)
+        return readStaging(next).charged > room and not .fittingRead(room, next)
     }
 
     // Lets an inactive owner release free staging blocks. In-flight reads and decodes
@@ -1071,7 +1076,7 @@ impl Loader
     {
         .lock()
         defer .unlock()
-        return .readQueue.isEmpty() and
+        return .statistics.queued == 0 and
                .readsInFlight == 0 and
                .decodesInFlight == 0 and
                .statistics.waiting == 0
@@ -1279,6 +1284,8 @@ private impl Loader
         entry.source                   = desc.source
         entry.decode                   = desc.decode
         entry.meshBounds               = desc.meshBounds
+        // A request waiting for its own dependencies cannot hold the only serial admission.
+        entry.serialRead               = desc.serialRead and desc.size != 0 and desc.after.count == 0
         entry.cookMemory               = desc.cookMemory
         entry.decodeFile               = desc.decodeFile
         entry.read.profileAsset        = desc.profileAsset
@@ -1364,7 +1371,7 @@ private impl Loader
             }
 
             .statistics.queued += 1
-            .pushHeap(ref .readQueue, entry)
+            .pushHeap(.readHeap(entry), entry)
         }
         else
         {
@@ -1555,7 +1562,7 @@ private impl Loader
         switch entry.state
         {
         case .Queued:
-            .removeHeap(ref .readQueue, entry)
+            .removeHeap(.readHeap(entry), entry)
             .statistics.queued    -= 1
             .statistics.cancelled += 1
             .freeEntry(entry)
@@ -1590,6 +1597,7 @@ private impl Loader
     // Frees the memory of an entry and its claims on its dependencies, and recycles it.
     mtd freeEntry(entry: *LoadEntry)
     {
+        .releaseSerialRead(entry)
         if let skipped = entry.skipped
         {
             skipped(.None)
@@ -1727,7 +1735,7 @@ private impl Loader
         entry.priority = priority
         if entry.state == .Queued
         {
-            .fixHeap(ref .readQueue, entry)
+            .fixHeap(.readHeap(entry), entry)
         }
         else if entry.state == .Waiting and entry.heapIndex != Swag.U64.Max
         {
@@ -1749,7 +1757,7 @@ private impl Loader
         switch entry.state
         {
         case .Queued:
-            .removeHeap(ref .readQueue, entry)
+            .removeHeap(.readHeap(entry), entry)
             .statistics.queued -= 1
 
         case .Waiting:
@@ -1776,6 +1784,7 @@ private impl Loader
     // Records the failure of an entry no stage of which is in flight.
     mtd finishFailed(entry: *LoadEntry, message: string, kind: RequestFailureKind)
     {
+        .releaseSerialRead(entry)
         if entry.failureKind == .None
         {
             entry.error       = String.from(message)
@@ -1845,6 +1854,33 @@ private impl Loader
         return true
     }
 
+    mtd readHeap(entry: *const LoadEntry)->*Array!{*LoadEntry}
+        => entry.serialRead ? ref .serialReadQueue : ref .readQueue
+
+    // Compares the eligible heap heads in the same priority order as ordinary reads.
+    mtd const nextRead()->maybe *LoadEntry
+    {
+        let first = .readQueue.count ? .readQueue[0] : null
+        if not .serialRead and .serialReadQueue.count
+        {
+            let serial = .serialReadQueue[0]
+            if not first or .isBefore(serial, first)
+            {
+                return serial
+            }
+        }
+
+        return first
+    }
+
+    mtd releaseSerialRead(entry: *const LoadEntry)
+    {
+        if entry == .serialRead
+        {
+            .serialRead = null
+        }
+    }
+
     // Takes the queued entries that fit the limits, most urgent first, into a batch of reads.
     mtd startReads(batch: *Array!{*Read})
     {
@@ -1853,16 +1889,22 @@ private impl Loader
             return
         }
 
-        while .readQueue.count and .readsInFlight < .options.maxReadsInFlight
+        while .readsInFlight < .options.maxReadsInFlight
         {
-            var entry = .readQueue[0]
+            let head = .nextRead()
+            if not head
+            {
+                break
+            }
+
+            var entry: *LoadEntry = head
             let used  = .statistics.stagingBytes
             let room  = .options.stagingBudget - Math.min(used, .options.stagingBudget)
             if used and readStaging(entry).charged > room
             {
                 // Check the head again after each admission. Limit the search under the loader
                 // lock to nearby heap entries when the head cannot fit.
-                let fitting = .fittingRead(room)
+                let fitting = .fittingRead(room, entry)
                 if not fitting
                 {
                     if let dispatcher = .dispatcher where dispatcher.stagingWait.isRaised()
@@ -1883,14 +1925,14 @@ private impl Loader
 
             // A peer may hold the large read out while a smaller one still fits.
             let sharedRoom = (unwrap .sharedStaging).room()
-            let fitting = .fittingRead(Math.min(sharedRoom, used ? room : Swag.U64.Max))
+            let fitting = .fittingRead(Math.min(sharedRoom, used ? room : Swag.U64.Max), entry)
             if not fitting or not .startRead(fitting, batch)
             {
                 break
             }
         }
 
-        if .readQueue.isEmpty()
+        if not .nextRead()
         {
             if let dispatcher = .dispatcher where dispatcher.stagingWait.isRaised()
             {
@@ -1902,17 +1944,25 @@ private impl Loader
         // nothing is in flight to free memory, a request linked by a dependency starts beyond the
         // budget if it fits beside the other data, so that the chain completes. Data its owners
         // hold still stops it, as it stops every read, until they release some.
-        if .readQueue.count and
+        if .statistics.queued and
            .readsInFlight == 0 and
            .decodesInFlight == 0 and
            .statistics.stagingBytes
         {
             var chosen: maybe *LoadEntry
-            for entry in .readQueue where entry.dependents.count or (entry.dependencies.count and .dependenciesReady(entry))
+            for queue in [ref .readQueue, ref .serialReadQueue]
             {
-                if not chosen or .isBefore(entry, chosen)
+                if queue == ref .serialReadQueue and .serialRead
                 {
-                    chosen = entry
+                    break
+                }
+
+                for entry in queue.toSlice() where entry.dependents.count or (entry.dependencies.count and .dependenciesReady(entry))
+                {
+                    if not chosen or .isBefore(entry, chosen)
+                    {
+                        chosen = entry
+                    }
                 }
             }
 
@@ -1934,8 +1984,8 @@ private impl Loader
         }
     }
 
-    // Finds the most urgent read that fits in a fixed prefix behind the blocked heap head.
-    mtd const fittingRead(room: u64)->maybe *LoadEntry
+    // Finds the most urgent eligible read that fits near the front of either heap.
+    mtd const fittingRead(room: u64, blocked: *const LoadEntry)->maybe *LoadEntry
     {
         if not room
         {
@@ -1944,12 +1994,20 @@ private impl Loader
 
         const SearchLimit = 32_u64
         var chosen: maybe *LoadEntry
-        for index in 1 until Math.min(.readQueue.count, SearchLimit)
+        for queue in [ref .readQueue, ref .serialReadQueue]
         {
-            let entry = .readQueue[index]
-            if (not chosen or .isBefore(entry, chosen)) and readStaging(entry).charged <= room
+            if queue == ref .serialReadQueue and .serialRead
             {
-                chosen = entry
+                break
+            }
+
+            for index in Math.min(queue.count, SearchLimit)
+            {
+                let entry = queue[index]
+                if entry != blocked and (not chosen or .isBefore(entry, chosen)) and readStaging(entry).charged <= room
+                {
+                    chosen = entry
+                }
             }
         }
 
@@ -1994,7 +2052,12 @@ private impl Loader
             return false
         }
 
-        .removeHeap(ref .readQueue, entry)
+        .removeHeap(.readHeap(entry), entry)
+        if entry.serialRead
+        {
+            .serialRead = entry
+        }
+
         if not entry.releaseDestination
         {
             entry.staged = .staging.take(Math.max(staging.received, 1))
@@ -2648,6 +2711,7 @@ private impl Loader
     // dependencies, whose data it no longer needs.
     mtd finishReady(entry: *LoadEntry)
     {
+        .releaseSerialRead(entry)
         entry.state           = .Ready
         .statistics.ready     += 1
         .statistics.completed += 1

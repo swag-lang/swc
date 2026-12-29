@@ -3,6 +3,7 @@
 //
 #global namespace Vp9
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Core.Math
 
@@ -62,16 +63,20 @@ struct FramePlane
 
 struct FrameState
 {
+    #[Swag.View]
     layout:             *const FrameLayout
     compressed:         CompressedHeader
     context:            ProbabilityContext
+    #[Swag.View]
     frame:              *Surface
     planes:             [3] FramePlane
     bitDepth:           u32
+    #[Swag.View]
     grid:               *BlockGrid
+    #[Swag.View]
     previousGrid:       maybe *BlockGrid     // Supplies the motion of the preceding frame when it applies.
-    segments:           [*] u8     // The segment map this frame writes.
-    previousSegments:   maybe [*] const u8
+    segments:           [..] u8    // The segment map this frame writes.
+    previousSegments:   maybe [..] const u8
     references:         [4] FrameReference     // By reference number. The intra entry stays empty.
     signBias:           [4] bool
     fixedReference:     s8     // One reference of a compound block is common to the frame, the other varies.
@@ -102,9 +107,20 @@ func framePlanes(frame: *Surface)->[3] FramePlane
             {frame.chromaR.toSlice(), frame.strideChroma, shiftX, shiftY, unitsX, unitsY}]
 }
 
+private func resizeResiduals(residuals: *[3] Array!{u8}, cells: u64, unitsX: [3] u32)
+    where ends residuals
+{
+    for index in 3_u64
+    {
+        (deref residuals)[index].resize(cells * unitsX[index])
+    }
+}
+
 impl FrameState
 {
     mtd prepare()
+        where ends .abovePartitions
+        where ends .aboveResiduals
     {
         let layout       = .layout
         let segmentation = ref layout.segmentation
@@ -134,10 +150,7 @@ impl FrameState
         let cells = cast(u64, .columns + 7) / 8 * 8
         .abovePartitions.resize(cells)
         Slice.fill(.abovePartitions.toSlice(), 6)
-        for ref plane, index in .aboveResiduals
-        {
-            plane.resize(cells * .planes[index].unitsX)
-        }
+        resizeResiduals(ref .aboveResiduals, cells, [.planes[0].unitsX, .planes[1].unitsX, .planes[2].unitsX])
     }
 
     private mtd prepareCompound()

@@ -3,6 +3,7 @@
 //! Not supported: Static sprites, sprite brightness, scalability, reduced resolution, new prediction, complexity estimation, and arbitrary object shapes.
 //! Role: This file owns bit reading, start codes, and the video object layer and plane headers.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mpeg4
 #global internal
 
@@ -31,14 +32,17 @@ const CodeVop                    = 0xB6_u32
 // the bit reader works straight over the bytes of the plane.
 struct BitReader
 {
-    data:   maybe [*] const u8
+    #[Swag.View]
+    data:   [..] const u8
     bitEnd: u64
     bitPos: u64
 }
 
 impl BitReader
 {
-    func create(payload: [..] const u8)->BitReader => BitReader{payload.buffer, payload.count * 8, 0}
+    func create(payload: [..] const u8)->BitReader
+        where result from payload
+            => BitReader{payload, payload.count * 8, 0}
 
     // Reads `count` bits. Past the end every bit reads as zero, and `overran` says so.
     mtd read(count: u32)->u32
@@ -47,8 +51,7 @@ impl BitReader
         let byte = at >> 3
         if count and count <= 24 and byte + 4 <= (.bitEnd >> 3)
         {
-            let data  = unwrap .data + byte
-            let word  = Swag.byteSwap(cast([*] const u32, data)[0])
+            let word  = Swag.byteSwap(Slice.loadAt!{u32}(.data, byte))
             let shift = cast(u32, at & 7)
             .bitPos += count
             return (word << shift) >> (32 - count)
@@ -73,7 +76,7 @@ impl BitReader
             return 0
         }
 
-        let byte = .data![at >> 3]
+        let byte = .data[at >> 3]
         return (cast(u32, byte) >> (7 - cast(u32, at & 7))) & 1
     }
 
@@ -96,7 +99,7 @@ impl BitReader
         let at = .bitPos
         if at + 32 <= .bitEnd
         {
-            var window = Swag.byteSwap(cast([*] const u32, unwrap .data + (at >> 3))[0]) << cast(u32, at & 7)
+            var window = Swag.byteSwap(Slice.loadAt!{u32}(.data, at >> 3)) << cast(u32, at & 7)
             var slot   = 0_u64
             for depth in 24_u64
             {
@@ -156,7 +159,7 @@ impl BitReader
         let at = .bitPos
         if at + 16 <= .bitEnd
         {
-            let word = cast(u32, Swag.byteSwap(cast([*] const u16, unwrap .data + (at >> 3))[0]))
+            let word = cast(u32, Swag.byteSwap(Slice.loadAt!{u16}(.data, at >> 3)))
             let code = cast(u32, prefixes[cast(u64, (word >> (8 - cast(u32, at & 7))) & 255)])
             if code
             {
@@ -645,8 +648,7 @@ func nextStartCode(bytes: [..] const u8, at: u64)->u64
     }
 
     // Most samples have a code immediately at the current position.
-    let data = bytes.buffer
-    if data[at] == 0 and data[at + 1] == 0 and data[at + 2] == 1
+    if bytes[at] == 0 and bytes[at + 1] == 0 and bytes[at + 2] == 1
     {
         return at
     }
@@ -657,9 +659,9 @@ func nextStartCode(bytes: [..] const u8, at: u64)->u64
     var index = at + 1
     while bytes.count - index >= Lanes + 3
     {
-        let first  = Math.Simd.load(data + index) == zero
-        let second = Math.Simd.load(data + index + 1) == zero
-        let third  = Math.Simd.load(data + index + 2) == one
+        let first  = Slice.loadAt!{Math.Simd.U8x16}(bytes, index) == zero
+        let second = Slice.loadAt!{Math.Simd.U8x16}(bytes, index + 1) == zero
+        let third  = Slice.loadAt!{Math.Simd.U8x16}(bytes, index + 2) == one
         let mask   = Math.Simd.bitmask(first & second & third)
         if mask
         {
@@ -671,7 +673,7 @@ func nextStartCode(bytes: [..] const u8, at: u64)->u64
 
     while bytes.count - index >= 4
     {
-        if data[index] == 0 and data[index + 1] == 0 and data[index + 2] == 1
+        if bytes[index] == 0 and bytes[index + 1] == 0 and bytes[index + 2] == 1
         {
             return index
         }

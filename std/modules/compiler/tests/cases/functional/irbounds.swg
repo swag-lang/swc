@@ -206,3 +206,56 @@ func buildBounds(b: *IrBuilder, seed: u64)
         Swag.require(countOf(ref module, 0, .Trap) == (kind == .Fits ? 0 : 1), Format.toString("%", kind).toString())
     }
 }
+
+// A weighted sum of bytes divided by the total remains a byte. Use the same input
+// for the two weights, without a subtraction that wraps or division by a smaller value.
+#test
+{
+    enum Mix
+    {
+        Divide
+        Shift
+        Alpha
+        DifferentWeight
+        Underflow
+        TooSmall
+        TooMuch
+    }
+
+    for kind in Mix
+    {
+        var module: IrModule
+        var b       = IrWriter.start(ref module, "mix", .I64, [.I8, .I8, .I8, .I8])
+        let pass    = b.addBlock()
+        let stop    = b.addBlock()
+        let weight  = b.op(.ExtendU, .I64, 0)
+        let other   = kind == .DifferentWeight ? b.op(.ExtendU, .I64, 3) : weight
+        let total   = b.integer(.I64, kind == .Underflow ? 254 : 255)
+        let rest    = b.op(.Sub, .I64, total, other)
+        let first   = b.op(.Mul, .I64, weight, b.op(.ExtendU, .I64, 1))
+        let last    = b.op(.Mul, .I64, b.op(.ExtendU, .I64, 2), rest)
+        let divisor = b.integer(.I64, kind == .TooSmall ? 254 : 255)
+        var value:  u32
+        if kind == .Alpha or kind == .TooSmall
+        {
+            value = b.op(.Add, .I64, b.op(.DivU, .I64, last, divisor), weight)
+        }
+        else
+        {
+            let bias = b.integer(.I64, kind == .TooMuch ? 511 : 127)
+            let sum  = b.op(.Add, .I64, b.op(.Add, .I64, first, last), bias)
+            value = kind == .Shift or kind == .TooMuch ? b.op(.ShrU, .I64, sum, b.integer(.I64, 8)) : b.op(.DivU, .I64, sum, divisor)
+        }
+
+        b.branch(b.op(.LtU, .I64, value, b.integer(.I64, 256)), pass, stop)
+        b.begin(pass)
+        b.ret(value)
+        b.begin(stop)
+        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow)})
+        Swag.require(verifyModule(ref module).isValid())
+        optimizeModule(ref module, .Full)
+        Swag.require(verifyModule(ref module).isValid())
+        let fits = kind == .Divide or kind == .Shift or kind == .Alpha
+        Swag.require(countOf(ref module, 0, .Trap) == (fits ? 0 : 1), Format.toString("%", kind).toString())
+    }
+}

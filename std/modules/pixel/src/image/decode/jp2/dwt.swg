@@ -26,7 +26,7 @@ private func lowCount(length, phase: u64)->u64 => (length + 1 - phase) / 2
 private func mirrorEndpoints!{T}(line: [..] T, length: u64)
 {
     // One reflected sample suffices for each lifting stage, since it updates only one parity.
-    line[0]          = line[2]
+    line[0] = line[2]
     line[length + 1] = line[length - 1]
 }
 
@@ -564,8 +564,8 @@ private func reconstructIntegerColumns!{Fast: bool}(columns: Swag.Tile!{s32}, bl
     var block: u64
     while block < blocks
     {
-        let count = Math.min(VectorsPerBlock, blocks - block)
-        let base  = block * 4
+        let count     = Math.min(VectorsPerBlock, blocks - block)
+        let base      = block * 4
         var previousLow:  [VectorsPerBlock] S32x4
         var previousHigh: [VectorsPerBlock] S32x4
         var overflow  = splat(0_s32)
@@ -762,6 +762,16 @@ private func reconstructColumns!{T, Scratch, Fast: bool}(columns: Swag.Tile!{T},
     }
 }
 
+// Takes the scratch of the kernels without zeroing it: most of a large one is never touched, and zeroing it costs more than lifting a
+// narrow plane.
+private func allocScratch!{T}(scratch: *Array!{T}, count: u64)
+{
+    #[Swag.Trusted("The elements are numbers, and each kernel writes those that it reads")]
+    {
+        scratch.resizeUninitialized(count)
+    }
+}
+
 // Large levels are split between workers. Rows are independent of each other, and so are columns.
 private func synthesize!{T, Scratch, Fast: bool}(coefficients: [..] T, width, height, x0, y0, levels: u32, useWorkers: bool) fail
     where lends coefficients
@@ -782,16 +792,23 @@ private func synthesize!{T, Scratch, Fast: bool}(coefficients: [..] T, width, he
 
     // Horizontal lines reuse the scratch of the columns, which work in cache-sized blocks.
     let most  = useWorkers ? laneCount(coefficients.count) : 1_u32
-    let pitch = Math.max(stride, cast(u64, height)) + 4
+    let pitch = (Math.max(stride, cast(u64, height)) + 4 + 31) / 32 * 32     // Lanes share no cache line
     let total = pitch * Math.min(ColumnBlockWidth, stride)
 
-    // The columns of the calling task take `total` values, and each lane of rows takes `pitch`.
+    // Each lane of rows takes `pitch` values. The calling task lifts its columns in `total` of them, and in one lane of vectors for each
+    // of its column groups for a float plane, where `total` only serves the three columns at most that are left. A column task has its
+    // own: `pitch * 4` vectors for a float plane, and `total` values for another. The sizes stay close to what is used: the allocator
+    // does not always keep a larger block for the next plane.
     var scratch: Array!{Scratch}
-    scratch.resize(Math.max(total, pitch * most))
+    allocScratch(ref scratch, T == f32 ? pitch * Math.max(3_u64, cast(u64, most)) : Math.max(total, pitch * most))
     var bands: Array!{s32}
-    bands.resize(T == s32 ? pitch * most : pitch)
-    var vectors: Array!{Math.Simd.F32x4}     // For the columns of a level that no task shares.
-    vectors.resize(T == f32 ? pitch * 4 : 1_u64)
+    allocScratch(ref bands, T == s32 ? pitch * most : cast(u64, most))
+    var vectors: Array!{Math.Simd.F32x4}
+    allocScratch(ref vectors, T == f32 ? pitch * Math.clamp(stride / 4, 1, 4) : 1_u64)
+    var taskScratch: Array!{Scratch}
+    allocScratch(ref taskScratch, T == f32 ? 1_u64 : total * (most - 1))
+    var taskVectors: Array!{Math.Simd.F32x4}
+    allocScratch(ref taskVectors, T == f32 ? pitch * 4 * (most - 1) : 1_u64)
 
     for level in levels
     {
@@ -811,7 +828,7 @@ private func synthesize!{T, Scratch, Fast: bool}(coefficients: [..] T, width, he
 
         if lanes == 1
         {
-            try reconstructRows!{T, Scratch, Fast}(plane, stride, levelWidth, x & 1, scratch.toSlice()[until total], bands.toSlice()[until pitch])
+            try reconstructRows!{T, Scratch, Fast}(plane, stride, levelWidth, x & 1, scratch.toSlice()[until pitch], bands.toSlice()[until T == s32 ? pitch : 1_u64])
         }
         else
         {
@@ -819,24 +836,49 @@ private func synthesize!{T, Scratch, Fast: bool}(coefficients: [..] T, width, he
         }
 
         // Whole column blocks keep every column on the same code path for any lane count.
-        let blocks = (levelWidth + ColumnBlockWidth - 1) / ColumnBlockWidth
-        let chunk  = (blocks + lanes - 1) / lanes * ColumnBlockWidth
+        let blocks     = (levelWidth + ColumnBlockWidth - 1) / ColumnBlockWidth
+        let chunk      = (blocks + lanes - 1) / lanes * ColumnBlockWidth
+        let ownScratch = scratch.toSlice()[until T == f32 ? pitch * 3 : total]
+        let ownVectors = vectors.toSlice()
         if chunk >= levelWidth
         {
             let columns = Swag.tilesOf(plane, stride, cast(u32, chunk), cast(u32, levelHeight))
-            try reconstructColumns!{T, Scratch, Fast}(columns[0], levelWidth, levelHeight, y & 1, scratch.toSlice()[until total],
-                                                      vectors.toSlice(), pitch)
+            try reconstructColumns!{T, Scratch, Fast}(columns[0], levelWidth, levelHeight, y & 1, ownScratch, ownVectors, pitch)
         }
         else
         {
-            try reconstructColumnLanes!{T, Scratch, Fast}(plane, stride, levelWidth, levelHeight, y & 1, chunk)
+            #static if T == f32
+            {
+                if y & 1
+                {
+                    try reconstructColumnLanes!{T, Scratch, Math.Simd.F32x4, Fast, 1}(plane, stride, levelWidth, levelHeight, chunk, ownScratch,
+                                                                                      ownVectors, taskVectors.toSlice(), pitch * 4, pitch)
+                }
+                else
+                {
+                    try reconstructColumnLanes!{T, Scratch, Math.Simd.F32x4, Fast, 0}(plane, stride, levelWidth, levelHeight, chunk, ownScratch,
+                                                                                      ownVectors, taskVectors.toSlice(), pitch * 4, pitch)
+                }
+            }
+            else
+            {
+                if y & 1
+                {
+                    try reconstructColumnLanes!{T, Scratch, Scratch, Fast, 1}(plane, stride, levelWidth, levelHeight, chunk, ownScratch,
+                                                                              ownVectors, taskScratch.toSlice(), total, pitch)
+                }
+                else
+                {
+                    try reconstructColumnLanes!{T, Scratch, Scratch, Fast, 0}(plane, stride, levelWidth, levelHeight, chunk, ownScratch,
+                                                                              ownVectors, taskScratch.toSlice(), total, pitch)
+                }
+            }
         }
     }
 }
 
 // The calling task takes the last lane of rows, and each other lane has a task.
-private func reconstructRowLanes!{T, Scratch, Fast: bool}(plane: [..] T, stride, width, phase: u64, scratch: [..] Scratch,
-                                                          bands: [..] s32, pitch: u64, lanes: u32) fail
+private func reconstructRowLanes!{T, Scratch, Fast: bool}(plane: [..] T, stride, width, phase: u64, scratch: [..] Scratch, bands: [..] s32, pitch: u64, lanes: u32) fail
     where lends plane
     where lends scratch
     where lends bands
@@ -866,40 +908,42 @@ private func reconstructRowLanes!{T, Scratch, Fast: bool}(plane: [..] T, stride,
     try group.join()
 }
 
-// The scratch of one lane of columns: a task has no room to receive it, and makes its own.
-private func reconstructColumnLane!{T, Scratch, Fast: bool}(columns: Swag.Tile!{T}, width, height, phase: u64) fail
-{
-    let pitch = height + 2
-
-    // Columns that do not fill a vector are lifted alone. Integer vectors also take two values for each coefficient.
-    let single = T == s64 or (width & 3) != 0
-    var scratch: Array!{Scratch}
-    scratch.resize(single ? pitch * ColumnBlockWidth : (T == f32 ? 1_u64 : pitch * ColumnBlockWidth / 2))
-    var vectors: Array!{Math.Simd.F32x4}
-    vectors.resize(T == f32 ? pitch * 4 : 1_u64)
-    try reconstructColumns!{T, Scratch, Fast}(columns, width, height, phase, scratch.toSlice(), vectors.toSlice(), pitch)
-}
-
-// Each lane has one tile of `chunk` columns, over the whole height of the level. The calling task takes the last one.
-private func reconstructColumnLanes!{T, Scratch, Fast: bool}(plane: [..] T, stride, width, height, phase, chunk: u64) fail
+// Each lane has one tile of `chunk` columns, over the whole height of the level. The calling task takes the last one, which alone can
+// have columns that do not fill a vector, with `scratch` and `vectors`. Each other one has `unit` elements of `buffers`, which are the
+// vectors of a float plane and the scratch of another. The parity is a generic argument, so that a task has room for its captures.
+private func reconstructColumnLanes!{T, Scratch, Buffer, Fast: bool, Phase: u64}(plane: [..] T, stride, width, height, chunk: u64, scratch: [..] Scratch, vectors: [..] Math.Simd.F32x4, buffers: [..] Buffer, unit, pitch: u64) fail
     where lends plane
+    where lends scratch
+    where lends vectors
+    where lends buffers
 {
     let tiles = Swag.tilesOf(plane, stride, cast(u32, chunk), cast(u32, height))
     let lanes = (width + chunk - 1) / chunk
     var runs  = tiles.runs(tiles.count())
+    var parts = Swag.lanesOf(buffers[until unit * (lanes - 1)], unit, cast(u32, lanes - 1))
     var group: Swag.TaskGroup
     for _ in 0 until lanes - 1
     {
         // All the tiles but the last one have `chunk` columns.
-        let run = runs.take()
-        group.spawn(func|run, phase|() fail
+        let run  = runs.take()
+        let part = parts.take()
+        group.spawn(func|run, part|() fail
         {
             let columns = run[0]
-            try reconstructColumnLane!{T, Scratch, Fast}(columns, columns.width(), columns.count(), phase)
+            #static if T == f32
+            {
+                var unused: Array!{Scratch}
+                try reconstructColumns!{T, Scratch, Fast}(columns, columns.width(), columns.count(), Phase, unused.toSlice(), part, columns.count() + 2)
+            }
+            else
+            {
+                var unused: Array!{Math.Simd.F32x4}
+                try reconstructColumns!{T, Scratch, Fast}(columns, columns.width(), columns.count(), Phase, part, unused.toSlice(), columns.count() + 2)
+            }
         })
     }
 
-    try reconstructColumnLane!{T, Scratch, Fast}(runs.take()[0], width - (lanes - 1) * chunk, height, phase)
+    try reconstructColumns!{T, Scratch, Fast}(runs.take()[0], width - (lanes - 1) * chunk, height, Phase, scratch, vectors, pitch)
     try group.join()
 }
 

@@ -135,9 +135,13 @@ private func waitForViewPick(thread: *const Threading.Thread)
     record.picking        = {width: 4, height: 4}
     publisher.publish(ref view, record)
     Swag.require(view.pick(4, 4, 2).available)
+    let cached = view.requestPick(4, 4, 2)
 
     var next: Scene
     view.setScene(#move next)
+    var stale: ViewPick
+    Swag.check(view.takePick(cached, ref stale) and not stale.available, "a ready cached pick survived scene replacement")
+    Swag.check(not view.takePick(cached, ref stale), "taking the expired pick did not consume it")
     Swag.check(not view.pick(4, 4, 2).available, "the old cached snapshot survived scene replacement")
     Swag.check(view.takePickingFrame(2).size().width == 0, "the old picking buffer could still be taken")
 

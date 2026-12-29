@@ -352,7 +352,9 @@ impl TraceScene
         let map      = material.textures.w
         var radiance = emission.xyz
         let isCut    = (flags & MaterialAlpha) != 0
-        if map == 0 and not isCut
+        let viewMaps = .viewColorMask(index)
+        let hasView  = (viewMaps & (1_u32 << cast(u32, SurfaceMap.Emissive))) != 0
+        if map == 0 and not isCut and not hasView
         {
             return radiance
         }
@@ -374,11 +376,11 @@ impl TraceScene
             }
         }
 
-        if map != 0
+        if map != 0 or hasView
         {
             let uv = .firstUv(vertices.x) * w.x + .firstUv(vertices.y) * w.y + .firstUv(vertices.z) * w.z
             let at = TraceCoordinates{vertices: vertices.xyz, extra: vertices.w, weights: w, uv: uv}
-            radiance *= .sampleMap(map, material.samplers.w, ref at, index, flags, MapEmissive).xyz
+            radiance *= .hitColor(index, flags, ref at, .Emissive, MapEmissive, map, material.samplers.w, viewMaps).xyz
         }
 
         return radiance

@@ -2962,19 +2962,15 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.148 — Use live view textures at traced material hits
 
 - Tags: #bug #gpu #rendering #3d
-- Evidence: named views bind earlier view outputs into the
-  raster material table and restore those bindings when
-  leaving the view. Reflection and probe hit shaders use a
-  separate traced material table that never receives the
-  view binding. A monitor can update in raster shading
-  while its off-screen traced reflection shows the original
-  authored texture.
-- Next: bind a producer view that changes from red to green
-  to an unlit card seen only through a smooth traced mirror.
-  Disable screen-space reflections for the comparison and
-  keep an unbound observer as a control. Carry compatible
-  per-view bindings and their read dependencies into traced
-  shading without leaking them to the other observer.
+- Evidence: a named view's material table held its sampled output bindings. Traced hits
+  read a separate table, so a monitor's reflection kept the authored texture.
+- Progress: traced base color and emission read live bindings from the current view's material
+  table with the raster mapping and sRGB decoding. The graph declares the sampled inputs on both
+  queues. On Vulkan, the bound mirror followed its producer from RGB (153, 18, 26) to (18, 153, 26)
+  with screen-space reflections disabled. The baseline mirror and the unbound observer both
+  returned the authored white.
+- Next: repeat the probe graph on a device with a distinct compute queue and check animated feed
+  history on glossy glass. Traced alpha coverage still follows the authored material.
 - Done when: traced hits sample the correct producer frame
   and an unbound view keeps its original material.
 - Related: std.prism.gi.130

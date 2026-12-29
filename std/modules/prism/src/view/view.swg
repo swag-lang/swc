@@ -652,13 +652,14 @@ impl View
     //
     // Returns false and leaves `result` alone while the request is pending or if the serial
     // is unknown. A completed result is consumed even when its frame was unavailable or its
-    // pixel missed. A coordinate outside an available frame still reports the frame size.
+    // pixel missed. A scene replacement makes an unconsumed result unavailable. A coordinate
+    // outside an available frame still reports the frame size.
     mtd takePick(serial: u64, result: *ViewPick)->bool
     {
         Sync.scopedLock(ref .mutex)
         for ref pick, index in .picks where pick.request.serial == serial and pick.ready
         {
-            deref result = pick.result
+            deref result = pick.request.sceneRevision == .sceneRevision ? pick.result : ViewPick{frameRequest: .frameSerial}
             .picks.removeAtOrdered(index)
             return true
         }

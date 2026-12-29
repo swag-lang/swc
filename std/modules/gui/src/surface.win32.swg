@@ -533,6 +533,12 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
             return TRUE
         }
 
+        // A border resize keeps its release for itself.
+        if not surface.borderResize.hit
+        {
+            surface.app.queueNativeMouseButton(hWnd, msg, wParam, lParam)
+        }
+
         switch msg
         {
         case WM_CLOSE:
